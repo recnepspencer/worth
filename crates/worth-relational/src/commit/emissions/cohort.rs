@@ -66,8 +66,15 @@ impl Cohort {
         self.links.remove(&writer);
     }
 
-    pub(super) fn waiting(&self) -> impl Iterator<Item = (SchemaAspectId, EntityId, u64)> + '_ {
-        self.batches.keys().map(|w| (w.aspect(), w.entity(), 0))
+    pub(super) fn waiting(&self) -> impl Iterator<Item = &RowKey> {
+        self.batches.keys()
+    }
+
+    pub(super) fn pending(&self, output: SchemaAspectId) -> bool {
+        self.batches
+            .keys()
+            .chain(self.ranked.keys())
+            .any(|w| w.aspect() == output)
     }
 
     /// Include both writers in a ranked handoff. Only inspect partitions
@@ -77,13 +84,19 @@ impl Cohort {
         tx: &mut Tx,
         work: &Work,
         boundary: &Boundary,
-        earliest: &BTreeMap<u64, (u64, u16)>,
+        pending: &super::Writers,
         writers: &mut BTreeMap<(PoolKey, EntityId), bool>,
     ) -> Result<(), Error> {
         let mut index = 0usize;
         for (writer, batch) in &self.ranked {
             let pool = (writer.aspect(), batch.owner);
-            if boundary.runs(pool) || !earliest.contains_key(&batch.at.cluster) {
+            if boundary.runs(pool)
+                || tx
+                    .schema
+                    .producer(writer.aspect())
+                    .and_then(|(_, d)| pending.first(d.group, batch.at.cluster))
+                    .is_none()
+            {
                 continue;
             }
             writers.insert((pool, writer.entity()), true);
@@ -234,8 +247,11 @@ impl Cohort {
                         // must still allow the first round of name wakes.
                         let pool = (output, batch.owner);
                         let ranked = schema.ranked_stage(output).is_some();
-                        let held = ranked && (boundary.runs(pool) || deferred.contains(&pool));
-                        let running = boundary.runs(pool) || ranked && boundary.keeps(pool);
+                        let pending = names.outputs.contains(&output);
+                        let held =
+                            ranked && pending && (boundary.runs(pool) || deferred.contains(&pool));
+                        let running =
+                            pending && (boundary.runs(pool) || ranked && boundary.keeps(pool));
                         let present = if held {
                             false
                         } else if arrivals.contains_key(&(batch.owner, table, &key)) {
@@ -410,11 +426,20 @@ impl Pending {
     ) -> Result<(), Error> {
         let schema = tx.schema.clone();
         let mut cohort = std::mem::take(&mut self.cohort);
+        // Other groups may still have unfinished suppliers. Their scalars,
+        // claims and rows must remain frozen until their own boundary.
+        let held: BTreeMap<_, _> = cohort
+            .batches
+            .extract_if(.., |w, _| !boundary.includes(w.aspect()))
+            .collect();
         if !cohort.partition(tx, self, boundary, work)? {
+            cohort.batches.extend(held);
             self.cohort = cohort;
             return self.settle(tx, boundary);
         }
-        let mut batches: Vec<_> = std::mem::take(&mut cohort.batches).into_iter().collect();
+        let mut batches: Vec<_> = std::mem::replace(&mut cohort.batches, held)
+            .into_iter()
+            .collect();
         batches.sort_by_key(|(w, b)| (b.at.scope, b.owner, w.aspect(), w.entity()));
         self.cohort = cohort;
         let mut outputs = Vec::with_capacity(batches.len());

@@ -1,4 +1,4 @@
-use super::{Catalog, DerivedDecl, Order};
+use super::{Catalog, Order};
 use crate::Error;
 use std::sync::Arc;
 use worth_id::SchemaAspectId;
@@ -91,14 +91,15 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
         }
     }
     let witnessed = check_witnessed(catalog)?;
-    for (table, &output) in &catalog.emitted {
+    'tables: for (table, &output) in &catalog.emitted {
         let mut next = table;
         for _ in 0..=parents.len() {
             let Some(parent) = parents.get(next) else {
                 break;
             };
             if parent == table {
-                return Err(Error::Schema("producer subject cycle"));
+                // Plan::bind reports the canonical cycle using subject edges.
+                continue 'tables;
             }
             next = parent;
         }
@@ -130,17 +131,6 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
 /// A complete set owns the address. A witnessed row has no common
 /// disclosure owner, and a dynamic child cannot promise a complete set.
 pub(super) fn check_references(catalog: &Catalog) -> Result<(), Error> {
-    // Ranks (including inherited ranks) precede terminal stages. Only
-    // ordinary writers follow them, with linked readers settling last.
-    let later = |writer: &DerivedDecl, reader: &DerivedDecl| match (
-        catalog.phases.get(&writer.output),
-        catalog.phases.get(&reader.output),
-    ) {
-        (Some(a), Some(b)) => a > b,
-        (None, Some(_)) => true,
-        (Some(_), None) => false,
-        (None, None) => writer.follows_emissions() && !reader.follows_emissions(),
-    };
     for decl in &catalog.derived {
         for key in &decl.keys {
             if let Some(aspect) = key.digest
@@ -162,7 +152,7 @@ pub(super) fn check_references(catalog: &Catalog) -> Result<(), Error> {
             }
         }
         for table in &decl.targets {
-            let writer = catalog
+            catalog
                 .derived
                 .iter()
                 .find(|d| {
@@ -173,19 +163,10 @@ pub(super) fn check_references(catalog: &Catalog) -> Result<(), Error> {
                 .ok_or(Error::Schema(
                     "targets requires an owner-keyed complete set",
                 ))?;
-            if decl.witnessed
-                || decl.has_children()
-                || matches!(
-                    catalog.phases.get(&decl.output),
-                    Some(super::ranks::Phase::Ranked(_))
-                )
-            {
+            if decl.witnessed || decl.has_children() || !matches!(decl.order, Order::Unranked) {
                 return Err(Error::Schema(
                     "targets requires an unranked complete-set writer",
                 ));
-            }
-            if later(writer, decl) {
-                return Err(Error::Schema("identity edge targets a later stage"));
             }
         }
     }
@@ -244,7 +225,6 @@ fn check_witnessed(
         if decl.emits.is_empty()
             || !decl.links.is_empty()
             || !decl.partitions.is_empty()
-            || decl.terminal.is_some()
             || !matches!(decl.order, Order::Unranked)
         {
             return Err(Error::Schema(

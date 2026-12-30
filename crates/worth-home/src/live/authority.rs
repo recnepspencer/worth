@@ -15,7 +15,7 @@ use worth_relational::Schema;
 use worth_relational::{posture_lanes, upcoming, AuthorityPosture};
 use worth_relational::{ClusterSpec, DisclosureInput, SystemCluster};
 use worth_relational::{DbRoot, Step};
-use worth_relational::{Lane, Reach};
+use worth_relational::{GrantReach, Lane};
 
 /// The watch already stores its principal and branch. Only indirect
 /// dependencies and future boundaries need additional storage.
@@ -53,14 +53,14 @@ pub(super) fn observe(
     let mut subjects = Vec::new();
     let mut parents = Vec::new();
     for lane in reached.lanes {
-        // Reach always visits both the subject and its lane on this branch.
+        // GrantReach always visits both the subject and its lane on this branch.
         if let Lane::Subject(subject) = lane
             && subject != audience.principal()
         {
             subjects.push(subject);
         }
         for (_, row) in lanes.for_lane(&reached.local, lane).lane(lane) {
-            if let Reach::Parent(id) = row.reach {
+            if let GrantReach::Parent(id) = row.reach {
                 // Even a missing parent may be restored on a later commit.
                 parents.push(id);
             }

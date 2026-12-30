@@ -56,7 +56,7 @@ pub struct Project;
 
 #[derive(WorthProducer)]
 #[worth(producer = "drive.shape", evaluation = fresh, output = u64, reads(Feature), required,
-    rank = Feature::POSITION, owner = Feature::MACHINE, after(Project))]
+    rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project))]
 pub struct Shape;
 
 #[derive(WorthProducer)]

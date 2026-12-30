@@ -89,7 +89,7 @@ pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Er
             }
         }
         for &upstream in p.upstream() {
-            strict.push((p.name(), upstream, "after"));
+            strict.push((p.name(), upstream, "uses"));
         }
     }
     for &(p, q, via) in &strict {

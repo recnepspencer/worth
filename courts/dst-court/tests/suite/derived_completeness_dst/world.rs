@@ -173,7 +173,7 @@ impl World {
         }
         for (aspect, shape) in [
             (CHAIN, "an output reached through another"),
-            (NEAREST, "a probe of the same stage"),
+            (NEAREST, "a probe of earlier ranks"),
         ] {
             if outputs.cells.keys().any(|(_, found)| *found == aspect) {
                 self.coverage.note(shape);

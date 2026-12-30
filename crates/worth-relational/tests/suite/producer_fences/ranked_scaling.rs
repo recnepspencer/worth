@@ -30,7 +30,7 @@ fn disjoint_ranked_schema() -> Schema {
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-        .derived(compute.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
+        .derived(compute.ranked(RANK, OWNER).reads_indexes())
         .build()
         .unwrap()
 }
@@ -89,10 +89,14 @@ fn chained_schema(chain: Chain, runs: &Runs) -> Schema {
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(MEASURE, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-        .derived(measure.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(
+            measure
+                .ranked(RANK, OWNER)
+                .observes(Observed::Aspect(WINNER), Reach::EarlierRanks),
+        )
         .derived(
             compute
-                .ranked_auto(RANK, OWNER, &[], &[])
+                .ranked(RANK, OWNER)
                 .footprint(MEASURE, move |score| Ok(key(score).into()))
                 .reads_indexes(),
         )
@@ -202,4 +206,63 @@ fn scheduler_visits_stay_quasi_linear_in_a_shared_footprint_chain() {
 #[test]
 fn scheduler_visits_stay_quasi_linear_in_a_discovered_chain() {
     settle_chain(Chain::Discovered);
+}
+
+#[test]
+fn ranked_emitter_boundaries_visit_only_the_closing_cut() {
+    let run = |count, recursive| {
+        let emitted = TableId::new(51);
+        let owner = SchemaAspectId::new(52);
+        let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
+        let writer = DerivedDecl::tracked(WINNER, move |r, id| {
+            let key = worth_value::InlineBytes::default();
+            let team = r.follow(id, OWNER, 0)?.unwrap();
+            r.emit(
+                emitted,
+                key.clone(),
+                vec![(owner, vec![Value::Entity(team)])],
+            )?;
+            let score = r.get(id, SCORE)?.unwrap();
+            let [Value::Int(value)] = *score else {
+                panic!()
+            };
+            r.emit_birth(
+                emitted,
+                key,
+                51,
+                worth_value::InlineBytes::try_new(value.to_le_bytes()).unwrap(),
+            )?;
+            Ok(DerivedOutput::Inline(score.to_vec()))
+        })
+        .ranked(RANK, OWNER)
+        .emits(emitted)
+        .disclosed_emission(emitted, owner);
+        let writer = if recursive {
+            writer.observes(Observed::Names(emitted), Reach::EarlierRanks)
+        } else {
+            writer
+        };
+        let schema = members_with_outputs(&[(emitted, owner)])
+            .naming(worth_relational::NamingScheme::new(51))
+            .aspect(field)
+            .derived(posting.footprint(RANK, |_| Ok(Footprint::Keys(vec![1]).into())))
+            .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
+            .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
+            .derived(writer)
+            .build()
+            .unwrap();
+        let report = settle_distinct_ranks(schema, count, ExecutionRequestPolicy::Serial);
+        assert!(report.settlement_waves >= count as usize, "{report:?}");
+        assert!(
+            report.scheduler_visits < 6 * count * u64::from(count.ilog2()),
+            "{report:?}"
+        );
+        report.scheduler_visits
+    };
+    for recursive in [false, true] {
+        let small = run(48, recursive);
+        let large = run(192, recursive);
+        assert!(large < 7 * small, "{small} -> {large}");
+    }
 }

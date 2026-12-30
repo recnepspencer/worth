@@ -127,3 +127,94 @@ fn a_lineage_crosses_ranks_in_both_directions() {
         ResolvedName::Exact(live()[0])
     );
 }
+
+#[derive(WorthProducer)]
+#[worth(producer="storage.resolve",evaluation=fresh,output=u64,reads(Rack,Parcel),required)]
+pub struct LocateDonor;
+worth_program! {
+    pub struct Donors;
+    name: "storage.donors",
+    entities: [Warehouse, Rack, Parcel],
+    actions: [Hoist],
+    producers: [LocateDonor,Load],
+    queries: [Parcels],
+    naming: [ParcelNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_late_name_donor_holds_its_readers() {
+    use std::sync::{Arc, Mutex, OnceLock};
+    for remove in [false, true] {
+        let donor = Arc::new(OnceLock::<EntityName>::new());
+        let armed = donor.clone();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let observed = calls.clone();
+        let home = Home::<Donors>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce::<LocateDonor, Rack>(move |r, id| {
+                if r.field(id, Rack::HEIGHT)? == 2 {
+                    r.field(id, Rack::PARCELS)?;
+                    if let Some(&name) = armed.get() {
+                        observed
+                            .lock()
+                            .unwrap()
+                            .push(r.resolve_name(name, NameSelection::AllDescendants)?);
+                    }
+                }
+                Ok(0)
+            })
+            .footprint(Rack::HEIGHT, |_| worth_query_decl::Footprint::Keys(vec![1]))
+            .produce_rows::<Load, Rack>(|r, id, rows| {
+                let plan = r.field(id, Rack::PARCELS)?;
+                stow(rows, r.field(id, Rack::HEIGHT)?, plan.as_str(), false)
+            })
+            .open()
+            .unwrap()
+            .0;
+        let who = principal(&home, "keeper", OWNER);
+        let s = home.session(who).unwrap();
+        let ((early, late), _) = s
+            .act::<Hoist, _>(Run::Fresh, who, None, |d| {
+                let warehouse = d.insert(Warehouse { revision: 0 })?;
+                let early = d.insert(Rack {
+                    warehouse,
+                    height: 2,
+                    parcels: text("a=first"),
+                })?;
+                let late = d.insert(Rack {
+                    warehouse,
+                    height: 90,
+                    parcels: text("b=second"),
+                })?;
+                Ok((early, late))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let pin = s.pin().unwrap();
+        let holder = |height| {
+            pin.query(Parcels)
+                .unwrap()
+                .rows()
+                .iter()
+                .map(|r| r.id().unwrap())
+                .find(|&id| pin.row(id).unwrap().shelf == height)
+                .unwrap()
+                .id()
+        };
+        let keep = holder(2);
+        donor
+            .set(pin.name_of(holder(90)).unwrap().unwrap())
+            .unwrap();
+        s.act::<Hoist, _>(Run::Fresh, who, None, |d| {
+            d.set(early, Rack::PARCELS, text("a<<a+b"))?;
+            if remove {
+                d.delete(late)
+            } else {
+                d.set(late, Rack::PARCELS, text(""))
+            }
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        assert_eq!(*calls.lock().unwrap(), [ResolvedName::Exact(keep)]);
+    }
+}

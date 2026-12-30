@@ -1,7 +1,9 @@
 //! Infer longest predecessor paths once, before publishing a schema.
-use super::{ranks::Phase, Catalog, DerivedDecl, Order, Schema};
+mod plan;
+use super::{Catalog, DerivedDecl, Order, Schema};
 use crate::rows::{directory_key, RowKey};
 use crate::{Error, RankedFootprint};
+pub(crate) use plan::{GroupSet, Plan};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -57,26 +59,6 @@ impl DerivedDecl {
     pub fn is_global_barrier(&self) -> bool {
         matches!(self.footprint, Some(Binding::GlobalBarrier(_)))
     }
-
-    /// Infer the earliest layer that sees the declared tables and output
-    /// or index aspects. Reading one's own emission means earlier ranks.
-    #[must_use]
-    pub fn ranked_auto(
-        mut self,
-        field: SchemaAspectId,
-        owner: SchemaAspectId,
-        reads: &[TableId],
-        inputs: &[SchemaAspectId],
-    ) -> Self {
-        self.order = Order::Ranked {
-            field,
-            owner,
-            stage: 0,
-        };
-        self.reads = reads.to_vec();
-        self.inputs = inputs.to_vec();
-        self
-    }
 }
 
 impl Schema {
@@ -85,10 +67,8 @@ impl Schema {
     }
 
     pub(crate) fn ranked_stage(&self, output: SchemaAspectId) -> Option<u16> {
-        match self.phase(output) {
-            Some(Phase::Ranked(stage)) => Some(stage),
-            Some(Phase::Terminal(_)) | None => None,
-        }
+        let (_, d) = self.producer(output)?;
+        matches!(d.order, Order::Ranked { .. }).then_some(d.level)
     }
 
     pub(crate) fn refined(&self) -> bool {
@@ -237,7 +217,7 @@ fn projections(c: &mut Catalog) -> Result<(), Error> {
     });
     let mut overrides = BTreeSet::new();
     for d in &c.derived {
-        let Order::Ranked { field, stage, .. } = d.order else {
+        let Order::Ranked { field, .. } = d.order else {
             continue;
         };
         let root = c
@@ -245,14 +225,22 @@ fn projections(c: &mut Catalog) -> Result<(), Error> {
             .get(&field)
             .ok_or(Error::UnknownAspect(field))?
             .table();
-        let stage = if c.refined { stage } else { 0 };
+        if d.fixed.is_some() {
+            continue;
+        }
+        let stage = if c.refined { d.level } else { 0 };
         let stages = c.footprints.entry(root).or_default();
         if let Some(binding) = &d.footprint {
-            if !overrides.insert((root, stage))
-                && !(d.is_global_barrier()
-                    && matches!(stages.get(&stage), Some(Binding::GlobalBarrier(_))))
-            {
-                return Err(Error::Schema("one footprint per root table and stage"));
+            if !overrides.insert((root, stage)) {
+                match stages.get(&stage) {
+                    Some(Binding::Projection(source, _, version))
+                        if d.footprint_binding() == Some((*source, *version)) =>
+                    {
+                        continue
+                    }
+                    Some(Binding::GlobalBarrier(_)) if d.is_global_barrier() => continue,
+                    _ => return Err(Error::Schema("one footprint per root table and stage")),
+                }
             }
             stages.insert(stage, binding.clone());
         } else {
@@ -264,59 +252,6 @@ fn projections(c: &mut Catalog) -> Result<(), Error> {
         }
     }
     Ok(())
-}
-
-fn dependencies(
-    c: &Catalog,
-    d: &DerivedDecl,
-    table: TableId,
-) -> Result<BTreeSet<SchemaAspectId>, Error> {
-    let mut deps = BTreeSet::new();
-    if let Some((source, _)) = d.footprint_binding() {
-        deps.insert(source);
-    }
-    if let Some(&writer) = c.emitted.get(&table) {
-        deps.insert(writer);
-    }
-    for &t in &d.reads {
-        if let Some(&writer) = c.emitted.get(&t)
-            && !matches!(c.phases.get(&writer), Some(Phase::Terminal(_)))
-            && writer != d.output
-        {
-            deps.insert(writer);
-        }
-    }
-    // A managed index can be fed by a ranked scalar directly or by
-    // a fixed projection of several such outputs on the read table.
-    for index in &c.indexes {
-        let id = index.aspect();
-        let Some(a) = c.aspects.get(&id).filter(|a| d.reads.contains(&a.table())) else {
-            continue;
-        };
-        for &source in std::iter::once(&id).chain(a.index_sources()) {
-            if source != d.output && matches!(c.phases.get(&source), Some(Phase::Ranked(_))) {
-                deps.insert(source);
-            }
-        }
-    }
-    for input in &d.inputs {
-        let a = c.aspects.get(input).ok_or(Error::UnknownAspect(*input))?;
-        if let Some(&writer) = c.emitted.get(&a.table()) {
-            deps.insert(writer);
-        }
-        for source in std::iter::once(input).chain(a.index_sources()) {
-            if matches!(c.phases.get(source), Some(Phase::Ranked(_))) {
-                deps.insert(*source);
-            }
-        }
-        if a.index_sources().is_empty()
-            && !matches!(c.phases.get(input), Some(Phase::Ranked(_)))
-            && !c.indexes.iter().any(|index| index.aspect() == *input)
-        {
-            return Err(Error::Schema("expected a ranked upstream producer"));
-        }
-    }
-    Ok(deps)
 }
 
 fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
@@ -342,7 +277,9 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
                 Some(table)
             }
             Order::Ranked { field, .. }
-                if matches!(c.phases.get(&source), Some(Phase::Ranked(_))) =>
+                if c.derived
+                    .iter()
+                    .any(|p| p.output == source && matches!(p.order, Order::Ranked { .. })) =>
             {
                 c.aspects.get(&field).map(|a| a.table())
             }
@@ -361,52 +298,9 @@ fn subject(c: &Catalog, d: &DerivedDecl) -> Result<TableId, Error> {
 }
 
 pub(super) fn bind(c: &mut Catalog) -> Result<(), Error> {
-    let mut pending = BTreeMap::new();
-    let mut children = BTreeMap::<_, Vec<_>>::new();
-    let mut ready = BTreeSet::new();
-    let mut levels = BTreeMap::<_, u16>::new();
-    for (i, d) in c.derived.iter().enumerate() {
-        let table = subject(c, d)?;
-        let Order::Ranked { .. } = d.order else {
-            continue;
-        };
-        let deps = dependencies(c, d, table)?;
-        for &writer in &deps {
-            if !matches!(c.phases.get(&writer), Some(Phase::Ranked(_))) {
-                return Err(Error::Schema("unranked stage input"));
-            }
-            children.entry(writer).or_default().push(d.output);
-        }
-        if deps.is_empty() {
-            ready.insert(d.output);
-        }
-        levels.insert(d.output, 0);
-        pending.insert(d.output, (i, deps.len()));
+    for d in &c.derived {
+        subject(c, d)?;
     }
-    while let Some(id) = ready.pop_first() {
-        let missing = || Error::Schema("missing producer");
-        let (i, _) = pending.remove(&id).ok_or_else(missing)?;
-        let level = levels.get(&id).copied().ok_or_else(missing)?;
-        let d = c.derived.get_mut(i).ok_or_else(missing)?;
-        if let Order::Ranked { stage, .. } = &mut d.order {
-            *stage = level;
-            c.phases.insert(id, Phase::Ranked(level));
-        }
-        for next in children.remove(&id).unwrap_or_default() {
-            let next_level = level
-                .checked_add(1)
-                .ok_or(Error::Schema("stage overflow"))?;
-            let at = levels.entry(next).or_default();
-            *at = (*at).max(next_level);
-            let (_, count) = pending.get_mut(&next).ok_or(Error::ProducerStageCycle)?;
-            *count -= 1;
-            if *count == 0 {
-                ready.insert(next);
-            }
-        }
-    }
-    if !pending.is_empty() {
-        return Err(Error::ProducerStageCycle);
-    }
+    c.plan = Plan::bind(c)?;
     projections(c)
 }

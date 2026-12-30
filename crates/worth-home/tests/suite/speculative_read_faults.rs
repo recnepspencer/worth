@@ -144,7 +144,7 @@ fn schema(reads: &Arc<Mutex<Reads>>) -> Schema {
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(worth_value::Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(place.ranked_auto(NAMED, POINTS, &[], &[]).reads_indexes())
+        .derived(place.ranked(NAMED, POINTS).reads_indexes())
         .index(IndexDecl::Ordered {
             aspect: WALKED,
             field: 0,

@@ -107,6 +107,7 @@ pub(super) fn materialize(
                     (output.cell().cloned(), emitted.clone()),
                 )?
             {
+                names.outputs.insert(aspect);
                 continue;
             }
             if declared.keyed() && !declared.has_children() {

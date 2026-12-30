@@ -6,7 +6,7 @@
 use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_home::Home;
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Schema, MAIN};
+use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Observed, Reach, Schema, MAIN};
 use worth_store::RamDisk;
 use worth_value::Value;
 
@@ -67,8 +67,14 @@ fn sheet() -> Schema {
         .aspect(AspectDecl::fields(LABEL, CELL, &open_field))
         .aspect(AspectDecl::fields(SUM, TOTALS, &open_field))
         .aspect(AspectDecl::fields(GRAND, TOTALS, &open_field))
-        .derived(DerivedDecl::tracked(SUM, sum_of(VALUE)))
-        .derived(DerivedDecl::tracked(GRAND, sum_of(SUM)))
+        .derived(
+            DerivedDecl::tracked(SUM, sum_of(VALUE))
+                .observes(Observed::Aspect(VALUE), Reach::Settled),
+        )
+        .derived(
+            DerivedDecl::tracked(GRAND, sum_of(SUM))
+                .observes(Observed::Aspect(SUM), Reach::Settled),
+        )
         .build()
         .expect("the sheet schema is valid")
 }

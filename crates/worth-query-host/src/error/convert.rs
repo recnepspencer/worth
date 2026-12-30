@@ -26,7 +26,7 @@ impl From<worth_relational::Error> for Error {
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::BrokenReference(b) => Self::BrokenReference(b),
             Rel::ContestedKey { row, subject } => Self::ContestedKey { row, subject },
-            Rel::ProducerStageCycle => Self::ProducerStageCycle,
+            Rel::ProducerOrder { problem, path } => Self::ProducerOrder { problem, path },
             Rel::Producer(reason) => Self::ProducerRefused {
                 reason: reason.into(),
             },

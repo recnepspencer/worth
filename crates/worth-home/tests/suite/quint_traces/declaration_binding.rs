@@ -41,7 +41,8 @@ fn schema(change: &str) -> Schema {
         builder = builder.aspect(AspectDecl::field(id, NODE, FieldPolicy::Open));
     }
     let outputs: &[_] = match change {
-        "swap" => &[ROUND, LENGTH],
+        "swap" => &[ROUND, SQUARE],
+        "permuted" => &[ROUND, LENGTH],
         "insert" => &[SQUARE, LENGTH, ROUND],
         _ => &[LENGTH, ROUND],
     };
@@ -128,7 +129,7 @@ fn each_recovery_prefix_binds_the_program_slots_and_producer_ordinals() {
                 record(change, error.is_none(), -1, false);
             }
         }
-        let (recovered, report) = open("open").unwrap();
+        let (recovered, report) = open("permuted").unwrap();
         assert_eq!(report.from_checkpoint, prefix != "wal");
         assert_eq!(report.checkpoint_loads, 0);
         assert_eq!(report.replayed > 0, prefix != "checkpoint");
@@ -262,7 +263,12 @@ fn a_matching_manifest_does_not_excuse_missing_extra_or_wrong_cold_slots() {
 #[test]
 fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
     let unnamed = Derivation::new(Domain::Name).framed(b"program").finish();
-    let empty = Derivation::new(Domain::Declarations).u64(0).u64(0).finish();
+    let empty = Derivation::new(Domain::Declarations)
+        .u64(0)
+        .u64(0)
+        .fixed(b"producer-plan-v1")
+        .u64(0)
+        .finish();
     let expected = [unnamed, empty].concat();
     let disk = RamDisk::new();
     let schema = Schema::builder().build().unwrap();

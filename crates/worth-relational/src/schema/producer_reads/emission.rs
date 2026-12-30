@@ -348,7 +348,7 @@ impl DerivedReads<'_, '_> {
         scheme: u32,
         occurrence: InlineBytes,
     ) -> Result<(), Unproduced> {
-        if !matches!(self.position, Some(super::rank::Position::Terminal(_)))
+        if self.position.is_some()
             || !self.schema.disclosed_output(table)
             || occurrence.as_bytes().is_empty()
         {

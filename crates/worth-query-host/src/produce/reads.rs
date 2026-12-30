@@ -76,13 +76,11 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// declares it and `id` is the subject or its entity is in a class.
     fn layout<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
         self.check_table(E::ENTITY.table())?;
-        let layout = self.inputs.layouts.get(&E::ENTITY.table()).ok_or_else(|| {
-            Unproduced::refused(format!(
-                "producer `{}` read `{}`, which its `reads` does not declare",
-                self.producer,
-                E::ROW_NAME
-            ))
-        })?;
+        let layout = self
+            .inputs
+            .layouts
+            .get(&E::ENTITY.table())
+            .ok_or_else(|| self.reads.borrow_mut().out_of_order())?;
         if !self.declares::<E>() {
             return Err(Unproduced::refused(
                 "producer read a different row declaration",
@@ -237,12 +235,17 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     fn predicate<I: WorthIndex<On: WorthEntity>>(
-        &self,
+        &mut self,
         probe: &IndexProbe,
     ) -> Result<crate::schema::Predicate, Unproduced> {
         self.check_table(I::On::ENTITY.table())?;
         let name = I::INDEX.name();
-        let (_, index) = (self.inputs.indexes.get(name))
+        let index = self
+            .inputs
+            .indexes
+            .get(name)
+            .ok_or_else(|| self.reads.borrow_mut().out_of_order())?;
+        let (_, index) = Some(index)
             .filter(|(decl, index)| {
                 *decl == I::INDEX
                     && index.table == I::On::ENTITY.table()
@@ -390,8 +393,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         Ok(self.reads.borrow_mut().reaches(&plan, from.id(), to.id())?)
     }
 
-    /// Direct targets in entity order. Both endpoint types must be in
-    /// `reads`. The dependency includes the empty adjacency range.
+    /// Direct targets in entity order. Include both endpoints in `reads`.
+    /// For an emitted relation, include the relation too so its writer
+    /// completes before an unranked reader, even for an empty range.
     pub fn neighbors<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
@@ -422,9 +426,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             ));
         }
         if !self.inputs.layouts.contains_key(&E::ENTITY.table()) || !self.declares::<E>() {
-            return Err(Unproduced::refused(
-                "producer reads must declare both endpoints",
-            ));
+            return Err(self.reads.borrow_mut().out_of_order());
         }
         entities(
             self.reads

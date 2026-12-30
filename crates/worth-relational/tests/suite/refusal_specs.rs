@@ -116,7 +116,7 @@ every_variant! {
     Error::MissingRankedFootprint {..} => Error::MissingRankedFootprint {output: worth_id::SchemaAspectId::new(1),root:worth_id::TableId::new(1)},
     Error::BrokenReference(_) => Error::BrokenReference(worth_relational::BrokenReference { row:"r",field:"f",subject:entity(),breach:worth_relational::ReferenceBreach::Missing }),
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:entity() },
-    Error::ProducerStageCycle => Error::ProducerStageCycle,
+    Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::DerivedCycle { .. } => Error::DerivedCycle { entity: entity(), output: SchemaAspectId::new(3) },
     Error::CoDisclosedGrant { .. } => Error::CoDisclosedGrant { entity: entity() },
     Error::ExpectationFailed { .. } => Error::ExpectationFailed { entity: entity() },

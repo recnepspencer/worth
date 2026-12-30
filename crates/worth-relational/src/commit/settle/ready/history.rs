@@ -13,23 +13,20 @@ impl DerivedState {
         indexes: &IndexSet,
         work: &Work,
     ) -> Result<u64, Error> {
-        if !schema.staged_indexes() {
-            self.graph
-                .settle_eager(work)
-                .map_err(crate::derived::signal)?;
-            return Ok(0);
-        }
         let mut ready = OrderedReady::new();
         ready.seed(self, schema, rows, None)?;
         let parents = Parents::new(rows, None);
         let mut report = DerivedReport::default();
         while self.has_unsettled() {
-            let settled = ready.settle_first(
-                self,
-                schema,
-                (rows, indexes, &parents),
-                (work, false),
+            let mut wave = ready.frontier(schema, std::iter::empty(), true)?;
+            ready.canonical(self, &mut wave.nodes);
+            let (settled, _) = self.settle_bucket(
+                &wave.nodes,
+                (rows, indexes),
+                work,
                 &mut report,
+                false,
+                (&parents, &Default::default()),
             )?;
             if settled.is_empty() {
                 return Err(Error::Corrupt("no dispatchable historical producer"));

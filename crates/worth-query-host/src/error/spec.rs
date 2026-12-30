@@ -71,7 +71,7 @@ impl Error {
             Self::Schema { .. } => ErrorSpec::new("HOST_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare an explicit global barrier."),
             Self::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
             Self::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),
-            Self::ProducerStageCycle => ErrorSpec::new("HOST_STAGE_CYCLE", Validation, FINAL, ORACLE, 422, "Remove the cyclic producer dependency."),
+            Self::ProducerOrder {..} => ErrorSpec::new("HOST_PRODUCER_ORDER", Validation, FINAL, ORACLE, 422, "Remove the cyclic producer dependency."),
             Self::ProducerRefused { .. } => ErrorSpec::new("HOST_PRODUCER_REFUSED", Validation, FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
             Self::Formula { .. } => ErrorSpec::new("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),
             Self::OutsideFootprint { .. } => ErrorSpec::new("HOST_OUTSIDE_FOOTPRINT", Validation, FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),

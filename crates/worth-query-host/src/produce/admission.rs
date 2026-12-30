@@ -12,6 +12,20 @@ impl ProducerRegistry {
         subject: &EntityDecl,
     ) -> Result<(), Error> {
         let name = decl.name();
+        for &table in decl.earlier_tables() {
+            let supplier = self
+                .registered
+                .values()
+                .find(|r| r.decl.emitted().any(|e| e == table));
+            if decl.read_set().iter().filter(|&&t| t == table).count() != 1
+                || supplier.is_none_or(|r| decl.upstream().contains(&r.decl.name()))
+            {
+                return Err(Error::unsupported(
+                    name,
+                    "reads_earlier requires a distinct ranked input",
+                ));
+            }
+        }
         if !decl.is_required() {
             return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with PinnedSnapshot::produce"));
         }

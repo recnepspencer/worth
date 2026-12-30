@@ -1,5 +1,4 @@
-//! A crate lands a wave before the shelf that reads it runs again, so one
-//! commit can hold two plans of one shelf. Only the last one names parcels.
+//! The crate writer closes before the shelf reads it. Only the final plan runs.
 use super::*;
 
 /// Gives shelves new plans and the first shelf a crate, in one commit.
@@ -24,7 +23,7 @@ fn a_parcel_dropped_by_the_next_wave_is_no_parent_and_leaves_no_name() {
     }
     w.runs.lock().unwrap().clear();
     crated(&w, &[brief]).unwrap();
-    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[0].id()), Some(&2));
+    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[0].id()), Some(&1));
     let live: Vec<_> = parcels(&w.s).into_values().collect();
     assert_eq!(live, ["0/stays"]);
     // No retired `b` was recorded, so this one is new and not restored.

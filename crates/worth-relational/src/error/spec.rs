@@ -136,7 +136,7 @@ impl Error {
             Self::Producer(_) => ErrorSpec::new("REL_PRODUCER", Validation, FINAL, ORACLE, 500, "Fix the derived output producer that refused."),
             Self::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
             Self::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),
-            Self::ProducerStageCycle => ErrorSpec::new("REL_STAGE_CYCLE", GraphLaw, FINAL, ORACLE, 422, "Break the producer stage cycle."),
+            Self::ProducerOrder {..} => ErrorSpec::new("REL_PRODUCER_ORDER", GraphLaw, FINAL, ORACLE, 422, "Break the producer stage cycle."),
             Self::DerivedCycle { .. } => ErrorSpec::new("REL_DERIVED_CYCLE", GraphLaw, FINAL, ORACLE, 422, "Break the cycle: no derived output may read itself through other outputs."),
             Self::CoDisclosedGrant { .. } => ErrorSpec::new("REL_CO_DISCLOSED_GRANT", Validation, FINAL, SAFE, 422, "Grant or deny on the owner the entity is disclosed with."),
             Self::ExpectationFailed { .. } => ErrorSpec::new("REL_EXPECTATION_FAILED", Stale, FINAL, ORACLE, 412, "Re-read the entity and state a precondition that holds."),

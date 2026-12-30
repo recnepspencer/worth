@@ -27,7 +27,9 @@ mod mint_order;
 mod posture;
 mod reference;
 pub(crate) use reference::{admit_references, ReferenceAdmission};
+mod settlement;
 mod spill;
+pub(crate) use settlement::{population_ready, strict_input};
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};

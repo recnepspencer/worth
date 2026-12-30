@@ -88,6 +88,7 @@ MERGE_REVIEW_INPUTS = (
 )
 RANKED_COHORT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/boundary.rs",
+    "crates/worth-relational/src/commit/emissions/boundary/writers.rs",
     "crates/worth-relational/src/commit/emissions/cohort.rs",
     "crates/worth-relational/src/commit/emissions/handoff.rs",
     "crates/worth-relational/src/commit/settle/names.rs",

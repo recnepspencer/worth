@@ -262,9 +262,9 @@ fn identity_cycle_accepts_only_identity_edges() {
 }
 
 #[test]
-fn a_cohort_cannot_cross_a_manual_stage_or_an_after_edge() {
+fn a_cohort_cannot_contain_a_scalar_dependency() {
     const ORDERED: &[worth_query_decl::ProducerDecl] = &[
-        Edges::PRODUCER.after(&["rim.uses"]),
+        Edges::PRODUCER.uses(&["rim.uses"]),
         Uses::PRODUCER,
         Inspect::PRODUCER,
     ];
@@ -274,13 +274,9 @@ fn a_cohort_cannot_cross_a_manual_stage_or_an_after_edge() {
         .unwrap_err()
         .to_string();
     assert!(
-        error.contains("after") && error.contains("rim.edges") && error.contains("rim.uses"),
+        error.contains("value read uses")
+            && error.contains("rim.edges")
+            && error.contains("rim.uses"),
         "{error}"
     );
-    let result = Home::<Rim>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_terminal_rows::<Edges, Definition>(1, |_, _, _| Ok(0))
-        .produce_terminal_rows::<Uses, Definition>(2, |_, _, _| Ok(0))
-        .produce::<Inspect, BoundaryUse>(|_, _| Ok(0))
-        .open();
-    assert!(result.err().unwrap().to_string().contains("later stage"));
 }

@@ -1,21 +1,12 @@
-//! Canonical publication and unindexed settlement passes.
-use std::collections::{BTreeMap, BTreeSet};
+//! Canonical publication of settled nodes and their row and index changes.
+use std::collections::BTreeSet;
 
-use worth_exec::Work;
-use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::NodeId;
 
 use super::{fence_reads, materialize, DerivedReport, Error, Pending, Stages, Target, Tx};
-use crate::derived::{signal, Demand, DerivedState};
-use crate::indexes::IndexSet;
-use crate::rows::{RowChange, RowSpace};
-use crate::schema::{ProducerFailure, Schema};
 
-pub(super) fn staged(indexes: &Option<IndexSet>) -> Result<&IndexSet, Error> {
-    indexes
-        .as_ref()
-        .ok_or(Error::Corrupt("missing staged indexes"))
-}
+use crate::rows::{RowChange, RowSpace};
+use crate::schema::ProducerFailure;
 
 pub(super) struct Publication<'a> {
     pub(super) tx: &'a mut Tx,
@@ -30,50 +21,45 @@ impl Publication<'_> {
         &mut self,
         stages: &mut Stages<'_>,
         mut touched: Vec<NodeId>,
-        changed: Vec<NodeId>,
+        cutoffs: &[NodeId],
         refusals: Option<&mut Vec<Target>>,
     ) -> Result<bool, Error> {
         let state = &mut stages.state;
         let schema = &self.tx.schema;
-        if stages.indexes.is_some() {
-            let demand = Demand::Extend(&stages.materialized.1);
-            if state.expand(schema, demand, &touched, self.clock, stages.observes)? {
-                return Ok(false);
-            }
-            // Hydrate the entire attempt first. A refused read can be
-            // missing a cold binding or a posting from a successful peer.
-            if let Some(deferred) = refusals {
-                touched.retain(|&node| {
-                    if let Ok(Some(Err(ProducerFailure::Refused(_)))) = state.graph.peek(node)
-                        && let Some(target) = state.target_of(node)
-                    {
-                        deferred.push(target);
-                        return false;
-                    }
-                    true
-                });
-            }
-            for woken in state.wake_readers_of(touched.iter().copied()) {
-                if let Some(node) = state.declare_for_phase(
-                    schema,
-                    &stages.materialized.1,
-                    woken,
-                    stages.observes,
-                )? {
-                    if let Some(delta) = &mut stages.entered {
-                        delta.push(node);
-                    }
-                    stages.ready_entered.push(node);
+        let demand = &stages.materialized.1;
+        let retry = state.expand(schema, demand, &touched)?;
+        // Equality stops propagation only once the answer has all its
+        // suppliers. A discarded cold read cannot also claim a cutoff.
+        let accepted = cutoffs
+            .iter()
+            .filter(|node| retry.as_ref().is_none_or(|set| !set.contains(node)));
+        self.report.cut_off += worth_id::usize_to_u64(accepted.count());
+        if retry.is_some() {
+            return Ok(false);
+        }
+        // Hydrate the entire attempt first. A refused read can be
+        // missing a cold binding or a posting from a successful peer.
+        if let Some(deferred) = refusals {
+            touched.retain(|&node| {
+                if let Ok(Some(Err(ProducerFailure::Refused(_)))) = state.graph.peek(node)
+                    && let Some(target) = state.target_of(node)
+                {
+                    deferred.push(target);
+                    return false;
                 }
+                true
+            });
+        }
+        for woken in state.wake_readers_of(touched.iter().copied()) {
+            if let Some(node) =
+                state.declare_for_phase(schema, &stages.materialized.1, woken, stages.observes)?
+            {
+                stages.ready_entered.push(node);
             }
         }
         fence_reads(self.tx, state, &touched)?;
         // Reconcile even equal results against a rebased or replayed head.
-        touched.extend(changed);
-        if stages.entered.is_none() {
-            touched.sort_unstable();
-            touched.dedup();
-        }
+
         for node in touched.iter().copied() {
             if let Some(target) = state.target_of(node) {
                 state.touch(target);
@@ -89,16 +75,14 @@ impl Publication<'_> {
             crate::rows::phase_stamp(self.clock, stages.phase),
         )?;
         if let Some(nodes) = spawned {
-            if let Some(delta) = &mut stages.entered {
-                delta.extend_from_slice(&nodes);
-            }
             stages.ready_entered.extend(nodes);
         }
         if used_phase {
+            self.report.phases += 1;
             stages.phase = next_phase(stages.phase)?;
         }
         let canonical = stages.canonical;
-        let advanced = stages.advance(self.tx, |tx, s| {
+        stages.advance(self.tx, |tx, s| {
             let schema = tx.schema.clone();
             let mut retracted_by_decl = std::collections::BTreeMap::<u32, u64>::new();
             for row in &retired {
@@ -123,69 +107,8 @@ impl Publication<'_> {
             }
             materialize(tx, &mut s.state, &touched, self.names, canonical, s.work)
         })?;
-        // A reader this wave woke, or declared, waits for the names it planned.
-        stages
-            .state
-            .hold_unnamed(&self.tx.schema, self.names.unnamed())?;
-        Ok(advanced || stages.indexes.is_some())
+        Ok(true)
     }
-}
-
-pub(super) fn settle_passes(
-    state: &mut DerivedState,
-    schema: &Schema,
-    (authored, changes, clock): (&RowSpace, &[RowChange], u64),
-    work: &Work,
-    observes: &dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>,
-    (report, canonical): (&mut DerivedReport, bool),
-) -> Result<(Vec<NodeId>, Vec<NodeId>), Error> {
-    let (mut touched, mut changed) = (Vec::new(), Vec::new());
-    loop {
-        let unsettled = state.unsettled();
-        let waves = state.adopt_rehearsed(&unsettled, authored, work)?;
-        let settled = state
-            .graph
-            .settle_eager(work)
-            .map_err(|error| refusal(state, schema, error))?;
-        if state.expand(schema, Demand::Replay(changes), &unsettled, clock, observes)? {
-            touched.clear();
-            changed.clear();
-            continue;
-        }
-        // However many waves reused an answer, it is one pass over the graph.
-        report.phases += 1;
-        report.settlement_waves += 1;
-        report.max_in_flight = report.max_in_flight.max(1);
-        touched.extend(unsettled);
-        let mut woken = BTreeMap::new();
-        let replay = waves
-            .iter()
-            .map(|(wave, records)| (wave, Some(records.as_slice())));
-        for (settled, records) in replay.chain([(&settled, None)]) {
-            state.record_settlement(settled, report, canonical, records);
-            woken.extend(state.wake_readers_of(settled.changed().iter().copied()));
-            changed.extend_from_slice(settled.changed());
-        }
-        if woken.is_empty() {
-            return Ok((touched, changed));
-        }
-        for target in woken {
-            state.declare_for_phase(schema, authored, target, observes)?;
-        }
-    }
-}
-
-fn refusal(state: &DerivedState, schema: &Schema, error: worth_signal::StoreFault<Error>) -> Error {
-    if let worth_signal::StoreFault::Domain(worth_signal::Error::Cycle { node }) = error
-        && let Some(Target(decl, entity, _)) = state.target_of(node)
-        && let Ok(declared) = schema.numbered(decl)
-    {
-        return Error::DerivedCycle {
-            entity,
-            output: declared.output,
-        };
-    }
-    signal(error)
 }
 
 pub(super) fn next_phase(phase: u16) -> Result<u16, Error> {

@@ -15,12 +15,12 @@ pub struct Member {
 
 #[derive(WorthProducer)]
 #[worth(producer="assembly.scout",evaluation=fresh,output=u64,reads(Member,Tag),
-    required,emits(Tag),rank=Member::POSITION,owner=Member::FRAME)]
+    reads_earlier(Stud),required,emits(Tag),rank=Member::POSITION,owner=Member::FRAME)]
 pub struct Scout;
 
 #[derive(WorthProducer)]
 #[worth(producer="assembly.scouted_layout",evaluation=fresh,output=u64,reads(Member,Tag,Stud),
-    required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+    uses(Scout),required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
 pub struct ScoutedLayout;
 
 #[derive(WorthAction)]
@@ -209,14 +209,23 @@ fn a_departure_at_final_close_detaches_even_when_the_target_is_republished() {
 }
 
 pub(super) fn withdraw(republish: bool) -> Observation {
+    // The rank posting precedes Layout. The identity-only requester can
+    // run in the posting wave and must stay frozen until Layout publishes.
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let requested = Arc::new(AtomicBool::new(false));
+    let seen = requested.clone();
     let home = Home::<Annotated>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Layout, Member>(|r, id, rows| {
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            assert!(
+                seen.load(Ordering::SeqCst),
+                "identity target ordered callbacks"
+            );
             let position = r.field(id, Member::BIAS)?;
             rows.put(PlanKey::word("s"), NewStud { position })?;
             Ok(position)
         })
-        .produce_rows::<Annotate, Frame>(|r, id, rows| {
+        .produce_rows::<Annotate, Frame>(move |r, id, rows| {
             let revision = r.field(id, Frame::REVISION)?;
             for (key, number) in [("n1", 1), ("n2", 2)] {
                 if number > revision {
@@ -224,6 +233,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
                     rows.put(PlanKey::word(key), NewNote { number, stud })?;
                 }
             }
+            requested.store(true, Ordering::SeqCst);
             Ok(revision)
         })
         .open()

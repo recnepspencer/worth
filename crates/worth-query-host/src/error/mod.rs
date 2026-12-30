@@ -138,7 +138,10 @@ pub enum Error {
         producer: &'static str,
     },
     /// The declared inputs of ranked producers contain a cycle.
-    ProducerStageCycle,
+    ProducerOrder {
+        problem: crate::OrderProblem,
+        path: Box<[crate::DependencyStep]>,
+    },
     /// The ranked producer lacks its required scheduling projection.
     Schema {
         producer: &'static str,
@@ -247,7 +250,7 @@ impl fmt::Display for Error {
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
-            Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
+            Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),

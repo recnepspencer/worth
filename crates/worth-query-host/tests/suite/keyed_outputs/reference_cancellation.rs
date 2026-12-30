@@ -11,7 +11,7 @@ use worth_id::{SchemaAspectId, TableId};
 use worth_query_host::{RamDisk, RamMedia, ScopeKey, MAIN};
 use worth_relational::{
     settle_unsealed, AspectDecl, DerivedDecl, DerivedOutput, EmittedEndpoint, LinkedInput,
-    LinkedTarget, RelationDecl, Schema, UniqueDecl,
+    LinkedTarget, Observed, Reach, RelationDecl, Schema, UniqueDecl,
 };
 use worth_value::{GraphLaw, InlineBytes, Value, WorthBinaryValue};
 
@@ -78,6 +78,7 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
         at(&first, Cut::Collected);
         Ok(DerivedOutput::Inline(vec![Value::Int(1)]))
     })
+    .observes(Observed::Aspect(DENSE), Reach::Settled)
     .linked_input(CONTROL)
     .emits(ITEM)
     .disclosed_emission(ITEM, OWNER)
@@ -90,7 +91,8 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
         let fields = r.get(item, NEXT)?.unwrap().to_vec();
         at(&last, Cut::Bound);
         Ok(DerivedOutput::Inline(fields))
-    });
+    })
+    .observes(Observed::Aspect(NEXT), Reach::Settled);
     let one = GraphLaw::Cardinality {
         max_out: Some(1),
         max_in: None,
