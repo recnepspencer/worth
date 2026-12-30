@@ -63,7 +63,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 6] = [
         path: "tests/suite/ui/undeclared_admission.rs",
         expected_snippets: &[
             "error[E0277]: `Desk` does not declare `Stray` as `worth_query_decl::Action`",
-            "Listed<worth_query_decl::Action, Stray>",
+            "ListedIn<Desk, worth_query_decl::Action>",
         ],
     },
     CompileFailCase {
