@@ -63,6 +63,7 @@ every_variant! {
     Error::ReservedCluster(_) => Error::ReservedCluster(u64::MAX),
     Error::InvalidInitialOwner(_) => Error::InvalidInitialOwner("empty key"),
     Error::Schema(_) => Error::Schema("a naming scheme is declared twice"),
+    Error::Frozen { .. } => Error::Frozen { owner: entity() },
     Error::ClassMoveLimit { .. } => Error::ClassMoveLimit { entity: entity(), limit: 1 },
     Error::Law { .. } => Error::Law { law: GraphBreach::Acyclicity, entity: entity() },
     Error::OneOf { .. } => Error::OneOf { entity: entity() },

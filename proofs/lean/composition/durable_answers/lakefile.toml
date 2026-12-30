@@ -1,0 +1,10 @@
+name = "durable_answers"
+version = "0.1.0"
+defaultTargets = ["FrozenClass"]
+
+[[lean_lib]]
+name = "FrozenClass"
+
+[[lean_lib]]
+name = "ClassOwnerProjection"
+srcDir = "../../HostSoundness"

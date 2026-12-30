@@ -89,6 +89,7 @@ struct Catalog {
     policy: RebacPolicy,
     /// The co-disclosure classes, shared with every derived producer.
     classes: Arc<CoDisclosure>,
+    freezes: BTreeMap<TableId, disclosure::Freeze>,
     schemes: Vec<NamingScheme>,
     /// Every branch policy a protection may name, by id.
     policies: BTreeMap<BranchPolicyId, BranchPolicyDecl>,
@@ -345,6 +346,7 @@ impl SchemaBuilder {
 }
 
 fn validate(catalog: &Catalog) -> Result<(), Error> {
+    disclosure::validate_freezes(catalog)?;
     worth_schema::validate_schemes(&catalog.schemes, &catalog.tables)?;
     (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
     worth_schema::validate_shapes(

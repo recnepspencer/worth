@@ -1,0 +1,5 @@
+error: declare frozen_when on the class root
+  --> tests/suite/ui/freeze_child.rs:18:56
+   |
+18 | #[worth(entity = "freeze.note", disclosed_with = Item, frozen_when(STATE = State::Released))]
+   |                                                        ^^^^^^^^^^^

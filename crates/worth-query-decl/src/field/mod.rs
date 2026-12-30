@@ -262,6 +262,8 @@ pub trait __DerivedFieldMarker {}
 )]
 // v2-guard: law-trait
 pub trait FieldType: Sized + __DerivedFieldMarker {
+    /// True only for an explicitly tagged enum codec.
+    const IS_ENUM: bool = false;
     const REFERENCE_TARGET: Option<std::any::TypeId> = None;
     const REFERENCE_CONTENT: crate::References = crate::References::Unknown;
     const SHAPE: FieldShape;

@@ -498,6 +498,20 @@ roots, predicate tracking and exact spatial refinement. A disclosed attempt
 filters hits and prior endpoints under its opening authority. The writer
 fence repeats even empty predicates on the landing head.
 
+A class root may declare `frozen_when(STATE = ItemState::Released)`.
+Home binds the root, state field and encoded variant to the declaration
+fingerprint. Relational checks the effective authored delta after settlement
+for actions, merges, cherry-picks and reverts. A fast-forward checks the
+receiving head against the proposed tip under the same writer fence.
+For each changed row and outgoing relation, including identified payloads,
+the check follows the source’s `disclosed_with` chain on both sides.
+If either image of the root is frozen, only its state may change within
+that class. Thawing and editing therefore require separate commits.
+The check records the parent state and ownership reads for rebase.
+A visible owner is named in `Error::Frozen { owner }`. Incoming references
+from outside the class and recomputed outputs remain independent.
+A commit pin still identifies the historical contents.
+
 A branch policy's gates (`WorthGate`) decide movements of a governed
 branch's ref, undo and redo included, in the same fence. The audit-only
 commit for emergency elevation is exempt so a responder can obtain a

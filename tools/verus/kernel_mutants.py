@@ -231,6 +231,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("relational: a report moves a settled effect", "relational", "idempotency.rs",
      "            (Standing::Completed, _) | (Standing::Failed, _) | (Standing::Cancelled, _) => {",
      "            (Standing::Completed, _) | (Standing::Failed, _) => {"),
+    ("query_host: thaw and edit in a single commit", "query_host", "frozen.rs",
+     "        !changed || !(old_frozen || new_frozen)", "        !changed || !new_frozen"),
     ("query_host: a posture move held back by the watch policy", "query_host", "pacer_kernel.rs",
      "if first || retry || posture_moved {", "if first || retry {"),
     ("query_host: a discarded page not retried at once", "query_host", "pacer_kernel.rs",
