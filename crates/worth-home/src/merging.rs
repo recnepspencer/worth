@@ -118,7 +118,16 @@ impl Home {
         let manual = tx.transition().manual_merge(blind);
         let schema = &self.shared.schema;
         let derived: BTreeSet<_> = schema.derived().iter().map(|decl| decl.output()).collect();
-        tx.import_slots(keys, rows)?;
+        let (replay, reuse, capture) = match planning {
+            Planning::Replay { selected, cleanup } => (Some((selected, cleanup)), None, None),
+            Planning::Reuse(plan) => (None, Some(plan), None),
+            Planning::Capture(slot) => (None, None, Some(slot)),
+            Planning::Compute => (None, None, None),
+        };
+        // Replay history is evidence for import only. A pick or revert
+        // still has one commit parent and a single-branch clock.
+        let (selected, replay) = replay.unzip();
+        tx.import_slots(keys, rows, selected)?;
         let mut keys = authored::select(
             schema,
             keys,
@@ -137,12 +146,6 @@ impl Home {
             manual,
             target_descends,
             single_parent: !tx.is_merging(),
-        };
-        let (replay, reuse, capture) = match planning {
-            Planning::Replay(cleanup) => (Some(cleanup), None, None),
-            Planning::Reuse(plan) => (None, Some(plan), None),
-            Planning::Capture(slot) => (None, None, Some(slot)),
-            Planning::Compute => (None, None, None),
         };
         let retired = witnessed::Retirements::defer(schema, &sides, &mut keys, replay.as_ref())?;
         let mut outcome = match reuse {

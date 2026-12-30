@@ -28,6 +28,24 @@ The two application facades remain `worth-query-decl` and `worth-query-host`.
 
 ### Stored references and linked inputs
 
+`constraints/cascade.rs::deletion_set` and
+`constraints/withdrawal.rs::withdrawn` form one rule. Cascade skips
+producer relations while their writers can still replace their requests.
+Only a departing anchor or its writer’s complete diff can remove an edge.
+After claims settle, the surviving incident roles must still reach the
+opening address and life, or have a newly bound request. For an incoming
+anchor the native outgoing range supplies the reverse lookup.
+
+The bound field identifies the opening holder whose ownership record
+contains the full key. A relation-only keyed edge records the request in
+the anchor’s ownership row. The suffix starts with a positive association
+count and a one-byte version (1), followed by triples of relation, opposite
+ID and key ordered by relation and opposite ID. The count distinguishes
+the suffix from a keeper key and detects truncated triples. An empty set
+has no suffix. Replay checks the complete request against both halves of
+the edge and the ownership record.
+
+
 `worth-query-decl/src/program/references.rs` checks every stored field at
 assembly. A co-disclosed child's inferred or explicit `via` field already
 has a backing edge. Classify every other pointer, including references
@@ -159,6 +177,8 @@ to retained outputs.
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Unique claims | `worth-relational/src/constraints/unique.rs::move_claims` | Moves claims as a set, every release before any claim; refuses a value another row holds (in a merge preview, only where its reader sees the key on the claiming row and on any row holding it). |
+| Emitted key continuity | `constraints/unique.rs::address_holder`, `kernel/withdrawal.rs::same_life` | A digest finds candidates. Full framed bytes, owner, scope, table and generation decide identity. Only an injective mapping of independent fresh imports can change the slot. |
+| Reference replay | `commit/stage.rs`, `commit/emissions/links.rs::check_replayed_requests` | Use the parent and WAL delta for departures and the frozen producer answer for each changed role. Validate the field, native incidence and association together. |
 | Operation admission | `worth-relational/src/lifecycle/pass.rs::admit` | One `GatePass` per operation; refused once the home closes. |
 | Writer fence | `worth-relational/src/commit/fence.rs::admit_prepared` | Admits the sealed commit or rebases its writes after checking branch continuity, home and branch reads, index predicates and derived dependencies. Home-only effects retain their branch dependencies on both admission passes. |
 | Index predicates | `worth-relational/src/commit/probes.rs::probes_hold` | Repeat every probe in its own lane against the receiving root, and compare the disclosed IDs, gap entries and ranks it answered, found or empty. The box of each grid candidate is an ordinary read, so a move inside one bin refuses the commit too. Recheck each measured aspect, owner and bucket against the receiving root. Compare the original count and signed sum, including empty ranges. Live queries use the same closed overlap law on disclosed sources. |

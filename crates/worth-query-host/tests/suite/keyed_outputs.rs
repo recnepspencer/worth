@@ -11,6 +11,8 @@ mod previews;
 mod ranked_keys;
 mod reference_cancellation;
 mod reference_keys;
+mod reference_sequences;
+mod withdrawn_targets;
 
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;

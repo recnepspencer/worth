@@ -5,7 +5,11 @@ key stands. crates/worth-relational/src/commit/emissions/write.rs Context::claim
 choose the opening holder before a restoration or fresh mint. Injection of
 fresh minting and validation of the restoration are environment assumptions.
 The remint mutant makes a keeper replace a live holder. No import or WAL.
+A keeper-only rename carries its holder ID to the new key when that key
+is vacant. The old address can be refilled by a sibling. The inline Verus
+sibling_handoff guard protects the reserved ID during that transfer.
 Rust witnesses:
+  crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::two_keepers_can_refill_each_others_vacated_keys
   crates/worth-query-host/tests/suite/keyed_outputs/links_and_lineage/departing.rs::a_renewable_root_preserves_only_the_unconsumed_holder
   crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition
   crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::rim_closes_before_inspection

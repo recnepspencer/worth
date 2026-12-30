@@ -259,11 +259,23 @@ impl CommitGraph {
         target: CommitId,
         source: CommitId,
     ) -> Result<(MergeAdvance, Vec<CommitId>), Error> {
+        let mut remaining = self.limits.history_visits;
+        self.advance_with_budget(target, source, &mut remaining)
+    }
+
+    /// Nested reconciliations share their caller's visit limit.
+    pub(crate) fn advance_with_budget(
+        &self,
+        target: CommitId,
+        source: CommitId,
+        remaining: &mut usize,
+    ) -> Result<(MergeAdvance, Vec<CommitId>), Error> {
         let (target, source) = (self.ordinal(target)?, self.ordinal(source)?);
         let history = self.history();
-        let walked = maximal_common_ancestors(&history, target, source, self.limits.history_visits);
+        let walked = maximal_common_ancestors(&history, target, source, *remaining);
         history.settle()?;
         let walked = walked?;
+        *remaining -= walked.visited;
         let advance = merge_advance(&history, &walked, target, source);
         let mut bases = (walked.commits.iter())
             .map(|ordinal| self.id_of(*ordinal))

@@ -22,6 +22,11 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("withdrawal: skip departures", "ReferenceCohort.lean", "((affected_holders ds).flatMap (incidence rs)).filter (fun r => clean r && changed ds r)", "([] : List Role)"),
+    ("withdrawal: only deletions", "ReferenceCohort.lean", "  decide (ds.foldl (applyRow r.target) r.opening ≠ r.opening)", "  (ds.foldl (applyRow r.target) r.opening).life.isNone"),
+    ("withdrawal: omit ownership changes", "ReferenceCohort.lean", ".ownership _ child _ => some child", ".ownership _ child _ => none"),
+    ("withdrawal: lose reverse", "ReferenceCohort.lean", "next.forward = next.reverse", "True"),
+    ("withdrawal: stopped seal", "ReferenceCohort.lean", "!next.stopped", "true"),
     ("fold: stale child", "RelationFold.lean", "old l.2 = next l.2", "old l.2 = old l.2"),
     ("fold: drop a line", "RelationFold.lean", "r.lines.map fun l", "(r.lines.drop 1).map fun l"),
     ("fold: ignore weight", "RelationFold.lean", "edge l.1 (values l.2)", "edge 1 (values l.2)"),

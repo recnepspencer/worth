@@ -5,15 +5,42 @@ use super::{
     erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
-use crate::kernel::{admit_references, contested_claim, ReferenceAdmission};
+use crate::kernel::{
+    admit_references, contested_claim, transport, ReferenceAdmission, TransportDecision,
+};
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
 use crate::schema::EmittedEndpoint;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
+use worth_value::InlineBytes;
+
+/// A run of references from one writer often names a single target.
+/// Keep just the last exact lookup for this writer and read phase. The
+/// first read fences the claim bucket and the full ownership key.
+struct LastTarget<T>(Option<(TableId, InlineBytes, T)>);
+
+impl<T: Copy> LastTarget<T> {
+    fn resolve(
+        &mut self,
+        table: TableId,
+        key: &InlineBytes,
+        read: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if let Some((prior, address, value)) = &self.0
+            && *prior == table
+            && address == key
+        {
+            return Ok(*value);
+        }
+        let value = read()?;
+        self.0 = Some((table, key.clone(), value));
+        Ok(value)
+    }
+}
 
 #[derive(Clone)]
-struct Batch {
+pub(in crate::commit) struct Batch {
     owner: EntityId,
     at: DirectoryRow,
     output: Option<StoredCell>,
@@ -28,11 +55,13 @@ pub(in crate::commit) struct Cohort {
     ranked: BTreeMap<RowKey, Batch>,
     pub(super) links: BTreeMap<RowKey, (EntityId, Emissions, bool)>,
     pub(super) claims: BTreeMap<EntityId, (RowKey, Held)>,
+    /// A released key may be refilled while its row still supplies a name.
+    pub(super) reserved: BTreeSet<EntityId>,
     refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Error>,
 }
 
 impl Cohort {
-    /// Returns whether the writer must also defer its rows and scalar.
+    /// Ranked writers publish together in this wave. Others wait for close.
     pub(in crate::commit) fn collect(
         &mut self,
         tx: &mut Tx,
@@ -40,24 +69,20 @@ impl Cohort {
         decl: &super::DerivedDecl,
         at: DirectoryRow,
         (output, rows): (Option<StoredCell>, Emissions),
-    ) -> Result<bool, Error> {
-        let owner = owner_of(tx, subject)?;
-        let ranked = matches!(decl.order, super::Order::Ranked { .. });
-        let sets = if ranked {
-            &mut self.ranked
-        } else {
-            &mut self.batches
+    ) -> Result<Option<(RowKey, Batch)>, Error> {
+        let writer = ownership(subject, decl.output());
+        let batch = Batch {
+            owner: owner_of(tx, subject)?,
+            at,
+            output,
+            rows,
         };
-        sets.insert(
-            ownership(subject, decl.output()),
-            Batch {
-                owner,
-                at,
-                output,
-                rows,
-            },
-        );
-        Ok(!ranked)
+        if matches!(decl.order, super::Order::Ranked { .. }) {
+            Ok(Some((writer, batch)))
+        } else {
+            self.batches.insert(writer, batch);
+            Ok(None)
+        }
     }
 
     pub(super) fn cancel(&mut self, writer: RowKey) {
@@ -138,6 +163,100 @@ impl Cohort {
             .or_insert(error);
     }
 
+    pub(in crate::commit) fn judge_departures(
+        &mut self,
+        tx: &mut Tx,
+        work: &Work,
+        state: Option<&crate::derived::DerivedState>,
+    ) -> Result<(), Error> {
+        if tx.imported.divergent.is_empty()
+            && !tx.schema.derived().iter().any(|d| !d.links.is_empty())
+        {
+            return self.judge(tx);
+        }
+        let changes = tx.rows.changes()?;
+        let affected = crate::constraints::affected_holders(&tx.schema, &changes);
+        let target = (
+            tx.rows.base().clone(),
+            affected,
+            &tx.imported.withdrawn_on_source,
+        );
+        let none = BTreeSet::new();
+        self.judge_authored_imports(tx, &changes);
+        let imported = tx
+            .imported
+            .source
+            .as_ref()
+            .filter(|_| !tx.imported.divergent.is_empty())
+            .map(|rows| {
+                (
+                    rows.clone(),
+                    tx.imported.divergent.keys().copied().collect(),
+                    &none,
+                )
+            });
+        for (head, ids, withdrawn) in std::iter::once(target).chain(imported) {
+            let mut opening = crate::rows::Draft::new(head);
+            for failure in crate::constraints::withdrawn(
+                &tx.schema,
+                &mut opening,
+                &mut tx.rows,
+                (ids, withdrawn),
+                Some(work),
+                |n, id| {
+                    state.map_or(Ok(None), |s| {
+                        s.current_or_backing_emissions(crate::derived::Target::root(n, id))
+                    })
+                },
+            )? {
+                let broken = failure.broken;
+                self.refuse(
+                    failure.table,
+                    broken.subject,
+                    failure.output,
+                    broken.field,
+                    Error::BrokenReference(broken),
+                );
+            }
+        }
+        self.judge(tx)
+    }
+
+    fn judge_authored_imports(&mut self, tx: &Tx, changes: &[crate::rows::RowChange]) {
+        // Authored bound fields have already followed the selected merge
+        // votes. Only surviving writes to a divergent ID need a refusal.
+        if !tx.imported.divergent.is_empty() {
+            for change in changes {
+                let key = change.key;
+                let subject = key.entity();
+                if key.bundled()
+                    && !tx.schema.emitted(subject.table())
+                    && tx
+                        .schema
+                        .links(subject.table())
+                        .iter()
+                        .any(|(_, field, _)| *field == key.aspect())
+                    && let Some(id) = change.after.as_ref().and_then(crate::rows::named)
+                    && let Some(&life) = tx.imported.divergent.get(&id)
+                    && transport(life, true) == TransportDecision::Refuse
+                {
+                    self.refuse(
+                        subject.table(),
+                        subject,
+                        key.aspect(),
+                        "link",
+                        Error::BrokenReference(crate::BrokenReference {
+                            subject,
+                            row: "authored",
+                            field: "link",
+                            breach: crate::ReferenceBreach::Withdrawn,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+
     fn judge(&mut self, tx: &mut Tx) -> Result<(), Error> {
         let mut hidden = false;
         for ((_, subject, output, _), error) in std::mem::take(&mut self.refusals) {
@@ -185,6 +304,12 @@ impl Cohort {
             .filter(|(w, b)| running(w, b))
             .map(|(w, b)| (w.aspect(), b.owner))
             .collect();
+        let mut loans = BTreeSet::new();
+        for (lender, local) in names.lent.keys() {
+            if !self.replacing(*lender) {
+                loans.insert((owner_of(tx, lender.entity())?, lender.aspect(), local));
+            }
+        }
         let closed = self.ranked.iter().filter(|(w, b)| !running(w, b));
         for (&writer, batch) in self.batches.iter().chain(closed) {
             for local in batch.rows.rows.keys() {
@@ -213,7 +338,8 @@ impl Cohort {
                 } else {
                     None
                 };
-                if contested_claim(other.is_some(), replacing) {
+                let outstanding = loans.contains(&(batch.owner, writer.aspect(), local));
+                if contested_claim(other.is_some() || outstanding, replacing) {
                     conflicts.insert((writer, table));
                     if let Some(other) = other {
                         conflicts.insert((other, table));
@@ -225,6 +351,8 @@ impl Cohort {
         // must never become a second, spurious miss on a referrer.
         let mut missing = Vec::new();
         for (&writer, batch) in &self.batches {
+            let mut opening = links::Opening::default();
+            let mut last = LastTarget(None);
             let (_, decl) = schema
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing emitter"))?;
@@ -232,7 +360,9 @@ impl Cohort {
                 let rel = schema.relation(kind)?;
                 for (left, right) in links::pairs(&batch.rows, kind, rel.from(), rel.linked_field())
                 {
-                    for (table, end) in [(rel.from(), left), (rel.to(), right)] {
+                    for (table, end, local) in
+                        [(rel.from(), &left, &right), (rel.to(), &right, &left)]
+                    {
                         let EmittedEndpoint::Keyed(key) = end else {
                             continue;
                         };
@@ -254,23 +384,26 @@ impl Cohort {
                             pending && (boundary.runs(pool) || ranked && boundary.keeps(pool));
                         let present = if held {
                             false
-                        } else if arrivals.contains_key(&(batch.owner, table, &key)) {
+                        } else if arrivals.contains_key(&(batch.owner, table, key)) {
                             true
-                        } else if let Some(child) = address_holder(
-                            &schema,
-                            &mut tx.rows,
-                            batch.at,
-                            batch.owner,
-                            table,
-                            &key,
-                        )? {
-                            let subject = source(tx, child)?
-                                .ok_or(Error::Corrupt("missing holder source"))?
-                                .subject;
-                            let prior = ownership(subject, output);
-                            !self.replacing(prior)
                         } else {
-                            false
+                            last.resolve(table, key, || {
+                                let Some(child) = address_holder(
+                                    &schema,
+                                    &mut tx.rows,
+                                    batch.at,
+                                    batch.owner,
+                                    table,
+                                    key,
+                                )?
+                                else {
+                                    return Ok(false);
+                                };
+                                let subject = source(tx, child)?
+                                    .ok_or(Error::Corrupt("missing holder source"))?
+                                    .subject;
+                                Ok(!self.replacing(ownership(subject, output)))
+                            })?
                         };
                         decisions =
                             admit_references(decisions, index, usize::from(present), running);
@@ -286,7 +419,13 @@ impl Cohort {
                                 .iter()
                                 .find(|k| k.table == anchor)
                                 .map_or(field, |k| k.name);
-                            missing.push((writer, anchor, row, field));
+                            let breach =
+                                if opening.requested(tx, writer, kind, local, (table, key))? {
+                                    crate::ReferenceBreach::Withdrawn
+                                } else {
+                                    crate::ReferenceBreach::Missing
+                                };
+                            missing.push((writer, anchor, row, field, breach));
                         }
                     }
                 }
@@ -309,7 +448,7 @@ impl Cohort {
             );
         }
         if let ReferenceAdmission::Refuse(_) = decisions {
-            for (writer, table, row, field) in missing {
+            for (writer, table, row, field, breach) in missing {
                 let subject = writer.entity();
                 self.refuse(
                     table,
@@ -320,7 +459,7 @@ impl Cohort {
                         row,
                         field,
                         subject,
-                        breach: crate::ReferenceBreach::Missing,
+                        breach,
                     }),
                 );
             }
@@ -330,13 +469,6 @@ impl Cohort {
             return Ok(false);
         }
         self.ranked.retain(|writer, batch| running(writer, batch));
-        for (&writer, batch) in &self.batches {
-            for (local, child) in super::slots(tx, writer, &mut names.settled)? {
-                if !batch.rows.rows.contains_key(&local) {
-                    names.depart(tx, writer, local, child)?;
-                }
-            }
-        }
         Ok(true)
     }
 
@@ -367,20 +499,30 @@ impl Cohort {
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing writer"))?;
             let current = previous(tx, writer)?;
-            let mut lookup = |tx: &mut Tx, table, key: &worth_value::InlineBytes| {
+            let mut last = LastTarget(None);
+            let mut lookup = |draft: &mut crate::rows::Draft, table, key: &InlineBytes| {
                 if requests.is_multiple_of(1024) {
                     work.checkpoint()?;
                 }
                 requests += 1;
-                let Some(at) = locate(&mut tx.rows, writer.entity())? else {
-                    return Err(Error::Corrupt("unplaced writer"));
-                };
-                let holder = address_holder(&schema, &mut tx.rows, at, owner, table, key)?;
+                let holder = last.resolve(table, key, || {
+                    let Some(at) = locate(draft, writer.entity())? else {
+                        return Err(Error::Corrupt("unplaced writer"));
+                    };
+                    address_holder(&schema, draft, at, owner, table, key)
+                })?;
                 admission =
                     admit_references(admission, requests, usize::from(holder.is_some()), false);
                 Ok(holder)
             };
-            let diff = links::resolve(tx, decl, writer.entity(), &current, &rows, &mut lookup)?;
+            let diff = links::resolve(
+                (&schema, &mut tx.rows),
+                decl,
+                writer.entity(),
+                &current,
+                &rows,
+                &mut lookup,
+            )?;
             for &(table, field, _) in &diff.missing {
                 let row = decl
                     .keys
@@ -418,13 +560,164 @@ impl Cohort {
 }
 
 impl Pending {
+    /// Release every address first. Only then can a plan see a sole
+    /// departing holder supplied by a writer later in this wave.
+    fn reserve_inputs(
+        &mut self,
+        tx: &mut Tx,
+        batches: &[(RowKey, Batch)],
+        work: &Work,
+    ) -> Result<(), Error> {
+        let schema = tx.schema.clone();
+        let mut standing = BTreeMap::new();
+        let mut replacing = BTreeSet::new();
+        let mut candidates = Vec::new();
+        let planned: BTreeSet<_> = batches
+            .iter()
+            .filter(|(_, batch)| !batch.rows.names.is_empty())
+            .map(|(writer, batch)| (writer.aspect(), batch.owner))
+            .collect();
+        for (writer, batch) in batches {
+            replacing.insert(*writer);
+            let slots = super::slots(tx, *writer, &mut self.settled)?;
+            let key = (writer.aspect(), batch.owner);
+            // A rank may borrow before the last writer releases. Include
+            // these slots in the same projection as actual departures.
+            if planned.contains(&key) || self.pools.get(&key).is_some_and(|p| !p.plans.is_empty()) {
+                let (_, decl) = schema
+                    .producer(writer.aspect())
+                    .ok_or(Error::Corrupt("missing emitter"))?;
+                let rank = super::inherited(tx, writer.entity(), decl, batch.at)?;
+                if rank.is_some() {
+                    for (index, local) in batch.rows.rows.keys().enumerate() {
+                        if index.is_multiple_of(1024) {
+                            work.checkpoint()?;
+                        }
+                        let table = TableId::new(local.0);
+                        if !slots.contains_key(local) && schema.address(table).is_some() {
+                            self.pools.entry(key).or_default();
+                            candidates.push((key, batch.at, local));
+                        }
+                    }
+                }
+            }
+            for (local, child) in slots {
+                if !batch.rows.rows.contains_key(&local) {
+                    self.depart(tx, *writer, local, child)?;
+                } else if batch.rows.names.contains_key(&local) {
+                    standing.insert((*writer, local), child);
+                }
+            }
+        }
+
+        let mut lineages = BTreeMap::new();
+        for (index, (key, at, local)) in candidates.into_iter().enumerate() {
+            if index.is_multiple_of(1024) {
+                work.checkpoint()?;
+            }
+            let table = TableId::new(local.0);
+            if let Some(child) = address_holder(&schema, &mut tx.rows, at, key.1, table, &local.1)?
+            {
+                let pool = self
+                    .pools
+                    .get(&key)
+                    .ok_or(Error::Corrupt("missing lender pool"))?;
+                let (_, lineage) = lineages
+                    .entry(key)
+                    .or_insert_with(|| (pool, pool.lineage(&self.settled)));
+                lineage.lenders.insert(local, child);
+            }
+        }
+        let mut index = 0usize;
+        let mut reserved = BTreeSet::new();
+        let mut reserve = |needs: super::names::Inputs| -> Result<(), Error> {
+            if index.is_multiple_of(1024) {
+                work.checkpoint()?;
+            }
+            index += 1;
+            reserved.extend(needs.priors);
+            Ok(())
+        };
+        for (writer, batch) in batches {
+            let key = (writer.aspect(), batch.owner);
+            let Some(pool) = self.pools.get(&key) else {
+                continue;
+            };
+            if pool.departing.is_empty() && !lineages.contains_key(&key) {
+                continue;
+            }
+            let (_, lineage) = lineages
+                .entry(key)
+                .or_insert_with(|| (pool, pool.lineage(&self.settled)));
+            for (local, plan) in batch.rows.names.iter() {
+                let id = standing.get(&(*writer, local.clone())).copied();
+                let lender = lineage.lenders.get(local).copied();
+                if id.is_none() && self.keeps(tx, (*writer, key.1), local, plan, lender)? {
+                    continue;
+                }
+                reserve(lineage.unbound_inputs(
+                    tx,
+                    (writer.entity(), local, id),
+                    plan,
+                    batch.owner,
+                    batch.at.scope,
+                )?)?;
+            }
+        }
+        // Earlier ranks can still be waiting on names or parent keys.
+        // Only their latest complete sets participate in this wave.
+        for ((output, _), (pool, mut lineage)) in lineages {
+            for (&subject, set) in &pool.plans {
+                set.reserve_inputs(
+                    tx,
+                    subject,
+                    replacing.contains(&ownership(subject, output)),
+                    &mut lineage,
+                    &mut reserve,
+                )?;
+            }
+        }
+        self.cohort.reserved = reserved;
+        Ok(())
+    }
+
+    pub(in crate::commit) fn write_batches(
+        &mut self,
+        tx: &mut Tx,
+        batches: Vec<(RowKey, Batch)>,
+        outputs: &mut Vec<Held>,
+        work: &Work,
+    ) -> Result<(), Error> {
+        if batches.is_empty() {
+            return Ok(());
+        }
+        self.reserve_inputs(tx, &batches, work)?;
+        let schema = tx.schema.clone();
+        for (writer, mut batch) in batches {
+            let (_, decl) = schema
+                .producer(writer.aspect())
+                .ok_or(Error::Corrupt("missing emitter"))?;
+            materialize(tx, decl, writer.entity(), batch.at, &batch.rows, self)?;
+            outputs.push((
+                writer.entity(),
+                batch.at,
+                writer.aspect(),
+                batch.output.take(),
+            ));
+            if matches!(decl.order, super::Order::Ranked { .. }) {
+                self.cohort.ranked.insert(writer, batch);
+            }
+        }
+        self.cohort.reserved.clear();
+        Ok(())
+    }
+
     pub(in crate::commit) fn close(
         &mut self,
         tx: &mut Tx,
         boundary: &Boundary,
         work: &Work,
     ) -> Result<(), Error> {
-        let schema = tx.schema.clone();
         let mut cohort = std::mem::take(&mut self.cohort);
         // Other groups may still have unfinished suppliers. Their scalars,
         // claims and rows must remain frozen until their own boundary.
@@ -443,13 +736,7 @@ impl Pending {
         batches.sort_by_key(|(w, b)| (b.at.scope, b.owner, w.aspect(), w.entity()));
         self.cohort = cohort;
         let mut outputs = Vec::with_capacity(batches.len());
-        for (writer, batch) in batches {
-            let (_, decl) = schema
-                .producer(writer.aspect())
-                .ok_or(Error::Corrupt("missing emitter"))?;
-            materialize(tx, decl, writer.entity(), batch.at, &batch.rows, self)?;
-            outputs.push((writer.entity(), batch.at, writer.aspect(), batch.output));
-        }
+        self.write_batches(tx, batches, &mut outputs, work)?;
         erase_unclaimed(tx, self)?;
         self.settle(tx, boundary)?;
         self.cohort.take_claims(tx)?;

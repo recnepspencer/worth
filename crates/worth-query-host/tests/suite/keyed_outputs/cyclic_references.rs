@@ -1,9 +1,11 @@
 //! The scalar is a separate consumer, with no explicit stage or lookup pass.
 use crate::suite::fixture::{config, principal, Held, Seen, OWNER};
+use crate::suite::stockroom::on_hand::Latest;
 use std::sync::{Arc, Condvar, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, WorthAction, WorthKey,
-    WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, ReductionDecl,
+    ReductionLeaf, WorthAction, WorthGroup, WorthKey, WorthProducer, WorthProgram, WorthQuery,
+    WorthReduction, WorthSchema,
 };
 use worth_query_host::{
     Acted, EntityId, ExecutionRequestPolicy, Home, Pace, RamDisk, RamMedia, Run,
@@ -282,6 +284,41 @@ fn a_cohort_cannot_contain_a_scalar_dependency() {
         error.contains("value read uses")
             && error.contains("rim.edges")
             && error.contains("rim.uses"),
+        "{error}"
+    );
+}
+
+#[derive(WorthGroup)]
+#[worth(group = "rim.by_number", groups(BoundaryUse by (BoundaryUse::NUMBER)))]
+struct ByNumber;
+#[derive(WorthReduction)]
+#[worth(reduction = "rim.largest", group = ByNumber, leaf(BoundaryUse::NUMBER), summary = Latest)]
+struct Largest;
+impl ReductionLeaf<u64> for Latest {
+    fn leaf(number: u64) -> Self {
+        Self::leaf(i64::try_from(number).unwrap())
+    }
+}
+
+/// A fold is a value read of every row it covers.
+#[test]
+fn a_cohort_cannot_fold_the_rows_of_a_peer() {
+    const LARGEST: ReductionDecl = ReductionDecl::of::<Largest>();
+    const FOLDED: &[ReductionDecl] = &[LARGEST];
+    const FOLDING: &[worth_query_decl::ProducerDecl] = &[
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Reduces(&LARGEST)]),
+        Uses::PRODUCER,
+        Inspect::PRODUCER,
+    ];
+    let mut parts = Rim::PARTS;
+    parts.reductions = FOLDED;
+    assert!(ProgramDecl::assemble("rim.world", 1, &parts).is_ok());
+    parts.producers = FOLDING;
+    let error = ProgramDecl::assemble("rim.world", 1, &parts)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("cohort cycle") && error.contains("value read rim.boundary"),
         "{error}"
     );
 }

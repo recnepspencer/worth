@@ -1,0 +1,11 @@
+{
+  "#meta": { "format": "ITF" },
+  "vars": ["trace"],
+  "states": [
+    { "#meta": { "index": 0 }, "op": "start", "linked": true, "same": true, "refused": false },
+    { "#meta": { "index": 1 }, "op": "withdraw", "linked": true, "same": true, "refused": true },
+    { "#meta": { "index": 2 }, "op": "restore", "linked": true, "same": true, "refused": false },
+    { "#meta": { "index": 3 }, "op": "withdraw", "linked": true, "same": true, "refused": true },
+    { "#meta": { "index": 4 }, "op": "transfer", "linked": true, "same": true, "refused": false }
+  ]
+}

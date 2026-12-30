@@ -26,6 +26,24 @@ pub(crate) struct Emissions {
 }
 
 impl Emissions {
+    /// Takes the rows `later` accepts and their names out of the set, which
+    /// keeps its links. They bind only once the taken rows are back.
+    pub(crate) fn split_off(&self, later: impl Fn(&Local) -> bool) -> (Self, Self) {
+        let (early, late) = self.rows.partition(&later);
+        let (names, late_names) = self.names.partition(&later);
+        let ready = Self {
+            rows: early,
+            names,
+            ..self.clone()
+        };
+        let taken = Self {
+            rows: late,
+            names: late_names,
+            ..Self::default()
+        };
+        (ready, taken)
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.children.is_empty()
             && self.rows.is_empty()

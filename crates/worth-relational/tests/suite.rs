@@ -16,6 +16,7 @@ mod suite {
     mod components;
     mod durable_heads;
     mod frozen_emissions;
+    mod holder_histories;
     mod large_page_bodies;
     mod lease_counters;
     mod page_cache;

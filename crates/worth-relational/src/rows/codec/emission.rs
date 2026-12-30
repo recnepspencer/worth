@@ -38,12 +38,44 @@ impl KeptMerge {
 pub(crate) struct OwnershipRow {
     pub(crate) key: InlineBytes,
     pub(crate) settled: Option<KeptMerge>,
+    /// Unbound requests, ordered by relation and opposite endpoint.
+    pub(crate) keyed: BTreeMap<(u32, EntityId), InlineBytes>,
 }
 
 impl OwnershipRow {
     pub(crate) fn decode(cell: &StoredCell) -> Result<Self, Error> {
         let fields = cell.fields()?;
         let corrupt = || Error::Corrupt("emitted row key");
+        let mut keyed = BTreeMap::new();
+        // Keeper keys are arbitrary bytes, including [1]. Start the suffix
+        // with a count so even a truncated header cannot be a keeper rename.
+        let mut fields = fields;
+        if let Some(start) = fields.iter().position(|v| matches!(v, Value::UInt(_))) {
+            let (prefix, suffix) = fields.split_at(start);
+            let [Value::UInt(count), Value::Bytes(version), associations @ ..] = suffix else {
+                return Err(corrupt());
+            };
+            if version.as_bytes() != [1]
+                || *count == 0
+                || count.checked_mul(3) != Some(worth_id::usize_to_u64(associations.len()))
+            {
+                return Err(corrupt());
+            }
+            fields = prefix;
+            for triple in associations.chunks(3) {
+                let [Value::UInt(kind), Value::Entity(id), Value::Bytes(key)] = triple else {
+                    return Err(corrupt());
+                };
+                let role = (u32::try_from(*kind).map_err(|_| corrupt())?, *id);
+                if keyed
+                    .last_key_value()
+                    .is_some_and(|(last, _)| *last >= role)
+                {
+                    return Err(corrupt());
+                }
+                keyed.insert(role, key.clone());
+            }
+        }
         let (key, settled) = match fields {
             [Value::Bytes(key)] => (key, None),
             [Value::Bytes(key), Value::Bytes(keeper), rest @ ..] => {
@@ -71,6 +103,7 @@ impl OwnershipRow {
         Ok(Self {
             key: key.clone(),
             settled,
+            keyed,
         })
     }
 
@@ -80,6 +113,17 @@ impl OwnershipRow {
             fields.push(Value::Bytes(keeper));
             for (key, name) in absorbed {
                 fields.extend([Value::Bytes(key), Value::name(name)]);
+            }
+        }
+        if !self.keyed.is_empty() {
+            fields.push(Value::UInt(worth_id::usize_to_u64(self.keyed.len())));
+            fields.push(Value::Bytes(InlineBytes::from_array(&[1])));
+            for ((kind, id), key) in self.keyed {
+                fields.extend([
+                    Value::UInt(u64::from(kind)),
+                    Value::Entity(id),
+                    Value::Bytes(key),
+                ]);
             }
         }
         cell(fields)
@@ -135,8 +179,14 @@ impl EmissionSource {
 pub fn validate_emission(key: &RowKey, fields: &StoredCell) -> Result<(), Error> {
     if *key == source_record(key.entity()) {
         EmissionSource::decode(fields).map(drop)
-    } else if key.aspect() != PRESENCE && key.item() != NO_ITEM {
-        OwnershipRow::decode(fields).map(drop)
+    } else if key.aspect() != PRESENCE {
+        let row = OwnershipRow::decode(fields)?;
+        if key.item() == NO_ITEM
+            && (!row.key.as_bytes().is_empty() || row.settled.is_some() || row.keyed.is_empty())
+        {
+            return Err(Error::Corrupt("invalid subject anchor"));
+        }
+        Ok(())
     } else {
         Err(Error::Corrupt("emitted row ownership"))
     }

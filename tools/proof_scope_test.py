@@ -34,10 +34,20 @@ class ProofScope(unittest.TestCase):
         self.assertEqual(scope.select(["proofs/lean/merge_candidate/mutants.py"]),
                          (["merge_candidate"], [], []))
         self.assertIn("HostSoundness", scope.select([scope.MEMO_SELECTION_INPUTS[0]])[0])
-        self.assertEqual(scope.select([scope.SPLIT_INPUTS[0]])[2], ["relational split-lineage"])
+        split = "crates/worth-relational/src/kernel/split_lineage.rs"
+        self.assertEqual(scope.select([split])[2], ["relational split-lineage"])
         for project in scope.lean_projects():
             for source in scope.composition_sources(project):
                 self.assertIn(project, scope.select([source.relative_to(scope.ROOT).as_posix()])[0])
+
+    def test_reference_imports_cover_the_shared_settlement_contracts(self):
+        lean, verus, quint = scope.select(["crates/worth-relational/src/commit/emissions/import.rs"])
+        self.assertTrue({"relational", "composition/reference_cohort", "merge_candidate"} <= set(lean))
+        self.assertIn("relational", verus)
+        self.assertCountEqual(quint, ["relational", "host"])
+        jobs = [job["track"] for job in scope.quint_jobs(quint)]
+        for part in ("ranked-cohort-close", "split-lineage", "import-correspondence"):
+            self.assertEqual(jobs.count("relational " + part), 1)
 
     def test_lean_batches_cover_all_projects_and_host_mutants(self):
         projects = scope.lean_projects()

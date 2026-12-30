@@ -348,10 +348,14 @@ impl DerivedReads<'_, '_> {
         scheme: u32,
         occurrence: InlineBytes,
     ) -> Result<(), Unproduced> {
-        if self.position.is_some()
-            || !self.schema.disclosed_output(table)
-            || occurrence.as_bytes().is_empty()
-        {
+        // A renewal needs the whole pool's final lineage. Nonrecursive
+        // ranked groups close together, just like unranked writers.
+        let cuts = self.position.is_some()
+            && self
+                .schema
+                .producer(self.output)
+                .is_none_or(|(_, decl)| self.schema.needs_rank_cuts(decl.group));
+        if cuts || !self.schema.disclosed_output(table) || occurrence.as_bytes().is_empty() {
             self.emission_failed = true;
             return Err(Unproduced::refused(
                 "expected a disclosed terminal birth with an occurrence",

@@ -1,6 +1,7 @@
 //! Materialize independent slots first. Renewable roots and their links
 //! wait until the pool has settled every plan that consumes a parent.
-use super::names::{Departing, Pool, Set};
+use super::handoff::Candidate;
+use super::names::{birth_name, Departing, Inputs, Lineage, Pool, Set};
 use super::{
     birth, inherited, links, move_descendants, placement, previous, relocate, slots, witnessed,
     writers, DerivedDecl, DirectoryRow, EmissionSource, Emissions, Error, Owned, Pending, RootRank,
@@ -14,16 +15,16 @@ use std::collections::BTreeSet;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 #[derive(Clone, Copy)]
-struct Context {
-    writer: RowKey,
+pub(super) struct Context {
+    pub(super) writer: RowKey,
     owner: EntityId,
-    at: DirectoryRow,
-    rank: Option<RootRank>,
+    pub(super) at: DirectoryRow,
+    pub(super) rank: Option<RootRank>,
 }
 
 #[derive(Clone)]
 pub(super) struct Renewals {
-    context: Context,
+    pub(super) context: Context,
     pub(super) rows: Emissions,
 }
 
@@ -54,7 +55,11 @@ pub(in crate::commit) fn materialize(
         rank,
     };
     let (ready, renewals) = context.partition(rows);
-    let (mut set, old) = context.write(tx, names, &ready, None)?;
+    // Only a new complete set chooses the subject's earlier claims again.
+    let mut held = previous(tx, writer)?;
+    names.withdraw_transfers(tx, (writer, owner), &mut held)?;
+    names.withdraw_restored(tx, (writer, owner), &mut held)?;
+    let (mut set, old) = context.write(tx, names, &ready, held, None)?;
     if !decl.links.is_empty() {
         names
             .cohort
@@ -81,6 +86,50 @@ pub(in crate::commit) fn materialize(
     Ok(())
 }
 
+impl Set {
+    /// Visit both halves of an earlier wave's complete set. The lender
+    /// image only restores fields and links and has no plans of its own.
+    pub(super) fn reserve_inputs(
+        &self,
+        tx: &mut Tx,
+        subject: EntityId,
+        replacing: bool,
+        lineage: &mut Lineage<'_>,
+        reserve: &mut impl FnMut(Inputs) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Self {
+            rows,
+            image: _,
+            plans,
+            renewals,
+        } = self;
+        let (bound, delayed) =
+            crate::kernel::pending_plans(replacing, !plans.is_empty(), renewals.is_some());
+        if bound {
+            for (local, plan) in plans {
+                let id = rows.get(local).copied();
+                reserve(lineage.inputs(tx, (subject, local, id), plan, |_, spec| {
+                    Ok(birth_name(spec))
+                })?)?;
+            }
+        }
+        if delayed && let Some(waiting) = renewals {
+            let context = waiting.context;
+            for (local, plan) in waiting.rows.names.iter() {
+                // A standing slot is not yet the renewal's chosen holder.
+                reserve(lineage.unbound_inputs(
+                    tx,
+                    (subject, local, None),
+                    plan,
+                    context.owner,
+                    context.at.scope,
+                )?)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Context {
     fn partition(self, rows: &Emissions) -> (Cow<'_, Emissions>, Option<Box<Renewals>>) {
         let renewable = |local: &_| {
@@ -92,36 +141,21 @@ impl Context {
         if !rows.names.keys().any(renewable) {
             return (Cow::Borrowed(rows), None);
         }
-        let (early, delayed) = rows.rows.partition(renewable);
-        let (names, plans) = rows.names.partition(renewable);
-        let ready = Emissions {
-            rows: early,
-            names,
-            children: rows.children.clone(),
-            links: None,
-            disputes: None,
-            bound: Default::default(),
-        };
-        let later = Emissions {
-            rows: delayed,
-            names: plans,
-            ..Emissions::default()
-        };
+        let (ready, rows) = rows.split_off(renewable);
+        let context = self;
         (
             Cow::Owned(ready),
-            Some(Box::new(Renewals {
-                context: self,
-                rows: later,
-            })),
+            Some(Box::new(Renewals { context, rows })),
         )
     }
 
     /// Each row image is written exactly once, with a bound name plan.
-    fn write(
+    pub(super) fn write(
         self,
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
+        held: Owned,
         departures: Option<&Departing>,
     ) -> Result<(Set, Owned), Error> {
         let Self {
@@ -132,7 +166,7 @@ impl Context {
             plans,
             ..Set::default()
         };
-        self.claim(tx, names, rows, &mut set, departures)?;
+        self.claim(tx, names, rows, (&held, &mut set), departures)?;
         let mut old = slots(tx, writer, &mut names.settled)?;
         for (local, fields) in rows.rows.iter() {
             let child = self.write_row(tx, names, local, fields, old.remove(local))?;
@@ -140,6 +174,24 @@ impl Context {
         }
 
         Ok((set, old))
+    }
+
+    /// Writes `rows` on new holders beside the rest of the subject's set,
+    /// which keeps every claim it has. Their slots must be free.
+    pub(super) fn write_fresh(
+        self,
+        tx: &mut Tx,
+        names: &mut Pending,
+        rows: &Emissions,
+        set: &mut Set,
+    ) -> Result<(), Error> {
+        let bound = birth::bind(tx, (self.writer, self.owner), self.at.scope, rows)?;
+        set.plans.extend(bound);
+        for (local, fields) in rows.rows.iter() {
+            let child = self.write_row(tx, names, local, fields, None)?;
+            set.rows.insert(local.clone(), child);
+        }
+        Ok(())
     }
 
     fn write_row(
@@ -248,17 +300,13 @@ impl Context {
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
-        set: &mut Set,
+        (held, set): (&Owned, &mut Set),
         departures: Option<&Departing>,
     ) -> Result<(), Error> {
         let Self {
             writer, owner, at, ..
         } = self;
-        let mut held = previous(tx, writer)?;
-        if departures.is_none() {
-            names.withdraw_restored(tx, (writer, owner), &mut held)?;
-        }
-        let mut sides = names.returning_sides(tx, (writer, owner), &held, set, departures)?;
+        let mut sides = names.returning_sides(tx, (writer, owner), held, set, departures)?;
         let mut claimed = BTreeSet::new();
         for (local, fields) in rows.rows.iter() {
             let imported = tx.imported.slot(writer, local);
@@ -272,33 +320,76 @@ impl Context {
             }
             let plan = set.plans.get(local);
             let returning = sides.remove(local);
-            let keeper = match plan {
-                Some(PlannedName::MergeKeeping(key, absorbed)) if absorbed.is_empty() => {
-                    let prior = (local.0, key.clone());
-                    if set.plans.contains_key(&prior) || rows.rows.contains_key(&prior) {
-                        return Err(Error::Naming("a merged row is still in the set"));
-                    }
-                    // Cohort partition releases the old address before this
-                    // writer claims its set. A move can reclaim only this
-                    // subject's own departing keeper, never a sibling's.
-                    held.get(&prior).copied().or_else(|| {
-                        let pool = names.pools.get(&(writer.aspect(), owner))?;
-                        names.unclaimed_slot(pool.departing.get(&prior)?, writer.entity())
-                    })
+            let keeper = if let Some(prior) = plan.and_then(|p| super::names::keeper_slot(local, p))
+            {
+                if set.plans.contains_key(&prior) || rows.rows.contains_key(&prior) {
+                    return Err(Error::Naming("a merged row is still in the set"));
                 }
-                _ => None,
+                held.get(&prior)
+                    .copied()
+                    .or_else(|| names.departing_keeper(writer, owner, &prior))
+            } else {
+                None
             };
             let birth = birth::restored(tx, plan)?;
             let child = match birth
                 .or(imported)
                 .or(keeper)
+                .map(Candidate::from)
                 .or_else(|| returning.as_ref().map(|(id, _)| *id))
             {
                 None if matches!(plan, Some(PlannedName::Split(..))) => None,
                 None => names.left(tx, (writer, owner), local, plan, departures)?,
                 child => child,
             };
-            if let Some(child) = child {
+            // A renewable birth can retain a departing identity under a
+            // different key. The clean-source check still owns the old key.
+            let table = TableId::new(local.0);
+            let child = if child.is_none()
+                && departures.is_some()
+                && tx.schema.address(table).is_some()
+                && let Some(PlannedName::Birth(spec)) = plan
+            {
+                tx.with_naming(|n| {
+                    let Some(record) = n.read(super::names::birth_name(spec))? else {
+                        return Ok(None);
+                    };
+                    let crate::naming::NameState::Live {
+                        holder: crate::naming::NameHolder::Entity(id),
+                    } = record.state
+                    else {
+                        return Ok(None);
+                    };
+                    Ok(crate::kernel::renews_holder(
+                        names.unclaimed.contains_key(&id),
+                        record.owner == Some(owner),
+                        record.scopes == [at.scope],
+                        id.table() == table,
+                    )
+                    .then_some(id.into()))
+                })?
+            } else {
+                child
+            };
+            // The live claim identifies a possible lender. Only borrow
+            // if the sibling can take its identity as well as its key.
+            let child = if crate::kernel::ranked_lookup(
+                child.is_none(),
+                self.rank.is_some(),
+                tx.schema.address(table).is_some(),
+            ) && let Some(lender) = crate::constraints::address_holder(
+                &tx.schema,
+                &mut tx.rows,
+                at,
+                owner,
+                table,
+                &local.1,
+            )? {
+                names.loan(tx, (writer.aspect(), owner), lender, local, plan)?
+            } else {
+                child
+            };
+            if let Some(Candidate { id: child, from }) = child {
                 if child.table().get() != local.0 {
                     return Err(Error::Naming("restored name changed table"));
                 }
@@ -316,6 +407,12 @@ impl Context {
                     set.image.get_or_insert_with(|| Box::new(rows.clone()));
                 }
                 names.hold(tx, writer, local, child)?;
+                if let (Some(from), Some(PlannedName::Split(..) | PlannedName::Merge(_))) =
+                    (from, plan)
+                {
+                    let key = (writer.aspect(), owner);
+                    (names.transfers).record(key, (self, rows), local, (child, from));
+                }
             }
         }
         Ok(())
@@ -333,7 +430,8 @@ impl Pool {
             };
             let Renewals { context, rows } = *waiting;
             let writer = context.writer;
-            let (bound, _) = context.write(tx, names, &rows, Some(&self.departing))?;
+            let held = previous(tx, writer)?;
+            let (bound, _) = context.write(tx, names, &rows, held, Some(&self.departing))?;
             if !self.departing.is_empty() {
                 claimed.extend(bound.rows.values().copied());
             }

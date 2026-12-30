@@ -49,6 +49,7 @@ mod suite {
     mod process_kill_and_reopen;
     mod recorded_read_costs;
     mod recovered_sharing;
+    mod reference_scaling;
     mod referential_integrity;
     mod relational_signal_vectors;
     mod row_layout_costs;

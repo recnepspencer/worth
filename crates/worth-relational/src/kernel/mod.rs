@@ -41,6 +41,14 @@ mod relation_fold;
 mod settlement;
 mod spill;
 mod split_lineage;
+mod withdrawal;
+pub(crate) use withdrawal::{
+    accepted_correspondence, affected_holder, carry_reference, classify_import,
+    correspondence_step, fresh_correspondence, import_source, merge_changed, opening_match,
+    ranked_loan, ranked_lookup, renews_holder, request_survives, role_admitted, same_life,
+    sweep_permits_unlink, transfer_step, transport, Affected, Bridge, Correspondence, HolderChange,
+    ImportLife, Life, TransferStep, Transport, TransportDecision,
+};
 // Prove the public check methods in the same suite without a Cargo edge.
 #[cfg(verus_keep_ghost)]
 #[path = "../../../worth-query-decl/src/verdict.rs"]
@@ -55,7 +63,8 @@ pub(crate) use answer_line::{
 pub(crate) use approved_case::{admit_case, case_frames, case_principal, case_step, CaseStep};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use cohort_close::{
-    after_close, contested_claim, first_pending, handoff_waits, pool_waits, CloseStep,
+    after_close, consumes_input, contested_claim, first_pending, handoff_waits, pending_plans,
+    pool_waits, prior_source, sibling_handoff, CloseStep, PlanInput, PriorSource,
 };
 pub(crate) use components::{
     conducts, edge_phases, link_endpoint, partition_change, prefer_member, write_label, EdgePhase,

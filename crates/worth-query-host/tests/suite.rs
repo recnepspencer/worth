@@ -207,6 +207,7 @@ mod suite {
     mod standing_races;
     mod steward_fences;
     mod steward_governance;
+    mod stock_ledger;
     mod stock_movement;
     mod stockroom;
     mod tier_one_producers;

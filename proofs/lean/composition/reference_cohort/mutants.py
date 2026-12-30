@@ -8,6 +8,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 MUTANTS = [
+    ("CohortSignal", "settle base next (judged next.changes next.roles)", "settle base next []", "warm_equals_cold"),
+    ("CohortSignal", "(warm base next).image = raw", "(warm base next).image = next", "restore_sound"),
     ("CohortNames", "reserve old key (offer p mint)", "offer p mint", "lineage_moves_names_not_ids"),
     ("CohortNames", "| .renewal id | .keeper id => id", "| .renewal id | .keeper id => mint", "lineage"),
     ("CohortDisclosure", "e.opening && e.candidate", "e.candidate", "diagnostics"),
