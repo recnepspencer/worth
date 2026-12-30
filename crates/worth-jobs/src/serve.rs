@@ -34,6 +34,17 @@ impl<P: JobProgram> JobHost<P> {
     /// an attempt and hands its lease and question to `deliver`, which must
     /// not block on the work itself. Refused for a kind whose limits or
     /// staging policy are invalid. Each origin decides quorum at admission.
+    ///
+    /// Push the signed [assignment](LeasedJob) to the worker. Mount
+    /// [the worker routes](crate::JobCompletions::mount) for input download,
+    /// renewal, upload and completion. For a family, [pack](crate::Parts::pack)
+    /// each upload and [encode](crate::Parts::encode) the result with its handles.
+    /// Use `worth_query_host::InlineBytes` for the wire buffer and
+    /// `worth_query_decl::InlineBytes<N>` for a bounded schema field.
+    /// With `require_quorum`, protect the origin with a distinct approver or
+    /// approval policy before dispatch. See the protected intake example
+    /// `real_worker_downloads_renews_packs_and_lands` in Fund Workbench's
+    /// `tests/suite/external.rs`.
     pub fn serve<'a, J: WorthJob>(
         &self,
         worker: HomeWorkerBuilder<'a, P>,

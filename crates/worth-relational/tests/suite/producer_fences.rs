@@ -165,6 +165,8 @@ struct Race {
     store: Store,
     admission: Arc<Admission>,
     pins: Arc<SnapshotPins>,
+    // Serial and parallel preparations use the same operation.
+    operations: std::sync::Mutex<std::collections::BTreeMap<u64, worth_relational::TxNonce>>,
     genesis: Arc<DbRoot>,
 }
 
@@ -180,6 +182,7 @@ impl Race {
             store,
             admission: Arc::default(),
             pins: Arc::default(),
+            operations: Default::default(),
             genesis,
         }
     }
@@ -226,7 +229,15 @@ impl Race {
             root.clone(),
             MAIN,
             actor,
-            (&pass, nonce),
+            (
+                &pass,
+                self.operations
+                    .lock()
+                    .unwrap()
+                    .entry(nonce)
+                    .or_insert_with(|| worth_relational::TxNonce::new(nonce))
+                    .clone(),
+            ),
             (holder, &self.pins),
         )
         .unwrap()

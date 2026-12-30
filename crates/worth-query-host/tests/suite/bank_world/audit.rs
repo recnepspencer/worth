@@ -156,7 +156,9 @@ fn audit_bank_window_preserves_every_durable_move() {
             .anchor_request(Some(&start), tip.through(), signer, None)
             .unwrap();
         let mut package = Vec::new();
-        let expected = include_bytes!("audit.bin");
+        // The examiner still verifies the earlier archive against its
+        // original pins and checks this one against independent pins.
+        let expected = include_bytes!("scoped_births.bin");
         let anchors = [start, end]
             .into_iter()
             .zip([342, 772])

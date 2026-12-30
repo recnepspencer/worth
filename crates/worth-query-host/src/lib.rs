@@ -102,7 +102,8 @@ pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
 pub use error::{
-    CursorRefusal, Demanded, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer,
+    CursorRefusal, Demanded, EmissionOwner, Error, IdempotencyUnknownReason, RefusalKind,
+    RefusedProducer,
 };
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};

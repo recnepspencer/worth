@@ -287,6 +287,30 @@ impl Lowered {
         }
         builder = naming::lower_standings(&layouts, &schemes, builder)?;
         let schema = builder.build().map_err(|error| {
+            let name = |table| {
+                entities
+                    .iter()
+                    .find(|e| e.table() == table)
+                    .map(|e| e.name())
+            };
+            if let worth_relational::Error::EmissionOwner {
+                output,
+                table,
+                root,
+                required,
+            } = error
+                && let Some((&producer, _)) =
+                    produced.iter().find(|(_, (_, aspect))| *aspect == output)
+                && let (Some(table), Some(root), Some(required)) =
+                    (name(table), name(root), name(required))
+            {
+                return Error::EmissionOwner(Box::new(crate::EmissionOwner {
+                    producer,
+                    table,
+                    root,
+                    required,
+                }));
+            }
             if let worth_relational::Error::MissingRankedFootprint { output, root } = error
                 && let Some((&producer, _)) =
                     produced.iter().find(|(_, (_, aspect))| *aspect == output)

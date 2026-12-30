@@ -85,3 +85,27 @@ verus_fn! {
         complete && !local && (history || !head_dependent)
     }
 }
+
+verus_fn! {
+    /// Recheck the request after a flight wakes. A flight carries the
+    /// value but not the publication that pays the request's work debt.
+    pub(crate) fn accept_flight(local: bool, owes: bool, same_head: bool) -> (accept: bool);
+    ensures {
+        accept <==> !local && !owes && same_head,
+    }
+    body {
+        !local && !owes && same_head
+    }
+}
+
+verus_fn! {
+    /// A single cost record cannot settle the separate publications
+    /// of a descendant, even if the caller handled its refusal.
+    pub(crate) fn replayable_leaf(covered: bool, nested: bool) -> (replay: bool);
+    ensures {
+        replay <==> covered && !nested,
+    }
+    body {
+        covered && !nested
+    }
+}

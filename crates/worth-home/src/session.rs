@@ -204,7 +204,10 @@ impl Home {
             root,
             branch,
             actor,
-            (pass, self.shared.begun.fetch_add(1, Ordering::Relaxed)),
+            (
+                pass,
+                worth_relational::TxNonce::new(self.shared.begun.fetch_add(1, Ordering::Relaxed)),
+            ),
             (held, &self.shared.pins),
         )
     }

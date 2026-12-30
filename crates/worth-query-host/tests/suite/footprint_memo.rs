@@ -202,7 +202,8 @@ fn a_recipe_that_reads_a_row_it_does_not_declare_refuses() {
             outside,
             Err(Error::OutsideFootprint {
                 reading: "cad.part_count",
-                row: "cad.vault"
+                row: "cad.vault",
+                reduction: None
             })
         ),
         "{outside:?}"

@@ -97,12 +97,18 @@ impl Staged {
         }
     }
     /// Whether the delta changes home rows or the home's incarnation: such
-    /// deltas are shown in log order.
+    /// deltas are shown in log order. Birth counters belong to a single
+    /// branch and join by maximum even during out-of-order publication.
     pub fn touches_home(&self) -> bool {
         self.steps.iter().any(|step| match step {
             Step::Home {
                 writes, effects, ..
-            } => !writes.is_empty() || !effects.is_empty(),
+            } => {
+                writes
+                    .iter()
+                    .any(|write| write.key.cluster() != SystemCluster::Births.id())
+                    || !effects.is_empty()
+            }
             Step::DropPlane(_) | Step::Incarnation(_) | Step::Fork(..) => true,
             Step::Graph(_) | Step::Ref(..) | Step::Derived(..) => false,
         })
@@ -341,6 +347,7 @@ fn apply_home(
     };
     let writes = KeyedReceiptRow::recording(writes, &ids, signed)?;
     let mut changes = changes_of(&root.home_rows, &writes)?;
+    super::birth::advance(&mut changes)?;
     for (id, intent) in ids.iter().zip(effects) {
         let record = crate::EffectRecord {
             released: false,

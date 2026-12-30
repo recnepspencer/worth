@@ -348,7 +348,7 @@ fn reduction_backup_charges_each_tree_once_and_restores_at_the_exact_limit() {
     // Home rows and two grant postings per grant. Three commits each have
     // an ID and an ordinal. The owner and populated snapshots hold 2 and
     // 6 rows. One derived projection has four reads and two target entries.
-    let home_rows = 3 + 2 * 2;
+    let home_rows = 3 + 2 * 2 + 2; // One birth counter per authored table.
     let history = 3 * 2 + 2 + 6;
     let projection = 4 + 2;
     let exact = home_rows + history + projection + 1; // One reduction member.

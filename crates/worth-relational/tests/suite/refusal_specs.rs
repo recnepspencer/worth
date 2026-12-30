@@ -125,6 +125,7 @@ every_variant! {
         defect: worth_relational::ProducerDefect::Undeclared,
     },
     Error::IndexSource { .. } => Error::IndexSource { index: "bank.by_name" },
+    Error::EmissionOwner {..} => Error::EmissionOwner {output: worth_id::SchemaAspectId::new(1),table:worth_id::TableId::new(2),root:worth_id::TableId::new(3),required:worth_id::TableId::new(4)},
     Error::MissingRankedFootprint {..} => Error::MissingRankedFootprint {output: worth_id::SchemaAspectId::new(1),root:worth_id::TableId::new(1)},
     Error::BrokenReference(_) => Error::BrokenReference(worth_relational::BrokenReference { row:"r",field:"f",subject:entity(),breach:worth_relational::ReferenceBreach::Missing }),
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:entity() },

@@ -11,6 +11,10 @@ DERIVE = re.compile(r"#\s*\[\s*derive\s*\(([^)]*)\)\s*\]")
 STRUCT = re.compile(r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+(\w+)[^{;(]*\{")
 OWNER = re.compile(r"\bdisclosed_with\s*=\s*(\w+)")
 VIA = re.compile(r"\bvia\s*=\s*(\w+)")
+PATH = r"(?:::)?\w+(?:\s*::\s*\w+)*"
+PART = re.compile(r"\bpart_of\s*=\s*(" + PATH + ")")
+SUBJECT = re.compile(r"\banswers\s*=")
+DIRECT = re.compile(r"(?:(?:\w+)?::)*EntityRef\s*<\s*(" + PATH + r")\s*>")
 FIELD = re.compile(r"(?s)^((?:#\s*\[.*?\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?(\w+)\s*:\s*(.*)$")
 
 
@@ -31,6 +35,7 @@ def check(app: App):
             block = max(s.code.rfind(c, 0, d.start()) for c in ";{}") + 1
             header = s.code[block:open_]
             owner, via = OWNER.search(header), VIA.search(header)
+            part, subject = PART.search(header), bool(SUBJECT.search(header))
             offset = open_ + 1
             for field in split_top(s.code[open_ + 1:matching(s.code, open_)]):
                 at = s.code.index(field, offset)
@@ -40,6 +45,15 @@ def check(app: App):
                     continue
                 attrs, name, ty = parts.groups()
                 if re.search(r"\b(?:link|weak_ref)\s*=", attrs):
+                    continue
+                # WorthSchema supplies the posture for the bare answer
+                # subject and the one direct reference to a part's answer.
+                direct = DIRECT.fullmatch(ty)
+                if direct and subject and not re.search(r"\b(?:answer|evidence)\b", attrs):
+                    subject = False
+                    continue
+                if direct and part and "".join(direct[1].split()) == "".join(part[1].split()):
+                    part = None
                     continue
                 if owner and (name == via[1] if via else
                               re.fullmatch(r"(?:\w+::)*EntityRef\s*<\s*" + owner[1] + r"\s*>", ty)):

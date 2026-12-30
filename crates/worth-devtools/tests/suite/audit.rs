@@ -43,6 +43,23 @@ fn audit_bank_report() {
     check_bank(BANK, pins(), bank_expected(), PICK);
 }
 
+#[test]
+fn scoped_births_preserve_every_audited_bank_event() {
+    let mut trust = TrustedAuditPolicy::default();
+    trust.pin(A, SCOPED_PUBLIC).expect("pin");
+    let interval = ExpectedInterval {
+        enrollment: SCOPED_START,
+        terminal: SCOPED_END,
+        ..bank_expected()
+    };
+    check_bank(
+        include_bytes!("../../../worth-query-host/tests/suite/bank_world/scoped_births.bin"),
+        trust,
+        interval,
+        SCOPED_PICK,
+    );
+}
+
 fn check_bank(
     mut package: &[u8],
     trust: TrustedAuditPolicy,

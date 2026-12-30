@@ -103,6 +103,13 @@ pub enum Error {
         problem: crate::OrderProblem,
         path: Box<[crate::DependencyStep]>,
     },
+    /// The emitted child must be owned directly by the producer's class root.
+    EmissionOwner {
+        output: SchemaAspectId,
+        table: TableId,
+        root: TableId,
+        required: TableId,
+    },
     MissingRankedFootprint {
         output: SchemaAspectId,
         root: TableId,
@@ -422,6 +429,7 @@ impl fmt::Display for Error {
             Self::ProducerRefused(refused) => write!(f, "derived output {} of {} refused", Output(refused.label), refused.subject),
             Self::ProducerDefect { label, subject, defect } => write!(f, "derived output {} of {subject} broke its contract: {defect:?}", Output(*label)),
             Self::IndexSource { index } => write!(f, "index {index} cannot read its source field"),
+            Self::EmissionOwner {output, table, root, required} => write!(f, "schema: producer {output:?} emits {table:?} from class root {root:?}, but the row requires direct owner {required:?}"),
             Self::MissingRankedFootprint {output, root} => write!(f, "schema: ranked producer {output:?} on root {root:?} requires a footprint"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),

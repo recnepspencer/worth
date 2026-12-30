@@ -417,6 +417,23 @@ depth and item budgets. Use finite `CanonicalF64` inside records.
 Ordinary strings, raw identifiers, byte buffers, opaque payloads and
 handwritten codecs fail structural admission through aliases as well.
 
+### Structural admission
+
+Put `structural` on the directory root, such as `Fund`. Its `Desk` children
+inherit the profile. The derive checks field types there, so a job mandate
+holding a `BlobField` cannot be a structural member. At Home open the
+[program check](../crates/worth-query-decl/src/program/structural.rs)
+follows the installed graph. A check on a structural account needs both a
+structural verdict payload and a structural refusal. Even after fixing both,
+`Account → Signoff → Period → run` can reach a weak reference through the
+recipe's reads. Follow the reported path to the field that failed.
+
+Keep an ordinary `DeskAccount` as a separate disclosure root with a unique,
+blocking link to `Desk`. Declare both `Trade` and its emitted `PositionLot`
+directly under `DeskAccount`. If the writer instead belongs to
+`Fund → Desk → Trade`, its root is `Fund`. A lot requiring `Desk` as
+its immediate owner fails even with a single producer.
+
 ## 3. Declare invariants, actions, queries and the program
 
 ```rust
@@ -4555,6 +4572,20 @@ the blob route, and include every returned handle once. Finish locally with
 For remote workers use `Parts::<Field>::new(handles).encode(&active)?`
 as the completion output and mount
 `jobs.completions().family::<Solve>()?.mount(&mut router)?`.
+
+Before dispatch, check the **origin branch** for each staged workload.
+When `require_quorum` is set, its protection must require a distinct approver
+or have an approval policy. For example, extend the current protection
+with `g.protect(origin, g.protection(origin)?.require_distinct_approver())?`.
+Admission checks this again at completion. A missing protection can surface
+as HTTP 503. Inspect the origin policy on the host and keep worker errors coarse.
+
+`JobHost::serve` pushes the signed assignment to your delivery callback.
+Queue it promptly. The worker posts to `/jobs/input` for each input,
+renews at `/jobs/heartbeat`, posts packs to `/jobs/blob`, then sends the
+encoded result to `/jobs/complete`. Use `worth_query_host::InlineBytes`
+for the owned wire buffer and `worth_query_decl::InlineBytes<N>` for a
+bounded field in the schema.
 
 Import `worth_jobs::ReadPin` on a pin or shown review. Use
 `pin.parts::<Tile>(owner, (step, 0)..=(step, u32::MAX))?` for metadata

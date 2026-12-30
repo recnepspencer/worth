@@ -161,8 +161,10 @@ fn check(
     assert_eq!(pieces(v)?, expected);
     let edited = v.row(input)?;
     assert_eq!((edited.left, edited.right), (10, 20));
+    for part in expected {
+        assert_eq!(v.row(part.entity)?.number, 30);
+    }
     if let [joined] = expected {
-        assert_eq!(v.row(joined.entity)?.number, 30);
         assert_eq!(v.edge::<Held>(input, joined.entity)?, links.0);
         assert_eq!(v.edge::<Required>(input, joined.entity)?, links.1);
         for name in [root.name, joined.name] {
@@ -247,8 +249,11 @@ fn exercise(history: Reunion, priced: bool, links: (bool, bool)) {
     branches.switch(MAIN).unwrap();
     let expected = if matches!(history, Reunion::TargetStillSplit) {
         set(true);
-        let parts = current();
+        let mut parts = current();
         assert_eq!(parts.len(), 2);
+        // The split assigns 31 and 32. Re-settlement writes 30 to both,
+        // so the query breaks the new tie by entity ID.
+        parts.sort_by_key(|part| part.entity.id());
         parts
     } else {
         vec![source.unwrap_or_else(reunite)]

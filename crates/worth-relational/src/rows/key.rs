@@ -51,6 +51,7 @@ pub(crate) enum InertWrite {
     BranchReferenceMarker,
     AttachedCustody,
     DurableNonceSpend,
+    BirthRun,
 }
 
 /// Declares the reserved clusters once: the enum, each one's id, its laws
@@ -228,6 +229,9 @@ system_clusters! {
     /// Occupied addresses, reverse membership and member-id postings.
     Groups = 42 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
+    /// Last published birth run per branch, table, scope and class owner.
+    Births = 43 =>
+        AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, BirthRun, Idle;
 }
 
 impl SystemCluster {

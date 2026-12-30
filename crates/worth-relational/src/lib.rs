@@ -128,7 +128,7 @@ pub use commit::{
     DeclarationBinding, Destination, EffectFence, EffectQuestion, Expectation, GateFence,
     LogPosition, LoggedDelta, MergeSeal, Move, PendingSpends, Prepared, PreparedLog, RefOp,
     Rehearsal, Remap, ReplayReview, RootDelta, SnapshotPin, SnapshotPins, Staged, Step,
-    SupplyRight, Validity,
+    SupplyRight, TxNonce, Validity,
 };
 pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,

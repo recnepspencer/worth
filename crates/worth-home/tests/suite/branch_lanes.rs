@@ -256,3 +256,33 @@ fn adopting_a_gesture_releases_its_lane() {
         assert_eq!(home.branch_lanes(), lanes, "round {round}");
     }
 }
+
+#[test]
+fn reverse_publication_then_undo_and_recovery_never_reuses_a_birth() {
+    use super::fixture::{NODE, SCOPE};
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        let (first, second) = {
+            let home = open(&disk, schema(), &clock());
+            let mut a = home.begin(MAIN, None).unwrap();
+            let mut b = home.begin(MAIN, None).unwrap();
+            let first = a.create(NODE, 0, SCOPE).unwrap();
+            let second = b.create(NODE, 0, SCOPE).unwrap();
+            assert_ne!(first, second);
+            home.commit(b).into_result().unwrap();
+            home.commit(a).into_result().unwrap();
+            assert!(holds(&home, MAIN, &[first, second]));
+            home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
+            assert!(!holds(&home, MAIN, &[first]));
+            if checkpoint {
+                home.checkpoint().unwrap();
+            }
+            (first, second)
+        };
+        let home = open(&disk, schema(), &clock());
+        let (next, _) = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap();
+        assert_ne!(next, first);
+        assert_ne!(next, second);
+        assert!(holds(&home, MAIN, &[second, next]));
+    }
+}

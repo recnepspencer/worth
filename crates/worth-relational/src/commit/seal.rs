@@ -237,7 +237,7 @@ pub(crate) fn seal(
             conflicts: tx.derived_conflicts().len(),
         });
     }
-    let (writes, home) = checked.into_writes();
+    let (writes, mut home) = checked.into_writes();
     if !tx.reference.is_live()
         && home
             .iter()
@@ -312,6 +312,7 @@ pub(crate) fn seal(
         if previous.is_some() || tx.reference.clock == 0 {
             candidate.release_derived();
         }
+        tx.created.record(&mut home);
         let commit = CommitRecord {
             derived,
             branch: tx.branch,

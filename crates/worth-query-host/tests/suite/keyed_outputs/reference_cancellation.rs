@@ -154,9 +154,12 @@ fn reference_stop_discards_private_claims_and_renewed_work_retries() {
             })
         };
         if cut == Cut::Sealed {
-            // Home assigns a nonce when a transaction begins. Give the
-            // control the same nonce by abandoning an empty first action.
-            let empty = home.act::<()>(MAIN, |_| Err(worth_relational::Error::ReleaseUnavailable));
+            // Match the abandoned root reservation in each cancelled
+            // action. An empty action no longer consumes a birth.
+            let empty = home.act::<()>(MAIN, |tx| {
+                tx.create_owner(ROOT, ScopeKey::DEFAULT)?;
+                Err(worth_relational::Error::ReleaseUnavailable)
+            });
             assert!(matches!(
                 empty,
                 Err(worth_relational::Error::ReleaseUnavailable)

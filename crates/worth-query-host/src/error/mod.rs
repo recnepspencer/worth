@@ -22,6 +22,16 @@ pub use demanded::Demanded;
 pub use kind::CursorRefusal;
 pub use refused::RefusedProducer;
 
+/// An emitted table's immediate owner differs from the producer's root.
+#[derive(Clone, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct EmissionOwner {
+    pub producer: &'static str,
+    pub table: &'static str,
+    pub root: &'static str,
+    pub required: &'static str,
+}
+
 /// Why a front-door operation refused.
 #[derive(Clone, Debug)]
 pub enum Error {
@@ -156,6 +166,8 @@ pub enum Error {
         problem: crate::OrderProblem,
         path: Box<[crate::DependencyStep]>,
     },
+    /// An emitted child belongs directly to the producer's disclosure root.
+    EmissionOwner(Box<EmissionOwner>),
     /// The ranked producer lacks its required scheduling projection.
     Schema {
         producer: &'static str,
@@ -212,6 +224,8 @@ pub enum Error {
     OutsideFootprint {
         reading: &'static str,
         row: &'static str,
+        /// The declared reduction blocked by a field-only memo ceiling.
+        reduction: Option<&'static str>,
     },
     /// A batch sent an external effect without running an action whose
     /// declared effect posture is external.
@@ -297,6 +311,10 @@ impl fmt::Display for Error {
             Self::RecipeBinding { recipe } => write!(f, "question `{recipe}` needs exactly one implementation; register it once with HomeBuilder::recipe"),
             Self::QuestionDeclined { recipe } => write!(f, "recipe `{recipe}` declined the question"),
             Self::QuestionTooLarge => f.write_str("encoded question exceeds 4096 bytes"),
+            Self::EmissionOwner(detail) => {
+                let EmissionOwner {producer,table,root,required} = detail.as_ref();
+                write!(f, "schema: producer `{producer}` emits `{table}` from class root `{root}`, but the row requires direct owner `{required}`")
+            }
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
@@ -306,7 +324,8 @@ impl fmt::Display for Error {
             Self::DerivedField { row, field, cause } => write!(f, "the derived field `{row}.{field}` has no value: {cause}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
-            Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
+            Self::OutsideFootprint { reading, row, reduction: Some(source) } => write!(f, "reading `{reading}` requires reduction `{source}` on `{row}` outside its field-only memo footprint. Remove the field ceiling or ask a separate recipe for this reduction"),
+            Self::OutsideFootprint { reading, row, reduction: None } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
             Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
             Self::ObservationUnavailable => f.write_str("a required observation is unavailable"),
             Self::InvalidReport => f.write_str("invalid observation sequence or deadline"),

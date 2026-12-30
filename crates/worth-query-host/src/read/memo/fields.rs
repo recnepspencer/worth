@@ -73,6 +73,11 @@ impl super::ConfinedCore<'_> {
 
 impl<P, W> Confined<'_, P, W> {
     /// Record only the owner until disclosure admits the entire group.
+    ///
+    /// `reductions(Total)` supplies its source rows, but `memo(Item::PRICE)`
+    /// limits the recipe to individual fields. A group also depends on
+    /// membership and order. Omit that field ceiling or ask another recipe
+    /// that declares the reduction without a ceiling.
     pub fn reduced<R: worth_query_decl::WorthReduction>(
         &self,
         at: &worth_query_decl::GroupRef<R::Group>,
@@ -92,7 +97,14 @@ impl<P, W> Confined<'_, P, W> {
                 decl.row.name()
             };
             // A named reduction supplies its own rows.
-            if !explicit || inner.reads.fields.is_some() {
+            if explicit && inner.reads.fields.is_some() {
+                return Err(Error::OutsideFootprint {
+                    reading: inner.reads.recipe,
+                    row,
+                    reduction: Some(decl.name),
+                });
+            }
+            if !explicit {
                 inner.admit(row)?;
             }
             let pin = inner.snapshot.pinned()?;

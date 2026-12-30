@@ -278,6 +278,7 @@ impl Engine<'_> {
             covered,
             publication,
             ran: finding.ran,
+            cost: None,
             passing: stages && !staged,
         })
     }

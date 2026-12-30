@@ -70,7 +70,7 @@ impl Tx {
                 "a row created as an owner is of a table some class is disclosed with",
             ));
         }
-        let entity = self.mint(table, scope);
+        let entity = self.mint(table, scope, None)?;
         self.insert(entity, owner_cluster(entity), scope)?;
         Ok(entity)
     }
@@ -159,7 +159,9 @@ impl Tx {
         let placement = require(&mut self.rows, owner)?;
         let entity = match key {
             Some(key) => crate::rows::class_child_id(table, owner, key),
-            None => self.mint(table, placement.scope),
+            // An authored child can be a blind write target. Its handle
+            // must not distinguish which private owner it belongs to.
+            None => self.mint(table, placement.scope, None)?,
         };
         self.insert(entity, placement.cluster, placement.scope)?;
         self.relate(class.via, entity, owner)?;
