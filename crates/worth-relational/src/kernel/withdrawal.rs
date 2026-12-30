@@ -200,7 +200,8 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// A common base holding either ID or the address is not a fresh fork.
+    /// Either ID in a base's history, or a live holder at the base,
+    /// rules out a fresh fork.
     pub(crate) fn extend_freshness(prior: bool, incoming: bool, local: bool, occupied: bool) -> (fresh: bool);
     ensures { fresh == (prior && !incoming && !local && !occupied), }
     body { prior && !(occupied || local || incoming) }
@@ -218,31 +219,31 @@ verus_items! {
     pub(crate) struct WalkStep {
         pub(crate) first: bool,
         pub(crate) second: bool,
-        pub(crate) accepted: bool,
+        pub(crate) common: bool,
     }
 }
 
 verus_fn! {
     /// A selected replay supplies evidence even without a merge parent.
     /// Each parent is reachable by continuity or through its sibling's
-    /// fresh birth pair. Only a reachable holder on both sides certifies.
+    /// fresh birth pair. Record intersections even while bases remain outstanding.
     pub(crate) fn correspondence_step(at: Correspondence) -> (step: WalkStep);
     ensures {
         match at {
             Correspondence::Heads { merge, replay } =>
-                step.first && (step.second <==> merge || replay) && !step.accepted,
+                step.first && (step.second <==> merge || replay) && !step.common,
             Correspondence::Parents {
                 first_kept, second_kept, fresh_pair, first_common, second_common,
             } =>
                 (step.first <==> first_kept || (second_kept && fresh_pair)) &&
                 (step.second <==> second_kept || (first_kept && fresh_pair)) &&
-                (step.accepted <==> (step.first && first_common) || (step.second && second_common)),
+                (step.common <==> (step.first && first_common) || (step.second && second_common)),
         },
     }
     body {
         match at {
             Correspondence::Heads { merge, replay } => WalkStep {
-                first: true, second: merge || replay, accepted: false,
+                first: true, second: merge || replay, common: false,
             },
             Correspondence::Parents {
                 first_kept, second_kept, fresh_pair, first_common, second_common,
@@ -252,11 +253,20 @@ verus_fn! {
                 let second = second_kept || bridge;
                 WalkStep {
                     first, second,
-                    accepted: (first && first_common) || (second && second_common),
+                    common: (first && first_common) || (second && second_common),
                 }
             },
         }
     }
+}
+
+verus_fn! {
+    /// Each side must reach every occupied base at its exact holder.
+    /// An intersection through a third branch alone cannot restore a life.
+    pub(crate) fn accepted_correspondence(common: bool, target_preserved: bool,
+                                          source_preserved: bool) -> (accepted: bool);
+    ensures { accepted <==> common && target_preserved && source_preserved, }
+    body { common && (target_preserved && source_preserved) }
 }
 
 verus_fn! {

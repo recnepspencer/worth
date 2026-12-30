@@ -217,7 +217,7 @@ pub(crate) fn withdrawn(
     schema: &Schema,
     opening: &mut Draft,
     rows: &mut Draft,
-    affected: BTreeSet<EntityId>,
+    (mut affected, withdrawn_on_source): (BTreeSet<EntityId>, &BTreeSet<EntityId>),
     work: Option<&worth_exec::Work>,
     mut requests: impl FnMut(u32, EntityId) -> Result<Option<Emissions>, Error>,
 ) -> Result<Vec<Withdrawal>, Error> {
@@ -227,6 +227,7 @@ pub(crate) fn withdrawn(
     }
     let mut old = Vec::new();
     let mut pairs = Vec::new();
+    affected.extend(withdrawn_on_source);
     for (index, id) in affected.into_iter().enumerate() {
         if index.is_multiple_of(1024)
             && let Some(work) = work
@@ -234,7 +235,13 @@ pub(crate) fn withdrawn(
             work.checkpoint()?;
         }
         if let Some(prior) = occupant(schema, opening, id)? {
-            let after = occupant(schema, rows, id)?;
+            // A physically unchanged target row can have lost its life
+            // on the other branch since their common base.
+            let after = if withdrawn_on_source.contains(&id) {
+                None
+            } else {
+                occupant(schema, rows, id)?
+            };
             pairs.push(prior.compare(after.as_ref()));
             old.push(prior);
         }
@@ -257,7 +264,8 @@ pub(crate) fn withdrawn(
             .map(|id| occupant(schema, rows, id))
             .transpose()?
             .flatten();
-        let continuity = same_life(prior.compare(next.as_ref()), None);
+        let continuity =
+            !withdrawn_on_source.contains(&target) && same_life(prior.compare(next.as_ref()), None);
         let actual = occupant(schema, rows, target)?;
         for (number, decl) in schema.derived().iter().enumerate() {
             for &kind in &decl.links {

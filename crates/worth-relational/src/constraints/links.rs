@@ -23,7 +23,7 @@ pub(crate) fn check_replayed_links(
         schema,
         &mut opening,
         &mut draft,
-        super::affected_holders(schema, changes),
+        (super::affected_holders(schema, changes), &BTreeSet::new()),
         None,
         requests,
     )?

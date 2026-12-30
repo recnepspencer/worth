@@ -5,7 +5,8 @@ use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::{preview_sees, Occupant};
 use crate::kernel::{
-    correspondence_step, transport, Correspondence, ImportLife, TransportDecision,
+    accepted_correspondence, correspondence_step, transport, Correspondence, ImportLife,
+    TransportDecision,
 };
 use crate::lifecycle::Transition;
 use crate::naming::{
@@ -35,6 +36,8 @@ pub struct Remap {
     /// Incoming addresses which have a different, uncertified target life.
     /// Keep the original ids for the normal disclosure-aware withdrawal pass.
     pub(super) divergent: BTreeMap<EntityId, ImportLife>,
+    /// Retained target lives whose occupied base the source withdrew.
+    pub(super) withdrawn_on_source: BTreeSet<EntityId>,
 }
 
 impl Tx {
@@ -138,7 +141,12 @@ impl Tx {
             }
         }
         let mut inverse = BTreeSet::new();
-        let mut history = Correspondences::new(&self.base.graph);
+        let mut history = Correspondences::new(
+            &self.base.graph,
+            self.base_head(),
+            self.advancing.merge_source,
+            selected,
+        );
         for (&child, &target) in &self.imported.ids {
             let unique = inverse.insert(target);
             if !unique {
@@ -160,23 +168,12 @@ impl Tx {
                 inverse: unique,
             };
             let eligible = crate::kernel::same_life(original.compare(local.as_ref()), Some(claim));
-            let fresh = address.fresh(bases, (child, target))?;
-            let life = ImportLife {
-                fresh_at_bases: fresh,
-                accepted_merge_correspondence: eligible
-                    && !fresh
-                    && history.accepted(
-                        &address,
-                        self.base_head(),
-                        self.advancing.merge_source,
-                        selected,
-                    )?,
-                target_life_retired: !eligible,
-            };
+            let life = history.classify(&address, bases, eligible)?;
             if transport(life, false) == TransportDecision::Ignore {
                 self.imported.divergent.insert(child, life);
             }
         }
+        self.imported.withdrawn_on_source = history.withdrawn_on_source;
         self.imported
             .ids
             .retain(|id, target| id != target && !self.imported.divergent.contains_key(id));
@@ -305,71 +302,141 @@ impl HolderWalk {
 
 struct Correspondences<'a> {
     graph: &'a crate::git::CommitGraph,
-    bases: BTreeMap<CommitId, Vec<RowSpace>>,
+    target: Option<CommitId>,
+    source: Option<CommitId>,
+    bases: BTreeMap<(CommitId, CommitId), Vec<CommitId>>,
+    withdrawn_on_source: BTreeSet<EntityId>,
     remaining: usize,
 }
 
 impl<'a> Correspondences<'a> {
-    fn new(graph: &'a crate::git::CommitGraph) -> Self {
-        Self {
-            graph,
-            bases: BTreeMap::new(),
-            remaining: graph.limits.history_visits,
-        }
-    }
-
-    fn merge_bases(
-        &mut self,
-        merge: CommitId,
-        parents: (CommitId, CommitId),
-    ) -> Result<&[RowSpace], Error> {
-        Ok(match self.bases.entry(merge) {
-            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-            std::collections::btree_map::Entry::Vacant(entry) => {
-                let rows = self
-                    .graph
-                    .merge_bases(parents.0, parents.1)?
-                    .into_iter()
-                    .map(|id| Ok(self.graph.get(id)?.snapshot.rows.clone()))
-                    .collect::<Result<_, Error>>()?;
-                entry.insert(rows)
-            }
-        })
-    }
-
-    fn accepted(
-        &mut self,
-        address: &ImportAddress<'_>,
+    fn new(
+        graph: &'a crate::git::CommitGraph,
         into: CommitId,
         merge_source: Option<CommitId>,
         selected: Option<CommitId>,
-    ) -> Result<bool, Error> {
+    ) -> Self {
         let heads = correspondence_step(Correspondence::Heads {
             merge: merge_source.is_some(),
             replay: selected.is_some(),
         });
+        // A revert imports preimages but its evidence starts at the selected commit.
         let evidence_source = merge_source.or(selected);
+        Self {
+            graph,
+            target: heads.first.then_some(into),
+            source: evidence_source.filter(|_| heads.second),
+            bases: BTreeMap::new(),
+            withdrawn_on_source: BTreeSet::new(),
+            remaining: graph.limits.history_visits,
+        }
+    }
+
+    fn merge_bases(&mut self, left: CommitId, right: CommitId) -> Result<Vec<CommitId>, Error> {
+        let entry = self.bases.entry((left, right));
+        let bases = match entry {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                entry.insert(self.graph.merge_bases(left, right)?)
+            }
+        };
+        Ok(bases.clone())
+    }
+
+    fn charge(&mut self) -> Result<(), Error> {
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
+        Ok(())
+    }
+
+    /// A directory deletion leaves no live row at the base. Probe only
+    /// these two IDs in its ancestry. An older, unrelated occupant of the
+    /// address does not preclude two genuinely new births.
+    fn fresh_pair(
+        &mut self,
+        address: &ImportAddress<'_>,
+        bases: &[CommitId],
+        (left, right): (EntityId, EntityId),
+    ) -> Result<bool, Error> {
+        let mut seen: BTreeSet<_> = bases.iter().copied().collect();
+        let mut pending = bases.to_vec();
+        while let Some(id) = pending.pop() {
+            self.charge()?;
+            let node = self.graph.get(id)?;
+            let rows = &node.snapshot.rows;
+            if !crate::kernel::extend_freshness(
+                true,
+                rows.placement(left)?.is_some(),
+                rows.placement(right)?.is_some(),
+                bases.contains(&id) && address.holder(rows)?.is_some(),
+            ) {
+                return Ok(false);
+            }
+            pending.extend(node.parents.iter().copied().filter(|p| seen.insert(*p)));
+        }
+        Ok(!bases.is_empty())
+    }
+
+    fn classify(
+        &mut self,
+        address: &ImportAddress<'_>,
+        delta_bases: &[RowSpace],
+        eligible: bool,
+    ) -> Result<ImportLife, Error> {
+        let pair = (address.original.id, address.target);
+        // The base of a picked delta need not be a common ancestor.
+        let bases = match (self.target, self.source) {
+            (Some(left), Some(right)) if eligible => self.merge_bases(left, right)?,
+            _ => Vec::new(),
+        };
+        let fresh = eligible
+            && address.fresh(delta_bases, pair)?
+            && (self.source.is_none() || self.fresh_pair(address, &bases, pair)?);
+        Ok(ImportLife {
+            fresh_at_bases: fresh,
+            accepted_merge_correspondence: eligible && !fresh && self.accepted(address, &bases)?,
+            target_life_retired: !eligible,
+        })
+    }
+
+    fn accepted(&mut self, address: &ImportAddress<'_>, bases: &[CommitId]) -> Result<bool, Error> {
+        let mut required = BTreeSet::new();
+        for &id in bases {
+            if let Some(holder) = address.holder(&self.graph.get(id)?.snapshot.rows)? {
+                required.insert((id, holder));
+            }
+        }
         let mut target = HolderWalk::default();
         let mut source = HolderWalk::default();
-        if heads.first {
+        if let Some(into) = self.target {
             target.enqueue((into, address.target));
         }
-        if heads.second
-            && let Some(from) = evidence_source
-        {
+        if let Some(from) = self.source {
             source.enqueue((from, address.original.id));
         } else {
-            // A gesture supplies the incoming holder without a history walk.
             source.reached.insert(address.original.id);
         }
-        // The two initial IDs differ. Test for intersection whenever either
-        // walk reaches a parent, before spending budget on older history.
+        let mut common = false;
         while !target.pending.is_empty() || !source.pending.is_empty() {
-            if self.visit(address, &mut target, &source.reached)?
-                || self.visit(address, &mut source, &target.reached)?
-            {
+            common |= self.visit(address, &mut target, &source.reached)?;
+            common |= self.visit(address, &mut source, &target.reached)?;
+            if accepted_correspondence(
+                common,
+                required.is_subset(&target.seen),
+                required.is_subset(&source.seen),
+            ) {
                 return Ok(true);
             }
+        }
+        // In the reverse merge the surviving posting may already be on
+        // the target. Its row and edge need not appear in the merge delta.
+        if required
+            .iter()
+            .any(|at| target.seen.contains(at) && !source.seen.contains(at))
+        {
+            self.withdrawn_on_source.insert(address.target);
         }
         Ok(false)
     }
@@ -383,10 +450,7 @@ impl<'a> Correspondences<'a> {
         let Some((id, kept)) = walk.pending.pop() else {
             return Ok(false);
         };
-        self.remaining = self
-            .remaining
-            .checked_sub(1)
-            .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
+        self.charge()?;
         let node = self.graph.get(id)?;
         let parent = |id: &CommitId| -> Result<_, Error> {
             let rows = &self.graph.get(*id)?.snapshot.rows;
@@ -400,7 +464,8 @@ impl<'a> Correspondences<'a> {
         // holder need not equal either endpoint of the import.
         let fresh_pair = match (first, second) {
             (Some((left, a)), Some((right, b))) if first_kept != second_kept => {
-                address.fresh(self.merge_bases(id, (left, right))?, (a, b))?
+                let bases = self.merge_bases(left, right)?;
+                self.fresh_pair(address, &bases, (a, b))?
             }
             _ => false,
         };
@@ -411,9 +476,6 @@ impl<'a> Correspondences<'a> {
             first_common: first.is_some_and(|(_, holder)| opposite.contains(&holder)),
             second_common: second.is_some_and(|(_, holder)| opposite.contains(&holder)),
         });
-        if step.accepted {
-            return Ok(true);
-        }
         if step.second
             && let Some(at) = second
         {
@@ -424,7 +486,7 @@ impl<'a> Correspondences<'a> {
         {
             walk.enqueue(at);
         }
-        Ok(false)
+        Ok(step.common)
     }
 }
 

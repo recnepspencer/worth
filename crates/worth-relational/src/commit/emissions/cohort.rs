@@ -140,7 +140,12 @@ impl Cohort {
         }
         let changes = tx.rows.changes()?;
         let affected = crate::constraints::affected_holders(&tx.schema, &changes);
-        let target = (tx.rows.base().clone(), affected);
+        let target = (
+            tx.rows.base().clone(),
+            affected,
+            &tx.imported.withdrawn_on_source,
+        );
+        let none = BTreeSet::new();
         self.judge_authored_imports(tx, &changes);
         let imported = tx
             .imported
@@ -151,15 +156,16 @@ impl Cohort {
                 (
                     rows.clone(),
                     tx.imported.divergent.keys().copied().collect(),
+                    &none,
                 )
             });
-        for (head, ids) in std::iter::once(target).chain(imported) {
+        for (head, ids, withdrawn) in std::iter::once(target).chain(imported) {
             let mut opening = crate::rows::Draft::new(head);
             for failure in crate::constraints::withdrawn(
                 &tx.schema,
                 &mut opening,
                 &mut tx.rows,
-                ids,
+                (ids, withdrawn),
                 Some(work),
                 |n, id| {
                     state.map_or(Ok(None), |s| {
