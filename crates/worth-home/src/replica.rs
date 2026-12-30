@@ -149,7 +149,7 @@ impl Replica {
                 reopen_top: None,
             }),
             published: RwLock::default(),
-            schema,
+            schema: declarations.schema.clone(),
             home: config.storage.home(),
             limits: config.limits,
             declarations,
@@ -180,14 +180,7 @@ impl Replica {
         )?
         .ok_or(Error::Corrupt("missing replica base"))?;
         let mut refs = Reachability::backup(&base.0)?.retained.unwrap_or_default();
-        let mut replay = replay_prefix(
-            base,
-            records,
-            &self.schema,
-            &self.declarations,
-            true,
-            Some(cut),
-        )?;
+        let mut replay = replay_prefix(base, records, &self.declarations, true, Some(cut))?;
         for (_, charges) in replay.charges {
             refs.extend(charges)
         }
@@ -303,7 +296,6 @@ impl Replica {
         let mut replay = replay_prefix(
             ((*prev.root).clone(), prev.clock),
             std::slice::from_ref(record),
-            &self.schema,
             &self.declarations,
             true,
             Some(prev.point.lsn()),

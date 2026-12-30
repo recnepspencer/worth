@@ -1,4 +1,5 @@
 use crate::suite::fixture::{config, grant, principal, EDITOR, OWNER, SCOPE, VIEWER};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
     WorthMultikeyIndex, WorthProducer, WorthProjection, WorthQuery, WorthSchema,
@@ -69,7 +70,7 @@ fn discovered_components_depend_on_membership_and_only_the_field_read() {
         let key = Reading::for_rows(b"kit", &seeds).with_dynamic_reads();
         let before = home.reading_stats::<Codes>(&pin, None).unwrap();
         let result = pin
-            .produce::<Codes>(key, |r| {
+            .ask_once::<Codes>(key, |r, _| {
                 let mut sum = 0;
                 for id in r.neighbors_dynamic::<KitLine>(kit, 10)? {
                     sum += r.field(id, Item::SKU)?.present().unwrap();
@@ -82,6 +83,7 @@ fn discovered_components_depend_on_membership_and_only_the_field_read() {
             home.reading_stats::<Codes>(&pin, None)
                 .unwrap()
                 .since(before)
+                .unwrap()
                 .executions,
         )
     };
@@ -120,7 +122,7 @@ fn a_prior_generation_is_skipped_then_replaced_once() {
         let pin = home.session(who).unwrap().pin().unwrap();
         let mut runs = 0;
         let answer = home
-            .produce_persisted::<Codes>(&pin, Reading::for_rows(b"old", &[id.id()]), |r| {
+            .save::<Codes>(&pin, Reading::for_rows(b"old", &[id.id()]), |r, _| {
                 runs += 1;
                 Ok(r.field(id, Item::SKU)?.present().unwrap_or(7))
             })
@@ -141,7 +143,7 @@ fn existence_ignores_every_field_and_a_replacement_identity() {
         let answer = s
             .pin()
             .unwrap()
-            .produce::<Codes>(Reading::for_rows(b"exists", &[id.id()]), |r| {
+            .ask_once::<Codes>(Reading::for_rows(b"exists", &[id.id()]), |r, _| {
                 runs += 1;
                 Ok(u64::from(r.exists(id)?))
             })
@@ -183,9 +185,9 @@ fn seeded_and_discovered_projections_track_absence_and_enforce_the_field_ceiling
         let answer = s
             .pin()
             .unwrap()
-            .produce::<Codes>(
+            .ask_once::<Codes>(
                 Reading::for_rows(b"project", &[kit.id()]).with_dynamic_reads(),
-                |r| {
+                |r, _| {
                     runs += 1;
                     assert!(matches!(
                         r.field(kit, Item::TARE_GRAMS),
@@ -328,7 +330,7 @@ fn filters_order_and_projection_each_require_permission_even_on_empty_tables() {
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
     s.pin()
         .unwrap()
-        .produce::<Price>(Reading::for_rows(b"queries", &[]).with_queries(), |r| {
+        .ask_once::<Price>(Reading::for_rows(b"queries", &[]).with_queries(), |r, _| {
             assert!(matches!(
                 r.query(Filtered { ceiling: 2 }),
                 Err(Error::OutsideFootprint { .. })
@@ -356,7 +358,7 @@ fn an_empty_probe_tracks_entry_but_no_other_fields_of_a_hit() {
         let answer = s
             .pin()
             .unwrap()
-            .produce::<Price>(Reading::for_rows(b"probe", &[]).with_queries(), |r| {
+            .ask_once::<Price>(Reading::for_rows(b"probe", &[]).with_queries(), |r, _| {
                 runs += 1;
                 let hits = r.probe_ids::<Areas>(&region())?;
                 assert!(hits.is_empty() || hits == [id]);
@@ -384,10 +386,10 @@ pub(super) fn selection_trace(ops: &[u64], reopen: bool) -> Vec<(u64, u64)> {
         let pin = home.session(reader).unwrap().pin().unwrap();
         let mut runs = 0;
         let answer = home
-            .produce_persisted::<Price>(
+            .save::<Price>(
                 &pin,
                 Reading::for_rows(b"trace", &[id.id()]).with_queries(),
-                |r| {
+                |r, _| {
                     runs += 1;
                     Ok(r.field(id, Bin::PRICE)?.present().unwrap_or(0)
                         + 100 * r.probe_ids::<Areas>(&region())?.len() as u64)
@@ -444,17 +446,18 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
             let pin = home.session(reader).unwrap().pin().unwrap();
             let before = home.reading_stats::<Price>(&pin, None).unwrap();
             let answer = pin
-                .produce::<Price>(Reading::for_rows(b"amount", &[id.id()]), |r| {
+                .ask_once::<Price>(Reading::for_rows(b"amount", &[id.id()]), |r, _| {
                     Ok(r.field(id, Bin::PRICE)?.present().unwrap_or(0))
                 })
                 .unwrap();
             let stats = home
                 .reading_stats::<Price>(&pin, None)
                 .unwrap()
-                .since(before);
+                .since(before)
+                .unwrap();
             assert_eq!((answer, stats.executions), (expected, runs));
             let projection = pin
-                .produce::<Price>(Reading::for_rows(b"projection", &[id.id()]), |r| {
+                .ask_once::<Price>(Reading::for_rows(b"projection", &[id.id()]), |r, _| {
                     Ok(r.project::<Amount>(id)?.price)
                 });
             let refusal = match projection {
@@ -504,7 +507,7 @@ fn boundary(units: u64, whole_first: bool) -> Vec<u8> {
         let pin = home.session(writer).unwrap().pin().unwrap();
         let mut runs = 0;
         let answer = home
-            .produce_persisted::<Audit>(&pin, Reading::for_rows(b"boundary", &seeds), |r| {
+            .save::<Audit>(&pin, Reading::for_rows(b"boundary", &seeds), |r, _| {
                 runs += 1;
                 // At 65,537 units the point output causes overflow. Observe
                 // the whole row on either side of that transition.
@@ -601,9 +604,9 @@ fn demand(s: &Session<Stockroom>, kit: EntityRef<Item>) -> (u64, usize) {
     let answer = s
         .pin()
         .unwrap()
-        .produce::<Codes>(
+        .ask_once::<Codes>(
             Reading::for_rows(b"one", &[kit.id()]).with_dynamic_reads(),
-            |r| {
+            |r, _| {
                 runs += 1;
                 let mut value = 0;
                 for id in r.neighbors::<KitLine>(kit, 1)? {
@@ -686,7 +689,7 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             5 => {
                 s.pin()
                     .unwrap()
-                    .produce::<Codes>(Reading::for_rows(b"evict", &[kit.id()]), |r| {
+                    .ask_once::<Codes>(Reading::for_rows(b"evict", &[kit.id()]), |r, _| {
                         Ok(u64::from(r.exists(kit)?))
                     })
                     .unwrap();
@@ -697,14 +700,14 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                     .compute_job(budget(1000, 1 << 20), cancel.token())
                     .unwrap();
                 let stopped = job.run(|ctx| {
-                    ctx.snapshot().produce::<Codes>(
+                    Ok(ctx.produce::<Codes>(
                         Reading::for_rows(&step.to_le_bytes(), &[child.id()]),
-                        |r| {
+                        |r, _| {
                             let answer = r.project::<Code>(child)?.sku;
                             cancel.cancel();
                             Ok(answer)
                         },
-                    )
+                    )?)
                 });
                 assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
             }

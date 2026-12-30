@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_host::{CausalBudget, Confined, PinnedSnapshot, Reading};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_host::{CausalBudget, Confined, PinnedSnapshot, Reading, Work};
 
 const BUDGET: CausalBudget = CausalBudget {
     max_depth: 3,
@@ -46,7 +47,7 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
         .with_dynamic_reads()
         .publishes(root, Parcel::AREA);
     let pin = home.session(reader).unwrap().pin().unwrap();
-    pin.produce::<Locate>(Reading::whole_tables(b"visibility"), |r| {
+    pin.ask_once::<Locate>(Reading::whole_tables(b"visibility"), |r, _| {
         assert_eq!(
             r.resolve_name(parent, NameSelection::Exact)?,
             ResolvedName::Ambiguous {
@@ -66,25 +67,22 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
         Ok(1)
     })
     .unwrap();
-    let count =
-        |r: &Confined<'_, Lots>| match r.resolve_name(parent, NameSelection::AllDescendants)? {
-            ResolvedName::Exact(id) => {
-                assert_eq!(id, shown.id());
-                Ok(1)
-            }
-            ResolvedName::Plural(ids) => {
-                assert!(ids.contains(&hidden.id()));
-                Ok(ids.len() as u64)
-            }
-            ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => {
-                panic!("expected disclosed descendants")
-            }
-        };
-    assert_eq!(
-        home.produce_persisted::<Locate>(&pin, reading, count)
-            .unwrap(),
-        1
-    );
+    let count = |r: &Confined<'_, Lots>, _: &Work| match r
+        .resolve_name(parent, NameSelection::AllDescendants)?
+    {
+        ResolvedName::Exact(id) => {
+            assert_eq!(id, shown.id());
+            Ok(1)
+        }
+        ResolvedName::Plural(ids) => {
+            assert!(ids.contains(&hidden.id()));
+            Ok(ids.len() as u64)
+        }
+        ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => {
+            panic!("expected disclosed descendants")
+        }
+    };
+    assert_eq!(home.save::<Locate>(&pin, reading, count).unwrap(), 1);
     inspect(&pin, root, shown, hidden);
     let owner = s.principal();
     drop((pin, s));
@@ -95,7 +93,7 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
     let start = home.reading_stats::<Locate>(&pin, None).unwrap();
     inspect(&pin, root, shown, hidden);
     assert_eq!(
-        home.produce_persisted::<Locate>(&pin, reading, |_| panic!("cold hit"))
+        home.save::<Locate>(&pin, reading, |_, _| panic!("cold hit"))
             .unwrap(),
         1
     );
@@ -103,6 +101,7 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
         home.reading_stats::<Locate>(&pin, None)
             .unwrap()
             .since(start)
+            .unwrap()
             .executions,
         0
     );
@@ -117,11 +116,7 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
         .unwrap()
         .derived
         .is_empty());
-    assert_eq!(
-        home.produce_persisted::<Locate>(&pin, reading, count)
-            .unwrap(),
-        2
-    );
+    assert_eq!(home.save::<Locate>(&pin, reading, count).unwrap(), 2);
 }
 
 #[test]
@@ -129,7 +124,7 @@ fn resolving_discovered_holders_requires_a_dynamic_or_whole_table_reading() {
     let home = open(&RamDisk::new());
     let (s, name, _) = setup(&home);
     let pin = s.pin().unwrap();
-    let result = pin.produce::<Locate>(Reading::self_contained_untracked(b""), |r| {
+    let result = pin.ask_once::<Locate>(Reading::self_contained_untracked(b""), |r, _| {
         r.resolve_name(name, NameSelection::Exact)?;
         Ok(1)
     });
@@ -144,7 +139,7 @@ fn a_cached_absent_holder_lookup_observes_a_birth_without_a_row_edit() {
     let lookup = || {
         s.pin()
             .unwrap()
-            .produce::<Locate>(Reading::for_rows(&key, &[]).with_dynamic_reads(), |r| {
+            .ask_once::<Locate>(Reading::for_rows(&key, &[]).with_dynamic_reads(), |r, _| {
                 Ok(u64::from(r.name_of(row.id())?.is_some()))
             })
             .unwrap()
@@ -180,7 +175,7 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
     supplier
         .pin()
         .unwrap()
-        .produce::<Locate>(resident, |r| {
+        .ask_once::<Locate>(resident, |r, _| {
             assert_eq!(
                 r.resolve_name(parent, NameSelection::AllDescendants)?,
                 ResolvedName::Exact(shown.id())
@@ -192,14 +187,14 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
         let pin = supplier.pin().unwrap();
         let before = home.reading_stats::<Locate>(&pin, None).unwrap();
         assert_eq!(
-            pin.produce::<Locate>(resident, |_| panic!("resident hit"))
+            pin.ask_once::<Locate>(resident, |_, _| panic!("resident hit"))
                 .unwrap(),
             1
         );
         let impact = pin.impact(shown, Parcel::AREA, BUDGET).unwrap();
         let why = pin.why_derived(root, Parcel::AREA, BUDGET).unwrap();
         let answer = home
-            .produce_persisted::<Locate>(&pin, reading, |r| {
+            .save::<Locate>(&pin, reading, |r, _| {
                 assert_eq!(r.name_of(hidden.id())?, None);
                 assert_eq!(
                     r.resolve_side::<Names, _>(parent, Role::Side, &ordinal(HIGH))?,
@@ -218,6 +213,7 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
             .reading_stats::<Locate>(&pin, None)
             .unwrap()
             .since(before)
+            .unwrap()
             .executions;
         (answer, runs, impact, why)
     };
@@ -260,13 +256,13 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
     let key = name.id().to_bytes();
     let reading = Reading::for_rows(&key, &[]).with_dynamic_reads();
     let pin = home.session(reader).unwrap().pin().unwrap();
-    let confined = pin.produce::<Locate>(Reading::self_contained_untracked(&key), |r| {
+    let confined = pin.ask_once::<Locate>(Reading::self_contained_untracked(&key), |r, _| {
         r.resolve_stored_name(key, NameSelection::AllDescendants)?;
         Ok(1)
     });
     assert!(matches!(confined, Err(Error::OutsideFootprint { .. })));
     let result = home
-        .produce_persisted::<Locate>(&pin, reading, |r| {
+        .save::<Locate>(&pin, reading, |r, _| {
             let refusal = r
                 .resolve_stored_name(key, NameSelection::AllDescendants)
                 .unwrap_err();
@@ -289,7 +285,7 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
     let home = open(&disk);
     let pin = home.session(reader).unwrap().pin().unwrap();
     assert_eq!(
-        home.produce_persisted::<Locate>(&pin, reading, |_| panic!(
+        home.save::<Locate>(&pin, reading, |_, _| panic!(
             "private changes woke the reader"
         ))
         .unwrap(),
@@ -303,7 +299,7 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
     );
     let pin = home.session(reader).unwrap().pin().unwrap();
     assert_eq!(
-        home.produce_persisted::<Locate>(&pin, reading, |r| {
+        home.save::<Locate>(&pin, reading, |r, _| {
             assert!(matches!(
                 r.resolve_stored_name(key, NameSelection::AllDescendants)?,
                 ResolvedName::Retired { .. }
@@ -322,9 +318,9 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let (s, _, [_, row, _]) = setup(&home);
     let mut d = s.live_display().unwrap();
     let lookup = |pin: &PinnedSnapshot<Lots>| {
-        pin.produce::<Locate>(
+        pin.ask_once::<Locate>(
             Reading::for_rows(&row.id().to_le_bytes(), &[row.id()]).with_dynamic_reads(),
-            |r| {
+            |r, _| {
                 let Some(name) = r.name_of(row.id())? else {
                     return Ok(0);
                 };

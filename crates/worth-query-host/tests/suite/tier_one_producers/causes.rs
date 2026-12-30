@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::PersistOnce;
 #[test]
 fn causal_required_output_connects_a_memo_to_authored_inputs() {
     let (home, s) = sheet();
@@ -9,10 +10,10 @@ fn causal_required_output_connects_a_memo_to_authored_inputs() {
         max_depth: 4,
         max_nodes: 8,
     };
-    home.produce_persisted::<Measure>(
+    home.save::<Measure>(
         &pin,
         worth_query_host::Reading::for_rows(b"area", &[source.id()]).publishes(out, Panel::COST),
-        |r| Ok(r.produced::<Area, _>(source)?.unwrap()),
+        |r, _| Ok(r.produced::<Area, _>(source)?.unwrap()),
     )
     .unwrap();
     let forward = pin.impact(source, Panel::WIDTH, budget).unwrap();

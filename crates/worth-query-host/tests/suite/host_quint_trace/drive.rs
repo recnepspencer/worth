@@ -4,6 +4,7 @@
 //! revocation whose commit outcome is unknown (the store crashes after
 //! syncing it), settled by reopen.
 
+use crate::suite::one_job::DemandOnce;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -300,7 +301,7 @@ impl Script {
         };
         let (size, memo) = observed(&open.home, || {
             pinned
-                .produce::<SeenSize>(Reading::for_rows(b"seen", &rows), |reads| {
+                .ask_once::<SeenSize>(Reading::for_rows(b"seen", &rows), |reads, _| {
                     Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
                 })
                 .unwrap()

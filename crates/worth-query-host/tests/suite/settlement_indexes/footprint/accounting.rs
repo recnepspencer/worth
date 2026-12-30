@@ -1,5 +1,6 @@
 use super::*;
 use edits::{opening, Visits};
+use worth_query_host::ProducerStats;
 
 #[test]
 fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Result<(), Error> {
@@ -23,7 +24,10 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
         })?
         .executed()?;
     assert_eq!(receipt.derived().dag_waves, 1);
-    let wave = diagnostics.settlement_stats::<Pocket>(None)?.since(initial);
+    let wave = diagnostics
+        .settlement_stats::<Pocket>(None)?
+        .since(initial)
+        .unwrap();
     assert_eq!((wave.executions, wave.footprint_skips), (2, 0));
     let sample = |id| diagnostics.settlement_stats::<Pocket>(Some(id));
     let left = sample(a.id())?;
@@ -35,7 +39,10 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
         })?
         .executed()?;
     assert_eq!(edit.derived().dag_waves, 1);
-    for delta in [sample(a.id())?.since(left), sample(b.id())?.since(right)] {
+    for delta in [
+        sample(a.id())?.since(left).unwrap(),
+        sample(b.id())?.since(right).unwrap(),
+    ] {
         assert_eq!((delta.executions, delta.footprint_skips), (1, 0));
     }
     let previous = s.pin()?.commit();
@@ -49,7 +56,7 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     let before = sample()?;
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
         .executed()?;
-    let delta = sample()?.since(before);
+    let delta = sample()?.since(before).unwrap();
     assert_eq!((delta.executions, delta.footprint_skips), (0, 1));
     calls.lock().unwrap().clear();
     let before = sample()?;
@@ -62,7 +69,13 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
         },
     )?;
     assert!(!calls.lock().unwrap().is_empty());
-    assert_eq!(sample()?, before);
+    // The inspection settled a private copy, which lands nothing.
+    let mut inspected = ProducerStats {
+        preview_executions: 1,
+        ..ProducerStats::default()
+    };
+    inspected.attempts.rehearsal.executions = 1;
+    assert_eq!(sample()?.since(before).unwrap(), inspected);
     Ok(())
 }
 
@@ -158,10 +171,11 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
         stats
             .settlement_stats::<Pocket>(None)?
             .since(total)
+            .unwrap()
             .executions,
         2
     );
-    let delta = sample(c.id())?.since(before);
+    let delta = sample(c.id())?.since(before).unwrap();
     assert_eq!((delta.executions, delta.footprint_skips), (0, 2));
     Ok(())
 }

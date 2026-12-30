@@ -11,7 +11,7 @@ use worth_query_decl::{
 use worth_store::{BlobId, BlobStore};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget};
 
-use crate::error::{check_stop, AnswerRefusal};
+use crate::error::AnswerRefusal;
 use crate::{Error, Work};
 
 /// Why a check did not admit a value. Only [`Self::refused`] judges the
@@ -178,7 +178,7 @@ impl AnswerChecks {
     ) -> Result<(), Error> {
         let check = (self.checks.get(name)).ok_or(Error::Undeclared { name })?;
         let decided = check(content, parts, work);
-        check_stop(work)?;
+        work.require_running()?;
         decided
     }
 }

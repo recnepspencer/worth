@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_authz::FieldPolicy;
-use worth_exec::{ExecutionBudget, ExecutionStop};
+use worth_exec::{ChargedBytes, ExecutionBudget, ExecutionStop};
 use worth_home::{CommitOutcome, Home};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
@@ -94,7 +94,9 @@ fn schema(callback: Callback, script: Script) -> SchemaBuilder {
             .aspect(AspectDecl::field(DOUBLED, ITEM, FieldPolicy::Open))
             .derived(DerivedDecl::tracked(DOUBLED, move |reads, id| {
                 let size = reads.get(id, SIZE)?;
-                if script.overrun(|units| reads.charge(units)) {
+                if script.overrun(|units| {
+                    reads.with_work(|_, work| Ok(work.charge(units, ChargedBytes::ZERO)?))
+                }) {
                     return Err(Unproduced::refused("told to refuse"));
                 }
                 let output = |size: Arc<[Value]>| DerivedOutput::Inline(size.to_vec());
@@ -210,7 +212,7 @@ fn rehearsed_work_is_billed_once_or_recomputed_without_partial_spending() {
                     ran.fetch_add(1, Ordering::SeqCst);
                     let size = reads.get(id, SIZE)?;
                     for _ in 0..count {
-                        reads.charge(7)?;
+                        reads.with_work(|_, work| Ok(work.charge(7, ChargedBytes::ZERO)?))?;
                     }
                     Ok(size.map_or(DerivedOutput::Absent, |v| DerivedOutput::Inline(v.to_vec())))
                 }))

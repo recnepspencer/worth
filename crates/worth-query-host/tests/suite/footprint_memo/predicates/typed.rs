@@ -1,5 +1,7 @@
 use super::*;
-use worth_query_host::ProduceError;
+use crate::suite::fixture::TurnedDown;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_host::Demanded;
 
 fn key(name: &'static [u8]) -> Reading<'static> {
     Reading::for_rows(name, &[])
@@ -12,13 +14,14 @@ fn released_typed_descendants_and_resident_hits_survive_reopen() {
     let who = principal(&home, "reader", EDITOR);
     let pin = home.session(who).unwrap().pin().unwrap();
     let (root, child, leaf, warm) = (key(b"root"), key(b"child"), key(b"leaf"), key(b"warm"));
-    pin.produce::<Measure>(warm, |_| Ok(2)).unwrap();
+    pin.ask_once::<Measure>(warm, |_, _| Ok(2)).unwrap();
     let before = home.media_counters();
-    home.try_produce_persisted::<Measure, ()>(&pin, root, |r| {
+    home.persist::<Appraise>(&pin, root, |r, _| {
         let value = r
-            .try_produce::<Measure, Error>(child, |c| {
-                Ok(c.produce::<Measure, _, _>(leaf, |_| Ok(3))?
-                    + c.produce::<Measure, _, _>(warm, |_| panic!("warm"))?)
+            .produce::<Appraise>(child, |c, _| {
+                let leaf = c.produce::<Measure>(leaf, |_, _| Ok(3));
+                let warm = c.produce::<Measure>(warm, |_, _| panic!("warm"));
+                Ok(leaf.map_err(Demanded::widen)? + warm.map_err(Demanded::widen)?)
             })
             .unwrap();
         assert_eq!(home.memo_stats().unwrap().resident, 1);
@@ -31,12 +34,13 @@ fn released_typed_descendants_and_resident_hits_survive_reopen() {
     drop(home);
     let home = open(&disk);
     let pin = home.session(who).unwrap().pin().unwrap();
-    for (reading, expected) in [(leaf, 3), (child, 5), (root, 6), (warm, 2)] {
-        assert_eq!(
-            pin.produce::<Measure>(reading, |_| panic!("lost persisted reading"))
-                .unwrap(),
-            expected
-        );
+    for (reading, expected) in [(leaf, 3), (warm, 2)] {
+        let kept = pin.ask_once::<Measure>(reading, |_, _| panic!("lost persisted reading"));
+        assert_eq!(kept.unwrap(), expected);
+    }
+    for (reading, expected) in [(child, 5), (root, 6)] {
+        let kept = pin.demand::<Appraise>(reading, |_, _| panic!("lost persisted reading"));
+        assert_eq!(kept.unwrap(), expected);
     }
 }
 
@@ -49,13 +53,15 @@ fn a_handled_typed_refusal_discards_its_successful_descendants() {
         .pin()
         .unwrap();
     let before = home.media_counters();
-    let answer = home.try_produce_persisted::<Measure, ()>(&pin, key(b"root"), |r| {
-        let failed = r.try_produce::<Measure, _>(key(b"inner"), |c| {
-            c.try_produce::<Measure, ()>(key(b"leaf"), |_| Ok(9))
-                .unwrap();
-            Err("invalid")
+    let answer = home.persist::<Appraise>(&pin, key(b"root"), |r, _| {
+        let failed = r.produce::<Appraise>(key(b"inner"), |c, _| {
+            c.produce::<Measure>(key(b"leaf"), |_, _| Ok(9)).unwrap();
+            Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
         });
-        assert!(matches!(failed, Err(ProduceError::Callback("invalid"))));
+        assert!(matches!(
+            failed,
+            Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
+        ));
         Ok(0)
     });
     assert_eq!(answer.unwrap(), 0);

@@ -1,6 +1,6 @@
 use super::*;
 use cad_assembly::quote_bytes;
-use worth_query_host::Reading;
+use worth_query_host::{CancellationSource, ExecutionBudget, Reading};
 
 fn quote(
     composed: &Session<ComposedCadApp>,
@@ -16,11 +16,18 @@ fn quote(
     let reference = pin.view(body)?;
     assert_eq!(reference.cost, expected);
     assert_eq!(direct, quote_bytes(reference.radius, reference.cost));
-    let confined = pin.produce::<Quote>(Reading::for_rows(b"quote", &[body.id()]), |reads| {
-        Ok(quote_bytes(
-            reads.view(body)?.radius,
-            reads.field(body, Body::COST)?,
-        ))
+    let all = std::num::NonZeroU64::MAX;
+    let stop = CancellationSource::new().token();
+    let job = pin.compute_job(ExecutionBudget::bounded(all, all), stop)?;
+    let rows = [body.id()];
+    let (confined, _) = job.run(|job| {
+        let reading = Reading::for_rows(b"quote", &rows);
+        Ok(job.produce::<Quote>(reading, |reads, _| {
+            Ok(quote_bytes(
+                reads.view(body)?.radius,
+                reads.field(body, Body::COST)?,
+            ))
+        })?)
     })?;
     assert_eq!(direct, confined);
     Ok(direct)

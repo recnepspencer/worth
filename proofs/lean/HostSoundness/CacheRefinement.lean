@@ -70,7 +70,7 @@ Assumptions:
   rebuild path.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/read/memo/mod.rs: PinnedSnapshot::produce,
+  crates/worth-query-host/src/read/memo/mod.rs: JobContext::produce,
     PinnedCore::resolve, MemoDisclosure::current, footprint
   crates/worth-relational/src/readings.rs: ReadingKey::new
   crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
@@ -100,7 +100,7 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
 
 Conformance: crates/worth-query-host/tests/suite/cache_refinement_vectors.rs
 loads this file, builds the sheet its rows describe on a real home, runs the
-script's lookups through `PinnedSnapshot::produce`, its refreshes through a live
+script's lookups through `JobContext::produce`, its refreshes through a live
 fold and its authority writes through the governance door, and compares each
 answer, each memo hit and each refresh's touched rows with `cache_vector`, which
 `sheet_admitted` puts inside `cache_refinement`'s hypotheses. The vector's policy
@@ -194,7 +194,7 @@ noncomputable def find (k : Key) : List (Key × Int) → Option Int
   | [] => none
   | (k', v) :: rest => if k' = k then some v else find k rest
 
-/-- `PinnedSnapshot::produce` over commit `c`. -/
+/-- `JobContext::produce` over commit `c`. -/
 noncomputable def lookup (e : Env) (recipe c : Nat) (rows : List Nat) (h : Host) : Host × Int :=
   match find (key e h.st recipe c rows) h.memo with
   | some out => (h, out)

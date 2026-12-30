@@ -17,15 +17,15 @@ error[E0599]: no method named `lease` found for reference `&PreviewSnapshot<'_, 
    |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
 
 error[E0308]: mismatched types
-  --> tests/suite/ui/merge_writes.rs:13:37
+  --> tests/suite/ui/merge_writes.rs:13:63
    |
-13 |         home.produce_persisted::<W>(preview, Reading::whole_tables(b""), |_| Ok(0))
-   |              ---------------------- ^^^^^^^ expected `&PinnedSnapshot<P>`, found `&PreviewSnapshot<'_, P>`
-   |              |
-   |              arguments to this method are incorrect
+13 |         preview.with_job(|job| Ok(home.produce_persisted::<W>(job, Reading::whole_tables(b""), |_, _| Ok(0))))
+   |                                        ---------------------- ^^^ expected `&JobContext<'_, P>`, found `&JobContext<'_, P, _>`
+   |                                        |
+   |                                        arguments to this method are incorrect
    |
-   = note: expected reference `&PinnedSnapshot<P>`
-              found reference `&PreviewSnapshot<'_, P>`
+   = note: expected reference `&JobContext<'_, P, PinnedSnapshot<P>>`
+              found reference `&JobContext<'_, P, PreviewSnapshot<'_, P>>`
 note: method defined here
   --> src/read/memo/persisted.rs
    |

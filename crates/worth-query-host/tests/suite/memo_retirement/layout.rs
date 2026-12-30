@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_store::Media;
 
 fn quote(home: &Home<Press>, key: u8, ran: &Ran) {
@@ -6,7 +7,7 @@ fn quote(home: &Home<Press>, key: u8, ran: &Ran) {
     let inputs = [key];
     let reading = Reading::for_rows(&inputs, &[]).with_queries();
     let value = home
-        .produce_persisted::<Quote>(&pin, reading, |reads| {
+        .save::<Quote>(&pin, reading, |reads, _| {
             ran.0.borrow_mut().push(key.into());
             Ok(reads.query_all(Sized { sizes: vec![0] })?.len() as i64)
         })
@@ -65,8 +66,7 @@ fn encoded_read_units_are_bounded_before_union() {
     let who = session(&home).principal();
     let reading = Reading::for_rows(b"empty", &[]);
     let pin = home.session(who).unwrap().pin().unwrap();
-    home.produce_persisted::<Quote>(&pin, reading, |_| Ok(7))
-        .unwrap();
+    home.save::<Quote>(&pin, reading, |_, _| Ok(7)).unwrap();
     drop((pin, home));
 
     // Reframe through the WAL. The table projection costs two units. Each
@@ -105,7 +105,7 @@ fn encoded_read_units_are_bounded_before_union() {
     drop(store);
     let home: Home<Press> = open(&disk, config());
     let pin = home.session(who).unwrap().pin().unwrap();
-    let answer = pin.produce::<Quote>(reading, |_| Ok(8));
+    let answer = pin.ask_once::<Quote>(reading, |_, _| Ok(8));
     assert!(
         matches!(&answer, Err(Error::Relational(e)) if matches!(**e,worth_relational::Error::Corrupt("memo dependencies"))),
         "{answer:?}"
@@ -141,7 +141,7 @@ fn renamed_query_misses_and_supersedes_persisted_reading_without_corruption() {
         let pin = session(home).pin().unwrap();
         let reading = Reading::for_rows(&[0], &[]).with_queries();
         let value = home
-            .produce_persisted::<Quote>(&pin, reading, |reads| {
+            .save::<Quote>(&pin, reading, |reads, _| {
                 ran.0.borrow_mut().push(0);
                 Ok(reads.query_all(BySize { sizes: vec![0] })?.len() as i64)
             })

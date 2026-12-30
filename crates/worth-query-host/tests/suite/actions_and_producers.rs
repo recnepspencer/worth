@@ -6,6 +6,7 @@
 
 mod swallowed_stops;
 
+use crate::suite::one_job::DemandOnce;
 use worth_query_decl::EntityRef;
 use worth_query_host::{action_intent, Acted, Error, GrantTarget, Reading, Run, Session};
 
@@ -140,7 +141,7 @@ fn a_producer_memo_is_reused_only_under_the_same_disclosure() {
         let snapshot = session.pin().unwrap();
         super::fixture::observed(&home, || {
             snapshot
-                .produce::<PartCount>(Reading::whole_tables(b"all"), |_| Ok(1))
+                .ask_once::<PartCount>(Reading::whole_tables(b"all"), |_, _| Ok(1))
                 .unwrap()
         })
     };

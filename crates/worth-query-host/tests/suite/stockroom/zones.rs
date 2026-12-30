@@ -190,7 +190,7 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
     };
     let before = stats();
     edit(&s, |d| d.unrelate::<TransferLane>(ids[5], ids[0]));
-    let work = stats().since(before);
+    let work = stats().since(before).unwrap();
     assert_eq!(
         (
             work.component_splits,
@@ -201,12 +201,12 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
     );
     assert_eq!(check(&s, &ids), whole);
     edit(&s, |d| d.unrelate::<TransferLane>(ids[2], ids[3]));
-    assert_eq!(stats().since(before).component_splits, 1);
+    assert_eq!(stats().since(before).unwrap().component_splits, 1);
     check(&s, &ids[..3]);
     let lost = check(&s, &ids[3..]);
     assert_eq!(old.component_of::<Zone>(ids[5]).unwrap(), Some(whole));
     edit(&s, |d| d.relate::<TransferLane>(ids[2], ids[3]));
-    assert_eq!(stats().since(before).component_joins, 1);
+    assert_eq!(stats().since(before).unwrap().component_joins, 1);
     assert_eq!(s.pin().unwrap().produced::<ZoneCover>(&lost).unwrap(), None);
     check(&s, &ids);
     let before = stats();
@@ -215,7 +215,7 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
         d.relate::<TransferLane>(ids[5], ids[0])
     });
     assert_eq!(check(&s, &ids), whole);
-    let work = stats().since(before);
+    let work = stats().since(before).unwrap();
     assert_eq!(
         (work.executions, work.component_splits, work.component_joins),
         (0, 0, 0)
@@ -592,7 +592,7 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
     })
     .and_then(Acted::executed)
     .unwrap();
-    let work = stats(None).since(before);
+    let work = stats(None).since(before).unwrap();
     assert_eq!(
         (
             work.component_visits,

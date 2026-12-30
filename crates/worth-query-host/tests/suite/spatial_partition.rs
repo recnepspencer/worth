@@ -1,6 +1,7 @@
 //! Two floors share one disclosure owner and exactly the same coordinates.
 mod live_windows;
 mod pruning;
+use crate::suite::one_job::PersistOnce;
 use live_windows::RoomsInView;
 mod region_wakes;
 use super::fixture::{config, principal, EDITOR, VIEWER};
@@ -116,7 +117,7 @@ fn memo(home: &Home<Map>, s: &Session<Map>, floor: u64) -> (u64, u64) {
     let key = floor.to_le_bytes();
     let reading = Reading::for_rows(&key, &[]).with_queries();
     let answer = home
-        .produce_persisted::<Report>(&s.pin().unwrap(), reading, |r| {
+        .save::<Report>(&s.pin().unwrap(), reading, |r, _| {
             runs += 1;
             Ok(r.probe::<Rooms>(&probe(floor))?.len() as u64)
         })
@@ -211,7 +212,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
                 .iter()
                 .all(|r| r.value(Room::FLOOR).unwrap().present() == Some(key)));
             assert_eq!(pin.produced::<Count>(displays[i]).unwrap(), Some(count));
-            let change = after[i].since(before[i]);
+            let change = after[i].since(before[i]).unwrap();
             assert_eq!(change.executions, wakes, "{action} floor {key}");
             if wakes == 0 {
                 assert_eq!(change.footprint_skips, 0, "{action} floor {key}");
@@ -271,7 +272,7 @@ fn deleting_the_last_posting_preserves_both_hits_and_misses_on_other_floors() {
             let reading = Reading::for_rows(&key, &[]).with_queries();
             let query = IndexProbe::overlapping_in(floor, zone(1, 5).span).unwrap();
             let answer = home
-                .produce_persisted::<Zones>(&editor.pin().unwrap(), reading, |r| {
+                .save::<Zones>(&editor.pin().unwrap(), reading, |r, _| {
                     runs += 1;
                     Ok(r.probe::<FloorZones>(&query)?.len() as u64)
                 })
@@ -298,7 +299,7 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
             let mut runs = 0;
             let reading = Reading::for_rows(b"wing", &[]).with_queries();
             let answer = home
-                .produce_persisted::<Zones>(&pin, reading, |r| {
+                .save::<Zones>(&pin, reading, |r, _| {
                     runs += 1;
                     Ok(r.probe::<WingZones>(&query)?.len() as u64)
                 })

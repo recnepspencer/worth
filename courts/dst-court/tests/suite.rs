@@ -28,6 +28,7 @@ mod suite {
     mod job_admission_dst;
     mod matrix_run;
     mod merge_dst;
+    mod one_job;
     mod pinned_pages_dst;
     mod plugin_certification;
     mod power_loss;

@@ -1,5 +1,6 @@
 //! A retired output's blob is garbage like any other; a kept one's is not.
 
+use crate::suite::one_job::PersistOnce;
 use worth_query_host::ReclaimLimits;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -33,8 +34,8 @@ impl Ran {
         for (plate, size) in plates {
             let rows = [plate.id()];
             let reading = Reading::for_rows(b"sheet", &rows);
-            let rendered = home.produce_persisted::<Render>(pin, reading, |reads| {
-                sheet(self.size(reads, *plate)?)
+            let rendered = home.save::<Render>(pin, reading, |reads, _| {
+                Ok(sheet(self.size(reads, *plate)?)?)
             })?;
             assert_eq!(rendered, sheet(*size)?);
         }

@@ -6,6 +6,7 @@
 //! birth or removal of a row the reader may not see wakes nothing.
 //! A record watch keeps a move its refused call drained for the next one.
 
+use crate::suite::one_job::DemandOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -266,7 +267,7 @@ fn empty_query_and_coverage_producer_gain_the_first_match() {
     let count = |v: &Shown<Cad>| {
         let n = v
             .pin()
-            .produce::<PartCount>(Reading::whole_tables(b"coverage"), |r| {
+            .ask_once::<PartCount>(Reading::whole_tables(b"coverage"), |r, _| {
                 let rows = r.query_all(PartsByName)?;
                 Ok(rows
                     .first()

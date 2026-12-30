@@ -2,6 +2,7 @@
 //! the home is within it.
 
 use super::*;
+use crate::suite::one_job::PersistOnce;
 
 fn budgeted(disk: &RamDisk, rows: u64) -> Home<Press> {
     open(
@@ -127,10 +128,10 @@ fn retiring_a_wide_memo_removes_every_input_posting_and_its_output() {
     let (output, sources) = ids.split_first().unwrap();
     let rows: Vec<_> = sources.iter().map(|id| id.id()).collect();
     let pin = s.pin().unwrap();
-    home.produce_persisted::<Weigh>(
+    home.save::<Weigh>(
         &pin,
         Reading::for_rows(b"all", &rows).publishes(*output, Plate::SIZE),
-        |c| {
+        |c, _| {
             let mut sum = 0;
             for id in sources {
                 sum += c.field(*id, Plate::SIZE)?.present().unwrap();

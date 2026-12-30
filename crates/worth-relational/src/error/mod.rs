@@ -263,6 +263,12 @@ pub enum Error {
     Corrupt(&'static str),
     /// A derived output producer refused.
     Producer(String),
+    /// The producer of `subject`'s `output` broke a platform contract.
+    ProducerDefect {
+        output: SchemaAspectId,
+        subject: EntityId,
+        defect: crate::ProducerDefect,
+    },
     /// The derived `output` of `entity` reads itself, through other
     /// outputs or directly: no settlement order exists.
     DerivedCycle {
@@ -410,6 +416,7 @@ impl fmt::Display for Error {
             Self::IdentifiedEdge { entity, what } => write!(f, "an identified edge follows its row; refused {what} at {entity}"),
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
+            Self::ProducerDefect { output, subject, defect } => write!(f, "the producer of derived output {} of {subject} broke its contract: {defect:?}", output.get()),
             Self::MissingRankedFootprint {output, root} => write!(f, "schema: ranked producer {output:?} on root {root:?} requires a footprint"),
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),

@@ -27,7 +27,7 @@ mod latch;
 mod lease;
 
 pub(crate) use ceiling::{accrue, fits, fits_more, left_after, open_scope, tighter};
-pub(crate) use latch::{adopt_peak, latch, parallel_span, settle_stop};
+pub(crate) use latch::{adopt_peak, first_stop, latch, parallel_span, settle_stop};
 pub(crate) use lease::reserve;
 
 #[cfg(verus_keep_ghost)]

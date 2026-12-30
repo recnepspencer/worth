@@ -77,6 +77,23 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// The first stop of a request that both `exceeded` a ceiling and latched
+    /// a stop. A stopped work refuses every later charge at its checkpoint,
+    /// so a ceiling it reached came first.
+    pub(crate) fn first_stop<S: Copy>(exceeded: Option<S>, stopped: Option<S>) -> (first: Option<S>);
+    ensures {
+        exceeded is Some ==> first == exceeded,
+        exceeded is None ==> first == stopped,
+    }
+    body {
+        match exceeded {
+            Some(stop) => Some(stop),
+            None => stopped,
+        }
+    }
+}
+
+verus_fn! {
     /// Extend an ordered level. The prefix already includes its longest
     /// child, so a shorter sibling adds nothing to the critical path.
     pub(crate) fn parallel_span(prefix: u64, longest: u64, child: u64) -> (next: (u64, u64));

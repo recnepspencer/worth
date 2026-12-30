@@ -431,7 +431,7 @@ impl crate::home::Core {
                 break;
             }
         }
-        crate::error::check_stop(&work)?;
+        work.require_running()?;
         Ok(tx.effect_fence(question, evidence, now)?)
     }
 }

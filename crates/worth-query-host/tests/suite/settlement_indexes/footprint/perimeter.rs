@@ -122,20 +122,20 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
         .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::END, 6))?
         .executed()?;
     assert_eq!(edit.derived().dag_nodes_executed, 1);
-    assert_eq!(stats()?.since(before).executions, 0);
+    assert_eq!(stats()?.since(before).unwrap().executions, 0);
     assert_eq!(*calls.lock().unwrap(), [1]);
     assert_eq!(level()?, Some(10));
     calls.lock().unwrap().clear();
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::START, 2))?
         .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2]);
-    assert_eq!(stats()?.since(before).executions, 1);
+    assert_eq!(stats()?.since(before).unwrap().executions, 1);
     assert_eq!(level()?, Some(16));
     calls.lock().unwrap().clear();
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(source, Booking::END, 7))?
         .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2]);
-    assert_eq!(stats()?.since(before).executions, 2);
+    assert_eq!(stats()?.since(before).unwrap().executions, 2);
     assert_eq!(level()?, Some(17));
     home.checkpoint()?;
     drop(s);

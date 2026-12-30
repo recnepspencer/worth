@@ -1,12 +1,13 @@
 //! An isolated home answers from the memos a writer committed. Whatever it
 //! must compute stays in memory: no file of the directory changes.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::cell::Cell;
 use std::path::Path;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, Producer, RebacPolicy,
-    WorthProducer, WorthProgram, WorthRelation,
+    worth_program, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal, Producer,
+    RebacPolicy, WorthProducer, WorthProgram, WorthRelation,
 };
 use worth_query_host::{
     Acted, Confined, EntityId, Error, GrantTarget, Home, IsolatedHome, PinnedSnapshot, PrincipalId,
@@ -94,12 +95,12 @@ impl Size {
 
     /// The size `home` persists, and how often its producer ran for it.
     fn persisted(&self, home: &Home<Drive>, pin: &PinnedSnapshot<Drive>) -> (i64, u32) {
-        let size = home.produce_persisted::<SeenSize>(pin, self.reading(), |c| self.produce(c));
+        let size = home.save::<SeenSize>(pin, self.reading(), |c, _| Ok(self.produce(c)?));
         (size.unwrap(), self.runs.take())
     }
 
     fn isolated(&self, home: &IsolatedHome<Drive>, pin: &PinnedSnapshot<Drive>) -> (i64, u32) {
-        let size = home.produce_persisted::<SeenSize>(pin, self.reading(), |c| self.produce(c));
+        let size = home.save::<SeenSize>(pin, self.reading(), |c, _| Ok(self.produce(c)?));
         (size.unwrap(), self.runs.take())
     }
 }
@@ -130,7 +131,7 @@ fn a_closed_homes_memos_answer_a_read_only_reopen_without_running_or_writing() {
             // A snapshot's own door reads the same memos.
             let pin = reader(path).inspect(owner).unwrap();
             let [size, _] = &sizes;
-            let seen = pin.produce::<SeenSize>(size.reading(), |c| size.produce(c));
+            let seen = pin.ask_once::<SeenSize>(size.reading(), |c, _| Ok(size.produce(c)?));
             assert_eq!((seen.unwrap(), size.runs.take()), (3, 0));
         });
     });
@@ -148,12 +149,12 @@ fn a_read_only_miss_computes_in_memory_and_writes_nothing() {
             assert_eq!(size.isolated(&home, &pin), (5, 1));
             assert_eq!(size.isolated(&home, &pin), (5, 0), "kept in memory");
             let failing = Reading::for_rows(b"failing", &size.rows);
-            let failed = home.produce_persisted::<SeenSize>(&pin, failing, |_| {
-                Err(Error::NotFound(size.doc.id()))
+            let failed = home.save::<SeenSize>(&pin, failing, |_, _| {
+                Err(Error::NotFound(size.doc.id()).into())
             });
             assert!(matches!(failed, Err(Error::NotFound(id)) if id == size.doc.id()));
             let other = reader(path);
-            let foreign = other.produce_persisted::<SeenSize>(&pin, size.reading(), |_| {
+            let foreign = other.save::<SeenSize>(&pin, size.reading(), |_, _| {
                 panic!("ran on a foreign snapshot")
             });
             assert!(matches!(foreign, Err(Error::Unsupported { .. })));
@@ -202,12 +203,12 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
 fn answered<P, W>(path: &Path, owner: PrincipalId, size: &Size) -> (i64, u32)
 where
     P: WorthProgram + Declares<Entity, Doc> + Declares<Producer, W>,
-    W: WorthProducer<Output = i64>,
+    W: WorthProducer<Output = i64, Refusal = NoRefusal>,
 {
     let home = Home::<P>::open_read_only(path, config(HOME)).unwrap();
     let runs = Cell::new(0);
     let pin = home.inspect(owner).unwrap();
-    let seen = home.produce_persisted::<W>(&pin, size.reading(), |reads| {
+    let seen = home.save::<W>(&pin, size.reading(), |reads, _| {
         runs.set(runs.get() + 1);
         Ok(reads.row(size.doc)?.size)
     });

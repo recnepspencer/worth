@@ -4,12 +4,13 @@ use super::super::{
     fixture::{config_at, grant, Doc, Docs, Drive, DriveEdit, FiledIn, SeenSize, SCOPE},
     posture_isolation::{drive, drive_on, refile},
 };
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
 use worth_query_host::{
-    Ability, Acted, Confined, Grant, GrantTarget, Reading, Rights, Run, RunKey, MAIN,
+    Ability, Acted, Confined, Grant, GrantTarget, Reading, Rights, Run, RunKey, Work, MAIN,
 };
 
 #[test]
@@ -154,7 +155,7 @@ fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
             let pin = reader.pin().unwrap();
             let key = Reading::whole_tables(b"visible size");
             let mut after_edit = None;
-            let produce = |reads: &Confined<'_, Drive>| {
+            let produce = |reads: &Confined<'_, Drive>, _: &Work| {
                 let size = reads.row(doc)?.size;
                 editor
                     .act::<DriveEdit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -170,9 +171,9 @@ fn hidden_edges_do_not_change_a_produced_answer_or_publish_a_stale_key() {
                 Ok(size)
             };
             let result = if persist {
-                home.produce_persisted::<SeenSize>(&pin, key, produce)
+                home.save::<SeenSize>(&pin, key, produce)
             } else {
-                pin.produce::<SeenSize>(key, produce)
+                pin.ask_once::<SeenSize>(key, produce)
             };
             assert_eq!(result.unwrap(), 7);
             assert_eq!(pin.rows_projected(), 2);
@@ -226,11 +227,12 @@ fn a_hit_revoked_at_handoff_recomputes_under_the_new_rights() {
         let pin = reader.pin().unwrap();
         let size = || {
             let key = Reading::whole_tables(b"size");
-            let produce = |r: &Confined<'_, Drive>| Ok(r.get(doc)?.map_or(-1, |d| d.size));
+            let produce =
+                |r: &Confined<'_, Drive>, _: &Work| Ok(r.get(doc)?.map_or(-1, |d| d.size));
             if persist {
-                home.produce_persisted::<SeenSize>(&pin, key, produce)
+                home.save::<SeenSize>(&pin, key, produce)
             } else {
-                pin.produce::<SeenSize>(key, produce)
+                pin.ask_once::<SeenSize>(key, produce)
             }
         };
         assert_eq!(size().unwrap(), 7);
@@ -245,7 +247,7 @@ fn a_hit_revoked_at_handoff_recomputes_under_the_new_rights() {
 fn a_later_confined_read_cannot_erase_evidence_of_a_revoked_row() {
     let (home, editor, reader, (first, second, doc)) = drive();
     let pin = reader.pin().unwrap();
-    let result = pin.produce::<SeenSize>(Reading::whole_tables(b"before refile"), |reads| {
+    let result = pin.ask_once::<SeenSize>(Reading::whole_tables(b"before refile"), |reads, _| {
         let size = reads.row(doc)?.size;
         refile(&editor, doc, (first, second));
         assert!(!reads.exists(doc)?);

@@ -10,7 +10,7 @@ where
         preview.write();
         preview.commit();
         preview.lease();
-        home.produce_persisted::<W>(preview, Reading::whole_tables(b""), |_| Ok(0))
+        preview.with_job(|job| Ok(home.produce_persisted::<W>(job, Reading::whole_tables(b""), |_, _| Ok(0))))
     });
 }
 

@@ -69,8 +69,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 Ok(true) => {}
                 Ok(false) => return false,
                 Err(stop) => {
-                    self.failure
-                        .get_or_insert(crate::StoreFault::Domain(crate::Error::Work(stop)));
+                    self.stop(stop);
                     return false;
                 }
             }

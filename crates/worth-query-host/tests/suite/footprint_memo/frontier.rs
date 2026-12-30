@@ -1,3 +1,4 @@
+use crate::suite::one_job::PersistOnce;
 #[test]
 fn unrelated_commits_do_not_run_the_producer() {
     let (home, editor) = super::editor_home();
@@ -26,7 +27,7 @@ fn a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin() {
     let rows = [ids[0].id(), ids[1].id()];
     let read = |pin: &PinnedSnapshot<Cad>| {
         observed(&home, || {
-            pin.produce::<PartCount>(Reading::for_rows(b"sum", &rows), |c| {
+            pin.ask_once::<PartCount>(Reading::for_rows(b"sum", &rows), |c, _| {
                 Ok((c.view(ids[0])?.x + c.view(ids[1])?.x) as u64)
             })
             .unwrap()
@@ -160,7 +161,7 @@ fn the_next_read_unit_evicts_a_resident_before_the_callback_runs() {
     let diag = home.diagnostics();
     let pin = editor.pin().unwrap();
     let run = |key: u8, rows: &[_]| {
-        pin.produce::<PartCount>(Reading::for_rows(&[key], rows), |_| {
+        pin.ask_once::<PartCount>(Reading::for_rows(&[key], rows), |_, _| {
             assert!(diag.reading_stats().read_units <= 524288);
             Ok(u64::from(key))
         })
@@ -187,7 +188,7 @@ fn the_next_branch_retires_the_least_recently_used_graph() {
         editor.branches().switch(branch).unwrap();
         let pin = editor.pin().unwrap();
         let value =
-            pin.produce::<PartCount>(Reading::self_contained_untracked(b"empty"), |_| Ok(1));
+            pin.ask_once::<PartCount>(Reading::self_contained_untracked(b"empty"), |_, _| Ok(1));
         assert_eq!(value.unwrap(), 1);
         if n >= 256 {
             assert_eq!(diag.reading_stats().nodes, 256);
@@ -217,9 +218,10 @@ fn deleting_a_branch_and_evicting_its_only_value_are_order_independent() {
         let remove = || editor.branches().delete("scratch").unwrap();
         let replace = || {
             let pin = other.pin().unwrap();
-            pin.produce::<PartCount>(Reading::for_rows(b"replacement", &[rows[0].id()]), |_| {
-                Ok(9)
-            })
+            pin.ask_once::<PartCount>(
+                Reading::for_rows(b"replacement", &[rows[0].id()]),
+                |_, _| Ok(9),
+            )
             .unwrap()
         };
         match order {
@@ -354,7 +356,7 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         let read = |branch| {
             let pin = session.pin_branch(branch).unwrap();
             observed(&home, || {
-                pin.produce::<PartCount>(Reading::for_rows(b"visible", &[id.id()]), |r| {
+                pin.ask_once::<PartCount>(Reading::for_rows(b"visible", &[id.id()]), |r, _| {
                     Ok(u64::from(r.exists(id)?))
                 })
                 .unwrap()
@@ -398,12 +400,11 @@ fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
         .collect();
     let pin = editor.pin().unwrap();
     for key in 0..8 {
-        pin.produce::<PartCount>(Reading::for_rows(&[key], &rows), |_| Ok(u64::from(key)))
+        pin.ask_once::<PartCount>(Reading::for_rows(&[key], &rows), |_, _| Ok(u64::from(key)))
             .unwrap();
     }
     let last = Reading::for_rows(b"last", &rows);
-    home.produce_persisted::<PartCount>(&pin, last, |_| Ok(8))
-        .unwrap();
+    home.save::<PartCount>(&pin, last, |_, _| Ok(8)).unwrap();
     assert_eq!(home.diagnostics().reading_stats().read_units, 9 * max);
     assert_eq!(home.memo_stats().unwrap().evictions, 0);
     drop((pin, editor));
@@ -415,7 +416,7 @@ fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
     let home = open_on(RamMedia::new(&disk), config().memo_budget(narrow));
     let pin = home.session(actor).unwrap().pin().unwrap();
     assert_eq!(
-        home.produce_persisted::<PartCount>(&pin, last, |_| panic!("lost durable answer"))
+        home.save::<PartCount>(&pin, last, |_, _| panic!("lost durable answer"))
             .unwrap(),
         8
     );
@@ -423,7 +424,7 @@ fn nine_full_readings_fit_a_larger_budget_and_the_last_survives_reopen() {
     let other = Reading::for_rows(b"other", &rows);
     for value in [9, 10] {
         assert_eq!(
-            home.produce_persisted::<PartCount>(&pin, other, |_| Ok(value))
+            home.save::<PartCount>(&pin, other, |_, _| Ok(value))
                 .unwrap(),
             value
         );
@@ -473,10 +474,10 @@ fn reopening_with_a_different_implicit_page_size_recomputes_a_persisted_query() 
     parts(&home.session(actor).unwrap(), 3);
     let read = |home: &Home<Cad>| {
         let pin = home.session(actor).unwrap().pin().unwrap();
-        home.produce_persisted::<PartCount>(
+        home.save::<PartCount>(
             &pin,
             Reading::for_rows(b"page", &[]).with_queries(),
-            |reader| Ok(reader.query(Costly { at_least: 0 })?.rows().len() as u64),
+            |reader, _| Ok(reader.query(Costly { at_least: 0 })?.rows().len() as u64),
         )
         .unwrap()
     };

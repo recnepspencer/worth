@@ -15,7 +15,7 @@ use worth_query_host::{
     RamDisk, RamMedia, Reading, Run, Session, Work,
 };
 
-use crate::suite::fixture::{budget, config, principal, Drawing, EDITOR, SCOPE};
+use crate::suite::fixture::{budget, config, principal, Drawing, TurnedDown, EDITOR, SCOPE};
 
 #[derive(WorthSchema)]
 #[worth(entity = "assembly.solid")]
@@ -105,6 +105,11 @@ pub struct Handoff;
 #[worth(producer = "assembly.report", evaluation = fresh, output = u64, reads(Solid::AREA), outgoing(Contact))]
 pub struct Report;
 
+/// The same parent when it may decline.
+#[derive(WorthProducer)]
+#[worth(producer = "assembly.audit", evaluation = fresh, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact))]
+pub struct Audit;
+
 #[derive(WorthAction)]
 #[worth(action = "assembly.edit", writes(Solid, Contact))]
 pub struct Edit {}
@@ -116,7 +121,7 @@ worth_program! {
     relations: [Contact],
     indexes: [Areas, Heights],
     queries: [Low],
-    producers: [Measure, Handoff, Report],
+    producers: [Measure, Handoff, Report, Audit],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -322,7 +327,7 @@ impl Board {
                     |(_, rows)| Reading::for_rows(b"grandchild", rows),
                     |c, _, &(at, _)| {
                         self.runs[at].fetch_add(1, Ordering::SeqCst);
-                        height(c, ids[at])
+                        Ok(height(c, ids[at])?)
                     },
                 )?;
                 Ok(heights[0] * 10 + heights[1])
@@ -334,13 +339,13 @@ impl Board {
     pub fn fan(&self, c: &Confined<'_, Assembly>, by: By<'_>) -> Result<u64, Error> {
         let answers = match by {
             By::Loop(work) => (self.demands.iter())
-                .map(|d| c.produce::<Measure, _, _>(d.reading(), |c| self.child(c, work, d)))
+                .map(|d| c.produce::<Measure>(d.reading(), |c, _| Ok(self.child(c, work, d)?)))
                 .collect::<Result<Vec<_>, _>>()?,
             By::Batch(work) => c.produce_ordered::<Measure, _>(
                 work,
                 &self.demands,
                 Demand::reading,
-                |c, work, d| self.child(c, work, d),
+                |c, work, d| Ok(self.child(c, work, d)?),
             )?,
         };
         Ok(answers.into_iter().fold(0, |sum, next| sum * 100 + next))

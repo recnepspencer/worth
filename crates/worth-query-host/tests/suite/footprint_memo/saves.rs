@@ -3,6 +3,7 @@
 //! never replaces a newer row, batches that share slots never wait on each
 //! other, and a writer that is gone holds up nobody.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Barrier, Condvar, Mutex};
@@ -14,11 +15,11 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Confined, Error, Home, InlineBytes, Media, PinnedSnapshot, RamDisk, RamMedia, Reading,
-    Run, Session,
+    Acted, Confined, Demanded, Error, Home, InlineBytes, Media, PinnedSnapshot, RamDisk, RamMedia,
+    Reading, Run, Session,
 };
 
-use crate::suite::fixture::{config, principal, ParkedReads, OWNER};
+use crate::suite::fixture::{config, principal, ParkedReads, TurnedDown, OWNER};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -38,9 +39,14 @@ pub struct Spin {}
 #[worth(producer = "loom.cloth", evaluation = fresh, output = InlineBytes, reads(Thread::SIZE))]
 pub struct Cloth;
 
+/// Cloth that may be declined, so it releases its children with itself.
+#[derive(WorthProducer)]
+#[worth(producer = "loom.bale", evaluation = fresh, output = InlineBytes, refusal = TurnedDown, reads(Thread::SIZE))]
+pub struct Bale;
+
 worth_program! {
     pub struct Loom;
-    name: "loom.floor", entities: [Thread], actions: [Spin], producers: [Cloth],
+    name: "loom.floor", entities: [Thread], actions: [Spin], producers: [Cloth, Bale],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -77,9 +83,9 @@ fn weave(reads: &Confined<'_, Loom>, id: Id) -> Result<InlineBytes, Error> {
 fn persist(home: &Home<Loom>, pin: &PinnedSnapshot<Loom>, id: Id) -> (InlineBytes, bool) {
     let mut ran = false;
     let rows = [id.id()];
-    let answer = home.produce_persisted::<Cloth>(pin, Reading::for_rows(b"cloth", &rows), |r| {
+    let answer = home.save::<Cloth>(pin, Reading::for_rows(b"cloth", &rows), |r, _| {
         ran = true;
-        weave(r, id)
+        Ok(weave(r, id)?)
     });
     (answer.unwrap(), ran)
 }
@@ -156,19 +162,16 @@ fn a_reader_at_an_older_pin_leaves_the_newer_row_in_the_slot() {
     let reading = Reading::for_rows(b"cloth", &rows);
     // The old child finishes computing before the new pin demands the
     // same recipe. Its typed parent still holds the unpublished save.
-    let answer = home.try_produce_persisted::<Cloth, Error>(
-        &older,
-        Reading::for_rows(b"outer", &[]),
-        |reads| {
-            let old = reads.produce::<Cloth, _, _>(reading, |child| weave(child, id))?;
-            // The slot was empty when this reader looked. It fills meanwhile.
-            spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
-            let newer = weaver.pin()?;
-            let saved = thread::scope(|s| s.spawn(|| persist(&home, &newer, id)).join());
-            assert_eq!(saved.unwrap(), (cloth(2), true));
-            Ok(old)
-        },
-    );
+    let answer = home.persist::<Bale>(&older, Reading::for_rows(b"outer", &[]), |reads, _| {
+        let old = reads.produce::<Cloth>(reading, |child, _| Ok(weave(child, id)?));
+        let old = old.map_err(Demanded::widen)?;
+        // The slot was empty when this reader looked. It fills meanwhile.
+        spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
+        let newer = weaver.pin()?;
+        let saved = thread::scope(|s| s.spawn(|| persist(&home, &newer, id)).join());
+        assert_eq!(saved.unwrap(), (cloth(2), true));
+        Ok(old)
+    });
     assert_eq!(answer.unwrap(), cloth(1));
     drop((older, weaver));
     assert_eq!(reopened(&disk, home, &[id]), [(cloth(2), false)]);
@@ -186,19 +189,16 @@ fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
     let reading = Reading::for_rows(b"cloth", &rows);
     // The old child finishes computing before the new pin demands the
     // same recipe. Its typed parent still holds the unpublished save.
-    let answer = home.try_produce_persisted::<Cloth, Error>(
-        &undone,
-        Reading::for_rows(b"outer", &[]),
-        |reads| {
-            let old = reads.produce::<Cloth, _, _>(reading, |child| weave(child, id))?;
-            weaver.history().undo(&weaver.branch_head()?)?;
-            spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
-            let head = weaver.pin()?;
-            let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
-            assert_eq!(saved.unwrap(), (cloth(3), true));
-            Ok(old)
-        },
-    );
+    let answer = home.persist::<Bale>(&undone, Reading::for_rows(b"outer", &[]), |reads, _| {
+        let old = reads.produce::<Cloth>(reading, |child, _| Ok(weave(child, id)?));
+        let old = old.map_err(Demanded::widen)?;
+        weaver.history().undo(&weaver.branch_head()?)?;
+        spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
+        let head = weaver.pin()?;
+        let saved = thread::scope(|s| s.spawn(|| persist(&home, &head, id)).join());
+        assert_eq!(saved.unwrap(), (cloth(3), true));
+        Ok(old)
+    });
     assert_eq!(answer.unwrap(), cloth(2));
     drop((undone, weaver));
     assert_eq!(reopened(&disk, home, &[id]), [(cloth(3), false)]);
@@ -244,13 +244,13 @@ fn a_leader_that_panics_while_saving_frees_the_slot_and_its_waiters() {
             tx.send(persist(&home, &pin, ids[0])).unwrap();
         });
         let leader = catch_unwind(AssertUnwindSafe(|| {
-            home.produce_persisted::<Cloth>(&pin, reading, |reads| {
+            home.save::<Cloth>(&pin, reading, |reads, _| {
                 start.wait();
                 let early = rx.recv_timeout(Duration::from_millis(100));
                 assert!(early.is_err(), "the other reader waits for this one");
                 let woven = weave(reads, ids[0]);
                 armed.store(true, Ordering::SeqCst);
-                woven
+                Ok(woven?)
             })
         }));
         assert!(leader.is_err() && !armed.load(Ordering::SeqCst));
@@ -307,11 +307,12 @@ fn batches_that_name_two_slots_in_opposite_orders_write_each_once_and_both_finis
     let before = home.media_counters();
     // A typed parent releases its children with itself, as one batch.
     let batch = |name: &[u8], order: [Id; 2]| {
-        home.try_produce_persisted::<Cloth, Error>(&pin, Reading::for_rows(name, &[]), |reads| {
+        home.persist::<Bale>(&pin, Reading::for_rows(name, &[]), |reads, _| {
             for id in order {
                 let rows = [id.id()];
                 let child = Reading::for_rows(b"cloth", &rows);
-                reads.produce::<Cloth, _, _>(child, |r| weave(r, id))?;
+                let woven = reads.produce::<Cloth>(child, |r, _| Ok(weave(r, id)?));
+                woven.map_err(Demanded::widen)?;
             }
             computed.wait();
             crossing.armed.store(true, Ordering::SeqCst);
@@ -351,27 +352,24 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
     let pin = weaver.pin().unwrap();
     let stats = || home.diagnostics().reading_stats();
     let result = catch_unwind(AssertUnwindSafe(|| {
-        home.try_produce_persisted::<Cloth, Error>(
-            &pin,
-            Reading::for_rows(b"parent", &[]),
-            |parent| {
-                for key in [b"child-a", b"child-b"] {
-                    parent.produce::<Cloth, _, _>(Reading::for_rows(key, &[id.id()]), |child| {
-                        weave(child, id)
-                    })?;
-                    assert!((BYTES..2 * BYTES).contains(&stats().answer_bytes));
-                    assert_eq!(
-                        (stats().nodes, stats().staged, stats().read_units),
-                        // One staged child, the parent's deduplicated read and
-                        // what it holds to find that child again. The other
-                        // found no room, so the parent will not be saved.
-                        (0, 1, 4)
-                    );
-                }
-                assert_eq!(stats().not_admitted, 1);
-                panic!("abandon both children");
-            },
-        )
+        home.persist::<Bale>(&pin, Reading::for_rows(b"parent", &[]), |parent, _| {
+            for key in [b"child-a", b"child-b"] {
+                let rows = [id.id()];
+                let child = Reading::for_rows(key, &rows);
+                let woven = parent.produce::<Cloth>(child, |child, _| Ok(weave(child, id)?));
+                woven.map_err(Demanded::widen)?;
+                assert!((BYTES..2 * BYTES).contains(&stats().answer_bytes));
+                assert_eq!(
+                    (stats().nodes, stats().staged, stats().read_units),
+                    // One staged child, the parent's deduplicated read and
+                    // what it holds to find that child again. The other
+                    // found no room, so the parent will not be saved.
+                    (0, 1, 4)
+                );
+            }
+            assert_eq!(stats().not_admitted, 1);
+            panic!("abandon both children");
+        })
     }));
     let reason = result.unwrap_err();
     assert_eq!(
@@ -400,25 +398,24 @@ fn gesture_adoption_budgets_each_demand_tree_independently() {
     let drag = weaver.begin_gesture().unwrap();
     let pin = drag.pin().unwrap();
     for key in 0..4u8 {
-        home.produce_persisted::<Cloth>(&pin, Reading::for_rows(&[key], &[]), |_| {
+        home.save::<Cloth>(&pin, Reading::for_rows(&[key], &[]), |_, _| {
             Ok(cloth(key.into()))
         })
         .unwrap();
     }
     let large = Reading::for_rows(b"large", &[]);
     let wide = || InlineBytes::try_new(vec![7; 2 * BYTES]).unwrap();
-    home.produce_persisted::<Cloth>(&pin, large, |_| Ok(wide()))
-        .unwrap();
+    home.save::<Cloth>(&pin, large, |_, _| Ok(wide())).unwrap();
     // The gesture really persisted this spill despite refusing it residency.
     assert_eq!(
-        pin.produce::<Cloth>(large, |_| panic!("missing spill"))
+        pin.ask_once::<Cloth>(large, |_, _| panic!("missing spill"))
             .unwrap(),
         wide()
     );
 
     let pair = Reading::for_rows(b"pair", &[]);
-    home.produce_persisted::<Cloth>(&pin, pair, |reads| {
-        reads.produce::<Cloth, _, _>(Reading::for_rows(&[0], &[]), |_| panic!("missing child"))?;
+    home.save::<Cloth>(&pin, pair, |reads, _| {
+        reads.produce::<Cloth>(Reading::for_rows(&[0], &[]), |_, _| panic!("missing child"))?;
         Ok(cloth(5))
     })
     .unwrap();
@@ -430,7 +427,7 @@ fn gesture_adoption_budgets_each_demand_tree_independently() {
     let pin = weaver.pin().unwrap();
     for key in 0..4u8 {
         let answer = pin
-            .produce::<Cloth>(Reading::for_rows(&[key], &[]), |_| panic!("lost {key}"))
+            .ask_once::<Cloth>(Reading::for_rows(&[key], &[]), |_, _| panic!("lost {key}"))
             .unwrap();
         assert_eq!(answer, cloth(key.into()));
     }
@@ -438,7 +435,7 @@ fn gesture_adoption_budgets_each_demand_tree_independently() {
     for (reading, expected) in [(large, wide()), (pair, cloth(5))] {
         let mut ran = false;
         let actual = pin
-            .produce::<Cloth>(reading, |_| {
+            .ask_once::<Cloth>(reading, |_, _| {
                 ran = true;
                 Ok(expected.clone())
             })
@@ -457,11 +454,13 @@ fn gesture_adoption_respects_another_readings_staged_bytes() {
     let weaver = session(&home);
     let drag = weaver.begin_gesture().unwrap();
     let offer = Reading::for_rows(b"offer", &[]);
-    home.produce_persisted::<Cloth>(&drag.pin().unwrap(), offer, |_| Ok(cloth(1)))
+    home.save::<Cloth>(&drag.pin().unwrap(), offer, |_, _| Ok(cloth(1)))
         .unwrap();
     let pin = weaver.pin().unwrap();
-    home.try_produce_persisted::<Cloth, Error>(&pin, Reading::for_rows(b"loom", &[]), |parent| {
-        parent.produce::<Cloth, _, _>(Reading::for_rows(b"held", &[]), |_| Ok(cloth(2)))?;
+    home.persist::<Bale>(&pin, Reading::for_rows(b"loom", &[]), |parent, _| {
+        let held = Reading::for_rows(b"held", &[]);
+        let held = parent.produce::<Cloth>(held, |_, _| Ok(cloth(2)));
+        held.map_err(Demanded::widen)?;
         let before = home.diagnostics().reading_stats();
         assert_eq!(before.staged, 1);
         assert!(before.answer_bytes >= BYTES);
@@ -478,7 +477,7 @@ fn gesture_adoption_respects_another_readings_staged_bytes() {
     weaver
         .pin()
         .unwrap()
-        .produce::<Cloth>(offer, |_| {
+        .ask_once::<Cloth>(offer, |_, _| {
             ran = true;
             Ok(cloth(1))
         })

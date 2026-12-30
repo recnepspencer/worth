@@ -10,8 +10,7 @@ use worth_value::Value;
 
 impl<'r> DerivedReads<'r, '_> {
     pub(crate) fn incomplete(&mut self, name: &'static str, limit: TraversalLimit) -> Unproduced {
-        self.failure
-            .get_or_insert(ProducerFailure::ReachIncomplete(name, limit));
+        self.latch(ProducerFailure::ReachIncomplete(name, limit));
         Unproduced::refused("precedence traversal incomplete")
     }
 

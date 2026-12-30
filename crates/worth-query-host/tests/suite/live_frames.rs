@@ -6,6 +6,7 @@
 //! delivers an empty delta beside its new value. Every live handle is
 //! `Send`, so a consumer may poll it from another thread.
 
+use crate::suite::one_job::DemandOnce;
 use worth_query_decl::{Disclosed, EntityRef};
 use worth_query_host::{
     Acted, Changes, EntityId, Folded, Frame, Live, Pace, RowDelta, Run, Session,
@@ -228,7 +229,7 @@ pub(super) fn vector(name: &str) -> Vec<u64> {
 fn schedule(shown: &Shown<Cad>, row: EntityRef<Part>) -> u64 {
     shown
         .pin()
-        .produce::<PartCount>(Reading::for_rows(b"schedule", &[row.id()]), |r| {
+        .ask_once::<PartCount>(Reading::for_rows(b"schedule", &[row.id()]), |r, _| {
             Ok(r.view(row)?.x as u64)
         })
         .unwrap()
@@ -261,7 +262,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     assert_eq!(schedule(next, row), 2);
     assert!(next
         .pin()
-        .produce::<PartCount>(Reading::for_rows(b"last", &[]), |r| Ok(
+        .ask_once::<PartCount>(Reading::for_rows(b"last", &[]), |r, _| Ok(
             r.view(row)?.x as u64
         ))
         .is_err());
@@ -292,7 +293,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     });
     let count = |v: &Shown<Assembly>| {
         v.pin()
-            .produce::<Measure>(Reading::whole_tables(b"neighbors"), |r| {
+            .ask_once::<Measure>(Reading::whole_tables(b"neighbors"), |r, _| {
                 let neighbors = r.neighbors::<Contact>(a, 8)?;
                 match neighbors.as_slice() {
                     [] => Ok(0),

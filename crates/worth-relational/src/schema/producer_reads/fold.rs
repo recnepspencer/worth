@@ -78,7 +78,7 @@ impl DerivedReads<'_, '_> {
         edge: &[SchemaAspectId],
     ) -> Result<FoldNode<Vec<Value>, (Vec<Value>, Value)>, Unproduced> {
         let subject = self.subject;
-        self.charge(1)?;
+        self.step()?;
         self.check_link_order(relation.kind(), EdgeDirection::Out, Some(subject))?;
         let row = self.fold_fields(subject, node)?;
         let mut adjacent = Vec::new();
@@ -87,7 +87,7 @@ impl DerivedReads<'_, '_> {
         })?;
         let mut lines = Vec::with_capacity(adjacent.len());
         for (target, id) in adjacent {
-            self.charge(1)?;
+            self.step()?;
             let at = self.placement(target)?.ok_or_else(denied)?;
             let child = self
                 .produced_at(aspect_key(at, target, self.output))?

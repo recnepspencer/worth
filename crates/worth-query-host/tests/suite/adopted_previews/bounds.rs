@@ -1,7 +1,9 @@
 //! A preview nobody lands costs a bounded amount of memory and nothing
 //! durable, and takes nothing from the readings of published commits.
 
-use worth_query_host::{MemoBudget, MemoSweepLimits, ProduceError};
+use crate::suite::fixture::TurnedDown;
+use crate::suite::one_job::DemandOnce;
+use worth_query_host::{Demanded, MemoBudget, MemoSweepLimits};
 
 use super::*;
 
@@ -64,8 +66,8 @@ fn kept_previews_share_the_resident_budget_and_leave_it_in_order_of_use() {
     let row = [w.ids[2].id()];
     let pin = w.maker.pin().unwrap();
     let kept = [b"p", b"q", b"r", b"s"].map(|recipe| {
-        pin.produce::<Area>(Reading::for_rows(recipe, &row), |r| {
-            w.ran.area(r, (2, w.ids[2]))
+        pin.ask_once::<Area>(Reading::for_rows(recipe, &row), |r, _| {
+            Ok(w.ran.area(r, (2, w.ids[2]))?)
         })
         .unwrap();
         used()
@@ -81,14 +83,17 @@ fn a_refused_typed_parent_leaves_none_of_its_children_to_the_landing() {
         w.set(w.work, 0, 10);
         let review = w.maker.branches().review(w.work).unwrap();
         let shown = review.with_candidate(|head| {
-            let total = head.try_produce::<Total, _>(of_total(w.ids[0]), |r| {
+            let total = head.demand::<Appraise>(of_total(w.ids[0]), |r, _| {
                 let total = w.ran.total::<_, Area>(r, &w.ids).unwrap();
                 match refuses {
-                    true => Err("too large"),
+                    true => Err(Demanded::Refused(TurnedDown::Because { code: 1 })),
                     false => Ok(total),
                 }
             });
-            Ok(matches!(total, Err(ProduceError::Callback("too large"))))
+            Ok(matches!(
+                total,
+                Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
+            ))
         });
         assert_eq!(shown.unwrap(), refuses);
         w.ran.take();
@@ -98,7 +103,8 @@ fn a_refused_typed_parent_leaves_none_of_its_children_to_the_landing() {
         } else {
             vec![]
         };
-        assert_eq!(w.read(), (113, ran));
+        let total = appraised(&w.ran, &w.home, &w.maker.pin().unwrap(), &w.ids);
+        assert_eq!((total, w.ran.take()), (113, ran));
     }
 }
 

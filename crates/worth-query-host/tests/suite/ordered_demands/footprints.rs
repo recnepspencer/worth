@@ -1,13 +1,14 @@
 //! What a parent records and what invalidates it do not depend on how many
 //! workers ran its children, nor on the order they finished in.
+use crate::suite::one_job::PersistOnce;
 use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
-use worth_query_host::{Error, ProduceError, RamDisk, Reading};
+use worth_query_host::{Demanded, Error, RamDisk, Reading};
 
 use super::program::{
-    assembly, edit, height, open, report, request, workers, Board, By, Contact, Kind, Measure,
-    Report, KINDS,
+    assembly, edit, height, open, report, request, workers, Audit, Board, By, Contact, Kind,
+    Measure, Report, KINDS,
 };
 use crate::suite::fixture::{principal, EDITOR};
 
@@ -63,12 +64,12 @@ fn logged(count: usize, order: Order) -> Vec<u8> {
     // the only write, whatever order they ran in.
     request(&s, |ctx| {
         let work = ctx.work();
-        let answer = home.try_produce_persisted::<Report, Error>(ctx.snapshot(), report(), |c| {
+        let answer = home.produce_persisted::<Audit>(ctx, report(), |c, _| {
             match order {
-                Order::Loop => board.fan(c, By::Loop(work)),
+                Order::Loop => Ok(board.fan(c, By::Loop(work))?),
                 // The same answer, so only the evidence can differ.
                 Order::Short => Ok(board.fan(c, By::Loop(work))? * 100 + 67),
-                Order::Batch => board.fan(c, By::Batch(work)),
+                Order::Batch => Ok(board.fan(c, By::Batch(work))?),
                 Order::Reversed => {
                     let answers = c.produce_ordered::<Measure, _>(
                         work,
@@ -78,15 +79,17 @@ fn logged(count: usize, order: Order) -> Vec<u8> {
                             backwards.wait_for_later(d.at, board.demands.len());
                             let answer = board.child(c, work, d);
                             backwards.finish();
-                            answer
+                            Ok(answer?)
                         },
-                    )?;
+                    );
+                    let answers = answers.map_err(Demanded::widen)?;
                     Ok(answers.into_iter().fold(0, |sum, next| sum * 100 + next))
                 }
             }
         });
         answer.map_err(|refusal| match refusal {
-            ProduceError::Host(error) | ProduceError::Callback(error) => error,
+            Demanded::Host(error) => error,
+            Demanded::Refused(_) | Demanded::Stopped(_) => panic!("{refusal:?}"),
         })
     })
     .unwrap();
@@ -123,10 +126,10 @@ fn transcript(count: usize, batch: bool) -> Vec<(u64, [u64; 10], u64)> {
                 true => By::Batch(ctx.work()),
                 false => By::Loop(ctx.work()),
             };
-            ctx.snapshot().produce::<Report>(report(), |c| {
+            Ok(ctx.produce::<Report>(report(), |c, _| {
                 parents += 1;
-                board.fan(c, by)
-            })
+                Ok(board.fan(c, by)?)
+            })?)
         })
         .unwrap();
         (parents, board.runs(), answer)
@@ -186,7 +189,7 @@ fn a_handled_refusal_rests_on_the_demands_a_serial_loop_reaches_and_no_later_one
             let mut parents = 0;
             let answer = request(&s, |ctx| {
                 let work = ctx.work();
-                ctx.snapshot().produce::<Report>(report(), |c| {
+                Ok(ctx.produce::<Report>(report(), |c, _| {
                     parents += 1;
                     let one = |c: &worth_query_host::Confined<'_, _>, at: &usize| {
                         // The second demand refuses until its row is edited.
@@ -200,24 +203,24 @@ fn a_handled_refusal_rests_on_the_demands_a_serial_loop_reaches_and_no_later_one
                             work,
                             &[0, 1, 2],
                             |&at| Reading::for_rows(b"child", &rows[at]),
-                            |c, _, at| one(c, at),
+                            |c, _, at| Ok(one(c, at)?),
                         ),
                         false => [0, 1, 2]
                             .iter()
                             .map(|at| {
                                 let reading = Reading::for_rows(b"child", &rows[*at]);
-                                c.produce::<Measure, _, _>(reading, |c| one(c, at))
+                                c.produce::<Measure>(reading, |c, _| Ok(one(c, at)?))
                             })
                             .collect(),
                     };
                     match answers {
-                        Err(Error::NotFound(id)) => {
+                        Err(Demanded::Host(Error::NotFound(id))) => {
                             assert_eq!(id, ids[1].id(), "the first refusal in demand order");
                             Ok(0)
                         }
                         other => Ok(other?.into_iter().sum()),
                     }
-                })
+                })?)
             })
             .unwrap();
             trace.push((parents, answer));
@@ -249,7 +252,7 @@ fn a_parent_is_recorded_alike_however_its_rows_are_listed() {
         let board = Board::new(&s);
         let rows: Vec<_> = order.iter().map(|&at| board.ids[at].id()).collect();
         let sum = home
-            .produce_persisted::<Report>(&s.pin().unwrap(), Reading::for_rows(b"r", &rows), |c| {
+            .save::<Report>(&s.pin().unwrap(), Reading::for_rows(b"r", &rows), |c, _| {
                 (order.iter()).try_fold(0, |sum, &at| Ok(sum.max(height(c, board.ids[at])?)))
             })
             .unwrap();

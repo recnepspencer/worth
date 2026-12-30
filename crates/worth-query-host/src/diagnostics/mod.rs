@@ -12,6 +12,8 @@ pub struct Diagnostics {
     readings: Arc<Mutex<ReadingStats>>,
     dispatch: worth_home::DispatchMeter,
     lowered: Arc<crate::schema::Lowered>,
+    /// The home's own, whose counters no fork or other home shares.
+    schema: worth_relational::Schema,
     home: std::sync::Weak<crate::home::Core>,
 }
 
@@ -32,6 +34,7 @@ impl crate::home::Core {
             dispatch: self.rel.dispatch_meter(),
             home: Arc::downgrade(self),
             lowered: self.lowered.clone(),
+            schema: self.rel.schema().clone(),
         }
     }
 }
@@ -60,17 +63,17 @@ impl Diagnostics {
 
     /// Rank cells examined by topological settlement since opening this home.
     pub fn rank_reads(&self) -> u64 {
-        self.lowered.schema.rank_reads()
+        self.schema.rank_reads()
     }
 
     /// Authorized reduction range lookups, including producer evaluations.
     pub fn reduction_reads(&self) -> u64 {
-        self.lowered.schema.reduction_reads()
+        self.schema.reduction_reads()
     }
 
     /// Rows entered and visible edges consumed in bounded searches since open.
     pub fn reach_visits(&self) -> (u64, u64) {
-        self.lowered.schema.reach_visits()
+        self.schema.reach_visits()
     }
 
     /// Cumulative dispatch work across all readers of this home.
@@ -78,39 +81,17 @@ impl Diagnostics {
         self.dispatch.snapshot()
     }
 
-    /// Operator-only settlement counters for W or one subject across the
-    /// installed schema, including its environment forks. Counting starts
-    /// on first sample. Spatial attribution visits disjoint regions.
+    /// Operator-only settlement counters for W or one subject in this open
+    /// home. An environment fork counts apart. Counting starts on first
+    /// sample. Spatial attribution visits disjoint regions.
     pub fn settlement_stats<W: worth_query_decl::WorthProducer>(
         &self,
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
+        self.lowered.settlement.check()?;
         let (_, aspect) = self.lowered.produced(W::PRODUCER.name())?;
-        let worth_relational::SettlementStats {
-            executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-        } = self.lowered.schema.settlement_stats(aspect, subject)?;
-        Ok(crate::ProducerStats {
-            executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-            ..Default::default()
-        })
+        let sample = self.schema.settlement_stats(aspect, subject)?;
+        Ok(crate::ProducerStats::settled(sample))
     }
 
     /// Every transaction published from now on, until the feed is dropped.
@@ -142,7 +123,8 @@ impl TransactionFeed {
 }
 
 impl Diagnostics {
-    /// Cumulative operator work since this home was opened.
+    /// Cumulative operator work since this home was opened, in it and in
+    /// its environment forks.
     pub fn path_stats<W: worth_query_decl::WorthPathProducer>(&self) -> crate::PathStats {
         self.settled_work(W::NAME)
     }

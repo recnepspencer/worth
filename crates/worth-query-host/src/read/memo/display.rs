@@ -1,6 +1,6 @@
 //! A screen prepares one worker input through the producer recorder. The
 //! current claim owns that evidence independently of memo residency.
-use super::{dependencies, Call, Confined, MemoDisclosure, Reading};
+use super::{dependencies, Call, Confined, Demanded, Inherited, MemoDisclosure, Reading};
 use crate::{disclose::Pinned, memo::Witness, DisclosureFingerprint, Error, Shown, Timestamp};
 use std::{
     collections::BTreeSet,
@@ -9,7 +9,9 @@ use std::{
 };
 use worth_exec::{CancellationToken, ExecutionStop};
 use worth_id::{CommitId, EntityId};
-use worth_query_decl::{Declares, Entity, EntityRef, Producer, WorthEntity, WorthProducer};
+use worth_query_decl::{
+    Declares, Entity, EntityRef, NoRefusal, Producer, WorthEntity, WorthProducer,
+};
 use worth_relational::RecordedReads;
 use worth_signal::{
     Completion, GraphValue, Obligation, ObligationPool, ObligationTicket, Serving, Tick,
@@ -110,10 +112,8 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
         let reading = Reading::for_rows(&[], &rows)
             .with_queries()
             .with_dynamic_reads();
-        let mut call = Call {
-            typed: true,
-            ..Call::default()
-        };
+        let work = pinned.core.admission_work();
+        let mut call = Call::new(&work, Inherited::default(), true);
         call.enter(pinned, Q::PRODUCER, &reading)?;
         let (_, input) = shown.pin().inner.compute(
             Q::PRODUCER,
@@ -122,9 +122,9 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
             &mut |inner| {
                 let reads = Confined::new(inner);
                 if !reads.exists(subject)? {
-                    return Err(Error::NotFound(subject.id()));
+                    return Err(Error::NotFound(subject.id()).into());
                 }
-                Q::read(&reads, subject)
+                Ok::<_, Demanded<NoRefusal>>(Q::read(&reads, subject)?)
             },
             &mut call,
         )?;

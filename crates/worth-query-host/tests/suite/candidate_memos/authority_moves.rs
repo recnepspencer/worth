@@ -2,6 +2,7 @@
 //! never writes. A memo answers no preview whose edges moved, and what a
 //! preview answered from one is withheld once the home's edges move.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::cell::Cell;
 
 use worth_query_decl::{
@@ -10,7 +11,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, BranchId, Confined, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk,
-    RamMedia, Reading, Run, Session, SnapshotRead, MAIN,
+    RamMedia, Reading, Run, Session, Work, MAIN,
 };
 
 use super::super::fixture::{clock, grant, Doc, Drive, DriveEdit, SeenSize, EDITOR, HOME, SCOPE};
@@ -145,20 +146,18 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
     let owners = [library.citing.id()];
     let reading = Reading::for_relation_owners(Cites::RELATION, &owners);
     let runs = Cell::new(0);
-    let citations = |reads: &Confined<'_, Papers>| {
+    let citations = |reads: &Confined<'_, Papers>, _: &Work| {
         runs.set(runs.get() + 1);
         Ok(reads.neighbors::<Cites>(library.citing, 8)?.len() as u64)
     };
     let pin = library.reader.pin().unwrap();
-    let saved = library
-        .home
-        .produce_persisted::<Citations>(&pin, reading, citations);
+    let saved = library.home.save::<Citations>(&pin, reading, citations);
     assert_eq!((saved.unwrap(), runs.take()), (1, 1));
     let seen = sources.map(|source| {
         let branches = library.reader.branches();
         let review = branches.review(source).unwrap();
         let count =
-            review.with_candidate(|candidate| candidate.produce::<Citations>(reading, citations));
+            review.with_candidate(|candidate| candidate.ask_once::<Citations>(reading, citations));
         (count.unwrap(), runs.take())
     });
     // The citation itself never moved: only what discloses its end did.
@@ -178,9 +177,9 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     let filer = home.session(who).unwrap();
     let ids = [doc.id()];
     let reading = Reading::for_rows(b"size", &ids);
-    let size = |reads: &Confined<'_, Drive>| Ok(reads.row(doc)?.size);
+    let size = |reads: &Confined<'_, Drive>, _: &Work| Ok(reads.row(doc)?.size);
     let pin = filer.pin().unwrap();
-    let saved = home.produce_persisted::<SeenSize>(&pin, reading, size);
+    let saved = home.save::<SeenSize>(&pin, reading, size);
     assert_eq!(saved.unwrap(), 7);
     let inspect = |meanwhile: &dyn Fn()| {
         filer.preview_act::<DriveEdit, _, _>(
@@ -188,7 +187,8 @@ fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
             None,
             |w| w.insert(Doc { size: 1 }),
             |_, settled| {
-                let size = settled.produce::<SeenSize>(reading, |_| panic!("its memo stands"))?;
+                let size =
+                    settled.ask_once::<SeenSize>(reading, |_, _| panic!("its memo stands"))?;
                 meanwhile();
                 Ok(size)
             },

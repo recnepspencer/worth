@@ -2,6 +2,7 @@
 //! removes its deciding edge, even though other blocks retain their owners.
 use super::{cube, Recipe};
 use crate::suite::fixture::{config, principal, EDITOR};
+use crate::suite::one_job::PersistOnce;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -101,7 +102,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
         let key = end.id().to_le_bytes();
         let page = Reading::for_rows(&key, &[]).with_queries();
         let value = home
-            .produce_persisted::<Count>(&pin, page, |r| {
+            .save::<Count>(&pin, page, |r, _| {
                 calls += 1;
                 Ok(r.pairs_of::<Find>(end)?.complete().unwrap().len() as u64)
             })

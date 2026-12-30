@@ -9,7 +9,7 @@ pub use replay::ReadsClear;
 
 use std::ops::{Deref, RangeInclusive};
 
-use worth_exec::{ChargedBytes, Work};
+use worth_exec::Work;
 use worth_id::Stamp;
 use worth_ptree::{CountAndMaxStamp, HeapNodeStore, NodeStore, PTree, RegionLaw, Summary};
 
@@ -98,17 +98,26 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         }
     }
 
-    /// Charges `units` of work to the settlement evaluating this node, or
-    /// refuses with the stop that ends it. A refusal is kept: the settlement
-    /// answers it whatever the computation returns, and the node keeps the
-    /// output it had. Zero units only ask whether the settlement was stopped.
-    pub fn charge(&mut self, units: u64) -> Result<(), worth_exec::Error> {
+    /// The settlement's own work, on the piece evaluating this node. Follow
+    /// it with [`settle_work`](Self::settle_work) before trusting an answer
+    /// computed under it.
+    pub fn work(&self) -> &'g Work {
         self.work
-            .charge(units, ChargedBytes::ZERO)
-            .inspect_err(|stop| {
-                self.failure
-                    .get_or_insert(StoreFault::Domain(Error::Work(*stop)));
-            })
+    }
+
+    /// Refuses with the first stop of [`work`](Self::work) and keeps it,
+    /// even where the computation handled it.
+    pub fn settle_work(&mut self) -> Result<(), worth_exec::Error> {
+        self.work
+            .require_running()
+            .inspect_err(|stop| self.stop(*stop))
+    }
+
+    /// Ends the settlement with `stop`, whatever the computation returns:
+    /// the node keeps the output it had. The first failure stays.
+    pub fn stop(&mut self, stop: worth_exec::Error) {
+        self.failure
+            .get_or_insert(StoreFault::Domain(Error::Work(stop)));
     }
 
     /// Keep the cost of this callback separate from the graph's own work.
@@ -382,8 +391,12 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             .ok_or(Pending(Wait::UnknownSource(source)))
     }
 
-    /// Keeps the first store error and refuses the read.
+    /// Keeps the first store error and refuses the read. A stop the work
+    /// already met came before it.
     fn fail(&mut self, error: N::Error) -> Pending {
+        if let Some(stop) = self.work.first_stop() {
+            self.stop(stop);
+        }
         self.failure.get_or_insert(StoreFault::Storage(error));
         Pending(Wait::SourceRead)
     }

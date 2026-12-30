@@ -82,7 +82,6 @@ fn rebuild(
     reader: RecoveryReader,
     roots: &[PageRef],
     records: &[RecoveredRecord],
-    schema: &Schema,
     declarations: &Declarations,
     home: worth_id::HomeId,
 ) -> Result<Rebuilt, Error> {
@@ -96,7 +95,10 @@ fn rebuild(
     let from_checkpoint = checkpointed.is_some();
     let (root, clock) = match checkpointed {
         Some((root, clock)) => (root, clock),
-        None => (DbRoot::genesis(schema, home, &pages)?, i64::MIN),
+        None => (
+            DbRoot::genesis(&declarations.schema, home, &pages)?,
+            i64::MIN,
+        ),
     };
     let Replay {
         root,
@@ -106,7 +108,6 @@ fn rebuild(
     } = replay_prefix(
         (root, clock),
         records,
-        schema,
         declarations,
         from_checkpoint,
         archive_after,
@@ -138,7 +139,6 @@ pub(super) struct Replay {
 pub(super) fn replay_prefix(
     (mut root, mut clock): (DbRoot, i64),
     records: &[RecoveredRecord],
-    schema: &Schema,
     declarations: &Declarations,
     from_checkpoint: bool,
     archive_after: Option<u64>,
@@ -174,7 +174,7 @@ pub(super) fn replay_prefix(
             lsn: record.lsn().get(),
             stamp: record.stamp(),
         };
-        root = apply(&root, schema, &logged.delta, at, None)?;
+        root = apply(&root, &declarations.schema, &logged.delta, at, None)?;
         if archive_after.is_some_and(|after| at.lsn > after) {
             charges.push((at.lsn, Reachability::suffix(&root, &logged.delta)?));
         }
@@ -262,7 +262,7 @@ impl Home {
         let (store, recovered) =
             Store::open_admitted(source, config.storage.clone(), |reader, roots, records| {
                 check_release(&reader, &config)?;
-                rebuild(reader, roots, records, &schema, &declarations, config.id())
+                rebuild(reader, roots, records, &declarations, config.id())
             })?;
         let Rebuilt {
             root,
@@ -280,14 +280,7 @@ impl Home {
         let deferred = !checkpoint_before_open
             && bootstrap.is_none()
             && deferrable(&store, &root, &declarations, incarnation)?;
-        let home = Self::assemble(
-            store,
-            schema,
-            config,
-            declarations,
-            (root, incarnation),
-            clock,
-        )?;
+        let home = Self::assemble(store, config, declarations, (root, incarnation), clock)?;
         if deferred {
             home.writer()?.opening = Some(Opening { clock });
         } else {
@@ -331,7 +324,6 @@ impl Home {
     }
     pub(super) fn assemble(
         store: Store,
-        schema: Schema,
         config: HomeConfig,
         declarations: Declarations,
         (mut root, incarnation): (DbRoot, u64),
@@ -344,8 +336,8 @@ impl Home {
         pages.activate(&store)?;
         let memo = config.memo;
         let shared = Shared {
+            schema: declarations.schema.clone(),
             declarations,
-            schema,
             incarnation,
             clock: super::clock::AuthorityClock::recovered(config.clock.clone(), clock),
             config,

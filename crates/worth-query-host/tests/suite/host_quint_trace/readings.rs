@@ -1,6 +1,7 @@
 //! Feed the actual election outcomes and branch counters to ReadingTrace.
-use crate::suite::fixture::{config, open_on, principal, PartCount, EDITOR};
-use worth_query_host::{Ability, MemoBudget, RamDisk, RamMedia, Reading, MAIN};
+use crate::suite::fixture::{config, open_on, principal, PartAudit, PartCount, EDITOR};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_host::{Ability, Demanded, MemoBudget, RamDisk, RamMedia, Reading, MAIN};
 use worth_signal::{Error, Joined, OnceFlightTable};
 
 #[test]
@@ -36,7 +37,7 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
         editor
             .pin()
             .unwrap()
-            .produce::<PartCount>(Reading::for_rows(b"interrupted", &[]), |_| {
+            .ask_once::<PartCount>(Reading::for_rows(b"interrupted", &[]), |_, _| {
                 panic!("unwind leader")
             })
     }));
@@ -54,11 +55,11 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
         };
         saves.push(save);
     }
-    home.try_produce_persisted::<PartCount, worth_query_host::Error>(
-        &pin,
-        Reading::for_rows(b"released", &[]),
-        |parent| parent.produce::<PartCount, _, _>(Reading::for_rows(b"child", &[]), |_| Ok(7)),
-    )
+    home.persist::<PartAudit>(&pin, Reading::for_rows(b"released", &[]), |parent, _| {
+        let child = Reading::for_rows(b"child", &[]);
+        let answer = parent.produce::<PartCount>(child, |_, _| Ok(7));
+        answer.map_err(Demanded::widen)
+    })
     .unwrap();
     record("batch", saves.len());
     for save in saves {
@@ -69,17 +70,14 @@ fn reading_elections_saves_and_branch_lifetimes_match_the_model() {
     editor.branches().delete("scratch").unwrap();
     record("drop", home.memo_stats().unwrap().resident);
     let pin = editor.pin().unwrap();
-    home.try_produce_persisted::<PartCount, worth_query_host::Error>(
-        &pin,
-        Reading::for_rows(b"outer", &[]),
-        |parent| {
-            for key in [b"child-a", b"child-b", b"child-c"] {
-                parent.produce::<PartCount, _, _>(Reading::for_rows(key, &[]), |_| Ok(3))?;
-            }
-            record("full", home.diagnostics().reading_stats().staged);
-            Ok(9)
-        },
-    )
+    home.persist::<PartAudit>(&pin, Reading::for_rows(b"outer", &[]), |parent, _| {
+        for key in [b"child-a", b"child-b", b"child-c"] {
+            let child = parent.produce::<PartCount>(Reading::for_rows(key, &[]), |_, _| Ok(3));
+            child.map_err(Demanded::widen)?;
+        }
+        record("full", home.diagnostics().reading_stats().staged);
+        Ok(9)
+    })
     .unwrap();
     let states = states.join(",\n");
     let produced = format!(

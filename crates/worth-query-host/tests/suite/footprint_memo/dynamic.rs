@@ -1,13 +1,14 @@
 //! Reopen between edits so each validation must reconstruct persisted evidence.
-use crate::suite::fixture::{config, grant, principal, Vault, EDITOR, SCOPE, VIEWER};
+use crate::suite::fixture::{config, grant, principal, TurnedDown, Vault, EDITOR, SCOPE, VIEWER};
 use crate::suite::lean_vectors::{definition, items, numbers, vector};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Run, ScopeKey, Session,
-    SnapshotRead,
+    Acted, Draft, Error, ExecutionStop, GrantTarget, Home, RamDisk, RamMedia, Reading, Run,
+    ScopeKey, Session, SnapshotRead, Work,
 };
 
 #[derive(WorthSchema)]
@@ -31,6 +32,11 @@ pub struct Link;
 #[worth(producer="parts.total", evaluation=fresh, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link))]
 pub struct Total;
 
+/// A total that may be declined.
+#[derive(WorthProducer)]
+#[worth(producer="parts.audit", evaluation=fresh, output=u64, refusal=TurnedDown, reads(Node::VALUE), outgoing(Link))]
+pub struct Audit;
+
 #[derive(WorthProducer)]
 #[worth(producer="parts.single", evaluation=fresh, output=u64, reads(Node::VALUE))]
 pub struct Single;
@@ -50,7 +56,7 @@ pub struct Batch {}
 worth_program! {
     pub struct Parts;
     name:"parts",entities:[Node,Child,Vault],relations:[Link],actions:[Batch],
-    producers:[Total,Single],authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    producers:[Total,Audit,Single],authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Parts> {
@@ -95,7 +101,7 @@ fn disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens() 
         let pin = home.session(reader).unwrap().pin().unwrap();
         let mut runs = 0;
         let value = home
-            .produce_persisted::<Total>(&pin, dynamic(b"trace"), |r| {
+            .save::<Total>(&pin, dynamic(b"trace"), |r, _| {
                 runs += 1;
                 let row =
                     |id: EntityRef<Node>| Ok::<_, Error>(r.row_dynamic(id)?.map_or(0, |v| v.value));
@@ -155,17 +161,17 @@ fn discovery_needs_both_reading_permission_and_declared_types() {
         .unwrap();
     let id = EntityRef::<Node>::keyed(SCOPE, b"missing");
     assert_eq!(
-        pin.produce::<Single>(dynamic(b"same"), |r| Ok(u64::from(
+        pin.ask_once::<Single>(dynamic(b"same"), |r, _| Ok(u64::from(
             r.row_dynamic(id)?.is_some()
         )))
         .unwrap(),
         0
     );
-    let denied = pin.produce::<Single>(Reading::for_rows(b"same", &[]), |r| {
+    let denied = pin.ask_once::<Single>(Reading::for_rows(b"same", &[]), |r, _| {
         Ok(u64::from(r.row_dynamic(id)?.is_some()))
     });
     assert!(matches!(denied, Err(Error::OutsideFootprint { .. })));
-    let denied = pin.produce::<Single>(dynamic(b"links"), |r| {
+    let denied = pin.ask_once::<Single>(dynamic(b"links"), |r, _| {
         Ok(r.neighbors_dynamic::<Link>(id, 8)?.len() as u64)
     });
     assert!(matches!(denied, Err(Error::OutsideFootprint { .. })));
@@ -173,10 +179,7 @@ fn discovery_needs_both_reading_permission_and_declared_types() {
 
 #[test]
 fn typed_callbacks_cannot_hide_refused_dynamic_neighbors() {
-    use worth_query_host::{Confined, ProduceError};
-
-    #[derive(Debug)]
-    struct Domain;
+    use worth_query_host::{Confined, Demanded};
 
     let home = open(&RamDisk::new());
     let pin = home
@@ -191,26 +194,26 @@ fn typed_callbacks_cannot_hide_refused_dynamic_neighbors() {
         for translate in [false, true] {
             let key = [u8::from(incoming), u8::from(translate)];
             let reading = Reading::for_rows(&key, &[]);
-            let count = |r: &Confined<'_, Parts>| {
+            let count = |r: &Confined<'_, Parts>, _: &Work| {
                 let ids = if incoming {
                     r.neighbors_in_dynamic::<Link>(id, 8)
                 } else {
                     r.neighbors_dynamic::<Link>(id, 8)
                 };
                 let ids = if translate {
-                    ids.map_err(|_| Domain)?
+                    ids.map_err(|_| Demanded::Refused(TurnedDown::Because { code: 1 }))?
                 } else {
                     ids.unwrap_or_default()
                 };
-                Ok::<_, Domain>(ids.len() as u64)
+                Ok(ids.len() as u64)
             };
             for result in [
-                home.try_produce_persisted::<Total, _>(&pin, reading, count),
-                pin.try_produce::<Total, _>(reading, count),
+                home.persist::<Audit>(&pin, reading, count),
+                pin.demand::<Audit>(reading, count),
             ] {
                 if !matches!(
                     result,
-                    Err(ProduceError::Host(Error::OutsideFootprint {
+                    Err(Demanded::Host(Error::OutsideFootprint {
                         row: "parts.link",
                         ..
                     }))
@@ -227,7 +230,7 @@ fn typed_callbacks_cannot_hide_refused_dynamic_neighbors() {
 
 #[test]
 fn a_parent_handling_a_typed_dynamic_refusal_cannot_save_its_fallback() {
-    use worth_query_host::ProduceError;
+    use worth_query_host::Demanded;
 
     let home = open(&RamDisk::new());
     let pin = home
@@ -237,13 +240,13 @@ fn a_parent_handling_a_typed_dynamic_refusal_cannot_save_its_fallback() {
         .unwrap();
     let id = EntityRef::<Node>::keyed(SCOPE, b"missing");
     let before = home.media_counters();
-    let fallback = home.produce_persisted::<Total>(&pin, dynamic(b"parent"), |parent| {
-        let child = parent.try_produce::<Total, ()>(Reading::for_rows(b"child", &[]), |r| {
+    let fallback = home.save::<Total>(&pin, dynamic(b"parent"), |parent, _| {
+        let child = parent.produce::<Audit>(Reading::for_rows(b"child", &[]), |r, _| {
             Ok(r.neighbors_dynamic::<Link>(id, 8).unwrap_or_default().len() as u64)
         });
         assert!(matches!(
             child,
-            Err(ProduceError::Host(Error::OutsideFootprint { .. }))
+            Err(Demanded::Host(Error::OutsideFootprint { .. }))
         ));
         Ok(7)
     });
@@ -263,7 +266,7 @@ fn keyed_children_follow_the_owner_across_preview_and_commit() {
     let observe = || {
         let mut runs = 0;
         let result = home
-            .produce_persisted::<Total>(&s.pin().unwrap(), dynamic(b"child"), |r| {
+            .save::<Total>(&s.pin().unwrap(), dynamic(b"child"), |r, _| {
                 runs += 1;
                 Ok(u64::from(r.class_child_keyed::<Child>(a, b"x")?.is_some()))
             })
@@ -325,7 +328,7 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
         let pin = home.session(actor).unwrap().pin().unwrap();
         let mut loads = 0;
         let value = home
-            .produce_persisted::<Total>(&pin, Reading::for_rows(b"blob", &[id.id()]), |r| {
+            .save::<Total>(&pin, Reading::for_rows(b"blob", &[id.id()]), |r, _| {
                 loads += 1;
                 Ok(r.open_blob(id, Vault::DRAWING, 4, |reader| {
                     let mut bytes = [0; 4];
@@ -349,7 +352,7 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
     let withheld = viewer
         .pin()
         .unwrap()
-        .produce::<Total>(dynamic(b"withheld"), |r| {
+        .ask_once::<Total>(dynamic(b"withheld"), |r, _| {
             r.open_blob(id, Vault::DRAWING, 4, |_| -> Result<(), Error> {
                 panic!("withheld bytes")
             })?;
@@ -357,14 +360,17 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
         });
     assert!(matches!(withheld, Err(Error::Withheld { .. })));
     let pin = home.session(actor).unwrap().pin().unwrap();
-    let refused = pin.produce::<Total>(dynamic(b"small"), |r| {
+    let refused = pin.ask_once::<Total>(dynamic(b"small"), |r, _| {
         r.open_blob(id, Vault::DRAWING, 3, |_| -> Result<(), Error> {
             panic!("over bound")
         })?;
         Ok(0)
     });
-    assert!(matches!(refused, Err(Error::Exec(_))));
-    let result = pin.produce::<Total>(dynamic(b"revoke"), |r| {
+    assert_eq!(
+        refused.unwrap_err().stop(),
+        Some(ExecutionStop::BudgetExceeded)
+    );
+    let result = pin.ask_once::<Total>(dynamic(b"revoke"), |r, _| {
         r.row_dynamic(id)?;
         r.open_blob(id, Vault::DRAWING, 4, |reader| {
             let mut byte = [0];
@@ -397,7 +403,7 @@ fn incoming_discovery_follows_only_the_returned_rows_in_a_composed_batch() {
         let value = s
             .pin()
             .unwrap()
-            .produce::<Total>(dynamic(b"incoming"), |r| {
+            .ask_once::<Total>(dynamic(b"incoming"), |r, _| {
                 runs += 1;
                 let mut total = 0;
                 for id in r.neighbors_in_dynamic::<Link>(to, 8)? {
@@ -442,7 +448,7 @@ fn a_hidden_child_and_an_absent_child_leave_the_same_public_reading() {
             let pin = reader.pin().unwrap();
             let mut runs = 0;
             let value = pin
-                .produce::<Single>(Reading::for_rows(b"visible", &[visible.id()]), |r| {
+                .ask_once::<Single>(Reading::for_rows(b"visible", &[visible.id()]), |r, _| {
                     runs += 1;
                     Ok(r.view(visible)?.value)
                 })

@@ -445,8 +445,8 @@ impl<P> Home<P> {
 
 impl crate::home::Core {
     fn reset_producer_stats(self: &std::sync::Arc<Self>) -> Result<(), Error> {
-        self.memo.lock()?.samples.clear();
-        self.lowered.schema.reset_settlement_stats();
+        self.memo.lock()?.samples = crate::memo::Samples::new();
+        self.rel.schema().reset_settlement_stats();
         Ok(())
     }
 }

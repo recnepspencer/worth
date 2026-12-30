@@ -25,10 +25,10 @@ use self::ready::OrderedReady;
 use super::emissions::{claims, prepare_children, Pending};
 use super::tx::Tx;
 use crate::constraints::Observation;
-use crate::derived::{commit_phase, DerivedReport, DerivedState, Opening, Target};
+use crate::derived::{commit_phase, Attempt, DerivedReport, DerivedState, Opening, Target};
 use crate::indexes::IndexSet;
 use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
-use crate::schema::{Incoming, Schema};
+use crate::schema::{AttemptScope, Incoming, Schema};
 use crate::Error;
 use materialize::materialize;
 pub(super) use materialize::{observes_output, publish_outputs};
@@ -40,16 +40,18 @@ pub(super) struct Settlement {
     pub(super) targets: BTreeSet<Target>,
     pub(super) materialized: (Arc<Vec<RowChange>>, RowSpace, Option<IndexSet>),
     pub(super) opening: Opening,
+    pub(super) attempt: Attempt,
 }
 
 /// Settle derived outputs privately. Return `None` for an empty schema
 /// or when neither landed lineage nor changed inputs need settlement.
 /// Long outputs remain references until sealing.
 pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settlement>, Error> {
-    settle(tx, work, true)
+    let scope = tx.settles_as();
+    settle(tx, work, scope)
 }
 
-fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement>, Error> {
+fn settle(tx: &mut Tx, work: &Work, scope: AttemptScope) -> Result<Option<Settlement>, Error> {
     work.checkpoint()?;
     let earlier = tx.standing_rehearsal()?;
     tx.refresh_written_gates()?;
@@ -100,7 +102,10 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         &changes,
         &writers,
     )?;
-    if !canonical || tx.reference.gesture_of.is_some() {
+    // Only these are offered to a later draft.
+    if !matches!(scope, AttemptScope::Canonical | AttemptScope::CommitPreview)
+        || tx.reference.gesture_of.is_some()
+    {
         state.costs = Some(Default::default());
     }
     if let Some(earlier) = &earlier {
@@ -110,7 +115,6 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let mut opening = Opening::default();
     state.offer_opening((&base, &authored), &changes)?;
     let previewer = tx.previewer.clone();
-    let canonical = canonical && previewer.is_none();
     let observes = |entity, field| match &previewer {
         Some(sees) => sees(entity, Observation::Field(field, None)),
         None => Ok(true),
@@ -125,7 +129,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         moved: Vec::new(),
         reseeded: false,
         projected: Default::default(),
-        canonical,
+        attempt: Attempt::new(scope, &schema),
         state,
         indexes,
         materialized: (changes, authored),
@@ -210,7 +214,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     report.footprint_updates += stages.finish_footprints(tx)?;
     let scans = stages.state.footprints.take_directory_scans();
     report.footprint_directory_scans += scans;
-    if canonical {
+    if stages.attempt.canonical() {
         schema.record_directory_scans(scans);
     }
     report.rank_lookups = ready.rank_lookups;
@@ -230,6 +234,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             Some(stages.indexes),
         ),
         opening,
+        attempt: stages.attempt,
     }))
 }
 
@@ -241,7 +246,7 @@ struct Stages<'a> {
     moved: Vec<EntityId>,
     reseeded: bool,
     projected: crate::derived::wave::Projections,
-    canonical: bool,
+    attempt: Attempt,
     state: DerivedState,
     indexes: IndexSet,
     materialized: (Arc<Vec<RowChange>>, RowSpace),
@@ -261,7 +266,7 @@ impl Stages<'_> {
                 &named,
                 phase_stamp(clock, phase),
                 self.observes,
-                self.canonical,
+                self.attempt.canonical(),
             )?;
             fence_reads(tx, &self.state, &refreshed)
         };
@@ -321,7 +326,7 @@ impl Stages<'_> {
             &named,
             phase_stamp(clock, self.phase),
             self.observes,
-            self.canonical,
+            self.attempt.canonical(),
         )?;
         self.ready_entered.extend(entered);
         self.note_moved(&outputs);
@@ -356,7 +361,11 @@ pub(super) fn settle_graph(tx: &mut Tx) -> Result<(), Error> {
 pub fn settle_unsealed(tx: &mut Tx, work: &Work) -> Result<(), Error> {
     work.checkpoint()?;
     settle_graph(tx)?;
-    if let Some(settlement) = settle(tx, work, false)? {
+    let mut scope = tx.settles_as();
+    if scope == AttemptScope::Canonical {
+        scope = AttemptScope::MergePreview;
+    }
+    if let Some(settlement) = settle(tx, work, scope)? {
         tx.rehearsed(settlement, work)?;
     }
     Ok(())

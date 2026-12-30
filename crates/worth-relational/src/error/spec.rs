@@ -135,6 +135,7 @@ impl Error {
             Self::IdentifiedEdge { .. } => ErrorSpec::new("REL_IDENTIFIED_EDGE", GraphLaw, FINAL, ORACLE, 409, "Write an identified edge through its row, one row per pair of endpoints."),
             Self::Corrupt(_) => ErrorSpec::new("REL_CORRUPT", Internal, FINAL, SAFE, 500, "Restore the home from a replica."),
             Self::Producer(_) => ErrorSpec::new("REL_PRODUCER", Validation, FINAL, ORACLE, 500, "Fix the derived output producer that refused."),
+            Self::ProducerDefect { .. } => ErrorSpec::new("REL_PRODUCER_DEFECT", Internal, FINAL, ORACLE, 500, "Fix the derived output producer that broke its contract."),
             Self::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
             Self::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),
             Self::ProducerOrder {..} => ErrorSpec::new("REL_PRODUCER_ORDER", GraphLaw, FINAL, ORACLE, 422, "Break the producer stage cycle."),

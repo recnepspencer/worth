@@ -1,3 +1,4 @@
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Barrier};
@@ -36,7 +37,7 @@ fn sixteen_cold_readers_share_one_output_and_count_fifteen_hits() {
             .map(|_| {
                 s.spawn(|| {
                     start.wait();
-                    pin.produce::<PartCount>(Reading::whole_tables(b"cold"), |reads| {
+                    pin.ask_once::<PartCount>(Reading::whole_tables(b"cold"), |reads, _| {
                         calls.fetch_add(1, Ordering::Relaxed);
                         let mut total = 0;
                         for _ in 0..100 {
@@ -73,10 +74,11 @@ fn other_inputs_and_other_disclosures_finish_while_a_producer_is_blocked() {
     let key = Reading::whole_tables(b"same inputs");
     let (tx, rx) = mpsc::channel();
     let result = thread::scope(|s| {
-        alice.produce::<PartCount>(key, |_| {
+        alice.ask_once::<PartCount>(key, |_, _| {
             s.spawn(|| {
-                let other = alice.produce::<PartCount>(Reading::whole_tables(b"other"), |_| Ok(2));
-                let private = bob.produce::<PartCount>(key, |_| Ok(3));
+                let other =
+                    alice.ask_once::<PartCount>(Reading::whole_tables(b"other"), |_, _| Ok(2));
+                let private = bob.ask_once::<PartCount>(key, |_, _| Ok(3));
                 tx.send((other.unwrap(), private.unwrap())).unwrap();
             });
             assert_eq!(rx.recv_timeout(LIMIT).unwrap(), (2, 3));
@@ -93,14 +95,14 @@ fn nested_producers_refuse_direct_and_cross_thread_wait_cycles() {
     let pin = editor.pin().unwrap();
     let same = Reading::whole_tables(b"self");
     assert!(matches!(
-        pin.produce::<PartCount>(same, |c| c.produce::<PartCount, _, _>(same, |_| Ok(1))),
+        pin.ask_once::<PartCount>(same, |c, _| c.produce::<PartCount>(same, |_, _| Ok(1))),
         Err(Error::CyclicProducerDependency)
     ));
     let running = Barrier::new(2);
     let nested = |outer, inner| {
-        pin.produce::<PartCount>(Reading::whole_tables(outer), |c| {
+        pin.ask_once::<PartCount>(Reading::whole_tables(outer), |c, _| {
             running.wait();
-            c.produce::<PartCount, _, _>(Reading::whole_tables(inner), |_| Ok(10))
+            c.produce::<PartCount>(Reading::whole_tables(inner), |_, _| Ok(10))
         })
     };
     thread::scope(|s| {
@@ -126,7 +128,7 @@ fn retry_after_failure(panics: bool) {
         for _ in 0..4 {
             s.spawn(|| {
                 start.wait();
-                let result = pin.produce::<PartCount>(key, |_| {
+                let result = pin.ask_once::<PartCount>(key, |_, _| {
                     calls.fetch_add(1, Ordering::Relaxed);
                     Ok(37)
                 });
@@ -134,7 +136,7 @@ fn retry_after_failure(panics: bool) {
             });
         }
         let leader = catch_unwind(AssertUnwindSafe(|| {
-            pin.produce::<PartCount>(key, |reads| {
+            pin.ask_once::<PartCount>(key, |reads, _| {
                 start.wait();
                 assert_waiting(&rx);
                 if panics {
@@ -188,18 +190,18 @@ fn revoked_during_production_neither_publishes_nor_shares_the_old_answer() {
             for _ in 0..2 {
                 s.spawn(|| {
                     start.wait();
-                    let size =
-                        pin.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+                    let size = pin
+                        .ask_once::<SeenSize>(key, |r, _| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
                     tx.send(size).unwrap();
                 });
             }
-            let original = pin.produce::<SeenSize>(key, |reads| {
+            let original = pin.ask_once::<SeenSize>(key, |reads, _| {
                 let size = reads.row(doc)?.size;
                 start.wait();
                 assert_waiting(&rx);
                 refile(&editor, doc, (first, second));
                 if abort {
-                    return Err(Error::LiveClosed);
+                    return Err(Error::LiveClosed.into());
                 }
                 Ok(size)
             });
@@ -210,14 +212,14 @@ fn revoked_during_production_neither_publishes_nor_shares_the_old_answer() {
             }
         });
         assert_eq!(
-            pin.produce::<SeenSize>(key, |_| panic!("new reading missing"))
+            pin.ask_once::<SeenSize>(key, |_, _| panic!("new reading missing"))
                 .unwrap(),
             -1
         );
         let stats = home.memo_stats().unwrap();
         assert_eq!((stats.misses, stats.hits, stats.resident), (2, 2, 1));
         // Same recipe and row, but the editor still has access.
-        let answer = authorized.produce::<SeenSize>(key, |r| Ok(r.row(doc)?.size));
+        let answer = authorized.ask_once::<SeenSize>(key, |r, _| Ok(r.row(doc)?.size));
         assert_eq!(answer.unwrap(), 7);
     }
 }
@@ -241,12 +243,12 @@ fn temporary_grant_never_shares_or_persists_a_transient_read() {
         s.spawn(|| {
             start.wait();
             let size =
-                follower.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+                follower.ask_once::<SeenSize>(key, |r, _| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
             tx.send(size).unwrap();
         });
         // Observe the temporary grant outside the guarded producer thread.
         let posture = || s.spawn(|| leader.disclosure_fingerprint()).join().unwrap();
-        let result = home.produce_persisted::<SeenSize>(&leader, key, |reads| {
+        let result = home.save::<SeenSize>(&leader, key, |reads, _| {
             start.wait();
             assert_waiting(&rx);
             let governance = home.governance();
@@ -270,9 +272,8 @@ fn temporary_grant_never_shares_or_persists_a_transient_read() {
     let writes = home.media_counters().since(&revoked.unwrap()).writes;
     let fresh = reader.pin().unwrap();
     assert!(!fresh.exists(doc).unwrap());
-    let resident = fresh.produce::<SeenSize>(key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
-    let durable =
-        home.produce_persisted::<SeenSize>(&fresh, key, |r| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+    let resident = fresh.ask_once::<SeenSize>(key, |r, _| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
+    let durable = home.save::<SeenSize>(&fresh, key, |r, _| Ok(r.get(doc)?.map_or(-1, |d| d.size)));
     assert_eq!(
         (waited, resident.unwrap(), durable.unwrap(), writes),
         (-1, -1, -1, 0)
@@ -284,7 +285,7 @@ fn persisted_followers_save_once_even_when_the_leader_is_read_only() {
     let (home, editor) = editor_home();
     let pin = editor.pin().unwrap();
     let before = home.media_counters();
-    let one = home.produce_persisted::<PartCount>(&pin, Reading::whole_tables(b"one"), |_| Ok(19));
+    let one = home.save::<PartCount>(&pin, Reading::whole_tables(b"one"), |_, _| Ok(19));
     assert_eq!(one.unwrap(), 19);
     let writes = home.media_counters().since(&before).writes;
     assert!(writes > 0);
@@ -296,12 +297,11 @@ fn persisted_followers_save_once_even_when_the_leader_is_read_only() {
         for _ in 0..8 {
             s.spawn(|| {
                 start.wait();
-                let result =
-                    home.produce_persisted::<PartCount>(&pin, key, |_| panic!("duplicate"));
+                let result = home.save::<PartCount>(&pin, key, |_, _| panic!("duplicate"));
                 tx.send(result).unwrap();
             });
         }
-        let first = pin.produce::<PartCount>(key, |_| {
+        let first = pin.ask_once::<PartCount>(key, |_, _| {
             start.wait();
             assert_waiting(&rx);
             Ok(19)
@@ -353,11 +353,11 @@ fn fresh_occurrences_all_run_and_record_without_counting_reuse() {
             let (pin, start, tx) = (&pin, &start, &tx);
             s.spawn(move || {
                 start.wait();
-                assert_eq!(pin.produce::<Sample>(key, |_| Ok(id)).unwrap(), id);
+                assert_eq!(pin.ask_once::<Sample>(key, |_, _| Ok(id)).unwrap(), id);
                 tx.send(()).unwrap();
             });
         }
-        let first = pin.produce::<Sample>(key, |_| {
+        let first = pin.ask_once::<Sample>(key, |_, _| {
             start.wait();
             for _ in 0..8 {
                 rx.recv_timeout(LIMIT).unwrap();
@@ -366,7 +366,7 @@ fn fresh_occurrences_all_run_and_record_without_counting_reuse() {
         });
         assert_eq!(first.unwrap(), 8);
     });
-    assert_eq!(pin.produce::<Sample>(key, |_| Ok(99)).unwrap(), 99);
+    assert_eq!(pin.ask_once::<Sample>(key, |_, _| Ok(99)).unwrap(), 99);
     let stats = home.memo_stats().unwrap();
     assert_eq!((stats.misses, stats.hits, stats.resident), (0, 0, 1));
 }
@@ -377,12 +377,12 @@ fn a_large_encoded_output_survives_repeated_resident_hits() {
     let key = Reading::whole_tables(b"render");
     let bytes = vec![0x58; 65536];
     let first = pin
-        .produce::<Render>(key, |_| Ok(Payload::new(bytes.clone())?))
+        .ask_once::<Render>(key, |_, _| Ok(Payload::new(bytes.clone())?))
         .unwrap();
     assert_eq!(first.as_bytes(), bytes);
     for _ in 0..32 {
         let hit = pin
-            .produce::<Render>(key, |_| panic!("recomputed"))
+            .ask_once::<Render>(key, |_, _| panic!("recomputed"))
             .unwrap();
         assert_eq!(hit.as_bytes(), bytes);
     }

@@ -2,7 +2,7 @@
 //! whether it ran there or ahead of its turn.
 use super::*;
 use worth_exec::{
-    unbounded_budget, CancellationSource, ExecutionBudget, ExecutionStop, WorkLedger,
+    unbounded_budget, CancellationSource, ChargedBytes, ExecutionBudget, ExecutionStop, WorkLedger,
 };
 
 const UNITS: u64 = 1 << 20;
@@ -35,8 +35,8 @@ fn settled(
         DerivedDecl::tracked(WINNER, move |reads, id| {
             let rank = reads.rank()?.unwrap();
             overlap.enter(rank);
-            reads.charge(UNITS / 4)?;
-            reads.charge(3 * UNITS / 4)?;
+            reads.with_work(|_, work| Ok(work.charge(UNITS / 4, ChargedBytes::ZERO)?))?;
+            reads.with_work(|_, work| Ok(work.charge(3 * UNITS / 4, ChargedBytes::ZERO)?))?;
             Ok(DerivedOutput::Inline(
                 reads.get(id, RANK)?.unwrap().to_vec(),
             ))
@@ -91,7 +91,7 @@ fn a_cancelled_preview_settlement_replays_the_proved_vector() {
             if cancels && reads.rank()? == Some(2) {
                 canceller.cancel();
             }
-            let _hidden = reads.charge(1);
+            let _hidden = reads.with_work(|_, work| Ok(work.charge(1, ChargedBytes::ZERO)?));
             Ok(DerivedOutput::Inline(
                 reads.get(id, RANK)?.unwrap().to_vec(),
             ))

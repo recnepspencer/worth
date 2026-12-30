@@ -8,7 +8,7 @@ use worth_signal::NodeId;
 
 use super::rehearsal::Parts;
 use super::state::GraphReads;
-use super::{signal, DerivedReport, DerivedState};
+use super::{signal, Attempt, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
 use crate::rows::RowSpace;
 use crate::schema::{Parents, Produced, ProducerFailure, Schema};
@@ -36,7 +36,7 @@ impl DerivedState {
         roots: (&RowSpace, &IndexSet),
         work: &Work,
         report: &mut DerivedReport,
-        canonical: bool,
+        attempt: &mut Attempt,
         (parents, parts): (&Parents<'_>, &Parts),
     ) -> Result<(Vec<NodeId>, worth_signal::SettleReport<Produced>), Error> {
         report.settlement_waves += 1;
@@ -51,11 +51,22 @@ impl DerivedState {
             .max_in_flight
             .max(callbacks.min(work.policy().max_workers().get()));
         let compute = self.computations(nodes, Some(roots), Some(parents), parts)?;
-        let (settled, records) = self
-            .graph
-            .settle_wave(nodes, work, compute)
-            .map_err(signal)?;
-        let accepted = self.finish_bucket(nodes, &settled, records, report, canonical)?;
+        let halted = attempt.halted();
+        let wave = self.graph.settle_wave(nodes, work, |node, reads| {
+            let answer = compute(node, reads);
+            halted.note(node, reads);
+            answer
+        });
+        let (settled, records) = match wave.map_err(signal) {
+            Ok(settled) => settled,
+            Err(error) => {
+                if error.stop().is_some() {
+                    attempt.stopped(self, nodes, halted);
+                }
+                return Err(error);
+            }
+        };
+        let accepted = self.finish_bucket(nodes, &settled, records, report, attempt)?;
         Ok((accepted, settled))
     }
 
@@ -108,10 +119,10 @@ impl DerivedState {
         settled: &worth_signal::SettleReport<Produced>,
         records: Vec<(NodeId, WaveWork)>,
         report: &mut DerivedReport,
-        canonical: bool,
+        attempt: &mut Attempt,
     ) -> Result<Vec<NodeId>, Error> {
         report.phases = report.phases.max(1);
-        self.record_settlement(settled, report, canonical, Some(&records));
+        self.record_settlement(settled, report, attempt, &records);
         if self.costs.is_some() {
             for (node, record) in records {
                 if let Some(target) = self.target_of(node)

@@ -86,6 +86,7 @@ impl From<worth_relational::Error> for Error {
             | Rel::MergePlanChanged
             | Rel::Stage { .. }
             | Rel::DerivedCycle { .. }
+            | Rel::ProducerDefect { .. }
             | Rel::CoDisclosedGrant { .. }
             | Rel::Naming(_)
             | Rel::DuplicateBirth { .. }
@@ -177,14 +178,4 @@ impl<T> From<std::sync::PoisonError<T>> for Error {
     fn from(_: std::sync::PoisonError<T>) -> Self {
         worth_relational::Error::Poisoned.into()
     }
-}
-
-/// Why `work` may not go on, if it may not.
-pub(crate) fn check_stop(work: &worth_exec::Work) -> Result<(), Error> {
-    // Every charge checkpoints first. A ceiling already reached
-    // therefore precedes any cancellation observed here.
-    if let Some(stop) = work.exceeded() {
-        return Err(stop.into());
-    }
-    Ok(work.checkpoint()?)
 }

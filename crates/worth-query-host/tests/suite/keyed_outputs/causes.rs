@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::PersistOnce;
 
 #[test]
 fn causal_tax_reads_the_emitted_charge_total_before_its_writer() {
@@ -8,7 +9,7 @@ fn causal_tax_reads_the_emitted_charge_total_before_its_writer() {
     let ids = [charge.id()];
     let reading =
         worth_query_host::Reading::for_rows(b"tax", &ids).publishes(invoice, Invoice::REVISION);
-    home.produce_persisted::<Summary>(&pin, reading, |r| {
+    home.save::<Summary>(&pin, reading, |r, _| {
         Ok(r.produced::<Tax, _>(charge)?.unwrap())
     })
     .unwrap();
