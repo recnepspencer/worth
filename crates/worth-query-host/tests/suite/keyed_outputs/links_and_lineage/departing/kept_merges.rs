@@ -8,7 +8,7 @@ const RELEASE: u64 = 4;
 
 fn setup_merge() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_terminal_rows::<Pack, Order>(0, |r, id, rows| {
+        .produce_rows::<Pack, Order>(|r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
             let right = rows.put(b"right", Package { part: mode, price })?;

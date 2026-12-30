@@ -77,7 +77,10 @@ pub enum Error {
     ReservedCluster(u64),
     /// The schema declares the same identity twice, or refers to nothing.
     Schema(&'static str),
-    ProducerStageCycle,
+    ProducerOrder {
+        problem: crate::OrderProblem,
+        path: Box<[crate::DependencyStep]>,
+    },
     MissingRankedFootprint {
         output: SchemaAspectId,
         root: TableId,
@@ -372,7 +375,7 @@ impl fmt::Display for Error {
             Self::Corrupt(what) => write!(f, "durable image is corrupt: {what}"),
             Self::Producer(why) => write!(f, "derived output producer refused: {why}"),
             Self::MissingRankedFootprint {output, root} => write!(f, "schema: ranked producer {output:?} on root {root:?} requires a footprint"),
-            Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
+            Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
             Self::DerivedCycle { entity, output } => write!(f, "derived output {} of {entity} reads itself through other derived outputs; break the cycle", output.get()),
             Self::CoDisclosedGrant { entity } => write!(f, "{entity} is disclosed with its owner and holds no grant or deny of its own; grant on the owner"),
             Self::ExpectationFailed { entity } => write!(f, "a precondition on {entity} no longer holds; re-read and retry"),

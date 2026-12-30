@@ -23,7 +23,7 @@ fn foreign_view(populated: bool, existing: bool) -> (Vec<u64>, usize) {
         }
         Ok(result)
     })
-    .produce_terminal_rows::<Seal, Piece>(plan.seal, move |r, id, rows| seal(&capped, r, id, rows))
+    .produce_rows::<Seal, Piece>(move |r, id, rows| seal(&capped, r, id, rows))
     .open()
     .unwrap()
     .0;
@@ -64,7 +64,7 @@ fn terminals_with(
         + 'static,
 ) -> HomeBuilder<Tiling> {
     ranked(&RamDisk::new(), 1, plan)
-        .produce_terminal_rows::<Cut, Span>(plan.cut, |r, id, rows| {
+        .produce_rows::<Cut, Span>(|r, id, rows| {
             let piece = Piece {
                 track: r.field(id, Span::TRACK)?,
                 start: r.field(id, Span::START)?,
@@ -74,8 +74,8 @@ fn terminals_with(
             rows.put(b"piece", piece)?;
             Ok(1)
         })
-        .produce_terminal_rows::<Roll, Track>(plan.roll, |_, _, _| Ok(0))
-        .produce_terminal_rows::<Fill, Tile>(plan.fill, fill)
+        .produce_rows::<Roll, Track>(|_, _, _| Ok(0))
+        .produce_rows::<Fill, Tile>(fill)
 }
 
 #[test]

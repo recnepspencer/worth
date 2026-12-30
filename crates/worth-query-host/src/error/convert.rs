@@ -22,7 +22,7 @@ impl From<worth_relational::Error> for Error {
             Rel::ReleaseUnavailable => Self::ReleaseUnavailable,
             Rel::ForeignView => Self::ForeignView,
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
-            Rel::ProducerStageCycle => Self::ProducerStageCycle,
+            Rel::ProducerOrder { problem, path } => Self::ProducerOrder { problem, path },
             Rel::Producer(reason) => Self::ProducerRefused {
                 reason: reason.into(),
             },

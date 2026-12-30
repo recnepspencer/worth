@@ -5,7 +5,7 @@ use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::{authored_rank, DerivedReads, Position, Unproduced};
 use crate::rows::{aspect_key, DirectoryRow};
-use crate::schema::{ranks::Phase, EdgeDirection};
+use crate::schema::{EdgeDirection, Observed};
 
 impl DerivedReads<'_, '_> {
     pub(super) fn authored_root(&mut self, id: EntityId) -> Result<EntityId, Unproduced> {
@@ -27,18 +27,36 @@ impl DerivedReads<'_, '_> {
         Ok(parent)
     }
 
-    /// An earlier rank can supply even a later stage.
-    pub(super) fn point_phase(&mut self, writer: SchemaAspectId) -> Result<Phase, Unproduced> {
-        let end = match self.position {
-            Some(Position::Terminal(stage)) => Phase::Terminal(stage),
-            Some(Position::Ranked { .. }) | None => Phase::Terminal(0),
-        };
-        // The rank is known only after disclosure. check_rank enforces
-        // strict precedence, including for a completed prerequisite chain.
-        self.schema
-            .phase(writer)
-            .filter(|at| *at < end)
-            .ok_or_else(|| self.out_of_order())
+    /// Completed groups are visible to all ranks. Recursive edges retain the strict cut.
+    fn point_level(
+        &mut self,
+        writer: SchemaAspectId,
+        input: Observed,
+    ) -> Result<Option<u16>, Unproduced> {
+        // Another settled input may have raised this reader's local level.
+        // That never widens a strict cut to include the current rank.
+        if let Some(position) = self.position
+            && self
+                .schema
+                .producer(self.output)
+                .is_some_and(|(_, d)| d.strict(input))
+        {
+            return Ok(Some(position.level));
+        }
+        if self.schema.completed_before(writer, self.output)
+            && !self.schema.same_rank_root(writer, self.output)
+        {
+            return Ok(None);
+        }
+        if let Some(at) = self.schema.ranked_stage(writer)
+            && self.position.is_some()
+        {
+            return Ok(Some(at));
+        }
+        if self.schema.completed_before(writer, self.output) {
+            return Ok(None);
+        }
+        Err(self.out_of_order())
     }
 
     /// Schema admission for a retired holder without a live position.
@@ -47,15 +65,16 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Validate the writer or authored rank field before disclosure.
-    fn admit_order(&mut self, table: TableId) -> Result<Option<Phase>, Unproduced> {
+    fn admit_order(&mut self, table: TableId) -> Result<Option<u16>, Unproduced> {
         match (self.position, self.schema.emitter(table)) {
-            (Some(_), Some(writer)) => return self.point_phase(writer).map(Some),
-            (Some(Position::Ranked { .. }), None) => {
+            (Some(_), Some(writer)) => return self.point_level(writer, Observed::Names(table)),
+            (Some(Position { .. }), None) => {
                 if let Some(field) = self.schema.rank_field(table) {
                     self.admit_fields(field)?;
                 }
             }
-            (Some(Position::Terminal(_)), None) | (None, _) => {}
+            (None, Some(writer)) if writer == self.output => return Err(self.out_of_order()),
+            (None, _) => {}
         }
         Ok(None)
     }
@@ -68,8 +87,21 @@ impl DerivedReads<'_, '_> {
         output: Option<SchemaAspectId>,
     ) -> Result<Option<DirectoryRow>, Unproduced> {
         let mut phase = self.admit_order(entity.table())?;
+        if self.position.is_none()
+            && let Some(writer) = output
+            && (writer == self.output || self.schema.completed_before(self.output, writer))
+        {
+            return Err(self.out_of_order());
+        }
         if let (Some(_), Some(writer)) = (self.position, output) {
-            phase = Some(self.point_phase(writer)?);
+            phase = self.point_level(writer, Observed::Aspect(writer))?;
+            if phase.is_none() {
+                return if self.disclosed_with_subject(entity)? {
+                    self.placement(entity)
+                } else {
+                    Ok(None)
+                };
+            }
         }
         if !self.disclosed_with_subject(entity)? {
             return Ok(None);
@@ -85,9 +117,9 @@ impl DerivedReads<'_, '_> {
         &mut self,
         id: EntityId,
         place: DirectoryRow,
-        phase: Option<Phase>,
+        phase: Option<u16>,
     ) -> Result<(), Unproduced> {
-        let Some(Position::Ranked { rank, stage }) = self.position else {
+        let Some(Position { rank, level }) = self.position else {
             return Ok(());
         };
         let current = rank;
@@ -109,13 +141,12 @@ impl DerivedReads<'_, '_> {
             return Err(self.out_of_order());
         };
         // Equal rank is safe only along an earlier stage of this chain.
-        if rank < current
-            || rank == current
-                && phase < Some(Phase::Ranked(stage))
-                && (!self.schema.has_footprints()
-                    || id == self.subject
-                    || root == self.reader_root()?)
-        {
+        let same = rank == current
+            && phase < Some(level)
+            && (!self.schema.has_footprints()
+                || id == self.subject
+                || root == self.reader_root()?);
+        if crate::kernel::strict_input(rank, current, same) {
             return Ok(());
         }
         if self.schema.has_footprints() && root != self.subject {
@@ -131,6 +162,12 @@ impl DerivedReads<'_, '_> {
         direction: EdgeDirection,
         anchor: Option<EntityId>,
     ) -> Result<(), Unproduced> {
+        if self.position.is_none()
+            && let Some(writer) = self.schema.link_emitter(kind)
+            && (writer == self.output || self.schema.completed_before(self.output, writer))
+        {
+            return Err(self.out_of_order());
+        }
         let (Some(_), Ok(link)) = (self.position, self.schema.relation(kind)) else {
             return Ok(());
         };
@@ -158,14 +195,27 @@ impl DerivedReads<'_, '_> {
         let subject_side = self.schema.refined()
             && self.schema.emitter(local) == Some(writer)
             && self.schema.aspect(writer).is_ok_and(|a| a.table() == table);
-        if subject_side || (direction == EdgeDirection::Out) == out {
-            let phase = self.point_phase(writer)?;
+        if subject_side
+            || (direction == EdgeDirection::Out) == out
+            || (self.schema.rank_field(table).is_some()
+                && self
+                    .schema
+                    .ranked_stage(writer)
+                    .is_some_and(|at| self.position.is_some_and(|p| at < p.level)))
+        {
+            let phase = self.point_level(
+                writer,
+                Observed::Edges {
+                    relation: kind,
+                    direction,
+                },
+            )?;
             // The schema gives no such link to an endpoint of another table.
             let Some(id) = anchor.filter(|id| id.table() == table) else {
                 return Ok(());
             };
             if let Some(place) = self.placement(id)? {
-                return self.check_rank(id, place, Some(phase));
+                return self.check_rank(id, place, phase);
             }
         }
         self.check_range_writer(Some(writer))

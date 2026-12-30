@@ -22,7 +22,7 @@ pub struct Build;
  rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Count;
 #[derive(WorthProducer)]
-#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker))]
+#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Prefix;
 
 #[derive(WorthQuery)]

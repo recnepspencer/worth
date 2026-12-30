@@ -5,7 +5,7 @@ use super::landing::Landed;
 use super::names::{birth_name, complete_split, held, Pool};
 use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
-use crate::derived::wave::{order_of, Visible};
+use crate::derived::wave::Visible;
 use crate::derived::{signal, DerivedState};
 use crate::naming::is_lineage_row;
 use crate::regions::RowRegions;
@@ -75,7 +75,9 @@ impl Pending {
             let (node, subject, decl) = entry?;
             if schema.has_footprints() && matches!(decl.order, Order::Ranked { .. }) {
                 let rank = state.item(schema, rows, node)?.0;
-                let first = earliest.entry(state.partition(node)?).or_insert(rank);
+                let first = earliest
+                    .entry((decl.group, state.partition(node)?))
+                    .or_insert(rank);
                 *first = (*first).min(rank);
             }
             if decl.emits.is_empty() {
@@ -83,8 +85,10 @@ impl Pending {
             }
             let key = (decl.output(), owner_of(tx, subject)?);
             boundary.running.insert(key);
-            if let Some(rank) = self.pools.get(&key).and_then(|p| p.ranks.get(&subject))
-                && state.holds(order_of(decl, *rank))
+            if self
+                .pools
+                .get(&key)
+                .is_some_and(|p| p.ranks.contains_key(&subject))
             {
                 boundary.waiting.insert(ownership(subject, key.0));
             }
@@ -95,14 +99,14 @@ impl Pending {
             if earliest.is_empty() || boundary.runs(key) || schema.ranked_stage(key.0).is_none() {
                 continue;
             }
-            let Some((number, _)) = schema.producer(key.0) else {
+            let Some((number, writer)) = schema.producer(key.0) else {
                 continue;
             };
             let writers = pool.departing.values().flat_map(BTreeMap::keys);
             let nodes =
                 writers.filter_map(|&id| state.node_of(crate::derived::Target::root(number, id)));
             for node in nodes.collect::<BTreeSet<_>>() {
-                if let Some(&rank) = earliest.get(&state.partition(node)?)
+                if let Some(&rank) = earliest.get(&(writer.group, state.partition(node)?))
                     && rank < state.item(schema, rows, node)?.0
                 {
                     let mut reads = state.graph.recorded_reads(node).map_err(signal)?;

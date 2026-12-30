@@ -52,13 +52,23 @@ pub(super) fn slot_key(
 }
 
 impl Pending {
-    /// Output, subject and rank of each writer with unsettled names.
-    pub(in crate::commit) fn unnamed(
+    /// A later member of the same recursive group can read these names.
+    pub(in crate::commit) fn ranked_boundary(&self, schema: &crate::Schema) -> bool {
+        self.unfinished(schema)
+            .any(|output| schema.ranked_stage(output).is_some())
+    }
+
+    /// Writers with unsettled names or withdrawals.
+    pub(in crate::commit) fn unfinished(
         &self,
-    ) -> impl Iterator<Item = (SchemaAspectId, EntityId, u64)> {
-        self.pools.iter().flat_map(|(&(output, _), pool)| {
-            pool.ranks.iter().map(move |(&id, &r)| (output, id, r))
-        })
+        schema: &crate::Schema,
+    ) -> impl Iterator<Item = SchemaAspectId> + '_ {
+        let withdrawn: std::collections::BTreeSet<_> = self
+            .unclaimed
+            .keys()
+            .filter_map(|id| schema.emitter(id.table()))
+            .collect();
+        self.pools.keys().map(|key| key.0).chain(withdrawn)
     }
 
     /// Gives `child` the slot `local` of `writer`; its name is yet to settle.

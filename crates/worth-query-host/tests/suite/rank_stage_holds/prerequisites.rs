@@ -43,7 +43,7 @@ pub struct Measure;
 #[derive(WorthProducer)]
 #[worth(producer = "planing.plane", evaluation = fresh, output = u64,
         reads(Plank, Shaving), required, emits(Shaving), rank = Plank::POSITION,
-        owner = Plank::BENCH, after(Measure))]
+        owner = Plank::BENCH, uses(Measure))]
 pub struct Plane;
 
 #[derive(WorthAction)]

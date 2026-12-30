@@ -30,6 +30,7 @@ impl Stages<'_> {
             return self.reseed(ready, schema, preview);
         }
         let departed = std::mem::take(&mut self.state.departed);
+        ready.release(&self.state, &departed, &mut self.ready_entered);
         ready.leave(&self.state, &departed);
         let mut fresh = std::mem::take(&mut self.ready_entered);
         // An emitted row handed to another root takes its rank from there.

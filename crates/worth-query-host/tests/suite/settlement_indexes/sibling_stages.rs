@@ -31,11 +31,11 @@ pub struct Times;
 pub struct Split;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.inspect",evaluation=fresh,output=u64,reads(Inspection,Span,Segment),required,
- emits(Segment))]
+ emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Inspect;
 #[derive(WorthProducer)]
 #[worth(producer="schedule.resolve",evaluation=fresh,output=Vec<u64>,reads(Segment),required,
- emits(Marker))]
+ emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Event;
 #[derive(WorthQuery)]
 #[worth(query="schedule.checks",from=Inspection,public,order_by(time))]
@@ -338,7 +338,7 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
     assert_eq!(inspect.since(before_inspect).executions, 4);
     assert_eq!(event.since(before_event).executions, 4);
     assert_eq!(report.max_in_flight, 4);
-    assert_eq!(report.dag_waves, 1);
-    assert_eq!(report.dag_nodes_executed, 2);
+    assert_eq!(report.dag_waves, 3);
+    assert_eq!(report.dag_nodes_executed, 6);
 }
 mod authored;

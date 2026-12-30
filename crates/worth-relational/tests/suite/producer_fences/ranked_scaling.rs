@@ -30,7 +30,7 @@ fn disjoint_ranked_schema() -> Schema {
         .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-        .derived(compute.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
+        .derived(compute.ranked(RANK, OWNER).reads_indexes())
         .build()
         .unwrap()
 }
@@ -89,10 +89,14 @@ fn chained_schema(chain: Chain, runs: &Runs) -> Schema {
         .aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(MEASURE, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(WINNER, MEMBER, FieldPolicy::Open))
-        .derived(measure.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(
+            measure
+                .ranked(RANK, OWNER)
+                .observes(Observed::Aspect(WINNER), Reach::EarlierRanks),
+        )
         .derived(
             compute
-                .ranked_auto(RANK, OWNER, &[], &[])
+                .ranked(RANK, OWNER)
                 .footprint(MEASURE, move |score| Ok(key(score).into()))
                 .reads_indexes(),
         )

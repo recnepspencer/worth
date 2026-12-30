@@ -47,14 +47,14 @@ impl Wakes {
     }
 
     /// Counts the pass that woke what `state` now leaves unsettled.
-    pub(super) fn pass(&mut self, state: &DerivedState) -> Result<(), Error> {
+    pub(super) fn pass(&mut self, state: &DerivedState, published: bool) -> Result<(), Error> {
         let waiting = std::mem::take(&mut self.waiting);
         let (mut woke, mut progressed) = (false, false);
         for target in unsettled(state).filter(|t| !waiting.contains(t)) {
             woke = true;
             progressed |= self.woken.insert(target);
         }
-        if progressed || (std::mem::take(&mut self.pending) && !woke) {
+        if progressed || ((std::mem::take(&mut self.pending) || published) && !woke) {
             return Ok(());
         }
         self.remaining = (self.remaining.checked_sub(1))

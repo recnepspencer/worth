@@ -8,7 +8,7 @@ impl DerivedReads<'_, '_> {
     /// Read the strict prefix, including gaps before, between and after
     /// the returned subjects. Rank zero has no possible predecessor.
     pub fn earlier(&mut self) -> Result<Vec<EntityId>, Unproduced> {
-        let Some(Position::Ranked { rank, .. }) = self.position else {
+        let Some(Position { rank, .. }) = self.position else {
             return Err(Unproduced::refused("earlier requires a ranked producer"));
         };
         let Some(last) = rank.checked_sub(1) else {
@@ -47,7 +47,7 @@ impl DerivedReads<'_, '_> {
     }
 
     pub(crate) fn predecessor(&mut self, kind: u32, id: EntityId) -> Result<bool, Unproduced> {
-        let Some(position @ Position::Ranked { .. }) = self.position else {
+        let Some(position @ Position { .. }) = self.position else {
             return Err(self.out_of_order());
         };
         let subject = self.reader_root()?;
@@ -68,7 +68,7 @@ impl DerivedReads<'_, '_> {
             return Ok(false);
         };
         // Using the reader's own phase prohibits even an equal-rank peer.
-        self.check_rank(id, at, Some(position.phase()))?;
+        self.check_rank(id, at, Some(position.level))?;
         Ok(true)
     }
 

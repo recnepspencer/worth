@@ -122,14 +122,14 @@ fn an_imported_tag_waits_for_its_endpoint_in_a_later_terminal_stage() {
     for renewable in [false, true] {
         check_restored_cases(|| {
             Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
-                .produce_terminal_rows::<Encase, Shelf>(0, |r, id, rows| {
+                .produce_rows::<Encase, Shelf>(|r, id, rows| {
                     for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
                         let slot = rows.put(key.as_bytes(), Case { key: text(key) })?;
                         rows.name(slot, NamePlan::birth::<CaseNames>(origin.as_bytes()))?;
                     }
                     Ok(0)
                 })
-                .produce_terminal_rows::<Fill, Case>(1, move |r, id, rows| {
+                .produce_rows::<Fill, Case>(move |r, id, rows| {
                     let key = r.field(id, Case::KEY)?;
                     let slot = rows.put(b"inside", Parcel { shelf: 0, key })?;
                     let plan = if renewable {

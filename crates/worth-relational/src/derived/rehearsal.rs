@@ -26,7 +26,6 @@ use crate::rows::{ownership, Atom, Draft, ReadSet, RowChange, RowKey, RowSpace, 
 use crate::schema::{Opened, Parents, Produced};
 use crate::Error;
 
-mod frontier;
 mod moved;
 
 use moved::Moved;
@@ -46,7 +45,7 @@ impl Opening {
             let Some(target) = state.target_of(node) else {
                 continue;
             };
-            if opened.whole && state.terminal(target).is_some() {
+            if opened.whole && state.departing_slot(target).is_some() {
                 self.0.insert(target, opened.reads);
             } else {
                 self.0.remove(&target);
@@ -225,9 +224,10 @@ impl DerivedState {
     }
 
     /// The rows `target` writes, if its producer is a terminal one.
-    fn terminal(&self, target: Target) -> Option<RowKey> {
+    fn departing_slot(&self, target: Target) -> Option<RowKey> {
         let decl = self.schema.numbered(target.0).ok()?;
-        (decl.terminal_stage()).map(|_| ownership(target.1, decl.output()))
+        decl.observes_departures()
+            .then(|| ownership(target.1, decl.output()))
     }
 
     fn count_examined(&mut self, examined: u64) {
@@ -265,7 +265,7 @@ impl DerivedState {
         let Some(value @ Ok(_)) = prior.graph.peek(from).map_err(signal)? else {
             return Ok(None);
         };
-        let opening = match self.terminal(target) {
+        let opening = match self.departing_slot(target) {
             Some(writer) => match offer.prior.opening.0.get(&target) {
                 Some(reads) => Some((writer, reads.clone())),
                 None => return Ok(None),

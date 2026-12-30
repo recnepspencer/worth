@@ -6,8 +6,8 @@ use std::{collections::BTreeSet, sync::Arc};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 
-use super::ranks::Phase;
 use super::{DerivedOutput, DerivedReads, LinkedInput, Order, RelationDecl, Schema, Unproduced};
+use super::{Observed, Reach};
 use crate::Error;
 
 type Producer = Arc<
@@ -48,20 +48,20 @@ pub struct DerivedDecl {
     pub(crate) on_retract: Option<RetractHook>,
     pub(crate) fixed: Option<Fixed>,
     pub(crate) order: Order,
-    pub(crate) terminal: Option<u16>,
+    pub(super) observations: BTreeSet<(Observed, Reach)>,
+    pub(super) departing: bool,
+    pub(super) formula: bool,
+    pub(crate) group: usize,
+    pub(crate) level: u16,
     pub(crate) emits: Vec<TableId>,
     pub(crate) links: Vec<u32>,
     pub(super) linked_inputs: Vec<LinkedInput>,
-    /// Bound as the schema is built.
-    pub(super) awaits: BTreeSet<SchemaAspectId>,
     pub(crate) disclose: bool,
     pub(crate) witnessed: bool,
     pub(super) path: Option<Arc<PathInputs>>,
     pub(super) pairs: Option<Arc<super::PairInputs>>,
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
-    pub(super) reads: Vec<TableId>,
-    pub(super) inputs: Vec<SchemaAspectId>,
     pub(super) footprint: Option<super::stages::Binding>,
 }
 
@@ -98,10 +98,6 @@ impl DerivedDecl {
     pub fn discloses_emissions(&self) -> bool {
         self.disclose
     }
-    /// Terminal writers and ordinary writers can both have unranked order.
-    pub fn terminal_stage(&self) -> Option<u16> {
-        self.terminal
-    }
     pub fn order(&self) -> Order {
         self.order
     }
@@ -116,6 +112,10 @@ impl DerivedDecl {
             + Sync
             + 'static,
     ) -> Self {
+        let observed = inputs
+            .iter()
+            .map(|&id| (Observed::Aspect(id), Reach::Settled))
+            .collect();
         let inputs = inputs.to_vec();
         let fixed: Fixed = Arc::new(producer);
         let producer = fixed.clone();
@@ -128,6 +128,7 @@ impl DerivedDecl {
             producer(entity, &views).map_err(Unproduced::refused)
         });
         decl.fixed = Some(fixed);
+        decl.observations = observed;
         decl
     }
 
@@ -151,19 +152,20 @@ impl DerivedDecl {
             on_retract: None,
             fixed: None,
             order: Order::Unranked,
-            terminal: None,
+            observations: BTreeSet::new(),
+            departing: false,
+            formula: false,
+            group: 0,
+            level: 0,
             emits: Vec::new(),
             links: Vec::new(),
             linked_inputs: Vec::new(),
-            awaits: BTreeSet::new(),
             disclose: false,
             witnessed: false,
             path: None,
             pairs: None,
             partitions: Vec::new(),
             indexed: 0,
-            reads: Vec::new(),
-            inputs: Vec::new(),
             footprint: None,
         }
     }
@@ -171,11 +173,6 @@ impl DerivedDecl {
     #[must_use]
     pub fn emits(mut self, table: TableId) -> Self {
         self.emits.push(table);
-        self
-    }
-    #[must_use]
-    pub fn terminal_rows(mut self, stage: u16) -> Self {
-        self.terminal = Some(stage);
         self
     }
     #[must_use]
@@ -222,10 +219,6 @@ pub fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
 }
 
 impl Schema {
-    pub(super) fn phase(&self, output: SchemaAspectId) -> Option<Phase> {
-        self.0.phases.get(&output).copied()
-    }
-
     pub(crate) fn numbered(&self, decl: u32) -> Result<&DerivedDecl, Error> {
         (self.derived().get(worth_id::u32_to_usize(decl)))
             .ok_or(Error::Schema("a derived target names no declaration"))
@@ -270,25 +263,12 @@ impl Schema {
         self.0.ranks.get(&table).copied()
     }
 
-    /// Whether producers may name the rows they emit.
-    pub(crate) fn names_emissions(&self) -> bool {
-        !self.0.schemes.is_empty() && !self.0.emitted.is_empty()
-    }
-
     pub(crate) fn emitter(&self, table: TableId) -> Option<SchemaAspectId> {
         self.0.emitted.get(&table).copied()
     }
 
     pub(crate) fn staged_indexes(&self) -> bool {
-        self.has_rank_parents()
-            || self.derived().iter().any(|d| {
-                d.witnessed
-                    || d.footprint.is_some()
-                    || d.terminal.is_some()
-                    || d.indexed > 0
-                    || d.follows_emissions()
-                    || matches!(d.order, Order::Ranked { .. })
-            })
+        !self.derived().is_empty()
     }
 
     pub fn emitted_link(&self, kind: u32) -> bool {

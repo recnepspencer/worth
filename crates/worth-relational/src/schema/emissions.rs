@@ -87,14 +87,15 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
         }
     }
     let witnessed = check_witnessed(catalog)?;
-    for (table, &output) in &catalog.emitted {
+    'tables: for (table, &output) in &catalog.emitted {
         let mut next = table;
         for _ in 0..=parents.len() {
             let Some(parent) = parents.get(next) else {
                 break;
             };
             if parent == table {
-                return Err(Error::Schema("producer subject cycle"));
+                // Plan::bind reports the canonical cycle using subject edges.
+                continue 'tables;
             }
             next = parent;
         }
@@ -191,7 +192,6 @@ fn check_witnessed(
             || !decl.links.is_empty()
             || !decl.partitions.is_empty()
             || decl.disclose
-            || decl.terminal.is_some()
             || !matches!(decl.order, Order::Unranked)
         {
             return Err(Error::Schema(

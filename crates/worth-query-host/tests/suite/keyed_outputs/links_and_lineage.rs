@@ -85,7 +85,7 @@ pub struct Names;
 pub struct Packages;
 
 #[derive(WorthProducer)]
-#[worth(producer="shipping.pack",evaluation=fresh,output=u64,reads(Order),required,emits(Package,Next,Contains,Destination,BillTo))]
+#[worth(producer="shipping.pack",evaluation=fresh,output=u64,reads(Order),departing,required,emits(Package,Next,Contains,Destination,BillTo))]
 pub struct Pack;
 
 #[derive(WorthProducer)]

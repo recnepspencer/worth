@@ -19,7 +19,7 @@ pub struct Chips;
 pub struct Plan;
 #[derive(WorthProducer)]
 #[worth(producer="shop.shape",evaluation=fresh,output=i64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Plan)]
+ emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Plan,uses_earlier(Finish))]
 pub struct Shape;
 #[derive(WorthProducer)]
 #[worth(producer="shop.finish",evaluation=fresh,output=u64,reads(Booking,Chip),required,

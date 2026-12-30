@@ -21,6 +21,7 @@ mod scalar_cutoff;
 mod seal_work;
 mod settled_names;
 mod settled_stages;
+mod settlement_plan;
 mod spill_residency;
 mod unseen_rows;
 
@@ -36,8 +37,8 @@ use worth_id::{
 };
 use worth_relational::{
     admit, apply, ActOp, Admission, AspectDecl, CommitOp, ConflictReason, DbRoot, DerivedDecl,
-    DerivedOutput, Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Pages, Prepared,
-    RelationDecl, Role, Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
+    DerivedOutput, Error, Fence, Holder, IndexDecl, IndexQuery, LogPosition, Observed, Pages,
+    Prepared, Reach, RelationDecl, Role, Schema, SchemaBuilder, SnapshotPins, Tx, MAIN,
 };
 use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
 use worth_value::{GraphLaw, Value};
@@ -274,11 +275,7 @@ fn ranked_schema() -> Schema {
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(worth_value::Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(
-            elect
-                .ranked_auto(RANK, OWNER, &[], &[])
-                .reads_authored_indexes(),
-        )
+        .derived(elect.ranked(RANK, OWNER).reads_authored_indexes())
         .build()
         .unwrap()
 }

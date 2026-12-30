@@ -256,23 +256,21 @@ pub(super) fn schema() -> Schema {
         .derived(DerivedDecl::tracked(CHAIN, chain))
         .derived(DerivedDecl::tracked(WALKED, walked))
         .derived(DerivedDecl::tracked(TOTAL, total))
-        .derived(DerivedDecl::tracked(PLACED, placed).ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(DerivedDecl::tracked(PLACED, placed).ranked(RANK, OWNER))
         .derived(
             DerivedDecl::tracked(NEAREST, nearest_cell)
-                .ranked_auto(RANK, OWNER, &[], &[])
+                .ranked(RANK, OWNER)
                 .reads_indexes(),
         )
         .derived(
             DerivedDecl::tracked(MADE, items)
                 .emits(ITEM)
-                .disclosed_emission(ITEM, ITEM_OWNER)
-                .terminal_rows(0),
+                .disclosed_emission(ITEM, ITEM_OWNER),
         )
         .derived(
             DerivedDecl::tracked(TALLIED, tally)
                 .emits(TALLY)
                 .disclosed_emission(TALLY, TALLY_OWNER)
-                .terminal_rows(1)
                 .reads_indexes(),
         )
         .build()

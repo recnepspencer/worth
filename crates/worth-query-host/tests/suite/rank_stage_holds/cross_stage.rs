@@ -62,7 +62,7 @@ pub struct Scout;
 
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.scouted_layout", evaluation = fresh, output = u64,
-        reads(Member, Stud, Tag), required, emits(Stud), rank = Member::POSITION,
+        reads(Member, Stud, Tag), uses(Scout), required, emits(Stud), rank = Member::POSITION,
         owner = Member::FRAME)]
 pub struct ScoutedLayout;
 

@@ -63,19 +63,19 @@ pub struct Parts;
 #[derive(WorthProducer)]
 #[worth(producer = "cut.feature", evaluation = fresh, output = u64,
     reads(Contribution), required, emits(FeatureRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME)]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover))]
 pub struct Feature;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.discover", evaluation = fresh, output = u64,
     reads(Contribution), required, emits(Discovery),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Feature))]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature))]
 pub struct Discover;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.influence", evaluation = fresh, output = u64,
     reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Discover))]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover))]
 pub struct Influence;
 
 #[derive(WorthProducer)]
@@ -93,25 +93,25 @@ pub struct EvaluateMember;
 #[derive(WorthProducer)]
 #[worth(producer = "cut.member_summary", evaluation = fresh, output = u64,
     reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, after(EvaluateMember))]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember))]
 pub struct MemberSummary;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.project_member_boundary", evaluation = fresh, output = u64,
     reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Instance))]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance))]
 pub struct ProjectMemberBoundary;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.named_support", evaluation = fresh, output = u64,
     reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, after(Instance))]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance))]
 pub struct NamedSupport;
 
 #[derive(WorthProducer)]
 #[worth(producer = "cut.project_boundary", evaluation = fresh, output = u64,
     reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, after(MemberSummary))]
+    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary))]
 pub struct ProjectBoundary;
 
 #[derive(WorthProducer)]
@@ -243,7 +243,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             let part = r.neighbors::<PartOf>(id)?[0];
             Ok(checked(r, part, named)? + r.produced::<MemberSummary, _>(id)?.unwrap())
         })
-        .produce_terminal_rows::<Partition, Frame>(0, |_, frame, rows| {
+        .produce_rows::<Partition, Frame>(|_, frame, rows| {
             let slot = rows.put(
                 b"one",
                 Stud {
@@ -255,7 +255,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.name(slot, NamePlan::birth::<StudNames>(b"one"))?;
             Ok(1)
         })
-        .produce_terminal_rows::<Publish, Frame>(2, |_, frame, rows| {
+        .produce_rows::<Publish, Frame>(|_, frame, rows| {
             let slot = rows.put(
                 b"one",
                 Peg {
@@ -267,7 +267,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.name(slot, NamePlan::birth::<PegNames>(b"one"))?;
             Ok(1)
         })
-        .produce_terminal_rows::<NameCell, Frame>(3, |_, frame, rows| {
+        .produce_rows::<NameCell, Frame>(|_, frame, rows| {
             let slot = rows.put(
                 b"one",
                 Tag {
@@ -303,7 +303,7 @@ fn separated_cuts(named: bool) {
     let report = receipt.derived();
     let peak = overlap.peak.load(SeqCst);
     assert_eq!(peak, 4, "named={named} {report:?}");
-    assert_eq!((report.dag_waves, report.dag_nodes_executed), (14, 63));
+    assert_eq!((report.dag_waves, report.dag_nodes_executed), (15, 72));
     let pin = s.pin().unwrap();
     for (rank, id) in (0..).zip(ids) {
         assert_eq!(

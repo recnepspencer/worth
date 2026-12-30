@@ -8,7 +8,7 @@ const HOLD: u64 = 80;
 /// Mode 12 keeps the third part and reunites the others.
 fn holding() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_terminal_rows::<Pack, Order>(0, |r, id, rows| {
+        .produce_rows::<Pack, Order>(|r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
             let package = |part| Package { part, price };

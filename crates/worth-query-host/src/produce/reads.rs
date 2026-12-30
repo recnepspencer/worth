@@ -55,14 +55,12 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
 
     /// The layout of `id`'s entity, refused unless the producer's `reads`
     /// declares it and `id` is the subject or its entity is in a class.
-    fn layout<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
-        let layout = self.inputs.layouts.get(&E::ENTITY.table()).ok_or_else(|| {
-            Unproduced::refused(format!(
-                "producer `{}` read `{}`, which its `reads` does not declare",
-                self.producer,
-                E::ROW_NAME
-            ))
-        })?;
+    fn layout<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
+        let layout = self
+            .inputs
+            .layouts
+            .get(&E::ENTITY.table())
+            .ok_or_else(|| self.reads.out_of_order())?;
         if !self.declares::<E>() {
             return Err(Unproduced::refused(
                 "producer read a different row declaration",
@@ -184,11 +182,16 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     fn predicate<I: WorthIndex<On: WorthEntity>>(
-        &self,
+        &mut self,
         probe: &IndexProbe,
     ) -> Result<crate::schema::Predicate, Unproduced> {
         let name = I::INDEX.name();
-        let (_, index) = (self.inputs.indexes.get(name))
+        let index = self
+            .inputs
+            .indexes
+            .get(name)
+            .ok_or_else(|| self.reads.out_of_order())?;
+        let (_, index) = Some(index)
             .filter(|(decl, index)| {
                 *decl == I::INDEX
                     && index.table == I::On::ENTITY.table()
@@ -338,9 +341,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             ));
         }
         if !self.inputs.layouts.contains_key(&E::ENTITY.table()) || !self.declares::<E>() {
-            return Err(Unproduced::refused(
-                "producer reads must declare both endpoints",
-            ));
+            return Err(self.reads.out_of_order());
         }
         entities(self.reads.neighbors(relation.kind().get(), direction, id)?)
     }

@@ -3,18 +3,15 @@
 mod front;
 mod prefix;
 mod waits;
-use super::{
-    publish::staged, ready::OrderedReady, Error, NodeId, Publication, Schema, Stages, Target, Work,
-};
+use super::{ready::OrderedReady, Error, NodeId, Publication, Schema, Stages, Target, Work};
 use crate::constraints::{preview_sees, Observes};
 use crate::derived::{
     signal,
-    wave::{order_of, Dag, Discoveries, Item},
+    wave::{Dag, Discoveries, Item},
 };
 use crate::schema::Order;
 pub(super) use prefix::Prefix;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Bound::{Excluded, Unbounded};
 
 impl Stages<'_> {
     /// Planning needs every image of the head it starts from.
@@ -51,315 +48,300 @@ impl Stages<'_> {
     }
 }
 
-#[derive(Default)]
-struct Frontier<'a> {
-    stage: Option<u16>,
-    prefix: Option<&'a front::Front>,
-    rescan: bool,
-    roots: BTreeMap<Item, u64>,
-    pending: BTreeMap<Item, BTreeMap<u16, BTreeSet<Target>>>,
-    projections: BTreeSet<Target>,
-    completed: BTreeMap<Target, Item>,
-    preview: Option<Observes>,
-    blocked: BTreeSet<Target>,
-    /// Every node this dispatch took up, for the ready set to drop once
-    /// settled.
-    taken: Vec<NodeId>,
-}
-
-impl Frontier<'_> {
-    fn enqueue(
-        &mut self,
-        stages: &mut Stages<'_>,
-        schema: &Schema,
-        nodes: Vec<NodeId>,
-    ) -> Result<bool, Error> {
-        let state = &stages.state;
-        let mut added = false;
-        for node in nodes {
-            let Some(target) = state.target_of(node) else {
-                continue;
-            };
-            if state.graph.is_current(node).map_err(signal)? {
-                continue;
-            }
-            let d = schema.numbered(target.0)?;
-            if let Order::Ranked { stage, .. } = d.order {
-                let item = state.item(schema, &stages.materialized.1, node)?;
-                if !preview_sees(self.preview.as_ref(), item.1)? {
-                    continue;
-                }
-                if let Some(current) = self.stage {
-                    if stage <= current {
-                        // Higher layers may already have plans from the old output.
-                        let later = (Excluded(stage), Unbounded);
-                        for (_, images) in stages.projected.range_mut(later) {
-                            if let Some(image) = images.get_mut(&item) {
-                                image.invalidate();
-                            }
-                        }
-                    }
-                    if !self.prefix.is_some_and(|p| p.admits(item)) || stage < current {
-                        self.rescan |= stages.entered.is_some();
-                        continue;
-                    }
-                    // Later stages wait for the next name boundary.
-                    if stage > current {
-                        continue;
-                    }
-                }
-                if state.holds(order_of(d, item.0)) {
-                    // Recheck holds before any dependent root runs.
-                    self.rescan |= stages.entered.is_some();
-                    continue;
-                }
-                // Replan a woken reader after recording this wave's reads.
-                if self.completed.contains_key(&target) {
-                    self.rescan = true;
-                    continue;
-                }
-                added |= self.roots.insert(item, state.partition(node)?).is_none();
-                let layers = self.pending.entry(item).or_default();
-                layers.entry(stage).or_default().insert(target);
-            } else if d.fixed.is_some() || matches!(d.order, Order::Index(_)) {
-                let root = state.preview_root(schema, &stages.materialized.1, node, target.1)?;
-                if preview_sees(self.preview.as_ref(), root)? {
-                    self.projections.insert(target);
-                }
-            }
-        }
-        Ok(added)
-    }
-
-    fn bind_layer(
-        &mut self,
-        stages: &Stages<'_>,
-        schema: &Schema,
-        targets: Vec<Target>,
-        members: &mut BTreeMap<Target, Item>,
-    ) -> Result<Vec<NodeId>, Error> {
-        let mut nodes = Vec::new();
-        for target in targets {
-            let Some(node) = stages.state.node_of(target) else {
-                continue;
-            };
-            if !stages.state.graph.is_current(node).map_err(signal)? {
-                let decl = schema.numbered(target.0)?;
-                if matches!(decl.order, Order::Ranked { .. }) {
-                    let item = stages.state.item(schema, &stages.materialized.1, node)?;
-                    // An emitter woken since enqueue may now hold this layer.
-                    if stages.state.holds(order_of(decl, item.0)) {
-                        self.rescan = true;
-                        return Ok(Vec::new());
-                    }
-                    members.insert(target, item);
-                }
-                nodes.push(node);
-            }
-        }
-        Ok(nodes)
-    }
-
-    fn next(&mut self, wave: &BTreeSet<Item>) -> Vec<Target> {
-        if !self.projections.is_empty() {
-            return std::mem::take(&mut self.projections).into_iter().collect();
-        }
-        let first = wave
-            .iter()
-            .filter_map(|i| self.pending.get(i)?.keys().next().copied())
-            .min();
-        let mut targets = Vec::new();
-        for item in wave {
-            if let Some(stages) = self.pending.get_mut(item)
-                && stages.keys().next().copied() == first
-                && let Some((_, layer)) = stages.pop_first()
-            {
-                targets.extend(layer);
-            }
-        }
-        targets
-    }
+/// Preserve the shrinking footprint graph across waves. A newly dirty root
+/// or a newly discovered conflict invalidates its reachability calculation.
+struct Active {
+    dag: Dag,
+    pending: BTreeSet<Item>,
+    wave: BTreeSet<Item>,
+    level: Option<u16>,
 }
 
 impl Publication<'_> {
-    /// Dispatches `nodes` and, in a refined schema, the ranked nodes of the
-    /// ready prefix. `ready` drops what settled.
-    pub(super) fn dag(
+    fn ranked_wave(
         &mut self,
         stages: &mut Stages<'_>,
-        (mut nodes, ready): (Vec<NodeId>, &mut OrderedReady),
-        work: &Work,
+        ranked: &mut super::ready::Ranked,
         prefix: &mut Prefix,
+        work: &Work,
+        nodes: &mut Vec<NodeId>,
     ) -> Result<(), Error> {
         let schema = self.tx.schema.clone();
-        let mut queue = Frontier {
-            preview: self.tx.previewer.clone(),
-            ..Default::default()
-        };
-        if schema.refined() {
-            let preview = queue.preview.as_ref();
-            let (stage, ranked) = self.select_prefix(stages, ready, work, preview, prefix)?;
-            nodes.extend(ranked);
-            queue.stage = Some(stage);
+        let preview = self.tx.previewer.clone();
+        if let Some(active) = &mut prefix.active {
+            let mut changed = false;
+            for item in ranked.changed() {
+                if let Some((_, level)) = ranked.first(item) {
+                    if !active.pending.contains(&item) || active.level.is_some_and(|at| level != at)
+                    {
+                        changed = true;
+                        break;
+                    }
+                } else if active.pending.remove(&item) {
+                    active.wave.remove(&item);
+                    active.dag.release(item)?;
+                }
+            }
+            if active.level.is_none() {
+                ranked.take_touched();
+            }
+            if changed || active.pending.is_empty() {
+                prefix.active = None;
+            }
         }
-        let Prefix { discovered, front } = prefix;
-        queue.prefix = Some(front);
-        let stage = queue.stage.unwrap_or_default();
-        queue.taken.extend_from_slice(&nodes);
-        queue.enqueue(stages, &schema, nodes)?;
-        stages.entered = Some(Vec::new());
-
-        while !queue.rescan && !queue.roots.is_empty() {
-            let (mut dag, count) = stages.state.footprints.plan(
-                (&schema, Some(stage), discovered),
+        if prefix.active.is_none() {
+            let mut roots = BTreeMap::new();
+            let level = if schema.refined() {
+                let (level, chosen) =
+                    self.select_prefix(stages, ranked, work, preview.as_ref(), prefix)?;
+                for node in chosen {
+                    let item = stages.state.item(&schema, &stages.materialized.1, node)?;
+                    roots.insert(item, stages.state.partition(node)?);
+                }
+                Some(level)
+            } else {
+                roots.extend(ranked.items());
+                ranked.take_touched();
+                None
+            };
+            let (dag, count) = stages.state.footprints.plan(
+                (&schema, Some(level.unwrap_or_default()), &prefix.discovered),
                 (self.tx.rows.base(), &stages.materialized.1),
-                &queue.roots,
+                &roots,
                 &mut stages.projected,
                 work,
-                &|id| preview_sees(queue.preview.as_ref(), id),
+                &|id| preview_sees(preview.as_ref(), id),
             )?;
             self.report.footprint_updates += count;
-            self.drain(stages, work, &mut queue, &mut dag, discovered)?;
+            prefix.active = Some(Active {
+                dag,
+                pending: roots.into_keys().collect(),
+                wave: BTreeSet::new(),
+                level,
+            });
         }
-        stages.entered = None;
-        ready.leave(&stages.state, &queue.taken);
+        let active = prefix
+            .active
+            .as_mut()
+            .ok_or(Error::Corrupt("missing footprint plan"))?;
+        if active.wave.is_empty() {
+            active.wave = active.dag.take_wave()?;
+        }
+        // A disjoint footprint does not imply disjoint lineage. A reader of
+        // earlier names must see their retirement on the first invocation.
+        let mut emitting = BTreeMap::new();
+        for &item in &active.wave {
+            let Some((partition, level)) = ranked.first(item) else {
+                continue;
+            };
+            for node in ranked.at(item, level) {
+                let target = stages
+                    .state
+                    .target_of(node)
+                    .ok_or(Error::Corrupt("missing ranked node"))?;
+                let d = schema.numbered(target.0)?;
+                let waits = d.observations().any(|(input, reach)| {
+                    let (crate::Observed::Names(table), crate::Reach::EarlierRanks) =
+                        (input, reach)
+                    else {
+                        return false;
+                    };
+                    let Some(writer) = schema.emitter(table) else {
+                        return false;
+                    };
+                    writer != d.output()
+                        && emitting
+                            .get(&(partition, writer))
+                            .is_some_and(|&first| first < item.0)
+                });
+                if !d.emits.is_empty() {
+                    emitting.entry((partition, d.output())).or_insert(item.0);
+                }
+                if !waits {
+                    nodes.push(node);
+                }
+            }
+        }
         Ok(())
     }
 
-    fn drain(
+    /// All open components contribute to the same ordered work batch.
+    pub(super) fn wave(
         &mut self,
         stages: &mut Stages<'_>,
+        ready: &mut OrderedReady,
         work: &Work,
-        queue: &mut Frontier<'_>,
-        dag: &mut Dag,
-        discovered: &mut Discoveries,
-    ) -> Result<(), Error> {
-        loop {
-            let wave = dag.take_wave()?;
-            queue.completed.clear();
-            if wave.is_empty() {
-                return Ok(());
+        prefixes: &mut BTreeMap<usize, Prefix>,
+        parents: &crate::schema::Parents<'_>,
+    ) -> Result<bool, Error> {
+        let schema = self.tx.schema.clone();
+        let mut wave = ready.frontier(&schema, self.names.unfinished(&schema), false)?;
+        for &group in &wave.ranked {
+            let prefix = prefixes.entry(group).or_default();
+            let ranked = ready
+                .ranked
+                .get_mut(&group)
+                .ok_or(Error::Corrupt("missing ranked group"))?;
+            self.ranked_wave(stages, ranked, prefix, work, &mut wave.nodes)?;
+            ready.visits += std::mem::take(&mut prefix.visits);
+        }
+        if wave.nodes.is_empty() {
+            return Ok(false);
+        }
+        ready.canonical(&stages.state, &mut wave.nodes);
+        let before = stages.materialized.1.clone();
+        let old = stages.indexes.clone();
+        let start = stages.materialized.0.len();
+        let mut members = BTreeMap::<usize, BTreeMap<Target, Item>>::new();
+        let mut executed = BTreeSet::new();
+        let state = &mut stages.state;
+        let mut accepted = Vec::new();
+        let mut waits = Vec::new();
+        let (hidden, visible): (Vec<_>, Vec<_>) = wave
+            .nodes
+            .iter()
+            .copied()
+            .partition(|&node| state.target_of(node).is_some_and(|t| state.witnesses(t)));
+        let mut silent = super::DerivedReport::default();
+        for (batch, report) in [(visible, &mut *self.report), (hidden, &mut silent)] {
+            if batch.is_empty() {
+                continue;
             }
-            let mut executed = BTreeSet::new();
-            let mut refusals = Vec::new();
-            let before = stages.materialized.1.clone();
-            let old = staged(&stages.indexes)?.clone();
-            let start = stages.materialized.0.len();
-
-            let mut replan = false;
-            while !queue.rescan {
-                let ranked = queue.projections.is_empty();
-                let mut members = BTreeMap::new();
-                let targets = queue.next(&wave);
-                if targets.is_empty() {
-                    break;
+            let (done, blocked) = state.settle_bucket(
+                &batch,
+                (&before, &old),
+                work,
+                report,
+                stages.canonical,
+                Some(parents),
+            )?;
+            accepted.extend(done);
+            waits.extend(blocked);
+        }
+        let mut retry = false;
+        for (node, upstream) in waits {
+            let Some(target) = state.target_of(node) else {
+                continue;
+            };
+            let d = schema.numbered(target.0)?;
+            if !wave.ranked.contains(&d.group) {
+                if !state.graph.is_current(upstream).unwrap_or(true) {
+                    ready.park(node, upstream, d.group);
                 }
-                let nodes = queue.bind_layer(stages, &self.tx.schema, targets, &mut members)?;
-                if nodes.is_empty() {
-                    continue;
-                }
-                queue.taken.extend_from_slice(&nodes);
-                let indexes = staged(&stages.indexes)?;
-                let width = nodes.len().min(work.policy().max_workers().get());
-                if ranked {
-                    self.report.max_in_flight = self.report.max_in_flight.max(width);
-                }
-                let state = &mut stages.state;
-                let rows = &stages.materialized.1;
-                let roots = (rows, indexes);
-                let (accepted, waits) = state.settle_bucket(
-                    &nodes,
-                    roots,
-                    work,
-                    self.report,
-                    stages.canonical,
-                    None,
-                )?;
-                for (node, upstream) in waits {
-                    if let Some(target) = state.target_of(node) {
-                        if let Some(reader) = members.remove(&target) {
-                            let writer = state.item(&self.tx.schema, rows, upstream)?;
-                            if state.partition(node)? != state.partition(upstream)? {
-                                return Err(Error::ReleaseUnavailable);
-                            }
-                            discovered.record(writer, reader, Some(target), work)?;
-                            queue.rescan = true;
-                        } else {
-                            queue.blocked.insert(target);
-                        }
+                continue;
+            }
+            if let Some(t) = state.target_of(upstream)
+                && schema.numbered(t.0)?.group != d.group
+            {
+                return Err(Error::Schema("undeclared cross-group producer input"));
+            }
+            if state.partition(node)? != state.partition(upstream)? {
+                return Err(Error::ReleaseUnavailable);
+            }
+            let prefix = prefixes.entry(d.group).or_default();
+            let writer = state.item(&schema, &before, upstream)?;
+            let reader = state.item(&schema, &before, node)?;
+            prefix
+                .discovered
+                .record(writer, reader, Some(target), work)?;
+            prefix.active = None;
+            retry = true;
+        }
+        if accepted.is_empty() && !retry {
+            let node = wave.nodes.first().ok_or(Error::Corrupt("empty wave"))?;
+            let t = state
+                .target_of(*node)
+                .ok_or(Error::Corrupt("missing producer"))?;
+            return Err(Error::DerivedCycle {
+                entity: t.1,
+                output: schema.numbered(t.0)?.output(),
+            });
+        }
+        ready.canonical(state, &mut accepted);
+        for &node in &accepted {
+            if let Some(target) = state.target_of(node) {
+                let d = schema.numbered(target.0)?;
+                if matches!(d.order, Order::Ranked { .. }) {
+                    let item = state.item(&schema, &before, node)?;
+                    if d.fixed.is_some() {
+                        continue;
                     }
+                    executed.insert(item);
+                    members.entry(d.group).or_default().insert(target, item);
                 }
-                if accepted.is_empty() {
-                    continue;
-                }
-                // Count each root once across layers, excluding projections.
-                executed.extend(members.values().copied());
-                let defer = ranked.then_some(&mut refusals);
-                if !self.publish(stages, accepted, Vec::new(), defer)? {
-                    // The graph grew under new nodes.
-                    stages.reseeded = true;
-                    let sees = |id| preview_sees(self.tx.previewer.as_ref(), id);
-                    let pending = stages
-                        .state
-                        .settling(&self.tx.schema, &stages.materialized.1, Some(&sees))
-                        .map(|entry| entry.map(|(node, _, _)| node))
-                        .collect::<Result<_, _>>()?;
-                    replan |= queue.enqueue(stages, &self.tx.schema, pending)?;
-                    continue;
-                }
-                queue.completed.extend(members);
-                if ranked {
-                    queue.projections.append(&mut queue.blocked);
-                }
-                let entered = stages.entered.replace(Vec::new()).unwrap_or_default();
-                replan |= queue.enqueue(stages, &self.tx.schema, entered)?;
-            }
-            if !queue.completed.is_empty() {
-                let writes = stages
-                    .materialized
-                    .0
-                    .get(start..)
-                    .ok_or(Error::Corrupt("missing wave"))?;
-                stages.state.discover_footprints(
-                    &self.tx.schema,
-                    (&before, &old),
-                    (&stages.materialized.1, staged(&stages.indexes)?),
-                    writes,
-                    &queue.completed,
-                    &|id| preview_sees(queue.preview.as_ref(), id),
-                    (discovered, work),
-                )?;
-            }
-            if !executed.is_empty() {
-                self.report.dag_waves += 1;
-                self.report.dag_nodes_executed += executed.len();
-            }
-            queue.rescan |= discovered.retry(&mut stages.state)?;
-            for target in refusals {
-                if let Some(node) = stages.state.node_of(target)
-                    && stages.state.graph.is_current(node).map_err(signal)?
-                {
-                    if self.wait_for_prefix(stages, node, discovered, work)? {
-                        stages.state.graph.reschedule(&[node]).map_err(signal)?;
-                        queue.rescan = true;
-                    } else {
-                        let grew = !self.publish(stages, vec![node], Vec::new(), None)?;
-                        stages.reseeded |= grew;
-                        queue.rescan |= grew;
-                    }
-                }
-            }
-            if queue.rescan {
-                return Ok(());
-            }
-            for item in wave {
-                queue.roots.remove(&item);
-                queue.pending.remove(&item);
-                dag.release(item)?;
-            }
-            if replan {
-                return Ok(());
             }
         }
+        let mut refusals = Vec::new();
+        let defer = (!members.is_empty()).then_some(&mut refusals);
+        if !self.publish(stages, accepted, defer)? {
+            stages.reseeded = true;
+            for prefix in prefixes.values_mut() {
+                prefix.active = None;
+            }
+            return Ok(true);
+        }
+        if !executed.is_empty() {
+            self.report.dag_waves += 1;
+            self.report.dag_nodes_executed += executed.len();
+        }
+        let writes = stages
+            .materialized
+            .0
+            .get(start..)
+            .ok_or(Error::Corrupt("missing wave"))?;
+        // A cut invalidates every cached image that consumes a changed
+        // scalar, even if the root was already queued at a later level.
+        for write in writes {
+            for level in schema.footprint_moves(&write.key) {
+                if let Some(images) = stages.projected.get_mut(&level)
+                    && let Some(rank) = schema.rank_field(write.key.entity().table())
+                    && write.key.aspect() != rank
+                    && write.key.bundled()
+                    && let Ok(at) =
+                        crate::indexes::rank_of(&schema, &stages.materialized.1, write.key.entity())
+                    && let Some(image) = images.get_mut(&(at, write.key.entity()))
+                {
+                    image.invalidate();
+                }
+            }
+        }
+        for (group, completed) in members {
+            let prefix = prefixes.entry(group).or_default();
+            stages.state.discover_footprints(
+                &schema,
+                (&before, &old),
+                (&stages.materialized.1, &stages.indexes),
+                writes,
+                &completed,
+                &|id| preview_sees(self.tx.previewer.as_ref(), id),
+                (&mut prefix.discovered, work),
+            )?;
+        }
+        for group in wave.ranked {
+            let prefix = prefixes.entry(group).or_default();
+            if prefix.discovered.retry(&mut stages.state)? {
+                prefix.active = None;
+            }
+        }
+        for target in refusals {
+            if let Some(node) = stages.state.node_of(target)
+                && stages.state.graph.is_current(node).map_err(signal)?
+            {
+                let d = schema.numbered(target.0)?;
+                let prefix = prefixes.entry(d.group).or_default();
+                if matches!(d.order, Order::Ranked { .. })
+                    && self.wait_for_prefix(stages, node, &mut prefix.discovered, work)?
+                {
+                    stages.state.graph.reschedule(&[node]).map_err(signal)?;
+                    prefix.active = None;
+                } else {
+                    let grew = !self.publish(stages, vec![node], None)?;
+                    stages.reseeded |= grew;
+                }
+            }
+        }
+        ready.release(&stages.state, &wave.nodes, &mut stages.ready_entered);
+        ready.leave(&stages.state, &wave.nodes);
+        Ok(true)
     }
 }

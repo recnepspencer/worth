@@ -25,7 +25,7 @@ fn an_authored_index_waits_for_the_ranked_scalar_without_bypassing_the_frontier(
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(compute.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(compute.ranked(RANK, OWNER))
         .derived(fixed)
         .index(IndexDecl::Ordered {
             aspect: TAG,
@@ -94,7 +94,7 @@ fn an_emitted_spatial_projection_can_wait_for_the_childs_derived_position() {
         root.global_barrier("all child spans contribute to the spatial projection")
             .emits(ITEM)
             .disclosed_emission(ITEM, PARENT)
-            .ranked_auto(RANK, OWNER, &[], &[]),
+            .ranked(RANK, OWNER),
     )
     .derived(child)
     .build()
@@ -123,20 +123,23 @@ fn a_stage_projection_orders_its_source_and_refuses_cycles() {
     let source = |d: DerivedDecl, input| d.footprint(input, |_| Ok(Footprint::Keys(vec![]).into()));
     let base = || ranked().aspect(AspectDecl::field(TAG, MEMBER, FieldPolicy::Open));
     let schema = base()
-        .derived(scalar(WINNER).ranked_auto(RANK, OWNER, &[], &[]))
-        .derived(source(
-            scalar(TAG).ranked_auto(RANK, OWNER, &[], &[]),
-            WINNER,
-        ))
+        .derived(scalar(WINNER).ranked(RANK, OWNER))
+        .derived(source(scalar(TAG).ranked(RANK, OWNER), WINNER))
         .build();
     assert!(schema.is_ok());
-    let auto = |out, input| source(scalar(out).ranked_auto(RANK, OWNER, &[], &[]), input);
+    let auto = |out, input| source(scalar(out).ranked(RANK, OWNER), input);
     for input in [WINNER, TAG] {
         let schema = base()
             .derived(auto(WINNER, input))
             .derived(auto(TAG, WINNER))
             .build();
-        assert!(matches!(schema, Err(Error::ProducerStageCycle)));
+        assert!(matches!(
+            schema,
+            Err(Error::ProducerOrder {
+                problem: worth_relational::OrderProblem::Cycle,
+                ..
+            })
+        ));
     }
 }
 
@@ -180,7 +183,7 @@ fn admission_matches_the_verified_contracts() {
             DerivedDecl::tracked(out, |r, id| {
                 Ok(DerivedOutput::Inline(r.get(id, SCORE)?.unwrap().to_vec()))
             })
-            .ranked_auto(RANK, OWNER, &[], &[])
+            .ranked(RANK, OWNER)
         };
         let mut target = scalar(TAG);
         if projection {
