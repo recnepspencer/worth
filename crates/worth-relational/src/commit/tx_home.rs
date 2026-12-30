@@ -90,9 +90,9 @@ pub(super) fn local_write(tx: &Tx, key: RowKey, durable: bool) -> Result<bool, E
 pub(super) fn local_commit_write(write: &LoggedWrite, reference: &crate::BranchRef) -> bool {
     match inert_write(write.key) {
         InertWrite::Forbidden => false,
-        InertWrite::BirthRun => {
-            write.key.entity().slot() == reference.id.get() && write.after.is_some()
-        }
+        // Only seal emits birth counters. All branches advance the same
+        // Home key, and replay checks the value before joining by maximum.
+        InertWrite::BirthRun => write.after.is_some(),
         InertWrite::KeyedReceipt => true,
         InertWrite::BranchReferenceMarker => {
             feature_record(reference, write.key)

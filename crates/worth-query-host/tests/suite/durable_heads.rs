@@ -356,3 +356,50 @@ fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
         assert!(invalid.parse::<RedoWire>().is_err());
     }
 }
+
+// Keep the writer and reader on MAIN. Only a third principal allocates
+// a line before the writer starts the gesture that will reach the reader.
+fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
+    let (home, writer) = editor_home();
+    let other = home.session(principal(&home, "private", EDITOR)).unwrap();
+    let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
+    activity(&other);
+    let gesture = writer.begin_gesture().unwrap();
+    let branch = gesture.branch();
+    let (bolt, _) = gesture
+        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+            w.insert(part("bolt", 7, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    gesture.adopt().unwrap();
+    let pin = reader.durable_shown().unwrap();
+    assert_eq!(pin.pin().branch(), MAIN);
+    assert_eq!(pin.pin().view(bolt).unwrap().x, 7);
+    (branch, bolt.id().to_le_bytes())
+}
+
+#[test]
+fn a_cancelled_private_gesture_cannot_rename_an_adopted_birth() {
+    let control = adopted_birth(|_| {});
+    let twin = adopted_birth(|other| other.begin_gesture().unwrap().cancel().unwrap());
+    assert_ne!(control.0, twin.0);
+    assert_eq!(control.1, twin.1);
+}
+
+#[test]
+fn a_private_fork_cannot_rename_an_adopted_birth() {
+    let control = adopted_birth(|_| {});
+    let twin = adopted_birth(|other| {
+        other
+            .branches()
+            .fork(
+                "private",
+                DurabilityPolicy::PowerLossDurable,
+                ForkGrantCeiling::at_most(Rights::of(&[Ability::Enter])),
+            )
+            .unwrap();
+    });
+    assert_ne!(control.0, twin.0);
+    assert_eq!(control.1, twin.1);
+}

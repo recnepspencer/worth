@@ -1,5 +1,5 @@
-//! A transaction's full distinction is private. Only the branch and the
-//! next run of this disclosure partition may distinguish a public birth.
+//! Branch numbers and transaction stamps reflect private history. Every
+//! branch in the Home draws from the same disclosure partition.
 //! The caller supplies the two high waters for the same partition. Hashing
 //! the resulting coordinates and storing the row are outside this kernel.
 #[cfg(verus_keep_ghost)]
@@ -8,7 +8,6 @@ use vstd::prelude::*;
 verus_items! {
     #[derive(Clone, Copy)]
     pub(crate) struct TransactionStamp {
-        pub branch: u64,
         pub head: [u8; 32],
         pub clock: u64,
         pub nonce: u64,
@@ -16,13 +15,16 @@ verus_items! {
 }
 
 verus_fn! {
-    /// Both the persisted key and the slot seed use this projection.
-    pub(crate) fn birth_partition(stamp: TransactionStamp, scope: u64) -> (partition: (u64, u64));
+    /// The reserved slot in the Home key must be zero for every branch.
+    /// The slot seed uses exactly the same key as the durable counter.
+    pub(crate) fn birth_partition(
+        _branch: u64, _stamp: TransactionStamp, scope: u64,
+    ) -> (partition: (u64, u64));
     ensures {
-        partition.0 == stamp.branch && partition.1 == scope,
+        partition.0 == 0 && partition.1 == scope,
     }
     body {
-        (stamp.branch, scope)
+        (0, scope)
     }
 }
 

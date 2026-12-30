@@ -86,20 +86,25 @@ registered declarations once each. Check `Direction::Outgoing` separately.
 A self-relation participates in both lists.
 
 Fresh unkeyed IDs come from `worth-relational/src/commit/birth.rs`.
-One operation reserves a run per branch, table and scope. An authored
+Each operation reserves one run per table and scope across the Home.
+Forks, undo lines and gestures share the sequence. Opening or canceling
+an empty gesture cannot move it. Adopting a gesture preserves the IDs
+it received, independent of the branch number. An authored
 child can be a blind write target, so its private owner is excluded.
 Emissions have a disclosure owner, and ranked callback subjects also use
 the writer and its local ordinal. A rehearsal keeps the operation's
 reservations. Publication and recovery take the maximum run for each
-partition, including after undo. A parent digest, branch clock or global
-transaction nonce would make these IDs sensitive to unrelated writes.
+partition, including after undo. A branch number, parent digest, branch clock
+or global transaction nonce would make these IDs sensitive to unrelated
+writes.
 Explicit keys and imported identities keep their own correspondence rules.
 
 The partition is fixed when a handle is issued. Separate private births
 from public ones by scope when they share an authored table. A later
 entity grant cannot retroactively partition two otherwise identical
-unkeyed creations. A discarded draft may consume a reservation in its
-own partition until the Home closes.
+unkeyed creations. A birth on another branch in that same partition
+advances the sequence even if the branch is later discarded.
+A discarded draft may consume a reservation until the Home closes.
 
 Use `draft.insert_class_child_keyed(owner, b"param/w", row)?` for a named
 occurrence. `worth-relational/src/rows/graph.rs::class_child_id` derives its ID from

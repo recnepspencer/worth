@@ -286,3 +286,46 @@ fn reverse_publication_then_undo_and_recovery_never_reuses_a_birth() {
         assert!(holds(&home, MAIN, &[second, next]));
     }
 }
+
+#[test]
+fn forks_and_adoptions_share_one_birth_sequence_across_crash_recovery() {
+    use super::fixture::label;
+    let expected = commit_many(&open(&RamDisk::new(), schema(), &clock()), MAIN, "same", 4);
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        let (first, second) = {
+            let home = open(&disk, schema(), &clock());
+            let side = fork(&home, DurabilityPolicy::PowerLossDurable);
+            // Overlap the drafts and land in reverse reservation order.
+            let mut a = home.begin(MAIN, None).unwrap();
+            let mut b = home.begin(side, None).unwrap();
+            let first = label(&mut a, "same-0", 1);
+            let second = label(&mut b, "same-1", 1);
+            assert_ne!(first, second);
+            home.commit(b).into_result().unwrap();
+            home.commit(a).into_result().unwrap();
+            home.merge_branch(MAIN, side, &MergeOptions::default(), None)
+                .unwrap();
+            assert!(holds(&home, MAIN, &[first, second]));
+            if checkpoint {
+                home.checkpoint().unwrap();
+            }
+            (first, second)
+        };
+        disk.crash();
+        let third = {
+            let home = open(&disk, schema(), &clock());
+            let gesture = home.begin_gesture(MAIN, None).unwrap();
+            let third = on(&home, gesture, "same-2");
+            home.adopt_gesture(gesture, ReplayActor::System, None)
+                .unwrap();
+            assert!(holds(&home, MAIN, &[first, second, third]));
+            third
+        };
+        disk.crash();
+        let home = open(&disk, schema(), &clock());
+        let fourth = on(&home, MAIN, "same-3");
+        assert_eq!([first, second, third, fourth].as_slice(), expected);
+        assert!(holds(&home, MAIN, &expected));
+    }
+}

@@ -113,7 +113,6 @@ pub(super) fn advance(changes: &mut Vec<RowChange>) -> Result<(), Error> {
 impl Tx {
     pub(super) fn transaction_stamp(&self) -> TransactionStamp {
         TransactionStamp {
-            branch: self.branch.get(),
             head: self.reference.head.to_bytes(),
             clock: self.reference.clock,
             nonce: self.nonce(),
@@ -121,10 +120,12 @@ impl Tx {
     }
 
     fn run(&mut self, table: TableId, scope: ScopeKey, owner: EntityId) -> Result<&mut Run, Error> {
-        // Exactly 36 bytes: branch, table, scope and the entire class owner.
-        let (branch, scope) = birth_partition(self.transaction_stamp(), scope.get());
+        // All branches share a counter. Preserve the entire scope and
+        // disclosure owner in the key, leaving the entity slot reserved.
+        let (slot, scope) =
+            birth_partition(self.branch.get(), self.transaction_stamp(), scope.get());
         let [a, b, c, d, e, f, g, h] = scope.to_le_bytes();
-        let partition = EntityId::new(table, branch, u32::from_le_bytes([a, b, c, d]));
+        let partition = EntityId::new(table, slot, u32::from_le_bytes([a, b, c, d]));
         let key = RowKey::system(
             SystemCluster::Births,
             partition,
