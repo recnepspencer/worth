@@ -33,7 +33,7 @@ impl<P> IsolatedHome<P> {
     /// Closing consumes the isolated handle.
     /// ```compile_fail,E0382
     /// use worth_query_host::{Ability, GrantTarget, IsolatedHome, PrincipalId, MAIN};
-    /// fn closed<P>(home: IsolatedHome<P>, who: PrincipalId) {
+    /// fn closed<P: worth_query_decl::WorthProgram>(home: IsolatedHome<P>, who: PrincipalId) {
     ///     home.close().unwrap();
     ///     let _ = home.can(who, MAIN, Ability::Enter, GrantTarget::Branch(MAIN));
     /// }

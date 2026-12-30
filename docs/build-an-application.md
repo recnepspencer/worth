@@ -3200,7 +3200,7 @@ use worth_query_host::{BranchId, BranchIntent, BranchProtection, ExtraClauses, G
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
 let intent = BranchIntent { source_pinned: true, extra, payload: None };
-fn release<P>(branches: worth_query_host::SessionBranches<'_, P>, explore: BranchId)
+fn release<P: worth_query_decl::WorthProgram>(branches: worth_query_host::SessionBranches<'_, P>, explore: BranchId)
     -> Result<worth_query_host::RefTransaction<'_, P>, worth_query_host::Error> {
     Ok::<_, worth_query_host::Error>(branches.ref_transaction()?
         .pin("release/v2", RefOrigin::LandedCommit)
