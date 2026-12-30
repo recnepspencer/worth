@@ -1,0 +1,247 @@
+//! The condition and its emitted spans are two observations of one evaluation.
+use super::*;
+
+#[derive(WorthProducer)]
+#[worth(producer="calendar.available",evaluation=fresh,output=bool,reads(Booking,Track),required,emits(Span))]
+pub struct Available;
+
+#[derive(WorthProducer)]
+#[worth(producer="calendar.warning",evaluation=fresh,output=bool,reads(Booking),required)]
+pub struct Warning;
+
+#[derive(WorthProducer)]
+#[worth(producer="calendar.labels",evaluation=fresh,output=Vec<u64>,reads(Track,Span),required)]
+pub struct Labels;
+
+worth_program! {
+    pub struct Calendar;
+    name:"calendar.cutoff",
+    entities:[Track,Booking,Span],
+    indexes:[Windows],
+    actions:[Edit],
+    producers:[Available,Warning,Labels],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
+    Ok(Home::<Calendar>::builder(RamMedia::new(disk), config())
+        .produce_rows::<Available, Booking>(|r, id, rows| {
+            let active = if r.field(id, Booking::MARKER)? {
+                r.field(id, Booking::END)?
+            } else {
+                r.field(id, Booking::START)?
+            } > 0;
+            if active {
+                let track = r.field(id, Booking::TRACK)?;
+                let label = r.field(id, Booking::POSITION)?;
+                for i in 0..r.field(track, Track::CALENDAR)? {
+                    rows.put(
+                        &i.to_le_bytes(),
+                        Span {
+                            track,
+                            start: 1,
+                            end: 3,
+                            // The first edit changes 39 spans, the second all 40.
+                            label: if i == 0 { label / 3 } else { label },
+                            area: area(0.1),
+                        },
+                    )?;
+                }
+            }
+            Ok(active)
+        })
+        .produce::<Warning, Booking>(|r, id| {
+            Ok(!r.produced::<Available, _>(id)?.unwrap_or_default())
+        })
+        .produce::<Labels, Track>(|r, id| {
+            let mut labels = Vec::new();
+            for span in r.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
+                labels.push(r.field(span, Span::LABEL)?);
+            }
+            labels.sort_unstable();
+            Ok(labels)
+        })
+        .open()?
+        .0)
+}
+
+type Subject = (EntityRef<Track>, EntityRef<Booking>);
+
+fn snapshot(s: &Session<Calendar>, (track, id): Subject) -> Result<(bool, bool, Vec<u64>), Error> {
+    let pin = s.pin()?;
+    Ok((
+        pin.produced::<Available, _>(id)?.unwrap(),
+        pin.produced::<Warning, _>(id)?.unwrap(),
+        pin.produced::<Labels, _>(track)?.unwrap(),
+    ))
+}
+
+#[test]
+fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
+    for reopen in [false, true] {
+        let disk = RamDisk::new();
+        let mut home = open(&disk)?;
+        let who = principal(&home, "editor", EDITOR);
+        let (subject, _) = home
+            .session(who)?
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                let track = d.insert(Track {
+                    calendar: 40,
+                    support: 1,
+                })?;
+                Ok((track, d.insert(booking(track, 1, 1, 1, 0.1))?))
+            })?
+            .executed()?;
+        let id = subject.1;
+        let mut labels = vec![1; 40];
+        labels[0] = 0;
+        for step in 0..6 {
+            if reopen {
+                home.checkpoint()?;
+                drop(home);
+                home = open(&disk)?;
+            }
+            let s = home.session(who)?;
+            assert_eq!(snapshot(&s, subject)?, (true, false, labels.clone()));
+            let stats = home.diagnostics();
+            let runs = || {
+                stats
+                    .settlement_stats::<Warning>(Some(id.id()))
+                    .unwrap()
+                    .executions
+            };
+            let writers = || {
+                stats
+                    .settlement_stats::<Available>(Some(id.id()))
+                    .unwrap()
+                    .executions
+            };
+            let before = (writers(), runs());
+            s.act::<Edit, _>(Run::Fresh, who, None, |d| match step {
+                0 => d.set(id, Booking::POSITION, 2),
+                1 => d.set(id, Booking::POSITION, 3),
+                2 => d.set(id, Booking::MARKER, true),
+                3 => d.set(id, Booking::START, 0),
+                4 => d.set(id, Booking::END, 2),
+                _ => d.set(id, Booking::END, 0),
+            })?
+            .executed()?;
+            if step == 0 {
+                labels[1..].fill(2);
+            }
+            if step == 1 {
+                labels.fill(3);
+                labels[0] = 1;
+            }
+            if step == 5 {
+                labels.clear();
+            }
+            assert_eq!(
+                snapshot(&s, subject)?,
+                (step != 5, step == 5, labels.clone())
+            );
+            assert_eq!(
+                s.pin()?
+                    .probe::<Windows>(&IndexProbe::Stab(Value::Int(2)))?
+                    .len(),
+                labels.len()
+            );
+            assert_eq!(
+                (writers() - before.0, runs() - before.1),
+                (u64::from(step != 3), u64::from(step == 5)),
+                "step {step}, reopen {reopen}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+struct Inputs {
+    seed: u64,
+    label: u64,
+    start: i64,
+    end: i64,
+    marker: bool,
+}
+
+impl Inputs {
+    fn draw(&mut self) -> u64 {
+        self.seed = self.seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+        self.seed >> 32
+    }
+}
+
+fn scratch(inputs: &[Inputs]) -> Result<(Session<Calendar>, Vec<Subject>), Error> {
+    let home = open(&RamDisk::new())?;
+    let who = principal(&home, "editor", EDITOR);
+    let session = home.session(who)?;
+    let (subjects, _) = session
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let mut subjects = Vec::new();
+            for (index, input) in inputs.iter().enumerate() {
+                let track = d.insert(Track {
+                    calendar: 2,
+                    support: index as u64,
+                })?;
+                let mut row = booking(track, input.label, input.start, input.end, 0.1);
+                row.marker = input.marker;
+                subjects.push((track, d.insert(row)?));
+            }
+            Ok(subjects)
+        })?
+        .executed()?;
+    Ok((session, subjects))
+}
+
+#[test]
+fn two_thousand_seeded_edit_sequences_match_fresh_homes() -> Result<(), Error> {
+    // Batch independent owner partitions to amortize opening a scratch Home.
+    for base in (0..2000).step_by(50) {
+        let mut inputs = (base..base + 50)
+            .map(|seed| Inputs {
+                seed,
+                label: seed + 1,
+                start: 1,
+                end: i64::from(seed % 2 == 0),
+                marker: false,
+            })
+            .collect::<Vec<_>>();
+        let (live, subjects) = scratch(&inputs)?;
+        for step in 0..4 {
+            live.act::<Edit, _>(Run::Fresh, live.principal(), None, |d| {
+                for (input, &(_, id)) in inputs.iter_mut().zip(&subjects) {
+                    match input.draw() % 4 {
+                        0 => {
+                            input.label = input.draw();
+                            d.set(id, Booking::POSITION, input.label)?;
+                        }
+                        1 => {
+                            input.marker = !input.marker;
+                            d.set(id, Booking::MARKER, input.marker)?;
+                        }
+                        2 => {
+                            input.start = 1 - input.start;
+                            d.set(id, Booking::START, input.start)?;
+                        }
+                        _ => {
+                            input.end = 1 - input.end;
+                            d.set(id, Booking::END, input.end)?;
+                        }
+                    }
+                }
+                Ok(())
+            })?
+            .executed()?;
+            let (fresh, copies) = scratch(&inputs)?;
+            for (seed, (&id, copy)) in (base..).zip(subjects.iter().zip(copies)) {
+                assert_eq!(
+                    snapshot(&live, id)?,
+                    snapshot(&fresh, copy)?,
+                    "seed {seed}, step {step}"
+                );
+            }
+        }
+    }
+    Ok(())
+}

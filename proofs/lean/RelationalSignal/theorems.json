@@ -1,6 +1,8 @@
 {
   "imports": ["RelationalSignal", "PostCheckpointEquivalence"],
   "theorems": [
+    {"name": "PostCheckpointEquivalence.projection_survives_hydration",
+     "type": "∀ r : PostCheckpointEquivalence.Projection, PostCheckpointEquivalence.restore (PostCheckpointEquivalence.persist r) = r ∧ PostCheckpointEquivalence.selected (PostCheckpointEquivalence.restore (PostCheckpointEquivalence.persist r)) = (if r.selector then r.observed else r.exact)"},
     {
       "name": "PostCheckpointEquivalence.checkpoint_reopen_roundtrip",
       "type": "∀ (head : PostCheckpointEquivalence.BranchHead) (b : PostCheckpointEquivalence.Binding), head.footprints.rebuild = false → PostCheckpointEquivalence.reopenHead (PostCheckpointEquivalence.checkpointHead head (some b)) (some b) = head"

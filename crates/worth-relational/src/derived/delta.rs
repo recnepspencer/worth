@@ -247,7 +247,7 @@ impl DerivedDelta {
             if let Some((_, s)) = new {
                 let s = Arc::make_mut(&mut s.0);
                 shift(&mut s.changed);
-                shift(&mut s.tolerant);
+                shift(&mut s.observed);
                 for read in &mut s.reads {
                     match read {
                         Read::Row { seen, .. } => seen.iter_mut().for_each(&shift),
@@ -432,8 +432,7 @@ fn infer(
     let settled = Settled(Arc::new(Settlement {
         value: Ok((value, Default::default())),
         changed,
-        tolerant: changed,
-        anchor: None,
+        observed: changed,
         reads,
         child: None,
     }));

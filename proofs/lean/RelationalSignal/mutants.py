@@ -13,6 +13,10 @@ HERE = pathlib.Path(__file__).resolve().parent
 LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("reopen: hydrate projected reads as exact", "PostCheckpointEquivalence.lean",
+     "wire.2.1, wire.2.2⟩", "wire.2.1, false⟩"),
+    ("checkpoint: transpose projection stamps", "PostCheckpointEquivalence.lean",
+     "((r.exact, r.observed),", "((r.observed, r.exact),"),
     (
         "checkpoint: drop region edges on checkpointHead",
         "PostCheckpointEquivalence.lean",

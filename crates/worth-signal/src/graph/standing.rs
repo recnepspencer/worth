@@ -25,9 +25,9 @@ pub(super) struct Stands<'a, V> {
 impl<V> Stands<'_, V> {
     /// Whether a reader that saw the output change at `seen` saw this
     /// output: the one that came here with that stamp.
-    pub(super) fn shown_at(&self, seen: Stamp, tolerant: bool) -> bool {
-        match tolerant {
-            true => self.stamps.tolerant == seen && self.brought.tolerant,
+    pub(super) fn shown_at(&self, seen: Stamp, observed: bool) -> bool {
+        match observed {
+            true => self.stamps.observed == seen && self.brought.observed,
             false => self.stamps.exact == seen && self.brought.exact,
         }
     }
@@ -69,7 +69,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         if let Some(settled) = standing.named.get(&at) {
             let stamps = ChangeStamps {
                 exact: settled.changed,
-                tolerant: settled.changed_beyond_tolerance,
+                observed: settled.observed,
             };
             return (settled.node == node).then_some(Stands {
                 value: settled.value.as_ref(),
@@ -98,20 +98,16 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     }
 
     /// Whether `settled` only adds reads to a node that settled here with
-    /// none: the same output and tolerance anchor, at the change stamps
-    /// they still have.
+    /// none: the same output at the same change stamps.
     pub(super) fn restates(&self, settled: &SettledNode<K, V, G>, upstream: Upstream) -> bool {
         let at = settled.node.index();
         let stamps = self.stamps(at);
-        let same = |slot: &Slot<K, V, G>| {
-            slot.deps.targets.is_empty()
-                && slot.value == settled.value
-                && slot.anchor() == settled.anchor.as_ref()
-        };
+        let same =
+            |slot: &Slot<K, V, G>| slot.deps.targets.is_empty() && slot.value == settled.value;
         upstream == Upstream::Settled
             && self.exports_alone(at)
             && self.branch.slots.get(at).is_some_and(same)
             && stamps.exact == settled.changed
-            && stamps.tolerant == settled.changed_beyond_tolerance
+            && stamps.observed == settled.observed
     }
 }

@@ -46,9 +46,19 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         self.branch.sources.get(source)?.producer_of(key)
     }
 
+    pub(super) fn observes_projection(&self, node: usize) -> bool {
+        self.schema
+            .derived(node)
+            .is_some_and(|d| d.same_observed.is_some())
+    }
+
     /// The row producer `node` makes for its `ordinal`th produced key from
     /// its settled output; `None` while it has no output.
-    pub(super) fn produced_row(&self, (node, ordinal): Producer) -> Option<R> {
+    pub(super) fn produced_row(
+        &self,
+        (node, ordinal): Producer,
+        seen: worth_id::Stamp,
+    ) -> Option<R> {
         let produce = self
             .schema
             .derived(node)?
@@ -57,7 +67,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         let super::Serving::Ready(value) = self.served(node) else {
             return None;
         };
-        (produce.row)(value, self.stamps(node).exact)
+        (produce.row)(value, seen)
     }
 
     /// Refuses produced keys in unknown sources, and keys another node or
@@ -156,11 +166,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 reads
                     .iter()
                     .filter_map(|read| match read {
-                        SettledRead::Node {
-                            node,
-                            tolerant: false,
-                            ..
-                        } => Some(*node),
+                        SettledRead::Node { node, observed, .. }
+                            if *observed == self.observes_projection(node.index()) =>
+                        {
+                            Some(*node)
+                        }
                         SettledRead::Node { .. }
                         | SettledRead::Row { .. }
                         | SettledRead::Range { .. }

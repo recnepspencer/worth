@@ -87,7 +87,7 @@ where
 {
     pub(crate) compute: Compute<K, V, R, N, G>,
     pub(crate) settlement: Settlement,
-    pub(crate) within: Option<fn(&V, &V) -> bool>,
+    pub(crate) same_observed: Option<fn(&V, &V) -> bool>,
     pub(super) predicate: Option<Predicate<V>>,
     pub(super) temporal: Option<Timing<V>>,
     /// The policy of an async node, whose computation makes its request.
@@ -103,7 +103,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, G: RegionLaw> Clone
         Self {
             compute: self.compute.clone(),
             settlement: self.settlement,
-            within: self.within,
+            same_observed: self.same_observed,
             predicate: self.predicate,
             temporal: self.temporal,
             asynchronous: self.asynchronous,
@@ -191,7 +191,7 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw>
                 compute,
                 asynchronous,
                 settlement: Settlement::Eager,
-                within: None,
+                same_observed: None,
                 predicate: None,
                 temporal: None,
                 produces: Arc::new(Vec::new()),
@@ -228,16 +228,17 @@ impl<K, V, R, N: NodeStore<K, R, CountAndMaxStamp>, M, G: RegionLaw>
         self
     }
 
-    /// Treat outputs `within` accepts against the last output beyond
-    /// tolerance as unchanged for readers that ask for tolerance.
-    /// Exact readers still see every change.
-    pub fn within(mut self, within: fn(&V, &V) -> bool) -> Self {
-        self.spec.within = Some(within);
+    /// Compare successive outputs by the projection visible at produced keys.
+    /// `same` must be an equivalence relation. Equivalent values must yield
+    /// identical rows at the same stamp, and [`Reads::producer_value`] callers
+    /// may only use that projection. [`Reads::get`] still tracks the full value.
+    pub fn observed_by(mut self, same: fn(&V, &V) -> bool) -> Self {
+        self.spec.same_observed = Some(same);
         self
     }
 
     /// Produces the row at `key` of `source`: `row` makes it from
-    /// this node's settled output and the stamp that output last
+    /// this node's settled output and the stamp its projection last
     /// changed at, `None` for no row. Every read of that key, by
     /// [`Reads::row`] or within a [`Reads::scan`], reads this node
     /// instead of the source's snapshot: it waits while this node

@@ -1,5 +1,5 @@
 //! Every blob derived state keeps alive. A settled record holds its
-//! output, its anchor and each row it emitted as stored cells, so a
+//! output and each row it emitted as stored cells, so a
 //! spilled field of any of them is reachable from the record alone: a
 //! commit's replacements, and each branch head's settled parts.
 
@@ -9,24 +9,19 @@ use super::delta::DerivedDelta;
 use super::heads::BranchDerived;
 use super::persist::Settled;
 use crate::rows::StoredCell;
-use crate::schema::Produced;
 use crate::Error;
-
-fn produced(value: &Produced) -> impl Iterator<Item = &StoredCell> + '_ {
-    let (output, emitted) = match value {
-        Ok((output, emissions)) => (output.cell(), Some(&emissions.rows)),
-        Err(_) => (None, None),
-    };
-    let emitted = emitted.into_iter().flat_map(|rows| rows.values());
-    output
-        .into_iter()
-        .chain(emitted.flat_map(|aspects| aspects.values()))
-}
 
 impl Settled {
     /// Every cell the record stores.
     pub(super) fn cells(&self) -> impl Iterator<Item = &StoredCell> + '_ {
-        produced(&self.value).chain(self.anchor.iter().flat_map(produced))
+        let (output, emitted) = match &self.value {
+            Ok((output, emissions)) => (output.cell(), Some(&emissions.rows)),
+            Err(_) => (None, None),
+        };
+        let emitted = emitted.into_iter().flat_map(|rows| rows.values());
+        output
+            .into_iter()
+            .chain(emitted.flat_map(|aspects| aspects.values()))
     }
 }
 
@@ -78,10 +73,7 @@ impl Settled {
             return;
         }
         let settled = std::sync::Arc::make_mut(&mut self.0);
-        for (output, emitted) in std::iter::once(&mut settled.value)
-            .chain(&mut settled.anchor)
-            .flatten()
-        {
+        if let Ok((output, emitted)) = &mut settled.value {
             if let crate::schema::StoredDerivedOutput::Inline(cell) = output
                 && let Some(cold) = cell.released()
             {

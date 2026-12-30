@@ -31,7 +31,7 @@ pub enum Reading<K, G: RegionLaw = NoRegions> {
     Node {
         role: ReadRole,
         node: NodeId,
-        tolerant: bool,
+        observed: bool,
         seen: Stamp,
         now: Stamp,
     },
@@ -65,9 +65,9 @@ pub struct Explanation<K, G: RegionLaw = NoRegions> {
     pub node: NodeId,
     pub input: bool,
     pub current: bool,
-    /// When the output last changed exactly, and beyond tolerance.
+    /// When the output last changed in full and under its projection.
     pub changed_at: Stamp,
-    pub tolerant_changed_at: Stamp,
+    pub observed_changed_at: Stamp,
     /// A closed predicate or a held upstream limits the value to display.
     pub held: bool,
     pub readings: Vec<Reading<K, G>>,
@@ -145,7 +145,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             input: self.schema.is_input(node.index()),
             current: !self.branch.marks[node.index()],
             changed_at: self.stamps(node.index()).exact,
-            tolerant_changed_at: self.stamps(node.index()).tolerant,
+            observed_changed_at: self.stamps(node.index()).observed,
             held: slot.held,
             readings,
         })
@@ -261,7 +261,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// When the target of `dep` last changed in a way `dep` would see.
     fn changed_at(&self, dep: &Dep<K, G>) -> Result<Stamp, StoreFault<N::Error>> {
         Ok(match dep {
-            Dep::Node { node, tolerant, .. } => self.change_stamp(*node, *tolerant),
+            Dep::Node { node, observed, .. } => self.change_stamp(*node, *observed),
             // A removed row keeps no stamp; its removal shows as the read.
             Dep::Row { source, key, seen } => self
                 .row_stamp(*source, key)?
@@ -284,12 +284,12 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         Ok(match dep {
             Dep::Node {
                 node,
-                tolerant,
+                observed,
                 seen,
             } => Reading::Node {
                 role,
                 node: self.id(*node),
-                tolerant: *tolerant,
+                observed: *observed,
                 seen: *seen,
                 now: self.changed_at(dep)?,
             },

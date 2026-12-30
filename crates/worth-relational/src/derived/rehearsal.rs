@@ -275,14 +275,13 @@ impl DerivedState {
         let mut reads = Vec::new();
         for read in prior.graph.recorded_reads(from).map_err(signal)? {
             let read = match read {
-                SettledRead::Node { node, tolerant, .. } => {
-                    self.same_output(prior, node)?
-                        .map(|(node, seen)| SettledRead::Node {
-                            node,
-                            seen,
-                            tolerant,
-                        })
-                }
+                SettledRead::Node { node, observed, .. } => self
+                    .same_output(prior, node, observed)?
+                    .map(|(node, seen)| SettledRead::Node {
+                        node,
+                        seen,
+                        observed,
+                    }),
                 SettledRead::Region { .. } if offer.moved.reached(from) => None,
                 read @ (SettledRead::Row { .. }
                 | SettledRead::Range { .. }
@@ -306,19 +305,37 @@ impl DerivedState {
 
     /// The settled node here that shows the output `from` showed in `prior`,
     /// and when it last changed.
-    fn same_output(&self, prior: &Self, from: NodeId) -> Result<Option<(NodeId, Stamp)>, Error> {
+    fn same_output(
+        &self,
+        prior: &Self,
+        from: NodeId,
+        observed: bool,
+    ) -> Result<Option<(NodeId, Stamp)>, Error> {
         let Some(node) = prior.target_of(from).and_then(|t| self.node_of(t)) else {
             return Ok(None);
         };
-        let same = self.output_of(node) == prior.output_of(from)
-            && self.graph.is_current(node).map_err(signal)?
-            && self.graph.peek(node).map_err(signal)? == prior.graph.peek(from).map_err(signal)?;
+        if self.output_of(node) != prior.output_of(from)
+            || !self.graph.is_current(node).map_err(signal)?
+        {
+            return Ok(None);
+        }
+        let current = self.graph.peek(node).map_err(signal)?;
+        let previous = prior.graph.peek(from).map_err(signal)?;
+        let same = match (observed, current, previous) {
+            (true, Some(a), Some(b)) => super::state::same_scalar(a, b),
+            _ => current == previous,
+        };
         if !same {
             return Ok(None);
         }
+        let stamps = self.graph.explain(node).map_err(signal)?;
         Ok(Some((
             node,
-            self.graph.explain(node).map_err(signal)?.changed_at,
+            if observed {
+                stamps.observed_changed_at
+            } else {
+                stamps.changed_at
+            },
         )))
     }
 

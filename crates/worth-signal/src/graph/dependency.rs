@@ -27,7 +27,7 @@ pub(crate) enum Dep<K, G: RegionLaw> {
     Node {
         node: usize,
         seen: Stamp,
-        tolerant: bool,
+        observed: bool,
     },
     /// The row at `key`, stamped `seen` when read; `None` if absent.
     Row {
@@ -68,12 +68,12 @@ impl<K, G: RegionLaw> Dep<K, G> {
             (
                 Self::Node {
                     node: a,
-                    tolerant: x,
+                    observed: x,
                     ..
                 },
                 Self::Node {
                     node: b,
-                    tolerant: y,
+                    observed: y,
                     ..
                 },
             ) => a == b && x == y,
@@ -144,14 +144,14 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             Dep::Node {
                 node,
                 seen,
-                tolerant,
+                observed,
             } => {
                 if self.branch.marks[*node] {
                     return Ok(Holds::After(*node));
                 }
                 Check::Node {
                     seen: pack(*seen),
-                    now: pack(self.change_stamp(*node, *tolerant)),
+                    now: pack(self.change_stamp(*node, *observed)),
                 }
             }
             Dep::Row { source, key, seen } => Check::Row {
@@ -191,15 +191,15 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         })
     }
 
-    /// When `node`'s output last changed as an exact or tolerant reader
+    /// When `node`'s output last changed as an exact or observed reader
     /// sees it.
-    pub(crate) fn change_stamp(&self, node: usize, tolerant: bool) -> Stamp {
+    pub(crate) fn change_stamp(&self, node: usize, observed: bool) -> Stamp {
         // Slots are vacated, never dropped, so every node a dependency names
         // has its stamps. Were they missing, reading them as changed now
         // would only make its readers evaluate again.
         let stamps = self.stamps(node);
-        if tolerant {
-            stamps.tolerant
+        if observed {
+            stamps.observed
         } else {
             stamps.exact
         }

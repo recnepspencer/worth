@@ -96,6 +96,7 @@ pub(crate) mod footprint;
 mod linked_spans;
 mod ownership;
 mod post_terminal;
+mod scalar_cutoff;
 mod sibling_stages;
 mod strict_prefix;
 mod subscriptions;

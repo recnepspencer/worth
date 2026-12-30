@@ -41,6 +41,11 @@ pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
 /// A producer's answer: its output, or why it refused its inputs.
 pub(crate) type Produced = Result<(StoredDerivedOutput, Emissions), ProducerFailure>;
 
+/// The whole observation shared by scalar readers and their cutoff.
+pub(crate) fn scalar(value: &Produced) -> Result<&StoredDerivedOutput, &ProducerFailure> {
+    value.as_ref().map(|(output, _)| output)
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProducerFailure {
     /// The request was stopped or passed its budget while the producer ran.
@@ -282,10 +287,10 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         };
         let key = aspect_key(place, entity, aspect);
         let read = self.reads.producer_value(self.source, &key);
-        match self.record(read)? {
-            Some(Ok((StoredDerivedOutput::Absent, _))) => Ok(None),
-            Some(Ok((StoredDerivedOutput::Inline(fields), _))) => self.values(fields).map(Some),
-            Some(&Err(ProducerFailure::Stopped(stop))) => Err(self.stop(stop)),
+        match self.record(read)?.map(scalar) {
+            Some(Ok(StoredDerivedOutput::Absent)) => Ok(None),
+            Some(Ok(StoredDerivedOutput::Inline(fields))) => self.values(fields).map(Some),
+            Some(Err(ProducerFailure::Stopped(stop))) => Err(self.stop(*stop)),
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),

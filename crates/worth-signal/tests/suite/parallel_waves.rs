@@ -251,7 +251,7 @@ fn every_kind_of_read_settles_bit_identically_under_every_policy() {
         let rows = table.source;
         let input = graph.add_input(0).expect("input");
         let level = Signal::derive(move |reads| Ok(*reads.get(input)?))
-            .within(|anchor: &i64, next: &i64| (anchor - next).abs() < 50);
+            .observed_by(|a: &i64, b: &i64| a / 50 == b / 50);
         let level = graph.add(level).expect("level");
         let mut nodes = vec![level];
         for column in 0..24u64 {

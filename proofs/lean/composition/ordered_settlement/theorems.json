@@ -1,0 +1,10 @@
+{
+  "imports": ["OrderedSettlement"],
+  "theorems": [
+    {"name": "OrderedSettlement.row_readers_and_scalar_readers_are_scratch",
+     "type": "∀ (old fresh : OrderedSettlement.Answer) (ex ob now : Nat) (scalarReader rowReader : Nat → Nat), let r := OrderedSettlement.settle old fresh ex ob now; scalarReader r.answer.scalar = scalarReader fresh.scalar ∧ rowReader r.answer.rows = rowReader fresh.rows ∧ r.answer.operand = fresh.operand ∧ (r.ran = true ↔ old.scalar ≠ fresh.scalar)"},
+    {"name": "OrderedSettlement.condition_vector",
+     "type": "OrderedSettlement.replay ⟨0,0,0,0⟩ ⟨0,0,0⟩ 0 0 1 OrderedSettlement.trace = OrderedSettlement.conditionVector"}
+  ],
+  "allowed_axioms": []
+}

@@ -38,8 +38,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     /// producer identities and projected keys, including any remapped private
     /// writes, and validate dependencies outside the graph separately.
     /// Producers calling [Self::revision] cannot transfer results across
-    /// graphs because the read list omits that observation. Tolerant reads
-    /// lack an exact value stamp. Held values would lose their inherited hold.
+    /// graphs because the read list omits that observation.
+    /// Held values would lose their inherited hold.
     pub fn replay_exact(
         &mut self,
         clock: crate::Tick,
@@ -64,9 +64,8 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         }
         for (at, read) in reads.iter().enumerate() {
             let bound = match read {
-                SettledRead::Node { node, tolerant, .. } => {
-                    !tolerant
-                        && self.graph.check(*node).is_ok()
+                SettledRead::Node { node, .. } => {
+                    self.graph.check(*node).is_ok()
                         && self
                             .graph
                             .displayed(node.index())

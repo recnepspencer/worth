@@ -298,7 +298,10 @@ impl DerivedState {
         });
         let node = self
             .graph
-            .add(node.produces(source, output, output_row))
+            .add(
+                node.observed_by(same_scalar)
+                    .produces(source, output, output_row),
+            )
             .map_err(signal)?;
         let Ok(nodes) = std::mem::take(&mut self.nodes).edit_owned([Edit::Put(target, node)]);
         let Ok(targets) = std::mem::take(&mut self.targets)
@@ -357,11 +360,16 @@ pub(super) fn deferred_fault(
         .map(|part| part.fault.clone())
 }
 
+/// Only the scalar or the precise failure is visible through an output key.
+pub(super) fn same_scalar(left: &Produced, right: &Produced) -> bool {
+    crate::schema::scalar(left) == crate::schema::scalar(right)
+}
+
 /// The row an output's producer shows its readers: what its output aspect
 /// holds once materialized, or nothing while the producer refuses or
 /// produces no row.
 fn output_row(produced: &Produced, stamp: Stamp) -> Option<RowVersion> {
-    let cell = produced.as_ref().ok()?.0.cell()?.clone();
+    let cell = crate::schema::scalar(produced).ok()?.cell()?.clone();
     Some(RowVersion::Cell { stamp, cell })
 }
 
