@@ -24,6 +24,16 @@ pub struct Lengths;
 #[worth(action = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
 pub struct Annotate {}
 
+const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: worth_query_host::Ability::Approve,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "rigging.sign", writes(Frame), quorum = REVIEW)]
+pub struct Sign {}
+
 #[derive(WorthProducer)]
 #[worth(producer = "rigging.lift", evaluation = fresh, output = u64,
         reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
@@ -36,7 +46,7 @@ worth_program! {
     entities: [Frame, Member, Stud, Peg],
     relations: [Note, Anchor],
     indexes: [Lengths],
-    actions: [Annotate],
+    actions: [Annotate, Sign],
     producers: [Layout, Raise],
     queries: [Studs, Pegs],
     naming: [StudNames, PegNames],

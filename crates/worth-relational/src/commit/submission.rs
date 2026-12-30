@@ -178,7 +178,6 @@ impl Tx {
             &mut self.rows,
             writes,
             self.previewer.as_ref(),
-        )?;
-        self.imported.record_arrivals(&self.rows, &self.schema)
+        )
     }
 }

@@ -2,6 +2,7 @@
 //! then earlier raises change which slot the last layout emits.
 mod arrivals;
 mod replay;
+mod signed;
 
 use super::*;
 use worth_query_host::{Session, MAIN};
@@ -157,6 +158,10 @@ struct Landing {
 }
 
 fn setup(route: Route) -> Landing {
+    setup_with_home(route).1
+}
+
+fn setup_with_home(route: Route) -> (Home<Authored>, Landing) {
     let triggers = Arc::new(OnceLock::new());
     let seen = Arc::new(Mutex::new(Vec::new()));
     let home = rig(route, triggers.clone(), seen.clone());
@@ -200,13 +205,16 @@ fn setup(route: Route) -> Landing {
     .and_then(Acted::executed)
     .unwrap();
 
-    Landing {
-        s,
-        frame,
-        first,
-        last,
-        seen,
-    }
+    (
+        home,
+        Landing {
+            s,
+            frame,
+            first,
+            last,
+            seen,
+        },
+    )
 }
 
 fn merge(route: Route, block: bool) {

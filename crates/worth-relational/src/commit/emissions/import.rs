@@ -298,6 +298,7 @@ impl Remap {
         rows: &Draft,
         schema: &crate::Schema,
     ) -> Result<(), Error> {
+        self.arrived.clear();
         if self.slots.is_empty() {
             return Ok(());
         }
