@@ -3151,8 +3151,10 @@ let weight = pin.folded::<KitMass>(ctx.work(), kit)?;
 `node(row)` is the local contribution. `edge(line, child)` is the effect of
 one line, and by default passes the child's summary through. The relation
 must be `acyclic` and join one table to itself. Only an identifiable
-relation has line fields. Lines combine in line ID order for identifiable
-relations and target ID order for plain relations.
+relation has line fields. Each input is one required stored field, so an
+`Option<T>` or `additive_set` field is refused at compile time. Lines combine
+in line ID order for identifiable relations and target ID order for plain
+relations.
 
 A bolt shared by two brackets is evaluated once. If the kit uses two of
 one bracket and three of the other, and they require five and seven bolts,

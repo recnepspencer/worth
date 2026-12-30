@@ -1,0 +1,31 @@
+error[E0080]: evaluation panicked: a fold input must be non-optional
+  --> tests/suite/ui/fold_optional_node_field.rs:18:66
+   |
+18 | #[worth(fold = "stock.kit_mass", along = Line, node(Item::GRAMS, Item::PACKED), edge(Line::QUANTITY), summary = ExactSum<u8>)]
+   |                                                                  ^^^^^^^^^^^^ evaluation of `<Mass as worth_query_decl::WorthFold>::FOLD` failed inside this call
+   |
+note: inside `FieldRef::<Item, Option<i64>, 1>::fold_input`
+  --> src/row/field_ref.rs
+   |
+   |             field.admit_fold_input();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^
+note: inside `FieldDecl::admit_fold_input`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/mod.rs
+   |
+   | /         assert!(
+   | |             !self.shape.is_optional(),
+   | |             "a fold input must be non-optional"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/fold_optional_node_field.rs:17:10
+   |
+17 | #[derive(WorthFold)]
+   |          ^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

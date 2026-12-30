@@ -64,6 +64,14 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
         self.index
     }
 
+    #[doc(hidden)]
+    pub const fn fold_input(self) -> usize {
+        if let Some(field) = declared_field::<R>(self.index) {
+            field.admit_fold_input();
+        }
+        self.index()
+    }
+
     pub const fn index(self) -> usize {
         widen_index(self.index)
     }

@@ -1,0 +1,31 @@
+error[E0080]: evaluation panicked: a fold input must not be an additive set
+  --> tests/suite/ui/fold_additive_set_edge_field.rs:19:88
+   |
+19 | #[worth(fold = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY, Line::STEPS), summary = ExactSum<u8>)]
+   |                                                                                        ^^^^^^^^^^^ evaluation of `<Mass as worth_query_decl::WorthFold>::FOLD` failed inside this call
+   |
+note: inside `FieldRef::<Line, BTreeSet<i64>, 1>::fold_input`
+  --> src/row/field_ref.rs
+   |
+   |             field.admit_fold_input();
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^
+note: inside `FieldDecl::admit_fold_input`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/mod.rs
+   |
+   | /         assert!(
+   | |             self.members.is_none(),
+   | |             "a fold input must not be an additive set"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/fold_additive_set_edge_field.rs:18:10
+   |
+18 | #[derive(WorthFold)]
+   |          ^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

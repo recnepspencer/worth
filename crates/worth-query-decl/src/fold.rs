@@ -1,8 +1,8 @@
 //! One installed, typed fold per declaration. Only the two audience markers
 //! below may select a read door.
 use crate::{
-    EntityDecl, Error, Evaluation, FoldDisclosure, FoldMode, GraphLaw, ProducerDecl, Reduced,
-    RelationDecl, Value, WorthEntity, WorthRelation,
+    row::FieldDecl, EntityDecl, Error, Evaluation, FoldDisclosure, FoldMode, GraphLaw,
+    ProducerDecl, Reduced, RelationDecl, Value, WorthEntity, WorthRelation,
 };
 use std::any::TypeId;
 
@@ -57,6 +57,16 @@ pub struct FoldDecl {
     edge: &'static [usize],
 }
 
+/// The derive checks its own field handles. This covers any other caller.
+const fn admit_inputs(fields: &[FieldDecl], mut positions: &[usize]) {
+    while let [position, rest @ ..] = positions {
+        if let Some((_, [field, ..])) = fields.split_at_checked(*position) {
+            field.admit_fold_input();
+        }
+        positions = rest;
+    }
+}
+
 impl FoldDecl {
     #[doc(hidden)]
     pub const fn new<F: WorthFold>(
@@ -78,6 +88,8 @@ impl FoldDecl {
             edge.is_empty() || along.is_identifiable(),
             "edge fields require an identifiable relation"
         );
+        admit_inputs(FoldSubject::<F>::ENTITY.field_decls(), node);
+        admit_inputs(along.field_decls(), edge);
         let released = matches!(F::MODE, FoldMode::Releases { .. });
         assert!(
             released == <F::Audience as sealed::Audience>::RELEASED,

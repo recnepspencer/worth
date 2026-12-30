@@ -1,7 +1,8 @@
 //! Bind projections to the schema's placed field handles, including their owners.
 use crate::attr::Attrs;
 use proc_macro2::TokenStream;
-use quote::{format_ident, quote};
+use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{DeriveInput, Error, Path, Result};
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -55,6 +56,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let subject = quote!(<#along as ::worth_query_decl::WorthRelation>::From);
     let (nodes, read_node) = projection(&input.vis, &node_ty, subject, &node)?;
     let (edges, read_edge) = projection(&input.vis, &edge_ty, quote!(#along), &edge)?;
+    let node_inputs = inputs(&node);
+    let edge_inputs = inputs(&edge);
     Ok(quote! {
         #nodes
         #edges
@@ -70,12 +73,21 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Along = #along;
             type Audience = ::worth_query_decl::#audience;
             const FOLD: ::worth_query_decl::FoldDecl = ::worth_query_decl::FoldDecl::new::<Self>(
-                #name, #version, &[#(#node.index()),*], &[#(#edge.index()),*]);
+                #name, #version, &[#(#node_inputs),*], &[#(#edge_inputs),*]);
             fn project_node(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
             fn project_edge(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
         }
         const _: ::worth_query_decl::FoldDecl = <#ty as ::worth_query_decl::WorthFold>::FOLD;
     })
+}
+
+/// Each field's position, refused at the field itself when a fold cannot
+/// read it.
+fn inputs(fields: &[Path]) -> Vec<TokenStream> {
+    fields
+        .iter()
+        .map(|field| quote_spanned!(field.span()=> #field.fold_input()))
+        .collect()
 }
 
 fn projection(
