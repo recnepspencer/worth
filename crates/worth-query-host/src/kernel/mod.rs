@@ -17,6 +17,8 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod child_cutoff;
+pub(crate) use child_cutoff::{child_cutoff, retain_answer, Cut, Retention};
 mod frozen;
 mod pacer_kernel;
 mod review;

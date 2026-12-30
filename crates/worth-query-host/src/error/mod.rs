@@ -144,6 +144,8 @@ pub enum Error {
     },
     /// A memoized producer demanded an ancestor of its own computation.
     CyclicProducerDependency,
+    /// The canonical encoding of a question exceeds 4096 bytes.
+    QuestionTooLarge,
     /// A required producer refused the inputs a commit gave it, so the
     /// whole commit, with every output coupled to it, was refused.
     ProducerRefused {
@@ -242,6 +244,7 @@ impl fmt::Display for Error {
             Self::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
+            Self::QuestionTooLarge => f.write_str("encoded question exceeds 4096 bytes"),
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
             Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),

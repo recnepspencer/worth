@@ -135,6 +135,7 @@ pub use read::{
     NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading,
     ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
 };
+pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,

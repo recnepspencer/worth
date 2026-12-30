@@ -114,6 +114,24 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-query-host/src/read/memo/predicates.rs",
     "crates/worth-query-host/tests/suite/answer_line.rs",
 )
+CUTOFF_INPUTS = (
+    "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-host/src/builder.rs",
+    "crates/worth-query-host/src/compute/mod.rs",
+    "crates/worth-query-host/src/read/memo/evidence.rs",
+    "crates/worth-query-host/src/read/memo/dependencies.rs",
+    "crates/worth-query-host/src/memo/cached.rs",
+    "crates/worth-relational/tests/suite/readings.rs",
+    "crates/worth-query-host/src/kernel/child_cutoff.rs",
+    "crates/worth-query-host/src/read/memo/asked",
+    "crates/worth-query-host/src/schema/recipe.rs",
+    "crates/worth-query-host/src/read/memo/persisted.rs",
+    "crates/worth-query-host/src/memo/stored.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/asked",
+    "crates/worth-query-host/tests/suite/witnessed_rows/memos.rs",
+    "crates/worth-relational/src/readings",
+    "crates/worth-relational/src/memo/stored.rs",
+)
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
@@ -234,7 +252,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
     "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "split-lineage"),
-    "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
+    "host": ("child-cutoff", "verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
     "store": "proofs/quint/store/check_models.py",
@@ -487,6 +505,14 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
             verus.append("relational")
         if "relational" not in quint:
             quint.append("relational split-lineage")
+    if touches(changed, CUTOFF_INPUTS):
+        for project in ("HostSoundness", "composition/asked_answers"):
+            if project not in lean:
+                lean.append(project)
+        if "query_host" not in verus:
+            verus.append("query_host")
+        if "host" not in quint:
+            quint.append("host child-cutoff")
     return lean, verus, quint
 
 

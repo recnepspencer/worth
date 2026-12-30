@@ -180,6 +180,7 @@ impl Evidence {
         (from, publication): (CommitId, Option<u64>),
     ) -> Result<Option<Arc<Cached>>, Error> {
         let cached = Cached {
+            direct: None,
             identity: Default::default(),
             outside: Default::default(),
             publication,

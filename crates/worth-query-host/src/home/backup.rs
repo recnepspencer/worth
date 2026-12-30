@@ -23,6 +23,7 @@ pub(crate) fn lower(
         program,
         governed.policy().clone(),
         producers.settlement.clone(),
+        producers.recipes.clone(),
         (config.transitions, &outputs, rules),
     )
 }

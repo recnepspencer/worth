@@ -136,12 +136,14 @@ TRACES = [HERE / "readings.itf.json", HERE / "drive_session.itf.json", HERE / "o
 # (mode, module, property, run_quint.py arguments, verdict when passed, checker)
 Row = tuple[str, str, str, list[str], str, str]
 
-PARTS = ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes")
+PARTS = ("child-cutoff", "verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes")
 READS = {"Readings", "Delivery", "Memo", "Watch", "Aggregate"}
 
 
 def part_of(row: Row) -> str:
     mode, module = row[0], row[1]
+    if module.startswith(("ChildCutoff", "Cutoff")):
+        return "child-cutoff"
     if module == "StaleRelease":
         return "mutants-reads"
     if module in ("ForkSchedules", "SkipPostureFence", "StandingRelease", "ChangedOnly"):
@@ -237,7 +239,31 @@ def rows() -> list[Row]:
          ["trace", references, str(HERE / "standing_release.itf.json")],
          "replayed", "quint test (TypeScript), 1 sample"),
     ])
-    return table + replica_rows()
+    return table + replica_rows() + cutoff_rows()
+
+
+def cutoff_rows() -> list[Row]:
+    model = "ChildCutoff"
+    spec = str(HERE / "ChildCutoff.qnt")
+    sim = ["--samples", "5000", "--steps", "16"]
+    table = [("check", model, "safety",
+              ["check", spec, model, "safety", *sim, "--verify", "7", "--invariants-after"],
+              "holds", "quint run 5000 x 16, Apalache 7 steps")]
+    for scenario in ("Cut", "Revoke", "Saved", "Stop", "Cycle", "Eviction"):
+        prop = "witness" + scenario
+        args = ["witness", spec, model, prop, *sim]
+        table.append(("witness", model, prop, args, "reached", "quint run 5000 x 16"))
+    for mutant, prop, bound in [
+        ("CutoffStale", "NoStaleRelease", "7"), ("CutoffRevoked", "NoRevokedRelease", "4"),
+        ("CutoffOrphan", "NoOrphanParent", "3"), ("CutoffStop", "StoppedLeavesNothing", "3"),
+        ("CutoffWait", "NoWaitCycle", "2"),
+    ]:
+        args = ["refute", spec, mutant, prop, "--verify", bound, "--invariants-after"]
+        table.append(("refute", mutant, prop, args, "refuted", f"Apalache {bound} steps"))
+    trace = HERE / "child_cutoff.itf.json"
+    args = ["trace", spec, str(trace), "--module", "CutoffTrace"]
+    table.append(("trace", "CutoffTrace", trace.name, args, "replayed", "quint test"))
+    return table
 
 
 def main(argv: list[str]) -> int:
