@@ -133,9 +133,9 @@ impl<P> PinnedSnapshot<P> {
     /// What required check `W` concluded about its own `subject`. Only a
     /// proof this reader may see is [`CheckVerdict::Pass`]: a check that has
     /// not settled there, or whose answer is withheld, is
-    /// [`CheckVerdict::NotRun`], and one this read had no budget left to
-    /// fetch is [`CheckVerdict::Stopped`]. [`Error::NotFound`] when the
-    /// subject's row does not exist or is invisible to the reader.
+    /// [`CheckVerdict::NotRun`], and one whose read was itself stopped is
+    /// [`CheckVerdict::Stopped`]. [`Error::NotFound`] when the subject's row
+    /// does not exist or is invisible to the reader.
     #[inline]
     pub fn check<W: WorthCheck>(
         &self,

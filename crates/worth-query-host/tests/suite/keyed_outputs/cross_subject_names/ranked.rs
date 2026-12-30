@@ -38,7 +38,12 @@ fn racks(plans: [&str; 3]) -> (Home<Racks>, Session<Racks>, Vec<EntityRef<Rack>>
         })
         .produce_rows::<Load>(|r, id, rows| {
             let plan = r.field(id, Rack::PARCELS)?;
-            stow(rows, r.field(id, Rack::HEIGHT)?, plan.as_str(), false)
+            Ok(stow(
+                rows,
+                r.field(id, Rack::HEIGHT)?,
+                plan.as_str(),
+                false,
+            )?)
         })
         .open()
         .unwrap();
@@ -164,7 +169,12 @@ fn a_late_name_donor_holds_its_readers() {
             .footprint(Rack::HEIGHT, |_| worth_query_decl::Footprint::Keys(vec![1]))
             .produce_rows::<Load>(|r, id, rows| {
                 let plan = r.field(id, Rack::PARCELS)?;
-                stow(rows, r.field(id, Rack::HEIGHT)?, plan.as_str(), false)
+                Ok(stow(
+                    rows,
+                    r.field(id, Rack::HEIGHT)?,
+                    plan.as_str(),
+                    false,
+                )?)
             })
             .open()
             .unwrap()

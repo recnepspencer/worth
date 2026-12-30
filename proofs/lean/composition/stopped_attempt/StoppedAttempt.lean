@@ -72,7 +72,7 @@ Unmodeled Rust paths
   compares with a serial run. Parallel sibling isolation, covered by the Rust memo witness.
 
 Rust witnesses:
-  crates/worth-relational/tests/suite/refusal_reporting.rs::author_visibility_and_fault_order_replay_the_proved_vector
+  crates/worth-home/tests/suite/refusal_authors.rs::a_refused_commit_replays_the_proved_refusal_vector
   crates/worth-query-decl/tests/suite/producer_refusals.rs::disclosed_checks_replay_the_proved_vector
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
   crates/worth-query-host/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector

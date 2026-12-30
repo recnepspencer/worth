@@ -52,7 +52,7 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 19>>` is
 note: required by a bound in `ProducerReads::<'_, C>::exists`
   --> src/produce/dispatch.rs
    |
-   |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced>
+   |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ------ required by a bound in this associated function
    |     where
    |         C: d::ReadsPresence<E>,

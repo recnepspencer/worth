@@ -20,12 +20,12 @@ use crate::suite::fixture::PlanKey;
 use worth_id::EntityId;
 use worth_query_decl::{
     worth_program, Action, BoundedString, BranchAuthorization, Declares, Emits, Entity, EntityRef,
-    Footprint, Producer, Query, RebacPolicy, WorthAction, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    Footprint, NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthNameDiscriminator,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Committed, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, RamDisk,
-    RamMedia, RowSet, Run, Session, Unproduced,
+    Acted, Committed, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, ProducerStop,
+    RamDisk, RamMedia, RowSet, Run, Session, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -132,7 +132,7 @@ pub(super) fn text<const N: usize>(value: &str) -> BoundedString<N> {
 }
 
 /// Emit `plan` for a member of `frame`.
-pub(super) fn lay<W>(rows: &mut RowSet<W>, plan: &str) -> Result<(), Unproduced>
+pub(super) fn lay<W>(rows: &mut RowSet<W>, plan: &str) -> Result<(), ProducerStop>
 where
     W: WorthProducer + Emits<Stud>,
 {
@@ -176,7 +176,7 @@ pub(super) fn layout(
     r: &mut worth_query_host::ProducerReads<'_, Layout>,
     id: EntityRef<Member>,
     rows: &mut RowSet<Layout>,
-) -> Result<u64, Unproduced> {
+) -> Result<u64, Unproduced<NoRefusal>> {
     lay(rows, r.field(id, Member::PLAN)?.as_str())?;
     let mut total = r.field(id, Member::BIAS)?;
     if let Some(host) = r.field(id, Member::HOST)?

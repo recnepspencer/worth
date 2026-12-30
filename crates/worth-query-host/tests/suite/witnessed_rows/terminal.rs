@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
     Ability, Below, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Reached, Reading, Run,
-    Session, UndecidedReason, Unproduced,
+    Session, UndecidedReason,
 };
 
 #[derive(WorthSchema)]
@@ -47,8 +47,15 @@ pub struct Children;
 #[worth(index = "tree.views", on = View, ordered(root))]
 pub struct Views;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "tree.unplaced")]
+pub enum Unplaced {
+    #[worth(say = "unknown offset")]
+    UnknownOffset,
+}
+
 #[derive(WorthPathProducer)]
-#[worth(paths = "tree.place", root = Root, start = Root::CONTAINER, inward = Inner,
+#[worth(paths = "tree.place", refusal = Unplaced, root = Root, start = Root::CONTAINER, inward = Inner,
     steps = Members, row = Path, max_depth = 4, reads(Step::OFFSET))]
 pub struct Place;
 
@@ -122,7 +129,7 @@ fn open(disk: &RamDisk, runs: &Arc<Mutex<Runs>>) -> Home<Tree> {
             paths.lock().unwrap().paths += 1;
             let offset = reads.field(at.step, Step::OFFSET)?;
             if offset < 0 {
-                return Err(Unproduced::refused("unknown offset"));
+                return Err(Unplaced::UnknownOffset.into());
             }
             Ok(Some(Reached {
                 row: PathOpen { offset },
@@ -279,7 +286,9 @@ fn missing_targets_stay_at_the_root_and_refusals_reach_only_matching_children() 
     assert_eq!(cause(items.paths[0]), UndecidedReason::MissingTerminal);
     assert_eq!(
         cause(items.paths[1]),
-        UndecidedReason::Refused("unknown offset".into())
+        UndecidedReason::Refused(
+            worth_relational::Refusal::encode(&Unplaced::UnknownOffset).unwrap()
+        )
     );
     for child in items.children {
         let (rows, gaps) = pin.pairs_of_right::<List>(child).unwrap().into_parts();

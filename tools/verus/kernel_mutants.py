@@ -459,7 +459,12 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
     ("relational: refusal ignores a newly observed stop", "relational", "refusal_verdict.rs",
      "if let Some(stop) = observed", "if let Some(stop) = latched"),
     ("relational: refusal passes a withheld check", "relational", "../../../worth-query-decl/src/verdict.rs",
-     "None => CheckVerdict::NotRun", "None => CheckVerdict::Pass"),
+     "CheckVerdict::NotApplicable,\n            None => CheckVerdict::NotRun",
+     "CheckVerdict::NotApplicable,\n            None => CheckVerdict::Pass"),
+    *[(f"relational: refusal concludes {state} from no checks", "relational", "../../../worth-query-decl/src/verdict.rs",
+       "Some(verdict) => verdict,\n            None => CheckVerdict::NotRun",
+       f"Some(verdict) => verdict,\n            None => CheckVerdict::{state}")
+      for state in ("Pass", "NotApplicable")],
     ("relational: refusal passes undecided evidence", "relational", "../../../worth-query-decl/src/verdict.rs",
      "Some(Verdict::Undecided(_)) => CheckVerdict::Undecided", "Some(Verdict::Undecided(_)) => CheckVerdict::Pass"),
     *[(f"relational: refusal aggregates {state} as Pass", "relational", "../../../worth-query-decl/src/verdict.rs",

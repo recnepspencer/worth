@@ -16,7 +16,7 @@ use std::time::Duration;
 use worth_query_decl::{Declares, Query, WorthQuery};
 use worth_query_host::{
     Acted, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, Rights, RowDelta,
-    Run, Session,
+    Run, Session, Stop,
 };
 
 use super::fixture::{
@@ -221,8 +221,8 @@ fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
                     .unwrap();
             }
             assert_eq!(
-                page.try_poll().unwrap_err().stop(),
-                Some(ExecutionStop::BudgetExceeded)
+                page.try_poll().unwrap_err().interruption(),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
             );
             let attempts = page.stats().evaluations;
             assert_eq!(page.poll(), Seen::Pending);

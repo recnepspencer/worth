@@ -458,6 +458,6 @@ impl Error {
         if let Self::Exec(error) = self {
             return Some(crate::Stop::Execution(error.stop()));
         }
-        matches!(self, Self::Store(_)).then_some(crate::Stop::Storage)
+        matches!(self, Self::Store(_) | Self::CorruptBlob { .. }).then_some(crate::Stop::Storage)
     }
 }

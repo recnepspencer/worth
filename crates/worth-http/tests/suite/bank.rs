@@ -238,8 +238,10 @@ pub fn world(
         },
     )?;
     routes.action::<Update, Json>("/refuse", |_, _| {
-        Err(worth_query_host::Error::ProducerRefused {
-            reason: "hidden".into(),
+        Err(worth_query_host::Error::DerivedField {
+            row: "hidden",
+            field: "hidden",
+            cause: worth_query_decl::FormulaCause::Overflow,
         }
         .into())
     })?;

@@ -1,5 +1,6 @@
 //! Structural storage through the consumer facades, including an imported child.
 mod on_hand;
+mod order_check;
 mod pick_order;
 mod waves;
 mod zones;
@@ -180,7 +181,16 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
                 })
                 .and_then(Acted::executed)
                 .unwrap_err();
-            assert!(refused.to_string().contains("labels"), "{refused}");
+            assert!(
+                matches!(
+                    refused,
+                    worth_query_host::Error::ProducerDefect {
+                        defect: worth_query_host::ProducerDefect::Undeclared,
+                        ..
+                    }
+                ),
+                "{refused}"
+            );
             assert_eq!(s.pin().unwrap().commit(), head);
         }
         (a, b, bin, first)

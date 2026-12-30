@@ -2,7 +2,7 @@
 #![forbid(unsafe_code)]
 
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
-use worth_query_decl::{worth_part, EntityRef, WorthProducer, WorthSchema};
+use worth_query_decl::{worth_part, EntityRef, ProducerRefusal, WorthProducer, WorthSchema};
 use worth_query_host::{
     Disclosed, Error, PartBuilder, PinnedSnapshot, ProducerReads, Reading, Unproduced,
 };
@@ -14,8 +14,17 @@ pub struct Seat {
     pub bore: i64,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "cad.clearance_refusal")]
+pub enum ClearanceRefusal {
+    #[worth(say = "the body has no diameter")]
+    MissingDiameter,
+    #[worth(say = "a bore of {bore} has no clearance around {diameter}")]
+    Overflow { bore: i64, diameter: i64 },
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
+#[worth(producer = "cad.clearance", refusal = ClearanceRefusal, subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
 pub struct Clearance;
 
 #[derive(WorthProducer)]
@@ -32,15 +41,14 @@ worth_part! {
 pub fn clearance(
     reads: &mut ProducerReads<'_, Clearance>,
     seat: EntityRef<Seat>,
-) -> Result<i64, Unproduced> {
+) -> Result<i64, Unproduced<ClearanceRefusal>> {
     let body = reads.field(seat, Seat::BODY)?;
     let diameter = reads
         .output::<Diameter>(body)?
-        .ok_or_else(|| Unproduced::refused("missing diameter"))?;
-    reads
-        .field(seat, Seat::BORE)?
-        .checked_sub(diameter)
-        .ok_or_else(|| Unproduced::refused("clearance overflow"))
+        .ok_or(ClearanceRefusal::MissingDiameter)?;
+    let bore = reads.field(seat, Seat::BORE)?;
+    let clearance = bore.checked_sub(diameter);
+    Ok(clearance.ok_or(ClearanceRefusal::Overflow { bore, diameter })?)
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {

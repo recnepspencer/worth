@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use worth_query_host::{
-    ChargedBytes, Confined, Error, ExecutionStop, Home, JobContext, Reading, Work,
+    ChargedBytes, Confined, Error, ExecutionStop, Home, JobContext, Reading, Stop, Work,
 };
 
 use super::program::{assembly, report, request, workers, Assembly, Measure, Report};
@@ -104,13 +104,13 @@ fn a_run_ahead_that_did_not_count_leaves_no_grandchild_to_find_for_free() {
                 .unwrap();
             let ran = job.run(|ctx| family(ctx, durable.then_some(&home), below, count));
             ran.map(|(answer, ledger)| (answer, ledger.work_units()))
-                .map_err(|error| error.stop())
+                .map_err(|error| error.interruption())
         };
         for units in [5, 6, 7, 8] {
             let serial = run(0, units);
             let expected = match units {
                 7.. => Ok((7, 7)),
-                _ => Err(Some(ExecutionStop::BudgetExceeded)),
+                _ => Err(Some(Stop::Execution(ExecutionStop::BudgetExceeded))),
             };
             assert_eq!(serial, expected, "{below:?} in {units} units");
             assert_eq!(run(2, units), serial, "{below:?} in {units} units");
@@ -162,8 +162,8 @@ fn a_demand_repeated_after_a_refused_batch_pays_for_what_ran_ahead_of_it() {
                 // A scope that cannot pay settles nothing.
                 let scope = budget(1, 1 << 20);
                 let refused = work.nested(scope, |work| batch(work, &[[2]]));
-                let stop = Some(ExecutionStop::NestedBudgetExceeded);
-                assert_eq!(refused.unwrap_err().stop(), stop);
+                let stop = Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded));
+                assert_eq!(refused.unwrap_err().interruption(), stop);
                 assert_eq!(batch(work, &[[2]])?, [3]);
                 // Paid for once, it is free again.
                 Ok(batch(work, &[[2], [3]])?.iter().sum())
@@ -215,8 +215,8 @@ fn scoped(
                 match answers {
                     Ok(answers) => Ok(answers.iter().sum()),
                     Err(error) => {
-                        let stop = Some(ExecutionStop::NestedBudgetExceeded);
-                        assert_eq!(error.stop(), stop);
+                        let stop = Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded));
+                        assert_eq!(error.interruption(), stop);
                         Ok(0)
                     }
                 }
@@ -266,7 +266,7 @@ fn an_answer_over_the_requests_spent_budget_is_not_kept_for_the_next() {
             })
         })
     };
-    let stop = Some(ExecutionStop::BudgetExceeded);
-    assert_eq!(ask(2).unwrap_err().stop(), stop);
+    let stop = Some(Stop::Execution(ExecutionStop::BudgetExceeded));
+    assert_eq!(ask(2).unwrap_err().interruption(), stop);
     assert_eq!(ask(9).unwrap().0, 5);
 }

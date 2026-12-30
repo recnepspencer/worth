@@ -3,7 +3,7 @@
 //! once; commit diffs name the rows that changed.
 
 use worth_query_host::{
-    Ability, Acted, ChangeKind, Error, Grant, GrantTarget, Rights, Run, RunKey, MAIN,
+    Ability, Acted, ChangeKind, Error, Grant, GrantTarget, Rights, Run, RunKey, Stop, MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
@@ -209,10 +209,16 @@ fn ordered_children_share_cancellation_and_the_run_budget() {
             child.checkpoint()?;
             Ok::<_, Error>(item)
         });
-        assert_eq!(pending.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+        assert_eq!(
+            pending.unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled))
+        );
         Ok(())
     });
-    assert_eq!(stopped.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        stopped.unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
     let fresh = launch(CancellationSource::new().token());
     let (_, ledger) = fresh
         .run(|ctx| {
@@ -230,7 +236,7 @@ fn ordered_children_share_cancellation_and_the_run_budget() {
             .map_ordered(&[3, 4], |child, _| child.charge(2, ChargedBytes::ZERO))?)
     });
     assert_eq!(
-        over.unwrap_err().stop(),
-        Some(ExecutionStop::BudgetExceeded)
+        over.unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
 }

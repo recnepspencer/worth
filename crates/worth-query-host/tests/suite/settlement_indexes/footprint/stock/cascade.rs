@@ -181,7 +181,7 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
         let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
         let home =
             Home::<Workshop>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-                .produce::<Offset>(|r, id| r.field(id, Line::POSITION))
+                .produce::<Offset>(|r, id| Ok(r.field(id, Line::POSITION)?))
                 .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap()))
                 .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
                 .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())

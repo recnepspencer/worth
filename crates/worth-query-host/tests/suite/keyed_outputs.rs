@@ -15,11 +15,11 @@ mod reference_keys;
 use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Committed, Error, Home, RamDisk, RamMedia, Run, Session, Unproduced, MAIN,
+    Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -65,8 +65,15 @@ pub struct Itemize;
 #[worth(producer = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
 pub struct Bill;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "billing.untaxed")]
+pub enum Untaxed {
+    #[worth(say = "zero charge")]
+    ZeroCharge,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "billing.tax", subject = Charge, output = u64, reads(Charge::TOTAL))]
+#[worth(producer = "billing.tax", refusal = Untaxed, subject = Charge, output = u64, reads(Charge::TOTAL))]
 pub struct Tax;
 #[derive(WorthProducer)]
 #[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge::TOTAL))]
@@ -133,7 +140,7 @@ fn open(disk: &RamDisk) -> Home<Billing> {
         .produce::<Tax>(|reads, id| {
             let total = reads.field(id, Charge::TOTAL)?;
             if total == 0 {
-                return Err(Unproduced::refused("zero charge"));
+                return Err(Untaxed::ZeroCharge.into());
             }
             Ok(total / 10)
         })
@@ -297,13 +304,16 @@ fn duplicate_local_keys_unique_collisions_and_late_refusals_publish_nothing() {
     };
     assert!(matches!(
         change(&s, invoice, Invoice::REVISION, 2),
-        Err(Error::ProducerRefused { .. })
+        Err(Error::ProducerDefect {
+            defect: ProducerDefect::InvalidEmission,
+            ..
+        })
     ));
     check();
     assert!(change(&s, other, Invoice::OFFSET, 1).is_err());
     check();
     assert!(
-        matches!(change(&s, invoice, Invoice::PRICE, 0), Err(Error::ProducerRefused { reason }) if reason.contains("zero charge"))
+        matches!(change(&s, invoice, Invoice::PRICE, 0), Err(Error::ProducerRefused(refused)) if refused.of::<Tax>().unwrap().unwrap() == Untaxed::ZeroCharge)
     );
     check();
     change(&s, other, Invoice::OFFSET, 6).unwrap();

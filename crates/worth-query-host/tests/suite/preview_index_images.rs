@@ -124,7 +124,7 @@ fn review(probe: Probe) {
         .footprint(Other::RANK, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Extra>(|r, id| r.field(id, Other::RANK))
+        .produce::<Extra>(|r, id| Ok(r.field(id, Other::RANK)?))
         .produce_rows::<Scatter>(|r, id, rows| {
             let left = r.field(id, Contribution::LEFT)?;
             let def = r.field(id, Contribution::DEFINITION)?;

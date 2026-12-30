@@ -171,7 +171,10 @@ fn reference_stop_discards_private_claims_and_renewed_work_retries() {
             let Err(error) = result else {
                 panic!("stopped action committed")
             };
-            assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+            assert_eq!(
+                error.interruption(),
+                Some(worth_query_host::Stop::Execution(ExecutionStop::Cancelled))
+            );
             assert_eq!(home.branch(MAIN).unwrap().head, head);
             stop.lock().unwrap().take();
             attempt(&CancellationSource::new()).unwrap().0
@@ -273,8 +276,10 @@ fn disclosure_twins_ten_thousand_hidden_references_do_not_move_the_commit_budget
         let head = home.branch(MAIN).unwrap().head;
         let error = commit(exact - 1).unwrap_err();
         assert_eq!(
-            error.stop(),
-            Some(ExecutionStop::BudgetExceeded),
+            error.interruption(),
+            Some(worth_query_host::Stop::Execution(
+                ExecutionStop::BudgetExceeded
+            )),
             "{error:?}"
         );
         assert_eq!(home.branch(MAIN).unwrap().head, head);

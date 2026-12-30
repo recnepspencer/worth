@@ -193,12 +193,12 @@ impl Cohort {
         &mut self,
         tx: &mut Tx,
         work: &Work,
-        latched: Option<worth_exec::Error>,
+        latched: Option<Error>,
     ) -> Result<(), Error> {
         let mut hidden = None;
         for ((_, subject, output, _), refused) in std::mem::take(&mut self.refusals) {
             let author = Author { subject, output };
-            let observed = work.checkpoint().err();
+            let observed = work.checkpoint().err().map(Error::Exec);
             let stopped = latched.is_some() || observed.is_some();
             let seen = !stopped && Self::sees(tx, author)?;
             let observed_by = match &refused {
@@ -210,8 +210,14 @@ impl Cohort {
                 None => (author, None),
             };
             let visible = |of| of == author && seen;
-            match report_refusal(latched, observed, reader, upstream, visible) {
-                RefusalReport::Stopped(stop) => return Err(Error::Exec(stop)),
+            match report_refusal(
+                latched.as_ref(),
+                observed.as_ref(),
+                reader,
+                upstream,
+                visible,
+            ) {
+                RefusalReport::Stopped(stop) => return Err(stop.clone()),
                 RefusalReport::Decode(author) => {
                     return Err(match refused {
                         Refused::Law(error) => error,

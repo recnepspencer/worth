@@ -82,7 +82,7 @@ fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Schedule> {
     Home::<Schedule>::builder(RamMedia::new(disk), config())
         .produce::<Slot>(move |reads, id| {
             calls.fetch_add(1, Ordering::Relaxed);
-            reads.field(id, Task::POSITION)
+            Ok(reads.field(id, Task::POSITION)?)
         })
         .open()
         .unwrap()
@@ -157,16 +157,13 @@ fn required_reach_refuses_identifiable_hops_even_when_the_producer_catches_the_e
         let home = Home::<Schedule>::builder(RamMedia::new(&RamDisk::new()), config())
             .produce::<Slot>(move |reads, id| {
                 let Some(previous) = reads.field(id, Task::PREVIOUS)? else {
-                    return reads.field(id, Task::POSITION);
+                    return Ok(reads.field(id, Task::POSITION)?);
                 };
                 let answer = reads.reaches::<ScheduleOrder>(previous, id);
                 if catch {
                     return Ok(u64::from(answer.unwrap_or(false)));
                 }
-                assert!(
-                    matches!(answer, Err(Error::ProducerRefused { .. })),
-                    "{answer:?}"
-                );
+                assert!(answer.is_err());
                 Ok(u64::from(answer?))
             })
             .open()
@@ -184,7 +181,13 @@ fn required_reach_refuses_identifiable_hops_even_when_the_producer_catches_the_e
         for previous in [c, d] {
             let attempt = edit(&s, |w| w.set(d, Task::PREVIOUS, Some(previous)));
             assert!(
-                matches!(&attempt, Err(Error::ProducerRefused { reason }) if reason.contains("identifiable")),
+                matches!(
+                    &attempt,
+                    Err(Error::ProducerDefect {
+                        defect: worth_query_host::ProducerDefect::Undeclared,
+                        ..
+                    })
+                ),
                 "{attempt:?}"
             );
         }

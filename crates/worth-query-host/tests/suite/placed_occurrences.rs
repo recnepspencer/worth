@@ -11,13 +11,13 @@ mod settled_summaries;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
-    FollowPath, Landing, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox, Violation,
-    WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex, WorthMultikeyIndex,
-    WorthProducer, WorthSchema,
+    FollowPath, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex,
+    WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session,
-    Unproduced, Value, MAIN,
+    Acted, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session, Value,
+    MAIN,
 };
 
 use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -109,18 +109,32 @@ pub struct Volumes;
 #[worth(index = "fleet.readiness", on = Placed, ordered(ready))]
 pub struct Readiness;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "fleet.unsolved")]
+pub enum Unsolved {
+    #[worth(say = "no solid of size 0")]
+    Empty,
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.solve", subject = Definition, output = bool, emits(SolidState, StateOf), reads(Definition::{RECIPE, SIZE}))]
+#[worth(producer = "fleet.solve", refusal = Unsolved, subject = Definition, output = bool, emits(SolidState, StateOf), reads(Definition::{RECIPE, SIZE}))]
 pub struct Solve;
 
 #[derive(WorthProducer)]
 #[worth(producer = "fleet.place", subject = Occurrence, output = bool, linked(Instantiates, StateOf, SolidState::BOUNDS), linked(Instantiates, StateOf, SolidState::READY), emits(Placed, PlacementOf), reads(Occurrence::{NUMBER, X}))]
 pub struct Place;
 
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "fleet.undrawn")]
+pub enum Undrawn {
+    #[worth(say = "the sheet is out of date")]
+    OutOfDate,
+}
+
 /// Stamps a sheet stating what the placement it shows holds, which itself
 /// follows a solid state.
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.draw", subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
+#[worth(producer = "fleet.draw", refusal = Undrawn, subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
 pub struct Draw;
 
 #[derive(WorthAction)]
@@ -206,7 +220,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
                 return Ok(false);
             };
             if size == 0 {
-                return Err(Unproduced::refused("no solid of size 0"));
+                return Err(Unsolved::Empty.into());
             }
             let state = rows.put(
                 Ordinal(0),
@@ -243,7 +257,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             let ready = reads.linked_through::<Shows, PlacementOf, _, _>(id, Placed::READY)?;
             let stated = reads.field(id, Sheet::READY)?;
             if ready != Some(stated) {
-                return Err(Unproduced::refused("the sheet is out of date"));
+                return Err(Undrawn::OutOfDate.into());
             }
             rows.put(Ordinal(0), NewStamp { ready: stated })?;
             Ok(stated == 1)

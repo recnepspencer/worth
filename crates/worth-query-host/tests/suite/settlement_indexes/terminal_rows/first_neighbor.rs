@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::{ProducerReads, Unproduced};
+use worth_query_host::{ProducerReads, ProducerStop};
 
 fn election<
     C: worth_query_decl::ReadsField<Marker, { Marker::TIME.position() }>
@@ -9,14 +9,11 @@ fn election<
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Marker>,
     expected: [i64; 2],
-) -> Result<u64, Unproduced> {
+) -> Result<u64, ProducerStop> {
     if reads.field(id, Marker::TIME)? != 15 {
         return Ok(0);
     }
     let track = reads.field(id, Marker::TRACK)?;
-    assert!(reads
-        .probe_first::<Moments>(track, &IndexProbe::Exact(Value::Int(12)))
-        .is_err());
     let probes = [
         IndexProbe::pred([Value::Int(14)]),
         IndexProbe::succ([Value::Int(17)]),
@@ -35,16 +32,8 @@ fn election<
 #[test]
 fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key() {
     let home = builder(&RamDisk::new(), 8)
-        .produce::<Label>(|reads, id| election(reads, id, [10, 20]))
-        .produce_rows::<Partition>(|reads, id, _| {
-            if reads.field(id, Marker::TIME)? == 15 {
-                let track = reads.field(id, Marker::TRACK)?;
-                assert!(reads
-                    .probe_first::<Windows>(track, &IndexProbe::Stab(Value::Int(12)))
-                    .is_err());
-            }
-            election(reads, id, [11, 19])
-        })
+        .produce::<Label>(|reads, id| Ok(election(reads, id, [10, 20])?))
+        .produce_rows::<Partition>(|reads, id, _| Ok(election(reads, id, [11, 19])?))
         .open()
         .unwrap()
         .0;
@@ -74,4 +63,52 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
         .unwrap();
     assert_eq!(pin.produced::<Label>(reader).unwrap(), Some(1));
     assert_eq!(pin.produced::<Partition>(reader).unwrap(), Some(1));
+}
+
+/// Only a neighbour probe has a nearest row to elect. The callback catches
+/// every other shape, and its commit still refuses.
+#[test]
+fn only_a_neighbour_probe_elects_a_first_row() {
+    for stab in [false, true] {
+        let home = builder(&RamDisk::new(), 8)
+            .produce::<Label>(|_, _| Ok(0))
+            .produce_rows::<Partition>(move |reads, id, _| {
+                let track = reads.field(id, Marker::TRACK)?;
+                let first = if stab {
+                    let probe = IndexProbe::Stab(Value::Int(12));
+                    reads.probe_first::<Windows>(track, &probe).is_err()
+                } else {
+                    let probe = IndexProbe::Exact(Value::Int(12));
+                    reads.probe_first::<Moments>(track, &probe).is_err()
+                };
+                assert!(first);
+                Ok(0)
+            })
+            .open()
+            .unwrap()
+            .0;
+        let who = principal(&home, "writer", EDITOR);
+        let s = home.session(who).unwrap();
+        let before = s.pin().unwrap().commit();
+        let refused = s
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                let track = d.insert(Track {
+                    calendar: 1,
+                    support: 1,
+                })?;
+                d.insert(booking(track, 1, 10, 20, 0.1))
+            })
+            .and_then(Acted::executed);
+        assert!(
+            matches!(
+                refused,
+                Err(Error::ProducerDefect {
+                    producer: Partition::NAME,
+                    ..
+                })
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(s.pin().unwrap().commit(), before);
+    }
 }

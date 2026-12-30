@@ -8,7 +8,6 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, DerivedReport, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run, Stamp,
-    Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -73,10 +72,7 @@ fn open(disk: &RamDisk, workers: usize) -> Home<Ledger> {
             entries.push(id);
             entries
                 .into_iter()
-                .map(|entry| {
-                    r.output::<Posted>(entry)?
-                        .ok_or_else(|| Unproduced::refused("missing entry"))
-                })
+                .map(|entry| Ok(r.output::<Posted>(entry)?.expect("a settled entry")))
                 .collect()
         })
         .open()
@@ -263,7 +259,13 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
             d.set(a, Entry::CARRY, Some(target))
         });
         assert!(
-            matches!(forward, Err(Error::ProducerRefused { .. })),
+            matches!(
+                forward,
+                Err(Error::ProducerDefect {
+                    defect: worth_query_host::ProducerDefect::OutOfOrder,
+                    ..
+                })
+            ),
             "{forward:?}"
         );
     }
@@ -271,7 +273,13 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
         d.set(a, Entry::CARRY, Some(b))?;
         d.set(b, Entry::CARRY, Some(a))
     });
-    assert!(matches!(cycle, Err(Error::ProducerRefused { .. })));
+    assert!(matches!(
+        cycle,
+        Err(Error::ProducerDefect {
+            defect: worth_query_host::ProducerDefect::OutOfOrder,
+            ..
+        })
+    ));
     session
         .act::<Write, _>(Run::Fresh, who, None, |d| {
             d.set(a, Entry::POSITION, 2)?;
@@ -284,7 +292,13 @@ fn ties_and_forward_references_refuse_the_whole_commit_but_swaps_are_atomic() {
         .and_then(Acted::executed)
         .unwrap();
     let reversed = session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(b, Entry::POSITION, 3));
-    assert!(matches!(reversed, Err(Error::ProducerRefused { .. })));
+    assert!(matches!(
+        reversed,
+        Err(Error::ProducerDefect {
+            defect: worth_query_host::ProducerDefect::OutOfOrder,
+            ..
+        })
+    ));
     assert_eq!(
         session.pin().unwrap().produced::<Statement>(a).unwrap(),
         Some(vec![2, 3])
@@ -350,7 +364,13 @@ fn catching_a_same_stage_self_read_cannot_publish_a_default() {
             let account = d.insert(Account { number: 1 })?;
             d.insert(entry(account, 1, 2))
         });
-    assert!(matches!(refused, Err(Error::ProducerRefused { .. })));
+    assert!(matches!(
+        refused,
+        Err(Error::ProducerDefect {
+            defect: worth_query_host::ProducerDefect::OutOfOrder,
+            ..
+        })
+    ));
 }
 
 #[test]
@@ -361,7 +381,7 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
         })
         .produce::<Posted>(|r, id| {
             let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
-            r.field(source, Entry::AMOUNT)
+            Ok(r.field(source, Entry::AMOUNT)?)
         })
         .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()
@@ -385,5 +405,11 @@ fn authored_peer_fields_obey_the_same_rank_boundary() {
     );
     let refused =
         session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(a, Entry::CARRY, Some(b)));
-    assert!(matches!(refused, Err(Error::ProducerRefused { .. })));
+    assert!(matches!(
+        refused,
+        Err(Error::ProducerDefect {
+            defect: worth_query_host::ProducerDefect::OutOfOrder,
+            ..
+        })
+    ));
 }

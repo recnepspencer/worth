@@ -107,6 +107,7 @@ mod suite {
     mod graph_and_names;
     mod graph_walks;
     mod head_token_disclosure;
+    mod hidden_refusals;
     mod history_tree;
     mod history_vectors;
     mod home_reads_and_nonces_in_actions;
@@ -207,6 +208,7 @@ mod suite {
     mod steward_governance;
     mod stock_movement;
     mod stockroom;
+    mod stored_checks;
     mod tier_one_producers;
     mod topological_ranks;
     mod transition_gates;

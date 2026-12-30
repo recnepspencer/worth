@@ -11,7 +11,7 @@ use std::sync::{
     Condvar,
 };
 use std::time::Duration;
-use worth_query_host::{Acted, Run};
+use worth_query_host::{Acted, ProducerStop, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cut.contribution", disclosed_with = Frame)]
@@ -156,10 +156,12 @@ fn checked<
     r: &mut ProducerReads<'_, C>,
     part: EntityRef<Part>,
     named: bool,
-) -> Result<u64, Unproduced> {
-    if r.name_of::<Parts>(part.id())?.is_some() != named {
-        return Err(Unproduced::refused("unsettled part name"));
-    }
+) -> Result<u64, ProducerStop> {
+    assert_eq!(
+        r.name_of::<Parts>(part.id())?.is_some(),
+        named,
+        "a part is read with its name settled"
+    );
     r.field(part, Part::POSITION)
 }
 
@@ -179,9 +181,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             let position = r.field(id, Contribution::POSITION)?;
             if position != 0 {
                 let stock = r.earlier().subjects()?[0];
-                if r.earlier().output::<Discover>(stock)? != Some(0) {
-                    return Err(Unproduced::refused("missing stock discovery"));
-                }
+                assert_eq!(r.earlier().output::<Discover>(stock)?, Some(0));
             }
 
             rows.put(PlanKey::word("feature"), NewFeatureRow { position })?;
@@ -215,7 +215,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
         })
         .produce::<MemberSummary>(move |r, id| {
             let part = r.outgoing::<PartOf>(id)?[0];
-            checked(r, part, named)
+            Ok(checked(r, part, named)?)
         })
         .produce::<ProjectMemberBoundary>(|r, id| Ok(r.output::<Instance>(id)?.unwrap()))
         .produce::<NamedSupport>(|r, id| Ok(r.output::<Instance>(id)?.unwrap()))

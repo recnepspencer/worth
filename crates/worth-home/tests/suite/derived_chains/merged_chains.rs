@@ -4,7 +4,7 @@ use super::super::fixture::unbounded_work;
 use super::*;
 use std::sync::Mutex;
 use worth_home::ForkNote;
-use worth_relational::{DurabilityPolicy, Resolutions};
+use worth_relational::{DurabilityPolicy, Resolutions, Stop};
 
 type Ran = Arc<Mutex<Vec<EntityId>>>;
 
@@ -120,7 +120,10 @@ fn a_stopped_drag_cannot_replace_the_last_settled_gesture_head() {
     tx.put(links[0], VALUE, int(77)).unwrap();
     tx.set_budget(ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::MAX));
     let error = home.commit(tx).into_result().unwrap_err();
-    assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
     assert_eq!(home.branch(gesture).unwrap().head(), head);
     take(&ran);
     home.adopt_gesture(gesture, worth_home::ReplayActor::System, None)
@@ -247,8 +250,8 @@ fn a_merge_cannot_shed_the_landing_budget_or_stop_before_seal() {
     };
     let result = home.merge_branch(MAIN, source, &options(NonZeroU64::MIN), None);
     assert_eq!(
-        result.unwrap_err().stop(),
-        Some(ExecutionStop::BudgetExceeded)
+        result.unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
     assert_eq!(home.branch_head(MAIN).unwrap(), before);
     let result = home.merge_branch(
@@ -260,7 +263,10 @@ fn a_merge_cannot_shed_the_landing_budget_or_stop_before_seal() {
             Ok(())
         }),
     );
-    assert_eq!(result.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(
+        result.unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::Cancelled))
+    );
     assert_eq!(home.branch_head(MAIN).unwrap(), before);
     home.merge_branch(MAIN, source, &Default::default(), None)
         .unwrap();

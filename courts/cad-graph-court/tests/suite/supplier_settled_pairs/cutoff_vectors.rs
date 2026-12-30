@@ -118,10 +118,7 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
             .iter()
             .find(|row| present(row.value(FitCheck::RIGHT).unwrap()) == partner)
             .unwrap();
-        let Detailed::Computed(detail) = present(row.value(FitCheck::MITIGATION_COST).unwrap())
-        else {
-            panic!("the detail was computed")
-        };
+        let Detailed::Computed(detail) = present(row.value(FitCheck::MITIGATION_COST).unwrap());
         let runs = |calls: &[(EntityId, u64)]| {
             let of = calls.iter().filter(|(right, _)| *right == partner.id());
             i64::try_from(of.count()).unwrap()

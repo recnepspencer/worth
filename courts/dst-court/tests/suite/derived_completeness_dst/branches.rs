@@ -97,7 +97,11 @@ impl World {
             (_, Err(Error::Law { .. })) => Merged::Refused,
             (
                 _,
-                Err(Error::DanglingReference { .. } | Error::UnknownEntity(_) | Error::Producer(_)),
+                Err(
+                    Error::DanglingReference { .. }
+                    | Error::UnknownEntity(_)
+                    | Error::ProducerDefect { .. },
+                ),
             ) if apart && choices > 1 => Merged::Refused,
             (_, Err(error)) => {
                 panic!("{from:?} into {into:?}, {choices} choices of {whole:?}: {error:?}")

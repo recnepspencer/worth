@@ -35,8 +35,8 @@ use worth_query_decl::{
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, RamDisk,
-    RamMedia, ResolvedName, RowSet, Unproduced,
+    EntityName, ExecutionRequestPolicy, Home, NamePlan, NameSelection, ProducerReads, ProducerStop,
+    RamDisk, RamMedia, ResolvedName, RowSet, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -164,7 +164,7 @@ fn lay<W, S, E>(
     rows: &mut RowSet<W>,
     plan: &str,
     row: impl Fn(&str, u64) -> worth_query_decl::New<E>,
-) -> Result<(), Unproduced>
+) -> Result<(), ProducerStop>
 where
     W: WorthProducer + Emits<E>,
     E: worth_query_decl::EmittedEntity<Key = PlanKey>,
@@ -232,7 +232,7 @@ struct Shared {
 fn retired<S: worth_query_decl::WorthNamingScheme, C: worth_query_decl::ReadsNames<S>>(
     r: &mut ProducerReads<'_, C>,
     name: EntityName,
-) -> Result<bool, Unproduced> {
+) -> Result<bool, ProducerStop> {
     let resolved = r.resolve_name::<S>(name, NameSelection::Exact)?;
     Ok(matches!(resolved, ResolvedName::Retired { .. }))
 }
@@ -297,7 +297,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 key: text(key),
                 length,
             })?;
-            r.field(id, Member::BIAS)
+            Ok(r.field(id, Member::BIAS)?)
         })
         .produce_rows::<Mark>(move |r, id, rows| {
             let key = r.field(id, Stud::KEY)?;
@@ -306,7 +306,7 @@ fn open(shared: &Shared) -> Home<Rigging> {
                 key: text(key),
                 length,
             })?;
-            r.field(id, Stud::LENGTH)
+            Ok(r.field(id, Stud::LENGTH)?)
         })
         .open()
         .unwrap()

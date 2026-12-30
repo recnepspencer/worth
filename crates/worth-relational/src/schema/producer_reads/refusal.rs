@@ -1,6 +1,7 @@
 //! A callback ends in one of two ways: it refuses in its own domain, or it
 //! stops because the platform could not give it an answer. The evaluation
-//! latches every stop, so catching one never turns it into an output.
+//! latches every stop but an absence, so catching one never turns it into
+//! an output.
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
@@ -24,6 +25,14 @@ enum Cause {
     /// Work outside the evaluation stopped the callback.
     Local(worth_exec::Error),
     Defect(ProducerDefect),
+}
+
+impl ProducerStop {
+    /// Whether a callback may answer in spite of this stop: what a row or a
+    /// name lacks is a fact of the data, and a hidden one lacks the same.
+    pub fn answerable(&self) -> bool {
+        matches!(self.0, Cause::Defect(ProducerDefect::MissingRow))
+    }
 }
 
 impl From<worth_exec::Error> for ProducerStop {
@@ -132,6 +141,20 @@ pub(crate) enum Fault {
     Refused(Refusal),
 }
 
+impl Fault {
+    /// The interruption, which says nothing about any row and so is told
+    /// whether or not the output it ended is disclosed.
+    pub(crate) fn stop(&self) -> Option<crate::Error> {
+        match self {
+            Self::Stopped(stop) => Some(crate::Error::Exec(*stop)),
+            Self::Store(fault) => Some((**fault).clone().into()),
+            Self::ReachIncomplete(..) | Self::Undisclosed | Self::Defect(_) | Self::Refused(_) => {
+                None
+            }
+        }
+    }
+}
+
 impl ProducerFailure {
     /// Whether other prior slots or a warmer attempt may decide otherwise. An
     /// illegal order is a fact of the program, and nothing answers a stop.
@@ -221,8 +244,12 @@ impl DerivedReads<'_, '_> {
     }
 
     /// Refuses the output for a broken contract, even if the callback
-    /// catches the stop.
+    /// catches a stop that it may not answer.
     pub fn defect(&mut self, defect: ProducerDefect) -> ProducerStop {
+        let stop = ProducerStop::from(defect);
+        if stop.answerable() {
+            return stop;
+        }
         self.fail(Fault::Defect(defect))
     }
 
@@ -244,6 +271,9 @@ impl DerivedReads<'_, '_> {
     pub(super) fn fault(&mut self, error: crate::Error, defect: ProducerDefect) -> ProducerStop {
         match error {
             crate::Error::Store(fault) => self.unavailable(fault),
+            crate::Error::CorruptBlob { chunk } => {
+                self.unavailable(worth_store::Error::ChunkCorrupt { chunk })
+            }
             crate::Error::Exec(stop) => self.fail(Fault::Stopped(stop)),
             _ => self.defect(defect),
         }

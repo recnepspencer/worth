@@ -2,7 +2,7 @@ use crate::commit::{emissions, Tx};
 use crate::constraints::{check_shape, move_claims, sync_isolated_refs, Held, Observation};
 use crate::derived::{signal, DerivedState};
 use crate::rows::{aspect_key, locate, Scope};
-use crate::schema::{Author, Fault};
+use crate::schema::Author;
 use crate::Error;
 use std::cell::RefCell;
 use worth_authz::{Audience, Authorizer, Disclosure, RowRef};
@@ -61,14 +61,7 @@ pub(super) fn materialize(
                         subject: entity,
                         output: aspect,
                     };
-                    let latched = match &failure.fault {
-                        Fault::Stopped(stop) => Some(*stop),
-                        Fault::Store(_)
-                        | Fault::ReachIncomplete(..)
-                        | Fault::Undisclosed
-                        | Fault::Defect(_)
-                        | Fault::Refused(_) => None,
-                    };
+                    let latched = failure.fault.stop();
                     names.cohort.fail(reader, failure.clone());
                     // The first latched stop ends the attempt.
                     if latched.is_some() {

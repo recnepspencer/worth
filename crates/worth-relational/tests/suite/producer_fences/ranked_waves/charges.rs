@@ -4,6 +4,7 @@ use super::*;
 use worth_exec::{
     unbounded_budget, CancellationSource, ExecutionBudget, ExecutionStop, WorkLedger,
 };
+use worth_relational::Stop;
 
 const UNITS: u64 = 1 << 20;
 
@@ -68,8 +69,8 @@ fn answers_worked_out_ahead_stop_a_settlement_they_overrun() {
     for policy in [ExecutionRequestPolicy::Serial, parallel()] {
         let (refused, ..) = settled(policy, 3 * UNITS);
         assert_eq!(
-            refused.unwrap_err().stop(),
-            Some(ExecutionStop::BudgetExceeded),
+            refused.unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded)),
             "{policy:?}"
         );
     }
@@ -100,7 +101,7 @@ fn a_cancelled_preview_settlement_replays_the_proved_vector() {
         let policy = ExecutionRequestPolicy::Serial;
         let work = issue_root_work(policy, unbounded_budget(), source.token());
         let ended = worth_relational::settle_unsealed(&mut tx, &work);
-        observed.push(match ended.map_err(|refused| refused.stop()) {
+        observed.push(match ended.map_err(|refused| refused.interruption()) {
             Ok(()) => 0,
             Err(None) => 1,
             Err(Some(_)) => 2,
@@ -126,8 +127,8 @@ fn failing_replay_spends_the_accepted_prefix() {
     let run = |policy| {
         let (result, ledger, ..) = settled(policy, 2 * UNITS + UNITS / 2);
         assert_eq!(
-            result.unwrap_err().stop(),
-            Some(ExecutionStop::BudgetExceeded)
+            result.unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
         );
         (ledger.work_units(), ledger.charged_bytes())
     };
@@ -154,8 +155,8 @@ fn cancelled_settlement_without_callbacks_refuses() {
         assert_eq!(
             worth_relational::settle_unsealed(&mut tx, &work)
                 .unwrap_err()
-                .stop(),
-            Some(ExecutionStop::Cancelled)
+                .interruption(),
+            Some(Stop::Execution(ExecutionStop::Cancelled))
         );
     }
 }
@@ -177,5 +178,8 @@ fn a_bounded_stage_names_its_index_and_stop() {
         })
         .unwrap_err();
     assert!(matches!(error, Error::Stage { stage: 0, .. }));
-    assert_eq!(error.stop(), Some(ExecutionStop::BudgetExceeded));
+    assert_eq!(
+        error.interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
 }

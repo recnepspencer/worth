@@ -9,7 +9,7 @@ use std::time::Duration;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, Aggregate, Error, Folded, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
-    RamDisk, RamMedia, Rights, Run, Session, TickSpan,
+    RamDisk, RamMedia, Rights, Run, Session, Stop, TickSpan,
 };
 
 use super::fixture::{
@@ -239,7 +239,10 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
         let extra = insert(&editor, "extra", 9);
         for delay in [1_000, 2_000] {
             let refused = page.try_poll().unwrap_err();
-            assert_eq!(refused.stop(), Some(ExecutionStop::BudgetExceeded));
+            assert_eq!(
+                refused.interruption(),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+            );
             assert_eq!(page.folded(), Some(old));
             let attempts = page.stats().evaluations;
             clock.advance(Duration::from_micros(delay - 1)).unwrap();
@@ -250,8 +253,8 @@ fn a_live_page_and_fold_share_one_ceiling_and_retry_without_serving_partial_resu
         // A fresh handle over the same oversized head must also refuse.
         let mut fresh = open();
         assert_eq!(
-            fresh.try_poll().unwrap_err().stop(),
-            Some(ExecutionStop::BudgetExceeded)
+            fresh.try_poll().unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
         );
         assert!(fresh.folded().is_none());
         editor
@@ -285,15 +288,15 @@ fn the_projection_byte_budget_charges_visible_candidates_only() {
     insert(&editor, "visible", 1);
     let mut page = live(&editor, Pace::immediate());
     assert_eq!(
-        page.try_poll().unwrap_err().stop(),
-        Some(ExecutionStop::BudgetExceeded)
+        page.try_poll().unwrap_err().interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
     assert_eq!(live(&outsider, Pace::immediate()).poll(), Seen::Rows(0));
     // An ordinary page spends the same budget.
     let page = |session: &Session<Cad>| session.pin().unwrap().query(PartsByName);
     assert_eq!(
-        page(&editor).err().and_then(|error| error.stop()),
-        Some(ExecutionStop::BudgetExceeded)
+        page(&editor).err().and_then(|error| error.interruption()),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
     );
     assert_eq!(page(&outsider).unwrap().rows().len(), 0);
 }
@@ -371,21 +374,21 @@ fn independent_query_and_live_limits_use_the_configured_retry_window() {
             assert!(query.is_ok());
             for delay in [7000, 9000] {
                 assert_eq!(
-                    page.try_poll().unwrap_err().stop(),
-                    Some(ExecutionStop::BudgetExceeded)
+                    page.try_poll().unwrap_err().interruption(),
+                    Some(Stop::Execution(ExecutionStop::BudgetExceeded))
                 );
                 time.advance(Duration::from_micros(delay - 1)).unwrap();
                 assert_eq!(page.poll(), Seen::Pending);
                 time.advance(Duration::from_micros(1)).unwrap();
             }
             assert_eq!(
-                page.try_poll().unwrap_err().stop(),
-                Some(ExecutionStop::BudgetExceeded)
+                page.try_poll().unwrap_err().interruption(),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
             );
         } else {
             assert_eq!(
-                query.err().and_then(|e| e.stop()),
-                Some(ExecutionStop::BudgetExceeded)
+                query.err().and_then(|e| e.interruption()),
+                Some(Stop::Execution(ExecutionStop::BudgetExceeded))
             );
             assert_eq!(page.poll(), Seen::Rows(1));
         }

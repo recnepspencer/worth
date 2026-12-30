@@ -242,9 +242,9 @@ pub(super) fn root_of(
     reads: &mut DerivedReads<'_, '_>,
     label: EntityId,
 ) -> Result<EntityId, Unproduced> {
-    reads
+    Ok(reads
         .follow(label, ROOT, 0)?
-        .ok_or_else(|| Unproduced::refused("a label names its root"))
+        .expect("a label names its root"))
 }
 
 /// A part in `SEEN` named by `spec`, in the assembly of its scope.

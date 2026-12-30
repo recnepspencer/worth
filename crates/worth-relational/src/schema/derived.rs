@@ -115,7 +115,7 @@ impl DerivedDecl {
         let label = self.label;
         match fault {
             Fault::Stopped(stop) => Error::Exec(stop),
-            Fault::Store(fault) => Error::Store(Arc::unwrap_or_clone(fault)),
+            Fault::Store(fault) => Arc::unwrap_or_clone(fault).into(),
             Fault::ReachIncomplete(reach, limit) => Error::ReachIncomplete { reach, limit },
             Fault::Undisclosed => Error::ReleaseUnavailable,
             Fault::Defect(defect) => Error::ProducerDefect {

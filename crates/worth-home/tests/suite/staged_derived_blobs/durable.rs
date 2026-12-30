@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use worth_home::Home;
-use worth_relational::{Error, MAIN};
+use worth_relational::{Error, Stop, MAIN};
 use worth_store::{RamDisk, ReclaimLimits};
 
 use super::{blob_of, derived, name, open, schema};
@@ -93,8 +93,8 @@ fn cancellation_before_publication_drops_the_overlay_and_after_admission_recover
         assert!(preview.blobs().contains(blob_of("retry")).unwrap());
         stop.time_out();
         assert_eq!(
-            preview.publish().into_result().unwrap_err().stop(),
-            Some(ExecutionStop::TimedOut)
+            preview.publish().into_result().unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::TimedOut))
         );
         assert_eq!(home.branch_head(MAIN).unwrap(), head);
         assert!(!home.blobs().contains(blob_of("retry")).unwrap());

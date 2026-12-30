@@ -149,7 +149,10 @@ fn a_row_of_no_class_may_not_scan_a_cluster() {
     let refused = world.home.act(MAIN, |tx| {
         tx.create(SCANNER, LOOSE_CLUSTER, SCOPE).map(drop)
     });
-    assert!(matches!(refused, Err(Error::Producer(_))), "{refused:?}");
+    assert!(
+        matches!(refused, Err(Error::ProducerDefect { .. })),
+        "{refused:?}"
+    );
 }
 
 #[test]

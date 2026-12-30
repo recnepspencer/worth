@@ -1,5 +1,6 @@
 //! A terminal stage reads only ranked rows and strictly earlier stages.
 use super::*;
+use worth_query_host::ProducerStop;
 
 fn pieces(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
     let _caught = r.probe::<PieceWindows>(track, &IndexProbe::Stab(Value::Int(10)));
@@ -50,7 +51,13 @@ fn refused(plan: &Plan, (writer, attempt): (Writer, Attempt)) {
         let before = s.pin().unwrap().commit();
         let result = change(2, true);
         assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason }) if &**reason == "undeclared producer input"),
+            matches!(
+                &result,
+                Err(Error::ProducerDefect {
+                    defect: worth_query_host::ProducerDefect::Undeclared,
+                    ..
+                })
+            ),
             "{writer:?} {foreign:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -72,7 +79,7 @@ fn a_caught_probe_of_the_same_terminal_stage_still_refuses() {
 fn walk_caps(
     r: &mut ProducerReads<'_, AttemptReads>,
     track: EntityRef<Track>,
-) -> Result<Vec<i64>, Unproduced> {
+) -> Result<Vec<i64>, ProducerStop> {
     let mut times = Vec::new();
     let next = IndexProbe::succ([Value::Int(0)]);
     if let Some(piece) = r.probe_first::<PieceStarts>(track, &next)? {

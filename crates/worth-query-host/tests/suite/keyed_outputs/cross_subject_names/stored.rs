@@ -109,7 +109,12 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
     Home::<Inventory>::builder(RamMedia::new(disk), config())
         .produce_rows::<Place>(|r, id, rows| {
             let plan = r.field(id, Shelf::PARCELS)?;
-            stow(rows, r.field(id, Shelf::NUMBER)?, plan.as_str(), false)
+            Ok(stow(
+                rows,
+                r.field(id, Shelf::NUMBER)?,
+                plan.as_str(),
+                false,
+            )?)
         })
         .produce::<Follow>(move |r, id| {
             runs.fetch_add(1, Ordering::Relaxed);

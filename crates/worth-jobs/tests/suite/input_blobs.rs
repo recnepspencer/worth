@@ -549,6 +549,9 @@ pub(super) fn bounded_world() -> Test<World> {
     Ok(w)
 }
 
+const OVER_BUDGET: worth_query_host::Stop =
+    worth_query_host::Stop::Execution(worth_query_host::ExecutionStop::BudgetExceeded);
+
 #[test]
 fn the_operator_budget_refuses_oversized_reads_and_stops_structural_admission() -> Test {
     let w = bounded_world()?;
@@ -559,16 +562,14 @@ fn the_operator_budget_refuses_oversized_reads_and_stops_structural_admission() 
     let token = w.jobs.verify(&leased.lease)?;
     assert_eq!(w.jobs.download::<Render>(&token, input, 0, 4)?.0, b"five");
     assert!(
-        matches!(w.jobs.download::<Render>(&token,input,0,5),Err(Error::Home(error)) if error.stop()==Some(worth_query_host::ExecutionStop::BudgetExceeded))
+        matches!(w.jobs.download::<Render>(&token,input,0,5),Err(Error::Home(error)) if error.interruption() == Some(OVER_BUDGET))
     );
     let result = w.jobs.complete_job::<Render>(
         token,
         &super::world::RenderOutput { pages: 17 },
         |_, _, _| Err(Error::Corrupt),
     );
-    assert!(
-        matches!(result, Err(Error::Home(error)) if error.stop() == Some(worth_query_host::ExecutionStop::BudgetExceeded))
-    );
+    assert!(matches!(result, Err(Error::Home(error)) if error.interruption() == Some(OVER_BUDGET)));
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }

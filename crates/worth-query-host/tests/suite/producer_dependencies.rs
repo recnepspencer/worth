@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthSchema,
 };
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Unproduced};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "mail.box")]
@@ -64,9 +64,7 @@ fn open(disk: &RamDisk) -> Home<Mail> {
         .produce::<Total>(|r, id| {
             let mut total = 0;
             for target in r.outgoing::<Link>(id)? {
-                let body = r
-                    .output::<Body>(target)?
-                    .ok_or_else(|| Unproduced::refused("missing message"))?;
+                let body = r.output::<Body>(target)?.expect("a settled message");
                 total += u64::try_from(body.len()).unwrap();
             }
             Ok(total)

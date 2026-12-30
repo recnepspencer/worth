@@ -7,6 +7,7 @@
 //! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
 //! control forces `cargo build`.
 
+mod checks;
 pub(super) mod declared;
 mod positive_controls;
 mod reach;
@@ -15,11 +16,17 @@ fn reach_accepts_its_declared_task_pair() {
     let _ = reach::lawful;
     let _ = reach::Other;
 }
+#[test]
+fn checks_and_refusals_of_their_own_subject_and_type_compile() {
+    let _ = checks::lawful;
+    let _ = (checks::OtherLots, checks::WeightReason::NotWeighed);
+}
 mod reading_controls;
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
+use worth_query_host::ProducerStop;
 
 const SHARED_HELPER_UI_FILES: [&str; 1] = ["draft_group_read.rs"];
 
@@ -34,7 +41,10 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 143] = [
+const CHECK_ONLY_UI_FILES: [&str; 146] = [
+    "check_of_another_subject.rs",
+    "forged_producer_stop.rs",
+    "refusal_of_another_producer.rs",
     "leaf_field_of_another_row.rs",
     "reduced_over_another_group.rs",
     "summary_without_eq.rs",
@@ -218,8 +228,8 @@ mod addresses;
 fn authored_keys_pending_targets_and_free_relations_compile() {
     use addresses::*;
     use worth_query_decl::EntityRef;
-    use worth_query_host::{Draft, Error, RowSet, Unproduced};
-    fn publish(rows: &mut RowSet<Publish>, book: EntityRef<Book>) -> Result<(), Unproduced> {
+    use worth_query_host::{Draft, Error, RowSet};
+    fn publish(rows: &mut RowSet<Publish>, book: EntityRef<Book>) -> Result<(), ProducerStop> {
         let target = rows.target::<Page>(Number(book, 0))?;
         let page = rows.put(
             Number(book, 0),

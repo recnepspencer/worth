@@ -40,8 +40,8 @@ fn hidden_line_tiles_follow_only_visible_moves_and_report_unresolved_parts() {
                 let (hits, gaps) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
                 if !gaps.is_empty() {
                     assert_eq!(
-                        gaps[0].reason,
-                        UndecidedReason::Refused("missing pose".into())
+                        gaps[0].refusal::<PlacePaths>().unwrap(),
+                        Some(Unplaced::MissingPose)
                     );
                     return Ok(None);
                 }

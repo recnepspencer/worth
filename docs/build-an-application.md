@@ -226,7 +226,7 @@ pub struct Standing;
 fn in_good_standing(
     reads: &mut ProducerReads<'_, Standing>,
     account: EntityRef<Account>,
-) -> Result<bool, Unproduced> {
+) -> Result<bool, ProducerStop> {
     Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
 }
 
@@ -260,13 +260,62 @@ as `#[worth(say = "the hold exceeds the limit by {cents} cents")]` on
 `AboveLimit { cents: u64 }`. The codec stores bounded, reference-free
 evidence. Messages are for display. Implicit tags are zero-based in
 declaration order, so keep that order stable or declare explicit tags.
-The declaration names the type. Host callback and error delivery still
-use the existing producer protocol.
+Return it as `Err(HoldRefusal::AboveLimit { cents }.into())`.
 
-For stored checks, `Verdict<P, R>` carries proof or refusal evidence.
-`CheckVerdict::from_disclosed` maps a withheld answer to `NotRun`.
-Combine results with `worst` starting at `NotApplicable`. Only disclosed
-`Proved` evidence can supply a pass.
+A callback returns `Result<Output, Unproduced<HoldRefusal>>`. Its refusal is
+one half of `Unproduced`. The other is `ProducerStop`, which every read
+returns when the platform has no answer: the request was cancelled or over
+budget, storage failed, or the callback read what it did not declare. Pass
+it on with `?`. A callback cannot make one, and catching one changes
+nothing, because the commit still ends with the first stop it met. The one
+stop it may answer is a missing row, which reads alike whether the row is
+absent or hidden.
+
+The caller matches on the error:
+
+```rust,ignore
+match session.act::<PlaceHold, _>(Run::Fresh, account.id(), None, place) {
+    Err(Error::ProducerRefused(refused)) => match refused.of::<Hold>() {
+        Some(reason) => show(reason?),            // HoldRefusal, not text
+        None => show_other(refused.producer(), refused.subject()),
+    },
+    Err(error) if error.interruption().is_some() => retry_later(),
+    answered => finish(answered?),
+}
+```
+
+`Error::ProducerDefect` names a broken declaration or codec and
+`Error::DerivedField` a formula that could not be evaluated. A refusal keeps
+its author. A producer that reads the output of a refusing one fails under
+that producer's name, even if it catches the error and refuses for itself.
+An actor that may not see the author's output is told
+`Error::ReleaseUnavailable` and nothing else.
+
+Declare a check with `check(pass = P, fail = R)` in place of `output` and
+`refusal`. It returns a `Verdict<P, R>`:
+
+```rust,ignore
+#[derive(WorthProducer)]
+#[worth(
+    producer = "stock.check_count", subject = Room,
+    check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
+)]
+pub struct CheckCount;
+
+// In the callback: a failing verdict is stored, so the commit lands.
+Ok(Verdict::Refuted(CountReason::Short { by }))
+
+let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
+let lot = session.pin()?.check::<CheckLot>(&ByLot::of(room, (7,)))?;
+```
+
+`Verdict::Refuted` and `Verdict::Undecided` save the design beside their
+evidence, which `pin.produced::<CheckCount>(room)?` returns. Return
+`Err(reason.into())` only to refuse the commit. `pin.check` takes the check's
+own subject, an entity or a group, and any other does not compile. A verdict
+the reader may not see is `NotRun`. Combine several with
+`CheckVerdict::worst_of`, which answers `NotRun` for no checks at all. Only
+disclosed `Proved` evidence can supply a pass.
 
 Bump a required producer's `version` (default `1`) when its computation
 changes. Home binds that version to the stored declarations because recovery
@@ -3488,8 +3537,9 @@ match live.poll()? {
 
 - **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
   projection and reduction work per evaluation. The default is unlimited.
-  When `poll()` refuses with `error.stop() == Some(ExecutionStop::BudgetExceeded)`,
-  the last delivered frame remains valid and the next poll retries.
+  When `poll()` refuses and `error.interruption()` is
+  `Some(Stop::Execution(ExecutionStop::BudgetExceeded))`, the last
+  delivered frame remains valid and the next poll retries.
 - **Pace.** `Pace::debounce(span)` and `Pace::throttle(window, leading)`
   run on the home's clock. A burst of commits costs one evaluation.
 - **Frames.** `Frame::Reset` replaces the whole view, and `Frame::Delta`
@@ -3617,7 +3667,14 @@ pub struct Near {
     pub right: EntityRef<Part>,
     pub load: i64,
     #[worth(sensitive)]
-    pub price: Detailed<i64>,
+    pub price: Detailed<i64, Unpriced>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, ProducerRefusal)]
+#[worth(namespace = "floor.unpriced")]
+pub enum Unpriced {
+    #[worth(say = "a part has no cost")]
+    NoCost,
 }
 
 #[derive(WorthReads)]
@@ -3658,12 +3715,13 @@ let (home, _) = Home::<Floor>::builder(media, config)
   answers as if that part did not exist.
 - **What a callback may read.** The declared open fields of its two ends, or of
   a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
-  `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
-  the commit. An undeclared read does.
+  the producer's declared refusal as `Err(reason.into())` to settle the pair
+  undecided. Neither stops the commit. An undeclared read does. A page's
+  `gap.refusal::<FindNear>()?` gives the reason back in its own type.
 - **Restricted values.** Only the second callback reads the `detail` set, and its
   answer is one `Detailed` field under the policy of those reads. If it
-  refuses, the refusal is stored in that field, so a reader without the right
-  cannot tell. Use `produce_pairs` for a row without one.
+  refuses, `Detailed::Failed(reason)` is stored in that field, so a reader
+  without the right cannot tell. Use `produce_pairs` for a row without one.
 - **Two ways to meet.** Spatial indexes join boxes in one partition, no further
   apart than `pad`. Ordered indexes join equal keys. An index on a settled row
   can be joined too: placed paths against each other, or drawing views against

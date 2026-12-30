@@ -54,7 +54,7 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
                 }
             }
         }
-        Ok::<_, worth_query_host::Unproduced>(())
+        Ok::<_, worth_query_host::ProducerStop>(())
     };
     let ranked_attempt = attempt.clone();
     let home = builder(&RamDisk::new(), 1)
@@ -104,12 +104,10 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
 
 /// The partition declares fields of the segments it emits, so its own order
 /// refuses them. Every other attempt here is outside the declared inputs.
-fn refusal(terminal: bool, read: Read) -> &'static str {
+fn refusal(terminal: bool, read: Read) -> worth_query_host::ProducerDefect {
     match (terminal, read) {
-        (true, Read::Field | Read::Existence) => {
-            "a producer read outside its strict predecessor order"
-        }
-        _ => "undeclared producer input",
+        (true, Read::Field | Read::Existence) => worth_query_host::ProducerDefect::OutOfOrder,
+        _ => worth_query_host::ProducerDefect::Undeclared,
     }
 }
 
@@ -127,7 +125,7 @@ fn caught_read(terminal: bool, read: Read) {
             }
         });
         assert!(
-            matches!(&result, Err(Error::ProducerRefused {reason}) if &**reason == refusal(terminal, read)),
+            matches!(&result, Err(Error::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
             "{read:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -163,7 +161,7 @@ fn retained_read(read: Read) {
                 Ok(())
             });
             assert!(
-                matches!(&result, Err(Error::ProducerRefused {reason}) if &**reason == refusal(terminal, read)),
+                matches!(&result, Err(Error::ProducerDefect { defect, .. }) if *defect == refusal(terminal, read)),
                 "{read:?} terminal={terminal} retracted={retracted}: {result:?}"
             );
             assert_eq!(s.pin().unwrap().commit(), before);

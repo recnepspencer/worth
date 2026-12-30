@@ -10,7 +10,7 @@
 use worth_authz::{Ability, AbilityId, FieldPolicy, RebacPolicy, Rights};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Error, Schema, Unproduced, MAIN,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, Error, ProducerStop, Schema, MAIN,
 };
 use worth_store::RamDisk;
 use worth_value::Value;
@@ -52,7 +52,7 @@ fn read(
     cell: EntityId,
     source: Source,
     input: u32,
-) -> Result<(), Unproduced> {
+) -> Result<(), ProducerStop> {
     let on_cell = SchemaAspectId::new(CELL_INPUTS + input);
     match source {
         Source::Own => reads.get(cell, on_cell).map(drop),
@@ -101,7 +101,7 @@ fn admitted(output: &'static [FieldPolicy], source: Source, input: u32) -> bool 
     });
     match committed {
         Ok(_) => true,
-        Err(Error::Producer(_)) => false,
+        Err(Error::ProducerDefect { .. }) => false,
         Err(other) => panic!("refused for another reason: {other:?}"),
     }
 }

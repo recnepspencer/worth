@@ -244,8 +244,13 @@ fn an_exhausted_work_budget_refuses_the_commit_as_an_execution_stop() {
             .unwrap();
     }
     let error = parts.home.commit(tx).into_result().unwrap_err();
-    assert!(error.stop().is_some(), "a stop, not a refusal: {error:?}");
-    assert!(!matches!(error, Error::Producer(_)));
+    assert!(
+        matches!(
+            error.interruption(),
+            Some(worth_relational::Stop::Execution(_))
+        ),
+        "a stop, not a refusal: {error:?}"
+    );
 }
 
 mod spatial;

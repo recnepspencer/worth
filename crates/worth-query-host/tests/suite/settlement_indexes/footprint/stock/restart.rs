@@ -61,11 +61,7 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
             let track = r.field(id, Booking::TRACK)?;
             match r.rank()?.unwrap() {
                 W => {
-                    let prev = *r
-                        .earlier()
-                        .subjects()?
-                        .last()
-                        .ok_or_else(|| Unproduced::refused("missing upstream cut"))?;
+                    let prev = *r.earlier().subjects()?.last().expect("an upstream cut");
                     if r.earlier().output::<Finish>(prev)? == Some(1) {
                         rows.put(
                             Ordinal(0),
@@ -85,7 +81,7 @@ fn parts(disk: &RamDisk, workers: usize, version: u64, log: Calls) -> Home<Parts
                         .probe::<Areas>(track, &IndexProbe::overlapping(area(30.)).unwrap())?;
                     Ok(if hits.is_empty() { 10 } else { 50 })
                 }
-                _ => r.field(id, Booking::START),
+                _ => Ok(r.field(id, Booking::START)?),
             }
         })
         .produce_rows::<Finish>(|r, id, rows| {

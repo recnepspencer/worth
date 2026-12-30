@@ -2,6 +2,7 @@
 //! from its producer, never from the request: the preview ends with the stop.
 
 use worth_query_host::ExecutionStop;
+use worth_query_host::Stop;
 
 use super::*;
 use crate::suite::fixture::budget;
@@ -38,8 +39,8 @@ fn a_path_or_pair_callback_that_hides_its_overcharge_ends_the_preview() {
         charge.store(EXCESS, Ordering::Relaxed);
         let refused = branches.review(fork).map(drop);
         assert_eq!(
-            refused.unwrap_err().stop(),
-            Some(ExecutionStop::BudgetExceeded)
+            refused.unwrap_err().interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
         );
         charge.store(1, Ordering::Relaxed);
     }

@@ -50,7 +50,7 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<_, 20>>` is
 note: required by a bound in `EarlierReads::<'_, C>::exists`
   --> src/produce/dispatch.rs
    |
-   |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced>
+   |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ------ required by a bound in this associated function
    |     where
    |         C: d::EarlierPresence<E>,
@@ -167,7 +167,7 @@ help: `declared::Cost` implements trait `worth_query_decl::ReadAt<Slot>`
 note: required by a bound in `ProducerReads::<'_, C>::rank`
   --> src/produce/dispatch.rs
    |
-   |     pub fn rank(&mut self) -> Result<Option<u64>, Unproduced>
+   |     pub fn rank(&mut self) -> Result<Option<u64>, ProducerStop>
    |            ---- required by a bound in this associated function
    |     where
    |         C: d::Ranked,

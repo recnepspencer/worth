@@ -107,7 +107,7 @@ impl Skid {
         let (product, view, stations, motor, bolt) = edit(&integrator, |d| {
             let mut define = |owner, size: Point, solid| {
                 d.in_scope(company(owner)).insert(Definition {
-                    extent: cuboid([0; 3], size.map(|side| side as f64)).unwrap(),
+                    extent: cuboid([0; 3], size.map(|side| side as f64)),
                     solid,
                     recipe: 7,
                 })

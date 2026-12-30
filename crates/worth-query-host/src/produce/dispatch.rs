@@ -71,7 +71,7 @@ pub(super) fn evaluate<C, T, R>(
     run: impl FnOnce(&mut ProducerReads<'_, C>) -> Result<T, Unproduced<R>>,
 ) -> Engine<Result<T, R>> {
     let mut refused = false;
-    // The first stop handed out. No answer survives one the callback caught.
+    // The first stop no answer survives, though the callback caught it.
     let mut stopped = None;
     let departures = Cell::new(None);
     let mut dispatch = |op: Op, row: Option<EntityId>, request: &mut Request<'_>| {
@@ -106,6 +106,9 @@ pub(super) fn evaluate<C, T, R>(
         };
         answer.map_err(|stop| {
             let stop = source.reads(|reads| reads.hold(stop));
+            if stop.answerable() {
+                return stop;
+            }
             *stopped.get_or_insert(stop)
         })
     };

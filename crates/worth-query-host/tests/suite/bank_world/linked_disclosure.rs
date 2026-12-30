@@ -116,7 +116,13 @@ fn reading_both_endpoints_does_not_grant_adjacency_even_when_the_error_is_caught
     let before = doctor.pin().unwrap().commit();
     let result = record(&doctor);
     assert!(
-        matches!(result, Err(Error::ProducerRefused { .. })),
+        matches!(
+            result,
+            Err(Error::ProducerDefect {
+                defect: worth_query_host::ProducerDefect::Undeclared,
+                ..
+            })
+        ),
         "{result:?}"
     );
     assert_eq!(before, doctor.pin().unwrap().commit());

@@ -101,7 +101,7 @@ fn read_weight(
     r: &mut worth_query_host::ProducerReads<'_, Transform>,
     id: Step,
     input: u64,
-) -> Result<u64, worth_query_host::Unproduced> {
+) -> Result<u64, worth_query_host::ProducerStop> {
     let mut weight = r.field(id, Edit::WEIGHT)?;
     let parents = if input == 0 {
         Vec::new()
