@@ -297,7 +297,7 @@ impl ReadView {
         Ok(matches!(bases, (Some(a), Some(b)) if a == b))
     }
 
-    fn check_audience(&self, from: &Self) -> Result<(), Error> {
+    pub(super) fn check_audience(&self, from: &Self) -> Result<(), Error> {
         let (ours, theirs) = (self.audience, from.audience);
         if self.root.home != from.root.home
             || ours.principal() != theirs.principal()

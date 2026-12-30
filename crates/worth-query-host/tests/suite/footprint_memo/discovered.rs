@@ -52,6 +52,8 @@ pub enum Tally {
     Drawing(EntityRef<Vault>, u64) = 6,
     /// What the audit makes of these links, or seven where it fails.
     Audited(Id) = 7,
+    /// Number of paths of length two, including paths with shared ends.
+    TwoHops(Id) = 8,
 }
 
 impl WorthQuestion for Tally {}
@@ -123,6 +125,13 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
                 Tally::Keyed(owner) => {
                     u64::from(c.class_child_keyed::<Child>(*owner, b"x")?.is_some())
                 }
+                Tally::TwoHops(root) => {
+                    let mut paths = 0;
+                    for owner in c.neighbors::<Link>(*root, 64)? {
+                        paths += c.neighbors::<Link>(owner, 8)?.len() as u64;
+                    }
+                    paths
+                }
                 Tally::Incoming(to) => {
                     let mut total = 0;
                     for id in c.neighbors_in::<Link>(*to, 8)? {
@@ -174,6 +183,7 @@ fn held(disk: &RamDisk) -> (Home<Parts>, Interlude) {
             | Tally::Keyed(_)
             | Tally::Incoming(_)
             | Tally::Drawing(..)
+            | Tally::TwoHops(_)
             | Tally::Audited(_)) => unreachable!("{other:?}"),
         });
     (home.open().unwrap().0, interlude)
@@ -522,4 +532,61 @@ fn selected_fields_and_empty_regions_follow_the_proved_vector() {
     for reopen in [false, true] {
         assert_eq!(super::selection::selection_trace(&ops, reopen), expected);
     }
+}
+
+#[test]
+fn cold_neighbour_comparison_reuses_shared_endpoints_and_detects_a_removed_link() {
+    use std::io::Write;
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who).unwrap();
+    let (root, owner, end) = edit(&s, |d| {
+        let mut rows = d.subaction::<Edit>();
+        let root = rows.insert(Node { value: 1 })?;
+        let ends = (0..8)
+            .map(|value| rows.insert(Node { value }))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut last = root;
+        for value in 0..64 {
+            last = d.subaction::<Edit>().insert(Node { value })?;
+            let mut links = d.subaction::<Connect>();
+            links.relate::<Link>(root, last)?;
+            for &end in &ends {
+                links.relate::<Link>(last, end)?;
+            }
+        }
+        Ok((root, last, ends[0]))
+    });
+    let question = Tally::TwoHops(root);
+    assert_eq!(total(&home, &s.pin().unwrap(), &question), (1, 512));
+    // The saved answer now has a different basis. Every adjacency must
+    // still be checked even though the edit changes no edge.
+    edit(&s, |d| d.subaction::<Edit>().set(root, Node::VALUE, 2));
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    let home = open(&disk);
+    let s = home.session(who).unwrap();
+    let pin = s.pin().unwrap();
+    let before = home.diagnostics().reading_stats();
+    let cost = allocation_counter::measure(|| {
+        let ask = || pin.once::<Total>(question.clone()).unwrap();
+        assert_eq!(runs::<_, Total, _>(&home, &pin, ask), (512, 0));
+    });
+    let after = home.diagnostics().reading_stats();
+    assert_eq!(after.durable_lookups - before.durable_lookups, 1);
+    assert_eq!(after.compared - before.compared, 65);
+    writeln!(
+        std::io::stderr().lock(),
+        "cold adjacency allocations={} bytes={}",
+        cost.count_total,
+        cost.bytes_total
+    )
+    .unwrap();
+    drop(pin);
+    edit(&s, |d| {
+        d.subaction::<Connect>().unrelate::<Link>(owner, end)
+    });
+    assert_eq!(total(&home, &s.pin().unwrap(), &question), (1, 511));
 }
