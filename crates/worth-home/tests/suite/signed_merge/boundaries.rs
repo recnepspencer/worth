@@ -95,10 +95,10 @@ fn returning_to_the_same_source_commit_does_not_restore_its_generation() {
     let staged = w.stage(1, &p);
     let reviewed = w.home.branch(w.source).unwrap();
     w.home
-        .undo(&w.home.expected_head(w.source).unwrap(), None)
+        .undo(&w.home.branch_head(w.source).unwrap(), None)
         .unwrap();
     w.home
-        .expected_head(w.source)
+        .branch_head(w.source)
         .and_then(|head| w.home.redo(&head, &head, None))
         .unwrap();
     let actual = w.home.branch(w.source).unwrap();

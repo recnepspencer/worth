@@ -39,12 +39,12 @@ struct Entry {
 struct RequestJob {}
 
 #[derive(WorthAction)]
-#[worth(action = "mixed.admit_job", writes(Entry, JobRun))]
+#[worth(action = "mixed.admit_job", basis = reviewed, writes(Entry, JobRun))]
 struct AdmitJob {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "mixed.admit_hook",
+    action = "mixed.admit_hook", basis = reviewed,
     writes(Entry, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 struct AdmitHook {}

@@ -199,8 +199,8 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     let mut rewind = read(&home);
     assert_eq!(rewind.group_total(SUM, owner, 7), Ok((0, 0)));
     rewind.enqueue_effect(intent(2));
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
-    home.expected_head(MAIN)
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     assert!(matches!(
@@ -267,7 +267,7 @@ fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
     let other = home
         .fork(MAIN, DurabilityPolicy::MemoryOnly, ForkNote::None)
         .unwrap();
-    let head = home.expected_head(other).unwrap();
+    let head = home.branch_head(other).unwrap();
     let run = worth_home::KeyedRun::new(
         other,
         principal(1).into(),

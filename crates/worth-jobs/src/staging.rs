@@ -15,8 +15,8 @@ mod land;
 
 use worth_query_decl::WorthProgram;
 use worth_query_host::{
-    Ability, BranchId, EntityId, Error as HomeError, ExpectedHeadToken, GovernanceTx, Grant,
-    GrantTarget, Home, PrincipalId, RefTransaction, Rights, Session,
+    Ability, Acted, BranchId, EntityId, Error as HomeError, GovernanceTx, Grant, GrantTarget, Home,
+    PrincipalId, RefTransaction, ReviewedHead, Rights, Session,
 };
 
 use crate::{Error, StagingPolicy};
@@ -41,6 +41,13 @@ const ESCAPES: Rights = Rights::NONE
 /// delete it, so only its agent's own grant commits there.
 const UNCOPIED: Rights =
     Rights::BRANCH_LIFECYCLE.without(Rights::NONE.with(Ability::Enter).with(Ability::Delete));
+
+/// A competing call owns this intake until its receipt lands or it fails.
+/// Only a settled write may advance the record. A busy intake stays open.
+pub(crate) enum IntakeWrite {
+    Settled,
+    Busy,
+}
 
 /// One open intake and the grant its admitting principal commits on.
 pub(crate) struct Intake {
@@ -291,18 +298,24 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         intake: &Intake,
         agent: &Session<P>,
-        mut commit: impl FnMut(ExpectedHeadToken) -> Result<(), Error>,
-    ) -> Result<(), Error> {
+        mut commit: impl FnMut(&ReviewedHead) -> Result<Acted<()>, Error>,
+    ) -> Result<IntakeWrite, Error> {
         let steward = self.session()?;
         steward.branches().switch(intake.branch)?;
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
-            let expected = agent.durable_expected_head()?;
+            let shown = agent.durable_shown()?;
             if steward.branches().divergence(intake.origin)?.ahead > 0 {
-                return Ok(());
+                return Ok(IntakeWrite::Settled);
             }
-            match commit(expected) {
+            match commit(shown.head()) {
                 Err(Error::Home(error)) if error.is_lost_race() => {}
-                done => return done,
+                Err(error) => return Err(error),
+                Ok(Acted::InFlight) => return Ok(IntakeWrite::Busy),
+                Ok(Acted::Replayed { .. }) => return Ok(IntakeWrite::Settled),
+                Ok(other) => {
+                    other.executed()?;
+                    return Ok(IntakeWrite::Settled);
+                }
             }
         }
         Err(Error::Home(HomeError::Contended {

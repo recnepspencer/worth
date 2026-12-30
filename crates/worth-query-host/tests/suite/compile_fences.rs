@@ -33,7 +33,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 126] = [
+const CHECK_ONLY_UI_FILES: [&str; 129] = [
     "summary_without_eq.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
@@ -72,6 +72,9 @@ const CHECK_ONLY_UI_FILES: [&str; 126] = [
     "reach_row_of_another_table.rs",
     "reach_must_use.rs",
     "shown_private.rs",
+    "act_on_reviewed_action.rs",
+    "act_reviewed_on_latest_action.rs",
+    "forge_reviewed_head.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
     "undo_without_head.rs",
@@ -216,4 +219,22 @@ fn authored_keys_pending_targets_and_free_relations_compile() {
         draft.relate::<Related>(page, page)
     }
     let _ = (publish, relate);
+}
+
+#[path = "ui/parts/mod.rs"]
+mod parts;
+
+#[test]
+fn part_actions_accept_only_their_declared_basis() {
+    use parts::{App, Apply, Edit, Model};
+    use worth_query_host::{Error, Run, RunKey, Session};
+    fn edit(app: &Session<App>, key: RunKey) -> Result<(), Error> {
+        let session = app.part::<Model>();
+        let who = session.principal();
+        session.act::<Edit, _>(Run::Fresh, who, None, |_| Ok(()))?;
+        let shown = session.durable_shown()?;
+        session.act_reviewed::<Apply, _>(shown.head(), key, who, None, |_| Ok(()))?;
+        Ok(())
+    }
+    let _ = edit;
 }

@@ -61,7 +61,7 @@ pub(crate) struct Submission {
     /// The overlay `prepared` stored its long fields in, flushed to the
     /// store only once the cut admits the action.
     pub blobs: worth_store::BlobStore,
-    pub expected: Option<worth_relational::ExpectedHeadToken>,
+    pub expected: Option<worth_relational::BranchHead>,
     pub requires_time: bool,
     pub lease_deadline: Option<Timestamp>,
     pub fence: Fence,

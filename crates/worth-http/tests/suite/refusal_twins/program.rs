@@ -10,8 +10,8 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Draft, ExpectedHeadToken, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Ability, CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, ReviewedHead, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
 };
 
 pub use super::super::bank::Test;
@@ -144,13 +144,17 @@ pub struct Main;
 #[worth(action = "twin.edit", writes(Note, Ties))]
 pub struct Edit {}
 
+#[derive(WorthAction)]
+#[worth(action = "twin.review", writes(Note), basis = reviewed)]
+pub struct Review {}
+
 worth_program! {
     pub struct Twin;
     name: "twin",
     entities: [Note],
     relations: [Ties],
     rules: [NoAlarm],
-    actions: [Edit],
+    actions: [Edit, Review],
     branches: [Main], policies: [Guarded],
     naming: [Names],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
@@ -199,7 +203,8 @@ pub struct World {
     pub home: Home<Twin>,
     pub rows: Rows,
     /// A head every home has since moved past.
-    pub stale: ExpectedHeadToken,
+    pub stale: ReviewedHead,
+    pub clerk: Session<Twin>,
 }
 
 pub fn note(label: i64, code: i64) -> Note {
@@ -256,7 +261,8 @@ pub fn world(sealed: Sealed) -> Test<World> {
         d.name_entity(shown, "twin.names", b"open")?;
         Ok((shown, other))
     })?;
-    let stale = keeper.expected_head()?;
+    let clerk = home.session(clerk)?;
+    let stale = *clerk.durable_shown()?.head();
     edit(&keeper, |d| d.set(other, Note::LABEL, 2))?;
     let hidden = if sealed == Sealed::Absent {
         // Homes mint ids alike, so this names what stands in the others.
@@ -285,5 +291,10 @@ pub fn world(sealed: Sealed) -> Test<World> {
         other,
         hidden,
     };
-    Ok(World { home, rows, stale })
+    Ok(World {
+        home,
+        rows,
+        stale,
+        clerk,
+    })
 }

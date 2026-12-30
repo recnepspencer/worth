@@ -25,7 +25,7 @@ struct World {
     part: EntityRef<Part>,
     vault: EntityRef<Vault>,
     commit: CommitId,
-    head: worth_query_host::ExpectedHeadToken,
+    head: worth_query_host::BranchHead,
     feature: BranchId,
 }
 
@@ -66,7 +66,7 @@ fn world(deleted: bool) -> World {
             .unwrap();
     }
     World {
-        head: editor.expected_head().unwrap(),
+        head: editor.branch_head().unwrap(),
         home,
         editor,
         part,

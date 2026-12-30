@@ -33,7 +33,6 @@ pub struct Ticket {
 #[worth(query = "ops.all", from = Ticket, ability = Read, order_by(title))]
 pub struct AllTickets;
 
-/// Notifies a ticket's watchers: an external effect.
 /// Edits a ticket as no other action declares.
 #[derive(WorthAction)]
 #[worth(action = "ops.edit", writes(Ticket))]
@@ -44,6 +43,16 @@ pub struct Edit {}
 pub struct Notify {
     pub ticket: EntityRef<Ticket>,
 }
+
+#[derive(WorthAction)]
+#[worth(action = "ops.review_notify", basis = reviewed, writes(Ticket), effect = external)]
+pub struct ReviewNotify {
+    pub ticket: EntityRef<Ticket>,
+}
+
+#[derive(WorthAction)]
+#[worth(action = "ops.review_edit", basis = reviewed, writes(Ticket))]
+pub struct ReviewEdit {}
 
 /// Files a ticket: a pure action.
 #[derive(WorthAction)]
@@ -58,7 +67,7 @@ worth_program! {
     version: 1,
     entities: [Ticket],
     queries: [AllTickets],
-    actions: [Edit, Notify, File],
+    actions: [Edit, Notify, ReviewNotify, ReviewEdit, File],
     effects: [worker::Notice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

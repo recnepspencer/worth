@@ -198,7 +198,10 @@ pub(super) fn offered<P>(display: &mut LiveDisplay<P>) -> Offer<P> {
     let DisplayFrame::Offered(offer) = display.poll().unwrap() else {
         panic!("expected offer")
     };
-    assert_eq!(offer.shown().head().head(), offer.shown().pin().commit());
+    assert_eq!(
+        offer.shown().head().position().head(),
+        offer.shown().pin().commit()
+    );
     offer
 }
 

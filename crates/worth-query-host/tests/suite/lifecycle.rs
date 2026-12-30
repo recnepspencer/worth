@@ -164,7 +164,7 @@ fn transaction_feed_reports_batches_and_undo() {
         .unwrap();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     let kinds: Vec<_> = feed
         .poll()

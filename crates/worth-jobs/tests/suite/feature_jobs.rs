@@ -161,7 +161,7 @@ fn undo_of_an_unrelated_edit_preserves_the_live_lease() -> Test {
         attach(d, &RenderOutput { pages: 5 })
     })?
     .executed()?;
-    ana.history().undo(&ana.expected_head()?)?;
+    ana.history().undo(&ana.branch_head()?)?;
     assert!(s.pages_on(branch)?.is_empty());
     s.complete::<Render>(&signed, 6)?;
     assert_eq!(s.pages_on(branch)?, [6]);
@@ -288,7 +288,7 @@ fn undo_of_the_emitting_commit_refuses_the_pending_job() -> Test {
     assert_eq!(s.status(job)?, JobStatus::Pending);
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
-    ana.history().undo(&ana.expected_head()?)?;
+    ana.history().undo(&ana.branch_head()?)?;
     assert_eq!(s.status(job)?, JobStatus::RefusedAuthority { attempt: 0 });
     let (mut worker, rx) = s.worker::<Render>()?;
     worker.drain_due()?;
@@ -307,7 +307,7 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
             .forbid_direct_writes()
             .require_distinct_approver(),
     )?;
-    let before = ana.durable_expected_head()?;
+    let before = ana.durable_branch_head()?;
     let branch = feature(&s)?;
     request::<Import>(&s, branch, JobAuthority::Workload(s.importer))?;
     let (mut worker, rx) = s.worker::<Import>()?;
@@ -321,7 +321,7 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
     assert_eq!(s.pages_on(branch)?, [12]);
     lead.branches().switch(MAIN)?;
     assert!(lead.branches().merge_branch(branch, None, None).is_err());
-    assert_eq!(ana.durable_expected_head()?, before);
+    assert_eq!(ana.durable_branch_head()?, before);
     assert!(s.pages_on(MAIN)?.is_empty());
     let rev = s.session(s.rev)?;
     let review = rev.branches().review(branch)?;
@@ -347,13 +347,19 @@ fn intake_completion_reclaims_unused_upload_and_keeps_attachment() -> Test {
     check_ticket_retirement::<Import>(&s, signed, None)
 }
 
-fn check_ticket_retirement<J: WorthJob<Output = RenderOutput, Admit = Attach>>(
+fn check_ticket_retirement<J: WorthJob<Output = RenderOutput>>(
     s: &Staging,
     signed: SignedJobLease,
     feature: Option<BranchId>,
 ) -> Test
 where
-    Desk: Declares<Effect, JobDispatch<J>>,
+    Desk: Declares<Effect, JobDispatch<J>> + Declares<worth_query_decl::Action, J::Admit>,
+    J::Admit: worth_query_decl::Writes<worth_jobs::JobRun>
+        + worth_query_decl::Writes<super::worker_control::Artifact>
+        + worth_query_decl::WritesField<
+            super::worker_control::Artifact,
+            { super::worker_control::Artifact::DATA.position() },
+        >,
 {
     use super::worker_control::Artifact;
     use super::world::SCOPE;

@@ -141,9 +141,9 @@ fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
     edit(&s, |d| d.set(row, Part::LENGTH, 9));
     let changed = s.pin().unwrap().commit();
     assert_eq!(verdict(&s, &mut line), Retired);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, &mut line), Current);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, &mut line), Retired);
     home.checkpoint().unwrap();
     s.branches().revert_commit(changed).unwrap();

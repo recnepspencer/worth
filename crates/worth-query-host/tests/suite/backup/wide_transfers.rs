@@ -237,8 +237,8 @@ fn read_replica_automatically_checkpoints_and_retires_wal_on_configured_cadence(
             r.apply().unwrap();
         }
     }
-    let expected_head = home.session(editor).unwrap().pin().unwrap().commit();
-    assert_eq!(r.status().unwrap().main_head, Some(expected_head));
+    let branch_head = home.session(editor).unwrap().pin().unwrap().commit();
+    assert_eq!(r.status().unwrap().main_head, Some(branch_head));
     // Periodic automatic checkpoints must have produced a new page index generation (> 1)
     // and bounded WAL segments.
     let indexes: Vec<String> = RamMedia::new(&disk)
@@ -256,7 +256,7 @@ fn read_replica_automatically_checkpoints_and_retires_wal_on_configured_cadence(
     disk.crash();
 
     let reopened = open_follower();
-    assert_eq!(reopened.status().unwrap().main_head, Some(expected_head));
+    assert_eq!(reopened.status().unwrap().main_head, Some(branch_head));
     assert!(source
         .next(peer, &reopened.resume().unwrap())
         .unwrap()

@@ -1,4 +1,5 @@
-//! One home receipt per branch and key survives undo. It binds the principal, request
+//! A receipt survives undo. Its address scopes the key to a branch and, for
+//! reviewed writes, the reader. It binds the principal, request
 //! and effects. Retired keys answer unknown. A preview holds the key until publication
 //! or cancellation. Signed merges use the same claim and an unbounded receipt.
 
@@ -28,6 +29,7 @@ pub struct KeyedRun {
     expectations: Vec<Expectation>,
     required: Option<(worth_authz::Ability, EntityId)>,
     staged: bool,
+    reviewed: Option<worth_relational::BranchHead>,
 }
 impl KeyedRun {
     /// The issue instant of a key that is never retired: it lies past every retention watermark.
@@ -49,7 +51,13 @@ impl KeyedRun {
             expectations: Vec::new(),
             required: None,
             staged: false,
+            reviewed: None,
         }
+    }
+    /// The receipt binds the review even when the live head has since moved.
+    pub fn reviewed(mut self, head: worth_relational::BranchHead) -> Self {
+        self.reviewed = Some(head);
+        self
     }
     /// A typed action checks its declared right on the receipt snapshot too.
     pub fn requiring(mut self, right: Option<(worth_authz::Ability, EntityId)>) -> Self {
@@ -141,10 +149,10 @@ impl<R> KeyedOutcome<R> {
 
 /// Keys in use now, each until its hold is dropped.
 #[derive(Default)]
-pub(crate) struct InFlight(Mutex<BTreeMap<(BranchId, [u8; 32]), Weak<KeyHold>>>);
+pub(crate) struct InFlight(Mutex<BTreeMap<RowKey, Weak<KeyHold>>>);
 impl InFlight {
     /// `None` while another run holds `key`.
-    pub(crate) fn claim(&self, key: (BranchId, [u8; 32])) -> Result<Option<Arc<KeyHold>>, Error> {
+    pub(crate) fn claim(&self, key: RowKey) -> Result<Option<Arc<KeyHold>>, Error> {
         let mut held = self.0.lock().map_err(|_| Error::Poisoned)?;
         held.retain(|_, hold| hold.strong_count() > 0);
         Ok(match held.entry(key) {
@@ -158,11 +166,20 @@ impl InFlight {
     }
 }
 
-pub(crate) fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
-    let digest = Derivation::new(Domain::KeyedRun)
+/// In-flight claims and persisted receipts use exactly the same address.
+/// Reviewed writes have a reader-scoped namespace so even a busy key
+/// cannot be probed through another principal or a caller-chosen raw key.
+fn run_key(branch: BranchId, key: [u8; 32], reviewed_by: Option<Reader>) -> RowKey {
+    let mut address = Derivation::new(Domain::KeyedRun)
         .fixed(&branch.get().to_le_bytes())
-        .fixed(&key)
-        .finish();
+        .fixed(&key);
+    if let Some(reader) = reviewed_by {
+        address = address.fixed(&reader.principal().to_le_bytes());
+        if let Some(purpose) = reader.purpose() {
+            address = address.fixed(&purpose.get().to_le_bytes());
+        }
+    }
+    let digest = address.finish();
     let (entity, item) = key_entities(digest);
     RowKey::system(SystemCluster::KeyedRuns, entity, PRESENCE).with_item(item)
 }
@@ -170,7 +187,10 @@ pub(crate) fn run_key(branch: BranchId, key: [u8; 32]) -> RowKey {
 /// The digest a receipt binds: the principal, the caller's request digest
 /// and every precondition the run states.
 fn bound(run: &KeyedRun) -> Result<[u8; 32], Error> {
-    binding(run.reader.principal(), run.request, &run.expectations)
+    let request = run
+        .reviewed
+        .map_or(run.request, |head| head.bind_request(run.request));
+    binding(run.reader.principal(), request, &run.expectations)
 }
 fn binding(
     principal: EntityId,
@@ -203,10 +223,10 @@ impl Home {
         // Admitted before the key is claimed: a closing home answers
         // `HomeClosed`, never `InFlight`, and claims nothing.
         let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
-        let Some(hold) = self.shared.keyed.claim((run.branch, run.key))? else {
+        let key = run_key(run.branch, run.key, run.reviewed.map(|_| run.reader));
+        let Some(hold) = self.shared.keyed.claim(key)? else {
             return Ok(KeyedOutcome::InFlight);
         };
-        let key = run_key(run.branch, run.key);
         for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
             let mut tx = self.begin_tx(&pass, run.branch, Some(run.reader))?;
             let digest = bound(&run)?;
@@ -216,6 +236,7 @@ impl Home {
                 run.issued,
                 digest,
                 run.required,
+                run.reviewed,
             )?;
             if let Some(answered) = KeyedOutcome::decided(decision) {
                 return Ok(answered);
@@ -303,10 +324,10 @@ impl SignedClaim {
         {
             return Err(Error::StalePlan);
         }
-        let key = run_key(branch, ticket);
+        let key = run_key(branch, ticket, None);
         let issued = worth_relational::NEVER_RETIRED;
         if !matches!(
-            tx.decide_key(key, principal, issued, binding, None)?,
+            tx.decide_key(key, principal, issued, binding, None, None)?,
             KeyDecision::Run
         ) {
             return Err(Error::ActionPlanSpent);
@@ -327,7 +348,7 @@ impl Home {
             Ok(self
                 .shared
                 .keyed
-                .claim((branch, key))?
+                .claim(run_key(branch, key, None))?
                 .map(|hold| SignedClaim(branch, principal, key, bound, hold)))
         })
     }
@@ -345,7 +366,7 @@ impl Home {
                 .0
                 .lock()
                 .map_err(|_| Error::Poisoned)?
-                .get(&(branch, key))
+                .get(&run_key(branch, key, None))
                 .is_some_and(|v| v.strong_count() > 0);
             Ok((!busy).then_some(()))
         })
@@ -365,10 +386,11 @@ impl Home {
         let mut tx = self.begin_tx(&pass, branch, Some(principal.into()))?;
         Ok(
             match tx.decide_key(
-                run_key(branch, key),
+                run_key(branch, key, None),
                 principal,
                 worth_relational::NEVER_RETIRED,
                 bound,
+                None,
                 None,
             )? {
                 KeyDecision::Signed(a, id, stamp) if a.digest == digest.to_bytes() => {

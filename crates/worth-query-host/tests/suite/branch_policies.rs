@@ -352,9 +352,9 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     give();
     let shown = resolve().unwrap().inspect(|_| Ok(())).unwrap().0;
     g.revoke(ROWS, g.grant_id(b"price")).unwrap();
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     assert!(b.land_revert(shown).is_err());
-    assert_eq!(s.expected_head().unwrap(), before);
+    assert_eq!(s.branch_head().unwrap(), before);
 }
 
 mod initial_sharing;

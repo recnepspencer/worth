@@ -41,6 +41,7 @@
 
 mod admission;
 mod admit;
+mod basis;
 mod blobs;
 mod control;
 mod dispatch;

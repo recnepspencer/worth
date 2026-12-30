@@ -721,12 +721,12 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             }
             8 => {
                 edit(&s, |d| d.set(child, Item::SKU, value));
-                s.history().undo(&s.expected_head().unwrap()).unwrap();
+                s.history().undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(
                     demand(&home.session(reader).unwrap(), kit).0,
                     model.answer()
                 );
-                s.history().redo(&s.expected_head().unwrap()).unwrap();
+                s.history().redo(&s.branch_head().unwrap()).unwrap();
                 model.sku = value;
             }
             _ => {

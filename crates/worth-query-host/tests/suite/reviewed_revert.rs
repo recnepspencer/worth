@@ -162,7 +162,7 @@ fn protection_admits_shared_and_delete_only_but_never_direct_closed() {
     home.governance()
         .protect(MAIN, shared.forbid_direct_writes())
         .unwrap();
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     let (shown, x) = b
         .review_revert(selected)
         .unwrap()
@@ -183,7 +183,7 @@ fn protection_admits_shared_and_delete_only_but_never_direct_closed() {
         home.media_counters().since(&start).writes as i64,
         vectors()[8]
     );
-    assert_eq!(s.expected_head().unwrap(), before);
+    assert_eq!(s.branch_head().unwrap(), before);
 }
 
 #[test]
@@ -199,8 +199,8 @@ fn stale_and_revoked_answers_never_escape() {
             .0
     };
     let shown = stage();
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), selected);
     assert!(b.land_revert(shown).is_err());
     let shown = stage();
@@ -258,14 +258,14 @@ fn keep_current_publishes_no_empty_record() {
     let (_home, s, row) = start(&RamDisk::new());
     let selected = write(&s, row, Some(3), None);
     write(&s, row, Some(4), None);
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     let b = s.branches();
     let r = b.review_revert(selected).unwrap();
     let kept = r.choose(&r.field_conflicts()[0], KeepCurrent).unwrap();
     let receipt = b.land_revert(kept.inspect(|_| Ok(())).unwrap().0).unwrap();
     assert!(!receipt.changed());
     assert_eq!(receipt.lsn(), 0);
-    assert_eq!(s.expected_head().unwrap(), before);
+    assert_eq!(s.branch_head().unwrap(), before);
 }
 
 mod sequence;

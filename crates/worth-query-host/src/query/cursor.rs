@@ -8,9 +8,9 @@
 //! to the next page.
 
 use worth_authz::{PageCursor, RowOrder};
-use worth_id::{derive, Derivation, Domain};
+use worth_id::{Derivation, Domain};
 
-use crate::{CursorRefusal, Error};
+use crate::{CursorKey, CursorRefusal, Error};
 
 /// Names the order positions are taken in. Version 2 also placed a row by
 /// its disclosure scope, so its positions name no place in this order: one
@@ -49,37 +49,21 @@ impl Binding {
     }
 }
 
-/// The authentication tag of `payload` under the home's cursor `key`.
-/// Every field is length-framed, the payload last, so no extension of a
-/// tagged payload parses as another framed message: the tag cannot be
-/// extended without the key.
-fn tag(key: &[u8; 32], payload: &[u8]) -> [u8; 32] {
-    derive(Domain::Cursor, &[b"tag", key, payload])
-}
-
-/// Compares two tags in time independent of where they differ.
-fn same_tag(left: &[u8; 32], right: &[u8; 32]) -> bool {
-    left.iter()
-        .zip(right)
-        .fold(0u8, |differs, (a, b)| differs | (a ^ b))
-        == 0
-}
-
 pub(super) fn issue(
-    key: &[u8; 32],
+    key: &CursorKey,
     binding: &Binding,
     position: &PageCursor,
 ) -> Result<Cursor, Error> {
     let mut bytes = vec![VERSION];
     bytes.extend_from_slice(&binding.0);
     bytes.extend_from_slice(&position.to_bytes()?);
-    let tag = tag(key, &bytes);
+    let tag = key.tag(b"tag", &bytes);
     bytes.extend_from_slice(&tag);
     Ok(Cursor(bytes.into()))
 }
 
 pub(super) fn verify(
-    key: &[u8; 32],
+    key: &CursorKey,
     binding: &Binding,
     order: &RowOrder,
     cursor: &Cursor,
@@ -95,7 +79,7 @@ pub(super) fn verify(
     let Some((&VERSION, body)) = payload.split_first() else {
         return Err(refuse(CursorRefusal::Malformed));
     };
-    if !same_tag(&self::tag(key, payload), tag) {
+    if !key.authenticates(b"tag", payload, tag) {
         return Err(refuse(CursorRefusal::Forged));
     }
     let Some((bound, rest)) = body.split_first_chunk::<32>() else {

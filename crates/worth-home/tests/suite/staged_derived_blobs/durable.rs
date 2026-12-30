@@ -80,7 +80,7 @@ fn cancellation_before_publication_drops_the_overlay_and_after_admission_recover
         let home = Home::open_shared(media.clone(), schema(), config(&clock()).workers(policy))
             .unwrap()
             .0;
-        let head = home.expected_head(MAIN).unwrap();
+        let head = home.branch_head(MAIN).unwrap();
         let image = super::image(&disk);
         let draft = |source: &CancellationSource| {
             let mut tx = home.begin(MAIN, None).unwrap();
@@ -96,7 +96,7 @@ fn cancellation_before_publication_drops_the_overlay_and_after_admission_recover
             preview.publish().into_result().unwrap_err().stop(),
             Some(ExecutionStop::TimedOut)
         );
-        assert_eq!(home.expected_head(MAIN).unwrap(), head);
+        assert_eq!(home.branch_head(MAIN).unwrap(), head);
         assert!(!home.blobs().contains(blob_of("retry")).unwrap());
         assert!(super::image(&disk) == image);
         let fresh = CancellationSource::new();
@@ -108,11 +108,11 @@ fn cancellation_before_publication_drops_the_overlay_and_after_admission_recover
         fresh.cancel();
         gate.release();
         let receipt = commit.finish("admitted commit").into_result().unwrap();
-        assert_eq!(receipt.head(), Some(home.expected_head(MAIN).unwrap()));
+        assert_eq!(receipt.head(), Some(home.branch_head(MAIN).unwrap()));
         drop((home, media));
         disk.crash();
         let reopened = open(&disk, &clock());
-        assert_eq!(receipt.head(), Some(reopened.expected_head(MAIN).unwrap()));
+        assert_eq!(receipt.head(), Some(reopened.branch_head(MAIN).unwrap()));
         let mut view = reopened.begin(MAIN, None).unwrap();
         assert!(view.get(node, LENGTH).unwrap().is_some());
         assert_eq!(

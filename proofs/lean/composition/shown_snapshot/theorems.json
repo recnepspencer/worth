@@ -103,6 +103,14 @@
     {
       "name": "ShownSnapshot.deadlines_conform",
       "type": "open ShownSnapshot in deadlineTrace = deadlineVector"
+    },
+    {
+      "name": "ShownSnapshot.reviewed_before_head",
+      "type": "open ShownSnapshot in ∀ (saved request reviewed live : Nat), reviewedWrite (some saved) request reviewed live = (if saved = request then .replayed else .conflict) ∧ (reviewedWrite none request reviewed live = .executed ↔ reviewed = live)"
+    },
+    {
+      "name": "ShownSnapshot.reviewed_conforms",
+      "type": "open ShownSnapshot in reviewedTrace = reviewedVector"
     }
   ],
   "allowed_axioms": []

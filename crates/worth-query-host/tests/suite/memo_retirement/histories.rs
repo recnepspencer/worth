@@ -92,19 +92,19 @@ fn a_memo_of_undone_work_stays_while_a_redo_can_reach_it() {
     ran.take();
     presser
         .history()
-        .undo(&presser.expected_head().unwrap())
+        .undo(&presser.branch_head().unwrap())
         .unwrap();
     assert_eq!(retire(&home, WHOLE), step(1, 0));
     presser
         .history()
-        .redo(&presser.expected_head().unwrap())
+        .redo(&presser.branch_head().unwrap())
         .unwrap();
     assert_eq!(ran.weights(&presser.pin().unwrap(), &ids), [0]);
     assert_eq!(ran.take(), NONE);
 
     presser
         .history()
-        .undo(&presser.expected_head().unwrap())
+        .undo(&presser.branch_head().unwrap())
         .unwrap();
     cut(&presser, MAIN, |d| d.insert(Plate { size: 10 }));
     assert_eq!(retire(&home, WHOLE), step(1, 1), "main no longer holds it");
@@ -120,7 +120,7 @@ fn a_commit_the_budget_cannot_decide_keeps_its_memo() {
     ran.persist(&home, &presser.pin().unwrap(), &ids);
     presser
         .history()
-        .undo(&presser.expected_head().unwrap())
+        .undo(&presser.branch_head().unwrap())
         .unwrap();
     for size in 100..108 {
         cut(&presser, MAIN, |d| d.insert(Plate { size }));

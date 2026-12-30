@@ -87,7 +87,10 @@ fn binding(scope: &KmsScope) -> worth_value::SecretBinding<'_> {
     }
 }
 
-fn land(d: &mut Draft<'_, Shop, Synced>, out: &Row) -> Result<(), Error> {
+fn land<A: worth_query_decl::Writes<Mirror>>(
+    d: &mut Draft<'_, Shop, A>,
+    out: &Row,
+) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Mirror {
         key: out.key,
         seq: out.seq,

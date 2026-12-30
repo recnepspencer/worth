@@ -1,4 +1,4 @@
-//! The one write door: `session.act::<A, _>(run, subject, proof, |d| ..)`.
+//! Shared admission and publication for latest and reviewed actions.
 //! An action is admitted once (its effect posture on the branch, the
 //! ability it requires on its subject, then the step-up it demands), and
 //! each attempt opens a transaction on the branch head, runs the action's
@@ -7,7 +7,7 @@
 //! rebases a commit onto a head that moved meanwhile while every row it
 //! read stayed as it read it, settling it again there when only what
 //! settlement read has moved; a commit that moved a row the writes read
-//! runs them again on the new head. A draft with an expected head permits neither.
+//! runs them again on the new head. A reviewed action permits neither.
 //! The session never holds a lock across the caller's closure.
 
 use std::sync::Arc;
@@ -37,7 +37,11 @@ pub(super) type Write<'a, P, A, R, E> = &'a mut dyn FnMut(&mut Draft<'_, P, A>) 
 pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
     core: &Arc<Core>,
     (branch, actor): (BranchId, Reader),
-    (subject, proof): (EntityId, Option<&FreshAuthProof>),
+    (subject, proof, reviewed): (
+        EntityId,
+        Option<&FreshAuthProof>,
+        Option<&crate::ReviewedHead>,
+    ),
     approved: Option<(&worth_home::ApprovalProposal, ActionPlan)>,
     run: Run,
     write: Write<'_, P, A, R, E>,
@@ -65,7 +69,7 @@ pub(crate) fn act<P, A: WorthAction, R, T: From<Acted<R>>, E: From<Error>>(
                 Some((proposal, plan)) => plan.keyed_request(request, proposal.digest().to_bytes()),
                 None => derive(Domain::KeyedReceipt, &[intent.as_bytes(), &request]),
             };
-            let run = (key, request);
+            let run = (key, request, reviewed);
             keyed::run(core, (branch, actor), run, &action, write, staging.as_mut())
         }
     }?;
@@ -188,7 +192,7 @@ pub struct Committed {
 
 impl Committed {
     /// The head at this write's own publication, if it named a branch.
-    pub fn head(&self) -> Option<worth_relational::ExpectedHeadToken> {
+    pub fn head(&self) -> Option<worth_relational::BranchHead> {
         self.receipt.head()
     }
 

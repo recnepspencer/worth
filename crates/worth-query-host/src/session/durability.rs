@@ -1,12 +1,11 @@
 //! Durable reads use one selection and the same head fence as publication.
 
 use worth_id::BranchId;
-use worth_relational::ExpectedHeadToken;
+use worth_relational::BranchHead;
 
 use super::{Session, SessionBranches};
 use crate::home::Fenced;
-use crate::read::PinnedSnapshot;
-use crate::Error;
+use crate::{Error, ReviewedHead, Shown};
 
 impl<P> SessionBranches<'_, P> {
     /// Whether `branch` is memory-only or a gesture. Requires entry as the
@@ -28,24 +27,37 @@ impl<P> Session<P> {
         self.inner.is_speculative()
     }
 
-    /// A conditional action token for the selected durable head. A switch
-    /// to a different branch, even at the same commit, cannot satisfy
-    /// [`Self::act_expected`] with this token.
+    /// The selected durable position for history and conditional deletion.
     #[inline]
-    pub fn durable_expected_head(&self) -> Result<ExpectedHeadToken, Error> {
-        self.inner.durable_expected_head()
+    pub fn durable_branch_head(&self) -> Result<BranchHead, Error> {
+        self.inner.durable_head().map(|(head, _)| head)
     }
 
-    /// Pin the exact head named by the returned token. Use the snapshot
-    /// for review and the token for [`Self::act_expected`]. Both this and
-    /// [`Self::durable_expected_head`] refuse a memory-only fork or gesture
-    /// with [`Error::SpeculativeBranch`]. Ordinary [`Self::pin`] allows previews.
+    /// Authenticate a saved [`Shown::review_token`] for the current durable
+    /// branch and reader. A valid token can be stale. [`Self::act_reviewed`]
+    /// checks current write authority and answers a retry before checking movement.
+    pub fn decode_reviewed_head(&self, bytes: &[u8]) -> Result<ReviewedHead, Error> {
+        ReviewedHead::decode(
+            bytes,
+            &self.inner.core.config.cursor_key,
+            self.reader(),
+            self.durable_branch_head()?,
+        )
+    }
+
+    /// A single review of the selected durable branch. Like a display offer,
+    /// its pin and write basis come from one authorized view. Refuses
+    /// memory-only branches and gestures with [`Error::SpeculativeBranch`].
     #[inline]
-    pub fn durable_head_pin(&self) -> Result<(ExpectedHeadToken, PinnedSnapshot<P>), Error> {
-        let (token, view) = self.inner.durable_head()?;
-        Ok((
-            token,
-            PinnedSnapshot::from_view(&self.inner.core, view, self.reader()),
+    pub fn durable_shown(&self) -> Result<Shown<P>, Error> {
+        let (head, view) = self.inner.durable_head()?;
+        let core = &self.inner.core;
+        Ok(Shown::from_view(
+            core,
+            self.reader(),
+            head,
+            view,
+            core.now()?,
         ))
     }
 }
@@ -56,11 +68,7 @@ impl crate::session::SessionCore {
         Ok(self.durable_view(branch, on_gesture)?.is_none())
     }
 
-    fn durable_expected_head(&self) -> Result<ExpectedHeadToken, Error> {
-        self.durable_head().map(|(token, _)| token)
-    }
-
-    fn durable_head(&self) -> Result<(ExpectedHeadToken, Fenced), Error> {
+    fn durable_head(&self) -> Result<(BranchHead, Fenced), Error> {
         let (branch, on_gesture) = self.selected()?;
         self.durable_view(branch, on_gesture)?
             .ok_or(Error::SpeculativeBranch { branch })
@@ -83,7 +91,7 @@ impl crate::session::SessionCore {
         &self,
         branch: BranchId,
         entered_gesture: bool,
-    ) -> Result<Option<(ExpectedHeadToken, Fenced)>, Error> {
+    ) -> Result<Option<(BranchHead, Fenced)>, Error> {
         self.core.require_open()?;
         if entered_gesture {
             return Ok(None);

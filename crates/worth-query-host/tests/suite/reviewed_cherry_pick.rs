@@ -77,7 +77,7 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
     branches.switch(source).unwrap();
     let (row, selected) = plate(&maker);
     branches.switch(MAIN).unwrap();
-    let before = maker.expected_head().unwrap();
+    let before = maker.branch_head().unwrap();
     let feed = home.diagnostics().subscribe_transactions().unwrap();
     let names = branches.list("").unwrap();
     let writes = home.media_counters().writes;
@@ -91,7 +91,7 @@ fn dropping_or_declining_a_pick_leaves_no_writes_and_repeating_it_is_unchanged()
         stage().inspect::<()>(|_| Err(Error::NoMergeContribution)),
         Err(Error::NoMergeContribution)
     ));
-    assert_eq!(maker.expected_head().unwrap(), before);
+    assert_eq!(maker.branch_head().unwrap(), before);
     assert!(!maker.pin().unwrap().exists(row).unwrap());
     assert_eq!(branches.list("").unwrap(), names);
     assert!(feed.poll().unwrap().unwrap().is_empty());
@@ -124,7 +124,7 @@ fn a_pick_is_bound_to_its_reader_branch_and_source_protection() {
     b.switch(source).unwrap();
     let (_, selected) = plate(&maker);
     b.switch(MAIN).unwrap();
-    let before = maker.expected_head().unwrap();
+    let before = maker.branch_head().unwrap();
     let inspect = || {
         b.review_cherry_pick(selected)
             .unwrap()
@@ -164,7 +164,7 @@ fn a_pick_is_bound_to_its_reader_branch_and_source_protection() {
         b.review_cherry_pick(selected),
         Err(Error::Authz(_))
     ));
-    assert_eq!(maker.expected_head().unwrap(), before);
+    assert_eq!(maker.branch_head().unwrap(), before);
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
         if conflict {
             cost(14);
         }
-        let before = maker.expected_head().unwrap();
+        let before = maker.branch_head().unwrap();
         let result = b.review_cherry_pick(selected);
         if conflict {
             assert!(
@@ -220,7 +220,7 @@ fn incomplete_disclosure_hides_clean_and_conflicting_picks_like_missing_commits(
         let hidden = unknown(&limited, selected);
         assert_eq!(hidden, unknown(&limited, missing));
         assert_eq!(hidden, unknown(&maker, missing));
-        assert_eq!(maker.expected_head().unwrap(), before);
+        assert_eq!(maker.branch_head().unwrap(), before);
         hidden
     };
     assert_eq!(twin(false), twin(true));

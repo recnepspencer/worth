@@ -91,7 +91,7 @@ impl<P> WorkspaceGesture<P> {
     /// Runs declared action `A` on the gesture as
     /// [`Session::act`] does on the session's branch: committed in memory,
     /// never synced.
-    pub fn act<A: WorthAction, R>(
+    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
         &self,
         run: Run,
         subject: EntityId,
@@ -102,7 +102,7 @@ impl<P> WorkspaceGesture<P> {
         P: Declares<Action, A>,
     {
         let target = (self.gesture, self.actor);
-        let claim = (subject, proof);
+        let claim = (subject, proof, None);
         crate::write::act(&self.core, target, claim, None, run, &mut write, None)
     }
 

@@ -26,7 +26,7 @@ impl<P> Session<P> {
     /// would stand on the home's head now ([`Error::ReleaseUnavailable`]
     /// otherwise).
     #[inline]
-    pub fn preview_act<A: WorthAction, W, R>(
+    pub fn preview_act<A: WorthAction<Basis = worth_query_decl::Latest>, W, R>(
         &self,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
@@ -54,7 +54,7 @@ impl<P> Session<P> {
     /// meets [`Acted::InFlight`]; a refusal, or dropping the preview, frees
     /// it unused.
     #[inline]
-    pub fn prepare_preview<A: WorthAction, W, R>(
+    pub fn prepare_preview<A: WorthAction<Basis = worth_query_decl::Latest>, W, R>(
         &self,
         run: Run,
         subject: EntityId,

@@ -260,7 +260,7 @@ impl Twins {
         match self.dice.roll(12) {
             0 | 1 if self.at > 0 => {
                 for w in [&self.many, &self.one] {
-                    w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
+                    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
                 }
                 self.step_to(self.at - 1);
             }
@@ -270,7 +270,7 @@ impl Twins {
                     let line = w.s.branch().unwrap();
                     let offers =
                         w.s.history()
-                            .redo_choices(&w.s.expected_head().unwrap())
+                            .redo_choices(&w.s.branch_head().unwrap())
                             .unwrap();
                     let step =
                         w.s.history()

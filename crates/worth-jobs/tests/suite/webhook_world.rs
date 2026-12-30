@@ -61,6 +61,13 @@ pub struct Payments;
 )]
 pub struct RecordPayment {}
 
+#[derive(WorthAction)]
+#[worth(
+    action = "shop.record_payment_staged", basis = reviewed,
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
+)]
+pub struct StageRecordPayment {}
+
 /// Sends a shipment notice to the partner; it writes no row itself.
 #[derive(WorthAction)]
 #[worth(action = "shop.notify", writes(Payment), effect = external)]
@@ -74,6 +81,13 @@ pub struct Notify {}
 )]
 pub struct Acknowledge {}
 
+#[derive(WorthAction)]
+#[worth(
+    action = "shop.acknowledge_staged", basis = reviewed,
+    writes(WebhookInbox, ExternalCursor, WebhookReply)
+)]
+pub struct StageAcknowledge {}
+
 worth_program! {
     pub struct Shop;
     name: "shop",
@@ -81,7 +95,7 @@ worth_program! {
     entities: [Payment],
     records: [WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Payments],
-    actions: [RecordPayment, Notify, Acknowledge, AppendWebhook],
+    actions: [RecordPayment, StageRecordPayment, Notify, Acknowledge, StageAcknowledge, AppendWebhook],
     effects: [
         ShipmentNotice, PartnerAck,
         InboxDelivery<Billing>, InboxDelivery<Partner>, InboxDelivery<Mirror>,
@@ -166,7 +180,10 @@ impl WorthWebhook for Partner {
 }
 
 /// The billing admission: one payment row in the shop's scope.
-pub fn record(d: &mut Draft<'_, Shop, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {
+pub fn record<A: worth_query_decl::Writes<Payment>>(
+    d: &mut Draft<'_, Shop, A>,
+    event: &InvoicePaid,
+) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Payment {
         invoice: event.invoice,
         seq: event.seq,

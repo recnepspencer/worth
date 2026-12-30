@@ -44,7 +44,7 @@ impl ReadView {
 
     /// The branch head token and whether it is speculative, both from
     /// this view's root, even when the selected commit is historical.
-    pub fn branch_head(&self) -> Result<(crate::ExpectedHeadToken, bool), Error> {
+    pub fn branch_head(&self) -> Result<(crate::BranchHead, bool), Error> {
         self.require_on_branch(Ability::Enter)?;
         let reference = self.root.reference(self.branch)?;
         Ok((reference.token(self.root.home), reference.is_speculative()))

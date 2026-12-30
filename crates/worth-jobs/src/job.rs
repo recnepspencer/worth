@@ -52,7 +52,9 @@ pub trait WorthJob: 'static {
     /// What the worker returns.
     type Output: WorthBinaryValue + Send + 'static;
     /// The declared action that admits a result.
-    type Admit: WorthAction;
+    /// Direct admission uses the default basis. Staged admission declares
+    /// `basis = reviewed` to publish only on the intake's fork head.
+    type Admit: WorthAction<Basis: crate::basis::AdmissionBasis<Self::Admit>>;
 }
 
 /// Attempt budgets including in-flight uploads and lease renewals.

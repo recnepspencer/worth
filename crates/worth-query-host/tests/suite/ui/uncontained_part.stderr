@@ -41,7 +41,7 @@ error[E0277]: `Model` does not contain `Assembly`
 help: the trait `worth_query_decl::PartAt<Assembly>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: list `Assembly` in the program's parts or the part's uses
 help: the trait `worth_query_decl::PartAt<Assembly>` is implemented for `App`
@@ -103,7 +103,7 @@ help: the following other types implement trait `WorthPart`
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Model`
    | worth_part! { pub struct Assembly; uses: [Model] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly`
@@ -123,7 +123,7 @@ error[E0277]: `Model` does not contain `App`
 help: the trait `worth_query_decl::PartAt<App>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: list `App` in the program's parts or the part's uses
 help: the following other types implement trait `worth_query_decl::PartAt<M>`

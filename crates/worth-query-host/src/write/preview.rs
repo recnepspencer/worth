@@ -186,7 +186,7 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
         settle: &mut settle,
         views: &mut views,
     };
-    let subject = (subject, proof);
+    let subject = (subject, proof, None);
     let mut prepared: PreparedPreview<P, W, R> = super::act::act(
         core,
         (branch, actor),

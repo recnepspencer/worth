@@ -290,13 +290,13 @@ impl Bench {
     }
     pub(super) fn undo(&self, row: usize, also: usize) {
         self.home()
-            .undo(&self.home().expected_head(MAIN).unwrap(), None)
+            .undo(&self.home().branch_head(MAIN).unwrap(), None)
             .unwrap();
         self.observe("undo", row, also, 0);
     }
     pub(super) fn redo(&self, row: usize) {
         self.home()
-            .expected_head(MAIN)
+            .branch_head(MAIN)
             .and_then(|head| self.home().redo(&head, &head, None))
             .unwrap();
         self.observe("redo", row, 0, 0);

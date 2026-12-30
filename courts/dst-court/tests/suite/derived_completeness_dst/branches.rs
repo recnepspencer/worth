@@ -282,13 +282,13 @@ impl World {
         let undone = self.run(|home| {
             if keeping {
                 home.undo_keeping(
-                    &home.expected_head(branch).expect("observe history head"),
+                    &home.branch_head(branch).expect("observe history head"),
                     None,
                 )
                 .map(|(_, line)| line)
             } else {
                 home.undo(
-                    &home.expected_head(branch).expect("observe history head"),
+                    &home.branch_head(branch).expect("observe history head"),
                     None,
                 )
                 .map(|_| None)
@@ -311,7 +311,7 @@ impl World {
     pub(super) fn redo(&mut self, branch: BranchId, step: usize, trace: &mut Trace) {
         trace.op(step, format_args!("redo {branch:?}"));
         match self.run(|home| {
-            home.expected_head(branch)
+            home.branch_head(branch)
                 .and_then(|head| home.redo(&head, &head, None))
         }) {
             None | Some(Err(Error::NothingToRedo)) => {}

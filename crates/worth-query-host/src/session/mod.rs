@@ -42,8 +42,8 @@ use std::{
 use worth_authz::{Ability, FreshAuthProof, GrantTarget, PurposeId};
 use worth_home::SessionHold;
 use worth_id::{BranchId, CommitId, EntityId};
-use worth_query_decl::{Action, Declares, WorthAction};
-use worth_relational::{ExpectedHeadToken, ExpectedSharingToken, Reader, MAIN};
+use worth_query_decl::{Action, Declares, Latest, Reviewed, WorthAction};
+use worth_relational::{BranchHead, ExpectedSharingToken, Reader, MAIN};
 
 pub use approval::{ActionPlan, Approval};
 pub use attributed::{FieldConflict, LandedEdge, LandedRow};
@@ -231,16 +231,16 @@ impl<P> Session<P> {
     fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         self.inner.settle_from(target, from)
     }
-    /// The one write door: runs declared action `A` on `subject` on the session's branch,
+    /// Runs latest action `A` on `subject` on the session's branch,
     /// writing through `write` only what `A` declares. `A` is admitted first: refused on a
     /// speculative branch when it sends an external effect, and with the fresh `proof` it
     /// demands (issued for [`action_intent`](crate::action_intent)) spent in its own commit.
     /// `run` says whether the call commits anew ([`Run::Fresh`]) or at most once per idempotency
     /// key ([`Run::Keyed`]); a commit another landed before reruns `write` on the new head only
-    /// when that commit moved a row `write` read. [`Draft::expect_head`] disables rebasing and
-    /// retry for that attempt.
+    /// when that commit moved a row `write` read. For actions declared with
+    /// `basis = reviewed`, use [`Self::act_reviewed`].
     #[inline]
-    pub fn act<A: WorthAction, R>(
+    pub fn act<A: WorthAction<Basis = Latest>, R>(
         &self,
         run: Run,
         subject: EntityId,
@@ -257,7 +257,7 @@ impl<P> Session<P> {
     /// of the front door comes back through `E`'s `From<Error>`. Name `E` where the call is
     /// made, `session.try_act::<A, _, AppError>(..)`.
     #[inline]
-    pub fn try_act<A: WorthAction, R, E: From<Error>>(
+    pub fn try_act<A: WorthAction<Basis = Latest>, R, E: From<Error>>(
         &self,
         run: Run,
         subject: EntityId,
@@ -268,13 +268,12 @@ impl<P> Session<P> {
         P: Declares<Action, A>,
     {
         let target = (self.branch()?, self.inner.actor);
-        let claim = (subject, proof);
+        let claim = (subject, proof, None);
         crate::write::act(&self.inner.core, target, claim, None, run, &mut write, None)
     }
-    /// The current head and movement generation for a conditional action.
-    /// Includes previews. Use [`Self::durable_expected_head`] for sign-off.
+    /// The current position for history and conditional deletion, including previews.
     #[inline]
-    pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
+    pub fn branch_head(&self) -> Result<BranchHead, Error> {
         self.inner.head_token()
     }
     /// Who the session's branch is shared with now, for
@@ -284,12 +283,14 @@ impl<P> Session<P> {
     pub fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
         self.inner.expected_sharing()
     }
-    /// Runs one fresh action only at the supplied head. A concurrent move
-    /// returns [`Error::HeadMoved`] without rebasing or retrying the draft.
+    /// Publish once on the revision shown to this actor. Bind all caller inputs
+    /// with [`crate::RunKey::with_request`]. An authenticated matching receipt
+    /// replays even after movement. A new key never rebases or retries.
     #[inline]
-    pub fn act_expected<A: WorthAction, R>(
+    pub fn act_reviewed<A: WorthAction<Basis = Reviewed>, R>(
         &self,
-        expected: ExpectedHeadToken,
+        reviewed: &crate::ReviewedHead,
+        key: crate::RunKey,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
@@ -297,13 +298,15 @@ impl<P> Session<P> {
     where
         P: Declares<Action, A>,
     {
-        self.try_act_expected(expected, subject, proof, write)
+        self.try_act_reviewed(reviewed, key, subject, proof, write)
     }
-    /// [`Self::act_expected`] with the application's own refusal type.
+
+    /// [`Self::act_reviewed`] with the application's own refusal type.
     #[inline]
-    pub fn try_act_expected<A: WorthAction, R, E: From<Error>>(
+    pub fn try_act_reviewed<A: WorthAction<Basis = Reviewed>, R, E: From<Error>>(
         &self,
-        expected: ExpectedHeadToken,
+        reviewed: &crate::ReviewedHead,
+        key: crate::RunKey,
         subject: EntityId,
         proof: Option<&FreshAuthProof>,
         mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
@@ -311,10 +314,10 @@ impl<P> Session<P> {
     where
         P: Declares<Action, A>,
     {
-        self.try_act(Run::Fresh, subject, proof, |draft| {
-            draft.expect_head(&expected)?;
-            write(draft)
-        })
+        let target = (self.branch()?, self.inner.actor);
+        let claim = (subject, proof, Some(reviewed));
+        let run = key.reviewed::<A>()?;
+        crate::write::act(&self.inner.core, target, claim, None, run, &mut write, None)
     }
     /// The one read door: pins the session's branch head as the principal observes it. Every
     /// typed read is a [`PinnedSnapshot`]'s, answered from the one commit it pinned.
@@ -482,7 +485,7 @@ impl SessionCore {
         Ok(())
     }
 
-    fn head_token(&self) -> Result<ExpectedHeadToken, Error> {
+    fn head_token(&self) -> Result<BranchHead, Error> {
         self.core.require_open()?;
         let head = self.core.open_view(self.branch()?, self.reader(), None)?;
         let (token, _) = self

@@ -21,7 +21,7 @@ pub use redo::{RedoKind, RedoOffer, RedoWire};
 
 use worth_home::{ForkPlan, ForkProtection, Receipt};
 use worth_id::{BranchId, EntityId};
-use worth_relational::{DurabilityPolicy, ExpectedHeadToken, ForkGrantCeiling};
+use worth_relational::{BranchHead, DurabilityPolicy, ForkGrantCeiling};
 
 pub(crate) use lines::{bookmark, bookmarks, lines, remove_bookmark, truncated};
 pub use lines::{Bookmark, HistoryLine};
@@ -36,14 +36,11 @@ pub enum HistoryStep {
     /// A published movement, even when the session could not follow it.
     Moved {
         line: BranchId,
-        head: ExpectedHeadToken,
+        head: BranchHead,
         selected: bool,
     },
     /// A line selection without a head movement.
-    Selected {
-        line: BranchId,
-        head: ExpectedHeadToken,
-    },
+    Selected { line: BranchId, head: BranchHead },
     /// More than one future continues from the head; pick one with
     /// [`SessionUndo::redo_to`](crate::SessionUndo::redo_to).
     ChoiceRequired(Vec<RedoOffer>),
@@ -65,7 +62,7 @@ pub(crate) fn history_plan(durability: DurabilityPolicy, by: EntityId) -> ForkPl
 /// that keeps its head when no line keeps it yet.
 pub(crate) fn undo(
     core: &Core,
-    from: &ExpectedHeadToken,
+    from: &BranchHead,
     by: worth_relational::Reader,
 ) -> Result<Receipt, Error> {
     let pending = core.occupied.reserve_fork();

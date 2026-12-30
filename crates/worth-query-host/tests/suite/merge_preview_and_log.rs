@@ -354,7 +354,8 @@ fn pinned_log_and_its_cursor_stay_on_the_reviewed_history() {
     };
     let first = write("first");
     let second = write("second");
-    let (review, pin) = session.durable_head_pin().unwrap();
+    let shown = session.durable_shown().unwrap();
+    let (review, pin) = (*shown.head().position(), shown.pin());
     assert_eq!(review, second);
     let newer = write("later");
     let page = pin.commit_log(None, 1).unwrap();

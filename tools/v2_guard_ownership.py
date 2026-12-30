@@ -30,7 +30,7 @@ enroll_reporter require_observation watch_reconciliation reconciliation_status
 activate_archive start_archive end_archive confirm_completion discover
 retire_reviews anchor_request export_audit audit_publications inspect_audit
 run_with_key retire_keyed_runs idempotency_retention_watermark expect_head expected_head
-act_expected claim_effect drive_effects due_effects dead_letters resume_probe
+act_reviewed claim_effect drive_effects due_effects dead_letters resume_probe
 tick_schedules set_schedule_posture set_effect_posture next_lease_expiry
 acquire_lease renew_lease release_lease archive_step archive_status on_due_work next_due
 on_dirty watch_posture watch_postures publish_group
@@ -235,10 +235,42 @@ def relocate_host_handles(counts):
     return counts
 
 
+def relocate_reviewed_writes(counts, root, rev):
+    # The session still owns the two conditional write signatures. Their
+    # draft fence is now carried by the mandatory key into keyed admission.
+    host = "crates/worth-query-host/src/"
+    session = host + "session/mod.rs"
+    owner = "session::Session::"
+    action = "act_reviewed"
+    before = action.replace("reviewed", "expected")
+    if not counts[session, owner + before, before]:
+        return counts
+    draft = (host + "write/preconditions.rs", "write::preconditions::Draft::expect_head", "expect_head")
+    for old, new in [
+        ((session, owner + before, before), (session, owner + action, action)),
+        ((session, owner + "try_" + before, "expect_head"),
+         (session, owner + "try_" + action, "RunKey")),
+        (draft, (session, owner + action, "RunKey")),
+        (draft, (host + "write/keyed.rs", "write::keyed::RunKey::reviewed", "Keyed")),
+    ]:
+        if counts[old]:
+            counts[old] -= 1
+            counts[new] += 1
+    # Both quarantine writers previously called the fallible session door
+    # directly. That spelling wasn't in FROZEN. Verify the actual base callers
+    # before accounting for the single key they now share in Reviewed::stage.
+    jobs = "crates/worth-jobs/src/"
+    old_call = (".try_" + before + "::<").encode()
+    if all(git(root, "show", f"{rev}:{jobs}{kind}_quarantine.rs").count(old_call) == 1
+           for kind in ("job", "inbox")):
+        counts[jobs + "basis.rs", "basis::Reviewed::stage", "RunKey"] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
-        return relocate_host_handles(relocate_page_interests(counts))
+        return relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

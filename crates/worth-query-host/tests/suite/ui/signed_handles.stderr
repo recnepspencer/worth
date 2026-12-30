@@ -24,7 +24,7 @@ help: the trait `worth_query_decl::ListedIn<Program, worth_query_decl::Action>` 
 note: required by a bound in `worth_query_host::session::signed::<impl RefTransaction<'_, P>>::plan_signed_merge`
   --> src/session/signed.rs
    |
-   |     pub fn plan_signed_merge<A: WorthAction + WorthRow>(
+   |     pub fn plan_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
    |            ----------------- required by a bound in this associated function
 ...
    |         P: Declares<Action, A>,
@@ -65,7 +65,7 @@ error[E0308]: mismatched types
 note: method defined here
   --> src/session/signed.rs
    |
-   |     pub fn prepare_signed_merge<A: WorthAction + WorthRow, R>(
+   |     pub fn prepare_signed_merge<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
    |            ^^^^^^^^^^^^^^^^^^^^
 
 error[E0308]: mismatched types

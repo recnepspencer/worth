@@ -163,7 +163,7 @@ fn page<E>(
     let after = match call.window {
         Window::First => None,
         Window::After(cursor) => Some(cursor::verify(
-            pinned.core.config.cursor_secret(),
+            &pinned.core.config.cursor_key,
             &paging.binding,
             &paging.order,
             cursor,
@@ -234,7 +234,7 @@ impl Paging {
         plan: QueryPlan,
     ) -> Result<QueryPage<E>, Error> {
         let page = self.order.page_keyed(found, self.limit, after)?;
-        let secret = pinned.core.config.cursor_secret();
+        let secret = &pinned.core.config.cursor_key;
         let next = (page.next())
             .map(|next| cursor::issue(secret, &self.binding, next))
             .transpose()?;

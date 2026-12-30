@@ -105,7 +105,7 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
     s.act::<Write, _>(Run::Fresh, who, None, |d| d.insert(entry(account, 2, 5)))
         .and_then(Acted::executed)
         .unwrap();
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     let (_, receipt) = s
         .act::<Write, _>(Run::Fresh, who, None, |d| {
             d.set(left, Entry::AMOUNT, 4)?;

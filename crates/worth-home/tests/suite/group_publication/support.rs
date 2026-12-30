@@ -84,7 +84,7 @@ fn experiment(end: End) {
     assert_eq!(c.record(other).unwrap(), Some(vec![Value::UInt(7)]));
     let c = enqueue(&home, c);
     let mut d = home.begin(MAIN, None).unwrap();
-    d.expect_head(&home.expected_head(MAIN).unwrap()).unwrap();
+    d.expect_head(&home.branch_head(MAIN).unwrap()).unwrap();
     let d = enqueue(&home, d);
     match end {
         End::Spill => media.fail_next(MediaOp::Append, Storage::ArchivePressure),

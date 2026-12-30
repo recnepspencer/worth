@@ -1,7 +1,7 @@
 # Build an application
 
 This guide builds a small project planner on WORTH v2. It covers declaring a
-program, opening a home, granting rights, writing through the one write door,
+program, opening a home, granting rights, writing declared actions,
 reading through the one read door, keeping a view live, and branching and
 merging. Every call shown here is exported by `worth-query-decl` or
 `worth-query-host`, and the code blocks have been compiled against `master`.
@@ -1005,7 +1005,7 @@ rights on rows, and a row grant never lets a principal into a branch. To act
 on a branch, a principal needs both. Deny grants (`Grant::deny`) always win
 over allow grants. Groups are managed with `add_member` and `remove_member`.
 
-## 5. Write through `Session::act`
+## 5. Write through `Session::act` and `Session::act_reviewed`
 
 ```rust
 use worth_query_host::Run;
@@ -1041,6 +1041,49 @@ session.act::<Plan, _>(Run::Fresh, ada, None, |draft| draft.reparent(task, beta)
   `RunKey::uuid_v7`, `RunKey::windowed` or `RunKey::unbounded`.
 - `subject`: the entity the action is about.
 - `proof`: the `FreshAuthProof` that `fresh_auth` actions require.
+
+**Write what the reader reviewed.** Actions default to `basis = latest`.
+For an edit that requires the exact revision a reader saw, declare
+`basis = reviewed` and register the action in the program or part.
+
+```rust
+#[derive(WorthAction)]
+#[worth(action = "planner.approve_cost", writes(Task), basis = reviewed)]
+pub struct ApproveCost {}
+
+let shown = session.durable_shown()?;
+show_cost(shown.pin().view(task)?.cost)?;
+let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let result = session.act_reviewed::<ApproveCost, _>(
+    shown.head(), key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+)?;
+```
+
+You can also keep the head of the `Shown` offered by a live display.
+`act` accepts only latest actions and `act_reviewed` accepts only reviewed
+actions. With a custom refusal type use `try_act` or `try_act_reviewed`.
+Supply a canonical digest of every application input, including values
+captured by the closure. Only a request with no inputs can omit the digest.
+WORTH cannot infer captured values from a closure.
+
+**Retry after a restart.** Before submitting the write, save
+`let token = shown.review_token()?` with the original run key, subject and
+request inputs. Use a stable, secret `CursorKey` across opens. A new key
+invalidates outstanding tokens. On reconnect, select the same durable
+branch as the same principal and purpose, then recover the original review.
+
+```rust
+let reviewed = session.decode_reviewed_head(&token)?;
+let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let retry = session.act_reviewed::<ApproveCost, _>(
+    &reviewed, key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+)?;
+```
+
+The token authenticates the revision originally shown. Sampling a newer
+revision changes the request and can lead to `Acted::Conflict`. A matching
+receipt replays even after the original write moved the head. WORTH checks
+current permissions again before releasing the receipt.
 
 **Pre-execution approvals.** Declare the quorum on the action and include
 the action and its ability set in the program. Here two of three principals
@@ -1830,7 +1873,7 @@ publish that same settlement:
 ```rust
 let prepared = session.prepare_preview::<EditPart, _, _>(
     run, part.id(), None,
-    |draft| { draft.expect_head(&reviewed)?; draft.set(part, Part::DEPTH, depth) },
+    |draft| draft.set(part, Part::DEPTH, depth),
     |_, head| head.produced::<Mesh, _>(part),
 )?;
 let acted = match prepared {
@@ -2979,33 +3022,29 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Untouched, absent and withheld fields return `None`, as does an ordinary
   commit. A stable name reference can report `LineagePrecedence` when
   its disclosed record changes.
-- **Durable review.** Capture `let (basis, snapshot) = session.durable_head_pin()?`
-  to export or review one durable head. Read from `snapshot` and pass `basis`
-  to `act_expected` to approve exactly that revision. For the token alone,
-  use `session.durable_expected_head()?`. Both refuse memory-only forks and
-  gestures with `Error::SpeculativeBranch`. After adoption, select the parent
-  to review the landed change. Use `session.is_speculative()?` or
-  `session.branches().is_speculative(branch)?` for UI hints only.
-- **Conditional actions.** Capture `let basis = session.expected_head()?`
-  when reviewing an edit. Call `draft.expect_head(&basis)?` before staging
-  it in `act` or `try_act`, with either `Run::Fresh` or `Run::Keyed`. For a
-  fresh action, `act_expected` and `try_act_expected` do this for you.
-  A different Home or branch, or a head move through publication (even
-  away and back), returns `Error::HeadMoved` without retrying, publishing
-  or consuming a new key. Review the changed head before resubmitting.
+- **Durable review.** `let shown = session.durable_shown()?` samples
+  `shown.pin()` and `shown.head()` together. Both this call and
+  `session.durable_branch_head()?` refuse memory-only forks and gestures
+  with `Error::SpeculativeBranch`. After adoption, select the parent to
+  review the landed change. A history position alone cannot authorize a write.
+- **Reviewed actions.** Pass `shown.head()` to `act_reviewed`. A new request
+  against a different Home or branch, or a head that moved through publication
+  (even away and back), returns `Error::HeadMoved` without rebasing, publishing
+  or consuming the key. Review the changed head before resubmitting.
 - **Retiring a draft branch.** Capture `session.branch()?`,
-  `session.expected_sharing()?` and `session.expected_head()?` while standing
+  `session.expected_sharing()?` and `session.branch_head()?` while standing
   on it, and refresh the head after your own commits. Switch away and call
   `branches().delete_expected(branch, &head, &sharing)?`. It deletes only
   that branch, never another that took its name. It refuses with
   `Error::HeadMoved` when someone committed, and `REL_SHARING_MOVED` when a
   grant on the branch was made or revoked. `branches().delete(name)?` deletes
   whatever holds the name now.
-- **Keyed retries.** WORTH binds the principal, action and subject. Include
-  all inputs and the complete reviewed basis in the request digest. Retry
-  an uncertain outcome with the identical key and request. After current
-  authorization, a matching receipt replays without entering the draft,
-  even after undo or a restart.
+- **Keyed retries.** Reviewed keys are scoped to the branch, principal and
+  purpose. WORTH binds the action, subject and reviewed position to the
+  request. Retry an uncertain outcome with the identical head, key and
+  payload digest. After current authorization, a matching receipt replays
+  before the head check without entering the draft, even after undo or a
+  restart. A different request under that key returns `Acted::Conflict`.
   `Acted::Executed(_, committed)` gives the same `committed.stamp()` as the
   `stamp` in `Acted::Replayed`. This identifies the original WAL publication.
   Read current state separately. Branch policy determines durability.
@@ -3655,9 +3694,10 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   summary, even when the edited rows are hidden.
   Ticks write no WAL and copy no environment.
   Dropping the gesture discards it. Only adoption can be durable.
-- **Undo and history.** Take `let (seen, pin) = session.durable_head_pin()?`
-  and show `pin.commit_log(None, limit)?`. Pass that token to
-  `session.history().undo(&seen)?` or `session.history().redo(&seen)?`.
+- **Undo and history.** Take `let shown = session.durable_shown()?`
+  and show `shown.pin().commit_log(None, limit)?`. Pass
+  `let seen = shown.head().position()` to `session.history().undo(seen)?`
+  or `session.history().redo(seen)?`.
   For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
   `Selected` step publishes nothing. A `Moved` step has landed even if
   `selected` is false. Keep its head or the write's `Committed::head()`
@@ -4011,7 +4051,8 @@ encoded output. Set `JobLimits::max_completion_bytes` for a smaller limit.
 ### Quarantine AI and bulk intake on staging branches
 
 Declare `AdmissionMode::StagingBranch` to keep a job result on a separate
-intake until reviewed. Its target is the issuing branch. A staged webhook
+intake until reviewed. Declare `basis = reviewed` on the staged admission
+action. Direct admission uses a latest action. The job targets the issuing branch. A staged webhook
 targets `MAIN`. The following example reviews a job issued on `MAIN`.
 
 ```rust

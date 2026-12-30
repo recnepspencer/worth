@@ -91,12 +91,12 @@ impl Route {
             }
             Self::Pick => home.cherry_pick(MAIN, home.branch(source)?.head(), replay(source), None),
             Self::Revert => home.revert_commit(MAIN, home.branch(MAIN)?.head(), replay(MAIN), None),
-            Self::Undo => home.undo(&home.expected_head(MAIN).unwrap(), Some(actor)),
+            Self::Undo => home.undo(&home.branch_head(MAIN).unwrap(), Some(actor)),
             Self::Keep => home
-                .undo_keeping(&home.expected_head(MAIN).unwrap(), Some(actor.into()))
+                .undo_keeping(&home.branch_head(MAIN).unwrap(), Some(actor.into()))
                 .map(|(receipt, _)| receipt),
             Self::Redo => home
-                .expected_head(MAIN)
+                .branch_head(MAIN)
                 .and_then(|head| home.redo(&head, &head, Some(actor.into()))),
         }
     }
@@ -138,7 +138,7 @@ fn every_movement_rechecks_the_changed_clock_and_lands_only_before_expiry() {
             // Changing protection clears the redo tip.
             govern(&home, MAIN);
             if matches!(route, Redo) {
-                home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+                home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
             }
             let head = || home.branch(MAIN).unwrap().head();
             let before = (head(), home.last_lsn());

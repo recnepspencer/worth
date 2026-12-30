@@ -236,7 +236,7 @@ fn a_merge_cannot_shed_the_landing_budget_or_stop_before_seal() {
 
     let home = counted(&RamDisk::new(), &Ran::default());
     let (edited, source) = super::previewed_landings::changed_chain(&home, 3);
-    let before = home.expected_head(MAIN).unwrap();
+    let before = home.branch_head(MAIN).unwrap();
     let stop = CancellationSource::new();
     let options = |units| MergeOptions {
         settlement: Some((
@@ -250,7 +250,7 @@ fn a_merge_cannot_shed_the_landing_budget_or_stop_before_seal() {
         result.unwrap_err().stop(),
         Some(ExecutionStop::BudgetExceeded)
     );
-    assert_eq!(home.expected_head(MAIN).unwrap(), before);
+    assert_eq!(home.branch_head(MAIN).unwrap(), before);
     let result = home.merge_branch(
         MAIN,
         source,
@@ -261,7 +261,7 @@ fn a_merge_cannot_shed_the_landing_budget_or_stop_before_seal() {
         }),
     );
     assert_eq!(result.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
-    assert_eq!(home.expected_head(MAIN).unwrap(), before);
+    assert_eq!(home.branch_head(MAIN).unwrap(), before);
     home.merge_branch(MAIN, source, &Default::default(), None)
         .unwrap();
     assert_eq!(total(&home, edited[2]), 7);

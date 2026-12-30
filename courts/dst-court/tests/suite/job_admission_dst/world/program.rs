@@ -30,6 +30,10 @@ pub struct Request {}
 #[worth(action = "desk.attach", writes(Rendering, JobRun))]
 pub struct Attach {}
 
+#[derive(WorthAction)]
+#[worth(action = "desk.attach_staged", basis = reviewed, writes(Rendering, JobRun))]
+pub struct StageAttach {}
+
 worth_program! {
     pub struct Desk;
     name: "desk",
@@ -37,7 +41,7 @@ worth_program! {
     entities: [Rendering],
     records: [JobRun],
     queries: [Renderings],
-    actions: [Request, Attach],
+    actions: [Request, Attach, StageAttach],
     effects: [JobDispatch<Render>, JobDispatch<Staged>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -85,10 +89,13 @@ impl WorthJob for Staged {
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
     type Input = RenderInput;
     type Output = RenderOutput;
-    type Admit = Attach;
+    type Admit = StageAttach;
 }
 
-pub fn attach(d: &mut Draft<'_, Desk, Attach>, output: &RenderOutput) -> Result<(), Error> {
+pub fn attach<A: worth_query_decl::Writes<Rendering>>(
+    d: &mut Draft<'_, Desk, A>,
+    output: &RenderOutput,
+) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Rendering {
         pages: output.pages,
     })?;

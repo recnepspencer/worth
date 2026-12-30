@@ -17,7 +17,7 @@
 //! entry does not end quarantined on is retired. A crash after the record
 //! but before the intake was sealed is sealed by the next admission or
 //! reconciliation of the delivery, which finds it quarantined.
-use worth_query_decl::{Action, Declares, Writes};
+use worth_query_decl::{Action, Declares, WorthAction, Writes};
 use worth_query_host::{GrantTarget, Run};
 
 use crate::admission::{book, opened, supersede, Landed, Opened, Reads};
@@ -26,7 +26,7 @@ use crate::inbox::{
 };
 use crate::ingress::Mount;
 use crate::intake_records::hex;
-use crate::staging::Intake;
+use crate::staging::{Intake, IntakeWrite};
 use crate::webhook::{WebhookProgram, WorthWebhook};
 use crate::{AppendWebhook, Error, StagingPolicy};
 
@@ -43,6 +43,7 @@ where
         policy: StagingPolicy,
         key: InboxKey,
         event: &H::Event,
+        digest: [u8; 32],
         reply: Option<Correlation>,
     ) -> Result<Landed, Error> {
         self.intakes
@@ -52,9 +53,13 @@ where
             .intakes
             .intake(policy, self.integration, worth_query_host::MAIN, name)?;
         let reads = self.reads(key, event)?;
-        let landed = self
-            .stage(&reads, event, &intake)
-            .and_then(|()| self.record(&reads, reply, &intake));
+        let landed = match self.stage(&reads, event, digest, &intake) {
+            Ok(IntakeWrite::Busy) => {
+                return Err(worth_query_host::Error::Contended { attempts: 1 }.into())
+            }
+            Ok(IntakeWrite::Settled) => self.record(&reads, reply, &intake),
+            Err(error) => Err(error),
+        };
         let at = (intake.name(), intake.branch);
         match &landed {
             Ok((InboxStatus::Quarantined { branch_id }, _)) if *branch_id == intake.branch => {
@@ -81,7 +86,13 @@ where
 
     /// The intake commit, at the intake's fork head; nothing when an
     /// earlier call's landed there already, or the delivery is not owed.
-    fn stage(&self, reads: &Reads, event: &H::Event, intake: &Intake) -> Result<(), Error> {
+    fn stage(
+        &self,
+        reads: &Reads,
+        event: &H::Event,
+        digest: [u8; 32],
+        intake: &Intake,
+    ) -> Result<IntakeWrite, Error> {
         let session = self
             .home
             .session(self.integration)?
@@ -89,15 +100,19 @@ where
         session.branches().switch(intake.branch)?;
         let on = GrantTarget::Branch(intake.branch);
         self.intakes.at_fork_head(intake, &session, |expected| {
-            session
-                .try_act_expected::<H::Admit, _, Error>(expected, self.integration, None, |d| {
+            <<H::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<H::Admit>>::stage(
+                &session,
+                expected,
+                reads.key.to_bytes(),
+                digest,
+                |d| {
                     if let Opened::Owed(_) = opened(d, reads)? {
                         d.require_grant_stands(intake.agent, on, intake.grant, Some(H::PURPOSE))?;
                         (self.admit)(d, event)?;
                     }
                     Ok(())
-                })
-                .map(drop)
+                },
+            )
         })
     }
 

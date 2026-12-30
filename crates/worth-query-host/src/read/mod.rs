@@ -19,7 +19,9 @@ mod settled;
 pub use coverage::Gap;
 pub(crate) use settled::Partition;
 pub use settled::{Incomplete, SettledPage, SettledView};
+mod shown;
 mod surface;
+pub use shown::{ReviewedHead, Shown, ViewKey};
 
 use std::marker::PhantomData;
 use std::sync::Arc;

@@ -167,9 +167,23 @@ impl ActionDecl {
     }
 }
 
+/// The default action basis. Publication can retry on a newer head.
+pub enum Latest {}
+
+/// Publication needs the exact revision shown to the actor.
+pub enum Reviewed {}
+
+mod sealed {
+    // v2-guard: law-trait
+    pub trait Basis {}
+    impl Basis for super::Latest {}
+    impl Basis for super::Reviewed {}
+}
+
 /// An action type; its fields are the action's input.
 // v2-guard: law-trait
 pub trait WorthAction: 'static {
+    type Basis: sealed::Basis;
     const ACTION: ActionDecl;
 }
 

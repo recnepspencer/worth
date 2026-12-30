@@ -53,8 +53,8 @@ pub(crate) use components::{
 pub(crate) use deadline::deadline_meet;
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
-    admit_key, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled, Standing,
-    UNBOUNDED,
+    admit_key, decide_write, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled,
+    Standing, WriteDecision, UNBOUNDED,
 };
 pub(crate) use index_source::{index_source, IndexSource};
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};

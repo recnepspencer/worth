@@ -47,7 +47,7 @@ help: the trait `ListedIn<program::Foreign, Action>` is not implemented for `pro
 note: required by a bound in `WorthHttpRouter::<P>::action`
  --> src/router.rs
   |
-  |     pub fn action<A: WorthAction, C: ActionCodec<A>>(
+  |     pub fn action<A: WorthAction<Basis = worth_query_decl::Latest>, C: ActionCodec<A>>(
   |            ------ required by a bound in this associated function
 ...
   |         P: Declares<worth_query_decl::Action, A>,

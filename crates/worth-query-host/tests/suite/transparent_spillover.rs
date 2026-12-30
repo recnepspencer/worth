@@ -232,12 +232,12 @@ fn a_long_field_is_kept_while_history_or_a_pin_reads_it_and_then_reclaimed_whole
     let shell = |session: &Session<Solids>| session.pin().unwrap().row(row).unwrap().shell.to_vec();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     assert_eq!(shell(&session), first);
     session
         .history()
-        .redo(&session.expected_head().unwrap())
+        .redo(&session.branch_head().unwrap())
         .unwrap();
     assert_eq!(shell(&session), second);
 
@@ -245,16 +245,16 @@ fn a_long_field_is_kept_while_history_or_a_pin_reads_it_and_then_reclaimed_whole
     // cut the redo line with an unrelated step, itself undone.
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     insert(&session, &body(vec![3; 64], "unrelated"));
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     home.checkpoint().unwrap();
     assert_eq!(sweep(&home), 0, "each branch reads its shell");

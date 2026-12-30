@@ -559,12 +559,17 @@ disclosed one. Messages stay private.
 The host owns only the typed projection of the program, approved application
 metadata, and caches that can be dropped (memos and live controllers).
 
-### One write door: `Session::act`
+### One write path for latest and reviewed actions
 
 ```rust
-session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
+session.act::<Edit, _>(run, subject, proof, |draft| { ... })?
+session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft| { ... })?
 ```
 
+- **Action basis.** The derive sets `WorthAction::Basis` to `Latest` by
+  default. Declaring `basis = reviewed` sets it to `Reviewed`. These sealed
+  types select the method at compile time. Both methods enter the same
+  admission and publication path.
 - **Declared actions only.** `A: WorthAction`, and the program must declare
   it as an action (`P: Declares<Action, A>`; a type listed in another
   `worth_program!` list declares another kind). Each row write (`insert`, `insert_owned`,
@@ -1489,9 +1494,16 @@ proofs are either inline or checked by executable vectors and traces.
 - A merge fast-forwards exactly when the target is an ancestor of the
   source through either parent, by worth-merge's proved `merge_advance`
   over the verified merge bases, in previews and merges alike.
-- Conditional actions use the home, branch, commit and movement generation
-  from `expected_head`. The commit fence compares the token with the
-  transaction branch under the writer lock. A mismatch publishes nothing.
+- Reviewed actions take a `ReviewedHead` from `Shown::head`. Current authority
+  gates lookup of a keyed receipt scoped to the branch and reader. Matching
+  requests replay before comparing the live head. A changed request conflicts.
+  For a new key the home, branch, commit and movement generation must match
+  at opening and again under the writer lock. A mismatch publishes nothing.
+  `Shown::review_token` authenticates the durable history position and
+  reader binding with the home's cursor key under a distinct domain.
+  `Session::decode_reviewed_head` checks branch access, the tag, home,
+  branch, principal and purpose. It permits an older revision so a retry
+  can reach the keyed receipt. A history position alone carries no review.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

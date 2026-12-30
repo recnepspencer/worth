@@ -174,9 +174,9 @@ fn partition(workers: usize) -> Vec<u8> {
     let remaining = [[10, 20], [100, 110]];
     check(&s, &remaining);
     assert_eq!(take(&calls), [10, 20]);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     check(&s, &all);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     check(&s, &remaining);
     pages
 }

@@ -293,9 +293,9 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         .unwrap();
     results.push(answer(&s));
     assert_eq!(results[1], [3, 30, 3]);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[0]);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
@@ -385,7 +385,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     // Count every user producer, including speculative calls.
     let mut phases = vec![take()];
     let mut stream = s.changes().unwrap();
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     let gesture = s.begin_gesture().unwrap();
     for start in [9, 11] {
         gesture
@@ -420,9 +420,9 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     assert_eq!(Some(log.records()[0].commit()), receipt.commit());
     assert_eq!(log.records()[0].summary(), "Move booking");
     assert!(s.history().undo(&before).is_err());
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [7, 0, 7]);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [0, 7]);
     phases.push(take());
     drop(stream);

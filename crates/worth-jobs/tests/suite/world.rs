@@ -58,6 +58,13 @@ pub struct Request {}
 )]
 pub struct Attach {}
 
+#[derive(WorthAction)]
+#[worth(
+    action = "desk.attach_staged", basis = reviewed,
+    writes(Rendering, Artifact, JobRun)
+)]
+pub struct StageAttach {}
+
 use super::attempt_custody::{Published, Worker};
 use super::input_blobs::Restricted;
 use super::worker_control::{Archive, Artifact, Export};
@@ -68,7 +75,7 @@ worth_program! {
     entities: [Rendering,Artifact,Restricted,Worker,Published],
     records: [JobRun],
     queries: [Renderings],
-    actions: [Request, Attach],
+    actions: [Request, Attach, StageAttach],
     effects: [
         JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
@@ -107,7 +114,10 @@ impl WorthJob for Render {
 }
 
 /// The admission of a rendering: one `Rendering` row in the desk's scope.
-pub fn attach(d: &mut Draft<'_, Desk, Attach>, output: &RenderOutput) -> Result<(), Error> {
+pub fn attach<A: worth_query_decl::Writes<Rendering>>(
+    d: &mut Draft<'_, Desk, A>,
+    output: &RenderOutput,
+) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Rendering {
         pages: output.pages,
     })?;

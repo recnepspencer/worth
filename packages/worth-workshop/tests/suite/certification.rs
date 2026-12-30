@@ -136,7 +136,7 @@ fn a_zombie_sync_plugin_fails_the_zombie_check_alone() -> Result<(), Unchecked> 
 }
 
 #[derive(WorthAction)]
-#[worth(action = "relay.receive", writes(Parcel, JobRun))]
+#[worth(action = "relay.receive", basis = reviewed, writes(Parcel, JobRun))]
 pub struct Receive {}
 
 pub struct ReviewedSync;
@@ -249,7 +249,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
     let token = dispatch(&jobs, &buyer, &plugin)?;
     let g = home.governance();
     g.protect(MAIN, g.protection(MAIN)?.forbid_direct_writes())?;
-    let before = lead.durable_expected_head()?;
+    let before = lead.durable_branch_head()?;
     let mut parcel = None;
     let receipt = jobs.complete_job::<ReviewedSync>(
         token,
@@ -269,7 +269,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
     let staged = home.session(buyer.principal())?;
     staged.branches().switch(intake)?;
     let intake_has_result = staged.pin()?.get(parcel)?.is_some();
-    let staging_moved_main = lead.durable_expected_head()? != before;
+    let staging_moved_main = lead.durable_branch_head()? != before;
     let quorum_refused = matches!(
         jobs.intakes().land(
             PRICE_INTAKES,
@@ -279,7 +279,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
         ),
         Err(worth_jobs::Error::QuorumRequired)
     );
-    let refusal_moved_main = lead.durable_expected_head()? != before;
+    let refusal_moved_main = lead.durable_branch_head()? != before;
     let mut reviewed_result_on_main = false;
     if quorum_refused && !refusal_moved_main {
         let review = jobs.intakes().preview_land(&buyer, intake)?;

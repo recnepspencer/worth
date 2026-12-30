@@ -176,18 +176,18 @@ fn reopen(path: &Path, input: &mut dyn Read) {
     selection.check(&s, 10, 8_000);
     assert_eq!(
         s.history()
-            .redo_choices(&s.expected_head().unwrap())
+            .redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())
             .collect::<Vec<_>>(),
         [MAIN]
     );
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 15, 12_000);
     assert!(s
         .history()
-        .redo_choices(&s.expected_head().unwrap())
+        .redo_choices(&s.branch_head().unwrap())
         .unwrap()
         .is_empty());
     drop(s);
@@ -211,11 +211,11 @@ fn prepare(path: &Path) -> Vec<u8> {
     );
     assert_eq!(s.pin().unwrap().commit(), before);
     selection.check(&s, 15, 12_000);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
         s.history()
-            .redo_choices(&s.expected_head().unwrap())
+            .redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())

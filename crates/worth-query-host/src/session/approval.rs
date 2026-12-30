@@ -25,7 +25,7 @@ pub struct ActionPlan<A> {
     action: PhantomData<fn() -> A>,
 }
 
-impl<A: WorthAction + WorthRow> ActionPlan<A> {
+impl<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow> ActionPlan<A> {
     pub fn subject(&self) -> EntityId {
         self.subject
     }
@@ -43,7 +43,7 @@ impl<A: WorthAction + WorthRow> ActionPlan<A> {
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Bind the typed input to the subject on the current branch.
     #[inline]
-    pub fn preview_action<A: WorthAction + WorthRow>(
+    pub fn preview_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
         subject: EntityId,
         input: A,
@@ -56,7 +56,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Review a declared action against the whole source contribution.
     /// The row is the anchor for the action's declared ability, if any.
     #[inline]
-    pub fn preview_branch_action<A: WorthAction + WorthRow>(
+    pub fn preview_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
         subject: EntityId,
@@ -89,7 +89,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Each attempt checks the approved plan before invoking the closure.
     /// A keyed replay returns its receipt.
     #[inline]
-    pub fn act_approved<A: WorthAction + WorthRow, R>(
+    pub fn act_approved<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow, R>(
         &self,
         run: Run,
         plan: &ActionPlan<A>,
@@ -106,7 +106,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         write::act(
             &self.inner.core,
             (self.branch()?, self.reader()),
-            (plan.subject, proof),
+            (plan.subject, proof, None),
             Some((&plan.proposal, plan.bound)),
             run,
             &mut |draft| write(draft, &input),
@@ -116,7 +116,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
 }
 
 impl crate::session::SessionCore {
-    fn preview_action<A: WorthAction + WorthRow>(
+    fn preview_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
         subject: EntityId,
         input: A,
@@ -141,7 +141,7 @@ impl crate::session::SessionCore {
         })
     }
 
-    fn preview_branch_action<A: WorthAction + WorthRow>(
+    fn preview_branch_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
         &self,
         source: crate::BranchId,
         subject: EntityId,

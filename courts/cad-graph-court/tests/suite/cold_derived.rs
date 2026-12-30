@@ -155,14 +155,14 @@ fn unrelated_commits_keep_the_checkpointed_parts_cold_through_replay() {
         assert!(loaded > 0 && loaded < pages.slots.len());
         assert_eq!(calls.load(Ordering::SeqCst), 1);
         assert_eq!(shown(&cold, formula, RESULT), -5);
-        cold.undo(&cold.expected_head(MAIN).unwrap(), None).unwrap();
+        cold.undo(&cold.branch_head(MAIN).unwrap(), None).unwrap();
         assert_eq!(shown(&cold, formula, RESULT), 1);
-        cold.expected_head(MAIN)
+        cold.branch_head(MAIN)
             .and_then(|head| cold.redo(&head, &head, None))
             .unwrap();
         assert_eq!(shown(&cold, formula, RESULT), -5);
         for _ in 0..11 {
-            cold.undo(&cold.expected_head(MAIN).unwrap(), None).unwrap();
+            cold.undo(&cold.branch_head(MAIN).unwrap(), None).unwrap();
         }
         cold.checkpoint().unwrap();
     }

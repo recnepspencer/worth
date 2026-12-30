@@ -246,7 +246,7 @@ fn rehearsed_work_is_billed_once_or_recomputed_without_partial_spending() {
             assert_eq!(replay.ledger(), work.ledger());
             let after = if count == 2 { 1 } else { 2 };
             assert_eq!(calls.load(Ordering::SeqCst), after);
-            let head = home.expected_head(MAIN).unwrap();
+            let head = home.branch_head(MAIN).unwrap();
             let mut tx = offered();
             tx.limit_settlement(limit(exact - 1), stop.token());
             tx.limit_settlement(limit(CEILING), CancellationSource::new().token());
@@ -262,7 +262,7 @@ fn rehearsed_work_is_billed_once_or_recomputed_without_partial_spending() {
                 *serial.get_or_insert((error, replay.ledger())),
                 (error, replay.ledger())
             );
-            assert_eq!(home.expected_head(MAIN).unwrap(), head);
+            assert_eq!(home.branch_head(MAIN).unwrap(), head);
             assert_eq!(calls.load(Ordering::SeqCst), after + 1);
             let mut retry = offered();
             retry.limit_settlement(limit(exact), stop.token());
@@ -294,7 +294,7 @@ fn cancellation_inside_an_invariant_rolls_back_even_when_the_rule_passes() {
     let home = Home::open(RamMedia::new(&RamDisk::new()), program, config(&clock()))
         .unwrap()
         .0;
-    let head = home.expected_head(MAIN).unwrap();
+    let head = home.branch_head(MAIN).unwrap();
     let mut tx = first(&home);
     tx.limit_settlement(limit(CEILING), source.token());
     tx.limit_settlement(limit(CEILING), CancellationSource::new().token());
@@ -302,6 +302,6 @@ fn cancellation_inside_an_invariant_rolls_back_even_when_the_rule_passes() {
         home.commit(tx).into_result().unwrap_err().stop(),
         Some(ExecutionStop::Cancelled)
     );
-    assert_eq!(home.expected_head(MAIN).unwrap(), head);
+    assert_eq!(home.branch_head(MAIN).unwrap(), head);
     assert!(home.commit(first(&home)).into_result().unwrap().changed());
 }

@@ -38,10 +38,10 @@ pub enum DurabilityPolicy {
     PowerLossDurable,
 }
 
-/// The fence a caller presents to say which head it expects, bound to the
-/// home that issued it: a token from another home never matches.
+/// A branch position for history, conditional deletion and publication.
+/// A wire position carries no proof that a principal saw this revision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ExpectedHeadToken {
+pub struct BranchHead {
     pub(crate) home: HomeId,
     pub(crate) branch: BranchId,
     pub(crate) head: CommitId,
@@ -51,7 +51,21 @@ pub struct ExpectedHeadToken {
     speculative: bool,
 }
 
-impl ExpectedHeadToken {
+impl BranchHead {
+    /// Bind a reviewed request to the exact position, including speculative
+    /// status, even when a later undo returns to the same commit.
+    pub fn bind_request(&self, request: [u8; 32]) -> [u8; 32] {
+        worth_id::Derivation::new(worth_id::Domain::KeyedReceipt)
+            .framed(b"reviewed-write/v1")
+            .fixed(&request)
+            .fixed(&self.home.to_bytes())
+            .u64(self.branch.get())
+            .fixed(&self.head.to_bytes())
+            .u64(self.movement_generation)
+            .fixed(&[u8::from(self.speculative)])
+            .finish()
+    }
+
     pub fn branch(&self) -> BranchId {
         self.branch
     }
@@ -185,8 +199,8 @@ impl BranchRef {
     }
 
     /// The token expecting this reference's head in `home`.
-    pub fn token(&self, home: HomeId) -> ExpectedHeadToken {
-        ExpectedHeadToken {
+    pub fn token(&self, home: HomeId) -> BranchHead {
+        BranchHead {
             home,
             branch: self.id,
             head: self.head,
@@ -204,7 +218,7 @@ const VERSION: u8 = 1;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HeadWire([u8; HEAD_WIRE_BYTES]);
 
-impl ExpectedHeadToken {
+impl BranchHead {
     /// Speculative heads cannot be carried across processes.
     pub fn to_wire(&self) -> Result<HeadWire, crate::Error> {
         if self.speculative {

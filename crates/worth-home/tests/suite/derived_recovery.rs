@@ -151,9 +151,9 @@ mod scale {
             (false, (8, 9)),
         ] {
             let moved = if undo {
-                home.undo(&home.expected_head(MAIN).unwrap(), None)
+                home.undo(&home.branch_head(MAIN).unwrap(), None)
             } else {
-                home.expected_head(MAIN)
+                home.branch_head(MAIN)
                     .and_then(|head| home.redo(&head, &head, None))
             }
             .unwrap();
@@ -351,11 +351,11 @@ fn a_new_upstream_survives_cutoff_crash_and_forked_history() {
     drop(home);
     calls.store(0, Ordering::SeqCst);
     let home = open(&disk, schema.clone(), &clock);
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     home.close().unwrap();
     drop(home);
     let home = open(&disk, schema, &clock);
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 0);

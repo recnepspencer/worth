@@ -259,12 +259,12 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         );
         teller
             .history()
-            .undo(&teller.expected_head().unwrap())
+            .undo(&teller.branch_head().unwrap())
             .unwrap();
         assert_eq!(teller.pin().unwrap().commit(), merged);
         teller
             .history()
-            .redo(&teller.expected_head().unwrap())
+            .redo(&teller.branch_head().unwrap())
             .unwrap();
         assert_eq!(teller.pin().unwrap().commit(), before);
         grant(

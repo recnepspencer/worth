@@ -100,7 +100,6 @@ mod suite {
     mod home_wide_protection;
     mod host_quint_trace;
     mod inherited_catalog;
-    mod keyed_expected_head;
     mod keyed_idempotency;
     mod keyed_outputs;
     mod keyed_previews;
@@ -167,6 +166,7 @@ mod suite {
     mod reparenting;
     mod retention_races;
     mod retired_name_scopes;
+    mod reviewed_basis;
     mod reviewed_cherry_pick;
     mod reviewed_revert;
     mod s8_entity_identity_and_history;

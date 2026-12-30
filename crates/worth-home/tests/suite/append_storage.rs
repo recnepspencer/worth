@@ -302,8 +302,8 @@ fn moving_one_cold_reader_preserves_its_siblings_across_replay_and_undo() {
         );
     }
     drop(tx);
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     home.checkpoint().unwrap();
     let (_, receipt) = home
         .act(MAIN, |tx| tx.put(id, a, vec![Value::Int(4)]))

@@ -178,14 +178,14 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
     let merged = check(70);
     teller
         .history()
-        .undo(&teller.expected_head().unwrap())
+        .undo(&teller.branch_head().unwrap())
         .unwrap();
     check(100);
     stale(&merged, owner);
     let tip = teller.pin_at(merged.commit()).unwrap();
     teller
         .history()
-        .redo(&teller.expected_head().unwrap())
+        .redo(&teller.branch_head().unwrap())
         .unwrap();
     assert_eq!(check(70).commit(), merged.commit());
     stale(&tip, owner);
@@ -259,11 +259,11 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     clock.arm(1, move || {
         teller
             .history()
-            .undo(&teller.expected_head().unwrap())
+            .undo(&teller.branch_head().unwrap())
             .unwrap();
         teller
             .history()
-            .redo(&teller.expected_head().unwrap())
+            .redo(&teller.branch_head().unwrap())
             .unwrap();
     });
     stale(&pin, owner);

@@ -31,21 +31,21 @@ fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
     // Undo walks back through the second life, the deletion and the edit.
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert!(matches!(x_of(&editor), Err(Error::NotFound(_))));
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(x_of(&editor).unwrap(), 2);
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(x_of(&editor).unwrap(), 3);
     taken(

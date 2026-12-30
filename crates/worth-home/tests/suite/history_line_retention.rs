@@ -18,7 +18,7 @@ fn undone_line(home: &Home, branch: BranchId, name: &str) -> BranchId {
     })
     .unwrap();
     let (_, line) = home
-        .undo_keeping(&home.expected_head(branch).unwrap(), None)
+        .undo_keeping(&home.branch_head(branch).unwrap(), None)
         .unwrap();
     line.expect("the undo keeps its future")
 }

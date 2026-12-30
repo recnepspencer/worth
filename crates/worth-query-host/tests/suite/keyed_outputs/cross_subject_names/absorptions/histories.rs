@@ -43,14 +43,14 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
         let twice = [[&*end]; 3];
         assert_eq!(at(&w.s), twice);
 
-        w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
+        w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), once);
-        w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
+        w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), apart);
         assert_eq!(w.parcel(0, "right"), right);
-        w.s.history().redo(&w.s.expected_head().unwrap()).unwrap();
+        w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), once);
-        w.s.history().redo(&w.s.expected_head().unwrap()).unwrap();
+        w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&w.s), twice);
         assert_eq!(w.name(shelf as u64, key), names[0]);
 
@@ -60,8 +60,8 @@ fn an_absorption_is_undone_redone_and_recovered_with_its_commit() {
         let (home, _) = open_storage(&disk);
         let s = home.session(who).unwrap();
         assert_eq!(at(&s), twice);
-        s.history().undo(&s.expected_head().unwrap()).unwrap();
-        s.history().undo(&s.expected_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
         assert_eq!(at(&s), apart);
         assert!(named(&s.pin().unwrap()).values().all(|n| names.contains(n)));
     }

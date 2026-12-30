@@ -135,11 +135,11 @@ fn every_commit_route_leaves_the_outputs_the_lean_model_records() {
                 }
             }
             7 => drop(
-                home.undo(&home.expected_head(branch).unwrap(), None)
+                home.undo(&home.branch_head(branch).unwrap(), None)
                     .expect("undoes"),
             ),
             8 => drop(
-                home.expected_head(branch)
+                home.branch_head(branch)
                     .and_then(|head| home.redo(&head, &head, None))
                     .expect("redoes"),
             ),
