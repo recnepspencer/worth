@@ -19,12 +19,27 @@ pub(super) fn settle_topological_ranks(tx: &mut Tx) -> Result<(), Error> {
         return Ok(());
     }
     let schema = tx.schema.clone();
-    for (table, owner) in touched(&schema, &mut tx.rows)? {
+    for ((table, owner), delta) in touched(&schema, &mut tx.rows)? {
         let rule = schema
             .topological_ranks()
             .get(&table)
             .ok_or(Error::UnknownTable(table))?;
-        let graph = Graph::load(&mut tx.rows, rule, owner)?;
+        // This receipt follows the branch snapshot. A merge cannot import
+        // another head's receipt. Every consulted endpoint is fenced too.
+        let marker = rule.marker(owner);
+        let fingerprint = rule.fingerprint()?;
+        let valid = tx.rows.get(&marker)?.as_ref() == Some(&fingerprint);
+        if valid && !delta.rebuild && delta.rises(&schema, &mut tx.rows, rule)? {
+            continue;
+        }
+        let graph = Graph::load(&schema, &mut tx.rows, rule, owner)?;
+        if graph.ranks.is_empty() {
+            tx.rows.delete(marker)?;
+            continue;
+        }
+        if !valid {
+            tx.rows.put(marker, fingerprint)?;
+        }
         // Reuse sparse positions so only displaced members move. Missing
         // or duplicate positions require a fresh, dense sequence.
         let slots: BTreeSet<_> = graph.ranks.values().flatten().copied().collect();
@@ -49,9 +64,68 @@ pub(super) fn settle_topological_ranks(tx: &mut Tx) -> Result<(), Error> {
     Ok(())
 }
 
-fn touched(schema: &Schema, rows: &mut Draft) -> Result<BTreeSet<(TableId, EntityId)>, Error> {
+#[derive(Default)]
+struct Delta {
+    rebuild: bool,
+    added: Vec<(EntityId, EntityId)>,
+}
+
+impl Delta {
+    fn rises(
+        &self,
+        schema: &Schema,
+        rows: &mut Draft,
+        rule: &TopologicalRank,
+    ) -> Result<bool, Error> {
+        for &(from, to) in &self.added {
+            let (Some(a), Some(b)) = (locate(rows, from)?, locate(rows, to)?) else {
+                return Ok(false);
+            };
+            let left = rank(schema, rows, rule, from, a)?;
+            let right = rank(schema, rows, rule, to, b)?;
+            if !matches!((left,right), (Some(u),Some(v)) if u < v) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+fn rank(
+    schema: &Schema,
+    rows: &mut Draft,
+    rule: &TopologicalRank,
+    id: EntityId,
+    at: crate::rows::DirectoryRow,
+) -> Result<Option<u64>, Error> {
+    schema.record_rank_read();
+    let key = crate::rows::aspect_key(at, id, rule.field);
+    Ok(match rows.get(&key)?.as_ref().and_then(|c| c.inline()) {
+        Some([Value::UInt(rank)]) => Some(*rank),
+        _ => None,
+    })
+}
+
+fn membership(
+    rows: &mut Draft,
+    id: EntityId,
+    rule: &TopologicalRank,
+) -> Result<Option<EntityId>, Error> {
+    let owners = targets(rows, id, rule.owner)?;
+    if owners.len() > 1 {
+        return Err(Error::Law {
+            entity: id,
+            law: worth_value::GraphBreach::Cardinality,
+        });
+    }
+    Ok(owners.into_iter().next())
+}
+
+type Scopes = BTreeMap<(TableId, EntityId), Delta>;
+
+fn touched(schema: &Schema, rows: &mut Draft) -> Result<Scopes, Error> {
     let mut members = BTreeSet::new();
-    let mut scopes = BTreeSet::new();
+    let mut scopes = Scopes::new();
     let rules = schema.topological_ranks();
     for change in rows.changes()?.iter() {
         let key = change.key;
@@ -59,30 +133,29 @@ fn touched(schema: &Schema, rows: &mut Draft) -> Result<BTreeSet<(TableId, Entit
         let Some(rule) = rules.get(&id.table()) else {
             continue;
         };
-        if key.bundled() || key == directory_key(id) {
+        if schema.is_topological_rank(&key) || key == directory_key(id) {
             members.insert(id);
         } else if let Some(edge) = Edge::from_out_row(&key) {
             if edge.kind == rule.owner {
-                // Includes a departing owner even after unlink or deletion.
-                scopes.insert((id.table(), edge.to));
+                scopes.entry((id.table(), edge.to)).or_default().rebuild = true;
                 members.insert(id);
-            } else if rule.edges.contains(&edge.kind) {
-                members.extend([id, edge.to]);
+            } else if rule.edges.contains(&edge.kind)
+                && let Some(owner) = membership(rows, id, rule)?
+            {
+                let delta = scopes.entry((id.table(), owner)).or_default();
+                // Removing a constraint preserves every valid order.
+                if change.after.is_some() && membership(rows, edge.to, rule)? == Some(owner) {
+                    delta.added.push((id, edge.to));
+                }
             }
         }
     }
     for id in members {
-        let Some(rule) = rules.get(&id.table()) else {
-            continue;
-        };
-        let owners = targets(rows, id, rule.owner)?;
-        if owners.len() > 1 {
-            return Err(Error::Law {
-                entity: id,
-                law: worth_value::GraphBreach::Cardinality,
-            });
+        if let Some(rule) = rules.get(&id.table())
+            && let Some(owner) = membership(rows, id, rule)?
+        {
+            scopes.entry((id.table(), owner)).or_default().rebuild = true;
         }
-        scopes.extend(owners.into_iter().map(|owner| (id.table(), owner)));
     }
     Ok(scopes)
 }
@@ -93,7 +166,12 @@ struct Graph {
 }
 
 impl Graph {
-    fn load(rows: &mut Draft, rule: &TopologicalRank, owner: EntityId) -> Result<Self, Error> {
+    fn load(
+        schema: &Schema,
+        rows: &mut Draft,
+        rule: &TopologicalRank,
+        owner: EntityId,
+    ) -> Result<Self, Error> {
         let placement = locate(rows, owner)?;
         let mut ranks = BTreeMap::new();
         for id in sources(rows, owner, rule.owner)? {
@@ -107,11 +185,7 @@ impl Graph {
                     law: worth_value::GraphBreach::SamePartition,
                 });
             }
-            let key = crate::rows::aspect_key(at, id, rule.field);
-            let rank = match rows.get(&key)?.as_ref().and_then(|c| c.inline()) {
-                Some([Value::UInt(rank)]) => Some(*rank),
-                _ => None,
-            };
+            let rank = rank(schema, rows, rule, id, at)?;
             ranks.insert(id, rank);
         }
         let mut outgoing = BTreeMap::<_, Vec<_>>::new();

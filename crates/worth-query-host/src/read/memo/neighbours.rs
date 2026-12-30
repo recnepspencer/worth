@@ -153,3 +153,44 @@ impl<P> Confined<'_, P> {
         })
     }
 }
+
+impl<P> Confined<'_, P> {
+    /// Follow declared inputs and record each probe, including empty tails.
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    pub fn reaches<R: worth_query_decl::WorthReach>(
+        &self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error>
+    where
+        P: Declares<worth_query_decl::Reach, R>,
+    {
+        self.call.read(|| {
+            let pinned = self.snapshot.pinned()?;
+            let plan = crate::schema::reach::<R>(pinned.core.program.parts().reaches)?;
+            let allowed = (self.dynamic || self.rows.is_none()) && self.fields.is_none();
+            self.admit_source(R::Over::ROW_NAME, allowed)?;
+            for relation in R::REACH.along() {
+                self.admit_source(relation.name(), allowed)?;
+            }
+            pinned.read(|view| {
+                Ok(view.reaches(&plan, from.id(), to.id(), &mut |read| {
+                    use worth_relational::{ReachProbe, RecordedRead};
+                    let observed = match read {
+                        ReachProbe::Rank(row, rank) => RecordedRead::Row {
+                            row,
+                            aspects: [rank].into(),
+                        },
+                        ReachProbe::Outgoing(owner, relation, limit) => RecordedRead::Neighbours {
+                            owner,
+                            relation,
+                            limit,
+                            incoming: false,
+                        },
+                    };
+                    self.call.evidence.borrow_mut().observe(pinned, observed)
+                })?)
+            })
+        })
+    }
+}

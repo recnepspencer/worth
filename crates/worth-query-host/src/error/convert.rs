@@ -4,6 +4,7 @@ impl From<worth_relational::Error> for Error {
     fn from(error: worth_relational::Error) -> Self {
         use worth_relational::Error as Rel;
         match error {
+            Rel::ReachIncomplete { reach, limit } => Self::ReachIncomplete { reach, limit },
             Rel::Contended => Self::Contended {
                 attempts: worth_relational::DEFAULT_RACE_RETRY_LIMIT,
             },

@@ -292,20 +292,19 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Whether `to` is reachable from `from` over relation `R`'s edges
-    /// through rows and edges the reader may see.
-    pub fn reaches<R>(
+    /// Reachability within the declared owner's disclosed precedence graph.
+    #[must_use = "an incomplete traversal cannot establish absence"]
+    pub fn reaches<R: worth_query_decl::WorthReach>(
         &self,
-        from: EntityRef<R::From>,
-        to: EntityRef<R::From>,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
     ) -> Result<bool, Error>
     where
-        R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<Relation, R>,
+        P: Declares<worth_query_decl::Reach, R>,
     {
-        let relation = self.pinned()?.core.lowered.relation(R::RELATION.name())?;
-        self.pinned()?
-            .read(|view| Ok(view.reaches(relation, from.id(), to.id())?))
+        let pin = self.pinned()?;
+        let plan = crate::schema::reach::<R>(pin.core.program.parts().reaches)?;
+        pin.read(|view| Ok(view.reaches(&plan, from.id(), to.id(), &mut |_| {})?))
     }
 
     fn adjacent<R: WorthRelation, E: WorthEntity>(

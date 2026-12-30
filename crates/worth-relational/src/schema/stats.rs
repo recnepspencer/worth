@@ -2,7 +2,7 @@
 use super::Schema;
 use crate::Error;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use worth_id::{EntityId, SchemaAspectId};
 
@@ -22,7 +22,10 @@ type Selection = (u32, Option<EntityId>);
 #[derive(Default)]
 pub(super) struct Counters {
     entries: Mutex<BTreeMap<Selection, SettlementStats>>,
-    directory_scans: std::sync::atomic::AtomicU64,
+    rank_reads: AtomicU64,
+    reach_rows: AtomicU64,
+    reach_edges: AtomicU64,
+    directory_scans: AtomicU64,
     active: AtomicBool,
     failed: AtomicBool,
 }
@@ -45,6 +48,34 @@ impl Schema {
         let mut snapshot = *counters.entry((number, subject)).or_default();
         snapshot.footprint_directory_scans = stats.directory_scans.load(Ordering::Relaxed);
         Ok(snapshot)
+    }
+
+    /// Rank cells examined by normalization, including speculative attempts.
+    pub fn rank_reads(&self) -> u64 {
+        self.0.stats.rank_reads.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn record_rank_read(&self) {
+        self.0.stats.rank_reads.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Rows entered and disclosed edges consumed by bounded searches.
+    pub fn reach_visits(&self) -> (u64, u64) {
+        let stats = &self.0.stats;
+        (
+            stats.reach_rows.load(Ordering::Relaxed),
+            stats.reach_edges.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(crate) fn record_reach(&self, rows: usize, edges: usize) {
+        let stats = &self.0.stats;
+        stats
+            .reach_rows
+            .fetch_add(worth_id::usize_to_u64(rows), Ordering::Relaxed);
+        stats
+            .reach_edges
+            .fetch_add(worth_id::usize_to_u64(edges), Ordering::Relaxed);
     }
 
     pub(crate) fn record_directory_scans(&self, count: u64) {

@@ -6,7 +6,7 @@ use std::sync::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, TopologicalRank, WorthAction,
-    WorthProducer, WorthRelation, WorthSchema,
+    WorthProducer, WorthReach, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
     Acted, BranchId, ConflictKind, Draft, Error, Home, RamDisk, RamMedia, Run, Session,
@@ -41,6 +41,10 @@ pub struct Before {
 #[worth(relation = "schedule.precedes", from = Task, to = Task)]
 pub struct Precedes;
 
+#[derive(WorthReach)]
+#[worth(reach = "schedule.order", over = Task, along(Before, Precedes), rows = 16, edges = 32)]
+pub struct ScheduleOrder;
+
 #[derive(WorthAction)]
 #[worth(action = "schedule.edit", writes(Plan, Task, Member, Before, Precedes))]
 pub struct Edit {}
@@ -67,6 +71,7 @@ worth_program! {
     relations: [Member, Before, Precedes],
     topological_ranks: [TopologicalRank::new(Task::POSITION, &Member::RELATION,
         &[Before::RELATION, Precedes::RELATION])],
+    reaches: [ScheduleOrder],
     producers: [Slot],
     actions: [Edit, Sign],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -162,6 +167,7 @@ fn crossed_identified_precedence_is_repaired_before_ranked_production() {
     let result @ [_, ra, rb, rc, rd] = merge(&s, side, tasks);
     assert_eq!(vector("crossed"), result);
     assert!(rb < rc && rc < rd && rd < ra);
+    assert!(s.pin().unwrap().reaches::<ScheduleOrder>(c, a).unwrap());
 }
 
 #[test]

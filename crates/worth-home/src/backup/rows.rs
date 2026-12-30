@@ -14,6 +14,10 @@ fn system_cell(root: &DbRoot, key: &RowKey, fields: &StoredCell) -> Result<(), E
             [] | [Value::Entity(_)] => Ok(()),
             _ => Err(Error::Corrupt("relation half-edge")),
         },
+        SystemCluster::RankValidity => match fields.fields()? {
+            [Value::Bytes(digest)] if digest.as_bytes().len() == 32 => Ok(()),
+            _ => Err(Error::Corrupt("topological rank fingerprint")),
+        },
         SystemCluster::Emissions => worth_relational::validate_emission(key, fields),
         SystemCluster::Witnesses => worth_relational::validate_witness(key, fields),
         SystemCluster::Unique => worth_relational::UniqueClaimRow::decode(fields)

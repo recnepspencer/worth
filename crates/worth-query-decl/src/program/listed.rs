@@ -11,13 +11,13 @@ use std::marker::PhantomData;
 
 use super::kind::{
     Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Record, Relation, Rule, Settled,
+    Reach, Record, Relation, Rule, Settled,
 };
 use super::{ProgramDecl, ProgramParts, WorthProgram};
 use crate::{
     EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthQuery, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
+    WorthQuery, WorthReach, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
 };
 
 /// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
@@ -205,6 +205,7 @@ listed_kinds! {
     PairProducer: WorthPairProducer, pair_producers, PAIRS;
     Record: WorthRecord, records, RECORD;
     Relation: WorthRelation, relations, RELATION;
+    Reach: WorthReach, reaches, REACH;
     Action: WorthAction, actions, ACTION;
     Query: WorthQuery, queries, QUERY;
     Naming: WorthNamingScheme, naming, SCHEME;

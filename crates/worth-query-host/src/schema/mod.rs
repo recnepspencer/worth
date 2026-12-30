@@ -154,6 +154,7 @@ impl Lowered {
             records,
             relations,
             topological_ranks,
+            reaches: _, // Checked at assembly, read through the program.
             naming,
             observed: _, // Volatile channels have no stored schema.
             effects: _,  // Sent, never stored in a schema.
@@ -468,4 +469,20 @@ impl Lowered {
     ) -> Result<(worth_id::SchemaAspectId, usize), Error> {
         Ok((self.layout(table)?.aspect_of(field)?, 0))
     }
+}
+
+/// Resolve the exact typed declaration, including on a program face.
+pub(crate) fn reach<R: worth_query_decl::WorthReach>(
+    installed: &[worth_query_decl::ReachDecl],
+) -> Result<worth_relational::ReachPlan, Error> {
+    let decl = R::REACH;
+    if !decl.matches::<R>() || !installed.contains(&decl) {
+        return Err(Error::Undeclared { name: decl.name() });
+    }
+    Ok(worth_relational::ReachPlan::new(
+        decl.name(),
+        decl.over().table(),
+        decl.along().iter().map(|r| r.kind().get()),
+        decl.limits(),
+    ))
 }

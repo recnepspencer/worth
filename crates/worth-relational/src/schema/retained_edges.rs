@@ -43,16 +43,40 @@ impl Schema {
             }
         }
         for rule in self.0.topological.values() {
-            hash = hash
-                .framed(b"topological-rank")
-                .fixed(&rule.table.get().to_le_bytes())
-                .fixed(&rule.field.get().to_le_bytes())
-                .fixed(&rule.owner.to_le_bytes())
-                .u64(worth_id::usize_to_u64(rule.edges.len()));
-            for edge in &rule.edges {
-                hash = hash.fixed(&edge.to_le_bytes());
-            }
+            hash = rule.bind(hash);
         }
         hash
+    }
+}
+
+impl super::TopologicalRank {
+    fn bind(&self, mut hash: Derivation) -> Derivation {
+        hash = hash
+            .framed(b"topological-rank")
+            .fixed(&self.table.get().to_le_bytes())
+            .fixed(&self.field.get().to_le_bytes())
+            .fixed(&self.owner.to_le_bytes())
+            .u64(worth_id::usize_to_u64(self.edges.len()));
+        for edge in &self.edges {
+            hash = hash.fixed(&edge.to_le_bytes());
+        }
+        hash
+    }
+
+    pub(crate) fn marker(&self, owner: worth_id::EntityId) -> crate::RowKey {
+        crate::RowKey::system(
+            crate::rows::SystemCluster::RankValidity,
+            owner,
+            worth_id::SchemaAspectId::new(self.table.get()),
+        )
+    }
+
+    pub(crate) fn fingerprint(&self) -> Result<crate::rows::StoredCell, crate::Error> {
+        let digest = self
+            .bind(Derivation::new(worth_id::Domain::InvariantSet))
+            .finish();
+        Ok(crate::rows::cell(vec![worth_value::Value::Bytes(
+            worth_value::InlineBytes::try_new(digest.to_vec())?,
+        )]))
     }
 }

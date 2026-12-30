@@ -32,7 +32,7 @@ pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
     Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Record, Relation, Rule, Settled,
+    Reach, Record, Relation, Rule, Settled,
 };
 pub use listed::{Declares, Listed, Listing, Place};
 pub use parts::ProgramParts;

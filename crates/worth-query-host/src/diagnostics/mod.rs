@@ -51,6 +51,16 @@ impl Diagnostics {
         stats
     }
 
+    /// Rank cells examined by topological settlement since opening this home.
+    pub fn rank_reads(&self) -> u64 {
+        self.lowered.schema.rank_reads()
+    }
+
+    /// Rows entered and visible edges consumed in bounded searches since open.
+    pub fn reach_visits(&self) -> (u64, u64) {
+        self.lowered.schema.reach_visits()
+    }
+
     /// Cumulative dispatch work across all readers of this home.
     pub fn live_dispatch(&self) -> LiveDispatch {
         self.dispatch.snapshot()
