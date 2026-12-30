@@ -61,8 +61,6 @@ where
     /// every row read fails and the evaluation is refused whatever the
     /// computation returns.
     failure: Option<StoreFault<N::Error>>,
-    /// Nonzero debits in callback order for serial replay.
-    charges: Vec<u64>,
 }
 
 impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
@@ -85,7 +83,6 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             work,
             deps,
             failure: None,
-            charges: Vec::new(),
         }
     }
 
@@ -111,16 +108,15 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             .inspect_err(|stop| {
                 self.failure
                     .get_or_insert(StoreFault::Domain(Error::Work(*stop)));
-            })?;
-        if units != 0 {
-            self.charges.push(units);
-        }
-        Ok(())
+            })
     }
 
-    /// Take the accepted debits for replay on the work keeping this answer.
-    pub fn take_charges(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.charges)
+    /// Keep the cost of this callback separate from the graph's own work.
+    pub fn record_cost<T>(
+        &mut self,
+        run: impl FnOnce(&mut Self) -> T,
+    ) -> (T, Option<worth_exec::CostRecord>) {
+        self.work.record_cost(|| run(self))
     }
 
     /// The exact current output of `node`: any change to it re-evaluates

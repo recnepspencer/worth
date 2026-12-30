@@ -1281,8 +1281,14 @@ The host re-exports this type as `Work`. Pass the callback's child to
 `map_ordered` so nested maps stay on their current worker and share the
 request's budget, cancellation token and worker lease. Simultaneous outer
 maps share the Home's worker limit, including their calling threads. Idle
-requests hold no slots. Ordinary actions have no caller budget or
-cancellation token.
+requests hold no slots.
+
+Call `draft.limit_settlement(budget, stop)` inside an action to bound
+producer and invariant work and allow cancellation until publication
+admits the WAL cut. Repeated calls tighten the ceilings and keep every
+stop token. A stopped attempt publishes nothing. Once admitted, the
+operation completes under the usual durability and recovery rules.
+Actions without an explicit limit keep the platform defaults.
 Evaluations must be deterministic and may repeat. Read through the supplied
 view under the action's opening authority. Keep both callbacks free of
 external effects. Only the serial stage can write. It supports `set`,

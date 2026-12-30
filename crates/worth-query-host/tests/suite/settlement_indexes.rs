@@ -438,3 +438,32 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
         "{phases:?}"
     );
 }
+
+#[test]
+fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
+    use std::num::NonZeroU64;
+    use worth_query_host::{CancellationSource, ExecutionBudget, ExecutionStop};
+    let home = open(&RamDisk::new(), 2, Calls::default());
+    let who = principal(&home, "editor", EDITOR);
+    let session = home.session(who).unwrap();
+    let source = CancellationSource::new();
+    let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
+    let write = |stop: &CancellationSource| {
+        session
+            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+                draft.limit_settlement(budget, stop.token());
+                draft.limit_settlement(budget, CancellationSource::new().token());
+                draft.insert(Track {
+                    calendar: 1,
+                    support: 1,
+                })
+            })
+            .and_then(Acted::executed)
+    };
+    source.cancel();
+    assert_eq!(
+        write(&source).err().unwrap().stop(),
+        Some(ExecutionStop::Cancelled)
+    );
+    write(&CancellationSource::new()).unwrap();
+}

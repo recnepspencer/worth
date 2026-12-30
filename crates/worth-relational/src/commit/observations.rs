@@ -118,6 +118,8 @@ pub struct GateFence {
 // v2-guard: plain-data
 #[derive(Clone)]
 pub struct Validity {
+    /// Held through private staging and blob I/O, never persisted.
+    pub stop: Option<worth_exec::CancellationToken>,
     /// Attribution for a publication without a stored commit account.
     pub publication: Option<(worth_id::BranchId, Option<EntityId>)>,
     pub gates: Option<Box<GateFence>>,
@@ -153,6 +155,17 @@ impl GateFence {
 }
 
 impl Validity {
+    pub fn check_stop(&self) -> Result<(), Error> {
+        match self
+            .stop
+            .as_ref()
+            .and_then(worth_exec::CancellationToken::stopped)
+        {
+            Some(stop) => Err(stop.into()),
+            None => Ok(()),
+        }
+    }
+
     pub fn has_deadline(&self) -> bool {
         self.until.is_some()
     }

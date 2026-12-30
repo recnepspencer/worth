@@ -144,3 +144,40 @@ fn only_the_admitted_actions_of_a_group_store_their_derived_blobs() {
         .unwrap()
         .is_some());
 }
+
+#[test]
+fn cancellation_under_the_writer_precedes_the_first_blob_sync() {
+    use std::num::NonZeroU64;
+    use worth_exec::{CancellationSource, ExecutionBudget, ExecutionStop};
+
+    let source = Arc::new(Parked {
+        time: clock(),
+        gate: Gate::default(),
+    });
+    let disk = RamDisk::new();
+    opened(&disk, &source).close().unwrap();
+    let home = opened(&disk, &source);
+    let files = image(&disk);
+    let slot = Arc::new(ObservationRevision::new("bearing", principal(3), 1));
+    let mut tx = observing(&home, &slot, "stopped");
+    let stop = CancellationSource::new();
+    tx.limit_settlement(
+        ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX),
+        stop.token(),
+    );
+    let owner = home.clone();
+    source.gate.arm();
+    let commit = spawn(move || owner.commit(tx));
+    source.gate.await_parked();
+    stop.cancel();
+    source.gate.release();
+    let error = commit.finish("cancelled writer").into_result().unwrap_err();
+    assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(home.media_counters().writes, 0);
+    assert!(image(&disk) == files);
+    assert!(!home.blobs().contains(blob_of("stopped")).unwrap());
+    home.commit(observing(&home, &slot, "stopped"))
+        .into_result()
+        .unwrap();
+    assert!(home.blobs().contains(blob_of("stopped")).unwrap());
+}

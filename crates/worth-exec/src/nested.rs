@@ -33,13 +33,14 @@ impl Work {
         // piece reads the same ones under every policy; only its balance
         // shrinks by what was settled before it.
         let allowance = self.remaining();
-        let (ceilings, left) =
-            StaticCeiling::open(self.nested_ceilings(), allowance.nested, ceilings);
+        let (scope, left) = StaticCeiling::open(self.nested_ceilings(), allowance.nested, ceilings);
         let scoped = Allowance {
             nested: Some(left),
             ..allowance
         };
-        let attempt = self.nested_child(ceilings, scoped).run_piece(piece);
+        let attempt = self.nested_child(scope, scoped).run_piece(piece);
+        let _scope = self.events.open(crate::work::Event::Scope(ceilings));
+        self.events.append(attempt.cost.as_ref());
         self.adopt(attempt, &mut 0, None)
     }
 

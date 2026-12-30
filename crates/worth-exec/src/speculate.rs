@@ -45,7 +45,7 @@ where
             let failed = attempt.refused
                 || !matches!(attempt.result, Ok(Ok(_)))
                 || attempt.stopped.is_some();
-            let crossed = lock(&prefix).settle(index, attempt.spent, allowance);
+            let crossed = lock(&prefix).settle(index, attempt.spent(), allowance);
             if let Some(at) = crossed.or(failed.then_some(index)) {
                 stop.fetch_min(at, Ordering::AcqRel);
             }

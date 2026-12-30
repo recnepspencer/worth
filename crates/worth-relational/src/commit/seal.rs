@@ -25,6 +25,7 @@ use crate::Error;
 
 /// A sealed commit waiting for the fence.
 pub struct Prepared {
+    stop: Option<worth_exec::CancellationToken>,
     /// Keep the session and its snapshot through the publication decision.
     pub(crate) held: (Holder, Arc<super::SnapshotPin>),
     _outputs: Vec<worth_store::BlobPin>,
@@ -112,10 +113,39 @@ fn unchanged_keys(tx: &Tx, snapshot: &[Restamp]) -> Result<BTreeSet<RowKey>, Err
     Ok(unchanged)
 }
 
-/// The root work of one durable commit: `tx`'s own budget, and no token. A
-/// commit whose caller gives up either lands whole or refuses by itself.
-pub(super) fn durable_work(tx: &Tx, policy: ExecutionRequestPolicy) -> Work {
-    issue_root_work(policy, tx.budget, uncancellable_token())
+impl Prepared {
+    /// Home observes this through the last cancellable publication step.
+    pub fn settlement_stop(&self) -> Option<&worth_exec::CancellationToken> {
+        self.stop.as_ref()
+    }
+}
+
+impl Tx {
+    fn take_work(&mut self, policy: ExecutionRequestPolicy) -> Result<Work, Error> {
+        let stop = self.stop.clone().unwrap_or_else(uncancellable_token);
+        let work = if let Some(mut work) = self.preparation.take() {
+            if let Err(error) = work.narrow(self.budget, stop) {
+                self.preparation = Some(work);
+                return Err(error.into());
+            }
+            *work
+        } else {
+            issue_root_work(policy, self.budget, stop)
+        };
+        work.checkpoint()?;
+        Ok(work)
+    }
+
+    pub(super) fn prepare_with(
+        &mut self,
+        policy: ExecutionRequestPolicy,
+        run: impl FnOnce(&mut Tx, &Work) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let work = self.take_work(policy)?;
+        let result = run(self, &work);
+        self.preparation = Some(Box::new(work));
+        result
+    }
 }
 
 pub(crate) fn seal(
@@ -133,7 +163,7 @@ pub(crate) fn seal(
             None => false,
         };
     }
-    let work = durable_work(&tx, policy);
+    let work = tx.take_work(policy)?;
     let mut stages = vec![CommitStage::ApplyEdits];
     tx.check_expectations()?;
     check_effect_posture(&tx)?;
@@ -154,15 +184,18 @@ pub(crate) fn seal(
     }
     stages.push(CommitStage::UpdateIndirectIndexKeysAndDerivedViews);
     let settled = settle_derived(&mut tx, &work)?;
+    work.checkpoint()?;
     stages.push(CommitStage::RunConstraintsAndInvariants);
     let edited = tx.rows.changes()?;
     tx.check(&work)?;
+    work.checkpoint()?;
     settle_postures(&tx.postures, &mut tx.rows)?;
     let unchanged = unchanged_keys(&tx, &refreshed)?;
     let authorized = authorize(&mut tx, &unchanged)?;
     stages.push(CommitStage::SettleRemainingRequiredOutputs);
     let (settled, checked) = authorized.settle_remaining((&edited, &restamped), settled, &work)?;
     drop(edited);
+    work.checkpoint()?;
     // Reapplying a merge is a direct write with a real second parent.
     // The final settlement decides whether either kind of merge can land.
     tx.disputes = match &settled {
@@ -315,7 +348,12 @@ pub(crate) fn seal(
             tx.blobs.hold(blobs, cell)?;
         }
     }
+    work.checkpoint()?;
+    if let Some(stop) = work.exceeded() {
+        return Err(stop.into());
+    }
     Ok(Prepared {
+        stop: tx.stop,
         held: tx.held,
         observations: tx.observations,
         _outputs: tx.blobs.outputs,

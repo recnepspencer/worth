@@ -227,3 +227,42 @@ fn only_the_open_gesture_can_supply_the_first_commit() {
         }
     }
 }
+
+#[test]
+fn a_merge_cannot_shed_the_landing_budget_or_stop_before_seal() {
+    use std::num::NonZeroU64;
+    use worth_exec::{CancellationSource, ExecutionBudget, ExecutionStop};
+    use worth_home::MergeOptions;
+
+    let home = counted(&RamDisk::new(), &Ran::default());
+    let (edited, source) = super::previewed_landings::changed_chain(&home, 3);
+    let before = home.expected_head(MAIN).unwrap();
+    let stop = CancellationSource::new();
+    let options = |units| MergeOptions {
+        settlement: Some((
+            ExecutionBudget::bounded(units, NonZeroU64::MAX),
+            stop.token(),
+        )),
+        ..Default::default()
+    };
+    let result = home.merge_branch(MAIN, source, &options(NonZeroU64::MIN), None);
+    assert_eq!(
+        result.unwrap_err().stop(),
+        Some(ExecutionStop::BudgetExceeded)
+    );
+    assert_eq!(home.expected_head(MAIN).unwrap(), before);
+    let result = home.merge_branch(
+        MAIN,
+        source,
+        &options(NonZeroU64::MAX),
+        Some(&mut |_| {
+            stop.cancel();
+            Ok(())
+        }),
+    );
+    assert_eq!(result.unwrap_err().stop(), Some(ExecutionStop::Cancelled));
+    assert_eq!(home.expected_head(MAIN).unwrap(), before);
+    home.merge_branch(MAIN, source, &Default::default(), None)
+        .unwrap();
+    assert_eq!(total(&home, edited[2]), 7);
+}

@@ -13,7 +13,18 @@ where
     N: GraphStore<K, R>,
 {
     reads: &'r [SettledRead<K, G>],
+    cost: Option<&'r worth_exec::CostRecord>,
     receiver: SnapshotId<K, V, R, N, G>,
+}
+
+impl<'r, K, V, R, N: GraphStore<K, R>, G: RegionLaw> ReadsClear<'r, K, V, R, N, G> {
+    /// A provisional answer owes its callback cost. Check it after every
+    /// read has passed, before installing any dependency.
+    #[must_use]
+    pub fn with_cost(mut self, cost: &'r worth_exec::CostRecord) -> Self {
+        self.cost = Some(cost);
+        self
+    }
 }
 
 impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
@@ -25,6 +36,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         ReadsClear {
             reads,
             receiver: self.snapshot_id(),
+            cost: None,
         }
     }
 }
@@ -51,6 +63,17 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             || !self.exact_reads_hold(reads)
         {
             return false;
+        }
+        if let Some(cost) = clear.cost {
+            match self.work.replay_cost(cost) {
+                Ok(true) => {}
+                Ok(false) => return false,
+                Err(stop) => {
+                    self.failure
+                        .get_or_insert(crate::StoreFault::Domain(crate::Error::Work(stop)));
+                    return false;
+                }
+            }
         }
         for read in reads {
             self.deps.push(dep_of(read.clone()));

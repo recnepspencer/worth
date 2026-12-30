@@ -186,7 +186,10 @@ impl<'a, E, T> Cut<'a, E, T> {
                     self.batch.maintenance,
                     false,
                 ) {
-                    Ok(_) => DecisionValue::Unchanged(answer),
+                    Ok(_) => match movement.check_stop() {
+                        Ok(()) => DecisionValue::Unchanged(answer),
+                        Err(error) => DecisionValue::NoEffect(error),
+                    },
                     Err(error) => DecisionValue::NoEffect(error),
                 }
             }
