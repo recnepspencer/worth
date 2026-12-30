@@ -87,3 +87,27 @@ impl Default for ProgramParts {
         Self::new()
     }
 }
+
+impl ProgramParts {
+    /// Join one declaration list at compile time. The macro supplies its
+    /// exact length. An empty list has no initial value to copy.
+    #[doc(hidden)]
+    pub const fn concat<T: Copy, const N: usize>(mut lists: &[&[T]]) -> Option<[T; N]> {
+        while let [list, rest @ ..] = lists {
+            if let [first, ..] = list {
+                let mut result = [*first; N];
+                let mut remaining = result.as_mut_slice();
+                while let [items, tail @ ..] = lists {
+                    let (output, after) = remaining.split_at_mut(items.len());
+                    output.copy_from_slice(items);
+                    remaining = after;
+                    lists = tail;
+                }
+                assert!(remaining.is_empty());
+                return Some(result);
+            }
+            lists = rest;
+        }
+        None
+    }
+}

@@ -5,9 +5,9 @@
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Behind, BranchAuthorization, ChangedKey, Declares, Effect, EffectDecl, Entity,
-    EntityRef, Error, Evaluation, FaceOf, Listing, Producer, ProducerDecl, ProgramDecl,
-    ProgramParts, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue, WorthEntity,
-    WorthInvariant, WorthProducer, WorthProgram, WorthRecord, WorthSchema,
+    EntityRef, Error, Evaluation, FaceOf, Listing, Member, Producer, ProducerDecl, ProgramDecl,
+    ProgramParts, ProgramScope, RebacPolicy, Rule, Scope, ScopeRows, Violation, WorthBinaryValue,
+    WorthEntity, WorthInvariant, WorthProducer, WorthProgram, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -127,11 +127,14 @@ worth_program! {
 macro_rules! hand_written {
     ($($program:ident: $parts:expr, $declared:ty;)*) => {$(
         struct $program;
+        impl ProgramScope for $program {
+            const OWN: ProgramParts = $parts;
+            type Declared = $declared;
+            type Parts = (((Member<Self>,),),);
+        }
         impl WorthProgram for $program {
             const NAME: &'static str = "cells";
             const VERSION: u16 = 1;
-            const PARTS: ProgramParts = $parts;
-            type Declared = $declared;
             fn authorization() -> BranchAuthorization {
                 BranchAuthorization::all_from(RebacPolicy::new())
             }
@@ -164,7 +167,7 @@ type Listings<A, B> = Row<Row<Row<A, B>, Blank>, Blank>;
 const BODY: ProgramParts = ProgramParts::new().entities(&[Body::ENTITY]);
 
 hand_written! {
-    Empty: ProgramParts::new(), <Cells as WorthProgram>::Declared;
+    Empty: ProgramParts::new(), <Cells as ProgramScope>::Declared;
     RuleLeftOut: BODY, Listings<Listing<Entity, Body>, Listing<Rule, Closed>>;
     RuleReplaced: BODY.rules(&[worth_query_decl::RuleDecl::of::<Unchecked>()]),
         Listings<Listing<Entity, Body>, Listing<Rule, Closed>>;
