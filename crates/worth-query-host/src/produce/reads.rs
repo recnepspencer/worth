@@ -310,8 +310,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.reads.dispute_precedence(kind, a.id(), b.id())
     }
 
-    /// Direct targets in entity order. Both endpoint types must be in
-    /// `reads`. The dependency includes the empty adjacency range.
+    /// Direct targets in entity order. Include both endpoints in `reads`.
+    /// For an emitted relation, include the relation too so its writer
+    /// completes before an unranked reader, even for an empty range.
     pub fn neighbors<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,

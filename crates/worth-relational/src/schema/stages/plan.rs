@@ -25,7 +25,12 @@ impl GroupSet {
             *a |= *b;
         }
     }
-    fn contains(&self, id: usize) -> bool {
+    pub(crate) fn remove(&mut self, id: usize) {
+        if let Some(word) = self.0.get_mut(id / 64) {
+            *word &= !(1u64 << (id % 64));
+        }
+    }
+    pub(crate) fn contains(&self, id: usize) -> bool {
         self.0
             .get(id / 64)
             .is_some_and(|word| word & (1u64 << (id % 64)) != 0)
@@ -45,6 +50,7 @@ enum GroupKind {
     Formulas,
 }
 struct Group {
+    recursive: bool,
     kind: GroupKind,
     before: GroupSet,
 }
@@ -54,6 +60,15 @@ pub(crate) struct Plan {
 }
 
 impl Schema {
+    /// Only a recursive ranked group can consume a name before its own
+    /// population closes. Other readers wait on the whole group.
+    pub(crate) fn needs_rank_cuts(&self, group: usize) -> bool {
+        self.0
+            .plan
+            .groups
+            .get(&group)
+            .is_some_and(|g| g.recursive && matches!(g.kind, GroupKind::Ranked { .. }))
+    }
     pub(crate) fn opens(&self, group: usize, busy: &GroupSet) -> bool {
         self.0
             .plan
@@ -268,6 +283,12 @@ impl Plan {
             plan.groups.insert(
                 id,
                 Group {
+                    recursive: set.len() > 1
+                        || set.iter().any(|id| {
+                            graph
+                                .get(id)
+                                .is_some_and(|edges| edges.iter().any(|e| e.writer == *id))
+                        }),
                     kind,
                     before: GroupSet::default(),
                 },

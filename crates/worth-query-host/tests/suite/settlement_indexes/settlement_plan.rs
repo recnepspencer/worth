@@ -91,6 +91,7 @@ fn cones(workers: usize, order: [usize; 4], synchronize: bool) -> (String, usize
 #[test]
 fn independent_cones_overlap() {
     assert_eq!(cones(2, [1, 0, 3, 2], true), cones(1, [0, 1, 2, 3], false));
+    assert_eq!(emitting_cone(1), emitting_cone(2));
 }
 
 #[test]
@@ -307,4 +308,157 @@ fn an_empty_range_is_still_a_dependency() {
         s.pin().unwrap().produced::<Count, _>(track).unwrap(),
         Some(1)
     );
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="plan.label",evaluation=fresh,output=u64,reads(Span),required)]
+pub struct Label;
+#[derive(WorthAction)]
+#[worth(action = "plan.both", writes(Track, Booking, Source))]
+pub struct Both {}
+worth_program! {
+    pub struct Parallel;
+    name:"plan.parallel",
+    entities:[Track,Booking,Span,Source],
+    actions:[Both],
+    producers:[Label,Hold,C,B,A],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+// The reader of the completed row set must run beside B, before C.
+fn emitting_cone(workers: usize) -> String {
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let gate = Arc::new(footprint::Gate::default());
+    let peer = gate.clone();
+    let seen = Arc::new(Mutex::new(None));
+    let emitted = seen.clone();
+    let home = Home::<Parallel>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+        .produce::<A, Source>(|r, id| r.field(id, Source::SUPPORT))
+        .produce::<B, Source>(move |r, id| {
+            if workers == 2 {
+                gate.rendezvous(2);
+            }
+            Ok(r.produced::<A, _>(id)?.unwrap() + 1)
+        })
+        .produce::<C, Source>(|r, id| Ok(r.produced::<B, _>(id)?.unwrap() + 1))
+        .produce_rows::<Hold, Booking>(|r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            rows.put(
+                b"hold",
+                Span {
+                    track,
+                    label: 1,
+                    start: 0,
+                    end: 12,
+                    area: area(0.1),
+                },
+            )?;
+            Ok(1)
+        })
+        .produce::<Label, Span>(move |r, id| {
+            if workers == 2 {
+                peer.rendezvous(2);
+            }
+            assert!(emitted.lock().unwrap().replace(id).is_none());
+            r.field(id, Span::LABEL)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who).unwrap();
+    let (source, receipt) = s
+        .act::<Both, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 0,
+            })?;
+            d.insert(booking(track, 0, 0, 12, 0.1))?;
+            d.insert(Source {
+                calendar: 2,
+                support: 3,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(receipt.derived().settlement_waves, 3);
+    let pin = s.pin().unwrap();
+    assert_eq!(receipt.derived().max_in_flight, workers.min(2));
+    assert_eq!(
+        pin.produced::<Label, _>(seen.lock().unwrap().unwrap())
+            .unwrap(),
+        Some(1)
+    );
+    assert_eq!(pin.produced::<C, _>(source).unwrap(), Some(5));
+    format!("{:?}", pin.commit())
+}
+
+#[derive(WorthSchema)]
+#[worth(relation="plan.assignment",from=Booking,to=Track)]
+pub struct Assignment;
+#[derive(WorthProducer)]
+#[worth(producer="plan.place",evaluation=fresh,output=u64,reads(Booking,Track),required,emits(Assignment))]
+pub struct Place;
+#[derive(WorthProducer)]
+#[worth(producer="plan.assigned",evaluation=fresh,output=u64,reads(Booking,Track,Assignment),required)]
+pub struct Assigned;
+#[derive(WorthProducer)]
+#[worth(producer="plan.undeclared",evaluation=fresh,output=u64,reads(Booking,Track),required)]
+pub struct Undeclared;
+worth_program! {
+    pub struct Links;
+    name:"plan.links",
+    entities:[Track,Booking],
+    relations:[Assignment],
+    actions:[Edit],
+    producers:[Assigned,Undeclared,Place],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn an_unranked_emitted_link_requires_a_completed_writer_even_on_a_miss() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let runs = calls.clone();
+    let home = Home::<Links>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<Assigned, Booking>(move |r, id| {
+            runs.fetch_add(1, SeqCst);
+            Ok(r.neighbors::<Assignment>(id)?.len() as u64)
+        })
+        .produce::<Undeclared, Booking>(|r, id| {
+            if r.field(id, Booking::POSITION)? == 1 {
+                let _caught = r.neighbors::<Assignment>(id);
+            }
+            Ok(0)
+        })
+        .produce_rows::<Place, Booking>(|r, id, rows| {
+            let track = r.field(id, Booking::TRACK)?;
+            rows.link::<Assignment>(id.into(), track.into())?;
+            Ok(1)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "editor", EDITOR);
+    let s = home.session(who).unwrap();
+    let ((track, id), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 0,
+            })?;
+            Ok((track, d.insert(booking(track, 0, 0, 12, 0.1))?))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = s.pin().unwrap();
+    assert_eq!(before.produced::<Assigned, _>(id).unwrap(), Some(1));
+    assert_eq!(calls.load(SeqCst), 1);
+    let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.insert(booking(track, 1, 0, 12, 0.1))
+    });
+    assert!(
+        matches!(&result, Err(Error::ProducerRefused {reason}) if reason.contains("strict predecessor order")),
+        "{result:?}"
+    );
+    assert_eq!(s.pin().unwrap().commit(), before.commit());
 }

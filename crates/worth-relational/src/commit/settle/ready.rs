@@ -31,7 +31,10 @@ pub(super) struct OrderedReady {
     entries: PTree<NodeId, (u32, OrderKey), Count, HeapNodeStore>,
     queues: BTreeMap<u32, Queue>,
     parked: BTreeMap<NodeId, Vec<(NodeId, usize)>>,
-    blocked: BTreeMap<usize, usize>,
+    /// Queued and parked nodes hold the same population open.
+    pending: Vec<usize>,
+    pub(super) busy: crate::schema::GroupSet,
+    pub(super) writers: crate::commit::emissions::Writers,
     /// Refined stages draw their ready prefix from this set.
     pub(super) ranked: BTreeMap<usize, Ranked>,
     pub(super) rank_lookups: u64,
@@ -45,7 +48,9 @@ impl OrderedReady {
             entries: PTree::new(HeapNodeStore::new()),
             queues: BTreeMap::new(),
             parked: BTreeMap::new(),
-            blocked: BTreeMap::new(),
+            pending: Vec::new(),
+            busy: Default::default(),
+            writers: Default::default(),
             ranked: BTreeMap::new(),
             rank_lookups: 0,
             visits: 0,
@@ -62,7 +67,9 @@ impl OrderedReady {
         self.entries = PTree::new(HeapNodeStore::new());
         self.queues.clear();
         self.parked.clear();
-        self.blocked.clear();
+        self.pending.clear();
+        self.busy = Default::default();
+        self.writers = Default::default();
         for roots in self.ranked.values_mut() {
             roots.clear();
         }
@@ -101,14 +108,19 @@ impl OrderedReady {
             if matches!(decl.order, Order::Ranked { .. }) && decl.fixed.is_none() {
                 self.rank_lookups += 1;
                 {
-                    let root = (state.item(schema, rows, node)?, state.partition(node)?);
-                    self.ranked
-                        .entry(decl.group)
-                        .or_default()
-                        .enter(node, root, decl.level);
+                    let item = state.item(schema, rows, node)?;
+                    let partition = state.partition(node)?;
+                    self.writers
+                        .enter(rows, schema, decl, node, target.1, (item.0, partition))?;
+                    self.ranked.entry(decl.group).or_default().enter(
+                        node,
+                        (item, partition),
+                        decl.level,
+                    );
                 }
             }
             let order = order_in_target(schema, rows, decl, target)?;
+            self.enter_group(decl.group);
             fresh.insert(node, (target.0, order));
             places.entry(target.0).or_default().push((order, node));
         }
@@ -122,6 +134,25 @@ impl OrderedReady {
         let Ok(entries) = std::mem::take(&mut self.entries).edit_owned(puts);
         self.entries = entries;
         Ok(())
+    }
+
+    fn enter_group(&mut self, group: usize) {
+        if self.pending.len() <= group {
+            self.pending.resize(group + 1, 0);
+        }
+        if let Some(n) = self.pending.get_mut(group) {
+            *n += 1;
+            self.busy.insert(group);
+        }
+    }
+
+    fn leave_group(&mut self, group: usize) {
+        if let Some(n) = self.pending.get_mut(group) {
+            *n -= 1;
+            if *n == 0 {
+                self.busy.remove(group);
+            }
+        }
     }
 
     fn place(&self, node: NodeId) -> Option<(u32, OrderKey)> {
@@ -145,6 +176,8 @@ impl OrderedReady {
         let mut places = BTreeMap::<_, Vec<_>>::new();
         for node in nodes {
             if let Some((decl, order)) = self.place(node) {
+                self.leave_group(order.0);
+                self.writers.leave(node);
                 removals.push(Edit::Remove(node));
                 if let Some(roots) = self.ranked.get_mut(&order.0) {
                     roots.leave(node);
@@ -170,7 +203,7 @@ impl OrderedReady {
     pub(super) fn park(&mut self, reader: NodeId, writer: NodeId, group: usize) {
         if reader != writer {
             self.remove(std::iter::once(reader));
-            *self.blocked.entry(group).or_default() += 1;
+            self.enter_group(group);
             self.parked.entry(writer).or_default().push((reader, group));
         }
     }
@@ -186,12 +219,7 @@ impl OrderedReady {
                 && let Some(readers) = self.parked.remove(&n)
             {
                 for (node, group) in readers {
-                    if let Some(count) = self.blocked.get_mut(&group) {
-                        *count -= 1;
-                        if *count == 0 {
-                            self.blocked.remove(&group);
-                        }
-                    }
+                    self.leave_group(group);
                     fresh.push(node);
                 }
             }
@@ -233,17 +261,11 @@ impl OrderedReady {
         unfinished: impl Iterator<Item = SchemaAspectId>,
         history: bool,
     ) -> Result<Frontier, Error> {
-        let mut busy = crate::schema::GroupSet::default();
+        let mut busy = self.busy.clone();
         for output in unfinished {
             if let Some((_, d)) = schema.producer(output) {
                 busy.insert(d.group);
             }
-        }
-        for &group in self.blocked.keys() {
-            busy.insert(group);
-        }
-        for &number in self.queues.keys() {
-            busy.insert(schema.numbered(number)?.group);
         }
         let mut wave = Frontier::default();
         let mut minimum = BTreeMap::new();

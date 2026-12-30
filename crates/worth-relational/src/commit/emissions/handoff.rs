@@ -15,9 +15,13 @@ use worth_value::InlineBytes;
 
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
+    pub(super) outputs: BTreeSet<SchemaAspectId>,
+    pub(in crate::commit) visits: u64,
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     /// Rows not named yet. One that departs again was never a prior.
     pub(super) fresh: BTreeSet<EntityId>,
+    /// Rows withdrawn by this wave, before the next index advance.
+    pub(super) erasing: BTreeSet<EntityId>,
     /// Departed rows and their placement and source records until swept.
     pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>,
     /// Slots whose row moved on before their own set omitted them.
@@ -52,23 +56,20 @@ pub(super) fn slot_key(
 }
 
 impl Pending {
-    /// A later member of the same recursive group can read these names.
-    pub(in crate::commit) fn ranked_boundary(&self, schema: &crate::Schema) -> bool {
-        self.unfinished(schema)
-            .any(|output| schema.ranked_stage(output).is_some())
+    /// One entry per writer, independent of the number of owners or rows.
+    pub(in crate::commit) fn unfinished(&self) -> impl Iterator<Item = SchemaAspectId> + '_ {
+        self.outputs.iter().copied()
     }
 
-    /// Writers with unsettled names or withdrawals.
-    pub(in crate::commit) fn unfinished(
-        &self,
-        schema: &crate::Schema,
-    ) -> impl Iterator<Item = SchemaAspectId> + '_ {
-        let withdrawn: std::collections::BTreeSet<_> = self
-            .unclaimed
-            .keys()
-            .filter_map(|id| schema.emitter(id.table()))
-            .collect();
-        self.pools.keys().map(|key| key.0).chain(withdrawn)
+    pub(super) fn has_withdrawals(&self, schema: &crate::Schema, output: SchemaAspectId) -> bool {
+        schema.producer(output).is_some_and(|(_, d)| {
+            d.emits.iter().any(|&table| {
+                self.unclaimed
+                    .range(EntityId::new(table, 0, 0)..)
+                    .next()
+                    .is_some_and(|(id, _)| id.table() == table)
+            })
+        })
     }
 
     /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
@@ -188,12 +189,14 @@ impl Pending {
         let rank = source(tx, child)?
             .and_then(|s| s.rank)
             .map_or(0, |r| r.rank);
+        self.outputs.insert(writer.aspect());
         let pool = self.pools.entry(key).or_default();
         pool.plans.remove(&subject);
         pool.ranks.insert(subject, rank);
         if !self.fresh.remove(&child) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
+        self.erasing.insert(child);
         self.unclaimed.insert(child, Vec::new());
         tx.rows.delete(writer.with_item(child))
     }
@@ -205,9 +208,30 @@ impl Pending {
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
-        let mut gone = std::mem::take(&mut self.unclaimed);
-        for (&key, pool) in &self.pools {
-            if boundary.runs(key) {
+        if self.unclaimed.is_empty() {
+            return Ok(());
+        }
+        // Take only rows of closing writers. Other groups can have large
+        // numbers of pending withdrawals and still be many waves away.
+        let mut gone = BTreeMap::new();
+        for &output in &self.outputs {
+            if !boundary.includes(output) {
+                continue;
+            }
+            let Some((_, d)) = tx.schema.producer(output) else {
+                continue;
+            };
+            for &table in &d.emits {
+                let rows = EntityId::new(table, 0, 0)..=EntityId::new(table, u64::MAX, u32::MAX);
+                gone.extend(self.unclaimed.extract_if(rows, |_, _| true));
+            }
+        }
+        if gone.is_empty() {
+            return Ok(());
+        }
+        self.visits += worth_id::usize_to_u64(gone.len());
+        for key in &boundary.running {
+            if let Some(pool) = self.pools.get(key) {
                 for child in pool.departing.values().flat_map(BTreeMap::values) {
                     self.unclaimed.extend(gone.remove_entry(child));
                 }
@@ -217,8 +241,22 @@ impl Pending {
             let decl = tx.schema.relation(kind).ok();
             decl.is_none_or(|d| d.identified().is_none())
         };
-        // Follow links out from reclaimable rows once, including chains.
-        let mut pending: Vec<_> = self.unclaimed.keys().copied().collect();
+        // Start at the closing side of a link to an unfinished pool.
+        // Only its connected component needs to follow the held row.
+        let mut pending = Vec::new();
+        if !self.unclaimed.is_empty() {
+            for &row in gone.keys() {
+                if incident(&mut tx.rows, row)?.into_iter().any(|edge| {
+                    let other = if edge.from == row { edge.to } else { edge.from };
+                    anonymous(tx, edge.kind) && self.unclaimed.contains_key(&other)
+                }) {
+                    pending.push(row);
+                }
+            }
+            for row in &pending {
+                self.unclaimed.extend(gone.remove_entry(row));
+            }
+        }
         while let Some(row) = pending.pop() {
             for edge in incident(&mut tx.rows, row)? {
                 let other = if edge.from == row { edge.to } else { edge.from };

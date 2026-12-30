@@ -16,14 +16,16 @@
 
 use std::collections::BTreeSet;
 
-use crate::derived::{DerivedState, Target};
+use super::Stages;
+use crate::derived::Target;
 use crate::Error;
 
 pub(super) struct Wakes {
+    pub(super) visits: u64,
     woken: BTreeSet<Target>,
     remaining: usize,
-    /// What was unsettled before the pass, which it did not wake.
-    waiting: BTreeSet<Target>,
+    woke: bool,
+    progressed: bool,
     /// Whether the pass found names pending to settle.
     pending: bool,
 }
@@ -32,37 +34,39 @@ impl Wakes {
     /// The budget of a schema with `levels` keyed producers.
     pub(super) fn new(levels: usize) -> Self {
         Self {
+            visits: 0,
             woken: BTreeSet::new(),
             remaining: levels.saturating_mul(levels.saturating_add(2)),
-            waiting: BTreeSet::new(),
+            woke: false,
+            progressed: false,
             pending: false,
         }
     }
 
-    /// Notes what `state` leaves unsettled before names settle, and whether
-    /// any are `pending`.
-    pub(super) fn before(&mut self, state: &DerivedState, pending: bool) {
-        self.waiting = unsettled(state).collect();
-        self.pending = pending;
+    /// commit_phase reports the newly marked nodes. Already queued readers
+    /// do not count as wakes and need no snapshot of all remaining marks.
+    pub(super) fn observe(&mut self, stages: &Stages<'_>) {
+        for &node in &stages.ready_entered {
+            self.visits += 1;
+            if let Some(target) = stages.state.target_of(node) {
+                self.woke = true;
+                self.progressed |= self.woken.insert(target);
+            }
+        }
     }
 
-    /// Counts the pass that woke what `state` now leaves unsettled.
-    pub(super) fn pass(&mut self, state: &DerivedState, published: bool) -> Result<(), Error> {
-        let waiting = std::mem::take(&mut self.waiting);
-        let (mut woke, mut progressed) = (false, false);
-        for target in unsettled(state).filter(|t| !waiting.contains(t)) {
-            woke = true;
-            progressed |= self.woken.insert(target);
-        }
-        if progressed || ((std::mem::take(&mut self.pending) || published) && !woke) {
+    pub(super) fn before(&mut self, pending: bool) {
+        self.pending = pending;
+        self.woke = false;
+        self.progressed = false;
+    }
+
+    pub(super) fn pass(&mut self, published: bool) -> Result<(), Error> {
+        if self.progressed || ((self.pending || published) && !self.woke) {
             return Ok(());
         }
         self.remaining = (self.remaining.checked_sub(1))
             .ok_or(Error::Schema("cyclic emitted subject dependency"))?;
         Ok(())
     }
-}
-
-fn unsettled(state: &DerivedState) -> impl Iterator<Item = Target> + '_ {
-    (state.unsettled().into_iter()).filter_map(|node| state.target_of(node))
 }

@@ -170,7 +170,7 @@ impl DerivedReads<'_, '_> {
     ) -> Result<(), Unproduced> {
         if self.position.is_none()
             && let Some(writer) = self.schema.link_emitter(kind)
-            && (writer == self.output || self.schema.completed_before(self.output, writer))
+            && !self.schema.completed_before(writer, self.output)
         {
             return Err(self.out_of_order());
         }

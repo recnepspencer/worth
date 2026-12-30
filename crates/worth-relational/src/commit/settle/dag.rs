@@ -175,7 +175,7 @@ impl Publication<'_> {
         parents: &crate::schema::Parents<'_>,
     ) -> Result<bool, Error> {
         let schema = self.tx.schema.clone();
-        let mut wave = ready.frontier(&schema, self.names.unfinished(&schema), false)?;
+        let mut wave = ready.frontier(&schema, self.names.unfinished(), false)?;
         for &group in &wave.ranked {
             let prefix = prefixes.entry(group).or_default();
             let ranked = ready

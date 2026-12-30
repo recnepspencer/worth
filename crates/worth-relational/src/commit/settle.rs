@@ -153,32 +153,32 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             report: &mut report,
             clock,
         };
-        let mut woke = false;
-        let mut published = false;
         if !ready.is_empty() {
             let parents = crate::schema::Parents::new(&base, incoming.as_ref());
-            published = publication.wave(&mut stages, &mut ready, work, &mut prefixes, &parents)?;
+            let published =
+                publication.wave(&mut stages, &mut ready, work, &mut prefixes, &parents)?;
             opening.record(&stages.state, parents, &mut publication.tx.rows);
-            if !published || names.ranked_boundary(&schema) {
-                stages.settle_boundary(tx, (&schema, preview), &mut names, &mut wakes)?;
-                woke = true;
-            }
             stages.ingest_ready(&mut ready, &schema, preview)?;
-        }
-        let has_pending = !ready.is_empty();
-        if !has_pending {
-            match stages.settle_last(tx, &mut names, &mut wakes)? {
-                None => break,
-                Some(settled) => {
-                    woke |= settled;
-                    stages.ingest_ready(&mut ready, &schema, preview)?;
-                }
+            if !ready.is_empty() {
+                stages.settle_boundary(
+                    tx,
+                    (&schema, preview),
+                    &mut names,
+                    &mut wakes,
+                    &mut ready,
+                    published,
+                )?;
+                continue;
             }
         }
-        // Settled names may wake the same readers only boundedly often.
-        if woke {
-            wakes.pass(&stages.state, published)?;
+        let Some(settled) = stages.settle_last(tx, &mut names, &mut wakes)? else {
+            break;
+        };
+        if settled {
+            wakes.observe(&stages);
+            wakes.pass(false)?;
         }
+        stages.ingest_ready(&mut ready, &schema, preview)?;
     }
     tx.require_handovers()?;
     stages.materialized.0 = tx.rows.changes()?;
@@ -195,7 +195,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     report.rank_lookups = ready.rank_lookups;
     // The one scheduler also looks at rows the writer may not see.
     if !schema.has_witnessed_rows() {
-        report.scheduler_visits = ready.visits;
+        report.scheduler_visits = ready.visits + names.visits + wakes.visits;
         report.seed_visits = stages.state.seed_visits();
     }
     report.loaded_targets = stages.state.loaded_targets();

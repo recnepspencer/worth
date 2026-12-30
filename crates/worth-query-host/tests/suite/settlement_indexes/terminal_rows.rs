@@ -25,12 +25,12 @@ pub struct Label;
 pub struct Boundaries;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.partition",evaluation=fresh,output=u64,reads(Marker,Span,Segment),uses(Label),required,
+#[worth(producer="calendar.partition",evaluation=fresh,output=u64,reads(Marker,Span,Segment,Source),uses(Label),required,
  emits(Segment,Gap))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.coverage",evaluation=fresh,output=Vec<i64>,reads(Marker,Segment),required)]
+#[worth(producer="calendar.coverage",evaluation=fresh,output=Vec<i64>,reads(Marker,Segment,Gap),required)]
 pub struct Coverage;
 
 worth_program! {

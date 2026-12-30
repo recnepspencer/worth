@@ -97,7 +97,7 @@ pub struct Fill;
  emits(Summary))]
 pub struct Roll;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.caps",evaluation=fresh,output=i64,reads(Piece,Cap),required)]
+#[worth(producer="tiling.caps",evaluation=fresh,output=i64,reads(Piece,Cap,Capped),required)]
 pub struct Caps;
 #[derive(WorthProducer)]
 #[worth(producer="tiling.counted",evaluation=fresh,output=u64,reads(Track,Bucket),required)]
