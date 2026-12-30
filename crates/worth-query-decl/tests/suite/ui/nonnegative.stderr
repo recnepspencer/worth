@@ -42,15 +42,18 @@ help: the trait `WorthReduction` is not implemented for `Ordered`
    |
 25 | pub struct Ordered;
    | ^^^^^^^^^^^^^^^^^^
-help: the trait `WorthReduction` is implemented for `ByPocket`
+help: the following other types implement trait `WorthReduction`
   --> tests/suite/ui/nonnegative.rs:19:10
    |
 19 | #[derive(worth_query_decl::WorthReduction)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ByPocket`
+...
+42 | #[derive(worth_query_decl::WorthReduction)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ByPair`
 note: required by a bound in `RuleDecl::nonnegative`
   --> src/invariant/rule.rs
    |
-   |     pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self {
+   |     pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self
    |                                 ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
    = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
@@ -92,3 +95,26 @@ note: required by a bound in `<Bank as ProgramScope>::OWN::declared`
 34 | | }
    | |_^ required by this bound in `declared`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
+  --> tests/suite/ui/nonnegative.rs:46:81
+   |
+46 | const _: worth_query_decl::RuleDecl = worth_query_decl::RuleDecl::nonnegative::<ByPair>("bank.pair_floor");
+   |                                                                                 ^^^^^^ type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
+   |
+note: expected this to be `(i64,)`
+  --> tests/suite/ui/nonnegative.rs:38:10
+   |
+38 | #[derive(worth_query_decl::WorthGroup)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   = note: expected tuple `(i64,)`
+              found tuple `(i64, i64)`
+note: required by a bound in `RuleDecl::nonnegative`
+  --> src/invariant/rule.rs
+   |
+   |     pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self
+   |                  ----------- required by a bound in this associated function
+   |     where
+   |         I::Group: crate::WorthGroup<Key = (i64,)>,
+   |                                     ^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
+   = note: this error originates in the derive macro `worth_query_decl::WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

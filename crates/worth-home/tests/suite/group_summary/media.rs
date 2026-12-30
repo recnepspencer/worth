@@ -321,3 +321,68 @@ pub(super) fn image(disk: &RamDisk, dir: &str) -> Vec<(String, Vec<u8>)> {
     }
     files
 }
+
+#[test]
+fn reduction_backup_charges_each_tree_once_and_restores_at_the_exact_limit() {
+    use std::sync::Arc;
+    use worth_home::{inspect_checkpoint, HomeConfig, LaterAuthority, Restored};
+    use worth_store::{BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits, StoreSource};
+
+    let (home, owner) = setup(&RamDisk::new());
+    home.act(MAIN, |tx| insert(tx, owner, 7, 42)).unwrap();
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let limits = RecoveryLimits::default();
+    let request = BackupRequest {
+        attempt: [1; 32],
+        deployment: [2; 32],
+        limits,
+    };
+    let receipt = home.backup(&mut archive, request, [3; 32]).unwrap();
+    let base = archive.verify(receipt.id, limits).unwrap();
+    let cut = receipt.cut;
+    let inspect = |limits| inspect_checkpoint(&base, cut.home, [2; 32], [3; 32], &schema(), limits);
+    // Home rows and two grant postings per grant. Three commits each have
+    // an ID and an ordinal. The owner and populated snapshots hold 2 and
+    // 6 rows. One derived projection has four reads and two target entries.
+    let home_rows = 3 + 2 * 2;
+    let history = 3 * 2 + 2 + 6;
+    let projection = 4 + 2;
+    let exact = home_rows + history + projection + 1; // One reduction member.
+    assert_eq!(inspect(limits).unwrap().entries, exact);
+    let bounded = RecoveryLimits {
+        max_entries: exact,
+        ..limits
+    };
+    assert_eq!(inspect(bounded).unwrap().entries, exact);
+    let short = RecoveryLimits {
+        max_entries: exact - 1,
+        ..limits
+    };
+    assert_eq!(
+        inspect(short),
+        Err(Error::Corrupt("checkpoint entry limit"))
+    );
+    let chain = archive.verify_base(receipt.id, bounded).unwrap();
+    let restore = |limits| {
+        Home::restore(
+            StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new()))),
+            schema(),
+            HomeConfig::new(HomeId::from_bytes([53; 16]), clock()),
+            (cut.home, [2; 32], [3; 32]),
+            (&chain, chain.point(cut.through).unwrap(), limits),
+            LaterAuthority::Refuse,
+        )
+    };
+    assert!(matches!(
+        restore(short),
+        Err(Error::Corrupt("checkpoint entry limit"))
+    ));
+    let Restored::Child(child, _) = restore(bounded).unwrap() else {
+        panic!("no later revocations")
+    };
+    assert_eq!(super::total(&child, owner, 7), (1, 42));
+}

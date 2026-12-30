@@ -176,8 +176,6 @@ fn check_keys(entity: &EntityDecl) -> Result<(), Error> {
 fn check_index(catalog: &Catalog<'_>, index: &IndexDecl) -> Result<(), Error> {
     let fields = catalog.indexed(index)?.field_decls();
     let sources = match index.kind() {
-        // Group sums require open fields at validation.
-
         // Ordered and interval keys read the row itself, under each field's
         // own policy.
         IndexKind::Ordered { .. } | IndexKind::Interval { .. } => return Ok(()),

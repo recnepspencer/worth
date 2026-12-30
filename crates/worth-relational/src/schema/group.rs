@@ -140,6 +140,10 @@ impl Schema {
             .any(|rule| matches!(rule.input, super::InvariantInput::Nonnegative(_)))
     }
 
+    pub(crate) fn has_reductions(&self) -> bool {
+        !self.0.reductions.is_empty()
+    }
+
     pub(crate) fn measured(&self, aspect: SchemaAspectId) -> bool {
         self.0
             .aspects

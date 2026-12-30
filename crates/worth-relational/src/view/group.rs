@@ -1,5 +1,7 @@
 //! A whole class must be visible at both endpoints before reading any measure.
 use super::{posture_of, DisclosedLookup, ReadView};
+use crate::derived::{Read, Target};
+use crate::kernel::{follow_output, DeadlineSource};
 use crate::rows::in_range;
 use crate::schema::IndexDecl;
 use crate::Error;
@@ -9,6 +11,12 @@ use worth_id::EntityId;
 use worth_value::{decode_admitted, DecodeBudget, Reduced, Value, WorthSummary};
 
 impl ReadView {
+    pub(crate) fn tracks_reductions(&self) -> bool {
+        self.tracks_deadlines()
+            && !self.schema.deadlines().is_empty()
+            && self.schema.has_reductions()
+    }
+
     /// Replay the recorded addresses of a disclosed output. Deadlines are
     /// sampled from this selection, never from an earlier equal answer.
     pub(super) fn reduction_deadlines(
@@ -16,59 +24,66 @@ impl ReadView {
         entity: EntityId,
         output: worth_id::SchemaAspectId,
     ) -> Result<(), Error> {
-        use crate::{derived::Target, regions::Extent, schema::Observed};
-        if !self.tracks_deadlines() || self.schema.deadlines().is_empty() {
+        let active = self.tracks_reductions();
+        if !active {
             return Ok(());
         }
-        let Some((number, decl)) = self.schema.producer(output) else {
+        let Some((number, _)) = self.schema.producer(output) else {
             return Ok(());
         };
-        if !decl
-            .observations()
-            .any(|(input, _)| matches!(input,Observed::Index(id) if self.schema.measured(id)))
-        {
-            return Ok(());
-        }
-        let target = Target::root(number, entity);
-        let stored = self
+        let head = self
             .root
             .derived
             .entry(self.branch)
-            .filter(|entry| entry.head() == self.commit())
-            .map(|entry| entry.regions(target))
-            .transpose()?
-            .flatten();
-        let regions = if let Some(regions) = stored {
-            regions
-        } else {
-            let state = self.causal_state()?;
-            let node = state
-                .node_of(target)
-                .ok_or(Error::Corrupt("missing settled reduction reader"))?;
-            state.regions(node)?.collect()
-        };
-        for region in regions {
-            let Extent::Reduction(owner, key) = &region.extent else {
-                continue;
+            .filter(|entry| entry.head() == self.commit());
+        let root = Target::root(number, entity);
+        let mut seen = std::collections::BTreeSet::from([root]);
+        let mut pending = vec![root];
+        while let Some(target) = pending.pop() {
+            let mut visit = |read: &Read| {
+                match read {
+                    Read::Output { target, .. } => {
+                        let visited = !seen.insert(*target);
+                        if follow_output(active, DeadlineSource::Settled { visited }) {
+                            pending.push(*target);
+                        }
+                    }
+                    Read::Region { region } => self.region_deadlines(region)?,
+                    Read::Row { .. } | Read::Range(_) => {}
+                }
+                Ok(())
             };
-            let aspect = region.lane.aspect();
-            let mut members = Vec::new();
-            if self
-                .schema
-                .deadlines()
-                .contains_key(&self.schema.aspect(aspect)?.table())
+            if let Some(entry) = head
+                && entry.visit_reads(target, &mut visit)?
             {
-                self.selected.snapshot.indexes.reduced(
-                    &self.schema,
-                    self.schema.group_slot(aspect)?,
-                    *owner,
-                    key,
-                    Some(&mut members),
-                )?;
+                continue;
             }
-            self.collect_selected(std::iter::once(*owner).chain(members))?;
+            self.causal_state()?.visit_reads(target, visit)?;
         }
         Ok(())
+    }
+
+    fn region_deadlines(&self, region: &crate::regions::RowRegion) -> Result<(), Error> {
+        use crate::regions::Extent;
+        let Extent::Reduction(owner, key) = &region.extent else {
+            return Ok(());
+        };
+        let aspect = region.lane.aspect();
+        let mut members = Vec::new();
+        if self
+            .schema
+            .deadlines()
+            .contains_key(&self.schema.aspect(aspect)?.table())
+        {
+            self.selected.snapshot.indexes.reduced(
+                &self.schema,
+                self.schema.group_slot(aspect)?,
+                *owner,
+                key,
+                Some(&mut members),
+            )?;
+        }
+        self.collect_selected(std::iter::once(*owner).chain(members))
     }
 
     /// Compare the branch movements at the read and release fences, including ABA.

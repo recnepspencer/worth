@@ -264,7 +264,10 @@ impl RuleDecl {
     }
 
     /// Protect each bucket of the installed index, including blind writes.
-    pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self {
+    pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self
+    where
+        I::Group: crate::WorthGroup<Key = (i64,)>,
+    {
         let index = crate::ReductionDecl::of::<I>();
         Self {
             name,

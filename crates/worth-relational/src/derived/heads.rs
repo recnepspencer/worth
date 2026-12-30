@@ -44,29 +44,18 @@ impl BranchDerived {
         self.head
     }
 
-    /// A display needs the actual ranges read, even after an equal output
-    /// replaced a producer's dependencies. Read only this target's record.
-    pub(crate) fn regions(
+    /// Read only this target's current inputs, including replacements
+    /// whose output value stayed equal.
+    pub(crate) fn visit_reads(
         &self,
         target: Target,
-    ) -> Result<Option<Vec<std::sync::Arc<crate::regions::RowRegion>>>, Error> {
+        visit: impl FnMut(&super::Read) -> Result<(), Error>,
+    ) -> Result<bool, Error> {
         let Some(part) = self.tree.get(&target)? else {
-            return Ok(None);
+            return Ok(false);
         };
-        let settled = part.load()?;
-        Ok(Some(
-            settled
-                .reads
-                .iter()
-                .filter_map(|read| {
-                    if let super::recorded::Read::Region { region } = read {
-                        Some(region.clone())
-                    } else {
-                        None
-                    }
-                })
-                .collect(),
-        ))
+        part.load()?.reads.iter().try_for_each(visit)?;
+        Ok(true)
     }
 
     /// Read one producer answer without hydrating the rest of the head.
