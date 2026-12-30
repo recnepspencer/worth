@@ -19,6 +19,7 @@ mod suite {
     mod lease_counters;
     mod page_cache;
     mod readings;
+    mod refusal_reporting;
     mod refusal_specs;
     mod signed_receipt;
     mod storage_fingerprints;

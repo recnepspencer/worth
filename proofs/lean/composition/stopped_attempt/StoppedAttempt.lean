@@ -1,6 +1,10 @@
 /- Assumptions & Code-Path Map
 
 System guarantee
+  a_refusal_is_not_a_stop and first_hard_fault_survives separate a domain
+  refusal from execution and storage faults. upstream_keeps_its_author and
+  hidden_refusals_answer_alike require visibility of the refusing author.
+  only_proved_can_pass excludes withheld, incomplete and negative answers.
   stop_is_absorbing: if a callback of a commit or preview was refused by the
   request's work, or could not read a row, the attempt answers that. No rule
   passes, no output is stored and nothing is published, for every way the
@@ -13,6 +17,9 @@ System guarantee
   leave the job's own work running, so an untyped demand may fall back.
 
 Modeled Rust paths
+  crates/worth-relational/src/kernel/refusal_verdict.rs::report_refusal
+  selects a fault or checks the author before permitting decode.
+  crates/worth-query-decl/src/verdict.rs::check projects completed evidence.
   crates/worth-exec/src/work.rs::Work::charge refuses without spending, the
   nested scope's ceiling first, and keeps the first stop of the request.
   crates/worth-exec/src/nested.rs::Work::nested narrows an outer scope.
@@ -36,6 +43,11 @@ Modeled Rust paths
   preview under its caller's work.
 
 Assumptions
+  The caller supplies the first refusal in publication order and the
+  visibility predicate for one pinned view. Each author stands for a
+  producer and subject pair. Payloads remain opaque until Decode.
+  Mutants invent a fault, replace the latch, relabel an upstream answer,
+  authorize the reader instead, or accept undecided evidence.
   Callbacks are arbitrary deterministic continuations over what they were
   told. The trace definitions say what callbacks were refused without
   anything remembering it, so the theorems do not restate the platform's own
@@ -45,13 +57,17 @@ Assumptions
   cancel for its callback; both are continuations covered here.
 
 Unmodeled Rust paths
-  Bytes, timeouts and worker panics. A demand saved by a leader for others,
+  Host materialization and status codecs, check aggregation (the Verus
+  kernel and the Rust matrix cover aggregation), timeouts and worker panics.
+  A demand saved by a leader for others,
   disclosure and the other reasons a demand is not kept. Speculative
   settlement, whose charges
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/charges.rs
   compares with a serial run. Parallel sibling isolation, covered by the Rust memo witness.
 
 Rust witnesses:
+  crates/worth-relational/tests/suite/refusal_reporting.rs::author_visibility_and_fault_order_replay_the_proved_vector
+  crates/worth-query-decl/tests/suite/producer_refusals.rs::disclosed_checks_replay_the_proved_vector
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
   crates/worth-query-host/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector
   crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::a_childs_refusal_replays_the_proved_memo_vector
@@ -753,5 +769,98 @@ stop under enclosing demands. -/
 theorem a_hidden_child_stop_is_reachable :
     (trace (quoted false (hides 6 false)) bounded).work.met = some .budget := by
   decide
+
+/-! What may be reported for a selected refusal. Visibility is queried
+only after the first hard fault has been ruled out. -/
+inductive HardFault where
+  | execution
+  | storage
+  deriving DecidableEq
+
+inductive Report where
+  | stopped (fault : HardFault)
+  | unavailable
+  | decode (author payload : Nat)
+  deriving DecidableEq
+
+def report (held observed : Option HardFault) (reader : Nat) (upstream : Option Nat)
+    (visible : Nat → Bool) (payload : Nat) : Report :=
+  match held.or observed with
+  | some fault => .stopped fault
+  | none =>
+    let author := upstream.getD reader
+    if visible author then .decode author payload else .unavailable
+
+theorem a_refusal_is_not_a_stop (reader : Nat) (upstream : Option Nat)
+    (visible : Nat → Bool) (payload : Nat) (fault : HardFault) :
+    report none none reader upstream visible payload ≠ .stopped fault := by
+  simp only [report, Option.or]
+  split <;> simp
+
+theorem first_hard_fault_survives (first : HardFault) (later : Option HardFault)
+    (reader : Nat) (upstream : Option Nat) (visible : Nat → Bool) (payload : Nat) :
+    report (some first) later reader upstream visible payload = .stopped first := by
+  rfl
+
+theorem upstream_keeps_its_author (reader author payload : Nat) (visible : Nat → Bool)
+    (shown : visible author = true) :
+    report none none reader (some author) visible payload = .decode author payload := by
+  simp [report, shown]
+
+theorem hidden_refusals_answer_alike (reader a b x y : Nat) (visible : Nat → Bool)
+    (ha : visible a = false) (hb : visible b = false) :
+    report none none reader (some a) visible x = .unavailable ∧
+    report none none reader (some a) visible x = report none none reader (some b) visible y := by
+  simp [report, ha, hb]
+
+inductive Evidence where
+  | proved | refuted | undecided | notApplicable
+  deriving DecidableEq
+
+inductive Check where
+  | notApplicable | pass | notRun | stopped | undecided | fail
+  deriving DecidableEq
+
+def project : Option Evidence → Check
+  | some .proved => .pass
+  | some .refuted => .fail
+  | some .undecided => .undecided
+  | some .notApplicable => .notApplicable
+  | none => .notRun
+
+theorem only_proved_can_pass (answer : Option Evidence) :
+    project answer = .pass ↔ answer = some .proved := by
+  cases answer with
+  | none => decide
+  | some e => cases e <;> decide
+
+/-- A visible reader (22) propagating hidden or visible authors, a local
+refusal, both competing orders of hard fault, and a newly observed stop. -/
+def refusalVector : List Nat := [0, 0, 11, 22, 1, 2, 2]
+def refusalObservations : List Nat :=
+  let run := fun held observed upstream allowed payload =>
+    match report held observed 22 upstream (· == allowed) payload with
+    | .unavailable => 0
+    | .decode author _ => author
+    | .stopped .execution => 1
+    | .stopped .storage => 2
+  [run none none (some 11) 22 5, run none none (some 33) 22 9,
+   run none none (some 11) 11 5, run none none none 22 9,
+   run (some .execution) (some .storage) (some 11) 11 5,
+   run (some .storage) (some .execution) none 22 9, run none (some .storage) none 22 9]
+
+def checkVector : List Nat := [1, 5, 4, 0, 2]
+def checkObservations : List Nat :=
+  [some Evidence.proved, some .refuted, some .undecided, some .notApplicable, none].map fun v =>
+    match project v with
+    | .notApplicable => 0
+    | .pass => 1
+    | .notRun => 2
+    | .stopped => 3
+    | .undecided => 4
+    | .fail => 5
+
+theorem refusal_vector : refusalObservations = refusalVector := by decide
+theorem check_vector : checkObservations = checkVector := by decide
 
 end StoppedAttempt

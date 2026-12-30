@@ -55,7 +55,7 @@ pub use commit::{
     ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::{DepartingRow, DerivedReport};
+pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
@@ -68,6 +68,7 @@ pub use git::{
     Side, HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };
 pub use indexes::{IndexQuery, KeyProbe};
+pub use kernel::{report_refusal, RefusalReport};
 pub use lifecycle::{
     CommitLifecycle, CommitStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
     HomeStageSpec, ProtectionCheck, SourceRead,

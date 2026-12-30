@@ -9,7 +9,7 @@ Usage:
 `check` runs `tools/verus/run_verus.py check <kernel> --crate-type lib` with
 `--min-verified` set to the kernel's recorded count and fails on any error.
 
-`mutants` copies a kernel's directory, with the shared `verus_macros.rs` shim it
+`mutants` copies a kernel's directory, with all external modules it
 mounts, to the same repository-relative paths under a temporary directory,
 applies one mutation to a production body there, and requires `run_verus.py` to
 refuse the copy with Verus errors and no Rust compile error. The checkout is
@@ -36,7 +36,6 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "tools/verus/run_verus.py"
-SHIM = ROOT / "tools/verus/verus_macros.rs"
 RESULT_RE = re.compile(r"verification results::\s*(\d+)\s+verified,\s*(\d+)\s+errors")
 
 # name -> (kernel root file, exact verified count)
@@ -46,7 +45,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 47),
     "store": ("crates/worth-store/src/kernel/mod.rs", 76),
-    "relational": ("crates/worth-relational/src/kernel/mod.rs", 80),
+    "relational": ("crates/worth-relational/src/kernel/mod.rs", 86),
     "home": ("crates/worth-home/src/kernel/mod.rs", 1),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 22),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 54),
@@ -56,6 +55,7 @@ KERNELS: dict[str, tuple[str, int]] = {
 # The mutants live beside this suite; it runs as a script and is loaded by
 # `tools/proof_scope.py` from its path, so the sibling is found by path too.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from run_verus import collect_module_closure  # noqa: E402
 from kernel_mutants import MUTANTS  # noqa: E402  (after the path it needs)
 
 
@@ -120,9 +120,11 @@ def kill(label: str, kernel: str, relative: str, production: str, mutant: str) -
     with tempfile.TemporaryDirectory(prefix="verus-mutant-") as scratch:
         copy = pathlib.Path(scratch) / target.parent.relative_to(ROOT)
         shutil.copytree(target.parent, copy, ignore=shutil.ignore_patterns("target"))
-        shim = pathlib.Path(scratch) / SHIM.relative_to(ROOT)
-        shim.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(SHIM, shim)
+        for source in collect_module_closure(target)[0]:
+            if not source.is_relative_to(target.parent):
+                destination = pathlib.Path(scratch) / source.relative_to(ROOT)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(source, destination)
         mutated = copy / relative
         source = mutated.read_text(encoding="utf-8")
         if source.count(production) != 1:

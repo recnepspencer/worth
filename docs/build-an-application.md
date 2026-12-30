@@ -195,6 +195,22 @@ consuming output must protect all fields the upstream output protects.
 Required outputs whose encoded columns exceed one store page materialize
 as blobs. Both producer and snapshot reads return the declared output type.
 
+Declare a domain refusal with `refusal = HoldRefusal` on `WorthProducer`.
+Omitting it sets `WorthProducer::Refusal` to the uninhabited `NoRefusal`.
+Derive `Clone, Debug, ProducerRefusal` on the refusal enum, give it a
+`#[worth(namespace = "bank.hold")]`, and give each variant a message such
+as `#[worth(say = "the hold exceeds the limit by {cents} cents")]` on
+`AboveLimit { cents: u64 }`. The codec stores bounded, reference-free
+evidence. Messages are for display. Implicit tags are zero-based in
+declaration order, so keep that order stable or declare explicit tags.
+The declaration names the type. Host callback and error delivery still
+use the existing producer protocol.
+
+For stored checks, `Verdict<P, R>` carries proof or refusal evidence.
+`CheckVerdict::from_disclosed` maps a withheld answer to `NotRun`.
+Combine results with `worst` starting at `NotApplicable`. Only disclosed
+`Proved` evidence can supply a pass.
+
 Bump a required producer's `version` (default `1`) when its computation
 changes. Home binds that version to the stored declarations because recovery
 reuses settled outputs, emitted rows and index postings without running the

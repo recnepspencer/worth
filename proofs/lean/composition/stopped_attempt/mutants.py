@@ -24,6 +24,12 @@ MODEL = "StoppedAttempt.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("invent a storage stop for a visible refusal",
+     "then .decode author payload", "then .stopped .storage"),
+    ("overwrite the first hard fault", "held.or observed", "observed.or held"),
+    ("relabel an upstream refusal", "upstream.getD reader", "reader"),
+    ("authorize the visible reader", "if visible author then", "if visible reader then"),
+    ("pass undecided evidence", "some .undecided => .undecided", "some .undecided => .pass"),
     ("consult the callback before the remembered fault",
      "  | some stop, _ => .error stop\n",
      "  | some _, .no reason => .ok (.no reason)\n  | some stop, _ => .error stop\n"),

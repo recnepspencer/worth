@@ -133,6 +133,8 @@ impl __DerivedLayout {
 // v2-guard: law-trait
 pub trait __DerivedFieldMarker {
     type Storage: __DerivedKind;
+    /// Opt in only for bounded evidence without references or secrets.
+    const REFUSAL_EVIDENCE: bool = false;
     const CONTENT: __DerivedLayout = __DerivedLayout::new(References::None);
 }
 
@@ -144,24 +146,27 @@ pub struct __DerivedProbe<T>(std::marker::PhantomData<T>);
 #[doc(hidden)]
 // v2-guard: law-trait
 pub trait __DerivedFallback {
+    const REFUSAL_EVIDENCE: bool = false;
     const LAYOUT: __DerivedLayout = __DerivedLayout::new(References::Unknown);
     const STRUCTURAL: bool = false;
 }
 impl<T> __DerivedFallback for __DerivedProbe<T> {}
 impl<T: __DerivedFieldMarker> __DerivedProbe<T> {
+    pub const REFUSAL_EVIDENCE: bool = T::REFUSAL_EVIDENCE;
     pub const LAYOUT: __DerivedLayout = T::CONTENT;
     pub const STRUCTURAL: bool = T::Storage::NESTED;
 }
 
 macro_rules! scalars {
-    ($kind:ty; $($ty:ty),*) => {$(impl __DerivedFieldMarker for $ty {type Storage = $kind;})*};
+    ($kind:ty, $evidence:literal; $($ty:ty),*) => {$(impl __DerivedFieldMarker for $ty {type Storage = $kind; const REFUSAL_EVIDENCE: bool = $evidence;})*};
 }
-scalars!(Structural; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, BigInt, Decimal, CanonicalF64, CivilDate, Timestamp);
-scalars!(__DerivedByte; u8);
-scalars!(Ordinary; String, std::sync::Arc<str>, worth_value::InlineBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
+scalars!(Structural, false; BigInt);
+scalars!(Structural, true; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, Decimal, CanonicalF64, CivilDate, Timestamp);
+scalars!(__DerivedByte, true; u8);
+scalars!(Ordinary, false; String, std::sync::Arc<str>, worth_value::InlineBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
 // Only direct fields perform the finite binary32 conversion. The raw
 // binary32 codec also represents infinities and canonical NaN.
-scalars!(__DerivedSlot; NameStanding, CanonicalF32);
+scalars!(__DerivedSlot, false; NameStanding, CanonicalF32);
 impl __DerivedFieldMarker for worth_id::EntityId {
     type Storage = Ordinary;
     const CONTENT: __DerivedLayout = __DerivedLayout::new(References::Entities);
@@ -171,6 +176,7 @@ impl __DerivedFieldMarker for PersistentNameId {
     const CONTENT: __DerivedLayout = __DerivedLayout::new(References::Names);
 }
 impl<const N: usize> __DerivedFieldMarker for Label<N> {
+    const REFUSAL_EVIDENCE: bool = true;
     type Storage = Structural;
     const CONTENT: __DerivedLayout = __DerivedLayout {
         labels: true,
@@ -178,12 +184,15 @@ impl<const N: usize> __DerivedFieldMarker for Label<N> {
     };
 }
 impl<const N: usize> __DerivedFieldMarker for BoundedString<N> {
+    const REFUSAL_EVIDENCE: bool = true;
     type Storage = Ordinary;
 }
 impl<const N: usize> __DerivedFieldMarker for InlineBytes<N> {
+    const REFUSAL_EVIDENCE: bool = true;
     type Storage = Ordinary;
 }
 impl<const N: usize> __DerivedFieldMarker for SpatialBox<N> {
+    const REFUSAL_EVIDENCE: bool = true;
     type Storage = Structural;
 }
 impl<T: Summand> __DerivedFieldMarker for DeltaSum<T> {
@@ -194,12 +203,14 @@ impl<T> __DerivedFieldMarker for FormulaField<T> {
     type Storage = Ordinary;
 }
 impl<T: __DerivedFieldMarker> __DerivedFieldMarker for Option<T> {
+    const REFUSAL_EVIDENCE: bool = T::REFUSAL_EVIDENCE;
     type Storage = <T::Storage as __DerivedKind>::Optional;
     const CONTENT: __DerivedLayout = T::CONTENT;
 }
 macro_rules! sequence {
     ($container:ty) => {
         impl<T: __DerivedFieldMarker, const N: usize> __DerivedFieldMarker for $container {
+            const REFUSAL_EVIDENCE: bool = T::REFUSAL_EVIDENCE;
             type Storage = <T::Storage as __DerivedKind>::Sequence;
             const CONTENT: __DerivedLayout = T::CONTENT;
         }

@@ -28,9 +28,14 @@ mod index_source;
 mod mint_order;
 mod name_batch;
 mod posture;
+mod refusal_verdict;
 mod settlement;
 mod spill;
 mod split_lineage;
+// Prove the public check methods in the same suite without a Cargo edge.
+#[cfg(verus_keep_ghost)]
+#[path = "../../../worth-query-decl/src/verdict.rs"]
+mod verdict;
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
@@ -44,6 +49,7 @@ pub(crate) use index_source::{index_source, IndexSource};
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
 pub(crate) use name_batch::admit_entity_batch;
 pub(crate) use posture::{reach_step, window, Window};
+pub use refusal_verdict::{report_refusal, RefusalReport};
 pub(crate) use settlement::{population_ready, strict_input};
 pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
