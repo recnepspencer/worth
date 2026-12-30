@@ -115,7 +115,9 @@ pub use home::{
 pub use worth_home::{
     DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
 };
-pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+pub use worth_relational::{
+    job_access, job_admission, job_disclosure, job_identity, JobDecision, DEFAULT_RACE_RETRY_LIMIT,
+};
 pub use worth_relational::{DependencyStep, OrderProblem, RelationalLimits};
 
 pub use live::{
@@ -201,8 +203,8 @@ pub use worth_relational::{
 };
 pub use worth_relational::{
     DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload, EffectPosture,
-    EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey, Inbound,
-    ReconcileOutcome, SchedulePosture,
+    EffectQuestion, EffectRecord, EffectRetry, EffectStanding, EffectState, IdempotencyKey,
+    Inbound, ReconcileOutcome, SchedulePosture,
 };
 pub use worth_relational::{InvariantSetDigest, MemoSweepLimits, RolloutPosture};
 pub use worth_signal::{

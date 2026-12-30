@@ -48,7 +48,10 @@ fn cancelling_while_the_attachment_is_drafted_fences_publication() -> Test {
     });
     assert!(drafted);
     assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
-    assert_eq!(jobs.status(job)?, JobStatus::Cancelling { attempt: 1 });
+    assert_eq!(
+        jobs.status(&s.session(s.w.people.ana)?, job)?,
+        JobStatus::Cancelling { attempt: 1 }
+    );
     assert_eq!(
         s.w.home
             .storage()

@@ -6,8 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAdmission, JobId, JobOptions, JobStatus, WorthJob,
-    MAX_JOB_TIMEOUT,
+    enqueue, AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
 };
 use worth_query_host::{EffectState, PurposeId, Run};
 
@@ -18,13 +17,16 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     let w = World::new()?;
     let (mut worker, leases) = w.worker()?;
     let job = w.request(1, w.workload())?;
-    assert_eq!(w.jobs.status(job)?, JobStatus::Pending);
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Pending
+    );
     assert_eq!(w.renderings()?, 0);
     worker.drain_due()?;
     let leased = leases.try_recv()?;
     assert_eq!(leased.input.quote, 1);
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 1,
             progress: Default::default()
@@ -46,7 +48,10 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
             .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
     assert_eq!((admitted.job, admitted.attempt), (job, 1));
     assert!(admitted.stamp.is_some());
-    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Completed { attempt: 1 }
+    );
     assert_eq!(w.renderings()?, 1);
     // The ledger learns the job ended at its next question.
     w.pump(&mut worker, Duration::from_secs(10))?;
@@ -115,7 +120,10 @@ fn a_job_watch_wakes_for_its_own_attempts_and_result_and_for_no_other_job() -> T
         .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
     assert_eq!(woken.load(Ordering::Relaxed), 2, "its result landed");
     assert!(watch.changed()?);
-    assert_eq!(w.jobs.status(watched)?, JobStatus::Completed { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, watched)?,
+        JobStatus::Completed { attempt: 1 }
+    );
     assert!(!watch.changed()?);
     Ok(())
 }
@@ -133,21 +141,23 @@ fn a_job_lands_only_with_the_commit_that_enqueues_it() -> Test {
         timeout: Duration::from_secs(5),
         max_attempts: 2,
     };
+    let mut aborted = None;
     let rolled_back = session.try_act::<Request, (), Error>(Run::Fresh, w.people.ana, None, |d| {
-        enqueue::<Render>(d, &input, options)?;
+        aborted = Some(enqueue::<Render>(d, &input, options)?);
         Err(Error::InvalidConfig)
     });
     assert!(matches!(rolled_back, Err(Error::InvalidConfig)));
-    let job = JobId::of::<Render>(worth_query_host::MAIN, &input)?;
-    assert!(matches!(w.jobs.status(job), Err(Error::UnknownJob)));
-    assert!(w.home.effects().due_effects(8)?.is_empty());
-    assert_eq!(w.request_with(&input, options)?, job);
-    assert_eq!(w.home.effects().due_effects(8)?.len(), 1);
-    // Equal inputs are the same job.
+    let job = aborted.ok_or("missing aborted id")?;
     assert!(matches!(
-        w.request_with(&input, options),
-        Err(Error::JobExists)
+        w.jobs.status(&w.home.session(w.people.ana)?, job),
+        Err(Error::UnknownJob)
     ));
+    assert!(w.home.effects().due_effects(8)?.is_empty());
+    let first = w.request_with(&input, options)?;
+    assert_eq!(w.home.effects().due_effects(8)?.len(), 1);
+    let second = w.request_with(&input, options)?;
+    assert_ne!(first, second);
+    assert_eq!(w.home.effects().due_effects(8)?.len(), 2);
     Ok(())
 }
 
@@ -208,7 +218,7 @@ fn a_lease_signed_for_one_purpose_never_admits_another_kinds_result() -> Test {
     assert!(matches!(crossed, Err(Error::LeaseRefused)), "{crossed:?}");
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Running {
             attempt: 1,
             progress: Default::default()

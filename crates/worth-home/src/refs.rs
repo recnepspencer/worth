@@ -27,6 +27,7 @@ impl Home {
                 reader,
                 edits: Vec::new(),
                 expected: Vec::new(),
+                effects: Vec::new(),
                 commit_writes: Vec::new(),
             },
         }
@@ -34,6 +35,12 @@ impl Home {
 }
 
 impl RefTransaction<'_> {
+    /// Require the dispatch question on the privately spliced candidate.
+    pub fn require_effect(mut self, fence: worth_relational::EffectFence) -> Self {
+        self.asked.effects.push(fence);
+        self
+    }
+
     /// Re-seal the issuing proposal with this builder's terms and edits.
     /// Its original choices precede any new answers from this review.
     pub fn check_review(

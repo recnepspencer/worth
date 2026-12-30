@@ -46,8 +46,7 @@ pub trait WorthJob: 'static {
     const MAX_DOWNLOAD_CHUNK_BYTES: usize = 1 << 20;
     /// Per-upload limit. Zero disables uploads.
     const MAX_BLOB_CHUNK_BYTES: usize = 0;
-    /// What the worker is given. It identifies the job: two jobs of one
-    /// kind on one branch with equal inputs and attachment versions are the same job.
+    /// What the worker is given. Equal questions may be asked independently.
     type Input: WorthBinaryValue + Clone + Send + 'static;
     /// What the worker returns.
     type Output: WorthBinaryValue + Send + 'static;
@@ -55,6 +54,17 @@ pub trait WorthJob: 'static {
     /// Direct admission uses the default basis. Staged admission declares
     /// `basis = reviewed` to publish only on the intake's fork head.
     type Admit: WorthAction<Basis: crate::basis::AdmissionBasis<Self::Admit>>;
+
+    /// Pure structural validation under the attempt's budget. Inspect only
+    /// the dispatched question, proposed value and this attempt's custody.
+    fn admit_answer(
+        _question: &Self::Input,
+        _value: &Self::Output,
+        _parts: &crate::JobBlobs,
+        _work: &worth_query_host::Work,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Logical limits signed into each lease. Transport slots and wire bytes

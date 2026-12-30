@@ -74,14 +74,12 @@ impl<P: JobProgram> JobHost<P> {
         )
     }
 
-    /// Home-level lookup with no caller filter. Check disclosure before
-    /// sharing the result with a principal.
-    /// The job, origin and dispatch in one snapshot. A missing origin or
-    /// cancelled effect refuses open work. A parked dispatch is dead-lettered.
-    pub fn status(&self, job: JobId) -> Result<JobStatus, Error> {
+    /// Only the requester, still able to enter and read the origin in this
+    /// open Home, may inspect the job. Absent and hidden jobs agree.
+    pub fn status(&self, viewer: &Session<P>, job: JobId) -> Result<JobStatus, Error> {
         self.0.home.govern_read(|g| {
             let key = job.key()?;
-            let mut run = g.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+            let mut run = visible(g, viewer, &key)?;
             let status = run.status()?;
             if run.is_ended() {
                 return Ok(status);
@@ -115,10 +113,7 @@ impl<P: JobProgram> JobHost<P> {
     ) -> Result<RecordWatch, Error> {
         let home = &self.0.home;
         let key = job.key()?;
-        home.govern_read(|g| {
-            let run = g.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
-            run.require_requester(g, watcher.principal())
-        })?;
+        home.govern_read(|g| visible(g, watcher, &key).map(drop))?;
         home.watch_record::<JobRun>(watcher, &key, wake)
             .map_err(|error| {
                 if matches!(error, worth_query_host::Error::Unsupported { .. }) {
@@ -128,6 +123,28 @@ impl<P: JobProgram> JobHost<P> {
                 }
             })
     }
+}
+
+fn visible<P: JobProgram>(
+    g: &mut GovernanceTx<'_, P, false>,
+    viewer: &Session<P>,
+    key: &[worth_query_host::Value],
+) -> Result<JobRun, Error> {
+    let run = g.record::<JobRun>(key)?;
+    let requester = match &run {
+        Some(run) => run.requester()? == viewer.principal(),
+        None => false,
+    };
+    let access = match &run {
+        Some(run) if requester => g.viewer_can_read(viewer, run.origin())?,
+        Some(_) | None => false,
+    };
+    if worth_query_host::job_disclosure(run.is_some(), requester, access)
+        != worth_query_host::JobDecision::Open
+    {
+        return Err(Error::UnknownJob);
+    }
+    run.ok_or(Error::UnknownJob)
 }
 
 impl<P: JobProgram> Inner<P> {
@@ -189,11 +206,16 @@ impl<P: JobProgram> Inner<P> {
                     run.refuse();
                     return Ok(Issued::Ended);
                 }
+
                 if d.require_current_effect(effect, run.origin(), agent, purpose)? != generation {
                     return Err(Error::StaleAttempt);
                 }
             }
-            run.issue(generation, effect, now)
+            let issued = run.issue(generation, effect, now)?;
+            if let Issued::Lease(_) = issued {
+                d.require_effect_question(run.question(effect, false)?)?;
+            }
+            Ok(issued)
         });
         match issued {
             Err(Error::Home(error))
@@ -242,9 +264,16 @@ impl<P: JobProgram> Inner<P> {
 
     /// Ends job `job` refused, if `attempt` still holds its live lease.
     pub fn refuse(&self, job: JobId, attempt: &Attempt) -> Result<(), Error> {
-        self.settle(job, |run, _| {
+        self.settle_in(job, |g, run, _| {
             run.require_live(attempt)?;
-            run.refuse();
+            // An independent ledger settlement owns its disposition. Never
+            // turn a confirmed or parked dispatch into an authority refusal.
+            if matches!(
+                g.origin_effect(run.effect(), run.origin())?,
+                EffectStanding::Live
+            ) {
+                run.refuse();
+            }
             Ok(())
         })
     }

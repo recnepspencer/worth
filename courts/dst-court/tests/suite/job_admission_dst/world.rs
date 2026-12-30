@@ -203,9 +203,13 @@ impl World {
         } = false;
     }
 
-    /// Whether the principal `job` acts as is active, which every
-    /// dispatch of it requires.
-    pub fn agent_active(&self, job: &Job) -> bool {
+    /// Whether `job`'s authority stands on the home clock now.
+    pub fn stands(&self, job: &Job) -> bool {
+        self.stands_at(job, self.now())
+    }
+
+    /// Every agent in this world has its own origin entry grant.
+    pub fn can_enter(&self, job: &Job) -> bool {
         match job.kind {
             Kind::Workload => self.robot,
             Kind::Staged => self.importer,
@@ -213,15 +217,10 @@ impl World {
         }
     }
 
-    /// Whether `job`'s authority stands on the home clock now.
-    pub fn stands(&self, job: &Job) -> bool {
-        match job.kind {
-            Kind::Workload => return self.robot,
-            Kind::Staged => return self.importer,
-            Kind::Delegated => {}
-        }
-        let live = self.lapses.is_none_or(|at| self.now() < at);
-        self.bot && self.ana && !self.revoked && live
+    /// A pump may advance across a delegation deadline after dispatch.
+    pub fn stands_at(&self, job: &Job, issued: i64) -> bool {
+        let live = self.lapses.is_none_or(|at| issued < at);
+        self.can_enter(job) && (job.kind != Kind::Delegated || (self.ana && !self.revoked && live))
     }
 
     /// Delegates the scope's rows to the bot again, until `until`.

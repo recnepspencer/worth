@@ -270,10 +270,7 @@ fn one_suspension_severs_every_plane_of_one_plugin_and_spares_its_sibling() -> T
     assert!(w.token(&erp, 2).is_err());
     // Work: its leased result, a new job and its webhooks all land nothing.
     let refused = w.complete::<SyncOrder>(&in_flight, 1, 1);
-    assert!(
-        matches!(refused, Err(Error::RefusedAuthority)),
-        "{refused:?}"
-    );
+    assert!(matches!(refused, Err(Error::JobEnded)), "{refused:?}");
     let job = w.enqueue::<SyncOrder>(&erp, 3)?;
     worker.drain_due()?;
     assert!(
@@ -281,7 +278,7 @@ fn one_suspension_severs_every_plane_of_one_plugin_and_spares_its_sibling() -> T
         "no lease for a suspended plugin"
     );
     assert!(matches!(
-        w.jobs.status(job)?,
+        w.jobs.status(&w.home.session(w.owner)?, job)?,
         JobStatus::RefusedAuthority { .. }
     ));
     let (headers, body) = w.event(&erp, "evt-1", 4, 1)?;

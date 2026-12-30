@@ -4,9 +4,10 @@
 use std::marker::PhantomData;
 
 use worth_query_decl::{Declares, Effect, Record, WorthAction, WorthProgram, Writes};
-use worth_query_host::{BranchId, Draft, EffectField, EffectInput, PrincipalId, WorthEffect};
+use worth_query_host::{Draft, EffectField, EffectInput, PrincipalId, WorthEffect};
 use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 
+use crate::record::Origin;
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
 
 /// The dispatch of one job of kind `J`. The program lists
@@ -62,7 +63,7 @@ impl<J: WorthJob> WorthEffect for JobDispatch<J> {
 // v2-guard: law-trait
 pub trait EnqueuesJob<J: WorthJob> {
     #[doc(hidden)]
-    fn origin(&self) -> (BranchId, u64, PrincipalId);
+    fn origin(&self) -> Origin;
     #[doc(hidden)]
     fn resolve(&mut self, field: EffectField, agent: PrincipalId) -> Result<EffectInput, Error>;
     #[doc(hidden)]
@@ -85,9 +86,10 @@ where
         self.effect_input(field, agent, J::PURPOSE)
             .map_err(|_| Error::LeaseRefused)
     }
-    fn origin(&self) -> (BranchId, u64, PrincipalId) {
+    fn origin(&self) -> Origin {
         let (branch, ordinal) = self.effect_origin();
-        (branch, ordinal, self.principal())
+        let (row, purpose, basis) = self.effect_row();
+        (branch, ordinal, self.principal(), row, purpose, basis)
     }
     fn stage(
         &mut self,
@@ -144,7 +146,7 @@ pub fn enqueue_with_inputs<J: WorthJob>(
     let attempt = limits.attempt(options)?;
     let encoded = worth_value::encode_column(input)?;
     let origin = draft.origin();
-    let job = JobId::of_encoded::<J>(origin.0, encoded.as_bytes()).bind(&inputs);
+    let job = JobId::for_row::<J>(origin.0, origin.3);
     let run = JobRun::pending::<J>(job, origin, encoded.as_bytes(), options.authority, attempt)?;
     let dispatch = JobDispatch {
         job: job.to_bytes(),

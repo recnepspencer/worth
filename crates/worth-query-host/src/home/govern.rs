@@ -39,7 +39,7 @@ pub struct ProtectedBranch {
 /// ignoring this attempt's writes unless a method says otherwise.
 pub struct GovernanceTx<'a, P, const WRITE: bool = true> {
     pub(crate) tx: &'a mut Tx,
-    core: &'a Core,
+    pub(crate) core: &'a Core,
     program: PhantomData<fn() -> P>,
 }
 
@@ -119,6 +119,18 @@ pub(super) fn transact<P, R, E: From<Error>>(
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
+    /// Require this dispatch's complete question through governance publication.
+    pub fn require_effect_question(
+        &mut self,
+        question: crate::EffectQuestion,
+    ) -> Result<(), Error> {
+        let fence = self
+            .tx
+            .effect_fence(question, self.now()?, &self.core.admission_work())?;
+        self.tx.require_effect_fence(fence);
+        Ok(())
+    }
+
     /// Identity of the home whose governance records this attempt reads.
     pub fn home_id(&self) -> worth_id::HomeId {
         self.core.rel.home_id()

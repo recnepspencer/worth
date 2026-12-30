@@ -114,6 +114,17 @@ impl WorthJob for Render {
     type Input = RenderInput;
     type Output = RenderOutput;
     type Admit = Attach;
+
+    fn admit_answer(
+        _: &Self::Input,
+        value: &Self::Output,
+        _: &worth_jobs::JobBlobs,
+        work: &worth_query_host::Work,
+    ) -> Result<(), Error> {
+        // Even a validator that swallows the stop cannot publish.
+        let _ignored = work.charge(u64::from(value.pages), worth_query_host::ChargedBytes::ZERO);
+        Ok(())
+    }
 }
 
 /// The admission of a rendering: one `Rendering` row in the desk's scope.
@@ -297,9 +308,10 @@ impl World {
         job: JobId,
         span: Duration,
     ) -> Test {
+        let viewer = self.home.session(self.people.ana)?;
         self.pump_until(worker, span, || {
             matches!(
-                self.jobs.status(job),
+                self.jobs.status(&viewer, job),
                 Ok(worth_jobs::JobStatus::Running { attempt: 2, .. })
             )
         })

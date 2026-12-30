@@ -40,7 +40,10 @@ pub(super) fn pump(w: &mut World, span: i64) {
             matches!(j.state, State::Pending | State::Running),
             "job {job} sent after it ended"
         );
-        assert!(w.agent_active(j), "job {job} sent for a deactivated agent");
+        assert!(
+            w.stands_at(j, issued),
+            "job {job} sent without standing authority"
+        );
         assert_eq!(attempt, j.attempt + 1, "job {job}'s next generation");
         assert!(
             attempt <= u64::from(MAX_ATTEMPTS),
@@ -72,21 +75,28 @@ pub(super) fn pump(w: &mut World, span: i64) {
         });
     }
     let now = w.now();
-    let active: Vec<bool> = w.jobs.iter().map(|j| w.agent_active(j)).collect();
+    let active: Vec<bool> = w.jobs.iter().map(|j| w.stands(j)).collect();
+    let viewer = w
+        .live
+        .as_ref()
+        .expect("a live home")
+        .home
+        .session(w.people.clerk)
+        .expect("clerk");
     for (i, j) in w.jobs.iter_mut().enumerate() {
         let status = w
             .live
             .as_ref()
             .expect("a live home")
             .jobs
-            .status(j.id)
+            .status(&viewer, j.id)
             .expect("a status");
         // A dispatch ends a job whose agent is no longer active instead.
         let open = matches!(j.state, State::Pending | State::Running);
         if open && matches!(status, JobStatus::RefusedAuthority { .. }) {
             assert!(
                 !active[i],
-                "job {i} refused at dispatch for an active agent"
+                "job {i} refused at dispatch with standing authority"
             );
             assert!(
                 j.state == State::Pending || now >= j.expires,
@@ -129,7 +139,7 @@ fn predicted(w: &World, i: usize, pages: u32) -> Result<bool, &'static str> {
     let full = w.intakes().len() >= usize::from(INTAKE.max_open_branches);
     match direct {
         // A receipt needs current origin access, without reserving an intake.
-        Ok(true) if !w.agent_active(job) => Err("refused"),
+        Ok(true) if !w.can_enter(job) => Err("refused"),
         Ok(false) | Err("refused") if staged && full => Err("full"),
         direct => direct,
     }
@@ -194,12 +204,12 @@ pub(super) fn complete(w: &mut World, i: usize, pages: u32) {
         Err(Error::LeaseExpired) => Err("expired"),
         Err(Error::JobEnded) => Err("ended"),
         Err(Error::StaleAttempt) => Err("stale"),
-        Err(Error::RefusedAuthority) => Err("refused"),
         Err(Error::StagingFull) => Err("full"),
         Err(other) => panic!("completing lease {i} answered {other:?}"),
     };
     assert_eq!(
-        named, expected,
+        named,
+        expected.map_err(|cause| if cause == "refused" { "ended" } else { cause }),
         "completing lease {i} with {pages} pages: {answer:?}"
     );
     let intake = answer.as_ref().ok().and_then(|a| a.intake);
