@@ -36,6 +36,7 @@ enum Trigger {
     Never,
     Nth { op: MediaOp, nth: u64 },
     Step(u64),
+    Mutation(u64),
 }
 
 /// Where a [`crate::RamMedia`] crashes.
@@ -68,6 +69,14 @@ impl FaultPlan {
         }
     }
 
+    /// Crashes at the nth write, append, flush or namespace change, ignoring reads.
+    pub const fn crash_at_mutation(nth: u64, effect: FaultEffect) -> Self {
+        Self {
+            trigger: Trigger::Mutation(nth),
+            effect,
+        }
+    }
+
     /// Crashes at the `step`-th (from 1) operation of any kind.
     pub const fn crash_at_step(step: u64, effect: FaultEffect) -> Self {
         Self {
@@ -81,6 +90,7 @@ impl FaultPlan {
 #[derive(Default)]
 pub(super) struct FaultClock {
     steps: u64,
+    mutations: u64,
     per_op: std::collections::BTreeMap<MediaOp, u64>,
     crashed: bool,
 }
@@ -113,6 +123,19 @@ impl FaultClock {
             Trigger::Never => false,
             Trigger::Nth { op: wanted, nth } => wanted == op && *count == nth,
             Trigger::Step(step) => self.steps == step,
+            Trigger::Mutation(nth) => match op {
+                MediaOp::Read | MediaOp::Lock | MediaOp::List | MediaOp::Stat => false,
+                MediaOp::Write
+                | MediaOp::Append
+                | MediaOp::Sync
+                | MediaOp::SyncNamespace
+                | MediaOp::AtomicReplace
+                | MediaOp::Truncate
+                | MediaOp::Remove => {
+                    self.mutations += 1;
+                    self.mutations == nth
+                }
+            },
         };
         if fires {
             FaultAction::Crash(plan.effect)

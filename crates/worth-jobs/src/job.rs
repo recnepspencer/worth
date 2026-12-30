@@ -57,6 +57,29 @@ pub trait WorthJob: 'static {
     type Admit: WorthAction<Basis: crate::basis::AdmissionBasis<Self::Admit>>;
 }
 
+/// Logical limits signed into each lease. Transport slots and wire bytes
+/// (including the directory) are separately bounded by JobLimits.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.family_limits")]
+pub struct FamilyLimits {
+    pub max_parts: u64,
+    pub max_part_bytes: u64,
+    pub max_bytes: u64,
+}
+
+impl FamilyLimits {
+    /// The v1 directory fits below the 16 KiB spill boundary, including
+    /// the count, column framing and digest. Each entry occupies 48 bytes.
+    pub const MAX_PARTS: u64 = (16 * 1024 - 64) / 48;
+
+    pub(crate) fn valid(self) -> bool {
+        (1..=Self::MAX_PARTS).contains(&self.max_parts)
+            && (1..=4 << 20).contains(&self.max_part_bytes)
+            && (1..=1 << 30).contains(&self.max_bytes)
+    }
+}
+
 /// Attempt budgets including in-flight uploads and lease renewals.
 /// Uploads still require the kind to opt in with `MAX_BLOB_CHUNK_BYTES`.
 // v2-guard: plain-data
@@ -67,6 +90,8 @@ pub struct JobLimits {
     pub max_completion_bytes: usize,
     pub max_staged_blobs: u64,
     pub max_staged_bytes: u64,
+    /// When set, every upload is a packed v1 directory plus payloads.
+    pub family: Option<FamilyLimits>,
 }
 
 impl JobLimits {
@@ -76,6 +101,7 @@ impl JobLimits {
         max_completion_bytes: MAX_COMPLETION_BYTES,
         max_staged_blobs: 16,
         max_staged_bytes: 64 << 20,
+        family: None,
     };
 
     pub fn of<J: WorthJob>() -> Result<Self, Error> {
@@ -83,6 +109,9 @@ impl JobLimits {
         if J::MAX_INPUT_BLOBS > worth_query_host::EffectInput::LIMIT
             || J::MAX_DOWNLOAD_CHUNK_BYTES > MAX_UPLOAD_BYTES
             || (J::MAX_INPUT_BLOBS > 0 && J::MAX_DOWNLOAD_CHUNK_BYTES == 0)
+            || limits.family.is_some_and(|f| {
+                !f.valid() || J::MAX_BLOB_CHUNK_BYTES == 0 || limits.max_staged_blobs == 0
+            })
             || limits.max_staged_blobs > 256
             || J::MAX_BLOB_CHUNK_BYTES > MAX_UPLOAD_BYTES
             || !(1..=MAX_COMPLETION_BYTES).contains(&limits.max_completion_bytes)

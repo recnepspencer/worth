@@ -14,6 +14,7 @@ mod suite {
     mod input_blobs;
     mod lifecycle;
     mod outbound_webhook;
+    mod output_families;
     mod plugin_features;
     mod plugin_fences;
     mod plugin_lifecycle;

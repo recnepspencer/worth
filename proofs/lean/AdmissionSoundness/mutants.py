@@ -28,7 +28,14 @@ S8 = "PluginS8.lean"
 M = "MonotonicIngress.lean"
 Q = "StagingQuarantine.lean"
 F = "FencedAdmission.lean"
+A = "AnswerFamily.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("publish manifest before parts", A, " ∧ attached = directory then", " then"),
+    ("omit a key from the commitment", A, "e.key :: e.digest ::", "e.digest ::"),
+    ("judge a part independently", A, "(_part : Entry) : Bool := active",
+     "(part : Entry) : Bool := decide (part.bytes > 0)"),
+    ("rely on a partial family", A, "decide (0 < required ∧ verified = required)", "decide (0 < required)"),
+    ("expose an unmerged intake", A, "landing true intake = main ∨ merged", "True"),
     ("extensions unsigned", S8, ":= (body, extension)", ":= (body, ([] : List UInt8))"),
     ("cross-branch admission", F, " && lease.origin == lease.target_branch", ""),
     ("completion after cancellation", F, "  run.running && run.attempt", "  true && run.attempt"),

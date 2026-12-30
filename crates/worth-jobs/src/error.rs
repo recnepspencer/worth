@@ -55,6 +55,12 @@ pub enum Error {
     DeliveryOutsideWindow,
     /// A delivery's body exceeds the provider's limit.
     BodyTooLarge,
+    /// The signed logical family or an individual payload is too large.
+    FamilyTooLarge,
+    /// The packed directory, promised coordinates or custody set disagree.
+    PartsMismatch,
+    /// A required family member has been released or cannot be verified.
+    PartUnavailable,
     /// The inbox holds no delivery under this key.
     UnknownWebhook,
     /// The webhook ingress principal holds a grant outside the inbox: any
@@ -130,6 +136,9 @@ impl Error {
             Self::UnknownJob => ErrorSpec::new("no job by this id or kind is served here", S::SERVICE_UNAVAILABLE, S::NOT_FOUND),
             Self::WebhookRefused => ErrorSpec::new("the webhook delivery does not verify", S::UNAUTHORIZED, S::SERVICE_UNAVAILABLE),
             Self::DeliveryOutsideWindow => ErrorSpec::new("the webhook delivery was sent outside the replay window", S::BAD_REQUEST, S::SERVICE_UNAVAILABLE),
+            Self::FamilyTooLarge => ErrorSpec::new("the output family exceeds its limits", S::PAYLOAD_TOO_LARGE, S::PAYLOAD_TOO_LARGE),
+            Self::PartsMismatch => ErrorSpec::new("the output parts do not match", S::BAD_REQUEST, S::BAD_REQUEST),
+            Self::PartUnavailable => ErrorSpec::new("a required output is unavailable", S::SERVICE_UNAVAILABLE, S::CONFLICT),
             Self::BodyTooLarge => ErrorSpec::new("the payload exceeds its limit", S::PAYLOAD_TOO_LARGE, S::PAYLOAD_TOO_LARGE),
             Self::UnknownWebhook => ErrorSpec::new("the inbox holds no such delivery", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),
             Self::IngressOverPrivileged => ErrorSpec::new("the webhook ingress principal holds a grant outside the inbox; nothing was mounted", S::SERVICE_UNAVAILABLE, S::SERVICE_UNAVAILABLE),

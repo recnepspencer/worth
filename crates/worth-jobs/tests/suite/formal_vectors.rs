@@ -19,7 +19,7 @@ const FENCED: &str =
     include_str!("../../../../proofs/lean/AdmissionSoundness/FencedAdmission.lean");
 
 /// The bytes of `def <name> : Array UInt8 := #[..]` in a Lean source.
-fn lean_vector(source: &str, name: &str) -> Test<Vec<u8>> {
+pub(super) fn lean_vector(source: &str, name: &str) -> Test<Vec<u8>> {
     let start = format!("def {name} : Array UInt8 :=");
     let (_, rest) = source.split_once(&start).ok_or("no such vector")?;
     let (_, list) = rest.split_once("#[").ok_or("no array literal")?;

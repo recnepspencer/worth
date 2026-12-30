@@ -89,6 +89,7 @@ impl<P: JobProgram> JobHost<P> {
                 agent: token.agent(),
                 purpose: token.purpose(),
                 kind: token.kind(),
+                family: token.family_limits(),
                 expires_at,
             }
             .sign(&self.0.signer)?;

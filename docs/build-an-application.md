@@ -4034,6 +4034,28 @@ jobs.complete_job::<Solve>(token, &output, |draft, output, tickets| {
 })?;
 ```
 
+For a packed output family, set `JobLimits::family` to
+`Some(FamilyLimits { max_parts: 256, max_part_bytes: 4 << 20, max_bytes: 1 << 30 })`.
+The lease signs these logical ceilings. Allow for framing separately in
+`max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
+`(1 << 30) + 65536` wire bytes fit 256 full 4 MiB parts in groups of 15.
+One pack takes one upload slot. Use `worth_jobs::pack_v1` with strictly
+increasing `u64` keys and send the resulting bytes through the usual
+`upload` call or blob route. Return each pack's `JobBlob` exactly once.
+
+Store a `FamilyManifest` on the owner and implement `FamilyPart` on its
+`disclosed_with` class child with an optional typed blob slot. In the
+admission callback call `tickets.publish_family::<Tile, 2, _, _>(draft,
+&output.packs, &expected_keys, make_owner)?`, where 2 is the payload
+field index. Derive the ordered expected keys from the trusted question.
+The owner supplies the only standing decision. Read its manifest entries
+for metadata, call `worth_jobs::open_part::<Tile, 2, _>(&pin, owner, key)?`
+for a single payload, and use `require_family` before relying on the
+entire result. These checks concern the selected snapshot. The schema
+owns domain decoding and validity. After retirement, `release_parts`
+clears selected slots and preserves their identities. Existing history
+and reader pins continue to retain the corresponding bytes.
+
 Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
 Before starting the server, set `HttpLimits::max_body_bytes` to at least
 `router.required_body_bytes()`. Startup rejects smaller budgets. This

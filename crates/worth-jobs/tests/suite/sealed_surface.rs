@@ -38,7 +38,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 6] = [
         path: "tests/suite/ui/unleased_blob.rs",
         expected_snippets: &[
             "expected `StagedBlobId`, found `JobBlob`",
-            "cannot initialize a tuple struct which contains private fields",
+            "cannot construct `JobBlobs` with struct literal syntax due to private fields",
         ],
     },
     CompileFailCase {

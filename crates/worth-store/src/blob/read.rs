@@ -147,7 +147,17 @@ impl BlobStore {
         })
     }
 
+    /// Logical object lookups, independent of chunk count or media retries.
+    pub fn object_reads(&self) -> u64 {
+        self.inner
+            .object_reads
+            .load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     pub(crate) fn object(&self, blob: BlobId) -> Result<ObjectRecord, Error> {
+        self.inner
+            .object_reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if let Some(record) = self
             .inner
             .state()?

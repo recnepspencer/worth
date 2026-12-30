@@ -24,6 +24,23 @@ use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::{Error, GroupTotal};
 
 impl<P, A> Draft<'_, P, A> {
+    /// Look up a class child in this transaction, tracking the selected row.
+    pub fn class_child_keyed<E: worth_query_decl::ClassChild>(
+        &mut self,
+        owner: EntityRef<E::Owner>,
+        key: &[u8],
+    ) -> Result<Option<EntityRef<E>>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        let id = EntityRef::new(worth_relational::class_child_id(
+            E::ENTITY.table(),
+            owner.id(),
+            key,
+        ))?;
+        Ok(self.get::<E>(id)?.map(|_| id))
+    }
+
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
     #[inline]

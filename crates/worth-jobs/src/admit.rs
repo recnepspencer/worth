@@ -85,6 +85,9 @@ impl<P: JobProgram> JobHost<P> {
         J::Admit: Writes<JobRun>,
     {
         let staging = J::ADMISSION.staging()?;
+        if token.family_limits() != J::LIMITS.family {
+            return Err(Error::LeaseRefused);
+        }
         let digest = output_digest(output, crate::JobLimits::of::<J>()?.max_completion_bytes)?;
         let kind = (J::DESTINATION, J::OPERATION);
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
@@ -101,7 +104,8 @@ impl<P: JobProgram> JobHost<P> {
         let mut admit = |d: &mut Draft<'_, P, J::Admit>, run: &JobRun| {
             let tickets = crate::JobBlobs::read(run)?;
             admit(d, output, &tickets)?;
-            Ok(d.settle_uploads(&tickets.0)?)
+            tickets.check_publication(J::LIMITS.family.is_some())?;
+            Ok(d.settle_uploads(&tickets.tickets())?)
         };
         let Some(policy) = staging else {
             let acted = self.0.land::<J>(fence, &mut admit).and_then(|acted| {

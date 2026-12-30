@@ -18,6 +18,7 @@ use worth_query_host::{
 use super::attempt_custody::{Published, Worker};
 use super::input_blobs::Restricted;
 use super::lifecycle::Proof;
+use super::output_families::{Field, Fields, ImportField, Solve, Tile, Tiles};
 use super::plugin_mart::{
     ErpEvents, Mart, Order, OrderRef, Orders, Request as MartRequest, ShipOrder, Status, SyncOrder,
     Synced, Vault,
@@ -46,9 +47,11 @@ pub(super) struct RawJobRun {
     runtime: u64,
     until: Timestamp,
     progress: u64,
-    uploads: InlineBytes<16384>,
+    uploads: InlineBytes<65536>,
     staged_count: u64,
     staged_bytes: u64,
+    staged_parts: u64,
+    staged_payload: u64,
     destination: u64,
     operation: u64,
     input: InlineBytes<32>,
@@ -88,12 +91,12 @@ worth_program! {
     pub(super) struct TamperDesk;
     name: "desk",
     version: 1,
-    entities: [Rendering, Artifact, Restricted, Worker, Published],
+    entities: [Rendering, Artifact, Restricted, Worker, Published, Field, Tile],
     records: [RawJobRun],
-    queries: [Renderings],
+    queries: [Renderings, Fields, Tiles],
     actions: [Request, Attach],
     effects: [
-        JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
+        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
