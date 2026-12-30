@@ -57,7 +57,6 @@ type Run = Arc<
 pub(crate) enum Production {
     Scalar,
     Rows,
-    TerminalRows(u16),
 }
 
 struct Registration {
@@ -183,22 +182,7 @@ impl ProducerRegistry {
                     .ok_or(Error::Undeclared { name: rank.row() })?;
                 let owner = order.owner_for(registration, layouts, rank, via)?;
 
-                let inputs = registration
-                    .decl
-                    .upstream()
-                    .iter()
-                    .map(|name| aspect_id(name, "produced", 0))
-                    .collect::<Vec<_>>();
-                let tables = registration
-                    .decl
-                    .read_set()
-                    .iter()
-                    .filter(|name| !registration.decl.earlier_tables().contains(name))
-                    .filter_map(|name| program.entity(name).map(|e| e.table()))
-                    .collect::<Vec<_>>();
-                output.derived = output
-                    .derived
-                    .ranked_auto(order.field, owner, &tables, &inputs);
+                output.derived = output.derived.ranked(order.field, owner);
                 if let Some(reason) = registration.decl.global_reason() {
                     output.derived = output.derived.global_barrier(reason);
                 }
@@ -325,6 +309,71 @@ impl ProducerRegistry {
             .values()
             .any(|(_, i)| probeable(i) && (i.derived_input || emitted_tables.contains(&i.table)));
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
+        use worth_relational::{EdgeDirection, Observed, Reach};
+        let mut observations = Vec::new();
+        for input in decl.earlier_outputs() {
+            observations.push((
+                Observed::Aspect(aspect_id(input, "produced", 0)),
+                Reach::EarlierRanks,
+            ));
+        }
+        for input in decl.upstream() {
+            observations.push((
+                Observed::Aspect(aspect_id(input, "produced", 0)),
+                Reach::Settled,
+            ));
+        }
+        // Until field declarations are lowered, a row read admits every field
+        // and probe over this layout. Never include identity-only targets.
+        for &input in decl.read_set() {
+            let own = decl.emitted().any(|table| table == input);
+            if own && decl.rank().is_none() {
+                continue;
+            }
+            let reach = if own || decl.earlier_tables().contains(&input) {
+                Reach::EarlierRanks
+            } else {
+                Reach::Settled
+            };
+            if let Some(row) = program.entity(input)
+                && let Some(layout) = read.layouts.get(&row.table())
+            {
+                observations.push((Observed::Names(row.table()), reach));
+                for id in layout
+                    .slots
+                    .iter()
+                    .map(|slot| slot.aspect)
+                    .chain(layout.evaluated.values().copied())
+                {
+                    observations.push((Observed::Aspect(id), reach));
+                }
+                for (_, i) in read
+                    .indexes
+                    .values()
+                    .filter(|(_, i)| i.table == row.table() && probeable(i))
+                {
+                    match i.plan {
+                        IndexPlan::Ordered { aspect, .. }
+                        | IndexPlan::Interval { aspect, .. }
+                        | IndexPlan::Spatial { aspect, .. }
+                        | IndexPlan::Postings { aspect, .. } => {
+                            observations.push((Observed::Index(aspect), reach))
+                        }
+                        IndexPlan::GroupSum { .. } | IndexPlan::Text { .. } => {}
+                    }
+                }
+            } else if let Some(relation) =
+                program.parts().relations.iter().find(|r| r.name() == input)
+            {
+                observations.push((
+                    Observed::Edges {
+                        relation: relation.kind().get(),
+                        direction: EdgeDirection::Both,
+                    },
+                    reach,
+                ));
+            }
+        }
         let run = run.clone();
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
@@ -336,8 +385,11 @@ impl ProducerRegistry {
         for (_, input) in linked {
             derived = derived.linked_input(input);
         }
-        if let Production::TerminalRows(stage) = *production {
-            derived = derived.terminal_rows(stage);
+        for (input, reach) in observations {
+            derived = derived.observes(input, reach);
+        }
+        if decl.observes_departures() {
+            derived = derived.reads_departing();
         }
         if dynamic_index {
             derived = derived.reads_indexes();

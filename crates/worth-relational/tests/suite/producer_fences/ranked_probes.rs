@@ -27,11 +27,7 @@ fn check(builder: SchemaBuilder, aspect: SchemaAspectId, query: IndexQuery, move
             let [Value::UInt(rank)] = cell else { panic!() };
             Ok(worth_value::Footprint::Keys(vec![*rank]).into())
         }))
-        .derived(
-            select
-                .ranked_auto(RANK, OWNER, &[], &[])
-                .reads_authored_indexes(),
-        )
+        .derived(select.ranked(RANK, OWNER).reads_authored_indexes())
         .build()
         .unwrap();
     let db = Race::new(schema);

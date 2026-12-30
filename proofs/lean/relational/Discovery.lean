@@ -5,7 +5,7 @@ compares the observed reader with a fresh probe after an intervening move.
 Modeled Rust paths in crates/worth-relational/src:
 * crates/worth-relational/src/derived/wave/dag/honesty.rs Discoveries::record adds a previously unseen
   pair only under strict rank (unguarded mutant). crates/worth-relational/src/commit/settle/dag.rs
-  Publication::drain retries on new edges. Environment supplies distinct
+  Publication::wave retries on new edges. Environment supplies distinct
   roots ranked in one partition and terminating callbacks. The step
   measure is discoveries, not ordinary DAG releases or hydration.
 * crates/worth-relational/src/schema/producer_reads/rank.rs DerivedReads::read_partition records the

@@ -2,7 +2,9 @@
 //! laws, row rules, derived outputs, indexes and the authorization policy.
 
 mod authority;
+mod dependency;
 mod derived;
+pub use dependency::{DependencyStep, Observed, OrderProblem, Reach};
 mod disclosure;
 mod emissions;
 mod group;
@@ -16,7 +18,7 @@ mod ranks;
 mod retained_edges;
 mod rollout;
 mod stages;
-pub(crate) use stages::Binding;
+pub(crate) use stages::{Binding, GroupSet};
 mod stats;
 pub use retained_edges::RelationEnds;
 pub use stats::SettlementStats;
@@ -80,7 +82,7 @@ struct Catalog {
     emitted: BTreeMap<TableId, SchemaAspectId>,
     key_owners: BTreeSet<TableId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
-    phases: BTreeMap<SchemaAspectId, ranks::Phase>,
+    plan: stages::Plan,
     ranks: BTreeMap<TableId, SchemaAspectId>,
     topological: BTreeMap<TableId, TopologicalRank>,
     rank_parents: BTreeMap<TableId, SchemaAspectId>,
@@ -323,13 +325,14 @@ impl SchemaBuilder {
         emissions::bind_emissions(&mut catalog)?;
         ranks::bind(&mut catalog)?;
         ranks::bind_topological(&mut catalog, self.1)?;
+        catalog.derived.sort_by_key(DerivedDecl::output);
+        stages::bind_lookup(&mut catalog)?;
+        linked::bind(&catalog)?;
         stages::bind(&mut catalog)?;
-        linked::bind(&mut catalog)?;
         validate(&catalog)?;
         // `constraints::laws` refuses an edge that leaves any other table.
         catalog.policy = std::mem::take(&mut catalog.policy)
             .leaving(|kind| Some(catalog.relations.get(&kind.get())?.from()));
-        stages::bind_lookup(&mut catalog)?;
         catalog.dispatch = Arc::new(IndexDispatch::bind(&catalog)?);
         catalog.bind_relations();
         catalog.sensitive = catalog

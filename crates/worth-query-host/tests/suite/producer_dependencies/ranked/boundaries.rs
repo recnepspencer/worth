@@ -75,7 +75,7 @@ fn incoming_links_cannot_cross_a_forward_rank() {
 // Same persisted names and field layouts, opposite stage order.
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.posted", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::POSITION, owner = Entry::ACCOUNT, after(Amounts))]
+        rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts))]
 pub struct Balance;
 #[derive(WorthProducer)]
 #[worth(producer = "ledger.statement", evaluation = fresh, output = Vec<u64>, reads(Entry), required,

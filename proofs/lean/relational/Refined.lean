@@ -18,7 +18,7 @@ Modeled Rust paths under crates/worth-relational/src
   checks this cut. The model assumes that re-entering a lower stage
   invalidates every downstream projection before reuse. Concurrent wake
   discovery and attribution of adjacency reads are tested in Rust only.
-  crates/worth-relational/src/commit/settle/dag.rs Publication::dag drains prerequisites first.
+  crates/worth-relational/src/commit/settle/dag.rs Publication::ranked_wave drains prerequisites first.
   pipeline_serial composes settled prerequisite waves with dependent
   projection and execution (early-prefix mutant). The environment supplies
   the sorted honest jobs in each finite wave and complete tracked wakes.
@@ -30,7 +30,7 @@ Modeled Rust paths under crates/worth-relational/src
   stale-projection mutants). A retiring posting can still be probed until
   publication. guarded models the four old/new comparisons as an extra
   precedence reference (retirement mutant). retraction_path covers an
-  initially clean bridge, and retraction_read excludes a stale observation. Frontier::enqueue and Publication::drain
+  initially clean bridge, and retraction_read excludes a stale observation. Publication::ranked_wave and Publication::wave
   discard the pending attempt before retry (swallowed-wait mutant). As in
   FootprintDag.kahn_serial, honest callbacks cover all actual conflicts.
 * crates/worth-relational/src/derived/wave/dag/history.rs FootprintIndex::sync_keys selects the

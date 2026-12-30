@@ -1,7 +1,7 @@
 //! A reopened output whose reads sit on a page that cannot be loaded is
 //! deferred, its materialized row standing. When a commit changes an
-//! output it read, it settles in that same commit, before any output is
-//! materialized: the commit never publishes it stale.
+//! output it read, it settles in that same commit, in the wave after its
+//! supplier. The commit never publishes it stale.
 
 mod keyed_child;
 
@@ -328,9 +328,14 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
     assert_eq!(
         read(&home, copier, COPIED).unwrap(),
         10,
-        "the deferred copier settled before outputs were materialized"
+        "the deferred copier saw the new source in the same commit"
     );
-    assert_eq!(receipt.derived().phases, 2, "{:?}", receipt.derived());
+    let report = receipt.derived();
+    assert_eq!(
+        (report.phases, report.settlement_waves),
+        (1, 2),
+        "{report:?}"
+    );
     let view = home.view(MAIN, READER, None).unwrap();
     let tree = view.why_derived(copier, COPIED, budget).unwrap().unwrap();
     assert!(tree.edges.contains(&((copier, COPIED), (source, DOUBLED))));
@@ -353,7 +358,7 @@ fn a_deferred_reader_of_a_changed_output_settles_in_the_commit_that_changed_it()
 #[test]
 fn checkpointed_deferred_reads_are_retried_even_on_an_unrelated_edit() {
     let name = "deferred-checkpoint";
-    let (home, source, copier) = reopen_damaged(name, CopyFrom::Point);
+    let (home, source, copier, slot) = reopen_damaged_slot(name, CopyFrom::Point);
     // Removing the zero source VALUE leaves DOUBLED at 0, hydrating the
     // copier's cone and recording its deferred fault without waking it.
     home.act(MAIN, |tx| tx.remove(source, VALUE)).unwrap();
@@ -365,18 +370,22 @@ fn checkpointed_deferred_reads_are_retried_even_on_an_unrelated_edit() {
     );
     home.checkpoint().unwrap();
     drop(home);
-    let (cold, _) = Home::open(
-        FsMedia::open(directory(name)).unwrap(),
-        items(CopyFrom::Point),
-        config(&clock()),
-    )
-    .unwrap();
+    // Admission retries the damaged input even if no callback needs to run.
+    // Count reads of that slot during the edit, excluding open and the view.
+    let media = super::cold_derived::CountSlots {
+        inner: FsMedia::open(directory(name)).unwrap(),
+        slots: std::sync::Arc::new([slot].into()),
+        loads: Default::default(),
+    };
+    let loads = media.loads.clone();
+    let (cold, _) = Home::open(media, items(CopyFrom::Point), config(&clock())).unwrap();
+    let before = loads.load(std::sync::atomic::Ordering::SeqCst);
     let (_, receipt) = cold.act(MAIN, |tx| tx.put(source, NOTE, int(1))).unwrap();
-    assert_eq!(
-        receipt.derived().phases,
-        1,
+    assert!(
+        loads.load(std::sync::atomic::Ordering::SeqCst) > before,
         "the cold head skipped admission"
     );
+    assert_eq!(receipt.derived().evaluated, 0);
     assert_eq!(read(&cold, copier, COPIED).unwrap(), 7);
     check_deferred(
         &cold.view(MAIN, READER, None).unwrap(),

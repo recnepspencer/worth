@@ -54,7 +54,7 @@ pub struct Posting {
 #[worth(producer="demo.post", evaluation=fresh, output=bool, reads(Input), required, emits(Posting))]
 pub struct Post;
 #[derive(WorthProducer)]
-#[worth(producer="demo.partition", evaluation=fresh, output=bool, reads(Posting), required, emits(Piece))]
+#[worth(producer="demo.partition", evaluation=fresh, output=bool, reads(Posting), departing, required, emits(Piece))]
 pub struct Partition;
 #[derive(WorthAction)]
 #[worth(action = "demo.edit", writes(Input, Held, Required))]
@@ -70,7 +70,7 @@ worth_program! {
 fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
     let posts = calls.clone();
     Home::<Demo>::builder(RamMedia::new(disk), config())
-        .produce_terminal_rows::<Post, Input>(0, move |r, id, rows| {
+        .produce_rows::<Post, Input>(move |r, id, rows| {
             posts.fetch_add(1, Ordering::Relaxed);
             let split = r.field(id, Input::SPLIT)?;
             let value = if priced {
@@ -81,7 +81,7 @@ fn open(disk: &RamDisk, priced: bool, calls: Arc<AtomicUsize>) -> Home<Demo> {
             rows.put(PlanKey::word("post"), NewPosting { split, value })?;
             Ok(split)
         })
-        .produce_terminal_rows::<Partition, Posting>(1, move |r, id, rows| {
+        .produce_rows::<Partition, Posting>(move |r, id, rows| {
             calls.fetch_add(1, Ordering::Relaxed);
             let split = r.field(id, Posting::SPLIT)?;
             let value = r.field(id, Posting::VALUE)?;

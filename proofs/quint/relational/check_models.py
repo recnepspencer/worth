@@ -145,8 +145,10 @@ SCOPED = HERE / "Predecessor.qnt"
 DAG = HERE / "FootprintDag.qnt"
 DISCOVERY = HERE / "Discovery.qnt"
 TIME = HERE / "PublicationTime.qnt"
-BOUNDS = {SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+COMPLETION = HERE / "CompletionFrontier.qnt"
+BOUNDS = {COMPLETION: "12", SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
+    (COMPLETION, "CompletionTrace", HERE / "completion_frontier.itf.json"),
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
     (DISCOVERY, "DiscoveryTrace", HERE / "discovery.itf.json"),
     (DISCOVERY, "RefusalTrace", HERE / "refusal.itf.json"),
@@ -170,6 +172,7 @@ for model, clean, defects, scenarios in (
      ("Bridge", "Stock", "Shift", "Mixed", "Resize", "Rotate", "Parallel", "Retraction", "Vacated", "Discovery", "Invalid", "Undo", "Wal", "Open")),
     (DISCOVERY, "Discover", ("NoGuard", "LostEmpty", "StalePreview"), ("Reopen", "BackEdge")),
     (DISCOVERY, "DeferredRefusal", ("EarlyRefusal",), ("Hint", "Wait", "Miss")),
+    (COMPLETION, "Completion", ("DirectOnly", "EarlyNames", "DropLast", "CountHidden"), ("Last", "Late", "Silent")),
     (SCOPED, "ScopedReads", ("BothArms", "WakeSibling", "LoseArrival", "LoseDeparture", "PermitBackEdge"),
      ("Overlap", "Retraction", "Return", "Refusal")),
     (DAG, "GrowingFrontier", ("LostBridge",), ("Growth", "Settled")),
@@ -204,7 +207,7 @@ PART_MODELS = {
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
-    "publication-time": (TIME, DAG, REFINED, DISCOVERY, SCOPED),
+    "publication-time": (COMPLETION, TIME, DAG, REFINED, DISCOVERY, SCOPED),
 }
 
 
@@ -310,6 +313,7 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "CompletionTrace": [(3, "seen", "1"), (2, "runs", "2")],
         "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
         "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],

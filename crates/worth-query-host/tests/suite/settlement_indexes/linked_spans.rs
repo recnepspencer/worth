@@ -80,13 +80,13 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking, Track), reads_earlier(Span),required,
+#[worth(producer="timetable.count",evaluation=fresh,output=u64,reads(Booking, Track), reads_earlier(Span),uses_earlier(LatestSpan),required,
  rank=Booking::POSITION,owner=Booking::TRACK)]
 pub struct Count;
 
 #[derive(WorthProducer)]
 #[worth(producer="timetable.allocate",evaluation=fresh,output=u64,reads(Booking,Track),required,
- emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, after(Count))]
+ emits(Span,HasSpan,AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, uses(Count))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]

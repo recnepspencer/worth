@@ -69,8 +69,6 @@ pub struct DerivedState {
     /// for dynamic keyed child nodes during one commit's settlement waves.
     pub(super) prior_children: super::children::Prior<crate::schema::Children>,
     pub(super) prior_rows: super::children::Prior<crate::schema::EmittedRows>,
-    /// The stages whose names later producers wait for.
-    pub(super) held: super::wave::Hold,
 }
 
 impl DerivedState {
@@ -98,7 +96,6 @@ impl DerivedState {
             departed: Vec::new(),
             prior_children: Default::default(),
             prior_rows: Default::default(),
-            held: Default::default(),
         })
     }
 
@@ -135,7 +132,6 @@ impl DerivedState {
         wave: Option<&[(NodeId, WaveWork)]>,
     ) {
         report.evaluated += settled.evaluated();
-        report.cut_off += settled.cut_off();
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         if canonical {
