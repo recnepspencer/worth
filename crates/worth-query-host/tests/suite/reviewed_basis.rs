@@ -1,6 +1,8 @@
 //! A reviewed action can publish once at its exact basis. After that,
 //! only current authority and the keyed request decide a replay.
 
+mod recovery;
+
 use worth_query_host::{
     Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
     ReviewedHead, Run, RunKey, Session, Stamp, MAIN,
@@ -47,11 +49,13 @@ fn replay_as(
 fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
     for checkpoint in [false, true] {
         let disk = RamDisk::new();
-        let (who, basis, original, row, divergent) = {
+        let (who, token, original, row, divergent) = {
             let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
             let who = principal(&home, "editor", EDITOR);
             let session = home.session(who).unwrap();
-            let basis = *session.durable_shown().unwrap().head();
+            let shown = session.durable_shown().unwrap();
+            let token = shown.review_token().unwrap();
+            let basis = *shown.head();
             let (row, committed) = session
                 .try_act_reviewed::<ApplyBatch, _, Error>(&basis, key(), who, None, |w| {
                     w.insert(part("reviewed", 1, 2))
@@ -78,14 +82,15 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             if checkpoint {
                 home.checkpoint().unwrap();
             }
-            (who, basis, committed, row, divergent)
+            (who, token, original, row, divergent)
         };
         disk.crash();
         let (home, opened) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
         assert_eq!(opened.from_checkpoint, checkpoint);
-        assert!(opened.epoch > original.stamp().epoch().get());
+        assert!(opened.epoch > original.epoch().get());
         let session = home.session(who).unwrap();
-        replay(&session, &basis, original.stamp());
+        let basis = session.decode_reviewed_head(&token).unwrap();
+        replay(&session, &basis, original);
         let view = session.pin().unwrap();
         assert!(!view.exists(row).unwrap());
         assert!(view.exists(divergent).unwrap());

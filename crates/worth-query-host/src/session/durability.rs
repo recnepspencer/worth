@@ -5,8 +5,7 @@ use worth_relational::BranchHead;
 
 use super::{Session, SessionBranches};
 use crate::home::Fenced;
-use crate::Error;
-use crate::Shown;
+use crate::{Error, ReviewedHead, Shown};
 
 impl<P> SessionBranches<'_, P> {
     /// Whether `branch` is memory-only or a gesture. Requires entry as the
@@ -32,6 +31,18 @@ impl<P> Session<P> {
     #[inline]
     pub fn durable_branch_head(&self) -> Result<BranchHead, Error> {
         self.inner.durable_head().map(|(head, _)| head)
+    }
+
+    /// Authenticate a saved [`Shown::review_token`] for the current durable
+    /// branch and reader. A valid token can be stale. [`Self::act_reviewed`]
+    /// checks current write authority and answers a retry before checking movement.
+    pub fn decode_reviewed_head(&self, bytes: &[u8]) -> Result<ReviewedHead, Error> {
+        ReviewedHead::decode(
+            bytes,
+            &self.inner.core.config.cursor_key,
+            self.reader(),
+            self.durable_branch_head()?,
+        )
     }
 
     /// A single review of the selected durable branch. Like a display offer,

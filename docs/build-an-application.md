@@ -1047,6 +1047,25 @@ Supply a canonical digest of every application input, including values
 captured by the closure. Only a request with no inputs can omit the digest.
 WORTH cannot infer captured values from a closure.
 
+**Retry after a restart.** Before submitting the write, save
+`let token = shown.review_token()?` with the original run key, subject and
+request inputs. Use a stable, secret `CursorKey` across opens. A new key
+invalidates outstanding tokens. On reconnect, select the same durable
+branch as the same principal and purpose, then recover the original review.
+
+```rust
+let reviewed = session.decode_reviewed_head(&token)?;
+let key = RunKey::unbounded(operation_id).with_request(payload_digest);
+let retry = session.act_reviewed::<ApproveCost, _>(
+    &reviewed, key, task.id(), None, |draft| draft.set(task, Task::COST, cost),
+)?;
+```
+
+The token authenticates the revision originally shown. Sampling a newer
+revision changes the request and can lead to `Acted::Conflict`. A matching
+receipt replays even after the original write moved the head. WORTH checks
+current permissions again before releasing the receipt.
+
 **Pre-execution approvals.** Declare the quorum on the action and include
 the action and its ability set in the program. Here two of three principals
 with the `Role::Qa` branch ability must approve the same stored `Eco` revision.

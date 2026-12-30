@@ -1481,7 +1481,11 @@ proofs are either inline or checked by executable vectors and traces.
   requests replay before comparing the live head. A changed request conflicts.
   For a new key the home, branch, commit and movement generation must match
   at opening and again under the writer lock. A mismatch publishes nothing.
-  A decoded history position cannot be used as a reviewed head.
+  `Shown::review_token` authenticates the durable history position and
+  reader binding with the home's cursor key under a distinct domain.
+  `Session::decode_reviewed_head` checks branch access, the tag, home,
+  branch, principal and purpose. It permits an older revision so a retry
+  can reach the keyed receipt. A history position alone carries no review.
 - Stamps follow a Lamport merge clock: a merge commit's clock is one past
   both parents', so along one history a rewrite always moves a stamp and an
   equal stamp is an `O(1)` skip (Lean `FieldMergeClock`).

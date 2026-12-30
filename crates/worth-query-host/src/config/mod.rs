@@ -20,15 +20,30 @@ use worth_value::{Clock, KeyProvider, SystemClock};
 use crate::memo::MemoBudget;
 use crate::Error;
 
-/// The secret that authenticates every pagination cursor a home issues:
-/// one the installation keeps, so cursors survive a reopen, or one drawn
-/// at random, so they die with the configuration.
+/// Authenticates pagination cursors and reviewed head tokens under separate
+/// domains. Keep the same secret across opens to support lost-reply retries.
+/// Replacing it invalidates previously issued tokens.
 #[derive(Clone)]
 pub struct CursorKey([u8; 32]);
 
 impl CursorKey {
     pub const fn new(secret: [u8; 32]) -> Self {
         Self(secret)
+    }
+
+    /// Domain, key and payload are separately length-framed. The cursor
+    /// domain stays byte-for-byte compatible with already issued cursors.
+    pub(crate) fn tag(&self, domain: &[u8], payload: &[u8]) -> [u8; 32] {
+        worth_id::derive(worth_id::Domain::Cursor, &[domain, &self.0, payload])
+    }
+
+    /// Compare every tag byte regardless of the first difference.
+    pub(crate) fn authenticates(&self, domain: &[u8], payload: &[u8], tag: &[u8; 32]) -> bool {
+        self.tag(domain, payload)
+            .iter()
+            .zip(tag)
+            .fold(0u8, |differs, (a, b)| differs | (a ^ b))
+            == 0
     }
 
     /// A key drawn from `keys`' randomness.
