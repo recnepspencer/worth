@@ -75,11 +75,11 @@ pub struct ProjectedAreas;
 pub struct PlacePaths;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.missing",evaluation=fresh,output=u64,reads(PlacedPath))]
+#[worth(producer="assembly.missing", evaluation=fresh, output=u64, reads(PlacedPath::ROOT))]
 pub struct Missing;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.hidden_lines",evaluation=fresh,output=Option<bool>,reads(PlacedPath))]
+#[worth(producer="assembly.hidden_lines", evaluation=fresh, output=Option<bool>, reads(PlacedPath::ROOT))]
 pub struct HiddenLines;
 use crate::suite::fixture::{config, principal, EDITOR};
 use std::sync::{

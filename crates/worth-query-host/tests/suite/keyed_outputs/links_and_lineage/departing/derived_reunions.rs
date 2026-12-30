@@ -51,10 +51,10 @@ pub struct Posting {
     pub input: worth_query_decl::EntityRef<Input>,
 }
 #[derive(WorthProducer)]
-#[worth(producer="demo.post", evaluation=fresh, output=bool, reads(Input), required, emits(Posting))]
+#[worth(producer="demo.post", subject = Input, output=bool, emits(Posting), reads(Input::{LEFT, RIGHT, SPLIT}))]
 pub struct Post;
 #[derive(WorthProducer)]
-#[worth(producer="demo.partition", evaluation=fresh, output=bool, reads(Posting), departing, required, emits(Piece))]
+#[worth(producer="demo.partition", subject = Posting, output=bool, departing(Piece::NUMBER), emits(Piece), reads(Posting::{SPLIT, VALUE}))]
 pub struct Partition;
 #[derive(WorthAction)]
 #[worth(action = "demo.edit", writes(Input, Held, Required))]

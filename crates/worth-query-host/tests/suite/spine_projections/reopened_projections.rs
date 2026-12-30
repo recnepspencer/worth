@@ -370,7 +370,7 @@ pub struct Next;
 pub struct Award;
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "slate.schedule", evaluation = fresh, output = bool, reads(Slot, Badge, Next, Award))]
+#[worth(producer = "slate.schedule", evaluation = fresh, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
 pub struct Schedule;
 
 worth_program! {

@@ -31,7 +31,7 @@ pub struct Instalment {
 #[worth(relation="bank.next",from=Instalment,to=Instalment,max_out=1,on_delete=block)]
 pub struct Next;
 #[derive(WorthProducer)]
-#[worth(producer="bank.schedule",evaluation=fresh,output=u64,reads(Loan),required,emits(Instalment))]
+#[worth(producer="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
 pub struct Schedule;
 #[derive(WorthAction)]
 #[worth(action = "bank.issue", writes(Loan))]

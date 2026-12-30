@@ -1,13 +1,8 @@
 //! The same tuple lookup that seals program membership proves each read.
 //! A claimed position alone cannot satisfy a capability bound.
 use super::listed::sealed::Lookup;
-use crate::FieldId;
+use crate::{Read, WorthEntity, WorthProducer};
 use std::marker::PhantomData;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Read {
-    Field(FieldId),
-}
 
 // v2-guard: law-trait
 pub trait WorthReadSet: 'static {
@@ -34,7 +29,114 @@ where
 {
 }
 
-#[diagnostic::on_unimplemented(message = "declare reads({E}::FIELD) for field {F} on {Self}")]
+/// Only a settled producer has a subject. The registration door is fixed
+/// by its emission list.
+// v2-guard: law-trait
+pub trait SettledProducer: WorthProducer + WorthReadSet {
+    type Subject: WorthEntity;
+    type Door;
+    type Footprint;
+}
+pub enum Scalar {}
+pub enum RowWriter {}
+
+#[diagnostic::on_unimplemented(message = "declare reads({E}::FIELD) on {Self} for position {F}")]
 // v2-guard: law-trait
 pub trait ReadsField<E, const F: u16>: HasRead<ReadSlot<E, 0, F>> {}
 impl<C: HasRead<ReadSlot<E, 0, F>>, E, const F: u16> ReadsField<E, F> for C {}
+
+#[diagnostic::on_unimplemented(
+    message = "declare evaluates({E}::FIELD) on {Self} for position {F}"
+)]
+// v2-guard: law-trait
+pub trait EvaluatesField<E, const F: u16>: HasRead<ReadSlot<E, 1, F>> {}
+impl<C: HasRead<ReadSlot<E, 1, F>>, E, const F: u16> EvaluatesField<E, F> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare outgoing({R}) on {Self}")]
+// v2-guard: law-trait
+pub trait ReadsOutgoing<R>: HasRead<ReadSlot<R, 2>> {}
+impl<C: HasRead<ReadSlot<R, 2>>, R> ReadsOutgoing<R> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare incoming({R}) on {Self}")]
+// v2-guard: law-trait
+pub trait ReadsIncoming<R>: HasRead<ReadSlot<R, 3>> {}
+impl<C: HasRead<ReadSlot<R, 3>>, R> ReadsIncoming<R> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare uses({P}) on {Self}")]
+// v2-guard: law-trait
+pub trait Uses<P>: HasRead<ReadSlot<P, 4>> {}
+impl<C: HasRead<ReadSlot<P, 4>>, P> Uses<P> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare probes({I}) on {Self}")]
+// v2-guard: law-trait
+pub trait Probes<I>: HasRead<ReadSlot<I, 5>> {}
+impl<C: HasRead<ReadSlot<I, 5>>, I> Probes<I> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare names({S}) on {Self}")]
+// v2-guard: law-trait
+pub trait ReadsNames<S>: HasRead<ReadSlot<S, 6>> {}
+impl<C: HasRead<ReadSlot<S, 6>>, S> ReadsNames<S> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare linked({L}) on {Self}")]
+// v2-guard: law-trait
+pub trait ReadsLinked<L, const F: u16 = 0>: HasRead<ReadSlot<L, 7, F>> {}
+impl<C: HasRead<ReadSlot<L, 7, F>>, L, const F: u16> ReadsLinked<L, F> for C {}
+
+#[diagnostic::on_unimplemented(
+    message = "declare reads_earlier({E}::FIELD) on {Self} for position {F}"
+)]
+// v2-guard: law-trait
+pub trait ReadsEarlierField<E, const F: u16>: HasRead<ReadSlot<E, 8, F>> {}
+impl<C: HasRead<ReadSlot<E, 8, F>>, E, const F: u16> ReadsEarlierField<E, F> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare uses_earlier({P}) on {Self}")]
+// v2-guard: law-trait
+pub trait UsesEarlier<P>: HasRead<ReadSlot<P, 9>> {}
+impl<C: HasRead<ReadSlot<P, 9>>, P> UsesEarlier<P> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare probes_earlier({I}) on {Self}")]
+// v2-guard: law-trait
+pub trait ProbesEarlier<I>: HasRead<ReadSlot<I, 10>> {}
+impl<C: HasRead<ReadSlot<I, 10>>, I> ProbesEarlier<I> for C {}
+
+#[diagnostic::on_unimplemented(
+    message = "declare departing({E}::FIELD) on {Self} for position {F}"
+)]
+// v2-guard: law-trait
+pub trait ReadsDeparting<E, const F: u16>: HasRead<ReadSlot<E, 11, F>> {}
+impl<C: HasRead<ReadSlot<E, 11, F>>, E, const F: u16> ReadsDeparting<E, F> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare predecessor({R}) on {Self}")]
+// v2-guard: law-trait
+pub trait ReadsPredecessor<R>: HasRead<ReadSlot<R, 12>> {}
+impl<C: HasRead<ReadSlot<R, 12>>, R> ReadsPredecessor<R> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare disputes({S}) on {Self}")]
+// v2-guard: law-trait
+pub trait Disputes<S>: HasRead<ReadSlot<S, 13>> {}
+impl<C: HasRead<ReadSlot<S, 13>>, S> Disputes<S> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare reaches({R}) on {Self}")]
+// v2-guard: law-trait
+pub trait Reaches<R>: HasRead<ReadSlot<R, 14>> {}
+impl<C: HasRead<ReadSlot<R, 14>>, R> Reaches<R> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare includes({S}) on {Self}")]
+// v2-guard: law-trait
+pub trait Includes<S>: HasRead<ReadSlot<S, 15>> {}
+impl<C: HasRead<ReadSlot<S, 15>>, S> Includes<S> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare rank and owner on {Self}")]
+// v2-guard: law-trait
+pub trait Ranked: HasRead<ReadSlot<(), 16>> {}
+impl<C: HasRead<ReadSlot<(), 16>>> Ranked for C {}
+
+#[diagnostic::on_unimplemented(message = "declare targets({E}) on {Self}")]
+// v2-guard: law-trait
+pub trait Targets<E>: HasRead<ReadSlot<E, 17>> {}
+impl<C: HasRead<ReadSlot<E, 17>>, E> Targets<E> for C {}
+
+#[diagnostic::on_unimplemented(message = "declare departing({E}) on {Self}")]
+// v2-guard: law-trait
+pub trait Departures<E>: HasRead<ReadSlot<E, 18>> {}
+impl<C: HasRead<ReadSlot<E, 18>>, E> Departures<E> for C {}

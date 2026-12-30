@@ -57,22 +57,19 @@ pub struct Starts;
 #[worth(index="timetable.areas",on=Span,spatial(area))]
 pub struct Areas;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.assign",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span,Marker),rank=Booking::POSITION,owner=Booking::TRACK, uses(Early))]
+#[worth(producer="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
 pub struct Assign;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.early",evaluation=fresh,output=u64,reads(Booking), reads_earlier(Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Early;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.check",evaluation=fresh,output=u64,reads(Booking,Span),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, MARKER, TRACK}, Span::LABEL), probes(Areas))]
 pub struct Check;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.resolve",evaluation=fresh,output=Vec<u64>,reads(Marker,Span),required)]
+#[worth(producer="timetable.resolve", subject = Marker, output=Vec<u64>, reads(Marker::{TIME, TRACK}, Span::LABEL), probes(Starts, Windows))]
 pub struct Resolve;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.total",evaluation=fresh,output=u64,reads(Marker),required,uses(Resolve))]
+#[worth(producer="timetable.total", subject = Marker, output=u64, uses(Resolve), reads(Marker::{TIME, TRACK}))]
 pub struct Total;
 #[derive(WorthAction)]
 #[worth(action = "timetable.edit", writes(Booking, Track))]

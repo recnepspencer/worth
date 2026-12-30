@@ -27,11 +27,11 @@ pub struct CaseNames;
 pub struct AllCases;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.encase", evaluation = fresh, output = u64, reads(Shelf), required, emits(Case))]
+#[worth(producer = "storage.encase", subject = Shelf, output = u64, emits(Case), reads(Shelf::PARCELS))]
 pub struct Encase;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.fill", evaluation = fresh, output = u64, reads(Case), required, emits(Parcel))]
+#[worth(producer = "storage.fill", subject = Case, output = u64, emits(Parcel), reads(Case::KEY))]
 pub struct Fill;
 
 #[derive(WorthAction)]

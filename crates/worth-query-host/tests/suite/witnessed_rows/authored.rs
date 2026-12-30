@@ -298,7 +298,7 @@ pub struct Output {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.emit", evaluation = fresh, output = u64, reads(Part), required, emits(Output))]
+#[worth(producer = "yard.emit", subject = Part, output = u64, emits(Output))]
 pub struct Emit;
 
 #[derive(WorthAction)]

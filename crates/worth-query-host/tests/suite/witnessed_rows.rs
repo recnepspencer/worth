@@ -99,16 +99,16 @@ pub struct Meet;
 
 /// How many clashes the reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.clash_count", evaluation = fresh, output = u64, reads(Clash))]
+#[worth(producer = "yard.clash_count", evaluation = fresh, output = u64, reads(Clash::CONTACT))]
 pub struct ClashCount;
 
 /// The count, asked of [`ClashCount`].
 #[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Clash))]
+#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Clash::CONTACT))]
 pub struct Report;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.part_gap", evaluation = fresh, output = u64, reads(Part))]
+#[worth(producer = "yard.part_gap", evaluation = fresh, output = u64, reads(Part::GAP))]
 pub struct PartGap;
 
 #[derive(WorthAction)]

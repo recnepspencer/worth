@@ -3,8 +3,11 @@ use super::*;
 use std::sync::OnceLock;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.link",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span,HasSpan),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Place)]
+#[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]
+pub struct Place;
+
+#[derive(WorthProducer)]
+#[worth(producer="shop.link", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, MARKER, START}, Span::TRACK))]
 pub struct Link;
 
 worth_program! {
@@ -103,7 +106,7 @@ fn a_new_uncovered_hit_restarts_placement() {
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
-        .produce::<Place, Booking>(|r, id| {
+        .produce::<super::Place, Booking>(|r, id| {
             let track = r.field(id, Booking::TRACK)?;
             let hits =
                 r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area(10.)).unwrap())?;
@@ -140,7 +143,10 @@ fn a_new_uncovered_hit_restarts_placement() {
     let (reader, _) = result.unwrap().executed().unwrap();
     let pin = s.pin().unwrap();
     assert_ne!(pin.commit(), before);
-    assert_eq!(pin.produced::<Place, _>(reader).unwrap(), Some(area(1.)));
+    assert_eq!(
+        pin.produced::<super::Place, _>(reader).unwrap(),
+        Some(area(1.))
+    );
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -2,9 +2,23 @@
 //! produced output read from fields of several policies is disclosed under
 //! the strictest of them, through the verified fold.
 
-use crate::kernel::{feed, strictest, Feed, FieldPolicy, PolicyFold};
+use crate::kernel::{feed, producer_feed, strictest, Feed, FieldPolicy, PolicyFold};
 
 impl FieldPolicy {
+    /// Contribution to a producer from a field, including reusable read sets.
+    pub fn declared_source(self, direct: bool, included: bool) -> Self {
+        crate::kernel::declared_source(self, direct, included)
+    }
+    /// Join exactly the declared sources of a scalar or row writer.
+    pub fn produced(
+        policies: impl IntoIterator<Item = FieldPolicy>,
+        emits: bool,
+    ) -> Option<FieldPolicy> {
+        match producer_feed(fold(policies), emits) {
+            Feed::Admit(policy) => Some(policy),
+            Feed::Refuse => None,
+        }
+    }
     /// What an output read from fields of `policies` discloses: the
     /// strictest of them, or open when there are none; `None` when two gate
     /// it differently (a sensitive field beside a capability field, or two

@@ -75,7 +75,7 @@ pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Er
     }
     let mut strict = Vec::new();
     for p in producers {
-        let linked = p.linked_inputs().iter().flat_map(|l| {
+        let linked = p.linked_inputs().into_iter().flat_map(|l| {
             [l.end(), l.relation().name()]
                 .into_iter()
                 .chain(l.back().map(|b| b.name()))
@@ -88,7 +88,7 @@ pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Er
                 strict.push((p.name(), writer, name));
             }
         }
-        for &upstream in p.upstream() {
+        for upstream in p.upstream() {
             strict.push((p.name(), upstream, "uses"));
         }
     }

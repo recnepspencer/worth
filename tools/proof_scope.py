@@ -87,6 +87,16 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
+PRODUCER_POLICY_INPUTS = (
+    "crates/worth-macros/src/reads.rs",
+    "crates/worth-macros/src/producer.rs",
+    "crates/worth-query-decl/src/decl/read.rs",
+    "crates/worth-query-decl/src/decl/producer.rs",
+    "crates/worth-query-decl/src/program/storage.rs",
+    "crates/worth-authz/src/disclosure/derived.rs",
+    "crates/worth-authz/src/kernel/policy_fold.rs",
+    "crates/worth-query-host/tests/suite/bank_world/holds.rs",
+)
 RANKED_COHORT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/boundary.rs",
     "crates/worth-relational/src/commit/emissions/boundary/writers.rs",
@@ -380,6 +390,9 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
         lean.append("HostSoundness")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
         lean.append("merge_candidate")
+    policy = touches(changed, PRODUCER_POLICY_INPUTS)
+    if policy and "composition/ordered_settlement" not in lean:
+        lean.append("composition/ordered_settlement")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
         if project not in lean:
@@ -392,7 +405,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     split = touches(changed, SPLIT_INPUTS)
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
-             if every_kernel or touches(changed, read) or ((ranked or split) and name == "relational")]
+             if every_kernel or touches(changed, read) or ((ranked or split) and name == "relational")
+             or (policy and name == "authz")]
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)

@@ -14,15 +14,13 @@ pub struct Targets;
 pub struct Predecessor;
 
 #[derive(WorthProducer)]
-#[worth(producer="links.build",evaluation=fresh,output=u64,reads(Booking,Track),required,
- emits(Span,Located,Targets,Predecessor),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="links.build", subject = Booking, output=u64, emits(Span,Located,Targets,Predecessor), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Track::CALENDAR))]
 pub struct Build;
 #[derive(WorthProducer)]
-#[worth(producer="links.count",evaluation=fresh,output=u64,reads(Booking,Span,Track),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="links.count", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Span::LABEL, Track::CALENDAR), incoming(Located, Predecessor, Targets), uses(Build))]
 pub struct Count;
 #[derive(WorthProducer)]
-#[worth(producer="links.prefix",evaluation=fresh,output=u64,reads(Span),required,emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="links.prefix", subject = Span, output=u64, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL))]
 pub struct Prefix;
 
 #[derive(WorthQuery)]

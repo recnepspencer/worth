@@ -26,16 +26,13 @@ pub struct Cover;
 pub struct Times;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.split",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Inspection,Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.split", subject = Booking, output=u64, emits(Inspection,Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, POSITION, START}))]
 pub struct Split;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.inspect",evaluation=fresh,output=u64,reads(Inspection,Span,Segment),required,
- emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.inspect", subject = Inspection, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Inspection::{TIME, TRACK}, Span::TRACK, Segment::{START, TRACK}), probes(Cover, Windows))]
 pub struct Inspect;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.resolve",evaluation=fresh,output=Vec<u64>,reads(Segment),required,
- emits(Marker),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.resolve", subject = Segment, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes(Times, Cover))]
 pub struct Event;
 #[derive(WorthQuery)]
 #[worth(query="schedule.checks",from=Inspection,public,order_by(time))]

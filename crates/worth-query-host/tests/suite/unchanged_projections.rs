@@ -50,17 +50,15 @@ pub struct Dimension {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.project", evaluation = fresh, output = u64, reads(Feature, Settings),
-    required, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE)]
+#[worth(producer = "drive.project", subject = Feature, output = u64, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE, reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}, Settings::{TRAVEL, WIDTH}))]
 pub struct Project;
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.shape", evaluation = fresh, output = u64, reads(Feature), required,
-    rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project))]
+#[worth(producer = "drive.shape", subject = Feature, output = u64, rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project), reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}))]
 pub struct Shape;
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.annotate", evaluation = fresh, output = u64, reads(Dimension), required)]
+#[worth(producer = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
 pub struct Annotate;
 
 #[derive(WorthAction)]

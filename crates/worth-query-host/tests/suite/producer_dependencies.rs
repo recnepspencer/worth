@@ -30,15 +30,15 @@ pub struct Message {
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.body", evaluation = fresh, output = Vec<u8>, reads(Message), required)]
+#[worth(producer = "mail.body", subject = Message, output = Vec<u8>, reads(Message::SIZE))]
 pub struct Body;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.total", evaluation = fresh, output = u64, reads(Message), required)]
+#[worth(producer = "mail.total", subject = Message, output = u64, reads(Message::SIZE), outgoing(Link), uses(Body))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.references", evaluation = fresh, output = u64, reads(Message), required)]
+#[worth(producer = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
 pub struct References;
 
 #[derive(WorthAction)]
@@ -223,5 +223,5 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.probe", evaluation = fresh, output = u64, reads(Message))]
+#[worth(producer = "mail.probe", evaluation = fresh, output = u64, reads(Message::SIZE))]
 pub struct Probe;

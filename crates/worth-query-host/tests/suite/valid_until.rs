@@ -56,15 +56,15 @@ pub struct Edit {}
 pub struct Cheapest {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "orders.price", evaluation = fresh, output = u64, reads(Quote), memo(Quote::PRICE))]
+#[worth(producer = "orders.price", evaluation = fresh, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
 pub struct Price;
 
 #[derive(WorthProducer)]
-#[worth(producer = "orders.quantity", evaluation = fresh, output = u64, reads(Note))]
+#[worth(producer = "orders.quantity", evaluation = fresh, output = u64, reads(Note::QUANTITY))]
 pub struct Quantity;
 
 #[derive(WorthProducer)]
-#[worth(producer = "orders.total", evaluation = fresh, output = u64, reads(Note))]
+#[worth(producer = "orders.total", evaluation = fresh, output = u64, reads(Note::QUANTITY))]
 pub struct Total;
 
 const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();

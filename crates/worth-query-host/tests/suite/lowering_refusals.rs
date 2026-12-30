@@ -75,13 +75,13 @@ fn structural_closure_names_the_full_path_to_an_ordinary_input() {
         list: EntityRef<List>,
     }
     #[derive(WorthProducer)]
-    #[worth(producer="stock.project",evaluation=fresh,reads(Line,Face),output=u64)]
+    #[worth(producer="stock.project", evaluation=fresh, output=u64, reads(Line::LIST, Face::LABEL))]
     struct Project;
     #[derive(WorthProducer)]
-    #[worth(producer="stock.sum",evaluation=fresh,reads(Line),output=u64)]
+    #[worth(producer="stock.sum", evaluation=fresh, output=u64, reads(Line::LIST))]
     struct Sum;
     #[derive(WorthProducer)]
-    #[worth(producer="stock.raw",evaluation=fresh,reads(Line),output=String)]
+    #[worth(producer="stock.raw", evaluation=fresh, output=String, reads(Line::LIST))]
     struct Raw;
     let parts = ProgramParts::new().entities(&[Line::ENTITY, Face::ENTITY, List::ENTITY]);
     let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));

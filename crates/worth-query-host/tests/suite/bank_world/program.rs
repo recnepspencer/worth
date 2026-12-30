@@ -239,14 +239,13 @@ pub struct Draw {}
 /// An account's headroom, memoized over its balance and credit limit
 /// alone: an edit of any other field never moves it.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.headroom", evaluation = fresh, output = i64, reads(Account),
-        memo(Account::BALANCE, Account::CREDIT_LIMIT))]
+#[worth(producer = "bank.headroom", evaluation = fresh, output = i64, memo(Account::BALANCE, Account::CREDIT_LIMIT), reads(Account::{BALANCE, CREDIT_LIMIT}))]
 pub struct Headroom;
 
 /// The same headroom with no field footprint: any edit of an account it
 /// reads moves it.
 #[derive(WorthProducer)]
-#[worth(producer = "bank.headroom_any", evaluation = fresh, output = i64, reads(Account))]
+#[worth(producer = "bank.headroom_any", evaluation = fresh, output = i64, reads(Account::{BALANCE, CREDIT_LIMIT, LABEL}))]
 pub struct HeadroomAnyField;
 
 worth_program! {

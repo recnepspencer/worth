@@ -48,8 +48,7 @@ pub struct Feature {
 pub struct Source;
 
 #[derive(WorthProducer)]
-#[worth(producer = "model.evaluate", evaluation = fresh, output = u64, required,
-    reads(Feature), linked_keyed(Source, Parameter::EXPRESSION))]
+#[worth(producer = "model.evaluate", subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
 pub struct Evaluate;
 
 #[derive(WorthAction)]

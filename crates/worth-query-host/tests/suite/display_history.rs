@@ -51,8 +51,7 @@ pub struct Bounds {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.outline", evaluation = fresh, output = Bounds, reads(Face),
-        memo(Face::WIDTH, Face::HEIGHT))]
+#[worth(producer = "sheet.outline", evaluation = fresh, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
 pub struct Outline;
 
 worth_program! {

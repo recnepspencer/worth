@@ -7,12 +7,10 @@ use super::*;
 use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.resolve",evaluation=fresh,output=i64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.resolve", subject = Booking, output=i64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START}))]
 pub struct ResolveOffset;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.occupy",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,footprint=ResolveOffset)]
+#[worth(producer="schedule.occupy", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, footprint=ResolveOffset, reads(Booking::{AREA, MARKER}), uses(ResolveOffset), uses_earlier(Occupy))]
 pub struct Occupy;
 worth_program! {
     pub struct Layout;

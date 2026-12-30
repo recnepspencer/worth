@@ -1,10 +1,9 @@
 //! Tier-one producers: required outputs the spine settles inside the
 //! commit that changes what they read, before it publishes, as one row
 //! aspect of each row of the entity they are registered over. A required
-//! producer's refusal refuses the whole commit; coupled producers settle
-//! in the same commit, over the same rows, or not at all. The program
-//! declares them; the home is given their implementations, and refuses to
-//! open while one the program requires has none. Cross-class inputs
+//! producer's refusal aborts the entire commit. The program declares the
+//! inputs and the home supplies each implementation. A missing registration
+//! prevents the home from opening. Cross-class inputs
 //! require an explicit linked public projection, of an authored row or of
 //! one another producer emits: that writer then settles first.
 
@@ -231,7 +230,14 @@ impl ProducerRegistry {
                 Ok((entity.table(), layout.clone()))
             })
             .collect::<Result<_, Error>>()?;
-        let read: BTreeMap<TableId, EntityLayout> = (decl.read_set().iter())
+        use worth_query_decl::Read;
+        let rows = decl.read_set();
+        let manifest = decl.manifest();
+        let upstream = decl.upstream();
+        let earlier = decl.earlier_outputs();
+        let earlier_tables = decl.earlier_tables();
+        let read: BTreeMap<TableId, EntityLayout> = rows
+            .iter()
             .filter_map(|row| program.entity(row))
             .filter_map(|entity| layouts.get(&entity.table()))
             .map(|layout| (layout.table, layout.clone()))
@@ -250,7 +256,7 @@ impl ProducerRegistry {
             "only a required producer settles in the commit",
         ))?;
         let aspect = aspect_id(name, "produced", 0);
-        let declared = (decl.read_set().iter().copied().chain(decl.emitted()))
+        let declared = (rows.iter().copied().chain(decl.emitted()))
             .filter_map(|row| program.entity(row))
             .map(|entity| (entity.table(), *entity))
             .collect();
@@ -258,7 +264,7 @@ impl ProducerRegistry {
         if inputs.iter().any(|i| i.relation().from() != subject.name()) {
             return Err(Error::ReleaseUnavailable);
         }
-        let linked = fetch::links(layouts, inputs)?;
+        let linked = fetch::links(layouts, &inputs)?;
         let peers: std::collections::BTreeSet<_> = self
             .registered
             .keys()
@@ -273,13 +279,30 @@ impl ProducerRegistry {
         let read = reads::Inputs {
             peers,
             peer_rows,
+            fields: manifest
+                .iter()
+                .filter_map(|read| {
+                    if let Read::Field(f) | Read::Earlier(f) = read {
+                        Some(*f)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
             labels: decl.label_fields(),
             subject: *subject,
             linked: linked.clone(),
             declared,
-            indexes: (program.indexes().iter())
-                .filter_map(|decl| Some((decl.name(), (*decl, *indexes.get(decl.name())?))))
-                .filter(|(_, (_, i))| read.contains_key(&i.table))
+            indexes: manifest
+                .iter()
+                .filter_map(|input| {
+                    let (Read::Probes(index) | Read::ProbesEarlier(index)) = *input else {
+                        return None;
+                    };
+                    let lowered = indexes.get(index.name())?;
+                    read.contains_key(&lowered.table)
+                        .then_some((index.name(), (*index, *lowered)))
+                })
                 .collect(),
             layouts: read,
             emitted,
@@ -295,6 +318,7 @@ impl ProducerRegistry {
             outputs: self
                 .registered
                 .iter()
+                .filter(|(name, _)| upstream.contains(name) || earlier.contains(name))
                 .map(|(&name, r)| (name, (r.subject, r.producer)))
                 .collect(),
         };
@@ -325,26 +349,34 @@ impl ProducerRegistry {
         let authored_index = !dynamic_index && read.indexes.values().any(|(_, i)| probeable(i));
         use worth_relational::{EdgeDirection, Observed, Reach};
         let mut observations = Vec::new();
-        for input in decl.earlier_outputs() {
+        for input in earlier {
             observations.push((
                 Observed::Aspect(aspect_id(input, "produced", 0)),
                 Reach::EarlierRanks,
             ));
         }
-        for input in decl.upstream() {
+        for input in upstream {
             observations.push((
                 Observed::Aspect(aspect_id(input, "produced", 0)),
                 Reach::Settled,
             ));
         }
-        // Until field declarations are lowered, a row read admits every field
-        // and probe over this layout. Never include identity-only targets.
-        for &input in decl.read_set() {
+        // Ranked feedback through a relation written downstream observes
+        // earlier ranks only. Same-rank reads would close a dependency cycle.
+        for input in rows {
             let own = decl.emitted().any(|table| table == input);
             if own && decl.rank().is_none() {
                 continue;
             }
-            let reach = if own || decl.earlier_tables().contains(&input) {
+            let feedback = decl.rank().is_some()
+                && self.registered.values().any(|writer| {
+                    writer.decl.rank().is_some()
+                        && (writer.decl.upstream().contains(&name)
+                            || writer.decl.footprint_source() == Some(name))
+                        && writer.decl.emitted().any(|table| table == input)
+                        && program.parts().relations.iter().any(|r| r.name() == input)
+                });
+            let reach = if own || feedback || earlier_tables.contains(&input) {
                 Reach::EarlierRanks
             } else {
                 Reach::Settled

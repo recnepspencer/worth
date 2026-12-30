@@ -32,16 +32,16 @@ pub struct Window {
 pub struct Crates;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.held", evaluation = fresh, output = u64, reads(Window, Crate), required)]
+#[worth(producer = "yard.held", subject = Window, output = u64, reads(Window::{SITE, START}, Crate::SITE), probes(Crates))]
 pub struct Held;
 
 /// Reads only the count.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.sign", evaluation = fresh, output = u64, reads(Window), required)]
+#[worth(producer = "yard.sign", subject = Window, output = u64, reads(Window::START), uses(Held))]
 pub struct Sign;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Crate))]
+#[worth(producer = "yard.report", evaluation = fresh, output = u64, reads(Crate::SITE))]
 pub struct Survey;
 
 #[derive(WorthAction)]

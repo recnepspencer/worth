@@ -12,19 +12,19 @@ pub struct Source {
 #[worth(action = "plan.write", writes(Source))]
 pub struct Write {}
 #[derive(WorthProducer)]
-#[worth(producer="plan.a",evaluation=fresh,output=u64,reads(Source),required)]
+#[worth(producer="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
 pub struct A;
 #[derive(WorthProducer)]
-#[worth(producer="plan.b",evaluation=fresh,output=u64,reads(Source),required,uses(A))]
+#[worth(producer="plan.b", subject = Source, output=u64, uses(A), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct B;
 #[derive(WorthProducer)]
-#[worth(producer="plan.c",evaluation=fresh,output=u64,reads(Source),required,uses(B))]
+#[worth(producer="plan.c", subject = Source, output=u64, uses(B), reads(Source::SUPPORT))]
 pub struct C;
 #[derive(WorthProducer)]
-#[worth(producer="plan.x",evaluation=fresh,output=u64,reads(Source),required)]
+#[worth(producer="plan.x", subject = Source, output=u64, reads(Source::CALENDAR))]
 pub struct X;
 #[derive(WorthProducer)]
-#[worth(producer="plan.y",evaluation=fresh,output=u64,reads(Source),required,uses(X))]
+#[worth(producer="plan.y", subject = Source, output=u64, uses(X), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct Y;
 
 worth_program! {
@@ -156,10 +156,10 @@ fn a_clean_bridge_still_waits() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.hold",evaluation=fresh,output=u64,reads(Booking),required,emits(Span))]
+#[worth(producer="plan.hold", subject = Booking, output=u64, emits(Span), reads(Booking::POSITION))]
 pub struct Hold;
 #[derive(WorthProducer)]
-#[worth(producer="plan.count",evaluation=fresh,output=u64,reads(Track,Span),required)]
+#[worth(producer="plan.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 worth_program! {
     pub struct Ranges;
@@ -309,7 +309,7 @@ fn an_empty_range_is_still_a_dependency() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.label",evaluation=fresh,output=u64,reads(Span),required)]
+#[worth(producer="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
 pub struct Label;
 #[derive(WorthAction)]
 #[worth(action = "plan.both", writes(Track, Booking, Source))]
@@ -393,13 +393,13 @@ fn emitting_cone(workers: usize) -> String {
 #[worth(relation="plan.assignment",from=Booking,to=Track)]
 pub struct Assignment;
 #[derive(WorthProducer)]
-#[worth(producer="plan.place",evaluation=fresh,output=u64,reads(Booking,Track),required,emits(Assignment))]
+#[worth(producer="plan.place", subject = Booking, output=u64, emits(Assignment), reads(Booking::TRACK, Track::SUPPORT))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="plan.assigned",evaluation=fresh,output=u64,reads(Booking,Track,Assignment),required)]
+#[worth(producer="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
 pub struct Assigned;
 #[derive(WorthProducer)]
-#[worth(producer="plan.undeclared",evaluation=fresh,output=u64,reads(Booking,Track),required)]
+#[worth(producer="plan.undeclared", subject = Booking, output=u64, reads(Booking::POSITION, Track::SUPPORT))]
 pub struct Undeclared;
 worth_program! {
     pub struct Links;

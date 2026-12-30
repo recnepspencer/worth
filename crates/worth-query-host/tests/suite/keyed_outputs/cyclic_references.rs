@@ -52,13 +52,13 @@ pub struct Radial;
 pub struct Next;
 
 #[derive(WorthProducer)]
-#[worth(producer="rim.edges",evaluation=fresh,required,output=u64,reads(Definition),emits(CellEdge),targets(BoundaryUse))]
+#[worth(producer="rim.edges", subject = Definition, output=u64, emits(CellEdge), targets(BoundaryUse), reads(Definition::REVERSE))]
 pub struct Edges;
 #[derive(WorthProducer)]
-#[worth(producer="rim.uses",evaluation=fresh,required,output=u64,reads(Definition),emits(BoundaryUse),targets(CellEdge))]
+#[worth(producer="rim.uses", subject = Definition, output=u64, emits(BoundaryUse), targets(CellEdge), reads(Definition::REVERSE))]
 pub struct Uses;
 #[derive(WorthProducer)]
-#[worth(producer="rim.inspect",evaluation=fresh,required,output=u64,reads(BoundaryUse,CellEdge))]
+#[worth(producer="rim.inspect", subject = BoundaryUse, output=u64, reads(BoundaryUse::{EDGE, NEXT, NUMBER}, CellEdge::FIRST), outgoing(UseEdge, First, Next))]
 pub struct Inspect;
 #[derive(WorthAction)]
 #[worth(action = "rim.make", writes(Definition))]
@@ -229,14 +229,14 @@ fn identity_cycle_accepts_only_identity_edges() {
     use crate::suite::lean_vectors::{definition, items};
     let accepted = ProgramDecl::assemble("rim.world", 1, &parts).is_ok();
     const INVALID: &[worth_query_decl::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&["rim.definition", "rim.boundary"]),
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Field(BoundaryUse::NUMBER.id())]),
         Uses::PRODUCER,
         Inspect::PRODUCER,
     ];
     parts.producers = INVALID;
     let cycle = ProgramDecl::assemble("rim.world", 1, &parts);
     const ONE_WAY: &[worth_query_decl::ProducerDecl] = &[
-        Edges::PRODUCER.reads(&["rim.definition", "rim.boundary"]),
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Field(BoundaryUse::NUMBER.id())]),
         Uses::PRODUCER.targets(&[]),
         Inspect::PRODUCER,
     ];
@@ -264,7 +264,7 @@ fn identity_cycle_accepts_only_identity_edges() {
 #[test]
 fn a_cohort_cannot_contain_a_scalar_dependency() {
     const ORDERED: &[worth_query_decl::ProducerDecl] = &[
-        Edges::PRODUCER.uses(&["rim.uses"]),
+        Edges::PRODUCER.reads(&[worth_query_decl::Read::Uses("rim.uses", "rim.definition")]),
         Uses::PRODUCER,
         Inspect::PRODUCER,
     ];

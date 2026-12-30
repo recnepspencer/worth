@@ -21,15 +21,13 @@ pub struct Revision {
 #[worth(action = "document.edit", writes(Track, Revision))]
 pub struct Revise {}
 #[derive(WorthProducer)]
-#[worth(producer="document.transform",evaluation=fresh,output=u64,reads(Revision), reads_earlier(Span),
- required,rank=Revision::RANK,owner=Revision::DOCUMENT)]
+#[worth(producer="document.transform", subject = Revision, output=u64, rank=Revision::RANK, owner=Revision::DOCUMENT, reads(Revision::{CURSOR, DOCUMENT, MERGE, PARENT, SCOPED}), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Transform;
 #[derive(WorthProducer)]
-#[worth(producer="document.project",evaluation=fresh,output=u64,reads(Revision),emits(Span),
- required,rank=Revision::RANK,owner=Revision::DOCUMENT, uses(Transform))]
+#[worth(producer="document.project", subject = Revision, output=u64, emits(Span), rank=Revision::RANK, owner=Revision::DOCUMENT, uses(Transform), reads(Revision::START))]
 pub struct Project;
 #[derive(WorthProducer)]
-#[worth(producer="document.annotate",evaluation=fresh,output=i64,reads(Span),emits(Marker),required)]
+#[worth(producer="document.annotate", subject = Span, output=i64, emits(Marker), reads(Span::{LABEL, START}))]
 pub struct Annotate;
 worth_program! {
     pub struct Revisions;

@@ -40,7 +40,7 @@ impl WorthInvariant for PositiveRadius {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.diameter", evaluation = fresh, output = i64, reads(Body), required)]
+#[worth(producer = "cad.diameter", subject = Body, output = i64, reads(Body::RADIUS))]
 pub struct Diameter;
 
 worth_part! {

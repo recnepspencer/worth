@@ -88,15 +88,15 @@ pub struct Names;
 pub struct Packages;
 
 #[derive(WorthProducer)]
-#[worth(producer="shipping.pack",evaluation=fresh,output=u64,reads(Order),departing,required,emits(Package,Next,Contains,Destination,BillTo))]
+#[worth(producer="shipping.pack", subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
 pub struct Pack;
 
 #[derive(WorthProducer)]
-#[worth(producer="shipping.contents",evaluation=fresh,output=Vec<u8>,reads(Package),required)]
+#[worth(producer="shipping.contents", subject = Package, output=Vec<u8>, reads(Package::PART))]
 pub struct Contents;
 
 #[derive(WorthProducer)]
-#[worth(producer = "shipping.total", evaluation = fresh, output = u64, reads(Order, Package), required)]
+#[worth(producer = "shipping.total", subject = Order, output = u64, reads(Order::MODE, Package::PRICE), outgoing(Contains))]
 pub struct Total;
 
 #[derive(WorthAction)]

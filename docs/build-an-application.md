@@ -133,7 +133,7 @@ The declarations below all come from the crate test suites.
 | `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
+| `WorthProducer` | a derived value | `#[worth(producer = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
@@ -182,12 +182,25 @@ Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.
 
+A producer with `subject = E` settles during the commit and always uses
+fresh evaluation. Omit the subject for demand evaluation. Omit `output`
+for a unit result. List the fields that feed the output, for example
+`reads(Account::{AVAILABLE_CREDIT, CREDIT_LIMIT})`. An unrelated secret field
+on the same row stays outside the disclosure calculation. A secret input
+refuses assembly, and a row writer requires open inputs. Assembly follows
+used outputs through cycles of earlier ranks until their policies stabilize.
+
+For shared inputs, declare a unit struct with `#[derive(WorthReads)]` and
+`#[worth(reads(Account::AVAILABLE_CREDIT))]`, then use `includes(Credit)`
+on each producer that needs the set named `Credit`. Use `evaluates(E::RULE)`
+for a formula, `probes(I)` for an index, and `names(S)` for a naming scheme.
+
 A required producer (`ProducerReads::field`) may also read fields of rows
 disclosed with its subject's owner, when its `reads(..)` names them.
 Use `reads.neighbors::<Link>(id)?` or `reads.neighbors_in::<Link>(id)?`
 for the direct endpoints of a declared relation without independent edge
-rows. Declare both endpoint types in `reads(..)`. An empty set is tracked.
-For example, a message can sum the lengths of linked bodies by calling
+rows. Declare `outgoing(Link)` or `incoming(Link)` respectively. An empty set is tracked.
+For example, a message with `uses(Body)` can sum the lengths of linked bodies by calling
 `reads.produced::<Body, _>(target)?` on each target. This reads the settled
 output of the target in the same commit. Propagate pending reads with `?`.
 Rows outside the subject's co-disclosure class appear absent, and the
@@ -265,7 +278,7 @@ To point at a bin, add `#[worth(link = PicksFrom)] bin: EntityRef<Bin>`.
 Register the directed relation with `max_out = 1, on_delete = block`.
 A linked producer can read only a field released by its owner with
 `#[worth(public_projection)]`. A producer reading the title declares
-`labels(PickLine::TITLE)` alongside `reads(PickLine)`. It cannot declare
+`labels(PickLine::TITLE)` alongside `reads(PickLine::TITLE)`. It cannot declare
 targets or emit an `emitted_key` row.
 
 For nested data, derive `WorthBinaryValue` with
@@ -311,7 +324,7 @@ pub struct Plan {}
 pub struct Tasks;
 
 #[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task))]
+#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
 #[derive(WorthBranch)]
@@ -369,8 +382,8 @@ through the pin.
 
 ```rust
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
-        reads(Seat, Body), uses(Diameter), required)]
+#[worth(producer = "cad.clearance", subject = Seat, output = i64,
+        reads(Seat::{BODY, BORE}), uses(Diameter))]
 pub struct Clearance;
 
 worth_part! {
@@ -1399,7 +1412,7 @@ empty answers in the same disclosure partition as `probe_owned`.
 
 **Reading one input.** Suppose two earlier edits both emit spans covering
 position 5 in a document. Declare an acyclic relation `DependsOn` from edit
-to edit, a ranked producer with `reads(Edit, Span)`, and the interval
+to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`, and the interval
 index `Windows` on its emitted spans. Select an input edit and pass it
 directly to the producer read.
 
@@ -1469,7 +1482,7 @@ reaches: [PickOrder],
 
 Opening the program checks that every relation belongs to one rank rule
 on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
-question. A required producer declares `reads(PickTask)`. Like producer
+question. A required producer declares `reaches(PickOrder)`. Like producer
 adjacency, `ProducerReads::reaches` supports only plain relations. An
 identifiable edge has its own disclosure rules, so including even one
 identifiable relation in `along` refuses the producer before the walk.
@@ -1499,15 +1512,15 @@ spatial index on the emitted rows, including its own rank.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "drawing.mesh", evaluation = fresh, output = u64,
-        reads(Booking, Span), required,
+#[worth(producer = "drawing.mesh", subject = Booking, output = u64,
+        reads(Booking::{AREA, TRACK}), probes(Areas),
         rank = Booking::POSITION, owner = Booking::TRACK)]
 pub struct Mesh;
 ```
 
 A second reader of those same cells can run alongside `Mesh`. Declare
 `uses(Mesh, MassProperties)` on the consumer and call `reads.produced` for
-those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span)` for
+those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span::START)` for
 strictly earlier ranks on the same root. A ranked producer that reads
 its own emitted table sees only earlier ranks.
 
@@ -1586,8 +1599,8 @@ offset, then return the resolved coordinate as an `i64`.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.occupy", evaluation = fresh, output = u64,
-        required, reads(Booking), rank = Booking::POSITION,
+#[worth(producer = "schedule.occupy", subject = Booking, output = u64,
+        uses(ResolveOffset), reads(Booking::AREA), rank = Booking::POSITION,
         owner = Booking::TRACK, footprint = ResolveOffset)]
 pub struct Occupy;
 
@@ -1605,7 +1618,7 @@ materialize inline. The source edge participates in cycle detection
 and longest-path inference.
 
 For an independently authored child use `rank = Booking::POSITION`,
-`owner = Task::BOOKING` and `reads(Task, Booking)`. A projection on
+`owner = Task::BOOKING` and `reads(Task::BOOKING, Booking::START)`. A projection on
 `Booking` covers the child. To refine it, add `footprint = ComputeBounds`
 where `ComputeBounds` produces one value per ranked booking. Register
 `stage_footprint::<Charge>(1, project)` for the child producer `Charge`.
@@ -1636,10 +1649,10 @@ Use `referencing` to name individual prerequisites. A point read or
 `probe_earlier` can consume their later-stage outputs and postings.
 A reference orders the reader but does not filter an index probe by
 publisher. The probe still covers the visible strict prefix of its
-partition. Declare `reads(Edit), reads_earlier(Span)` when an edit reads
+partition. Declare `reads(Edit::POSITION), reads_earlier(Span::START)` when an edit reads
 a downstream writer's spans only at strictly earlier ranks. This keeps
 the disclosure check and avoids a false same-item cycle. Use
-`reads(Edit, Span)` for same-item dependencies.
+`reads(Edit::POSITION, Span::START)` for same-item dependencies.
 
 WORTH finishes every stage in the ready prefix of each partition before
 advancing past a blocked rank. Within that prefix it settles lower stages
@@ -1745,7 +1758,7 @@ Keep bound relations out of `emits(...)`. Only unbound relations accept
 `rows.link` or `draft.relate`.
 
 To read the whole population, leave the consumer unranked. For example,
-`Cut` turns each span into pieces. Declare `reads(Tile, Piece)` on `Fill`
+`Cut` turns each span into pieces. Declare `reads(Tile::TRACK, Piece::START)` on `Fill`
 and register both callbacks normally. The index probe waits for every
 piece and every withdrawal, including a change to an empty range.
 
@@ -2708,7 +2721,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `confined.name_of(id)?` also accepts a directly declared row.
   For discovered IDs add `.with_dynamic_reads()` and use
   `confined.row_dynamic(id)?` or `confined.neighbors_dynamic::<Link>(id, 100)?`.
-  Declare the relation and both endpoints in `reads(..)`. Resolve an
+  Declare the direction with `outgoing(R)` or `incoming(R)`. Resolve an
   owner-relative key with `class_child_keyed::<Child>(owner, key)?` on
   `SnapshotRead` or a dynamic confined reader. Both return an optional
   typed reference. Use `confined.open_blob(id, Doc::BODY, max_bytes, decode)?`

@@ -21,7 +21,7 @@ pub struct Bay {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.count", evaluation = fresh, output = u64, reads(Bay), required)]
+#[worth(producer = "stock.count", subject = Bay, output = u64, reads(Bay::PALLETS))]
 pub struct Count;
 
 #[derive(WorthAction)]

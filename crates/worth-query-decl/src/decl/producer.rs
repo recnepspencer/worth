@@ -4,7 +4,7 @@ use std::any::TypeId;
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-use super::LinkedInput;
+use crate::Read;
 use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity};
 
 /// How a producer's output relates to its inputs. There is no default: the
@@ -76,22 +76,16 @@ pub struct ProducerDecl {
     output_type: TypeId,
     pub(crate) structural_output: bool,
     labels: &'static [FieldId],
-    reads: &'static [&'static str],
-    pub(super) linked: &'static [LinkedInput],
+    reads: &'static [Read],
+    subject: Option<crate::EntityDecl>,
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
     targets: &'static [crate::EntityDecl],
     emission: Option<Emission>,
     memo: Option<MemoFootprint>,
-    required: bool,
     rank: Option<(FieldId, FieldId)>,
-    earlier: &'static [&'static str],
     global: Option<&'static str>,
     footprint: Option<&'static str>,
-    departing: bool,
-    upstream: &'static [&'static str],
-    prefix_outputs: &'static [&'static str],
-    coupled: &'static [&'static str],
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
 }
@@ -111,19 +105,13 @@ impl ProducerDecl {
             structural_output: false,
             labels: &[],
             reads: &[],
-            linked: &[],
+            subject: None,
             emission: None,
             targets: &[],
             memo: None,
-            required: false,
             rank: None,
             footprint: None,
-            earlier: &[],
             global: None,
-            departing: false,
-            upstream: &[],
-            prefix_outputs: &[],
-            coupled: &[],
             reproducibility: Reproducibility::Exact,
             fresh_occurrence: false,
         }
@@ -175,7 +163,7 @@ impl ProducerDecl {
     }
 
     /// The entities, records and relations the producer reads.
-    pub const fn reads(self, reads: &'static [&'static str]) -> Self {
+    pub const fn reads(self, reads: &'static [Read]) -> Self {
         Self { reads, ..self }
     }
 
@@ -226,16 +214,15 @@ impl ProducerDecl {
         }
     }
 
-    /// Settles in the same visible revision as every edit it depends on.
-    pub const fn required(self) -> Self {
-        assert!(
-            !matches!(self.evaluation, Evaluation::MergeOnly),
-            "a merge_only producer settles at merge, so it cannot be required on every edit"
-        );
+    pub const fn subject<E: WorthEntity>(self) -> Self {
         Self {
-            required: true,
+            subject: Some(E::ENTITY),
             ..self
         }
+    }
+
+    pub const fn subject_entity(&self) -> Option<crate::EntityDecl> {
+        self.subject
     }
 
     /// Order a required output by a stored unsigned field within the
@@ -260,7 +247,7 @@ impl ProducerDecl {
         O: FieldType,
     {
         assert!(
-            self.required && matches!(self.evaluation, Evaluation::Fresh),
+            self.is_required() && matches!(self.evaluation, Evaluation::Fresh),
             "rank requires a fresh required producer"
         );
         assert!(
@@ -273,17 +260,17 @@ impl ProducerDecl {
         }
     }
 
-    /// Tables read only on earlier ranks, included in the full read set for disclosure.
-    pub const fn reads_earlier(self, tables: &'static [&'static str]) -> Self {
-        assert!(self.rank.is_some(), "earlier reads require rank");
-        Self {
-            earlier: tables,
-            ..self
-        }
-    }
-
-    pub const fn earlier_tables(&self) -> &'static [&'static str] {
-        self.earlier
+    pub fn earlier_tables(&self) -> Vec<&'static str> {
+        self.manifest()
+            .into_iter()
+            .filter_map(|read| {
+                if let Read::Earlier(f) = read {
+                    Some(f.row())
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// Explicitly serialize this stage across ranks in its partition.
@@ -322,49 +309,39 @@ impl ProducerDecl {
         self.footprint
     }
 
-    pub const fn reads_departing(self) -> Self {
-        Self {
-            departing: true,
-            ..self
-        }
+    pub fn observes_departures(&self) -> bool {
+        self.manifest()
+            .iter()
+            .any(|r| matches!(r, Read::Departing(_)))
     }
-    pub const fn observes_departures(&self) -> bool {
-        self.departing
+    pub fn earlier_outputs(&self) -> Vec<&'static str> {
+        self.manifest()
+            .into_iter()
+            .filter_map(|r| {
+                if let Read::UsesEarlier(p, _) = r {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
-    /// Scalar producer inputs.
-    pub const fn uses(self, upstream: &'static [&'static str]) -> Self {
-        Self { upstream, ..self }
-    }
-
-    /// Outputs consumed only from strictly earlier ranks on this root.
-    pub const fn uses_earlier(self, prefix_outputs: &'static [&'static str]) -> Self {
-        assert!(self.rank.is_some(), "earlier outputs require rank");
-        Self {
-            prefix_outputs,
-            ..self
-        }
-    }
-
-    pub const fn earlier_outputs(&self) -> &'static [&'static str] {
-        self.prefix_outputs
-    }
-
-    pub const fn upstream(&self) -> &'static [&'static str] {
-        self.upstream
+    pub fn upstream(&self) -> Vec<&'static str> {
+        self.manifest()
+            .into_iter()
+            .filter_map(|r| {
+                if let Read::Uses(p, _) = r {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// The authored rank field and owner reference.
     pub const fn rank(&self) -> Option<(FieldId, FieldId)> {
         self.rank
-    }
-
-    /// Settles atomically with the named required producers.
-    pub const fn coupled(self, coupled: &'static [&'static str]) -> Self {
-        assert!(
-            self.required,
-            "declare `required` before coupling required outputs"
-        );
-        Self { coupled, ..self }
     }
 
     pub const fn name(&self) -> &'static str {
@@ -389,8 +366,47 @@ impl ProducerDecl {
         self.output_type == TypeId::of::<T>()
     }
 
-    pub const fn read_set(&self) -> &'static [&'static str] {
-        self.reads
+    fn visit_inputs(&self, mut visit: impl FnMut(Read, bool)) {
+        if let Some((rank, owner)) = self.rank {
+            visit(Read::Rank(rank, owner), false);
+        }
+        Read::visit(self.reads, false, &mut visit);
+    }
+
+    pub(crate) fn sources(&self) -> Vec<(Read, bool)> {
+        let mut sources = Vec::new();
+        self.visit_inputs(|r, included| sources.push((r, included)));
+        sources
+    }
+
+    pub fn manifest(&self) -> Vec<Read> {
+        let mut inputs = Vec::new();
+        self.visit_inputs(|r, _| inputs.push(r));
+        inputs
+    }
+
+    pub fn read_set(&self) -> Vec<&'static str> {
+        let mut rows = Vec::new();
+        if let Some(subject) = self.subject {
+            rows.push(subject.name());
+        }
+        self.visit_inputs(|input, _| input.add_rows(&mut rows));
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    pub fn linked_inputs(&self) -> Vec<crate::LinkedInput> {
+        self.manifest()
+            .into_iter()
+            .filter_map(|r| {
+                if let Read::Linked(l) = r {
+                    Some(*l)
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     /// Shared by the derive's compile-time check and program assembly.
@@ -400,16 +416,11 @@ impl ProducerDecl {
             return None;
         };
         let mut fields = memo.fields();
-        'field: while let [field, rest @ ..] = fields {
-            fields = rest;
-            let mut reads = self.read_set();
-            while let [name, tail @ ..] = reads {
-                if crate::names::same_name(name, field.row()) {
-                    continue 'field;
-                }
-                reads = tail;
+        while let [field, rest @ ..] = fields {
+            if !Read::contains_field(self.reads, *field) {
+                return Some(*field);
             }
-            return Some(*field);
+            fields = rest;
         }
         None
     }
@@ -419,7 +430,7 @@ impl ProducerDecl {
     }
 
     pub const fn is_required(&self) -> bool {
-        self.required
+        self.subject.is_some()
     }
 
     pub const fn reproducibility_posture(&self) -> Reproducibility {
@@ -431,10 +442,6 @@ impl ProducerDecl {
     pub const fn requires_fresh_occurrence(&self) -> bool {
         self.fresh_occurrence
     }
-
-    pub const fn coupled_with(&self) -> &'static [&'static str] {
-        self.coupled
-    }
 }
 
 /// A producer type, whose settled output is a [`WorthProducer::Output`].
@@ -444,12 +451,6 @@ pub trait WorthProducer: 'static {
     const NAME: &'static str;
     type Output: WorthBinaryValue + 'static;
     const PRODUCER: ProducerDecl;
-}
-
-/// The typed prerequisite named by `footprint = Source` on a ranked producer.
-// v2-guard: law-trait
-pub trait StageFootprint: WorthProducer {
-    type Source: WorthProducer;
 }
 
 /// A declared target of the producer's complete keyed output.

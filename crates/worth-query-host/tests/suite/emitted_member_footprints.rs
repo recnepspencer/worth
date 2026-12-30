@@ -79,14 +79,12 @@ pub struct StudNames;
 pub struct Studs;
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.layout", evaluation = fresh, output = u64, reads(Member, Stud),
-        required, emits(Stud), rank = Member::POSITION, owner = Member::FRAME)]
+#[worth(producer = "framing.layout", subject = Member, output = u64, emits(Stud), uses_earlier(Layout), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, BLIND, HOST, PLAN}, Stud::LENGTH))]
 pub struct Layout;
 
 /// Reads only names, a stage after every stud settles.
 #[derive(WorthProducer)]
-#[worth(producer = "framing.trace", evaluation = fresh, output = u64, reads(Member, Stud),
-        required, rank = Member::POSITION, owner = Member::FRAME)]
+#[worth(producer = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
 pub struct Trace;
 
 #[derive(WorthAction)]

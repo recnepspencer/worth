@@ -53,12 +53,12 @@ pub struct Flagged;
 
 /// A doc's weight, settled in the commit that edits it.
 #[derive(WorthProducer)]
-#[worth(producer = "dst.weight", evaluation = fresh, output = i64, reads(Doc), required)]
+#[worth(producer = "dst.weight", subject = Doc, output = i64, reads(Doc::{COST, SIZE}))]
 pub struct Weight;
 
 /// A doc's size as its reader sees it, memoized.
 #[derive(WorthProducer)]
-#[worth(producer = "dst.seen", evaluation = fresh, output = i64, reads(Doc))]
+#[worth(producer = "dst.seen", evaluation = fresh, output = i64, reads(Doc::{COST, SIZE}))]
 pub struct Seen;
 
 #[derive(WorthQuery)]

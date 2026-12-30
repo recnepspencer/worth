@@ -24,7 +24,7 @@ pub struct PreviewPart {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.preview.mesh", evaluation = fresh, output = Vec<u8>, reads(PreviewPart), required)]
+#[worth(producer = "cad.preview.mesh", subject = PreviewPart, output = Vec<u8>, reads(PreviewPart::TAG))]
 pub struct PreviewMesh;
 
 #[derive(WorthAction)]

@@ -35,7 +35,7 @@ pub struct Spin {}
 /// Long enough that its output spills, so a slot that holds one is read
 /// from the media.
 #[derive(WorthProducer)]
-#[worth(producer = "loom.cloth", evaluation = fresh, output = InlineBytes, reads(Thread))]
+#[worth(producer = "loom.cloth", evaluation = fresh, output = InlineBytes, reads(Thread::SIZE))]
 pub struct Cloth;
 
 worth_program! {

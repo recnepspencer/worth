@@ -18,8 +18,7 @@ pub struct Values;
 #[worth(action = "schedule.change", writes(Track, Booking, Task))]
 pub struct Change {}
 #[derive(WorthProducer)]
-#[worth(producer="schedule.price",evaluation=fresh,output=Vec<u64>,reads(Task,Booking),required,emits(Marker),
- rank=Booking::POSITION,owner=Task::BOOKING,footprint=global("pricing can scan every earlier task on the track"))]
+#[worth(producer="schedule.price", subject = Task, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Task::BOOKING, footprint=global("pricing can scan every earlier task on the track"), reads(Task::{BOOKING, TRACK, VALUE}, Booking::START), probes_earlier(Values))]
 pub struct Price;
 
 worth_program! {
@@ -330,12 +329,10 @@ fn a_parent_move_alone_crosses_the_indexed_prefix() -> Result<(), Error> {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.bounds",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.bounds", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::END))]
 pub struct Bounds;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.charge",evaluation=fresh,output=u64,reads(Task,Booking),required,
- rank=Booking::POSITION,owner=Task::BOOKING,footprint=Bounds)]
+#[worth(producer="schedule.charge", subject = Task, output=u64, rank=Booking::POSITION, owner=Task::BOOKING, footprint=Bounds, reads(Task::VALUE, Booking::{END, START}))]
 pub struct Charge;
 worth_program! {
     pub struct Charges;

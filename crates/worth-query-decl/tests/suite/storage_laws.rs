@@ -179,19 +179,19 @@ fn a_query_never_orders_or_filters_by_a_field_kept_aside() {
 #[test]
 fn a_required_producer_is_fresh_unsealed_and_discloses_like_what_it_reads() {
     const PRICED: ProducerDecl = ProducerDecl::new::<u32>("store.priced", 1, Evaluation::Fresh)
-        .reads(&["store.bin"])
-        .required();
+        .subject::<Bin>()
+        .reads(&[worth_query_decl::Read::Field(Bin::PIN.id())]);
     const SECRET: ProgramParts = ProgramParts::new()
         .entities(&[Bin::ENTITY])
         .producers(&[PRICED]);
     refused_as(&SECRET, "store.priced", "a secret field");
     const LABELS: ProducerDecl = ProducerDecl::new::<u32>("store.labels", 1, Evaluation::Fresh)
-        .reads(&["store.label"])
-        .required();
+        .subject::<Label>()
+        .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
     const STALE: ProducerDecl =
         ProducerDecl::new::<u32>("store.stale", 1, Evaluation::HistoryDependent)
-            .reads(&["store.label"])
-            .required();
+            .subject::<Label>()
+            .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
     const STALE_PARTS: ProgramParts = ProgramParts::new()
         .entities(&[Label::ENTITY])
         .producers(&[STALE]);
@@ -364,12 +364,11 @@ fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages
         .indexes(&[BY_RANK]);
     refused_as(&INDEXED, "store.by_rank", "record");
     const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1, Evaluation::Fresh)
-        .reads(&["store.label"])
-        .required();
+        .subject::<Label>()
+        .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
     const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1, Evaluation::Fresh)
-        .reads(&["store.label"])
-        .required()
-        .uses(&["store.missing"]);
+        .subject::<Label>()
+        .reads(&[worth_query_decl::Read::Uses("store.missing", "store.label")]);
     const STAGES: ProgramParts = ProgramParts::new()
         .entities(&[Label::ENTITY])
         .producers(&[FIRST, LATER]);
@@ -411,12 +410,10 @@ fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
     pub struct Includes;
 
     const WRITE: ProducerDecl = ProducerDecl::new::<u32>("store.write", 1, Evaluation::Fresh)
-        .reads(&["store.list"])
-        .required()
+        .subject::<List>()
         .emits::<Line>();
     const LINK: ProducerDecl = ProducerDecl::new::<u32>("store.link", 1, Evaluation::Fresh)
-        .reads(&["store.list"])
-        .required()
+        .subject::<List>()
         .emits::<Includes>()
         .targets(&[Line::ENTITY]);
     const PARTS: ProgramParts = ProgramParts::new()

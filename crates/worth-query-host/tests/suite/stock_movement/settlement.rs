@@ -277,7 +277,7 @@ pub struct Pick;
 pub struct Place {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.print", evaluation = fresh, output = u64, reads(Order,Rack), required, emits(Ticket))]
+#[worth(producer = "stock.print", subject = Order, output = u64, emits(Ticket), reads(Order::RACK, Rack::WAREHOUSE))]
 pub struct Print;
 
 worth_program! {

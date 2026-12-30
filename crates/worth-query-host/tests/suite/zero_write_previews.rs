@@ -52,7 +52,7 @@ pub struct Sheet {
 
 /// A sheet's rendering: `size` bytes, out of line past one page.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.render", evaluation = fresh, output = Vec<u8>, reads(Sheet), required)]
+#[worth(producer = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
 pub struct Render;
 
 #[derive(WorthAction)]

@@ -7,7 +7,7 @@ use super::*;
 pub struct Contains;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.wrap", evaluation = fresh, output = u64, reads(Warehouse), required, emits(Case))]
+#[worth(producer = "storage.wrap", subject = Warehouse, output = u64, emits(Case), reads(Warehouse::REVISION))]
 pub struct Wrap;
 
 #[derive(WorthAction)]
@@ -97,11 +97,11 @@ pub struct Packed;
 pub struct SharedCases;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.pack_case", evaluation = fresh, output = u64, reads(Shelf), required, emits(SharedCase))]
+#[worth(producer = "storage.pack_case", subject = Shelf, output = u64, emits(SharedCase), reads(Shelf::NUMBER))]
 pub struct PackCase;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.fill_case", evaluation = fresh, output = u64, reads(SharedCase), required, emits(Parcel))]
+#[worth(producer = "storage.fill_case", subject = SharedCase, output = u64, emits(Parcel), reads(SharedCase::NUMBER))]
 pub struct FillCase;
 
 #[derive(WorthAction)]

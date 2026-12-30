@@ -15,12 +15,11 @@ pub struct Seat {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
-        reads(Seat, Body), uses(Diameter), required)]
+#[worth(producer = "cad.clearance", subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
 pub struct Clearance;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.quote", evaluation = fresh, output = Vec<u8>, reads(Body))]
+#[worth(producer = "cad.quote", evaluation = fresh, output = Vec<u8>, reads(Body::COST))]
 pub struct Quote;
 
 worth_part! {

@@ -6,8 +6,7 @@ use std::sync::OnceLock;
 use worth_query_host::{PreparedPreview, SnapshotRead};
 
 #[derive(WorthProducer)]
-#[worth(producer="document.summarize",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="document.summarize", subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
 pub struct Summarize;
 
 worth_program! {

@@ -61,72 +61,51 @@ pub struct PartOf;
 pub struct Parts;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.feature", evaluation = fresh, output = u64,
-    reads(Contribution), required, emits(FeatureRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover))]
+#[worth(producer = "cut.feature", subject = Contribution, output = u64, emits(FeatureRow), rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover), reads(Contribution::POSITION))]
 pub struct Feature;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.discover", evaluation = fresh, output = u64,
-    reads(Contribution), required, emits(Discovery),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature))]
+#[worth(producer = "cut.discover", subject = Contribution, output = u64, emits(Discovery), rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature), reads(Contribution::POSITION))]
 pub struct Discover;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.influence", evaluation = fresh, output = u64,
-    reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover))]
+#[worth(producer = "cut.influence", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover), reads(Contribution::POSITION))]
 pub struct Influence;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.instance", evaluation = fresh, output = u64,
-    reads(Contribution), required, emits(Part, PartOf),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence)]
+#[worth(producer = "cut.instance", subject = Contribution, output = u64, emits(Part, PartOf), rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence, reads(Contribution::POSITION), uses(Influence))]
 pub struct Instance;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.evaluate_member", evaluation = fresh, output = u64,
-    reads(Part), required, emits(ResultRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME)]
+#[worth(producer = "cut.evaluate_member", subject = Part, output = u64, emits(ResultRow), rank = Contribution::POSITION, owner = Contribution::FRAME, reads(Part::POSITION))]
 pub struct EvaluateMember;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.member_summary", evaluation = fresh, output = u64,
-    reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember))]
+#[worth(producer = "cut.member_summary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember), reads(Part::POSITION), outgoing(PartOf))]
 pub struct MemberSummary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.project_member_boundary", evaluation = fresh, output = u64,
-    reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance))]
+#[worth(producer = "cut.project_member_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
 pub struct ProjectMemberBoundary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.named_support", evaluation = fresh, output = u64,
-    reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance))]
+#[worth(producer = "cut.named_support", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
 pub struct NamedSupport;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.project_boundary", evaluation = fresh, output = u64,
-    reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary))]
+#[worth(producer = "cut.project_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary), reads(Part::POSITION), outgoing(PartOf))]
 pub struct ProjectBoundary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.partition", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Stud))]
+#[worth(producer = "cut.partition", subject = Frame, output = u64, emits(Stud))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.publish", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Peg))]
+#[worth(producer = "cut.publish", subject = Frame, output = u64, emits(Peg))]
 pub struct Publish;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.name_cell", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Tag))]
+#[worth(producer = "cut.name_cell", subject = Frame, output = u64, emits(Tag))]
 pub struct NameCell;
 
 worth_program! {

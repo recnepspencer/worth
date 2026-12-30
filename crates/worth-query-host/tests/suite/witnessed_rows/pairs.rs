@@ -80,7 +80,7 @@ pub struct FindNear;
 
 /// What a page of near blocks holds.
 #[derive(WorthProducer)]
-#[worth(producer = "floor.found", evaluation = fresh, output = u64, reads(Near))]
+#[worth(producer = "floor.found", evaluation = fresh, output = u64, reads(Near::LEFT))]
 pub struct Found;
 
 #[derive(WorthAction)]

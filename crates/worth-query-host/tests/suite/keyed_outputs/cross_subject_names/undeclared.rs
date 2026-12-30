@@ -63,8 +63,7 @@ impl Probe {
 // The reader depends on the final parcel names. A writer cannot read its
 // own current population to decide which rows to emit.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.inspector", evaluation = fresh, output = u64,
-        reads(Shelf, Parcel), required)]
+#[worth(producer = "storage.inspector", subject = Shelf, output = u64, reads(Shelf::{NUMBER, PARCELS}, Parcel::SHELF), names(ParcelNames, Forged))]
 pub struct Inspector;
 
 worth_program! {

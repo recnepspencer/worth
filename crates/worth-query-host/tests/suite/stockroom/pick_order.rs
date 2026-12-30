@@ -64,11 +64,10 @@ struct Unlisted;
 )]
 pub struct Edit {}
 #[derive(WorthProducer)]
-#[worth(producer="stock.ready", evaluation=fresh,output=bool,reads(PickTask),required,
-rank=PickTask::RANK,owner=PickTask::WAVE)]
+#[worth(producer="stock.ready", subject = PickTask, output=bool, rank=PickTask::RANK, owner=PickTask::WAVE, reads(PickTask::START), reaches(PickOrder, One))]
 pub struct Ready;
 #[derive(WorthProducer)]
-#[worth(producer="stock.order_answer",evaluation=fresh,output=bool,reads(PickTask,AuthoredBefore,AisleBefore))]
+#[worth(producer="stock.order_answer", evaluation=fresh, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore))]
 pub struct Answer;
 
 worth_program! {

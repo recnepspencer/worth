@@ -6,13 +6,11 @@ use worth_query_host::{ProducerReads, RowSet, Unproduced};
 pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.area",evaluation=fresh,output=SpatialBox<2>,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.area", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
 pub struct ResolveArea;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.reserve",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,footprint=ResolveArea)]
+#[worth(producer="schedule.reserve", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=ResolveArea, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(ResolveArea))]
 pub struct Reserve;
 
 worth_program! {

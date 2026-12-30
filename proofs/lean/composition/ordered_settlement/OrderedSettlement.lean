@@ -5,6 +5,17 @@ import SignalEquiv
 import PostCheckpointEquivalence
 
 /- Assumptions & Code-Path Map
+System guarantee: released_policy_dominates bounds every declared input of
+an admitted producer, including reusable read sets. The declaration fold in
+crates/worth-query-decl/src/program/storage.rs (fed) supplies the policies
+of direct fields, included fields and upstream outputs at convergence.
+The rank abstraction distinguishes open, gated and secret. Distinct gates
+are checked by stricter in crates/worth-authz/src/kernel/policy_fold.rs,
+outside this rank abstraction. The releaseVector reader in
+crates/worth-query-host/tests/suite/bank_world/holds.rs::release_vector_distinguishes_selected_siblings_sets_and_row_existence
+exercises selection beside a secret, set inclusion and secret refusal.
+Mutants drop the included inputs, admit secrets or release gated emissions.
+
 System guarantee: row_readers_and_scalar_readers_are_scratch proves that a
 settled producer refreshes both views and installs its new operand, while
 only a changed scalar runs the scalar reader. Revisions may coincide.
@@ -231,4 +242,39 @@ def completionVector : List Nat := [2,1,0]
 theorem completion_vector :
     canRead 0 0 1 = false ∧ canRead 0 1 0 = false ∧ canRead 1 0 0 = false ∧
     [2,1,0].filter (fun _ => canRead 0 0 0) = completionVector := by decide
+/-- At the fixed point each upstream policy is itself an input. -/
+def release (direct included : List Nat) (emits : Bool) : Option Nat :=
+  let gate := (direct ++ included).foldl max 0
+  if gate < 2 && (!emits || gate == 0) then some gate else none
+
+private theorem dominates (xs : List Nat) (start : Nat) :
+    start ≤ xs.foldl max start ∧ ∀ x ∈ xs, x ≤ xs.foldl max start := by
+  induction xs generalizing start with
+  | nil => simp
+  | cons a xs ih =>
+    obtain ⟨h, rest⟩ := ih (max start a)
+    simp only [List.foldl_cons, List.mem_cons]
+    exact ⟨Nat.le_trans (Nat.le_max_left _ _) h, fun x hx => hx.elim
+      (fun e => e.symm ▸ Nat.le_trans (Nat.le_max_right _ _) h) (rest x)⟩
+
+theorem released_policy_dominates (direct included : List Nat) (emits : Bool) (out : Nat)
+    (ok : release direct included emits = some out) :
+    out < 2 ∧ (emits = true → out = 0) ∧
+    ∀ x ∈ direct ++ included, x ≤ out := by
+  unfold release at ok
+  dsimp only at ok
+  split at ok
+  · rename_i condition
+    cases ok
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at condition
+    exact ⟨condition.1, fun e => by simpa [e] using condition.2, (dominates _ _).2⟩
+  · contradiction
+
+def releaseVector : List Nat := [0,1,3,3,3]
+def releases : List Nat :=
+  [release [0] [] false, release [0] [1] false, release [2] [] false,
+   release [] [2] false, release [] [1] true].map (fun x => x.getD 3)
+
+theorem release_vector : releases = releaseVector := by decide
+
 end OrderedSettlement

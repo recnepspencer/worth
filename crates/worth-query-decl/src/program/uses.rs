@@ -188,7 +188,11 @@ pub(super) fn check_uses(
         (index.declared_name(), index.on(), keys)
     });
     for producer in parts.producers {
-        for name in producer.upstream().iter().chain(producer.earlier_outputs()) {
+        for name in producer
+            .upstream()
+            .iter()
+            .chain(&producer.earlier_outputs())
+        {
             if !parts
                 .producers
                 .iter()
@@ -354,10 +358,10 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
     if producer.read_set().is_empty() {
         return Err(Error::invalid(
             producer.name(),
-            "a producer declares what it reads: `reads(Entity, ...)`",
+            "declare a field in `reads(Entity::FIELD)`",
         ));
     }
-    for &row in producer.read_set() {
+    for row in producer.read_set() {
         if !producer.is_required() && catalog.parts.settled.iter().any(|d| d.name() == row) {
             continue;
         }
@@ -371,24 +375,6 @@ fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), 
                 field.row()
             ),
         ));
-    }
-    for &partner in producer.coupled_with() {
-        let coupled = catalog
-            .parts
-            .producers
-            .iter()
-            .find(|candidate| candidate.name() == partner)
-            .ok_or_else(|| Error::Undeclared {
-                by: producer.name().to_owned(),
-                missing: partner.to_owned(),
-                list: "producers",
-            })?;
-        if !coupled.is_required() || !coupled.coupled_with().contains(&producer.name()) {
-            return Err(Error::invalid(
-                producer.name(),
-                format!("coupled outputs settle together, so `{partner}` must be required and coupled back"),
-            ));
-        }
     }
     Ok(())
 }

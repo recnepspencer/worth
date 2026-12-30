@@ -11,6 +11,9 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("producer: fold whole row", "authz", "policy_fold.rs", "if direct || included { policy }", "if true { policy }"),
+    ("producer: omit included read set", "authz", "policy_fold.rs", "if direct || included { policy }", "if direct { policy }"),
+    ("producer: emit from gated inputs", "authz", "policy_fold.rs", "if emits && !matches!", "if false && !matches!"),
     ("codec: span end overflows past the input", "value_codec", "mod.rs",
      "if at <= total && length <= total - at {", "if at <= total {"),
     ("codec: forged count admitted beyond the remaining bytes", "value_codec", "mod.rs",

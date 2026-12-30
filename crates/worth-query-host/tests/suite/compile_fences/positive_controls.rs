@@ -496,7 +496,7 @@ fn structural_labels_and_nested_typed_values_compile() {
         points: BoundedVec<Option<Point>, 8>,
     }
     #[derive(WorthProducer)]
-    #[worth(producer="stock.show",evaluation=fresh,output=bool,reads(Pick),labels(Pick::TITLE))]
+    #[worth(producer="stock.show", evaluation=fresh, output=bool, labels(Pick::TITLE), reads(Pick::TITLE))]
     struct Show;
     fn admitted<T: AdmittedIn<Structural>>() {}
     admitted::<BoundedVec<Option<Point>, 8>>();

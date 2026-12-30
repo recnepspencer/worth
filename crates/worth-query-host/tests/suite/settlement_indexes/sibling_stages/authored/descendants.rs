@@ -1,12 +1,10 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.expand",evaluation=fresh,output=u64,reads(Marker),required,
- emits(Segment),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.expand", subject = Marker, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::TIME))]
 pub struct Expand;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.compare",evaluation=fresh,output=Vec<u64>,reads(Segment),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.compare", subject = Segment, output=Vec<u64>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes_earlier(Cover))]
 pub struct Compare;
 
 worth_program! {
@@ -14,7 +12,7 @@ worth_program! {
     name:"schedule.pipeline",
     entities:[Track,Booking,Task,Marker,Segment],
     queries:[Segments],
-    indexes:[Cover],
+    indexes:[Cover,Values],
     actions:[Change],
     producers:[Price,Expand,Compare],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),

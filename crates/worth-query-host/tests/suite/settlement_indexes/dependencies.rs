@@ -1,15 +1,15 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.length",evaluation=fresh,output=u64,reads(Track),required)]
+#[worth(producer="calendar.length", subject = Track, output=u64, reads(Track::SUPPORT))]
 pub struct Length;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.allocate",evaluation=fresh,output=u64,reads(Track),uses(Length),required,emits(Span))]
+#[worth(producer="calendar.allocate", subject = Track, output=u64, uses(Length), emits(Span), reads(Track::SUPPORT))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.count",evaluation=fresh,output=u64,reads(Track,Span),required)]
+#[worth(producer="calendar.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 
 #[derive(WorthAction)]
@@ -85,15 +85,15 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
 pub struct BookingStarts;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.length",evaluation=fresh,output=u64,reads(Booking),required)]
+#[worth(producer="authored.length", subject = Booking, output=u64, reads(Booking::{END, START}))]
 pub struct BookingLength;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.allocate",evaluation=fresh,output=u64,reads(Booking),uses(BookingLength),required,emits(Span))]
+#[worth(producer="authored.allocate", subject = Booking, output=u64, uses(BookingLength), emits(Span), reads(Booking::START))]
 pub struct AllocateFromBooking;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.count",evaluation=fresh,output=u64,reads(Track,Span),required)]
+#[worth(producer="authored.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct CountSpans;
 
 #[derive(WorthAction)]

@@ -107,11 +107,11 @@ impl GroupIndex for TwinWeightSum {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.heaviest", evaluation = fresh, output = i64, reads(Drawer, Card), required)]
+#[worth(producer = "desk.heaviest", subject = Drawer, output = i64, reads(Drawer::LABEL, Card::WEIGHT), probes(ByWeight))]
 pub struct Heaviest;
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.tags", evaluation = fresh, output = u64, reads(Drawer), required, emits(Tag))]
+#[worth(producer = "desk.tags", subject = Drawer, output = u64, emits(Tag), reads(Drawer::LABEL))]
 pub struct Tags;
 
 impl Emits<TwinTag> for Tags {}

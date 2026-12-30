@@ -42,7 +42,7 @@ pub struct File {}
 
 /// The hours of the tickets the reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "shop.hours", evaluation = fresh, output = i64, reads(Ticket))]
+#[worth(producer = "shop.hours", evaluation = fresh, output = i64, reads(Ticket::DESK))]
 pub struct Hours;
 
 worth_program! {

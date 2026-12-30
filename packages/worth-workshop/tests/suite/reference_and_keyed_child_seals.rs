@@ -78,8 +78,7 @@ pub struct Bundle {
 pub struct Plugin;
 
 #[derive(WorthProducer)]
-#[worth(producer = "parts.geometry", evaluation = fresh, output = u64, required,
-    reads(Definition), linked(Plugin, Bundle::MANIFEST))]
+#[worth(producer = "parts.geometry", subject = Definition, output = u64, linked(Plugin, Bundle::MANIFEST), reads(Definition::{PRIVATE, SLUG}))]
 pub struct Geometry;
 
 #[derive(WorthAction)]

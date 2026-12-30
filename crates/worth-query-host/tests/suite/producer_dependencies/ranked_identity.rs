@@ -8,13 +8,11 @@ use worth_query_decl::{worth_program, BranchAuthorization, Footprint, RebacPolic
 use worth_query_host::{Error, Home, HomeBuilder, RamDisk, RamMedia};
 
 #[derive(WorthProducer)]
-#[worth(producer = "plan.extent", evaluation = fresh, output = u64, reads(Card), required,
-    rank = Card::POSITION, owner = Card::DRAWER)]
+#[worth(producer = "plan.extent", subject = Card, output = u64, rank = Card::POSITION, owner = Card::DRAWER, reads(Card::POSITION))]
 pub struct Extent;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plan.place", evaluation = fresh, output = u64, reads(Card), required,
-    rank = Card::POSITION, owner = Card::DRAWER, footprint = Extent)]
+#[worth(producer = "plan.place", subject = Card, output = u64, rank = Card::POSITION, owner = Card::DRAWER, footprint = Extent, reads(Card::POSITION))]
 pub struct Place;
 
 worth_program! {
@@ -90,8 +88,7 @@ fn a_stage_projection_cannot_cover_an_unbound_root_producer() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "plan.audit", evaluation = fresh, output = u64, reads(Card), required,
-    rank = Card::POSITION, owner = Card::DRAWER, footprint = global("inspect every card in the drawer"))]
+#[worth(producer = "plan.audit", subject = Card, output = u64, rank = Card::POSITION, owner = Card::DRAWER, footprint = global("inspect every card in the drawer"), reads(Card::POSITION))]
 pub struct Audit;
 worth_program! {
     pub struct Siblings;

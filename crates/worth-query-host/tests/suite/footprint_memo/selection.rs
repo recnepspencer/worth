@@ -20,7 +20,7 @@ pub struct Item {
 pub struct KitLine;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.codes", evaluation = fresh, output = u64, reads(Item, KitLine), memo(Item::SKU))]
+#[worth(producer = "stock.codes", evaluation = fresh, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
 pub struct Codes;
 
 #[derive(WorthAction)]
@@ -256,19 +256,19 @@ pub struct Ordered {}
 pub struct Projected {}
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.price", evaluation=fresh, output=u64, reads(Bin), memo(Bin::PRICE,Bin::AREA))]
+#[worth(producer="stock.price", evaluation=fresh, output=u64, memo(Bin::PRICE,Bin::AREA), reads(Bin::{PRICE, AREA}))]
 pub struct Price;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.qty", evaluation=fresh, output=u64, reads(Item), required, linked(Located,Bin::QUANTITY))]
+#[worth(producer="stock.qty", subject = Item, output=u64, linked(Located,Bin::QUANTITY), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Qty;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.inventory", evaluation=fresh, output=u64, reads(Item), required, linked(Located,Bin::COUNT))]
+#[worth(producer="stock.inventory", subject = Item, output=u64, linked(Located,Bin::COUNT), reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Inventory;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.audit", evaluation=fresh, output=u64, reads(Item))]
+#[worth(producer="stock.audit", evaluation=fresh, output=u64, reads(Item::{SKU, TARE_GRAMS}))]
 pub struct Audit;
 
 #[derive(WorthAction)]

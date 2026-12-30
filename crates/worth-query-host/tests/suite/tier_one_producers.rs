@@ -26,23 +26,21 @@ pub struct Panel {
 
 /// A panel's area, settled with its perimeter.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.area", evaluation = fresh, output = i64, reads(Panel), required,
-        coupled(Perimeter))]
+#[worth(producer = "sheet.area", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Area;
 
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.measure", evaluation = fresh, output = i64, reads(Panel))]
+#[worth(producer = "sheet.measure", evaluation = fresh, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct Measure;
 
 /// A panel's perimeter; a negative one refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.perimeter", evaluation = fresh, output = i64, reads(Panel), required,
-        coupled(Area))]
+#[worth(producer = "sheet.perimeter", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Perimeter;
 
 /// A panel's cost per unit of area; an empty panel refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.unit_price", evaluation = fresh, output = i64, reads(Panel), required)]
+#[worth(producer = "sheet.unit_price", subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct UnitPrice;
 
 /// Edits panels.
@@ -70,8 +68,7 @@ pub struct RateCard {
 /// A panel's price from a rate card: it reads another entity's rows, whose
 /// scope its output, disclosed with the panel, would not carry.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.list_price", evaluation = fresh, output = i64,
-        reads(Panel, RateCard), required)]
+#[worth(producer = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH, RateCard::RATE))]
 pub struct ListPrice;
 
 worth_program! {
@@ -91,9 +88,13 @@ pub struct Locker {
     pub code: Option<SecretField<BoundedString<16>>>,
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Locker::CODE))]
+pub struct LockerCode;
+
 /// Whether a locker is locked: it reads the secret code.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.locked", evaluation = fresh, output = i64, reads(Locker), required)]
+#[worth(producer = "sheet.locked", subject = Locker, output = i64, includes(LockerCode))]
 pub struct Locked;
 
 worth_program! {
@@ -231,7 +232,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
 }
 
 #[test]
-fn coupled_outputs_settle_together_or_not_at_all() {
+fn required_outputs_settle_together_or_not_at_all() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     editor
@@ -290,7 +291,7 @@ fn a_home_missing_a_required_producer_never_opens() {
 fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let (home, editor) = sheet();
     let id = insert(&editor, (3, 4));
-    // The outputs read the sensitive cost, so each is sensitive itself.
+    // Only the unit price reads cost. Area remains visible beside it.
     let viewer = principal(&home, "viewer", VIEWER);
     let seen = viewer.pin().unwrap();
     assert_eq!(seen.view(id).unwrap().cost, Disclosed::Withheld);
@@ -304,10 +305,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
         ),
         "{withheld}"
     );
-    assert!(matches!(
-        seen.produced::<Area, Panel>(id),
-        Err(Error::Withheld { .. })
-    ));
+    assert_eq!(seen.produced::<Area, Panel>(id).unwrap(), Some(12));
     // A stranger sees neither the row nor its output: hidden is absent.
     let stranger = principal(&home, "stranger", &[]);
     let hidden = stranger.pin().unwrap().produced::<Area, Panel>(id);

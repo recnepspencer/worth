@@ -36,14 +36,11 @@ pub struct Shavings;
 
 /// Ranked and scalar: it emits nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "planing.measure", evaluation = fresh, output = u64, reads(Plank),
-        required, rank = Plank::POSITION, owner = Plank::BENCH)]
+#[worth(producer = "planing.measure", subject = Plank, output = u64, rank = Plank::POSITION, owner = Plank::BENCH, reads(Plank::WIDTH))]
 pub struct Measure;
 
 #[derive(WorthProducer)]
-#[worth(producer = "planing.plane", evaluation = fresh, output = u64,
-        reads(Plank, Shaving), required, emits(Shaving), rank = Plank::POSITION,
-        owner = Plank::BENCH, uses(Measure))]
+#[worth(producer = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
 pub struct Plane;
 
 #[derive(WorthAction)]

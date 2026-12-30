@@ -15,22 +15,19 @@ pub struct Gap;
 pub struct Source;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.label",evaluation=fresh,output=u64,reads(Marker),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="calendar.label", subject = Marker, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::{TIME, TRACK}), probes(Moments))]
 pub struct Label;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.boundaries",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span,Marker,Source),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="calendar.boundaries", subject = Booking, output=u64, emits(Span,Marker,Source), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, POSITION, START}))]
 pub struct Boundaries;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.partition",evaluation=fresh,output=u64,reads(Marker,Span,Segment,Source),uses(Label),required,
- emits(Segment,Gap))]
+#[worth(producer="calendar.partition", subject = Marker, output=u64, uses(Label), emits(Segment,Gap), reads(Marker::{TIME, TRACK}, Span::END, Segment::{END, START}), outgoing(Source), probes(Moments, Windows))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.coverage",evaluation=fresh,output=Vec<i64>,reads(Marker,Segment,Gap),required)]
+#[worth(producer="calendar.coverage", subject = Marker, output=Vec<i64>, reads(Segment::{END, START}), outgoing(Gap))]
 pub struct Coverage;
 
 worth_program! {

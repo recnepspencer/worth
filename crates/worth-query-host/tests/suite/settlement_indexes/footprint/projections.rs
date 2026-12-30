@@ -12,8 +12,7 @@ pub struct Piece {
 #[worth(index="formula.windows",on=Piece,ordered(end))]
 pub struct Ends;
 #[derive(WorthProducer)]
-#[worth(producer="formula.place",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Piece),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="formula.place", subject = Booking, output=u64, emits(Piece), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::START))]
 pub struct Place;
 worth_program! {
     pub struct Layout;

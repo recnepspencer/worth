@@ -52,8 +52,7 @@ pub struct ScheduleOrder;
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.slot", evaluation = fresh, output = u64, reads(Task), required,
-    rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"))]
+#[worth(producer = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::{POSITION, PREVIOUS}), reaches(ScheduleOrder))]
 pub struct Slot;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {

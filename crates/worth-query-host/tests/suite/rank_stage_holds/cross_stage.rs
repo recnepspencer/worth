@@ -22,9 +22,11 @@ pub struct Lengths;
 pub struct Annotate {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.lift", evaluation = fresh, output = u64,
-        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME, footprint = Layout)]
+#[worth(producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
+pub struct Layout;
+
+#[derive(WorthProducer)]
+#[worth(producer = "rigging.lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct Lift;
 
 worth_program! {
@@ -58,27 +60,19 @@ worth_program! {
 pub struct Sizes;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.scout", evaluation = fresh, output = u64,
-        reads(Member, Tag), reads_earlier(Peg), required, emits(Tag), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.scout", subject = Member, output = u64, emits(Tag), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Peg::FRAME), probes_earlier(Lengths))]
 pub struct Scout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.scouted_layout", evaluation = fresh, output = u64,
-        reads(Member, Stud, Tag), uses(Scout), required, emits(Stud), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.scouted_layout", subject = Member, output = u64, uses(Scout), emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH, Tag::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.late_raise", evaluation = fresh, output = u64,
-        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.late_raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct LateRaise;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.late_lift", evaluation = fresh, output = u64,
-        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME, footprint = ScoutedLayout)]
+#[worth(producer = "rigging.late_lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = ScoutedLayout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct LateLift;
 
 worth_program! {

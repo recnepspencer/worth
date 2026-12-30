@@ -5,13 +5,11 @@ use super::*;
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.count",evaluation=fresh,output=u64,reads(Inspection,Track),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="schedule.count", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Inspection::TIME, Track::CALENDAR), outgoing(AssignedTo))]
 pub struct Count;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.allocate",evaluation=fresh,output=u64,reads(Inspection,Track),required,
- emits(AssignedTo),rank=Booking::POSITION,owner=Booking::TRACK, uses(Count))]
+#[worth(producer="schedule.allocate", subject = Inspection, output=u64, emits(AssignedTo), rank=Booking::POSITION, owner=Booking::TRACK, uses(Count), reads(Inspection::{TIME, TRACK}, Track::CALENDAR), incoming(AssignedTo))]
 pub struct Allocate;
 
 worth_program! {

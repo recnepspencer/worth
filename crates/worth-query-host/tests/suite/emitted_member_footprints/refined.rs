@@ -19,13 +19,11 @@ pub struct Line {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.offset", evaluation = fresh, output = u64, reads(Line), required,
-        rank = Line::POSITION, owner = Line::SHEET)]
+#[worth(producer = "framing.offset", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.dimension", evaluation = fresh, output = u64, reads(Line),
-        required, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset)]
+#[worth(producer = "framing.dimension", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {

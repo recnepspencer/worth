@@ -57,7 +57,7 @@
 //! #[worth(relation = "ledger.next", from = Payment, to = Payment, max_out = 1, on_delete = block)]
 //! pub struct Next;
 //! #[derive(WorthProducer)]
-//! #[worth(producer = "ledger.schedule", evaluation = fresh, output = u64, reads(Loan), required, emits(Payment))]
+//! #[worth(producer = "ledger.schedule", subject = Loan, output = u64, emits(Payment))]
 //! pub struct Schedule;
 //! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), Unproduced> {
 //!     let last = rows.target::<Payment>(Month(loan, 2))?;

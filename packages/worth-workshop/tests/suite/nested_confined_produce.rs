@@ -42,11 +42,11 @@ struct Position {
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.weight",evaluation=fresh,output=u64,reads(Occurrence,Member),memo(Occurrence::WEIGHT))]
+#[worth(producer="assembly.weight", evaluation=fresh, output=u64, memo(Occurrence::WEIGHT), reads(Occurrence::WEIGHT), outgoing(Member))]
 pub struct Weight;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.position",evaluation=fresh,output=u64,reads(Occurrence),required)]
+#[worth(producer="assembly.position", subject = Occurrence, output=u64, reads(Occurrence::TRANSFORM))]
 pub struct Placed;
 
 worth_program! {

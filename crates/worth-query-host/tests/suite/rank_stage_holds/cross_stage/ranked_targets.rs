@@ -14,13 +14,11 @@ pub struct Member {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.scout",evaluation=fresh,output=u64,reads(Member,Tag),
-    reads_earlier(Stud),required,emits(Tag),rank=Member::POSITION,owner=Member::FRAME)]
+#[worth(producer="assembly.scout", subject = Member, output=u64, emits(Tag), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Stud::FRAME))]
 pub struct Scout;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.scouted_layout",evaluation=fresh,output=u64,reads(Member,Tag,Stud),
-    uses(Scout),required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+#[worth(producer="assembly.scouted_layout", subject = Member, output=u64, uses(Scout), emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME, Stud::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
 #[derive(WorthAction)]
@@ -174,13 +172,11 @@ pub struct Bookmark;
 pub struct Notes;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.layout",evaluation=fresh,output=u64,reads(Member),
-    required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+#[worth(producer="assembly.layout", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::BIAS))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.annotate",evaluation=fresh,output=u64,reads(Frame),
-    required,emits(Note),targets(Stud))]
+#[worth(producer="assembly.annotate", subject = Frame, output=u64, emits(Note), targets(Stud), reads(Frame::REVISION))]
 pub struct Annotate;
 
 #[derive(WorthAction)]

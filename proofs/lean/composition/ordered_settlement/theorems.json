@@ -1,6 +1,8 @@
 {
   "imports": ["OrderedSettlement"],
   "theorems": [
+    {"name": "OrderedSettlement.released_policy_dominates", "type": "open OrderedSettlement in ∀ (direct included : List Nat) (emits : Bool) (out : Nat), release direct included emits = some out → out < 2 ∧ (emits = true → out = 0) ∧ ∀ x ∈ direct ++ included, x ≤ out"},
+    {"name": "OrderedSettlement.release_vector", "type": "OrderedSettlement.releases = OrderedSettlement.releaseVector"},
     {"name": "OrderedSettlement.route_read", "type": "∀ (c : SettlementPlan.Component), SettlementPlan.accepts c = true → (¬ ∀ v ∈ c.members, c.formula v = true) → ∀ (e : SettlementPlan.Edge), e ∈ c.edges → ∀ (w r stride : Nat), (if e.earlier then w < r else w ≤ r) → c.level e.writer < stride → ∀ (inputs : RouteWriteSets.Inputs) (memos : RouteWriteSets.Memos), RouteWriteSets.envAt inputs memos (r * stride + c.level e.reader) (.node (w * stride + c.level e.writer)) = (memos (w * stride + c.level e.writer)).value"},
     {"name": "OrderedSettlement.scratch_unique", "type": "open OrderedSettlement in ∀ (edge : Dependencies) (atCut : Nat → Predecessor.Position), (∀ u v, edge u v → Predecessor.input (atCut u) (atCut v)) → ∀ (eval : Eval), (∀ (v : Nat) (s t : Store), (∀ u, edge u v → s u = t u) → eval v s = eval v t) → ∀ (a b : Store), (∀ v, a v = eval v a) → (∀ v, b v = eval v b) → ∀ v, a v = b v"},
     {"name": "OrderedSettlement.completion_vector", "type": "open OrderedSettlement in canRead 0 0 1 = false ∧ canRead 0 1 0 = false ∧ canRead 1 0 0 = false ∧ [2,1,0].filter (fun _ => canRead 0 0 0) = completionVector"},

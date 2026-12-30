@@ -92,31 +92,26 @@ pub struct PieceAreas;
 pub struct BucketTimes;
 
 #[derive(WorthProducer)]
-#[worth(producer="tiling.place",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="tiling.place", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, POSITION, START, TRACK}))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.cut",evaluation=fresh,output=u64,reads(Span),required,
- emits(Piece))]
+#[worth(producer="tiling.cut", subject = Span, output=u64, emits(Piece), reads(Span::{AREA, BOOKING, END, START, TRACK}))]
 pub struct Cut;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.seal",evaluation=fresh,output=u64,reads(Piece),required,
- emits(Cap,Capped))]
+#[worth(producer="tiling.seal", subject = Piece, output=u64, emits(Cap,Capped), reads(Piece::{BOOKING, END, START, TRACK}))]
 pub struct Seal;
 /// Pieces overlapping the tile, then the first start from its left edge.
 #[derive(WorthProducer)]
-#[worth(producer="tiling.fill",evaluation=fresh,output=Vec<u64>,reads(Tile,Piece,Bucket),required,
- emits(Bucket))]
+#[worth(producer="tiling.fill", subject = Tile, output=Vec<u64>, emits(Bucket), reads(Tile::{AREA, END, START, TRACK}, Piece::{END, START}, Bucket::{LENGTH, PIECES, TIME}), probes(PieceWindows, PieceStarts, PieceAreas))]
 pub struct Fill;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.roll",evaluation=fresh,output=i64,reads(Track,Piece,Cap,Bucket),uses(Seal),required,
- emits(Summary))]
+#[worth(producer="tiling.roll", subject = Track, output=i64, uses(Seal), outgoing(Capped), incoming(Capped), emits(Summary), reads(Piece::{BOOKING, END, START, TRACK}, Cap::TIME, Bucket::{LENGTH, TIME}), probes(BucketTimes, PieceStarts))]
 pub struct Roll;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.caps",evaluation=fresh,output=i64,reads(Piece,Cap,Capped),required)]
+#[worth(producer="tiling.caps", subject = Piece, output=i64, reads(Cap::TIME), outgoing(Capped))]
 pub struct Caps;
 #[derive(WorthProducer)]
-#[worth(producer="tiling.counted",evaluation=fresh,output=u64,reads(Track,Bucket),required)]
+#[worth(producer="tiling.counted", subject = Track, output=u64, reads(Bucket::{PIECES, TIME}), probes(BucketTimes))]
 pub struct Counted;
 
 #[derive(WorthAction)]

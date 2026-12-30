@@ -7,7 +7,7 @@ use worth_query_decl::{
 use worth_query_host::PartBuilder;
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.cost", evaluation = fresh, output = i64, reads(Body), required)]
+#[worth(producer = "shop.cost", subject = Body, output = i64)]
 pub struct Cost;
 
 #[derive(WorthSchema)]

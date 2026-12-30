@@ -107,10 +107,10 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="loop.forward",evaluation=fresh,output=u64,reads(Piece),required,emits(Cap))]
+#[worth(producer="loop.forward", subject = Piece, output=u64, emits(Cap))]
 pub struct Forward;
 #[derive(WorthProducer)]
-#[worth(producer="loop.back",evaluation=fresh,output=u64,reads(Cap),required,emits(Piece))]
+#[worth(producer="loop.back", subject = Cap, output=u64, emits(Piece), reads(Cap::TIME))]
 pub struct Back;
 #[derive(WorthAction)]
 #[worth(action = "loop.edit", writes(Track))]

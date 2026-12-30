@@ -22,8 +22,7 @@ use worth_query_decl::Footprint;
 use worth_query_host::DerivedReport;
 
 #[derive(WorthProducer)]
-#[worth(producer="shape.pocket",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shape.pocket", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::LABEL), probes_earlier(Areas))]
 pub struct Pocket;
 
 worth_program! {

@@ -58,18 +58,18 @@ pub struct Lines;
 pub struct Charges;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.itemize", evaluation = fresh, output = u64, reads(Invoice), required, emits(Line))]
+#[worth(producer = "billing.itemize", subject = Invoice, output = u64, emits(Line), reads(Invoice::{OFFSET, PRICE, QUANTITY, REVISION}))]
 pub struct Itemize;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.bill", evaluation = fresh, output = u64, reads(Line), required, emits(Charge))]
+#[worth(producer = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
 pub struct Bill;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.tax", evaluation = fresh, output = u64, reads(Charge), required)]
+#[worth(producer = "billing.tax", subject = Charge, output = u64, reads(Charge::TOTAL))]
 pub struct Tax;
 #[derive(WorthProducer)]
-#[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge))]
+#[worth(producer = "billing.summary", evaluation = fresh, output = u64, reads(Charge::TOTAL))]
 pub struct Summary;
 
 #[derive(WorthAction)]

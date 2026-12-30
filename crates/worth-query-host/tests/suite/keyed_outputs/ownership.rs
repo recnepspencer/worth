@@ -4,7 +4,7 @@ use super::*;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.other", evaluation = fresh, output = u64, reads(Invoice), required, emits(Line, Charge))]
+#[worth(producer = "billing.other", subject = Invoice, output = u64, emits(Line, Charge))]
 pub struct Other;
 
 #[derive(WorthAction)]
@@ -20,7 +20,7 @@ pub struct Owned {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.owned_writer", evaluation = fresh, output = u64, reads(Invoice), required, emits(Owned))]
+#[worth(producer = "billing.owned_writer", subject = Invoice, output = u64, emits(Owned))]
 pub struct OwnedWriter;
 
 #[test]
@@ -94,7 +94,7 @@ pub struct Private {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.publish", evaluation = fresh, output = u64, reads(Private), required, emits(Line))]
+#[worth(producer = "billing.publish", subject = Private, output = u64, emits(Line), reads(Private::PRICE))]
 pub struct Publish;
 
 #[derive(WorthSchema)]
@@ -179,7 +179,7 @@ pub struct Routed {
 pub struct Route;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.router", evaluation = fresh, output = u64, reads(Invoice), required, emits(Routed))]
+#[worth(producer = "billing.router", subject = Invoice, output = u64, emits(Routed))]
 pub struct Router;
 
 #[test]

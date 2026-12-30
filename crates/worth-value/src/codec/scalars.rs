@@ -284,3 +284,22 @@ impl WorthBinaryValue for InlineBytes {
         InlineBytes::try_new(input.take(length)?)
     }
 }
+
+impl WorthBinaryValue for () {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.unit", 1);
+    const MIN_WIRE_BYTES: usize = 1;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        out.put_bool(false);
+        Ok(())
+    }
+
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        if input.take_bool()? {
+            return Err(Error::NonCanonical {
+                reason: "invalid unit marker",
+            });
+        }
+        Ok(())
+    }
+}

@@ -69,13 +69,7 @@ pub struct PartsByName;
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]
-#[worth(
-    producer = "comp.part_metrics",
-    evaluation = fresh,
-    output = PartMetrics,
-    reads(CompositePart, AssemblyRoot),
-    required
-)]
+#[worth(producer = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
 pub struct PartMetricsProducer;
 
 #[derive(WorthAction)]

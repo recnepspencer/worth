@@ -1,5 +1,5 @@
 use worth_query_decl::{
-    Declares, Entity, FieldRef, FieldType, Producer, RankedFootprint, StageFootprint, WorthEntity,
+    Declares, Entity, FieldRef, FieldType, Producer, RankedFootprint, SettledProducer, WorthEntity,
     WorthProducer,
 };
 
@@ -16,12 +16,10 @@ registrations! {
     /// # #[derive(WorthSchema)] #[worth(entity = "plan.job", disclosed_with = Track)]
     /// # pub struct Job { pub track: EntityRef<Track>, pub position: u64 }
     /// #[derive(WorthProducer)]
-    /// #[worth(producer = "plan.extent", evaluation = fresh, output = u64, reads(Job), required,
-    ///     rank = Job::POSITION, owner = Job::TRACK)]
+    /// #[worth(producer = "plan.extent", subject = Job, output = u64, rank = Job::POSITION, owner = Job::TRACK)]
     /// pub struct Extent;
     /// #[derive(WorthProducer)]
-    /// #[worth(producer = "plan.place", evaluation = fresh, output = u64, reads(Job), required,
-    ///     rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
+    /// #[worth(producer = "plan.place", subject = Job, output = u64, rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
     /// pub struct Place;
     /// worth_program! {
     ///     pub struct Plan; name: "plan.program", entities: [Track, Job],
@@ -41,12 +39,10 @@ registrations! {
     /// # #[derive(WorthSchema)] #[worth(entity = "plan.job", disclosed_with = Track)]
     /// # pub struct Job { pub track: EntityRef<Track>, pub position: u64 }
     /// #[derive(WorthProducer)]
-    /// #[worth(producer = "plan.extent", evaluation = fresh, output = u64, reads(Job), required,
-    ///     rank = Job::POSITION, owner = Job::TRACK)]
+    /// #[worth(producer = "plan.extent", subject = Job, output = u64, rank = Job::POSITION, owner = Job::TRACK)]
     /// pub struct Extent;
     /// #[derive(WorthProducer)]
-    /// #[worth(producer = "plan.place", evaluation = fresh, output = u64, reads(Job), required,
-    ///     rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
+    /// #[worth(producer = "plan.place", subject = Job, output = u64, rank = Job::POSITION, owner = Job::TRACK, footprint = Extent)]
     /// pub struct Place;
     /// worth_program! {
     ///     pub struct Plan; name: "plan.program", entities: [Track, Job],
@@ -61,14 +57,14 @@ registrations! {
     pub fn stage_footprint<W>(
         mut self,
         version: u64,
-        extract: impl Fn(<W::Source as WorthProducer>::Output) -> RankedFootprint
+        extract: impl Fn(<W::Footprint as WorthProducer>::Output) -> RankedFootprint
             + Send
             + Sync
             + 'static,
     ) -> Self
     where
-        W: StageFootprint,
-        P: Declares<Producer, W> + Declares<Producer, W::Source>,
+        W: SettledProducer<Footprint: WorthProducer>,
+        P: Declares<Producer, W> + Declares<Producer, W::Footprint>,
     {
         self.bindings().producers.stage_footprint::<W>(version, extract);
         self

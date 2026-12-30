@@ -6,14 +6,14 @@ use crate::suite::fixture::entrant;
 pub struct Totals;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.history",evaluation=history_dependent,output=u64,reads(Booking))]
+#[worth(producer="timetable.history", evaluation=history_dependent, output=u64, reads(Booking::{AREA, END}))]
 pub struct History;
 
 worth_program! {
     pub struct Calendar;
     name:"timetable.calendar",
     entities:[Track,Booking,Span,Marker],
-    indexes:[Totals],
+    indexes:[Totals,Windows],
     actions:[Edit],
     producers:[Early,Assign,History],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),

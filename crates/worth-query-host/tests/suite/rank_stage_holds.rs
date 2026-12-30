@@ -127,21 +127,16 @@ pub struct Pegs;
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.layout", evaluation = fresh, output = u64,
-        reads(Member, Stud), reads_earlier(Peg), required, emits(Stud), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, FRAME, HOST, PLAN, POSITION}, Stud::{KEY, LENGTH}), reads_earlier(Peg::LENGTH), uses_earlier(Raise))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.raise", evaluation = fresh, output = u64,
-        reads(Member, Stud, Peg), required, emits(Peg), rank = Member::POSITION,
-        owner = Member::FRAME)]
+#[worth(producer = "rigging.raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH, Peg::LENGTH), names(StudNames))]
 pub struct Raise;
 
 /// Unranked: its subjects are emitted studs.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.mark", evaluation = fresh, output = u64, reads(Stud, Tag),
-        required, emits(Tag))]
+#[worth(producer = "rigging.mark", subject = Stud, output = u64, emits(Tag), reads(Stud::{KEY, LENGTH}, Tag::FRAME))]
 pub struct Mark;
 
 #[derive(WorthAction)]

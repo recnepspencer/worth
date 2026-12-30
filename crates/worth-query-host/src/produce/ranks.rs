@@ -7,7 +7,8 @@ use crate::schema::ClassSide;
 use std::any::TypeId;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_atomic, FieldRef, FieldType, RankedFootprint, StageFootprint, WorthEntity, WorthProducer,
+    decode_atomic, FieldRef, FieldType, RankedFootprint, SettledProducer, WorthEntity,
+    WorthProducer,
 };
 
 pub(super) type Binding =
@@ -22,10 +23,10 @@ pub(super) struct Projection {
 }
 
 impl ProducerRegistry {
-    pub(crate) fn stage_footprint<W: StageFootprint>(
+    pub(crate) fn stage_footprint<W: SettledProducer<Footprint: WorthProducer>>(
         &mut self,
         version: u64,
-        extract: impl Fn(<W::Source as WorthProducer>::Output) -> RankedFootprint
+        extract: impl Fn(<W::Footprint as WorthProducer>::Output) -> RankedFootprint
             + Send
             + Sync
             + 'static,
@@ -35,12 +36,12 @@ impl ProducerRegistry {
             return;
         }
         let extract = Arc::new(extract);
-        let source = super::aspect_id(W::Source::NAME, "produced", 0);
+        let source = super::aspect_id(W::Footprint::NAME, "produced", 0);
         self.stages.insert(
             W::NAME,
             Projection {
                 consumer: TypeId::of::<W>(),
-                source: TypeId::of::<W::Source>(),
+                source: TypeId::of::<W::Footprint>(),
                 bind: Box::new(move |d| {
                     let extract = extract.clone();
                     d.footprint_versioned(source, version, move |cell| {

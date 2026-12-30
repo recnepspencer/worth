@@ -67,10 +67,10 @@ pub struct Period {
 #[worth(relation="ledger.in_period",from=Invoice,to=Period,max_out=1,cross_context)]
 pub struct InPeriod;
 #[derive(WorthProducer)]
-#[worth(producer="ledger.invoice_writer",evaluation=fresh,required,reads(Invoice),linked(InPeriod, Period::CLOSED),emits(Entry,Posted),targets(Settlement),output=u64)]
+#[worth(producer="ledger.invoice_writer", subject = Invoice, linked(InPeriod, Period::CLOSED), emits(Entry,Posted), targets(Settlement), output=u64, reads(Invoice::{CENTS, NUMBER}))]
 pub struct PostInvoice;
 #[derive(WorthProducer)]
-#[worth(producer="ledger.payment_writer",evaluation=fresh,required,reads(Payment),emits(Settlement),targets(Entry),output=u64)]
+#[worth(producer="ledger.payment_writer", subject = Payment, emits(Settlement), targets(Entry), output=u64, reads(Payment::{ACTIVE, NUMBER}))]
 pub struct PostPayment;
 #[derive(WorthAction)]
 #[worth(

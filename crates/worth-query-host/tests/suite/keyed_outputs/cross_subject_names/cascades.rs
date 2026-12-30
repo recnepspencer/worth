@@ -24,16 +24,16 @@ pub struct SealedBy;
 
 /// Puts each entry of a shelf's plan into a box of its own.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.stack", evaluation = fresh, output = u64, reads(Shelf, Crate, Seal), required, emits(Box))]
+#[worth(producer = "storage.stack", subject = Shelf, output = u64, emits(Box), reads(Shelf::PARCELS, Crate::KEY, Seal::NUMBER), outgoing(Holds, SealedBy))]
 pub struct Stack;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.unpack", evaluation = fresh, output = u64, reads(Box), required, emits(Parcel))]
+#[worth(producer = "storage.unpack", subject = Box, output = u64, emits(Parcel), reads(Box::PLAN))]
 pub struct Unpack;
 
 /// Seals a crate, one wave after the crate lands.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.press", evaluation = fresh, output = u64, reads(Crate), required, emits(Seal, SealedBy))]
+#[worth(producer = "storage.press", subject = Crate, output = u64, emits(Seal, SealedBy))]
 pub struct Press;
 
 worth_program! {

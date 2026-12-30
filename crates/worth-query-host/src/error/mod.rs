@@ -150,7 +150,7 @@ pub enum Error {
     /// A memoized producer demanded an ancestor of its own computation.
     CyclicProducerDependency,
     /// A required producer refused the inputs a commit gave it, so the
-    /// whole commit, with every output coupled to it, was refused.
+    /// whole commit was refused.
     ProducerRefused {
         reason: Box<str>,
     },

@@ -16,8 +16,7 @@ pub struct Tile {
 pub struct Floors;
 
 #[derive(WorthProducer)]
-#[worth(producer="layout.place",evaluation=fresh,output=i64,reads(Booking,Tile),required,
- emits(Tile),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="layout.place", subject = Booking, output=i64, emits(Tile), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Tile::LEVEL), probes_earlier(Floors))]
 pub struct Place;
 
 worth_program! {

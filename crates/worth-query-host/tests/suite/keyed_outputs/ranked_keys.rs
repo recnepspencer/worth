@@ -38,7 +38,7 @@ pub struct Label {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="labels.print",evaluation=fresh,required,output=u64,reads(Order),emits(Label),rank=Order::POSITION,owner=Order::ACCOUNT,linked(Uses,Policy::COMBINE))]
+#[worth(producer="labels.print", subject = Order, output=u64, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}))]
 pub struct Print;
 #[derive(WorthAction)]
 #[worth(action = "labels.edit", writes(Account, Order, Policy, Uses))]

@@ -8,7 +8,7 @@ use super::*;
 pub struct RestsIn;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.settle", evaluation = fresh, output = u64, reads(Shelf, Warehouse), required, emits(Parcel, RestsIn))]
+#[worth(producer = "storage.settle", subject = Shelf, output = u64, emits(Parcel, RestsIn), reads(Shelf::{PARCELS, WAREHOUSE}, Warehouse::REVISION))]
 pub struct Settle;
 
 worth_program! {

@@ -14,6 +14,7 @@ use super::refusal;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) fields: std::collections::BTreeSet<worth_query_decl::FieldId>,
     pub(super) labels: &'static [worth_query_decl::FieldId],
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
@@ -315,8 +316,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// #[derive(WorthSchema)] #[worth(entity = "shop.item", disclosed_with = Catalog)]
     /// pub struct Item { pub catalog: EntityRef<Catalog>, #[worth(public_projection)] pub price: u64 }
     /// #[derive(WorthSchema)] #[worth(relation = "shop.uses", from = Line, to = Catalog, max_out = 1)] pub struct Uses;
-    /// #[derive(WorthProducer)] #[worth(producer = "shop.price", evaluation = fresh, required,
-    ///     output = u64, reads(Line), linked_keyed(Uses, Item::PRICE))] pub struct Price;
+    /// #[derive(WorthProducer)] #[worth(producer = "shop.price", subject = Line, output = u64, linked_keyed(Uses, Item::PRICE))] pub struct Price;
     /// fn price(r: &mut ProducerReads<'_, '_, '_>, line: EntityRef<Line>) -> Result<u64, Unproduced> {
     ///     Ok(r.linked_keyed::<Uses, _, _, _>(line, b"bolt", Item::PRICE)?.unwrap_or(0))
     /// }
@@ -454,9 +454,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             self.check_cohort()?;
         }
         if self.inputs.outputs.get(W::NAME) != Some(&(E::ENTITY, std::any::TypeId::of::<W>())) {
-            return Err(Unproduced::refused(
-                "no such required output on this entity",
-            ));
+            return Err(self.reads.borrow_mut().out_of_order());
         }
         // Forwarding a display computation must not discard its declared
         // label inputs on the way to an addressing producer.
@@ -492,6 +490,12 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         field: FieldRef<E, T, I>,
     ) -> Result<T, Unproduced> {
         let layout = self.layout(id)?;
+        if !self.inputs.fields.contains(&field.id()) {
+            return Err(self
+                .reads
+                .borrow_mut()
+                .refuse_standing("undeclared producer field"));
+        }
         if T::CONTENT.labels && !self.inputs.labels.contains(&field.id()) {
             return Err(Unproduced::refused(format!(
                 "declare labels for {}.{}",

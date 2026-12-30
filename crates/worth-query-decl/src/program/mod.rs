@@ -3,7 +3,12 @@
 
 mod access;
 mod capabilities;
-pub use capabilities::{Read, ReadAt, ReadSlot, ReadsField, WorthReadSet};
+pub use capabilities::{
+    Departures, Disputes, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked, Reaches, ReadAt,
+    ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked,
+    ReadsNames, ReadsOutgoing, ReadsPredecessor, RowWriter, Scalar, SettledProducer, Targets, Uses,
+    UsesEarlier, WorthReadSet,
+};
 mod assemble;
 mod assembled;
 mod bounds;

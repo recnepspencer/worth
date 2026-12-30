@@ -35,7 +35,7 @@ pub struct EquivPart {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "equiv.quad", evaluation = fresh, required, output = i64, reads(EquivPart))]
+#[worth(producer = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
 pub struct QuadLoad;
 
 #[derive(WorthMultikeyIndex)]
@@ -80,10 +80,7 @@ pub struct EquivStep {
 }
 
 #[derive(WorthProducer)]
-#[worth(
-    producer = "equiv.order", evaluation = fresh, required, output = u64, reads(EquivStep),
-    rank = EquivStep::POSITION, owner = EquivStep::ROUTE
-)]
+#[worth(producer = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
 pub struct StepOrder;
 
 #[derive(WorthAction)]

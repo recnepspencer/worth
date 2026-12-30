@@ -73,14 +73,12 @@ pub struct Flags;
 /// Writes the runner's flag from the line, or from the previous runner's
 /// name in a relay through the flags, naming nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "relay.signal", evaluation = fresh, output = u64, reads(Line, Runner), reads_earlier(Baton),
-        required, emits(Flag), rank = Runner::LEG, owner = Runner::LINE)]
+#[worth(producer = "relay.signal", subject = Runner, output = u64, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}), reads_earlier(Baton::LINE))]
 pub struct Signal;
 
 /// Carries the leg's baton, named while the previous leg's name lives.
 #[derive(WorthProducer)]
-#[worth(producer = "relay.carry", evaluation = fresh, output = u64, reads(Line, Runner, Baton, Flag),
-        required, emits(Baton), rank = Runner::LEG, owner = Runner::LINE)]
+#[worth(producer = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
 pub struct Carry;
 
 #[derive(WorthAction)]

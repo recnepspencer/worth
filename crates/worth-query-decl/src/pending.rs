@@ -1,7 +1,7 @@
 //! Pending rows contain typed addresses, never placeholder entity ids.
 use crate::{
     __Emission, ClassChild, Emitted, EntityId, EntityRef, Error, FieldRef, FieldType, Openness,
-    Value, WorthEntity, WorthKey, WorthProducer, WorthRelation, WorthRow,
+    Value, WorthEntity, WorthKey, WorthRelation, WorthRow,
 };
 use std::{marker::PhantomData, sync::Arc};
 use worth_value::InlineBytes;
@@ -34,12 +34,6 @@ pub trait EmittedEntity: WorthEntity<Origin = Emitted> + ClassChild {
     type New: PendingRow<Entity = Self>;
 }
 pub type New<E> = <E as EmittedEntity>::New;
-
-#[diagnostic::on_unimplemented(
-    message = "declare targets({E}) on producer {Self} to request this emitted key"
-)]
-// v2-guard: law-trait
-pub trait Targets<E>: WorthProducer {}
 
 // A relation's source already lists every bound field. Resolve the marker
 // at compile time even when the two derives live in separate modules.

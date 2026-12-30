@@ -57,7 +57,7 @@ pub struct Other;
 pub struct Edit {}
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "lot.locate", evaluation = fresh, output = u64, reads(Parcel))]
+#[worth(producer = "lot.locate", evaluation = fresh, output = u64, reads(Parcel::AREA))]
 pub struct Locate;
 
 worth_program! {

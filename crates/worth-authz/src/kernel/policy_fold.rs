@@ -160,3 +160,36 @@ verus_fn! {
         }
     }
 }
+
+verus_fn! {
+    /// A produced scalar inherits the join. Row existence has no field
+    /// gate of its own and therefore requires the open join.
+    pub(crate) fn producer_feed(fold: PolicyFold, emits: bool) -> (result: Feed);
+    ensures {
+        result == Feed::Refuse <==> (
+            fold == PolicyFold::Conflicted || fold == PolicyFold::Strictest(FieldPolicy::Secret)
+            || (emits && fold != PolicyFold::Strictest(FieldPolicy::Open))
+        ),
+        result matches Feed::Admit(policy) ==> fold == PolicyFold::Strictest(policy),
+    }
+    body {
+        if emits && !matches!(fold, PolicyFold::Strictest(FieldPolicy::Open)) {
+            Feed::Refuse
+        } else {
+            feed(fold)
+        }
+    }
+}
+
+verus_fn! {
+    /// Unselected siblings contribute the identity, even if secret.
+    /// A read set is as binding as a direct declaration.
+    pub(crate) fn declared_source(policy: FieldPolicy, direct: bool, included: bool) -> (source: FieldPolicy);
+    ensures {
+        direct || included ==> source == policy,
+        !direct && !included ==> source == FieldPolicy::Open,
+    }
+    body {
+        if direct || included { policy } else { FieldPolicy::Open }
+    }
+}

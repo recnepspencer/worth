@@ -14,8 +14,7 @@ pub struct Reading {
 pub struct Zones;
 
 #[derive(WorthProducer)]
-#[worth(producer="monitor.sample",evaluation=fresh,output=i64,reads(Booking,Reading),required,
- emits(Reading),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="monitor.sample", subject = Booking, output=i64, emits(Reading), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Reading::LEVEL), probes_earlier(Zones))]
 pub struct Sample;
 
 worth_program! {

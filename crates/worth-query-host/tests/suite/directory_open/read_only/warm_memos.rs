@@ -21,7 +21,7 @@ use super::{create, reader, unchanged};
 
 /// The drive's own producer, revised.
 #[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", version = 2, evaluation = fresh, output = i64, reads(Doc))]
+#[worth(producer = "drive.seen_size", version = 2, evaluation = fresh, output = i64, reads(Doc::SIZE))]
 struct RevisedSize;
 
 worth_program! {

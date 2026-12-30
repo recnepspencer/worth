@@ -25,7 +25,7 @@ pub struct Step {
     pub size: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer = "history.total", evaluation = fresh, output = u64, reads(Step), required)]
+#[worth(producer = "history.total", subject = Step, output = u64, reads(Step::{AFTER, SIZE}))]
 pub struct Total;
 #[derive(WorthAction)]
 #[worth(action = "history.edit", writes(Plan, Step))]

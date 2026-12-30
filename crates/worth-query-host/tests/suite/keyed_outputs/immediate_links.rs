@@ -37,13 +37,13 @@ pub struct Summary {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="receipt.itemize",evaluation=fresh,required,output=u64,reads(Order),emits(Line))]
+#[worth(producer="receipt.itemize", subject = Order, output=u64, emits(Line), reads(Order::NUMBER))]
 pub struct Itemize;
 #[derive(WorthProducer)]
-#[worth(producer="receipt.issue",evaluation=fresh,required,output=u64,reads(Line),emits(Receipt))]
+#[worth(producer="receipt.issue", subject = Line, output=u64, emits(Receipt), reads(Line::{ORDER, SOURCE}))]
 pub struct Issue;
 #[derive(WorthProducer)]
-#[worth(producer="receipt.total",evaluation=fresh,required,output=u64,reads(Order),emits(Summary))]
+#[worth(producer="receipt.total", subject = Order, output=u64, emits(Summary), reads(Order::NUMBER))]
 pub struct Total;
 #[derive(WorthAction)]
 #[worth(action = "receipt.place", writes(Order))]

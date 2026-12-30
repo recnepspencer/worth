@@ -56,19 +56,17 @@ pub struct Rights;
 
 /// Reads the right peg to decide whether the left peg stands.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.lift", evaluation = fresh, output = u64, reads(Board, RightPeg),
-        required, emits(LeftPeg))]
+#[worth(producer = "seesaw.lift", subject = Board, output = u64, emits(LeftPeg), reads(Board::TILTED, RightPeg::BOARD))]
 pub struct Lift;
 
 /// Reads the left peg to decide whether the right peg stands.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.follow", evaluation = fresh, output = u64, reads(Board, LeftPeg),
-        required, emits(RightPeg))]
+#[worth(producer = "seesaw.follow", subject = Board, output = u64, emits(RightPeg), reads(Board::TILTED, LeftPeg::BOARD))]
 pub struct Follow;
 
 /// The height the left peg stands at, from the board alone.
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.height", evaluation = fresh, output = u64, reads(Board), required)]
+#[worth(producer = "seesaw.height", subject = Board, output = u64, reads(Board::TILTED))]
 pub struct Height;
 
 #[derive(WorthAction)]
@@ -111,8 +109,7 @@ fn names_that_wake_each_other_forever_refuse_the_commit_at_once() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "seesaw.raise", evaluation = fresh, output = u64, reads(Board),
-        uses(Height), required, emits(LeftPeg))]
+#[worth(producer = "seesaw.raise", subject = Board, output = u64, uses(Height), emits(LeftPeg), reads(Board::TILTED))]
 pub struct Raise;
 
 worth_program! {

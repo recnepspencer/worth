@@ -9,13 +9,11 @@ use super::*;
 use worth_query_host::Unproduced;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place",evaluation=fresh,output=SpatialBox<2>,reads(Booking), reads_earlier(Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.machine",evaluation=fresh,output=u64,reads(Booking,Span),emits(Span),
- required,rank=Booking::POSITION,owner=Booking::TRACK,footprint=Place)]
+#[worth(producer="shop.machine", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(Place))]
 pub struct Machine;
 
 worth_program! {

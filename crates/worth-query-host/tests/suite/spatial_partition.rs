@@ -39,10 +39,10 @@ pub struct Display {
 #[worth(index = "map.rooms", on = Room, spatial(floor; area))]
 pub struct Rooms;
 #[derive(WorthProducer)]
-#[worth(producer = "map.count", evaluation = fresh, output = u64, reads(Display, Room), required)]
+#[worth(producer = "map.count", subject = Display, output = u64, reads(Display::{BUILDING, FLOOR}, Room::BUILDING), probes(Rooms))]
 pub struct Count;
 #[derive(WorthProducer)]
-#[worth(producer = "map.report", evaluation = fresh, output = u64, reads(Room))]
+#[worth(producer = "map.report", evaluation = fresh, output = u64, reads(Room::BUILDING))]
 pub struct Report;
 #[derive(WorthSchema)]
 #[worth(entity = "map.zone")]
@@ -60,7 +60,7 @@ pub struct FloorZones;
 #[worth(index = "map.wing_zones", on = Zone, spatial(wing; area))]
 pub struct WingZones;
 #[derive(WorthProducer)]
-#[worth(producer = "map.zones", evaluation = fresh, output = u64, reads(Zone))]
+#[worth(producer = "map.zones", evaluation = fresh, output = u64, reads(Zone::FLOOR))]
 pub struct Zones;
 #[derive(WorthAction)]
 #[worth(action = "map.edit", writes(Building, Room, Display, Zone))]

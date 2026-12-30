@@ -55,7 +55,7 @@ pub struct Precedes;
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "policy.effective", evaluation = fresh, output = Action, reads(Key, Rule), required)]
+#[worth(producer = "policy.effective", subject = Key, output = Action, reads(Key::NAME, Rule::{ACTION, POSITION}), incoming(Applies, Precedes), disputes(Precedes))]
 pub struct EffectivePolicy;
 
 pub struct Approval;

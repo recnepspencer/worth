@@ -110,23 +110,17 @@ pub struct Volumes;
 pub struct Readiness;
 
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.solve", evaluation = fresh, output = bool, reads(Definition), required,
-    emits(SolidState, StateOf))]
+#[worth(producer = "fleet.solve", subject = Definition, output = bool, emits(SolidState, StateOf), reads(Definition::{RECIPE, SIZE}))]
 pub struct Solve;
 
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.place", evaluation = fresh, output = bool, reads(Occurrence), required,
-    linked(Instantiates, StateOf, SolidState::BOUNDS),
-    linked(Instantiates, StateOf, SolidState::READY),
-    emits(Placed, PlacementOf))]
+#[worth(producer = "fleet.place", subject = Occurrence, output = bool, linked(Instantiates, StateOf, SolidState::BOUNDS), linked(Instantiates, StateOf, SolidState::READY), emits(Placed, PlacementOf), reads(Occurrence::{NUMBER, X}))]
 pub struct Place;
 
 /// Stamps a sheet stating what the placement it shows holds, which itself
 /// follows a solid state.
 #[derive(WorthProducer)]
-#[worth(producer = "fleet.draw", evaluation = fresh, output = bool, reads(Sheet), required,
-    linked(Shows, PlacementOf, Placed::READY),
-    emits(Stamp))]
+#[worth(producer = "fleet.draw", subject = Sheet, output = bool, linked(Shows, PlacementOf, Placed::READY), emits(Stamp), reads(Sheet::READY))]
 pub struct Draw;
 
 #[derive(WorthAction)]

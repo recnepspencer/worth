@@ -69,7 +69,7 @@ fn a_predicate_too_long_for_its_row_does_not_hide_a_revised_producer() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.render", evaluation = fresh, output = i64, reads(Plate))]
+#[worth(producer = "press.render", evaluation = fresh, output = i64, reads(Plate::SIZE))]
 pub struct NumericRender;
 
 press!(NumericPress, 1, NumericRender);

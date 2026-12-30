@@ -14,16 +14,13 @@ pub struct Chip {
 pub struct Chips;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.plan",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shop.plan", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}))]
 pub struct Plan;
 #[derive(WorthProducer)]
-#[worth(producer="shop.shape",evaluation=fresh,output=i64,reads(Booking,Span),required,
- emits(Span),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Plan,uses_earlier(Finish))]
+#[worth(producer="shop.shape", subject = Booking, output=i64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Plan, uses_earlier(Finish), reads(Booking::{START, TRACK}, Span::TRACK), probes_earlier(Areas))]
 pub struct Shape;
 #[derive(WorthProducer)]
-#[worth(producer="shop.finish",evaluation=fresh,output=u64,reads(Booking,Chip),required,
- emits(Chip),rank=Booking::POSITION,owner=Booking::TRACK,footprint=Shape)]
+#[worth(producer="shop.finish", subject = Booking, output=u64, emits(Chip), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Shape, reads(Booking::{END, TRACK}, Chip::TRACK), probes_earlier(Chips), uses(Shape))]
 pub struct Finish;
 
 worth_program! {

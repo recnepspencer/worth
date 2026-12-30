@@ -16,6 +16,7 @@ mod derived_fields;
 mod field_merges;
 mod formula_disclosure;
 mod formula_fields;
+mod holds;
 mod identified_edges;
 mod keyed_accounts;
 mod linked_ledger;

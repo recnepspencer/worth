@@ -12,8 +12,7 @@ pub struct Rack {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.load", evaluation = fresh, output = u64, reads(Rack), required,
-        emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE)]
+#[worth(producer = "storage.load", subject = Rack, output = u64, emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE, reads(Rack::{HEIGHT, PARCELS}))]
 pub struct Load;
 
 #[derive(WorthAction)]
@@ -129,7 +128,7 @@ fn a_lineage_crosses_ranks_in_both_directions() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="storage.resolve",evaluation=fresh,output=u64,reads(Rack,Parcel),required)]
+#[worth(producer="storage.resolve", subject = Rack, output=u64, reads(Rack::{HEIGHT, PARCELS}, Parcel::SHELF))]
 pub struct LocateDonor;
 worth_program! {
     pub struct Donors;

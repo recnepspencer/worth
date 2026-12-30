@@ -68,20 +68,16 @@ fn only_a_strict_predecessor_can_supply_a_later_stage_output() {
 use super::super::stages::{Add, Reader};
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.datum",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="shop.datum", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::END))]
 pub struct Datum;
 #[derive(WorthProducer)]
-#[worth(producer="shop.envelope",evaluation=fresh,output=u64,reads(Booking),required,
- rank=Booking::POSITION,owner=Booking::TRACK,footprint=Datum)]
+#[worth(producer="shop.envelope", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, footprint=Datum, reads(Booking::{END, MARKER}), uses(Datum))]
 pub struct Envelope;
 #[derive(WorthProducer)]
-#[worth(producer="shop.locate",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK, uses(Envelope))]
+#[worth(producer="shop.locate", subject = Reader, output=u64, rank=Reader::POSITION, owner=Reader::TRACK, uses(Envelope), reads(Reader::SOURCE, Booking::{END, MARKER}))]
 pub struct Locate;
 #[derive(WorthProducer)]
-#[worth(producer="shop.cut",evaluation=fresh,output=u64,reads(Reader),required,
- rank=Reader::POSITION,owner=Reader::TRACK,footprint=Locate)]
+#[worth(producer="shop.cut", subject = Reader, output=u64, rank=Reader::POSITION, owner=Reader::TRACK, footprint=Locate, reads(Reader::SOURCE), uses(Locate))]
 pub struct Cut;
 worth_program! {
     pub struct Setup;

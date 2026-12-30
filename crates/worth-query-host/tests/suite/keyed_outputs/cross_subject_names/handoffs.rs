@@ -46,17 +46,16 @@ pub struct Paired {
 
 /// A bay holds its crate a wave after it asks for one.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lift", evaluation = fresh, output = u64, reads(Bay), required, emits(Crate, Stands))]
+#[worth(producer = "storage.lift", subject = Bay, output = u64, emits(Crate, Stands), reads(Bay::CRATES))]
 pub struct Lift;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.shelve", evaluation = fresh, output = u64, reads(Bay, Crate), required, emits(Parcel))]
+#[worth(producer = "storage.shelve", subject = Bay, output = u64, emits(Parcel), reads(Bay::{HEIGHT, PARCELS}, Crate::KEY), outgoing(Stands))]
 pub struct Shelve;
 
 /// [`Shelve`], one height after another.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.climb", evaluation = fresh, output = u64, reads(Bay), required,
-        emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE)]
+#[worth(producer = "storage.climb", subject = Bay, output = u64, emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, reads(Bay::{HEIGHT, PARCELS}))]
 pub struct Climb;
 
 #[derive(WorthAction)]

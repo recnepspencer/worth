@@ -105,13 +105,11 @@ pub enum Role {
 pub struct CutNames;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.sweep_solver", evaluation = fresh, output = SolidPayload,
-        reads(SweepFeature), required)]
+#[worth(producer = "cad.sweep_solver", subject = SweepFeature, output = SolidPayload, reads(SweepFeature::{LUMENS, REVISION}))]
 pub struct SweepSolver;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.wrap_cut_solver", evaluation = fresh, output = SolidPayload,
-        reads(WrapCutFeature), required)]
+#[worth(producer = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
 pub struct WrapCutSolver;
 
 #[derive(WorthAction)]

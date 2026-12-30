@@ -5,7 +5,7 @@ use super::*;
 #[worth(index="booking.starts",on=Booking,ordered(start))]
 pub struct ByStart;
 #[derive(WorthProducer)]
-#[worth(producer="booking.elect",evaluation=fresh,output=u64,reads(Track,Booking),required)]
+#[worth(producer="booking.elect", subject = Track, output=u64, reads(Booking::TRACK), probes(ByStart))]
 pub struct Elect;
 
 worth_program! {

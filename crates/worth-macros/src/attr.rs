@@ -356,6 +356,51 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             }
         }
     } else if meta.input.peek(syn::token::Paren) {
+        if ["reads", "reads_earlier", "evaluates", "departing"]
+            .iter()
+            .any(|k| path.is_ident(k))
+        {
+            let content;
+            parenthesized!(content in meta.input);
+            let mut fields = Vec::new();
+            while !content.is_empty() {
+                let mut owner = Path::from(content.parse::<syn::Ident>()?);
+                let mut grouped = false;
+                while content.peek(Token![::]) {
+                    content.parse::<Token![::]>()?;
+                    if content.peek(syn::token::Brace) {
+                        grouped = true;
+                        let group;
+                        syn::braced!(group in content);
+                        for ident in
+                            group.parse_terminated(|i| i.parse::<syn::Ident>(), Token![,])?
+                        {
+                            let mut field = owner.clone();
+                            field.segments.push(ident.into());
+                            fields.push(Entry {
+                                path: field,
+                                value: Value::Flag,
+                            });
+                        }
+                        break;
+                    }
+                    owner.segments.push(content.parse::<syn::Ident>()?.into());
+                }
+                if !content.is_empty() {
+                    content.parse::<Token![,]>()?;
+                }
+                if !grouped {
+                    fields.push(Entry {
+                        path: owner,
+                        value: Value::Flag,
+                    });
+                }
+            }
+            return Ok(Entry {
+                path,
+                value: Value::List(fields),
+            });
+        }
         if path.is_ident("on_broken") {
             return Err(meta.error("expected on_broken = ask | block(Gate) | clear"));
         }

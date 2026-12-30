@@ -37,7 +37,7 @@ pub struct Hole {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.weigh", evaluation = fresh, output = u64, reads(Plate), required)]
+#[worth(producer = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
 pub struct Weigh;
 
 #[derive(WorthAction)]

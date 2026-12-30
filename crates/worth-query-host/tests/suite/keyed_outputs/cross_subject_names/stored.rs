@@ -47,15 +47,15 @@ pub struct Supplies;
 pub struct Stock {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.place", evaluation = fresh, output = u64, reads(Shelf), required, emits(Parcel))]
+#[worth(producer = "storage.place", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.follow", evaluation = fresh, output = InlineBytes, reads(Ticket, Parcel, Shelf), required)]
+#[worth(producer = "storage.follow", subject = Ticket, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Follow;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lookup", evaluation = fresh, output = InlineBytes, reads(Ticket, Parcel, Shelf))]
+#[worth(producer = "storage.lookup", evaluation = fresh, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
