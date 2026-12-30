@@ -104,6 +104,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
                 Picked::Holder(id) if id == w.root => 1,
                 Picked::Choose(pieces) if pieces.len() == 2 => 2,
                 Picked::Holder(id) if id == w.left => 3,
+                Picked::Holder(id) if id == w.right => 4,
                 Picked::Holder(_)
                 | Picked::Choose(_)
                 | Picked::Gone
@@ -187,6 +188,12 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     s.history().undo(&s.expected_head().unwrap()).unwrap();
     assert_eq!(inspect(), 2);
     assert_eq!(count(false), 2);
+    edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
+    assert_eq!(inspect(), 3);
+    // Both sides stay live. Only the authored pick changes, while the
+    // previous resolution and standing would still be reusable.
+    edit(&s, |d| d.set(first, Usage::TARGET, right)).unwrap();
+    assert_eq!(inspect(), 4);
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
     assert_eq!(inspect(), 3);
     edit(&s, |d| {

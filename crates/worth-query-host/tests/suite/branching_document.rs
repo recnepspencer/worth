@@ -311,7 +311,16 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
         .act::<Change, _>(Run::Fresh, who, None, |d| d.relate::<DependsOn>(root, last))
         .and_then(Acted::executed);
     assert!(cycle.is_err());
-    assert!(!s.pin().unwrap().reaches::<DependsOn>(root, last).unwrap());
+    let walk = s
+        .pin()
+        .unwrap()
+        .walk::<DependsOn>(
+            root,
+            worth_query_host::EdgeDirection::Out,
+            worth_query_host::WalkLimit::new(8, 16),
+        )
+        .unwrap();
+    assert!(!walk.truncated() && walk.rows().all(|r| r.entity() != last.id()));
     let branches = s.branches();
     let fork = branches.create("alternate").unwrap();
     move_span(&s, b, 11);

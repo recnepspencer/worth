@@ -32,8 +32,10 @@ fn walks_and_reachability_follow_declared_relations() {
         .map(|(at, row)| (*at, row.entity()))
         .collect();
     assert_eq!(reached, [(0, a.id()), (1, b.id()), (2, c.id())]);
-    assert!(pin.reaches::<Attached>(a, c).unwrap());
-    assert!(!pin.reaches::<Attached>(c, a).unwrap());
+    let reverse = pin
+        .walk::<Attached>(c, EdgeDirection::Out, WalkLimit::new(3, 3))
+        .unwrap();
+    assert!(!reverse.truncated() && reverse.rows().all(|r| r.entity() != a.id()));
     let cycle = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.relate::<Attached>(c, a)
@@ -41,7 +43,13 @@ fn walks_and_reachability_follow_declared_relations() {
         .and_then(Acted::executed);
     assert!(cycle.is_err(), "the relation is declared acyclic");
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    assert!(!stranger.pin().unwrap().reaches::<Attached>(a, c).unwrap());
+    assert!(stranger
+        .pin()
+        .unwrap()
+        .walk::<Attached>(a, EdgeDirection::Out, WalkLimit::new(3, 3))
+        .unwrap()
+        .steps()
+        .is_empty());
 }
 
 #[test]

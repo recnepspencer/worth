@@ -1,7 +1,7 @@
 // Expansions name `::worth_query_decl`, which no doctest of this crate can
 // link; the example below is compiled verbatim by `worth_query_decl` instead.
 #![cfg(not(doctest))]
-//! Direct-emitting declaration derives and the `worth_program!` macro.
+//! Direct-emitting declaration derives, `worth_part!` and `worth_program!`.
 //!
 //! Applications use these through `worth_query_decl`, which re-exports each
 //! macro beside the trait it implements; every expansion names
@@ -62,7 +62,14 @@ mod producer;
 mod program;
 mod projection;
 mod query;
+mod reach;
 mod record;
+
+/// A bounded reachability query over one precedence family.
+#[proc_macro_derive(WorthReach, attributes(worth))]
+pub fn worth_reach(input: TokenStream) -> TokenStream {
+    emit(reach::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod schema;
 mod scheme;
 mod settled_row;
@@ -207,13 +214,19 @@ pub fn worth_naming_scheme(input: TokenStream) -> TokenStream {
     emit(scheme::derive(parse_macro_input!(input as DeriveInput)))
 }
 
+/// Declares a domain's local types and optional `uses: [OtherPart, ...]`.
+/// A part has no program name, version or authorization of its own.
+#[proc_macro]
+pub fn worth_part(input: TokenStream) -> TokenStream {
+    emit(program::expand(input, program::Kind::Part))
+}
+
 /// Declares a program: `pub struct P;` then `name:`, optional `version:`,
-/// the declaration lists and the required `authorization:`. A listed type is
-/// at least as visible as the program. `face_of: Whole` and lists alone
+/// optional `parts: [Domain, ...]`, the declaration lists and the required
+/// `authorization:`. A listed type is at least as visible as the program.
+/// `face_of: Whole` and lists alone
 /// declare the public face of the crate's own program `Whole`.
 #[proc_macro]
 pub fn worth_program(input: TokenStream) -> TokenStream {
-    emit(program::expand(parse_macro_input!(
-        input as program::Program
-    )))
+    emit(program::expand(input, program::Kind::Whole))
 }

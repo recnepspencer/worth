@@ -16,6 +16,7 @@ mod parent;
 pub(crate) use parent::{Holder, Incoming, Opened, Parent, Parents, Standing, Terminal};
 mod path;
 mod rank;
+mod reach;
 mod stored;
 pub(crate) use stored::StoredDerivedOutput;
 
@@ -52,6 +53,7 @@ pub(crate) enum ProducerFailure {
     /// The graph refuses the evaluation with the same stop, so no node ever
     /// holds this and nothing stores it.
     Stopped(worth_exec::Error),
+    ReachIncomplete(&'static str, crate::TraversalLimit),
     Undisclosed,
     Order(&'static str),
     Refused(String),
@@ -290,6 +292,9 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         match self.record(read)?.map(scalar) {
             Some(Ok(StoredDerivedOutput::Absent)) => Ok(None),
             Some(Ok(StoredDerivedOutput::Inline(fields))) => self.values(fields).map(Some),
+            Some(Err(ProducerFailure::ReachIncomplete(name, limit))) => {
+                Err(self.incomplete(name, *limit))
+            }
             Some(Err(ProducerFailure::Stopped(stop))) => Err(self.stop(*stop)),
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),

@@ -92,10 +92,15 @@ impl CoDisclosure {
     /// The owner table of `table`'s class: itself for an owner table, its
     /// owner for a child table, `None` outside every class.
     pub fn class_of(&self, table: TableId) -> Option<TableId> {
-        match self.children.get(&table) {
-            Some(child) => Some(child.owner),
-            None => self.owners.contains(&table).then_some(table),
+        let mut root = table;
+        // This lookup also runs during assembly, before cycle validation.
+        for _ in 0..=self.children.len() {
+            let Some(child) = self.child(root) else {
+                return self.owners.contains(&root).then_some(root);
+            };
+            root = child.owner;
         }
+        None
     }
 
     /// The `via` relations of the child tables disclosed with `owner`.
@@ -110,9 +115,12 @@ impl CoDisclosure {
         self.children.iter().map(|(child, class)| (*child, *class))
     }
 
-    /// Every owner table.
+    /// Every root table, excluding intermediate children.
     pub fn owners(&self) -> impl Iterator<Item = TableId> + '_ {
-        self.owners.iter().copied()
+        self.owners
+            .iter()
+            .copied()
+            .filter(|t| !self.children.contains_key(t))
     }
 
     /// Whether any class is declared.
@@ -146,7 +154,7 @@ impl CoDisclosure {
     }
 
     /// Refuses a class the policy or the relation laws could disclose apart:
-    /// a child that is itself an owner, a `via` that is not a same-scope,
+    /// an ownership cycle, a `via` that is not a same-scope,
     /// same-cluster, at-most-one relation from the child to the owner that
     /// the policy inherits through and that leaves no child behind when
     /// its owner goes, or a policy that reads any other relation touching a
@@ -174,10 +182,8 @@ impl CoDisclosure {
             .collect();
         let vias: BTreeSet<u32> = self.children.values().map(|child| child.via).collect();
         for (child, decl) in &self.children {
-            if self.children.contains_key(&decl.owner) || child == &decl.owner {
-                return Err(Error::Schema(
-                    "a co-disclosure owner is disclosed with no other table",
-                ));
+            if self.class_of(*child).is_none() {
+                return Err(Error::Schema("co-disclosure ownership forms a cycle"));
             }
             let via = relations
                 .get(&decl.via)

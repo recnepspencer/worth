@@ -49,7 +49,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "relational": ("crates/worth-relational/src/kernel/mod.rs", 75),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 22),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 54),
-    "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 4),
+    "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 5),
 }
 
 # The mutants live beside this suite; it runs as a script and is loaded by

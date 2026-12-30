@@ -36,8 +36,7 @@ pub enum Reproducibility {
     Observational,
 }
 
-/// The fields a memoized reading depends on; edits to any other field never
-/// invalidate it.
+/// The fields a memoized producer may read. Only observed fields become dependencies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MemoFootprint {
     fields: &'static [FieldId],
@@ -181,7 +180,7 @@ impl ProducerDecl {
             .map(|e| (e.name, e.fields, e.version))
     }
 
-    /// Memoizes readings by `footprint`; only fresh producers may.
+    /// Limits direct field reads to `footprint`. Only fresh producers may memoize.
     pub const fn memo(self, footprint: MemoFootprint) -> Self {
         assert!(
             matches!(self.evaluation, Evaluation::Fresh),
@@ -337,6 +336,27 @@ impl ProducerDecl {
 
     pub const fn read_set(&self) -> &'static [&'static str] {
         self.reads
+    }
+
+    /// Shared by the derive's compile-time check and program assembly.
+    #[doc(hidden)]
+    pub const fn undeclared_memo_field(&self) -> Option<FieldId> {
+        let Some(memo) = self.memo else {
+            return None;
+        };
+        let mut fields = memo.fields();
+        'field: while let [field, rest @ ..] = fields {
+            fields = rest;
+            let mut reads = self.read_set();
+            while let [name, tail @ ..] = reads {
+                if crate::names::same_name(name, field.row()) {
+                    continue 'field;
+                }
+                reads = tail;
+            }
+            return Some(*field);
+        }
+        None
     }
 
     pub const fn memo_footprint(&self) -> Option<MemoFootprint> {

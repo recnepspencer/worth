@@ -64,6 +64,10 @@ pub(super) fn materialize(
             let produced =
                 produced.ok_or_else(|| Error::Producer("a settled output is missing".into()))?;
             let (output, emitted) = produced.as_ref().map_err(|error| match error {
+                ProducerFailure::ReachIncomplete(reach, limit) => Error::ReachIncomplete {
+                    reach,
+                    limit: *limit,
+                },
                 ProducerFailure::Stopped(stop) => Error::Exec(*stop),
                 ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
                 ProducerFailure::Undisclosed => Error::ReleaseUnavailable,

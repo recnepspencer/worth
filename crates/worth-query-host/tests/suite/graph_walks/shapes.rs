@@ -60,7 +60,6 @@ fn a_cycle_and_a_self_loop_enter_each_row_once() {
     let looped = pin.neighbors::<Link>(n[2], usize::MAX).unwrap();
     assert_eq!(reached(&looped), [(1, n[2].id())]);
     assert!(pin.edge::<Link>(n[2], n[2]).unwrap());
-    assert!(pin.reaches::<Link>(n[2], n[2]).unwrap());
     assert!(!pin.edge::<Link>(n[0], n[2]).unwrap());
 }
 

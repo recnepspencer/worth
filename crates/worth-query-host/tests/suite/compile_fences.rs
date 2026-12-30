@@ -8,6 +8,12 @@
 //! control forces `cargo build`.
 
 mod positive_controls;
+mod reach;
+#[test]
+fn reach_accepts_its_declared_task_pair() {
+    let _ = reach::lawful;
+    let _ = reach::Other;
+}
 mod reading_controls;
 
 use std::collections::BTreeSet;
@@ -25,7 +31,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 98] = [
+const CHECK_ONLY_UI_FILES: [&str; 103] = [
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
     "bare_name_field.rs",
@@ -45,6 +51,9 @@ const CHECK_ONLY_UI_FILES: [&str; 98] = [
     "link_of_bound_relation.rs",
     "relate_bound_relation.rs",
     "put_raw_id.rs",
+    "reach_undeclared.rs",
+    "reach_row_of_another_table.rs",
+    "reach_must_use.rs",
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
@@ -59,6 +68,8 @@ const CHECK_ONLY_UI_FILES: [&str; 98] = [
     "entry_without_lease.rs",
     "lease_cloned.rs",
     "forged_reads.rs",
+    "projection_of_another_row.rs",
+    "undeclared_memo_field.rs",
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",

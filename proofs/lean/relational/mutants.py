@@ -31,6 +31,13 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("keys: accept trailing byte", "ReferenceAdmission.lean",
      ":= rest.isEmpty", ":= rest.isEmpty || rest.length == 1"),
     ("links: keep old reverse", "ReferenceAdmission.lean", ", edit old next r)", ", r)"),
+    ("walk_true_sound", "Reach.lean", "if t ∈ seen then some true else finish", "if seen.length > 0 then some true else finish"),
+    ("walk_false_complete", "Reach.lean", "if add.isEmpty then some false", "if add.length ≤ 1 then some false"),
+    ("prune_keeps_target", "Reach.lean", "decide (x = t ∨ r x < r t)", "decide (r x < r t)"),
+    ("rank_prune_sound", "Reach.lean", "if r x < r t then", "if r t < r x then"),
+    ("truncated_is_not_false", "Reach.lean", "if truncated then none", "if truncated then some false"),
+    ("rank_edit_forces_rebuild", "TopologicalRank.lean", "marker && !rankWrite", "marker && true"),
+    ("added_edges_preserve_order", "TopologicalRank.lean", "decide (r e.1 < r e.2)", "decide (r e.1 ≤ r e.2)"),
     ("rank: densify sparse order", "TopologicalRank.lean", "then sorted xs o else", "then List.range xs.length else"),
     ("rank: reuse collisions", "TopologicalRank.lean", "else List.range xs.length", "else sorted xs o"),
     ("rank: accept missing", "TopologicalRank.lean", "xs.all fun v => (o v).isSome", "true"),
@@ -426,6 +433,15 @@ def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: 
     errors = sum("error:" in line and ".lean:" in line
                  for line in (result.stdout + result.stderr).splitlines())
     killed = result.returncode != 0 and errors > 0
+    if name == "Reach.lean" or label in {"rank_edit_forces_rebuild", "added_edges_preserve_order"}:
+        # Require a diagnostic in the targeted theorem itself. A broken
+        # definition or an incidental downstream vector is insufficient.
+        lines = target.read_text().splitlines()
+        start = next(i for i, line in enumerate(lines, 1) if line.startswith(f"theorem {label} "))
+        end = next((i for i, line in enumerate(lines, 1) if i > start and line.startswith(
+            ("theorem ", "private theorem ", "def ", "end "))), len(lines) + 1)
+        diagnostics = re.findall(rf"error: {re.escape(name)}:(\d+):", result.stdout + result.stderr)
+        killed = killed and any(start <= int(n) < end for n in diagnostics)
     print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {errors} |")
     return killed
 

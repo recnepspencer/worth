@@ -26,7 +26,7 @@ fn crossing_the_frontier_limit_changes_work_only_for_the_operator() {
             .produce::<Measure>(Reading::for_rows(b"hidden", &ids), |r| {
                 let mut count = 0;
                 for id in &hidden {
-                    count += u64::from(r.exists(*id)?);
+                    count += u64::from(r.field(*id, Solid::HEIGHT)?.present().is_some());
                 }
                 Ok(count)
             })
@@ -71,7 +71,7 @@ fn the_seventeenth_confirmation_retires_only_the_earliest_span() {
     let first = reader.pin().unwrap();
     let read = |pin: &worth_query_host::PinnedSnapshot<Shop>| {
         pin.produce::<Measure>(Reading::for_rows(b"one", &[id.id()]), |r| {
-            Ok(u64::from(r.exists(id)?))
+            Ok(u64::from(r.field(id, Solid::HEIGHT)?.present().is_some()))
         })
         .unwrap()
     };

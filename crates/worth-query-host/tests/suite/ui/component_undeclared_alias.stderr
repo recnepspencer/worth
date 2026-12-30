@@ -2,17 +2,22 @@ error[E0277]: `Store` does not declare `Alias` as `worth_query_decl::Entity`
   --> tests/suite/ui/component_undeclared_alias.rs:25:29
    |
 25 |     let _ = pin.component::<Alias>(alias, &[], 1, 0);
-   |                             ^^^^^ not declared as `worth_query_decl::Entity` by this program
+   |                             ^^^^^ not declared as `worth_query_decl::Entity` by this scope
    |
-   = note: add `Alias` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-help: the trait `Listed<Entity, Alias>` is not implemented for `Store`
-      but trait `Listed<Entity, Part>` is implemented for it
+help: the trait `worth_query_decl::ListedIn<Store, worth_query_decl::Entity>` is not implemented for `Alias`
+  --> tests/suite/ui/component_undeclared_alias.rs:12:1
+   |
+12 | pub struct Alias {
+   | ^^^^^^^^^^^^^^^^
+   = note: list `Alias` as `worth_query_decl::Entity` directly or include its part
+help: the trait `worth_query_decl::ListedIn<Store, worth_query_decl::Entity>` is implemented for `Part`
   --> tests/suite/ui/component_undeclared_alias.rs:16:1
    |
 16 | / worth_program! {
 17 | |     pub struct Store;
-   | |____________________^
-   = help: for that trait implementation, expected `Part`, found `Alias`
+18 | |     name: "fence.store",
+19 | |     entities: [Part],
+   | |___________________^
    = note: required for `Store` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Alias>`
    = note: required for `Store` to implement `Declares<worth_query_decl::Entity, Alias>`
 note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::component`

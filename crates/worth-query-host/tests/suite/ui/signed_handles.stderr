@@ -1,23 +1,35 @@
-error[E0308]: mismatched types
+error[E0277]: `Program` does not declare `Extra` as `worth_query_decl::Action`
   --> tests/suite/ui/signed_handles.rs:22:47
    |
 22 |     let _ = r.plan_signed_merge(m,[0;32], id, Extra{}, |_,_| Ok(()));
-   |               -----------------               ^^^^^^^ expected `Sign`, found `Extra`
+   |               -----------------               ^^^^^^^ not declared as `worth_query_decl::Action` by this scope
    |               |
-   |               arguments to this method are incorrect
+   |               required by a bound introduced by this call
    |
-help: the return type of this call is `Extra` due to the type of the argument passed
-  --> tests/suite/ui/signed_handles.rs:22:13
+help: the trait `worth_query_decl::ListedIn<Program, worth_query_decl::Action>` is not implemented for `Extra`
+  --> tests/suite/ui/signed_handles.rs:15:1
    |
-22 |     let _ = r.plan_signed_merge(m,[0;32], id, Extra{}, |_,_| Ok(()));
-   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^-------^^^^^^^^^^^^^^^
-   |                                               |
-   |                                               this argument influences the return type of `plan_signed_merge`
-note: method defined here
+15 | pub struct Extra {}
+   | ^^^^^^^^^^^^^^^^
+   = note: list `Extra` as `worth_query_decl::Action` directly or include its part
+help: the trait `worth_query_decl::ListedIn<Program, worth_query_decl::Action>` is implemented for `Sign`
+  --> tests/suite/ui/signed_handles.rs:16:1
+   |
+16 | / worth_program! {
+17 | |     pub struct Program;
+18 | |     name:"sign",entities:[Entry,Other],actions:[Sign],
+   | |____________________________________________________^
+   = note: required for `Program` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Action, Extra>`
+   = note: required for `Program` to implement `Declares<worth_query_decl::Action, Extra>`
+note: required by a bound in `worth_query_host::session::signed::<impl RefTransaction<'_, P>>::plan_signed_merge`
   --> src/session/signed.rs
    |
    |     pub fn plan_signed_merge<A: WorthAction + WorthRow>(
-   |            ^^^^^^^^^^^^^^^^^
+   |            ----------------- required by a bound in this associated function
+...
+   |         P: Declares<Action, A>,
+   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::session::signed::<impl RefTransaction<'_, P>>::plan_signed_merge`
+   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
   --> tests/suite/ui/signed_handles.rs:25:70
@@ -44,11 +56,11 @@ error[E0308]: mismatched types
   --> tests/suite/ui/signed_handles.rs:28:36
    |
 28 |     let _ = s.prepare_signed_merge(a,None,|_|Ok(()));
-   |               -------------------- ^ expected `&SignedMergePlan<Program, Sign>`, found `&ActionPlan<Sign>`
+   |               -------------------- ^ expected `&SignedMergePlan<Program, _>`, found `&ActionPlan<Sign>`
    |               |
    |               arguments to this method are incorrect
    |
-   = note: expected reference `&SignedMergePlan<Program, Sign>`
+   = note: expected reference `&SignedMergePlan<Program, _>`
               found reference `&worth_query_host::ActionPlan<Sign>`
 note: method defined here
   --> src/session/signed.rs

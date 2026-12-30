@@ -16,11 +16,7 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let row = pinned.core.lowered.layout(entity.table())?.name;
-            if self.dynamic {
-                self.admit_source(row, self.fields.is_none())?;
-            } else {
-                self.admit(row, Some(entity))?;
-            }
+            self.admit(row, entity)?;
             self.call
                 .evidence
                 .borrow_mut()
@@ -46,9 +42,14 @@ impl<P> Confined<'_, P> {
     {
         self.call.read(|| {
             self.admit_resolution()?;
-            self.admit_row(E::ROW_NAME, Some(row.id()))?;
-            self.record_row(row.id());
             let pinned = self.snapshot.pinned()?;
+            let layout = pinned.core.lowered.layout(row.id().table())?;
+            let (standing, _, _) = layout
+                .fields
+                .get(field.index())
+                .and_then(|f| f.pick())
+                .ok_or(Error::Undeclared { name: field.name() })?;
+            self.observe_fields(row.id(), &[field.index(), standing])?;
             let cell = self.snapshot.disclosed_field(row, field.index())?;
             let disclosed = cell.as_ref().and_then(worth_authz::DisclosedField::value);
             if let Some(worth_value::Value::Name(name)) = disclosed {

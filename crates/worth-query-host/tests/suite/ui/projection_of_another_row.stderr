@@ -1,0 +1,15 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/projection_of_another_row.rs:17:23
+   |
+17 |     r.project::<Code>(order)
+   |       --------------- ^^^^^ expected `EntityRef<Item>`, found `EntityRef<Order>`
+   |       |
+   |       arguments to this method are incorrect
+   |
+   = note: expected struct `EntityRef<Item>`
+              found struct `EntityRef<Order>`
+note: method defined here
+  --> src/read/memo/footprint.rs
+   |
+   |     pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
+   |            ^^^^^^^
