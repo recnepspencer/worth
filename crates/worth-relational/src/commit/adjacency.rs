@@ -64,3 +64,85 @@ impl FieldReader<'_> {
         Ok(walked)
     }
 }
+
+impl super::Tx {
+    /// Follow the candidate's identified edges but never prune by
+    /// provisional authored ranks.
+    pub fn reaches(
+        &mut self,
+        plan: &crate::ReachPlan,
+        from: EntityId,
+        to: EntityId,
+    ) -> Result<bool, Error> {
+        self.follow_written_edges()?;
+        let schema = self.schema.clone();
+        let member = plan.rule(&schema, from, to)?.owner;
+        let mut reader = self.field_reader()?;
+        if reader.disclosed_aspects(from, &[])?.is_none()
+            || reader.disclosed_aspects(to, &[])?.is_none()
+        {
+            return Ok(false);
+        }
+        if from == to {
+            return Ok(true);
+        }
+        let owners = reader.adjacent((member, EdgeDirection::Out), from, 1)?;
+        let Some(&(_, owner)) = owners.steps().first() else {
+            return Ok(false);
+        };
+        let mut source = CandidateReach {
+            reader,
+            owner,
+            member,
+        };
+        if !source.contains(to)? {
+            return Ok(false);
+        }
+        plan.answer(plan.search(&schema, source, from, to, None)?)
+    }
+}
+
+struct CandidateReach<'a> {
+    reader: FieldReader<'a>,
+    owner: EntityId,
+    member: u32,
+}
+
+impl CandidateReach<'_> {
+    fn contains(&mut self, id: EntityId) -> Result<bool, Error> {
+        let key = crate::rows::out_key(id, self.member, self.owner);
+        let Some(half) = self.reader.rows.get(&key)? else {
+            return Ok(false);
+        };
+        match named(&half) {
+            Some(edge) => Ok(self.reader.disclosed_aspects(edge, &[])?.is_some()),
+            None => Ok(true),
+        }
+    }
+}
+
+impl crate::walks::ReachSource for CandidateReach<'_> {
+    type Fault = Error;
+    fn scan_visible(
+        &mut self,
+        range: &std::ops::RangeInclusive<crate::RowKey>,
+        frontier: &mut crate::walks::Frontier,
+        each: &mut dyn FnMut(EntityId),
+    ) -> Result<(), Error> {
+        let mut scan = self.reader.rows.fork();
+        let result = scan.scan_while(range, false, |key, half| {
+            if let Some(edge) = named(half)
+                && self.reader.disclosed_aspects(edge, &[])?.is_none()
+            {
+                return Ok(true);
+            }
+            let row = key.item();
+            if self.reader.disclosed_aspects(row, &[])?.is_none() || !self.contains(row)? {
+                return Ok(true);
+            }
+            Ok(frontier.visit(row, None, each))
+        });
+        self.reader.rows.adopt(scan.into_reads());
+        result
+    }
+}

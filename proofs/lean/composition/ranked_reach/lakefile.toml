@@ -1,0 +1,14 @@
+name = "ranked_reach"
+version = "0.1.0"
+defaultTargets = ["RankedReach"]
+
+[[lean_lib]]
+name = "RankedReach"
+
+[[lean_lib]]
+name = "Reach"
+srcDir = "../../relational"
+
+[[lean_lib]]
+name = "TopologicalRank"
+srcDir = "../../relational"
