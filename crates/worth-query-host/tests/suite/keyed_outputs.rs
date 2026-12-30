@@ -3,10 +3,12 @@
 mod causes;
 mod cross_subject_names;
 mod cyclic_references;
+mod immediate_links;
 mod inherited_rank;
 mod links_and_lineage;
 mod ownership;
 mod previews;
+mod ranked_keys;
 mod reference_cancellation;
 mod reference_keys;
 

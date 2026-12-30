@@ -23,23 +23,33 @@ struct Batch {
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Cohort {
     batches: BTreeMap<RowKey, Batch>,
+    /// Already materialized by rank. Keep their proposals out of the
+    /// scheduler's unranked holds until the owner pool closes.
+    ranked: BTreeMap<RowKey, Batch>,
     pub(super) links: BTreeMap<RowKey, (EntityId, Emissions, bool)>,
-    pub(super) claims: Vec<Held>,
+    pub(super) claims: BTreeMap<EntityId, (RowKey, Held)>,
     refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Error>,
 }
 
 impl Cohort {
+    /// Returns whether the writer must also defer its rows and scalar.
     pub(in crate::commit) fn collect(
         &mut self,
         tx: &mut Tx,
         subject: EntityId,
-        aspect: SchemaAspectId,
+        decl: &super::DerivedDecl,
         at: DirectoryRow,
         (output, rows): (Option<StoredCell>, Emissions),
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
         let owner = owner_of(tx, subject)?;
-        self.batches.insert(
-            ownership(subject, aspect),
+        let ranked = matches!(decl.order, super::Order::Ranked { .. });
+        let sets = if ranked {
+            &mut self.ranked
+        } else {
+            &mut self.batches
+        };
+        sets.insert(
+            ownership(subject, decl.output()),
             Batch {
                 owner,
                 at,
@@ -47,16 +57,21 @@ impl Cohort {
                 rows,
             },
         );
-        Ok(())
+        Ok(!ranked)
     }
 
     pub(super) fn cancel(&mut self, writer: RowKey) {
         self.batches.remove(&writer);
+        self.ranked.remove(&writer);
         self.links.remove(&writer);
     }
 
     pub(super) fn waiting(&self) -> impl Iterator<Item = (SchemaAspectId, EntityId, u64)> + '_ {
         self.batches.keys().map(|w| (w.aspect(), w.entity(), 0))
+    }
+
+    fn replacing(&self, writer: RowKey) -> bool {
+        self.batches.contains_key(&writer) || self.ranked.contains_key(&writer)
     }
 
     pub(in crate::commit) fn refuse(
@@ -109,7 +124,12 @@ impl Cohort {
         let mut conflicts = BTreeSet::new();
         let mut decisions = ReferenceAdmission::Bind;
         let mut index = 0usize;
-        for (&writer, batch) in &self.batches {
+        // Ranked writers have already released their departures. A later
+        // rank in the same pool can still give up an opening claim.
+        let running =
+            |writer: &RowKey, batch: &Batch| boundary.runs((writer.aspect(), batch.owner));
+        let closed = self.ranked.iter().filter(|(w, b)| !running(w, b));
+        for (&writer, batch) in self.batches.iter().chain(closed) {
             for local in batch.rows.rows.keys() {
                 let table = TableId::new(local.0);
                 if schema.address(table).is_none() {
@@ -134,7 +154,7 @@ impl Cohort {
                         .ok_or(Error::Corrupt("missing holder source"))?
                         .subject;
                     let prior = ownership(subject, writer.aspect());
-                    if !self.batches.contains_key(&prior) {
+                    if !self.replacing(prior) {
                         conflicts.insert((writer, table));
                     }
                 }
@@ -175,7 +195,8 @@ impl Cohort {
                             let subject = source(tx, child)?
                                 .ok_or(Error::Corrupt("missing holder source"))?
                                 .subject;
-                            !self.batches.contains_key(&ownership(subject, output))
+                            let prior = ownership(subject, output);
+                            !self.replacing(prior)
                         } else {
                             false
                         };
@@ -236,6 +257,7 @@ impl Cohort {
         if decisions == ReferenceAdmission::Wait {
             return Ok(false);
         }
+        self.ranked.retain(|writer, batch| running(writer, batch));
         for (&writer, batch) in &self.batches {
             for (local, child) in super::slots(tx, writer, &mut names.settled)? {
                 if !batch.rows.rows.contains_key(&local) {
@@ -247,28 +269,22 @@ impl Cohort {
     }
 
     fn take_claims(&mut self, tx: &mut Tx) -> Result<(), Error> {
-        if !self.claims.is_empty() {
-            move_claims(
-                &tx.schema,
-                &mut tx.rows,
-                (&[], &self.claims),
-                tx.previewer.as_ref(),
-            )?;
-            self.claims.clear();
-        }
-        Ok(())
+        let ready: Vec<_> = self
+            .claims
+            .extract_if(.., |_, (writer, _)| !self.ranked.contains_key(writer))
+            .map(|(_, (_, claim))| claim)
+            .collect();
+        move_claims(
+            &tx.schema,
+            &mut tx.rows,
+            (&[], &ready),
+            tx.previewer.as_ref(),
+        )
     }
 
-    pub(in crate::commit) fn finish_wave(&mut self, tx: &mut Tx, work: &Work) -> Result<(), Error> {
-        if self.batches.is_empty() {
-            self.bind(tx, work)
-        } else {
-            self.take_claims(tx)
-        }
-    }
-
-    fn bind(&mut self, tx: &mut Tx, work: &Work) -> Result<(), Error> {
-        self.take_claims(tx)?;
+    /// Only materialized writers have queued links. Their ready links
+    /// must travel with the rows even while unrelated sets remain frozen.
+    pub(in crate::commit) fn bind(&mut self, tx: &mut Tx, work: &Work) -> Result<(), Error> {
         let schema = tx.schema.clone();
         let mut diffs = Vec::new();
         let mut requests = 0usize;
@@ -311,7 +327,11 @@ impl Cohort {
             }
             diffs.push(diff);
         }
-        self.judge(tx)?;
+        // Leave failures from a collecting wave for canonical selection
+        // alongside the boundary's address and reference failures.
+        if (self.batches.is_empty() && self.ranked.is_empty()) || requests != 0 {
+            self.judge(tx)?;
+        }
         if admission != ReferenceAdmission::Bind {
             return Err(Error::Corrupt("unresolved reference after admission"));
         }
@@ -351,6 +371,7 @@ impl Pending {
         }
         erase_unclaimed(tx, self)?;
         self.settle(tx, boundary)?;
+        self.cohort.take_claims(tx)?;
         self.cohort.bind(tx, work)?;
         crate::commit::settle::publish_outputs(tx, outputs)
     }

@@ -198,7 +198,7 @@ impl Context {
                     names
                         .cohort
                         .claims
-                        .push((child, place, aspect, Some(image)));
+                        .insert(child, (writer, (child, place, aspect, Some(image))));
                 }
             }
             let record = source_record(child);

@@ -1,0 +1,97 @@
+//! A local line and a deferred summary share a wave. The next wave
+//! issues receipts from the line's bound reference to the authored order.
+use super::*;
+use worth_query_decl::WorthKey;
+
+#[derive(WorthSchema)]
+#[worth(entity = "receipt.order")]
+pub struct Order {
+    pub number: u64,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="receipt.line",disclosed_with=Order,via=order,local_key=Ordinal)]
+pub struct Line {
+    pub order: EntityRef<Order>,
+    #[worth(link=Source)]
+    pub source: EntityRef<Order>,
+}
+#[derive(WorthSchema)]
+#[worth(relation="receipt.source",from=Line,to=Order,max_out=1,on_delete=block)]
+pub struct Source;
+#[derive(WorthSchema)]
+#[worth(entity="receipt.receipt",disclosed_with=Order,via=order,local_key=Ordinal)]
+pub struct Receipt {
+    pub order: EntityRef<Order>,
+    pub verified: bool,
+}
+
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
+#[worth(key="receipt.number",version=1,life=owner)]
+pub struct Number(u64);
+#[derive(WorthSchema)]
+#[worth(entity="receipt.summary",disclosed_with=Order,via=order,emitted_key=Number)]
+pub struct Summary {
+    pub order: EntityRef<Order>,
+    pub number: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="receipt.itemize",evaluation=fresh,required,output=u64,reads(Order),emits(Line))]
+pub struct Itemize;
+#[derive(WorthProducer)]
+#[worth(producer="receipt.issue",evaluation=fresh,required,output=u64,reads(Line),emits(Receipt))]
+pub struct Issue;
+#[derive(WorthProducer)]
+#[worth(producer="receipt.total",evaluation=fresh,required,output=u64,reads(Order),emits(Summary))]
+pub struct Total;
+#[derive(WorthAction)]
+#[worth(action = "receipt.place", writes(Order))]
+pub struct Place {}
+#[derive(WorthQuery)]
+#[worth(query="receipt.lines",from=Line,public)]
+pub struct Lines;
+worth_program! {
+    pub struct Shop;
+    name:"receipt.shop",entities:[Order,Line,Receipt,Summary],relations:[Source],
+    producers:[Itemize,Issue,Total],actions:[Place],queries:[Lines],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen() {
+    let (home, _) = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<Itemize, Order>(|_, order, rows| {
+            rows.put(
+                Ordinal(1),
+                NewLine {
+                    source: order.into(),
+                },
+            )?;
+            Ok(1)
+        })
+        .produce_rows::<Issue, Line>(|r, line, rows| {
+            let source = r.field(line, Line::SOURCE)?;
+            let verified = source == r.field(line, Line::ORDER)?;
+            rows.put(Ordinal(1), NewReceipt { verified })?;
+            Ok(u64::from(verified))
+        })
+        .produce_rows::<Total, Order>(|r, order, rows| {
+            let number = r.field(order, Order::NUMBER)?;
+            rows.put(Number(number), NewSummary { number })?;
+            Ok(number)
+        })
+        .open()
+        .unwrap();
+    let who = principal(&home, "writer", EDITOR);
+    let s = home.session(who).unwrap();
+    let (order, _) = s
+        .act::<Place, _>(Run::Fresh, who, None, |d| d.insert(Order { number: 7 }))
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = s.pin().unwrap();
+    let line = pin.query(Lines).unwrap().rows()[0].id().unwrap();
+    assert_eq!(pin.produced::<Issue, _>(line).unwrap(), Some(1));
+    assert!(pin.edge::<Source>(line, order).unwrap());
+    assert_eq!(pin.produced::<Total, _>(order).unwrap(), Some(7));
+}

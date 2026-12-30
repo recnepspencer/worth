@@ -94,14 +94,15 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            if declared.references() && matches!(declared.order, crate::Order::Unranked) {
-                names.cohort.collect(
+            if declared.references()
+                && names.cohort.collect(
                     tx,
                     entity,
-                    aspect,
+                    declared,
                     placement,
                     (output.cell().cloned(), emitted.clone()),
-                )?;
+                )?
+            {
                 continue;
             }
             if declared.keyed() && !declared.has_children() {
@@ -115,7 +116,7 @@ pub(super) fn materialize(
         waiting = later;
     }
     emissions::erase_unclaimed(tx, names)?;
-    names.cohort.finish_wave(tx, work)?;
+    names.cohort.bind(tx, work)?;
     publish_outputs(tx, outputs)
 }
 

@@ -10,8 +10,8 @@ use worth_home::{Home, HomeConfig};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_host::{RamDisk, RamMedia, ScopeKey, MAIN};
 use worth_relational::{
-    settle_unsealed, AspectDecl, DerivedDecl, DerivedOutput, EmittedEndpoint, RelationDecl, Schema,
-    UniqueDecl,
+    settle_unsealed, AspectDecl, DerivedDecl, DerivedOutput, EmittedEndpoint, LinkedInput,
+    LinkedTarget, RelationDecl, Schema, UniqueDecl,
 };
 use worth_value::{GraphLaw, InlineBytes, Value, WorthBinaryValue};
 
@@ -27,6 +27,13 @@ const LINK: u32 = 2;
 const N: u64 = 1025;
 const DENSE: SchemaAspectId = SchemaAspectId::new(6);
 const CROSS: u32 = 3;
+const SWITCH: TableId = TableId::new(3);
+const ENABLED: SchemaAspectId = SchemaAspectId::new(7);
+const CONTROL: LinkedInput = LinkedInput {
+    relation: 4,
+    target: LinkedTarget::Direct,
+    field: ENABLED,
+};
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Cut {
     Collected,
@@ -57,7 +64,7 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
                 EmittedEndpoint::Keyed(key((n + 1) % N)),
             )?;
         }
-        if dense {
+        if r.linked_field(CONTROL, None)? == Some(Value::Bool(true)) && dense {
             for i in 0..100 {
                 for j in 0..100 {
                     r.emit_link(
@@ -71,6 +78,7 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
         at(&first, Cut::Collected);
         Ok(DerivedOutput::Inline(vec![Value::Int(1)]))
     })
+    .linked_input(CONTROL)
     .emits(ITEM)
     .disclosed_emission(ITEM, OWNER)
     .emission_key((ITEM, "item"), u64::FINGERPRINT, Some(DIGEST), true)
@@ -90,6 +98,11 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
     let schema = Schema::builder()
         .table(ROOT)
         .table(ITEM)
+        .table(SWITCH)
+        .aspect(AspectDecl::field(ENABLED, SWITCH, FieldPolicy::Open).public_projection(1))
+        .relation(
+            RelationDecl::new(CONTROL.relation, ROOT, SWITCH).laws(&[one, GraphLaw::CrossContext]),
+        )
         .policy(RebacPolicy::new().inherit_through(RelationKind::new(VIA)))
         .relation(RelationDecl::new(VIA, ITEM, ROOT).laws(&[one, GraphLaw::SamePartition]))
         .relation(
@@ -170,53 +183,105 @@ fn reference_stop_discards_private_claims_and_renewed_work_retries() {
 }
 
 #[test]
-fn disclosure_twins_ten_thousand_hidden_references_do_not_move_the_review_budget() {
+fn disclosure_twins_ten_thousand_hidden_references_do_not_move_the_commit_budget() {
     use crate::suite::fixture::{budget, EDITED_ELSEWHERE};
-    use worth_relational::Error;
+    use worth_authz::{Ability, Grant, GrantTarget, Rights};
+    use worth_id::EntityId;
+    use worth_value::EdgeDirection;
+
+    let actor = EntityId::new(TableId::new(90), 1, 0);
+    let auditor = EntityId::new(TableId::new(90), 2, 0);
+    let private = EDITED_ELSEWHERE[0];
     let mut baseline = None;
     for dense in [false, true] {
         let home = open(&RamDisk::new(), &Arc::default());
-        let (hidden, _) = home
+        let ((switch, hidden), _) = home
             .act(MAIN, |tx| {
-                let id = tx.create_owner(ROOT, EDITED_ELSEWHERE[0])?;
-                tx.put(id, DENSE, vec![Value::Bool(dense)])?;
-                Ok(id)
+                for (who, scope) in [(actor, ScopeKey::DEFAULT), (auditor, private)] {
+                    tx.set_principal(who, true)?;
+                    for (rule, rights, target) in [
+                        (
+                            91,
+                            Rights::of(&[Ability::Enter, Ability::Commit]),
+                            GrantTarget::Branch(MAIN),
+                        ),
+                        (
+                            92,
+                            Rights::of(&[Ability::Read, Ability::Write]),
+                            GrantTarget::Scope(scope),
+                        ),
+                    ] {
+                        tx.grant(&Grant::allow(
+                            EntityId::new(TableId::new(rule), who.slot(), 0),
+                            who,
+                            rights,
+                            target,
+                        ))?;
+                    }
+                }
+                let switch = tx.create(SWITCH, 0, ScopeKey::DEFAULT)?;
+                tx.put(switch, ENABLED, vec![Value::Bool(false)])?;
+                let hidden = tx.create_owner(ROOT, private)?;
+                tx.put(hidden, DENSE, vec![Value::Bool(dense)])?;
+                tx.relate(CONTROL.relation, hidden, switch)?;
+                Ok((switch, hidden))
             })
             .unwrap();
-        let head = home.branch(MAIN).unwrap().head;
-        let preview = |limit| {
-            let w = issue_root_work(
-                ExecutionRequestPolicy::Serial,
-                budget(limit, u64::MAX),
-                worth_exec::uncancellable_token(),
-            );
-            let mut closed = false;
-            let res = home.act::<()>(MAIN, |tx| {
-                tx.create_owner(ROOT, ScopeKey::DEFAULT)?;
-                tx.put(hidden, DENSE, vec![Value::Bool(!dense)])?;
-                tx.set_previewer(Some(Arc::new(move |id, _| Ok(id != hidden))));
-                settle_unsealed(tx, &w)?;
-                closed = true;
-                // A private review is discarded, never committed.
-                Err(Error::ReleaseUnavailable)
-            });
-            let error = res.unwrap_err();
-            if closed {
-                assert!(matches!(error, Error::ReleaseUnavailable));
-            } else {
-                assert_eq!(
-                    error.stop(),
-                    Some(ExecutionStop::BudgetExceeded),
-                    "{error:?}"
-                );
-            }
-            assert_eq!(home.branch(MAIN).unwrap().head, head);
-            (closed, w.ledger().work_units())
+        let count = || {
+            let reader = home.view(MAIN, auditor, None).unwrap();
+            let children = reader
+                .adjacent((VIA, EdgeDirection::In), hidden, 2000)
+                .unwrap();
+            let items: Vec<_> = children.steps().iter().map(|&(_, item)| item).collect();
+            assert_eq!(items.len() as u64, N);
+            let (pairs, truncated) = reader
+                .adjacent_many((CROSS, EdgeDirection::Out), &items, 10001)
+                .unwrap();
+            assert!(!truncated);
+            pairs.len()
         };
-        let (ok, exact) = preview(u64::MAX);
-        assert!(ok && exact > 1);
-        let readings = [preview(exact - 1), preview(exact), preview(exact + 1)];
-        assert_eq!(readings.map(|r| r.0), [false, true, true]);
-        assert_eq!(*baseline.get_or_insert(readings), readings);
+        assert!(!home
+            .view(MAIN, actor, None)
+            .unwrap()
+            .exists(hidden)
+            .unwrap());
+        assert_eq!(count(), 0);
+
+        // Calibrate the ledger on a separate draft. Every budget probe below
+        // starts a fresh authenticated transaction without a rehearsal.
+        let edit = || {
+            let mut tx = home.begin(MAIN, Some(actor.into())).unwrap();
+            tx.put(switch, ENABLED, vec![Value::Bool(true)]).unwrap();
+            tx
+        };
+        let work = issue_root_work(
+            ExecutionRequestPolicy::Serial,
+            unbounded_budget(),
+            worth_exec::uncancellable_token(),
+        );
+        settle_unsealed(&mut edit(), &work).unwrap();
+        let exact = work.ledger().work_units();
+        assert!(exact > 1);
+        assert_eq!(*baseline.get_or_insert(exact), exact);
+        let commit = |limit| {
+            let mut tx = edit();
+            tx.set_budget(budget(limit, u64::MAX));
+            home.commit(tx).into_result()
+        };
+        let head = home.branch(MAIN).unwrap().head;
+        let error = commit(exact - 1).unwrap_err();
+        assert_eq!(
+            error.stop(),
+            Some(ExecutionStop::BudgetExceeded),
+            "{error:?}"
+        );
+        assert_eq!(home.branch(MAIN).unwrap().head, head);
+        commit(exact).unwrap();
+        assert_eq!(count(), if dense { 10000 } else { 0 });
+        home.act(MAIN, |tx| tx.put(switch, ENABLED, vec![Value::Bool(false)]))
+            .unwrap();
+        assert_eq!(count(), 0);
+        commit(exact + 1).unwrap();
+        assert_eq!(count(), if dense { 10000 } else { 0 });
     }
 }

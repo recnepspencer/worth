@@ -199,6 +199,7 @@ impl Pending {
         if let Some(aspect) = tx.schema.address(child.table()).and_then(|k| k.digest)
             && let Some(at) = locate(&mut tx.rows, child)?
         {
+            self.cohort.claims.remove(&child);
             let key = crate::rows::aspect_key(at, child, aspect);
             let before = tx.rows.get(&key)?;
             crate::constraints::reclaim(
