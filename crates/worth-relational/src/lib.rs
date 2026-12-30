@@ -55,7 +55,7 @@ pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
     ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
-pub use components::{ComponentEdge, ComponentEdit, ComponentLink, ComponentRepair, Components};
+
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
 pub use derived::{DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
@@ -85,14 +85,14 @@ pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
-    ChangedRow, CheckReads, DependencyStep, DerivedDecl, DerivedOutput, DerivedReads,
-    EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding,
-    GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow,
-    InvariantRefusal, InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField,
-    ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs,
-    PathInputs, PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
-    SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced,
-    MAX_FOLLOW_NODES,
+    ChangedRow, CheckReads, ComponentInputs, DependencyStep, DerivedDecl, DerivedOutput,
+    DerivedReads, EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl,
+    GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl,
+    InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, LinkInputs, LinkedInput,
+    LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem,
+    OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove, RelationDecl,
+    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
+    TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};

@@ -10,6 +10,7 @@ fn grouped() -> Race {
         owner: TEAM,
         via: OWNER,
         fields: vec![SCORE],
+        components: None,
         output: WINNER,
         reference: RANK,
         key: TAG,

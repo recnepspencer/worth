@@ -23,8 +23,6 @@ DEAD_EXPORT_ALLOW = {
         "MergePreview": _SIGNATURE,
     },
     "worth-relational": {
-        **dict.fromkeys(("ComponentEdge", "ComponentEdit", "ComponentLink", "ComponentRepair", "Components"),
-            "GU Spec 3 Phase 6A partition engine for the Phase 6B component subject adapter"),
         **dict.fromkeys((
             "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),

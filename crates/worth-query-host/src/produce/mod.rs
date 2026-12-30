@@ -67,7 +67,7 @@ struct Registration {
     /// The exact declaration of the subject entity, which the program
     /// must declare identically.
     subject: EntityDecl,
-    group: Option<worth_query_decl::GroupDecl>,
+    group: Option<(TypeId, worth_query_decl::GroupDecl)>,
     run: Run,
     production: Production,
 }
@@ -122,10 +122,10 @@ impl ProducerRegistry {
             return;
         }
         let run: Run = Arc::new(move |reads, entity| {
-            let (id, owner) = if let Some(group) = E::GROUP {
+            let (id, owner) = if E::GROUP.is_some() {
                 let (owner, key, members) = reads.reads.borrow_mut().group_subject()?;
                 let id = E::bind(owner, &key).map_err(refusal)?;
-                reads.group = Some((group.name, owner, key, members));
+                reads.group = Some((TypeId::of::<E>(), owner, key, members));
                 (id, owner)
             } else {
                 let owner =
@@ -150,7 +150,7 @@ impl ProducerRegistry {
             decl: W::PRODUCER,
             producer: TypeId::of::<W>(),
             subject: E::Input::ENTITY,
-            group: E::GROUP,
+            group: E::GROUP.map(|g| (TypeId::of::<E>(), g)),
             run,
             production,
         };
@@ -446,7 +446,7 @@ impl ProducerRegistry {
             }
         }
         let mut table = subject.table();
-        let group = if let Some(group) = registration.group {
+        let group = if let Some((subject_type, group)) = registration.group {
             let layout = layouts.get(&table).ok_or(Error::Undeclared { name })?;
             let Some(ClassSide::Child { via, owner }) = layout.class else {
                 return Err(Error::unsupported(
@@ -484,13 +484,17 @@ impl ProducerRegistry {
                 owner,
                 via: layout.aspect_of(via)?,
                 fields,
+                components: group
+                    .components
+                    .map(|c| lower_components(c, program, layouts, layout, owner))
+                    .transpose()?,
                 output: aspect_id(group.name, "occupancy", 0),
                 reference: aspect_id(group.name, "owner", 0),
                 key: aspect_id(group.name, "key", 0),
             };
             table = TableId::derive(group.name);
             derived = derived.observes(Observed::Aspect(inputs.key), Reach::Settled);
-            Some(inputs)
+            Some((subject_type, inputs))
         } else {
             None
         };
@@ -515,4 +519,72 @@ impl From<Error> for Unproduced {
     fn from(error: Error) -> Self {
         refusal(error)
     }
+}
+
+fn lower_components(
+    decl: worth_query_decl::ComponentDecl,
+    program: &ProgramDecl,
+    layouts: &BTreeMap<TableId, EntityLayout>,
+    member: &EntityLayout,
+    owner: TableId,
+) -> Result<worth_relational::ComponentInputs, Error> {
+    use worth_query_decl::ComponentJoin;
+    let mut inputs = worth_relational::ComponentInputs {
+        prescribed: decl
+            .prescribed
+            .map(|p| member.aspect_of(usize::from(p)))
+            .transpose()?,
+        ..Default::default()
+    };
+    for &join in decl.joins {
+        match join {
+            ComponentJoin::Relation(edge) => {
+                if !program.parts().relations.contains(&edge)
+                    || !inputs.relations.insert(edge.kind().get())
+                {
+                    return Err(Error::unsupported(
+                        edge.name(),
+                        "unknown or repeated component relation",
+                    ));
+                }
+            }
+            ComponentJoin::Link {
+                row,
+                from,
+                to,
+                participates,
+            } => {
+                let name = row.name();
+                let layout = layouts
+                    .get(&row.table())
+                    .ok_or(Error::Undeclared { name })?;
+                let Some(ClassSide::Child { via, owner: parent }) = layout.class else {
+                    return Err(Error::unsupported(
+                        name,
+                        "components require co-disclosed links",
+                    ));
+                };
+                if owner != parent
+                    || program.entity(name) != Some(&row)
+                    || inputs.links.contains_key(&row.table())
+                {
+                    return Err(Error::unsupported(
+                        name,
+                        "invalid or repeated component link",
+                    ));
+                }
+                let field = |pos| layout.aspect_of(usize::from(pos));
+                inputs.links.insert(
+                    row.table(),
+                    worth_relational::LinkInputs {
+                        via: layout.aspect_of(via)?,
+                        from: field(from)?,
+                        to: field(to)?,
+                        participates: participates.map(field).transpose()?,
+                    },
+                );
+            }
+        }
+    }
+    Ok(inputs)
 }

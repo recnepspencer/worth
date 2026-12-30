@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: component relations require same_partition
+  --> tests/suite/ui/component_cross_owner.rs:15:10
+   |
+15 | #[derive(WorthComponents)]
+   |          ^^^^^^^^^^^^^^^ evaluation of `<Zone as worth_query_decl::WorthSubject>::GROUP` failed inside this call
+   |
+note: inside `ComponentJoin::relation::<Bin, Lane>`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/group.rs
+   |
+   |         assert!(local, "component relations require same_partition");
+   |         ------------------------------------------------------------ in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/component_cross_owner.rs:15:10
+   |
+15 | #[derive(WorthComponents)]
+   |          ^^^^^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthComponents` (in Nightly builds, run with -Z macro-backtrace for more info)

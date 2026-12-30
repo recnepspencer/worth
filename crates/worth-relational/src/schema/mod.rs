@@ -13,7 +13,7 @@ mod invariant;
 mod linked;
 mod naming;
 mod occupancy;
-pub use occupancy::GroupInputs;
+pub use occupancy::{ComponentInputs, GroupInputs, LinkInputs};
 mod pairs;
 mod producer_reads;
 mod ranks;

@@ -433,3 +433,26 @@ impl ReadView {
         Ok(group.prior(row.as_ref().map(|r| r.cell()), &key)?.0)
     }
 }
+
+impl ReadView {
+    /// The member's occupied component in this disclosed root, if mobile.
+    pub fn component_of(
+        &self,
+        table: worth_id::TableId,
+        member: EntityId,
+    ) -> Result<Option<(EntityId, EntityId)>, Error> {
+        let (_, g) = self
+            .schema
+            .groups()
+            .find(|(_, g)| g.table() == table && g.row == member.table() && g.components.is_some())
+            .ok_or(Error::Schema("unknown component declaration"))?;
+        if !self.exists(member)? {
+            return Ok(None);
+        }
+        let Some(posting) = self.rows().get(&g.reverse(member))? else {
+            return Ok(None);
+        };
+        let (owner, label) = g.component_address(posting.cell())?;
+        Ok(self.exists(owner)?.then_some((owner, label)))
+    }
+}

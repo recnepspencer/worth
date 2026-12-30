@@ -89,6 +89,30 @@ impl<P> PinnedSnapshot<P> {
         self.inner.aspect::<R>(entity)
     }
 
+    /// Resolve a mobile member's component in the selected, disclosed head.
+    pub fn component_of<C: worth_query_decl::WorthComponents>(
+        &self,
+        member: EntityRef<C::Member>,
+    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error>
+    where
+        P: Declares<Entity, C::Member>,
+    {
+        let pinned = self.inner.pinned()?;
+        let table = *pinned
+            .core
+            .lowered
+            .groups
+            .get(&std::any::TypeId::of::<C>())
+            .ok_or(Error::Undeclared { name: C::NAME })?;
+        pinned.read(|view| {
+            view.component_of(table, member.id())?
+                .map(|(owner, label)| {
+                    Ok(C::bind(owner, &[worth_query_decl::Value::Entity(label)])?)
+                })
+                .transpose()
+        })
+    }
+
     /// Required producer `W`'s output on row `entity`, settled in the
     /// commit the snapshot pinned; `None` before it first settles there.
     /// [`Error::NotFound`] when the row does not exist or is invisible to
@@ -287,15 +311,20 @@ impl crate::read::PinnedCore {
     pub(super) fn produced<W: WorthProducer>(
         &self,
         id: EntityId,
-        group: Option<(&'static str, Vec<worth_value::Value>)>,
+        group: Option<(std::any::TypeId, Vec<worth_value::Value>)>,
     ) -> Result<Option<W::Output>, Error> {
         let pinned = self.pinned()?;
         pinned.read(|view| {
-            let subject = if let Some((name, key)) = &group {
+            let subject = if let Some((subject_type, key)) = &group {
                 if !view.exists(id)? {
                     return Err(Error::NotFound(id));
                 }
-                let table = worth_id::TableId::derive(name);
+                let table = *pinned
+                    .core
+                    .lowered
+                    .groups
+                    .get(subject_type)
+                    .ok_or(Error::unsupported(W::NAME, "unregistered group subject"))?;
                 if pinned.core.lowered.produced(W::NAME)?.0 != table {
                     return Err(Error::unsupported(W::NAME, "different group subject"));
                 }

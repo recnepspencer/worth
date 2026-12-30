@@ -88,6 +88,8 @@ MERGE_REVIEW_INPUTS = (
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
 GROUP_INPUTS = (
+    "crates/worth-query-host/tests/suite/stockroom/zones.rs",
+    "crates/worth-relational/src/commit/emissions/groups/components.rs",
     "crates/worth-macros/src/group.rs",
     "crates/worth-query-decl/src/group.rs",
     "crates/worth-query-host/tests/suite/stockroom/waves/",

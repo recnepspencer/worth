@@ -55,7 +55,7 @@ use crate::Error;
 /// One tier-one output: the aspect it settles into on `table`'s rows and
 /// the derived declaration the spine settles it by.
 pub(crate) struct ProducedOutput {
-    pub(crate) group: Option<worth_relational::GroupInputs>,
+    pub(crate) group: Option<(std::any::TypeId, worth_relational::GroupInputs)>,
     pub(crate) meter: Option<std::sync::Arc<WorkMeter>>,
     pub(crate) producer: &'static str,
     pub(crate) table: TableId,
@@ -80,6 +80,7 @@ pub(crate) struct Lowered {
     relations: BTreeMap<&'static str, u32>,
     indexes: BTreeMap<&'static str, LoweredIndex>,
     schemes: Schemes,
+    pub(crate) groups: BTreeMap<std::any::TypeId, TableId>,
     produced: BTreeMap<&'static str, (TableId, SchemaAspectId)>,
     settling: BTreeMap<TableId, Settling>,
 }
@@ -240,9 +241,11 @@ impl Lowered {
         let mut produced = BTreeMap::new();
         let mut meters = BTreeMap::new();
         let mut groups = BTreeMap::new();
+        let mut writers = BTreeMap::new();
         for output in outputs(&layouts, &indexes)? {
-            if let Some(group) = output.group {
-                match groups.entry(group.name) {
+            if let Some((subject, group)) = output.group {
+                groups.insert(subject, output.table);
+                match writers.entry(group.name) {
                     std::collections::btree_map::Entry::Vacant(slot) => {
                         builder = builder.managed_group(group.clone())?;
                         slot.insert(group);
@@ -319,6 +322,7 @@ impl Lowered {
             indexes,
             schemes,
             produced,
+            groups,
             meters,
             settling,
         })
