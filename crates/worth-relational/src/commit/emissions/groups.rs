@@ -3,7 +3,7 @@
 //! and reparenting need neither a row scan nor a surviving old image.
 use super::{links, Pending, Tx};
 use crate::derived::ChildDiff;
-use crate::kernel::{group_move, group_step};
+use crate::kernel::{admit_group_birth, group_move, group_step};
 use crate::rows::{
     aspect_key, cell, locate, ownership, require, source_record, EmissionSource, StoredCell,
 };
@@ -155,9 +155,15 @@ pub(in crate::commit) fn close(
 
 fn publish(tx: &mut Tx, g: &GroupInputs, names: &mut Pending, edit: Edit) -> Result<(), Error> {
     let (owner, key) = edit.address;
+    let slot = g.address(owner, &key);
     let id = match edit.held {
         Some(id) => id,
         None => {
+            // Another full key in this batch may have claimed the same
+            // directory slot since both births were planned.
+            if !admit_group_birth(tx.rows.contains(&slot)?) {
+                return Err(Error::Corrupt("occupied group address"));
+            }
             let at = require(&mut tx.rows, owner)?;
             let writer = ownership(owner, g.output);
             let local = (g.table().get(), key.clone());
@@ -188,7 +194,7 @@ fn publish(tx: &mut Tx, g: &GroupInputs, names: &mut Pending, edit: Edit) -> Res
         }
     };
     tx.rows.put(
-        g.address(owner, &key),
+        slot,
         cell(vec![
             Value::Entity(id),
             Value::UInt(edit.count),

@@ -3,6 +3,17 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+// A prior absence at planning time cannot authorize a later overwrite.
+verus_fn! {
+    pub(crate) fn admit_group_birth(occupied: bool) -> (admitted: bool);
+    ensures {
+        admitted <==> !occupied,
+    }
+    body {
+        !occupied
+    }
+}
+
 verus_fn! {
     pub(crate) fn group_ready(writers: bool, donors: bool) -> (ready: bool);
     ensures {

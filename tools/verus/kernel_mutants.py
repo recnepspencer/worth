@@ -207,6 +207,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "if entry.active_reader_loans == 0 {", "if true {"),
     ("store: protecting pin forgotten", "store", "pin_table.rs",
      "if !expired {", "if false {"),
+    ("relational: group birth overwrites an occupied address", "relational", "group_occupancy.rs",
+     "!occupied\n    }", "true\n    }"),
     ("relational: group closes before last writer", "relational", "group_occupancy.rs",
      "!writers && !donors\n    }", "!donors\n    }"),
     ("relational: group closes before departing donor", "relational", "group_occupancy.rs",

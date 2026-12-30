@@ -64,7 +64,11 @@ impl GroupInputs {
     pub(crate) fn encode(values: &Vec<Value>) -> Result<InlineBytes, Error> {
         let bytes =
             worth_value::encode_column(values).map_err(|_| Error::Schema("group key encoding"))?;
-        InlineBytes::try_new(bytes.into_vec()).map_err(|_| Error::Schema("group key too wide"))
+        // Both directory and reverse postings store the entire encoded tuple.
+        if bytes.as_bytes().len() >= crate::rows::SPILL_THRESHOLD_BYTES {
+            return Err(crate::rows::key_over_budget());
+        }
+        InlineBytes::try_new(bytes.into_vec()).map_err(|_| crate::rows::key_over_budget())
     }
 }
 
