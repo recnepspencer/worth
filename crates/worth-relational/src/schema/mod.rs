@@ -80,6 +80,7 @@ struct Catalog {
     derived_by_output: BTreeMap<SchemaAspectId, u32>,
     derived_by_table: BTreeMap<TableId, Vec<u32>>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
+    key_owners: BTreeSet<TableId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     plan: stages::Plan,
     ranks: BTreeMap<TableId, SchemaAspectId>,
@@ -161,7 +162,8 @@ impl Schema {
         !self.0.links.is_empty()
     }
 
-    pub(crate) fn links(&self, table: TableId) -> &[(u32, SchemaAspectId, bool)] {
+    /// Bound relations of a source table, with their field and optionality.
+    pub fn links(&self, table: TableId) -> &[(u32, SchemaAspectId, bool)] {
         self.0.links.get(&table).map_or(&[], Vec::as_slice)
     }
 

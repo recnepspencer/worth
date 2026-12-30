@@ -97,6 +97,29 @@ fn members() -> SchemaBuilder {
         .partition_index(SCORE, OWNER)
 }
 
+/// Each emitted table has its own explicit relation to the same team
+/// as its writer. The fixture uses the table number as the relation kind.
+fn members_with_outputs(outputs: &[(TableId, SchemaAspectId)]) -> SchemaBuilder {
+    let mut policy = RebacPolicy::new().inherit_through(RelationKind::new(VIA));
+    let mut builder = members();
+    for &(table, owner) in outputs {
+        let via = table.get();
+        policy = policy.inherit_through(RelationKind::new(via));
+        builder = builder
+            .table(table)
+            .relation(RelationDecl::new(via, table, TEAM).laws(&[
+                GraphLaw::Cardinality {
+                    max_out: Some(1),
+                    max_in: None,
+                },
+                GraphLaw::SamePartition,
+            ]))
+            .disclosed_with(table, TEAM, via)
+            .aspect(AspectDecl::field(owner, table, FieldPolicy::Open));
+    }
+    builder.policy(policy)
+}
+
 fn schema(predecessor: bool) -> Schema {
     let elect = DerivedDecl::tracked(WINNER, move |reads, team| {
         let hit = reads.probe_owned_first(team, SCORE, neighbor(predecessor))?;

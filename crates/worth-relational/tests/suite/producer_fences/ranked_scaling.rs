@@ -212,10 +212,16 @@ fn scheduler_visits_stay_quasi_linear_in_a_discovered_chain() {
 fn ranked_emitter_boundaries_visit_only_the_closing_cut() {
     let run = |count, recursive| {
         let emitted = TableId::new(51);
+        let owner = SchemaAspectId::new(52);
         let (field, posting) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
         let writer = DerivedDecl::tracked(WINNER, move |r, id| {
             let key = worth_value::InlineBytes::default();
-            r.emit(emitted, key.clone(), vec![])?;
+            let team = r.follow(id, OWNER, 0)?.unwrap();
+            r.emit(
+                emitted,
+                key.clone(),
+                vec![(owner, vec![Value::Entity(team)])],
+            )?;
             let score = r.get(id, SCORE)?.unwrap();
             let [Value::Int(value)] = *score else {
                 panic!()
@@ -229,15 +235,15 @@ fn ranked_emitter_boundaries_visit_only_the_closing_cut() {
             Ok(DerivedOutput::Inline(score.to_vec()))
         })
         .ranked(RANK, OWNER)
-        .emits(emitted);
+        .emits(emitted)
+        .disclosed_emission(emitted, owner);
         let writer = if recursive {
             writer.observes(Observed::Names(emitted), Reach::EarlierRanks)
         } else {
             writer
         };
-        let schema = members()
+        let schema = members_with_outputs(&[(emitted, owner)])
             .naming(worth_relational::NamingScheme::new(51))
-            .table(emitted)
             .aspect(field)
             .derived(posting.footprint(RANK, |_| Ok(Footprint::Keys(vec![1]).into())))
             .aspect(AspectDecl::field(RANK, MEMBER, FieldPolicy::Open))

@@ -32,9 +32,8 @@ fn calendar() -> Session<Calendar> {
         .produce_rows::<Allocate, Track>(|reads, track, rows| {
             let length = reads.produced::<Length, _>(track)?.unwrap_or_default();
             rows.put(
-                b"span",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     start: 0,
                     end: length as i64,
                     label: 1,
@@ -119,12 +118,11 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
         })
         .produce_rows::<AllocateFromBooking, Booking>(|reads, id, rows| {
             let length = reads.produced::<BookingLength, _>(id)?.unwrap_or_default();
-            let track = reads.field(id, Booking::TRACK)?;
+
             let start = reads.field(id, Booking::START)?;
             rows.put(
-                b"span",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end: start + length as i64,
                     label: 1,
@@ -180,9 +178,8 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
         .produce_rows::<Assign, Booking>(|r, id, rows| {
             let label = r.field(id, Booking::POSITION)?;
             rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     start: r.field(id, Booking::START)?,
                     end: r.field(id, Booking::END)?,
                     area: area(0.1),

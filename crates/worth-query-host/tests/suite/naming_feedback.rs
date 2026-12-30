@@ -1,11 +1,12 @@
 //! Mutual reads of emitted pegs form a cycle even when the board starts
 //! level. A named peg that only depends on a scalar has a lawful order.
 use super::fixture::{config, principal, OWNER};
+use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, Emit, Error, Home, NamePlan, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, Run};
 #[derive(WorthSchema)]
 #[worth(entity = "seesaw.board")]
 pub struct Board {
@@ -13,14 +14,14 @@ pub struct Board {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "seesaw.left_peg", disclosed_with = Board)]
+#[worth(entity = "seesaw.left_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
 pub struct LeftPeg {
     pub board: EntityRef<Board>,
     pub height: u64,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "seesaw.right_peg", disclosed_with = Board)]
+#[worth(entity = "seesaw.right_peg", disclosed_with = Board, via=board, local_key=Ordinal)]
 pub struct RightPeg {
     pub board: EntityRef<Board>,
 }
@@ -131,8 +132,8 @@ fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
     let home = Home::<Stand>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Raise, Board>(|r, board, rows| {
             let height = r.produced::<Height, _>(board)?.unwrap();
-            let peg = rows.put(b"peg", LeftPeg { board, height })?;
-            rows.name(peg, NamePlan::birth::<LeftNames>(b"left"))?;
+            let peg = rows.put(Ordinal(0), NewLeftPeg { height })?;
+            rows.name(peg, NamePlan::birth::<LeftNames>(&Ordinal(0)))?;
             Ok(height)
         })
         .produce::<Height, Board>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))

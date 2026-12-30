@@ -17,7 +17,6 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
             Arc::make_mut(&mut catalog.classes).bind_reference(table, owner)?;
         }
     }
-    let mut roots = std::collections::BTreeSet::new();
     for decl in &catalog.derived {
         for &(table, reference) in &decl.partitions {
             Arc::make_mut(&mut catalog.classes).bind_reference(table, reference)?;
@@ -80,8 +79,13 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                     "emitted rows require exclusive producer ownership",
                 ));
             }
-            if decl.disclose {
-                roots.insert(output.table());
+            if decl.keys.iter().any(|(keyed, ..)| *keyed == table) {
+                let owner = class
+                    .ok_or(Error::Schema(
+                        "typed emission requires an explicit disclosure owner",
+                    ))?
+                    .owner;
+                catalog.key_owners.insert(owner);
             }
             parents.insert(table, output.table());
         }
@@ -106,42 +110,20 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
         }
         // One inherited edge goes directly to the authored class owner,
         // even through several levels of emitted subjects.
-        let Some(owner) = catalog
-            .classes
-            .class_of(*next)
-            .or_else(|| roots.get(next).copied())
-        else {
+        let Some(owner) = catalog.classes.class_of(*next) else {
             continue;
         };
         // An explicitly co-disclosed child already has its inherited
-        // relation. Settlement owns both halves, just as for implicit vias.
+        // relation. Settlement owns both halves.
         if let Some(class) = catalog.classes.child(*table) {
             if class.owner != owner || catalog.emitted_links.insert(class.via, output).is_some() {
                 return Err(Error::Schema("conflicting emitted disclosure relation"));
             }
             continue;
         }
-        let via = worth_id::name_id("emitted-owner", &table.get().to_string());
-        let relation = super::RelationDecl::new(via, *table, owner).laws(&[
-            worth_value::GraphLaw::Cardinality {
-                max_out: Some(1),
-                max_in: None,
-            },
-            worth_value::GraphLaw::SamePartition,
-            worth_value::GraphLaw::OnDelete(worth_value::DeleteRule::Cascade),
-        ]);
-        if catalog.relations.insert(via, relation).is_some()
-            || catalog
-                .policy
-                .inheriting()
-                .contains(&worth_authz::RelationKind::new(via))
-        {
-            return Err(Error::Schema("emitted owner relation collision"));
-        }
-        Arc::make_mut(&mut catalog.classes).declare(*table, owner, via);
-        catalog.policy = std::mem::take(&mut catalog.policy)
-            .inherit_through(worth_authz::RelationKind::new(via));
-        catalog.emitted_links.insert(via, output);
+        return Err(Error::Schema(
+            "emitted tables require an explicit disclosure owner",
+        ));
     }
     Ok(())
 }
@@ -151,6 +133,13 @@ impl super::Schema {
     /// table travel with the row. Producers regenerate their own records.
     pub fn merges_raw(&self, key: &crate::rows::RowKey) -> Result<bool, Error> {
         use crate::rows::{ClusterSpec, RowMergeMode, SystemCluster, NO_ITEM};
+        if let Some(edge) = crate::rows::Edge::from_row(key)
+            && self
+                .relation(edge.kind)
+                .is_ok_and(|r| r.linked_field().is_some())
+        {
+            return Ok(false);
+        }
         if key.cluster() == SystemCluster::Witnesses.id() {
             let row = if key.item() == NO_ITEM {
                 key.entity()
@@ -191,7 +180,6 @@ fn check_witnessed(
         if decl.emits.is_empty()
             || !decl.links.is_empty()
             || !decl.partitions.is_empty()
-            || decl.disclose
             || !matches!(decl.order, Order::Unranked)
         {
             return Err(Error::Schema(

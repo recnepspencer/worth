@@ -54,9 +54,9 @@ pub struct DerivedDecl {
     pub(crate) group: usize,
     pub(crate) level: u16,
     pub(crate) emits: Vec<TableId>,
+    pub(super) keys: Vec<(TableId, worth_value::TypeFingerprint, bool, bool)>,
     pub(crate) links: Vec<u32>,
     pub(super) linked_inputs: Vec<LinkedInput>,
-    pub(crate) disclose: bool,
     pub(crate) witnessed: bool,
     pub(super) path: Option<Arc<PathInputs>>,
     pub(super) pairs: Option<Arc<super::PairInputs>>,
@@ -89,14 +89,36 @@ impl DerivedDecl {
         self
     }
 
+    #[must_use]
+    pub fn emission_key(
+        mut self,
+        table: TableId,
+        key: worth_value::TypeFingerprint,
+        wide: bool,
+        owner_life: bool,
+    ) -> Self {
+        self.keys.push((table, key, wide, owner_life));
+        self
+    }
+
+    pub fn bind_emission_keys(&self, mut hash: worth_id::Derivation) -> worth_id::Derivation {
+        for (table, key, wide, owner_life) in &self.keys {
+            hash = hash
+                .fixed(b"emission-key-v1")
+                .fixed(&table.get().to_le_bytes())
+                .framed(key.namespace().as_bytes())
+                .fixed(&key.version().to_le_bytes())
+                .u64(key.schema_digest())
+                .fixed(&[u8::from(*wide), u8::from(*owner_life)]);
+        }
+        hash
+    }
+
     pub fn emission_tables(&self) -> &[TableId] {
         &self.emits
     }
     pub fn emission_links(&self) -> &[u32] {
         &self.links
-    }
-    pub fn discloses_emissions(&self) -> bool {
-        self.disclose
     }
     pub fn order(&self) -> Order {
         self.order
@@ -158,9 +180,9 @@ impl DerivedDecl {
             group: 0,
             level: 0,
             emits: Vec::new(),
+            keys: Vec::new(),
             links: Vec::new(),
             linked_inputs: Vec::new(),
-            disclose: false,
             witnessed: false,
             path: None,
             pairs: None,
@@ -193,11 +215,6 @@ impl DerivedDecl {
     #[must_use]
     pub fn emits_link(mut self, kind: u32) -> Self {
         self.links.push(kind);
-        self
-    }
-    #[must_use]
-    pub fn disclose_emissions(mut self) -> Self {
-        self.disclose = true;
         self
     }
     #[must_use]
@@ -261,6 +278,17 @@ impl Schema {
 
     pub(crate) fn rank_field(&self, table: TableId) -> Option<SchemaAspectId> {
         self.0.ranks.get(&table).copied()
+    }
+
+    /// A fresh birth can supply key life only in an authored part of a
+    /// class with typed emissions. Leave all other identity spaces alone.
+    pub(crate) fn key_origin_table(&self, table: TableId) -> bool {
+        !self.0.key_owners.is_empty()
+            && !self.emitted(table)
+            && self
+                .classes()
+                .class_of(table)
+                .is_some_and(|owner| self.0.key_owners.contains(&owner))
     }
 
     pub(crate) fn emitter(&self, table: TableId) -> Option<SchemaAspectId> {

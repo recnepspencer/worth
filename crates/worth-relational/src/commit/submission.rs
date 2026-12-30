@@ -164,6 +164,7 @@ impl Tx {
         &mut self,
         writes: &[(RowKey, Option<crate::StoredCell>)],
     ) -> Result<(), Error> {
+        self.follow_landed_links(writes)?;
         crate::constraints::reclaim_merged(
             &self.schema,
             &mut self.rows,

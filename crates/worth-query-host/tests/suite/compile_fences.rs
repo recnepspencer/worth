@@ -31,7 +31,14 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 84] = [
+const CHECK_ONLY_UI_FILES: [&str; 91] = [
+    "key_without_life.rs",
+    "emitted_ref_in_key.rs",
+    "emit_without_key.rs",
+    "local_key_target.rs",
+    "link_of_bound_relation.rs",
+    "relate_bound_relation.rs",
+    "put_raw_id.rs",
     "reach_undeclared.rs",
     "reach_row_of_another_table.rs",
     "reach_must_use.rs",
@@ -148,4 +155,28 @@ fn compile_fences_enforce_facade_and_declaration_seals() {
 #[test]
 fn history_journey_compiles() {
     trybuild::TestCases::new().pass("tests/suite/compile_fences/history_journey.rs");
+}
+
+mod addresses;
+
+#[test]
+fn authored_keys_pending_targets_and_free_relations_compile() {
+    use addresses::*;
+    use worth_query_decl::EntityRef;
+    use worth_query_host::{Draft, Error, RowSet, Unproduced};
+    fn publish(rows: &mut RowSet<Publish>, book: EntityRef<Book>) -> Result<(), Unproduced> {
+        let target = rows.target::<Page>(Number(book, 0))?;
+        let page = rows.put(
+            Number(book, 0),
+            NewPage {
+                next: target.into(),
+            },
+        )?;
+        rows.put(Number(book, 1), NewNote { number: 1 })?;
+        rows.link::<Related>(page.clone().into(), page.into())
+    }
+    fn relate(draft: &mut Draft<Books, Edit>, page: EntityRef<Page>) -> Result<(), Error> {
+        draft.relate::<Related>(page, page)
+    }
+    let _ = (publish, relate);
 }

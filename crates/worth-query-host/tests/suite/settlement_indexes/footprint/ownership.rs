@@ -63,9 +63,8 @@ fn open_links(disk: &RamDisk, read: Read, destination: Destination) -> Home<Link
             let track = r.field(id, Booking::TRACK)?;
             if start > 0 {
                 let span = rows.put(
-                    b"piece",
-                    Span {
-                        track,
+                    Ordinal(0),
+                    NewSpan {
                         start,
                         end: 5,
                         label: position,

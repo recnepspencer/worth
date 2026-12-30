@@ -85,9 +85,9 @@ fn open(probe: &Arc<Probe>) -> Home<Inspected> {
         .produce_rows::<Pack, Shelf>(move |r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
-                let slot = rows.put(key.as_bytes(), Crate { key: text(key) })?;
+                let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
                 rows.link::<Holds>(id.into(), slot.clone().into())?;
-                rows.name(slot, NamePlan::birth::<CrateNames>(origin.as_bytes()))?;
+                rows.name(slot, NamePlan::birth::<CrateNames>(&PlanKey::word(origin)))?;
             }
             let number = r.field(id, Shelf::NUMBER)?;
             packer.ask(r, "pack", number);

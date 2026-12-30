@@ -71,9 +71,8 @@ fn run_layers(count: u64) -> u64 {
         .produce::<MassProperties, Booking>(sibling(gate, 4))
         .produce_rows::<Cells, Booking>(|r, id, rows| {
             rows.put(
-                b"cell",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     area: r.field(id, Booking::AREA)?,
                     start: 0,
                     end: 2,
@@ -192,9 +191,8 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
         .produce_rows::<ProjectSpan, Booking>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     start: 0,
                     end,
                     label: 1,

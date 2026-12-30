@@ -48,6 +48,7 @@ pub(super) fn replace(
     let mut wanted = BTreeSet::new();
     for &kind in &decl.links {
         let rel = tx.schema.relation(kind)?;
+        let linked = rel.linked_field();
         let (a, b, symmetric) = (rel.from(), rel.to(), rel.symmetric());
         let (anchor, out) = tx.schema.link_anchor(rel, decl.output)?;
         let mut anchors = BTreeSet::new();
@@ -87,6 +88,23 @@ pub(super) fn replace(
             }
             require(&mut tx.rows, from)?;
             require(&mut tx.rows, to)?;
+            if let Some((aspect, _)) = linked {
+                let placement = require(&mut tx.rows, from)?;
+                let key = crate::rows::aspect_key(placement, from, aspect);
+                let after = crate::rows::cell(vec![worth_value::Value::Entity(to)]);
+                let before = tx.rows.get(&key)?;
+                if before.as_ref() != Some(&after) {
+                    crate::constraints::check_shape(&tx.schema, from, aspect, &after)?;
+                    crate::constraints::sync_isolated_refs(
+                        &tx.schema,
+                        &mut tx.rows,
+                        from,
+                        aspect,
+                        (before.as_ref(), Some(&after)),
+                    )?;
+                    tx.rows.put(key, after)?;
+                }
+            }
             let edge = Edge { kind, from, to };
             if !wanted.insert(edge) {
                 return Err(Error::Schema("duplicate emitted edge"));

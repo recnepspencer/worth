@@ -129,9 +129,8 @@ fn open_shop(disk: &RamDisk, workers: usize, mixed: bool, log: Arc<TrackWork>) -
             };
             label += r.field(id, Booking::END)? as u64;
             rows.put(
-                b"volume",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     area: b,
                     start: 0,
                     end: 1,

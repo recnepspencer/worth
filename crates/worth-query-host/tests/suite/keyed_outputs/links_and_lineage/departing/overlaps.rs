@@ -12,27 +12,54 @@ fn shipments(peeks: bool) -> World {
         .produce_rows::<Pack, Order>(move |r, id, rows| {
             let (mode, price) = (r.field(id, Order::MODE)?, r.field(id, Order::PRICE)?);
             let prior = r.departing::<Package>()?;
-            for p in prior.iter().filter(|p| p.key() == [b'a', 0]) {
+            for p in prior.iter().filter(|p| {
+                *p.key()
+                    == PlanKey {
+                        group: 97,
+                        index: 0,
+                    }
+            }) {
                 if peeks && price % 10 == 3 {
                     let _ = r.name_of(p.entity.id());
                 }
             }
             for (root, count) in [(b'a', mode % 10), (b'b', price % 10)] {
-                let held: Vec<_> = prior.iter().filter(|p| p.key()[0] == root).collect();
-                let keys: Vec<_> = held.iter().map(|p| p.key()).collect();
-                let package = |index: u8| Package {
+                let held: Vec<_> = prior
+                    .iter()
+                    .filter(|p| p.key().group == u64::from(root))
+                    .collect();
+                let keys: Vec<_> = held.iter().map(|p| *p.key()).collect();
+                let package = |index: u8| NewPackage {
                     part: u64::from(root) * 10 + u64::from(index),
                     price: mode / 10,
                 };
                 match (count, keys.as_slice()) {
                     (0, _) => {}
                     (1, []) => {
-                        let slot = rows.put(&[root], package(0))?;
-                        rows.name(slot, NamePlan::renewable_birth::<Names>(&[root]))?;
+                        let slot = rows.put(
+                            PlanKey {
+                                group: root.into(),
+                                index: u64::MAX,
+                            },
+                            package(0),
+                        )?;
+                        rows.name(
+                            slot,
+                            NamePlan::renewable_birth::<Names>(&PlanKey {
+                                group: root.into(),
+                                index: u64::MAX,
+                            }),
+                        )?;
                     }
-                    (1, [one]) => drop(rows.put(one, package(0))?),
+                    (1, [one]) => drop(rows.put(*one, package(0))?),
                     (1, parts) => {
-                        let slot = rows.put(&[root, 0], package(0))?;
+                        let slot = rows.put(
+                            PlanKey {
+                                group: root.into(),
+                                index: 0,
+                            },
+                            package(0),
+                        )?;
                         rows.name(slot, NamePlan::merge(parts))?;
                     }
                     (_, [one]) => {
@@ -40,13 +67,19 @@ fn shipments(peeks: bool) -> World {
                             let side = Side {
                                 index: index.into(),
                             };
-                            let slot = rows.put(&[root, index], package(index))?;
-                            rows.name(slot, NamePlan::split::<Names, _>(one, Role::Side, side))?;
+                            let slot = rows.put(
+                                PlanKey {
+                                    group: root.into(),
+                                    index: index.into(),
+                                },
+                                package(index),
+                            )?;
+                            rows.name(slot, NamePlan::split::<Names, _>(*one, Role::Side, side))?;
                         }
                     }
                     (_, parts) => {
                         for key in parts {
-                            rows.put(key, package(key[1]))?;
+                            rows.put(*key, package(u8::try_from(key.index).unwrap()))?;
                         }
                     }
                 }

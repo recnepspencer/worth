@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Kill the relational Lean models' mutants.
 
-Usage: python3 proofs/lean/relational/mutants.py
+Usage: python3 -B proofs/lean/relational/mutants.py [--references]
 
 Each mutant changes one rule in a temporary copy of the project. A proof
 or conformance vector must fail in Lean. Restore the rule before applying
@@ -27,6 +27,15 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("plan: registration tiebreak", "SettlementPlan.lean", "xs.mergeSort (fun a b => decide (a ≤ b))", "xs"),
     ("plan: direct waits only", "SettlementPlan.lean", "edge w r ∨ ∃ b, edge b r ∧ before edge n w b", "edge w r ∨ ∃ b, edge b r ∧ (before edge n w b ∧ False)"),
     ("plan: skip index source", "SettlementPlan.lean", "emitter :: sources", "[emitter]"),
+    ("keys: wrong length", "ReferenceAdmission.lean", "256*b", "255*b"),
+    ("keys: wrong version", "ReferenceAdmission.lean", "v % 256,", "v % 255,"),
+    ("keys: ignore header", "ReferenceAdmission.lean",
+     "decide (wire.take expected.length = expected)", "decide (wire.length ≥ expected.length)"),
+    ("keys: accept truncated frame", "ReferenceAdmission.lean",
+     "decide (n ≤ rest.length)", "decide (n ≤ rest.length + 1)"),
+    ("keys: accept trailing byte", "ReferenceAdmission.lean",
+     ":= rest.isEmpty", ":= rest.isEmpty || rest.length == 1"),
+    ("links: keep old reverse", "ReferenceAdmission.lean", ", edit old next r)", ", r)"),
     ("walk_true_sound", "Reach.lean", "if t ∈ seen then some true else finish", "if seen.length > 0 then some true else finish"),
     ("walk_false_complete", "Reach.lean", "if add.isEmpty then some false", "if add.length ≤ 1 then some false"),
     ("prune_keeps_target", "Reach.lean", "decide (x = t ∨ r x < r t)", "decide (r x < r t)"),
@@ -390,6 +399,29 @@ def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(LAKE), "build"], cwd=project, capture_output=True, encoding="utf-8")
 
 
+def reference_kill(target: pathlib.Path, label: str) -> bool:
+    """Count only proof failures inside the law each mutation challenges."""
+    theorem = {
+        "keys: wrong version": "layout",
+        "links: keep old reverse": "edit_pair",
+    }.get(label, "accepted_canonical")
+    source = target.read_text(encoding="utf-8")
+    result = subprocess.run([str(LAKE.with_name("lean")), target.name], cwd=target.parent,
+                            capture_output=True, encoding="utf-8")
+    failures = re.findall(r"ReferenceAdmission\.lean:(\d+):\d+: error: (.*)",
+                          result.stdout + result.stderr)
+    lines = source.splitlines()
+    for line, message in failures:
+        owner = next((s for s in reversed(lines[:int(line)]) if s.startswith(("theorem ", "def "))), "")
+        if (result.returncode and owner.startswith(f"theorem {theorem} ")
+                and message.startswith(("unsolved goals", "omega could not prove", "`grind` failed",
+                                        "Tactic `decide` proved"))):
+            print(f"| {label} | killed by {theorem} | {len(failures)} |")
+            return True
+    print(f"| {label} | no proof failure in {theorem} | {failures} |")
+    return False
+
+
 def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: str) -> bool:
     source = (HERE / name).read_text(encoding="utf-8")
     if source.count(production) != 1:
@@ -398,6 +430,8 @@ def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: 
     target = project / name
     target.write_text(source.replace(production, mutant), encoding="utf-8")
     try:
+        if name == "ReferenceAdmission.lean":
+            return reference_kill(target, label)
         result = build(project)
     finally:
         shutil.copyfile(HERE / name, target)
@@ -424,7 +458,13 @@ def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: 
 
 
 def main() -> int:
-    if build(HERE).returncode != 0:
+    references = sys.argv[1:] == ["--references"]
+    if sys.argv[1:] and not references:
+        raise SystemExit("usage: mutants.py [--references]")
+    selected = [m for m in MUTANTS if not references or m[1] == "ReferenceAdmission.lean"]
+    built = (subprocess.run([str(LAKE.with_name("lean")), "ReferenceAdmission.lean"], cwd=HERE)
+             if references else build(HERE))
+    if built.returncode != 0:
         print("the unmutated project does not build", file=sys.stderr)
         return 1
     print("| Mutant | Result | Lean errors |\n|---|---|---|")
@@ -432,7 +472,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as scratch:
         project = pathlib.Path(scratch) / "relational"
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py"))
-        survivors = [m[0] for m in MUTANTS if not kill(project, *m)]
+        survivors = [m[0] for m in selected if not kill(project, *m)]
     for label in survivors:
         print(f"survived: {label}", file=sys.stderr)
     return 1 if survivors else 0

@@ -79,9 +79,8 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
                 .ok_or_else(|| Unproduced::refused("missing revision"))?;
             let start = r.field(id, Revision::START)?;
             rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Revision::DOCUMENT)?,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end: start + 1,
                     label,
@@ -94,13 +93,7 @@ fn revisions(calls: Calls, annotations: Arc<Mutex<Vec<i64>>>) -> Home<Revisions>
             let start = r.field(id, Span::START)?;
             annotations.lock().unwrap().push(start);
             let time = r.field(id, Span::LABEL)? as i64;
-            rows.put(
-                b"annotation",
-                Marker {
-                    track: r.field(id, Span::TRACK)?,
-                    time,
-                },
-            )?;
+            rows.put(Ordinal(0), NewMarker { time })?;
             Ok(time)
         })
         .open()

@@ -47,25 +47,25 @@ where
     W: WorthProducer + Emits<Parcel>,
 {
     for (key, origin) in entries(plan, crated) {
-        let parcel = Parcel {
+        let parcel = NewParcel {
             shelf,
             key: text(key),
         };
-        let slot = rows.put(key.as_bytes(), parcel)?;
+        let slot = rows.put(PlanKey::word(key), parcel)?;
         let name = if let Some((parent, side)) = split(origin) {
-            NamePlan::split::<ParcelNames, _>(parent.as_bytes(), Role::Side, side)
+            NamePlan::split::<ParcelNames, _>(PlanKey::word(parent), Role::Side, side)
         } else if let Some(parents) = origin.strip_prefix("<<") {
             let (keeper, absorbed) = parents.split_once('+').unwrap_or((parents, ""));
             let absorbed = absorbed.split('+').filter(|key| !key.is_empty());
-            let absorbed: Vec<_> = absorbed.map(str::as_bytes).collect();
-            NamePlan::merge_keeping(keeper.as_bytes(), &absorbed)
+            let absorbed: Vec<_> = absorbed.map(PlanKey::word).collect();
+            NamePlan::merge_keeping(PlanKey::word(keeper), &absorbed)
         } else if let Some(parents) = origin.strip_prefix('<') {
-            let parents: Vec<_> = parents.split('+').map(str::as_bytes).collect();
+            let parents: Vec<_> = parents.split('+').map(PlanKey::word).collect();
             NamePlan::merge(&parents)
         } else if let Some(occurrence) = origin.strip_prefix("=$") {
-            NamePlan::birth::<SealedNames>(occurrence.as_bytes())
+            NamePlan::birth::<SealedNames>(&PlanKey::word(occurrence))
         } else if let Some(occurrence) = origin.strip_prefix('=') {
-            NamePlan::birth::<ParcelNames>(occurrence.as_bytes())
+            NamePlan::birth::<ParcelNames>(&PlanKey::word(occurrence))
         } else if origin == "!" {
             NamePlan::retire()
         } else {
@@ -83,13 +83,13 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
         .produce_rows::<Pack, Shelf>(|r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
-                let slot = rows.put(key.as_bytes(), Crate { key: text(key) })?;
+                let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
                 rows.link::<Holds>(id.into(), slot.clone().into())?;
                 let name = match split(origin) {
                     Some((parent, side)) => {
-                        NamePlan::split::<CrateNames, _>(parent.as_bytes(), Role::Side, side)
+                        NamePlan::split::<CrateNames, _>(PlanKey::word(parent), Role::Side, side)
                     }
-                    None => NamePlan::birth::<CrateNames>(origin.as_bytes()),
+                    None => NamePlan::birth::<CrateNames>(&PlanKey::word(origin)),
                 };
                 rows.name(slot, name)?;
             }

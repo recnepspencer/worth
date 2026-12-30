@@ -34,47 +34,50 @@ fn counted(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Shipping> {
                 let _ = r.name_of(prior[0].entity.id());
                 return Ok(0);
             }
-            let package = |part| Package { part, price };
+            let package = |part| NewPackage { part, price };
             for p in &prior {
                 let history = p.lineage.as_ref().unwrap();
                 assert_eq!(history.entity, p.entity);
                 let part = p.field(Package::PART)?;
                 if part > 0 {
-                    assert_eq!(p.key(), part.to_be_bytes());
+                    assert_eq!(*p.key(), PlanKey::number(part));
                     assert_eq!(history.parents.len(), 1);
-                } else if p.key() == b"joined" {
+                } else if *p.key() == PlanKey::word("joined") {
                     assert!(history.parents.len() >= 2);
                 } else {
-                    assert_eq!(p.key(), b"whole");
+                    assert_eq!(*p.key(), PlanKey::word("whole"));
                     assert!(history.parents.is_empty());
                 }
             }
             match (count, prior.as_slice()) {
                 (0, _) => {}
                 (1, []) => {
-                    let slot = rows.put(b"whole", package(0))?;
-                    rows.name(slot, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+                    let slot = rows.put(PlanKey::word("whole"), package(0))?;
+                    rows.name(
+                        slot,
+                        NamePlan::renewable_birth::<Names>(&PlanKey::word("shipment")),
+                    )?;
                 }
                 (1, [one]) => {
-                    rows.put(one.key(), package(0))?;
+                    rows.put(*one.key(), package(0))?;
                 }
                 (1, parts) => {
-                    let keys: Vec<_> = parts.iter().map(|p| p.key()).collect();
-                    let slot = rows.put(b"joined", package(0))?;
+                    let keys: Vec<_> = parts.iter().map(|p| *p.key()).collect();
+                    let slot = rows.put(PlanKey::word("joined"), package(0))?;
                     rows.name(slot, NamePlan::merge(&keys))?;
                 }
                 (_, [one]) => {
                     for index in 1..=count {
-                        let slot = rows.put(&index.to_be_bytes(), package(index))?;
+                        let slot = rows.put(PlanKey::number(index), package(index))?;
                         rows.name(
                             slot,
-                            NamePlan::split::<Names, _>(one.key(), Role::Side, Side { index }),
+                            NamePlan::split::<Names, _>(*one.key(), Role::Side, Side { index }),
                         )?;
                     }
                 }
                 (_, parts) if parts.len() as u64 == count => {
                     for p in parts {
-                        rows.put(p.key(), package(p.field(Package::PART)?))?;
+                        rows.put(*p.key(), package(p.field(Package::PART)?))?;
                     }
                 }
                 _ => return Err(Unproduced::refused("split requires a whole shipment")),

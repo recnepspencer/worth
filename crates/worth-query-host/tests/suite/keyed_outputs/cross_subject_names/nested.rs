@@ -7,9 +7,11 @@ use super::*;
 use worth_query_host::{ConflictKind, PinnedSnapshot};
 
 #[derive(WorthSchema)]
-#[worth(entity = "storage.case")]
+#[worth(entity = "storage.case", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Case {
     pub key: BoundedString<16>,
+
+    pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
 #[derive(WorthSchema)]
@@ -55,15 +57,18 @@ fn open_cases() -> Home<Cases> {
     Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<Encase, Shelf>(|r, id, rows| {
             for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
-                let slot = rows.put(key.as_bytes(), Case { key: text(key) })?;
-                rows.name(slot, NamePlan::birth::<CaseNames>(origin.as_bytes()))?;
+                let slot = rows.put(PlanKey::word(key), NewCase { key: text(key) })?;
+                rows.name(slot, NamePlan::birth::<CaseNames>(&PlanKey::word(origin)))?;
             }
             Ok(0)
         })
         .produce_rows::<Fill, Case>(|r, id, rows| {
             let key = r.field(id, Case::KEY)?;
-            let slot = rows.put(b"inside", Parcel { shelf: 0, key })?;
-            rows.name(slot, NamePlan::birth::<ParcelNames>(b"inside"))?;
+            let slot = rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
+            rows.name(
+                slot,
+                NamePlan::birth::<ParcelNames>(&PlanKey::word("inside")),
+            )?;
             Ok(0)
         })
         .open()
@@ -126,18 +131,18 @@ fn an_imported_tag_waits_for_its_endpoint_in_a_later_terminal_stage() {
             Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
                 .produce_rows::<Encase, Shelf>(|r, id, rows| {
                     for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
-                        let slot = rows.put(key.as_bytes(), Case { key: text(key) })?;
-                        rows.name(slot, NamePlan::birth::<CaseNames>(origin.as_bytes()))?;
+                        let slot = rows.put(PlanKey::word(key), NewCase { key: text(key) })?;
+                        rows.name(slot, NamePlan::birth::<CaseNames>(&PlanKey::word(origin)))?;
                     }
                     Ok(0)
                 })
                 .produce_rows::<Fill, Case>(move |r, id, rows| {
                     let key = r.field(id, Case::KEY)?;
-                    let slot = rows.put(b"inside", Parcel { shelf: 0, key })?;
+                    let slot = rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
                     let plan = if renewable {
-                        NamePlan::renewable_birth::<ParcelNames>(b"inside")
+                        NamePlan::renewable_birth::<ParcelNames>(&PlanKey::word("inside"))
                     } else {
-                        NamePlan::birth::<ParcelNames>(b"inside")
+                        NamePlan::birth::<ParcelNames>(&PlanKey::word("inside"))
                     };
                     rows.name(slot, plan)?;
                     Ok(0)

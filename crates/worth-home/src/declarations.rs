@@ -106,11 +106,12 @@ impl Declarations {
         for (ordinal, decl) in decl_numbers(outputs).filter(|(_, d)| d.keyed()) {
             hash = hash
                 .fixed(b"emits-v6")
-                .fixed(&[u8::from(decl.discloses_emissions())])
                 .fixed(&schema.derived_table(decl)?.get().to_le_bytes())
                 .fixed(&ordinal.to_le_bytes())
                 .u64(usize_to_u64(decl.emission_tables().len()));
-            hash = hash.u64(usize_to_u64(decl.emission_links().len()));
+            hash = decl
+                .bind_emission_keys(hash)
+                .u64(usize_to_u64(decl.emission_links().len()));
             for kind in decl.emission_links() {
                 hash = hash.fixed(&kind.to_le_bytes());
             }

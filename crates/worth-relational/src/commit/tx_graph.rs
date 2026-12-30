@@ -293,3 +293,66 @@ impl super::FieldWrites<'_> {
         self.tx.delete(entity).map(drop)
     }
 }
+
+impl Tx {
+    /// A bound edge has one vote, the source field. Use the ordinary
+    /// graph write path so removed targets also join seal authorization.
+    pub(super) fn follow_bound_field(
+        &mut self,
+        from: EntityId,
+        aspect: worth_id::SchemaAspectId,
+        after: Option<&crate::StoredCell>,
+    ) -> Result<(), Error> {
+        let Some(&(kind, _, _)) = self
+            .schema
+            .links(from.table())
+            .iter()
+            .find(|(_, field, _)| *field == aspect)
+        else {
+            return Ok(());
+        };
+        let wanted = after.and_then(crate::rows::named);
+        let old = crate::rows::targets(&mut self.rows, from, kind)?;
+        for &to in &old {
+            if Some(to) != wanted {
+                self.unrelate(kind, from, to)?;
+            }
+        }
+        if let Some(to) = wanted
+            && !old.contains(&to)
+        {
+            self.relate(kind, from, to)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn follow_landed_links(
+        &mut self,
+        writes: &[(RowKey, Option<crate::StoredCell>)],
+    ) -> Result<(), Error> {
+        if !self.schema.has_links() {
+            return Ok(());
+        }
+        let mut touched = std::collections::BTreeSet::new();
+        for (key, _) in writes {
+            if key.bundled() || *key == directory_key(key.entity()) {
+                let id = key.entity();
+                if !self.schema.emitted(id.table()) && !self.schema.links(id.table()).is_empty() {
+                    touched.insert(id);
+                }
+            }
+        }
+        let schema = self.schema.clone();
+        for id in touched {
+            let place = locate(&mut self.rows, id)?;
+            for &(_, aspect, _) in schema.links(id.table()) {
+                let field = match place {
+                    Some(at) => self.rows.get(&crate::rows::aspect_key(at, id, aspect))?,
+                    None => None,
+                };
+                self.follow_bound_field(id, aspect, field.as_ref())?;
+            }
+        }
+        Ok(())
+    }
+}

@@ -3,8 +3,8 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    Counter, Declares, Entity, EntityRef, FieldRef, FieldType, FormulaField, Relation, WorthEntity,
-    WorthOwned, WorthPrincipal, WorthRelation, WritableField, Writes, WritesField,
+    Counter, Declares, Entity, EntityRef, FieldRef, FieldType, FormulaField, Relation,
+    UnboundRelation, WorthEntity, WorthOwned, WorthPrincipal, WritableField, Writes, WritesField,
 };
 use worth_value::Value;
 
@@ -367,7 +367,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Adds the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges are written through their rows
     /// ([`Draft::relate_identified`]).
-    pub fn relate<R: WorthRelation>(
+    pub fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -383,7 +383,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Removes the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges leave with their rows
     /// ([`Draft::unrelate_identified`]).
-    pub fn unrelate<R: WorthRelation>(
+    pub fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,

@@ -65,13 +65,13 @@ fn terminals_with(
 ) -> HomeBuilder<Tiling> {
     ranked(&RamDisk::new(), 1, plan)
         .produce_rows::<Cut, Span>(|r, id, rows| {
-            let piece = Piece {
-                track: r.field(id, Span::TRACK)?,
+            let piece = NewPiece {
+                booking: r.field(id, Span::BOOKING)?,
                 start: r.field(id, Span::START)?,
                 end: r.field(id, Span::END)?,
                 area: r.field(id, Span::AREA)?,
             };
-            rows.put(b"piece", piece)?;
+            rows.put(Ordinal(0), piece)?;
             Ok(1)
         })
         .produce_rows::<Roll, Track>(|_, _, _| Ok(0))

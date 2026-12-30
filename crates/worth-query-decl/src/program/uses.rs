@@ -57,6 +57,8 @@ pub(super) fn check_uses(
             }
             let entity = catalog.entity(producer.name(), name)?;
             if !producer.is_required()
+                || entity.emission_key().is_none()
+                || entity.disclosure_owner().is_none()
                 || entity.version() != version
                 || entity.scope() != crate::RowScope::Branch
                 || entity.is_principal()
@@ -67,6 +69,17 @@ pub(super) fn check_uses(
                 ));
             }
             for field in entity.field_decls() {
+                if let Some(bound) = field.linked_relation()
+                    && (!emitted.insert(bound)
+                        || !parts.relations.iter().any(|r| {
+                            r.name() == bound && r.on_delete() == worth_value::DeleteRule::Block
+                        }))
+                {
+                    return Err(Error::invalid(
+                        name,
+                        "a producer exclusively writes a blocking bound relation",
+                    ));
+                }
                 if let Some(target) = field.shape().target()
                     && catalog.entity(name, target)?.scope() != crate::RowScope::Branch
                 {

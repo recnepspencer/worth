@@ -7,13 +7,14 @@
 //! type.)
 
 use super::super::fixture::{config, principal, EDITOR};
+use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, Emits, EntityRef, GroupIndex, IndexDecl, IndexKind,
     RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Emit, Error, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Unproduced, Value,
+    Acted, Error, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Unproduced, Value,
 };
 
 #[derive(WorthSchema)]
@@ -49,16 +50,20 @@ pub struct TwinCard {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "desk.tag")]
+#[worth(entity = "desk.tag", disclosed_with=Drawer, via=drawer, local_key=Ordinal)]
 pub struct Tag {
     pub weight: i64,
+
+    pub drawer: worth_query_decl::EntityRef<Drawer>,
 }
 
 /// `desk.tag` with its weight declared unique.
 #[derive(WorthSchema)]
-#[worth(entity = "desk.tag", unique(weight))]
+#[worth(entity = "desk.tag", unique(weight), disclosed_with=Drawer, via=drawer, local_key=Ordinal)]
 pub struct TwinTag {
     pub weight: i64,
+
+    pub drawer: worth_query_decl::EntityRef<Drawer>,
 }
 
 #[derive(WorthManagedIndex)]
@@ -188,9 +193,9 @@ fn open(twin: Twin) -> Home<Desk> {
         .produce_rows::<Tags, Drawer>(move |r, drawer, rows| {
             let weight = r.field(drawer, Drawer::LABEL)?;
             if twin == Twin::Emit {
-                rows.put(b"tag", TwinTag { weight })?;
+                rows.put(Ordinal(0), NewTwinTag { weight })?;
             } else {
-                rows.put(b"tag", Tag { weight })?;
+                rows.put(Ordinal(0), NewTag { weight })?;
             }
             Ok(1)
         })

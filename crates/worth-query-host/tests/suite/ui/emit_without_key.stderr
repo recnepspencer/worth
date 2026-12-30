@@ -1,0 +1,33 @@
+error[E0277]: the trait bound `addresses::Book: worth_query_decl::__Emission` is not satisfied
+ --> tests/suite/ui/emit_without_key.rs:6:88
+  |
+5 | #[derive(worth_query_decl::WorthProducer)]
+  |          ------------------------------- required by a bound introduced by this call
+6 | #[worth(producer="address.bad", evaluation=fresh,output=u64,reads(Book),required,emits(Book))]
+  |                                                                                        ^^^^ unsatisfied trait bound
+  |
+help: the trait `worth_query_decl::__Emission` is not implemented for `addresses::Book`
+ --> tests/suite/ui/../compile_fences/addresses.rs
+  |
+  | pub struct Book {
+  | ^^^^^^^^^^^^^^^
+help: the following other types implement trait `worth_query_decl::__Emission`
+ --> tests/suite/ui/../compile_fences/addresses.rs
+  |
+  | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^ `Page`
+...
+  | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^ `Note`
+...
+  | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^ `Next`
+...
+  | #[derive(WorthSchema)]
+  |          ^^^^^^^^^^^ `Related`
+note: required by a bound in `ProducerDecl::emits`
+ --> $WORKSPACE/crates/worth-query-decl/src/decl/producer.rs
+  |
+  |     pub const fn emits<E: crate::__Emission<Allowed = crate::Openness<true>>>(
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ProducerDecl::emits`
+  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

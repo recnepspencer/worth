@@ -105,9 +105,8 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
                 }
             }
             rows.put(
-                b"cells",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     area,
                     start,
                     end,

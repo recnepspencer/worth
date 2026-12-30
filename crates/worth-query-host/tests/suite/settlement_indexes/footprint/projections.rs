@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(WorthSchema)]
-#[worth(entity="formula.piece",disclosed_with=Track)]
+#[worth(entity="formula.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Piece {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -33,11 +33,9 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
     .footprint(Booking::POSITION, |r| Footprint::Keys(vec![r]))
     .produce_rows::<Place, Booking>(|r, id, rows| {
         rows.put(
-            b"piece",
-            Piece {
-                track: r.field(id, Booking::TRACK)?,
+            Ordinal(0),
+            NewPiece {
                 start: r.field(id, Booking::START)?,
-                end: 0,
             },
         )?;
         Ok(1)

@@ -17,7 +17,7 @@ impl ProducerReads<'_, '_, '_> {
     pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
         let declared = self.inputs.declared.contains_key(&entity.table());
         admitted(declared, self.producer)?;
-        self.reads.name_of(entity)
+        self.reads.borrow_mut().name_of(entity)
     }
 
     /// What `name` names now, through splits, merges and retirement. Every
@@ -44,6 +44,7 @@ impl ProducerReads<'_, '_, '_> {
         let (declared, producer) = (&self.inputs.declared, self.producer);
         let admit = |table: TableId| admitted(declared.contains_key(&table), producer);
         self.reads
+            .borrow_mut()
             .resolve_admitting::<worth_relational::OfEntity>(name, selection, &admit)
     }
 
@@ -71,7 +72,10 @@ impl ProducerReads<'_, '_, '_> {
                     S::SCHEME.name()
                 ))
             })?;
-        let label = self.reads.split_label(scheme, role.tag(), side)?;
+        let label = self
+            .reads
+            .borrow_mut()
+            .split_label(scheme, role.tag(), side)?;
         self.resolve_name(name, NameSelection::TypedSide(&label))
     }
 }

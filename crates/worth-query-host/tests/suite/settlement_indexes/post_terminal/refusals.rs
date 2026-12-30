@@ -118,7 +118,7 @@ pub struct Reshape {}
 worth_program! {
     pub struct Loop;
     name:"loop",
-    entities:[Track,Piece,Cap],
+    entities:[Track,Booking,Piece,Cap],
     actions:[Reshape],
     producers:[Forward,Back],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),

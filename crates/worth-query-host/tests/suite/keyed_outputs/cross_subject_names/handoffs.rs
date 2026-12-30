@@ -113,7 +113,7 @@ impl Depot for Waves {
             .produce_rows::<Lift, Bay>(|r, id, rows| {
                 let key = r.field(id, Bay::CRATES)?;
                 if !key.as_str().is_empty() {
-                    let slot = rows.put(b"crate", Crate { key })?;
+                    let slot = rows.put(PlanKey::word("crate"), NewCrate { key })?;
                     rows.link::<Stands>(id.into(), slot.into())?;
                 }
                 Ok(0)

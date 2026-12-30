@@ -1543,6 +1543,48 @@ therefore report two waves in total. Stage batches count separately.
 `max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
+### Give produced rows stable keys
+
+Declare a `WorthKey` and the exact owner field for each output. For an
+ordinal private to a tile, a bucket lives with its disclosure owner.
+
+```rust,ignore
+#[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
+#[worth(key = "plan.bucket_number", version = 1, life = owner)]
+pub struct BucketNumber(pub u64);
+
+#[derive(WorthSchema)]
+#[worth(entity = "plan.bucket", disclosed_with = Track, via = track, local_key = BucketNumber)]
+pub struct Bucket {
+    pub track: EntityRef<Track>,
+    pub time: i64,
+    pub pieces: u64,
+}
+```
+
+For a row whose life follows an authored occurrence, include a required
+`EntityRef` to that occurrence, directly or inside a nested key. The
+producer must declare the input. WORTH checks each origin for a live,
+non-recyclable identity under the subject's owner and scope. Key parts
+may also be fixed integers, booleans, fieldless binary enums, options
+or fixed arrays of supported parts. Text and emitted references cannot
+supply a key.
+
+Choose `emitted_key = K` for an owner-wide address. In a callback,
+`rows.target::<Instalment>(key)?` can refer to a later row of the same
+batch, including a cycle. Use `.into()` on a target, a returned slot,
+or a live reference to supply the pending row's bound endpoint.
+`NewInstalment` omits the owner, derived fields and standing fields.
+
+On an authored row a bound field takes an ordinary reference. With
+`#[worth(link = Destination)]` on `bin: Option<EntityRef<Bin>>`,
+`draft.set(item, Movement::BIN, Some(bin))?` replaces the old edge and
+both reverse entries. Clear it with `None`. The writer needs access
+to both targets. Declare the field write and register the relation
+with `max_out = 1`. Producer-written links require `on_delete = block`.
+Keep bound relations out of `emits(...)`. Only unbound relations accept
+`rows.link` or `draft.relate`.
+
 To read the whole population, leave the consumer unranked. For example,
 `Cut` turns each span into pieces. Declare `reads(Tile, Piece)` on `Fill`
 and register both callbacks normally. The index probe waits for every
@@ -1556,7 +1598,7 @@ builder
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
         let pieces = reads.probe_owned::<PieceWindows>(track, &at)?;
-        rows.put(b"bucket", Bucket { track, time, pieces: pieces.len() as u64 })?;
+        rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
 ```
@@ -1784,8 +1826,8 @@ commit. `NamePlan::merge` gives the joined row a new name, and
 
 ```rust,ignore
 // `west` stays in its slot and takes in `east`.
-let slot = rows.put(b"west", west)?;
-rows.name(slot, NamePlan::merge_keeping(b"west", &[b"east"]))?;
+let slot = rows.put(ParcelKey(0), west)?;
+rows.name(slot, NamePlan::merge_keeping(ParcelKey(0), &[ParcelKey(1)]))?;
 ```
 
 `west` keeps its exact `EntityName`, and the name of `east` retires into
@@ -1797,7 +1839,7 @@ input once.
 Declare `departing` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
-has its exact `key()`, typed `entity`, writer fields such as
+returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as
 `field(Parcel::AREA)?` and optional `lineage` with disclosed adjacent
 names. Results follow key order and exclude other subjects, even under
 the same owner. Current-stage reads and reads of derived fields through
@@ -1823,7 +1865,7 @@ as none, the relation's `on_delete` rule applies: the link detaches or
 the merge refuses.
 
 For a root that can return after all its parts have gone, use
-`NamePlan::renewable_birth::<Names>(occurrence)` from the first birth.
+`NamePlan::renewable_birth::<Names>(&occurrence)` from the first birth.
 Give each root a stable nonempty occurrence unique within its scheme
 and disclosure scope. This terminal plan uses a separate namespace from
 `NamePlan::birth`. Ordinary retirement restores the same holder. A
@@ -2741,7 +2783,7 @@ For a bank program with an `Account` owner, put `Allocation` in the program's
 entities and `ByPocket` in its indexes. The owner reference is immutable.
 All three fields must be open, single-valued stored fields. A required
 producer can emit the entire child entity through `produce_rows` with
-the same disclosure owner. Its replacements and retractions update the
+the same disclosure owner by declaring `via = account` and an emission key. Its replacements and retractions update the
 same index. Individual formula or derived fields and raw relation edges
 cannot supply these group inputs. Bucket and
 amount are exactly `i64`. Pick one fixed unit for the amount field.

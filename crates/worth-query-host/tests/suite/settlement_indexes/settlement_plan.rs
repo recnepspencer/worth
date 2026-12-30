@@ -181,12 +181,10 @@ fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
             )
         })
         .produce_rows::<Hold, Booking>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
             let label = r.field(id, Booking::POSITION)?;
             rows.put(
-                b"hold",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     label,
                     start: 0,
                     end: 12,
@@ -341,12 +339,10 @@ fn emitting_cone(workers: usize) -> String {
             Ok(r.produced::<A, _>(id)?.unwrap() + 1)
         })
         .produce::<C, Source>(|r, id| Ok(r.produced::<B, _>(id)?.unwrap() + 1))
-        .produce_rows::<Hold, Booking>(|r, id, rows| {
-            let track = r.field(id, Booking::TRACK)?;
+        .produce_rows::<Hold, Booking>(|_, _, rows| {
             rows.put(
-                b"hold",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     label: 1,
                     start: 0,
                     end: 12,

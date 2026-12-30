@@ -122,11 +122,11 @@ fn index_sources_are_suppliers() {
     let [emitter, a, b] = writers;
     let index = SchemaAspectId::new(70);
     let table = TableId::new(42);
+    let owner = SchemaAspectId::new(90);
     let mut actual = Vec::new();
     for writer in writers {
         let simple = |out| DerivedDecl::tracked(out, |_, _| Ok(DerivedOutput::Absent));
-        let mut builder = members()
-            .table(table)
+        let mut builder = members_with_outputs(&[(table, owner)])
             .aspect(AspectDecl::field(P, TEAM, FieldPolicy::Open))
             .derived(simple(P).observes(Observed::Index(index), Reach::Settled))
             .aspect(
@@ -141,7 +141,7 @@ fn index_sources_are_suppliers() {
         for id in writers {
             let mut producer = simple(id);
             let subject = if id == emitter {
-                producer = producer.emits(table);
+                producer = producer.emits(table).disclosed_emission(table, owner);
                 TEAM
             } else {
                 table
@@ -177,14 +177,13 @@ fn mutual_targets_are_lawful() {
     // Neither emitter reads the other population. Authored references name
     // identities allocated on the first edit, without a value observation.
     let ids = Arc::new(Mutex::new([None; 2]));
-    let mut builder = members();
-    for i in 0..2 {
-        let table = TableId::new(50 + i);
+    let outputs = [0, 1].map(|i| (TableId::new(50 + i), SchemaAspectId::new(90 + i)));
+    let mut builder = members_with_outputs(&outputs);
+    for (i, (table, owner)) in (0..).zip(outputs) {
         let [writer, pointer, field, watch] =
             [50 + i, 60 + i, 70 + i, 80 + i].map(SchemaAspectId::new);
         let log = ids.clone();
         builder = builder
-            .table(table)
             .aspect(AspectDecl::field(pointer, TEAM, FieldPolicy::Open))
             .aspect(AspectDecl::field(writer, TEAM, FieldPolicy::Open))
             .aspect(AspectDecl::field(field, table, FieldPolicy::Open))
@@ -195,11 +194,15 @@ fn mutual_targets_are_lawful() {
                     r.emit(
                         table,
                         InlineBytes::default(),
-                        vec![(field, vec![Value::Entity(target)])],
+                        vec![
+                            (field, vec![Value::Entity(target)]),
+                            (owner, vec![Value::Entity(team)]),
+                        ],
                     )?;
                     Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
                 })
                 .emits(table)
+                .disclosed_emission(table, owner)
                 .observes(Observed::Aspect(pointer), Reach::Settled),
             )
             .derived(DerivedDecl::tracked(watch, move |_, id| {
@@ -340,17 +343,20 @@ fn shuffling_the_schema_preserves_names_logged_bytes_and_cycle_witnesses() {
             order.swap(j, (seed >> 32) as usize % (j + 1));
         }
         let table = TableId::new(51);
+        let owner = SchemaAspectId::new(52);
         let name = Arc::new(Mutex::new(None));
         let record = name.clone();
         let mut decls = [
             Some(
-                DerivedDecl::tracked(P, move |r, _| {
+                DerivedDecl::tracked(P, move |r, id| {
+                    let team = r.follow(id, OWNER, 0)?.unwrap();
                     let key = InlineBytes::default();
-                    r.emit(table, key.clone(), vec![])?;
+                    r.emit(table, key.clone(), vec![(owner, vec![Value::Entity(team)])])?;
                     r.emit_birth(table, key, 51, InlineBytes::try_new(*b"first").unwrap())?;
                     Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
                 })
-                .emits(table),
+                .emits(table)
+                .disclosed_emission(table, owner),
             ),
             Some(
                 DerivedDecl::tracked(C, move |r, id| {
@@ -364,8 +370,7 @@ fn shuffling_the_schema_preserves_names_logged_bytes_and_cycle_witnesses() {
                 Ok(DerivedOutput::Inline(vec![Value::UInt(3)]))
             })),
         ];
-        let mut builder = members()
-            .table(table)
+        let mut builder = members_with_outputs(&[(table, owner)])
             .naming(NamingScheme::new(51))
             .aspect(AspectDecl::field(P, MEMBER, FieldPolicy::Open))
             .aspect(AspectDecl::field(C, table, FieldPolicy::Open))

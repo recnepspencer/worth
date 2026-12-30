@@ -9,6 +9,7 @@ use worth_value::InlineBytes;
 const LABEL: TableId = TableId::new(51);
 const MADE: SchemaAspectId = SchemaAspectId::new(51);
 const NAMED: SchemaAspectId = SchemaAspectId::new(52);
+const LABEL_OWNER: SchemaAspectId = SchemaAspectId::new(53);
 const NAMES: u32 = 51;
 
 /// The label read last, and the name it held then.
@@ -22,7 +23,9 @@ fn labels(staged: bool, seen: &Seen) -> Schema {
         let score = reads.get(id, SCORE)?.unwrap().to_vec();
         if score != [Value::Int(0)] {
             let key = InlineBytes::default();
-            reads.emit(LABEL, key.clone(), Vec::new())?;
+            let team = reads.follow(id, OWNER, 0)?.unwrap();
+            let fields = vec![(LABEL_OWNER, vec![Value::Entity(team)])];
+            reads.emit(LABEL, key.clone(), fields)?;
             if score == [Value::Int(1)] {
                 let birth = InlineBytes::try_new(*b"first").unwrap();
                 reads.emit_birth(LABEL, key, NAMES, birth)?;
@@ -32,6 +35,7 @@ fn labels(staged: bool, seen: &Seen) -> Schema {
         }
         Ok(DerivedOutput::Inline(score))
     });
+    let make = make.emits(LABEL).disclosed_emission(LABEL, LABEL_OWNER);
     let mut look = DerivedDecl::tracked(NAMED, move |reads, id| {
         let name = reads.name_of(id)?;
         *seen.lock().unwrap() = Some((id, name));
@@ -40,12 +44,11 @@ fn labels(staged: bool, seen: &Seen) -> Schema {
     if staged {
         look = look.reads_indexes();
     }
-    members()
-        .table(LABEL)
+    members_with_outputs(&[(LABEL, LABEL_OWNER)])
         .naming(NamingScheme::new(NAMES))
         .aspect(AspectDecl::field(MADE, MEMBER, FieldPolicy::Open))
         .aspect(AspectDecl::field(NAMED, LABEL, FieldPolicy::Open))
-        .derived(make.emits(LABEL))
+        .derived(make)
         .derived(look)
         .build()
         .unwrap()

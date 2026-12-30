@@ -31,8 +31,8 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         .produce_rows::<Wrap, Warehouse>(|r, id, rows| {
             let n = r.field(id, Warehouse::REVISION)?;
             rows.put(
-                &n.to_le_bytes(),
-                Case {
+                PlanKey::number(n),
+                NewCase {
                     key: text(&n.to_string()),
                 },
             )?;
@@ -40,7 +40,7 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
         })
         .produce_rows::<Fill, Case>(|r, id, rows| {
             let key = r.field(id, Case::KEY)?;
-            rows.put(b"inside", Parcel { shelf: 0, key })?;
+            rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
             Ok(1)
         })
         .open()
@@ -82,7 +82,7 @@ fn linked_withdrawals_release_dependent_writers_with_separate_owners() {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "storage.shared_case", disclosed_with = Warehouse)]
+#[worth(entity = "storage.shared_case", disclosed_with = Warehouse, via = warehouse, local_key = PlanKey)]
 pub struct SharedCase {
     pub warehouse: EntityRef<Warehouse>,
     pub number: u64,
@@ -124,21 +124,23 @@ worth_program! {
 fn linked_withdrawals_release_dependent_writers_sharing_a_disclosure_owner() {
     let home = Home::<Shared>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce_rows::<PackCase, Shelf>(|r, id, rows| {
-            let warehouse = r.field(id, Shelf::WAREHOUSE)?;
             let number = r.field(id, Shelf::NUMBER)?;
-            rows.put(&number.to_le_bytes(), SharedCase { warehouse, number })?;
+            rows.put(PlanKey::number(number), NewSharedCase { number })?;
             Ok(number)
         })
         .produce_rows::<FillCase, SharedCase>(|r, id, rows| {
             let shelf = r.field(id, SharedCase::NUMBER)?;
             let slot = rows.put(
-                b"inside",
-                Parcel {
+                PlanKey::word("inside"),
+                NewParcel {
                     shelf,
                     key: text("inside"),
                 },
             )?;
-            rows.name(slot, NamePlan::birth::<ParcelNames>(&shelf.to_le_bytes()))?;
+            rows.name(
+                slot,
+                NamePlan::birth::<ParcelNames>(&PlanKey::number(shelf)),
+            )?;
             Ok(shelf)
         })
         .open()

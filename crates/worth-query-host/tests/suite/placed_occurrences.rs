@@ -8,6 +8,7 @@ mod fan_out;
 mod projected_twins;
 mod settled_summaries;
 
+use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
     FollowPath, Landing, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox, Violation,
@@ -15,7 +16,7 @@ use worth_query_decl::{
     WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Emit, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session,
+    Acted, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session,
     Unproduced, Value, MAIN,
 };
 
@@ -33,13 +34,15 @@ pub struct Definition {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "fleet.solid_state")]
+#[worth(entity = "fleet.solid_state", disclosed_with=Definition, via=definition, local_key=Ordinal)]
 pub struct SolidState {
     #[worth(public_projection)]
     pub bounds: SpatialBox<3>,
     #[worth(public_projection)]
     pub ready: bool,
     pub derivation: u64,
+
+    pub definition: worth_query_decl::EntityRef<Definition>,
 }
 
 #[derive(WorthSchema)]
@@ -66,7 +69,7 @@ pub struct Occurrence {
 pub struct Instantiates;
 
 #[derive(WorthSchema)]
-#[worth(entity = "fleet.placed", disclosed_with = Assembly)]
+#[worth(entity = "fleet.placed", disclosed_with = Assembly, via=assembly, local_key=Ordinal)]
 pub struct Placed {
     pub assembly: EntityRef<Assembly>,
     pub number: u64,
@@ -87,9 +90,11 @@ pub struct Sheet {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "fleet.stamp")]
+#[worth(entity = "fleet.stamp", disclosed_with=Sheet, via=sheet, local_key=Ordinal)]
 pub struct Stamp {
     pub ready: u64,
+
+    pub sheet: worth_query_decl::EntityRef<Sheet>,
 }
 
 #[derive(WorthSchema)]
@@ -210,8 +215,8 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
                 return Err(Unproduced::refused("no solid of size 0"));
             }
             let state = rows.put(
-                b"state",
-                SolidState {
+                Ordinal(0),
+                NewSolidState {
                     bounds: cube(0.0, size as f64),
                     ready: size > 1,
                     derivation: recipe,
@@ -230,9 +235,8 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             };
             let x = reads.field(id, Occurrence::X)? as f64;
             let placed = rows.put(
-                b"placed",
-                Placed {
-                    assembly: reads.field(id, Occurrence::ASSEMBLY)?,
+                Ordinal(0),
+                NewPlaced {
                     number: reads.field(id, Occurrence::NUMBER)?,
                     ready: u64::from(ready),
                     bounds: cube(x, bounds.max()[0]),
@@ -247,7 +251,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             if ready != Some(stated) {
                 return Err(Unproduced::refused("the sheet is out of date"));
             }
-            rows.put(b"stamp", Stamp { ready: stated })?;
+            rows.put(Ordinal(0), NewStamp { ready: stated })?;
             Ok(stated == 1)
         })
         .open()
