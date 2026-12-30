@@ -280,7 +280,7 @@ impl<'a, P: worth_query_decl::WorthProgram> HomeWorkerBuilder<'a, P> {
     }
 
     /// Register an action through the same admission as HomeBuilder.
-    pub fn on_schedule<A: WorthAction>(
+    pub fn on_schedule<A: WorthAction<Basis = worth_query_decl::Latest>>(
         mut self,
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self

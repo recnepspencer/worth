@@ -314,7 +314,7 @@ fn a_cold_seek_skips_one_hundred_thousand_terminal_rows() {
             Ok(())
         })
         .unwrap();
-        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+        home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     }
     let id = enqueue(&home, 100_001);
     home.checkpoint().unwrap();

@@ -18,9 +18,7 @@ mod reach;
 mod splits;
 mod transition;
 
-pub use branch_ref::{
-    BranchRef, DurabilityPolicy, ExpectedHeadToken, HeadWire, Sharing, HEAD_WIRE_BYTES,
-};
+pub use branch_ref::{BranchHead, BranchRef, DurabilityPolicy, HeadWire, Sharing, HEAD_WIRE_BYTES};
 pub(crate) use commit_meta::Attribution;
 pub use commit_meta::{CommitMeta, MAX_COMMIT_SUMMARY};
 pub use counter::SharedCounters;

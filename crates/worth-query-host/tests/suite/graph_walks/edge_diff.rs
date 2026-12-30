@@ -43,7 +43,7 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     assert_eq!(main.edge_diff_from(&base).unwrap(), forward);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     let undone = editor.pin().unwrap();
     assert_eq!(
@@ -52,7 +52,7 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     );
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         editor.pin().unwrap().edge_diff_from(&undone).unwrap(),

@@ -11,7 +11,7 @@
 //! ended at its next status question. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
 use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
-use worth_query_host::{Acted, BranchId, Derivation, Domain, Draft, PurposeId, Run, Stamp};
+use worth_query_host::{Acted, BranchId, Derivation, Domain, Draft, PurposeId, Stamp};
 
 use crate::host::Inner;
 use crate::record::Attempt;
@@ -131,15 +131,18 @@ impl<P: JobProgram> Inner<P> {
         let session = self.home.session(token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(token.origin())?;
-        session.try_act::<J::Admit, _, Error>(Run::Fresh, token.agent(), None, |d| {
-            let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
-                return Ok(false);
-            };
-            admit(d, &run)?;
-            run.complete(digest, None)?;
-            d.put_record(run)?;
-            Ok(true)
-        })
+        <<J::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<J::Admit>>::direct(
+            &session,
+            |d| {
+                let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
+                    return Ok(false);
+                };
+                admit(d, &run)?;
+                run.complete(digest, None)?;
+                d.put_record(run)?;
+                Ok(true)
+            },
+        )
     }
 }
 

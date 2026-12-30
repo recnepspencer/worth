@@ -112,9 +112,9 @@ fn story(home: &Home, lost: u64) -> Vec<Step> {
     .unwrap();
     let first = first.unwrap();
     steps.push(wrote(&[(first, Some(1))]));
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     steps.push(recorded_in(SystemCluster::Effects));
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     steps.push(wrote(&[]));

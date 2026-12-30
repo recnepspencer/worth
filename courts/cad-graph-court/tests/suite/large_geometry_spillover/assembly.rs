@@ -93,7 +93,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     // The commit is one step: undone, none of it is left; redone, all.
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     let undone = session.pin().unwrap();
     assert_eq!(undone.commit(), head);
@@ -101,7 +101,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     drop(undone);
     session
         .history()
-        .redo(&session.expected_head().unwrap())
+        .redo(&session.branch_head().unwrap())
         .unwrap();
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 

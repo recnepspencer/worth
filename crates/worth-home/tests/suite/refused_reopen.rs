@@ -112,7 +112,7 @@ fn a_failed_invariant_leaves_the_first_publication_for_a_later_valid_action() {
 fn an_already_moved_head_refuses_without_reservation() {
     let (disk, time) = (RamDisk::new(), clock());
     let home = open(&disk, schema(), &time);
-    let stale = home.expected_head(MAIN).unwrap();
+    let stale = home.branch_head(MAIN).unwrap();
     labelled(&home, "moved", 1);
     let home = reopen(&disk, home, &time);
     let mut tx = home.begin(MAIN, None).unwrap();

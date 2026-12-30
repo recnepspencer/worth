@@ -269,16 +269,10 @@ fn overwritten_content_and_the_redo_future_remain_reachable_across_sweeps() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
-    owner
-        .history()
-        .undo(&owner.expected_head().unwrap())
-        .unwrap();
+    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(read_all(&owner, vault), b"old");
     assert_eq!(sweep(&home).objects_removed, 0);
-    owner
-        .history()
-        .redo(&owner.expected_head().unwrap())
-        .unwrap();
+    owner.history().redo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(read_all(&owner, vault), b"new");
 }
 

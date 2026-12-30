@@ -1,4 +1,5 @@
-//! Writes: one door, [`Session::act`](crate::Session::act). Each call runs a declared action's
+//! [`Session::act`](crate::Session::act) and [`Session::act_reviewed`](crate::Session::act_reviewed)
+//! share one write path. Each call runs a declared action's
 //! typed writes through one relational transaction; the action's declaration bounds what it may
 //! write at compile time, the spine decides the program's invariants as it seals the commit, and
 //! each landed commit carries its own account.

@@ -7,9 +7,8 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    BranchId, CommitId, Confined, EntityId, EntityName, Error, ExpectedHeadToken, FsMedia,
-    HistoryStep, Home, NameSelection, PinnedSnapshot, RamDisk, RamMedia, Reading, ResolvedName,
-    Run, Session,
+    BranchHead, BranchId, CommitId, Confined, EntityId, EntityName, Error, FsMedia, HistoryStep,
+    Home, NameSelection, PinnedSnapshot, RamDisk, RamMedia, Reading, ResolvedName, Run, Session,
 };
 
 use super::fixture::{config, directory, principal, OWNER};
@@ -142,8 +141,8 @@ fn display(
     computed
 }
 
-fn check_history(s: &Session<Sheet>, expected: ExpectedHeadToken, redo: &[BranchId]) {
-    assert_eq!(s.expected_head().unwrap(), expected);
+fn check_history(s: &Session<Sheet>, expected: BranchHead, redo: &[BranchId]) {
+    assert_eq!(s.branch_head().unwrap(), expected);
     assert_eq!(
         s.history()
             .redo_choices(&expected)
@@ -170,7 +169,7 @@ fn display_edit_then_undo(
     .executed()
     .unwrap();
     let edited = s.pin().unwrap();
-    let after_edit = s.expected_head().unwrap();
+    let after_edit = s.branch_head().unwrap();
     let head = after_edit.head();
     assert_ne!(head, original);
     assert_eq!(edited.commit(), head);
@@ -183,11 +182,11 @@ fn display_edit_then_undo(
     assert!(display(home, &edited, &faces, 17, scale).is_empty());
     check_history(&s, after_edit, &[]);
     assert_eq!(
-        s.history().undo(&s.expected_head().unwrap()).unwrap(),
+        s.history().undo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
             selected: true,
-            head: s.expected_head().unwrap()
+            head: s.branch_head().unwrap()
         }
     );
     assert_eq!(s.pin().unwrap().commit(), original);
@@ -214,7 +213,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     let head = edited.commit();
     let pending = s.pin().unwrap();
     let original = pending.commit();
-    let after_undo = s.expected_head().unwrap();
+    let after_undo = s.branch_head().unwrap();
     assert_eq!(
         s.history()
             .redo_choices(&after_undo)
@@ -243,16 +242,16 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     assert!(display(&home, &pin, &faces, 10, 2).is_empty());
     assert_eq!(
-        s.history().redo(&s.expected_head().unwrap()).unwrap(),
+        s.history().redo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
-            head: s.expected_head().unwrap(),
+            head: s.branch_head().unwrap(),
             selected: true
         }
     );
     let redone = s.pin().unwrap();
     assert_eq!(redone.commit(), head);
-    let after_redo = s.expected_head().unwrap();
+    let after_redo = s.branch_head().unwrap();
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
     assert!(display(&home, &redone, &faces, 17, 2).is_empty());
     assert!(display(&home, &redone, &faces, 17, 3).is_empty());
@@ -265,7 +264,7 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
     let (s, faces, edited) = display_edit_then_undo(&home, 2);
     let pending = s.pin().unwrap();
     let line = edited.branch();
-    let after_undo = s.expected_head().unwrap();
+    let after_undo = s.branch_head().unwrap();
     assert_eq!(after_undo.head(), pending.commit());
     assert_eq!(
         s.history()
@@ -313,7 +312,7 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
             (EntityRef::new(id).unwrap(), name)
         })
         .collect();
-    let pending = s.expected_head().unwrap();
+    let pending = s.branch_head().unwrap();
     assert_eq!(pending.head(), original);
     assert_eq!(
         s.history()
@@ -329,17 +328,17 @@ fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     check_history(&s, pending, &[line]);
 
     assert_eq!(
-        s.history().redo(&s.expected_head().unwrap()).unwrap(),
+        s.history().redo(&s.branch_head().unwrap()).unwrap(),
         HistoryStep::Moved {
             line,
-            head: s.expected_head().unwrap(),
+            head: s.branch_head().unwrap(),
             selected: true
         }
     );
     let redone = s.pin().unwrap();
     assert_eq!(redone.commit(), head);
     assert_eq!((redone.branch(), redone.commit()), (line, head));
-    let after_redo = s.expected_head().unwrap();
+    let after_redo = s.branch_head().unwrap();
     assert_eq!(after_redo.head(), head);
     assert!(s.history().redo_choices(&after_redo).unwrap().is_empty());
     assert_eq!(display(&home, &redone, &faces, 17, 2), [0]);
@@ -414,11 +413,11 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, second);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
         s.history()
-            .redo_choices(&s.expected_head().unwrap())
+            .redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())
@@ -429,7 +428,7 @@ fn attaching_a_raster_is_an_edit_and_session_open_selects_the_current_field() {
     assert_ne!(s.pin().unwrap().commit(), held.commit());
     assert_eq!(
         s.history()
-            .redo(&s.expected_head().unwrap())
+            .redo(&s.branch_head().unwrap())
             .unwrap_err()
             .spec()
             .code,

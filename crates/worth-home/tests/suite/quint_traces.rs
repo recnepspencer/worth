@@ -157,11 +157,11 @@ impl Git {
             "commit" => outcome(self.home.commit(self.prepared[slot].take().unwrap())),
             "undo" => self
                 .home
-                .undo(&self.home.expected_head(MAIN).unwrap(), None)
+                .undo(&self.home.branch_head(MAIN).unwrap(), None)
                 .map_or("none", |_| "ok"),
             "redo" => self
                 .home
-                .expected_head(MAIN)
+                .branch_head(MAIN)
                 .and_then(|head| self.home.redo(&head, &head, None))
                 .map_or("none", |_| "ok"),
             "fork" => {
@@ -320,14 +320,14 @@ fn workspace_undo_matches_the_quint_trace() {
                 made.push(node);
                 "ok"
             }
-            "undo" => match home.undo(&home.expected_head(MAIN).unwrap(), None) {
+            "undo" => match home.undo(&home.branch_head(MAIN).unwrap(), None) {
                 Ok(_) => "ok",
                 Err(Error::NothingToUndo) => "none",
                 Err(Error::EffectAlreadySent { .. }) => "sent",
                 Err(other) => panic!("the undo failed: {other}"),
             },
             "redo" => home
-                .expected_head(MAIN)
+                .branch_head(MAIN)
                 .and_then(|head| home.redo(&head, &head, None))
                 .map_or("none", |_| "ok"),
             _ => {

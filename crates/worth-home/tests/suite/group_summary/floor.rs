@@ -203,7 +203,7 @@ fn reapplying_an_undone_merge_rechecks_the_depleted_parent() {
         .unwrap()
         .commit()
         .unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     home.act(MAIN, |tx| price(tx, left, -60)).unwrap();
     refused(home.reapply_undone_merge(MAIN, merge, ReplayActor::System, None));
     assert_eq!(total(&home, owner, 7), (3, 40));
@@ -236,14 +236,14 @@ fn reconcile_and_migration_use_proposed_rows_and_rewind_restores_real_coverage()
     home.with_program_transition(who, MAIN, |tx| price(tx, hold, 0))
         .unwrap();
     assert!(home.reconciliation_status().unwrap().all_reconciled);
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(total(&home, owner, 7), (1, -1));
     assert_eq!(home.reconciliation_status().unwrap().pending, [MAIN]);
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     assert!(home.reconciliation_status().unwrap().all_reconciled);
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     home.act(MAIN, |tx| tx.put(hold, MEMO, vec![Value::Int(9)]))
         .unwrap();
     assert_eq!(home.reconciliation_status().unwrap().pending, [MAIN]);

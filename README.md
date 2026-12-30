@@ -103,7 +103,7 @@ worth_program! {
 }
 
 fn move_task(s: &Session<Planner>, task: EntityRef<Task>, to: EntityRef<Project>) -> Result<(), Error> {
-    // The one write door: authorized on the task and both parents, checked
+    // A latest action is authorized on the task and both parents, checked
     // against every invariant, committed through the one fence.
     s.act::<Plan, _>(Run::Fresh, s.principal(), None, |draft| draft.reparent(task, to))?
         .executed()?;

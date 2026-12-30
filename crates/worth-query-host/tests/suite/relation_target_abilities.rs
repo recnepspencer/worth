@@ -244,12 +244,12 @@ fn target_ability_survives_adoption_rewind_and_replay() {
     let added = planner.pin().unwrap().commit();
     planner
         .history()
-        .undo(&planner.expected_head().unwrap())
+        .undo(&planner.branch_head().unwrap())
         .unwrap();
     assert!(!linked());
     planner
         .history()
-        .redo(&planner.expected_head().unwrap())
+        .redo(&planner.branch_head().unwrap())
         .unwrap();
     assert!(linked());
     planner.branches().revert_commit(added).unwrap();

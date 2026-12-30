@@ -273,13 +273,23 @@ impl Certified {
 /// Writes a parcel on `MAIN` with `who`'s own rights.
 fn write(home: &Home<Relay>, who: EntityId, scope: ScopeKey, label: String) -> Test {
     let label = BoundedString::new(label)?;
-    home.session(who)?
-        .try_act::<Receive, _, Error>(Run::Fresh, who, None, |d| {
-            d.in_scope(scope).insert(Parcel {
-                label: label.clone(),
-            })?;
-            Ok(())
-        })?
+    let session = home.session(who)?;
+    let key = worth_query_host::Derivation::application("relay.test.write")
+        .framed(label.as_str().as_bytes())
+        .finish();
+    session
+        .try_act_reviewed::<Receive, _, Error>(
+            session.durable_shown()?.head(),
+            worth_query_host::RunKey::unbounded(key).with_request(key),
+            who,
+            None,
+            |d| {
+                d.in_scope(scope).insert(Parcel {
+                    label: label.clone(),
+                })?;
+                Ok(())
+            },
+        )?
         .executed()?;
     Ok(())
 }

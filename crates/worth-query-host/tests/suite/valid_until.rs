@@ -502,7 +502,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     let broken = s
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(face))
         .unwrap_err();
@@ -516,7 +516,7 @@ fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
         .unwrap_err();
     assert_eq!(expired.gate(), Some(CURRENT.id()));
     assert_eq!(expired.spec().gate_reason, Some("expired"));
-    assert_eq!(s.expected_head().unwrap(), before);
+    assert_eq!(s.branch_head().unwrap(), before);
 }
 
 #[test]
@@ -537,7 +537,7 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
         d.rely_on_valid(term)
     });
     assert!(matches!(denied, Err(Error::Withheld { .. })));
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     let ((), staged) = s
         .prepare_preview::<Edit, _, _>(
             Run::Fresh,
@@ -558,7 +558,7 @@ fn indexed_current_gate_checks_unchanged_rows_on_the_actual_candidate_at_publica
         "{hidden:?}"
     );
     assert_eq!(hidden.spec().gate_reason, None);
-    assert_eq!(s.expected_head().unwrap(), before);
+    assert_eq!(s.branch_head().unwrap(), before);
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(
         rely(&s, other, || {}).unwrap_err().gate(),
@@ -647,7 +647,7 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
     let quiet = next(&mut hidden, &[early]);
     time.advance(Duration::from_micros(1)).unwrap();
     let before = rely(&s, early, || {}).is_ok();
-    let head = s.expected_head().unwrap();
+    let head = s.branch_head().unwrap();
     let late = rely(&s, early, || {
         time.advance(Duration::from_micros(1)).unwrap()
     });
@@ -658,7 +658,7 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
     let after = rely(&s, early, || panic!("expired draft"));
     assert!(matches!(equal, Err(Error::LeaseChanged)));
     assert!(matches!(after, Err(Error::LeaseChanged)));
-    assert_eq!(s.expected_head().unwrap(), head);
+    assert_eq!(s.branch_head().unwrap(), head);
     let rolled_back = rollback();
     assert_eq!(
         vec![
@@ -716,7 +716,7 @@ fn rollback() -> bool {
         .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
     rely(&s, row, || {}).unwrap();
-    let head = s.expected_head().unwrap();
+    let head = s.branch_head().unwrap();
     drop((s, home));
     disk.crash();
     let wall = clock();
@@ -734,7 +734,7 @@ fn rollback() -> bool {
         matches!(&refused, Err(Error::Relational(e)) if matches!(**e, worth_relational::Error::TimeUnavailable)),
         "{refused:?}"
     );
-    assert_eq!(s.expected_head().unwrap().head(), head.head());
+    assert_eq!(s.branch_head().unwrap().head(), head.head());
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(note, Note::QUANTITY, 4))
         .and_then(Acted::executed)
         .unwrap();

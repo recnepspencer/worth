@@ -47,11 +47,11 @@ fn an_edit_after_undo_stays_on_the_branch_and_the_undone_future_keeps_a_line() {
     set_y(&session, bolt, 2);
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     assert_eq!(head_y(&session, bolt), 0);
     set_y(&session, bolt, 7);
@@ -77,13 +77,13 @@ fn undoing_a_future_a_line_already_keeps_opens_no_other_line() {
     set_y(&session, bolt, 1);
     let history = session.history();
     let lines = || history.lines().unwrap();
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     let kept = lines();
     assert_eq!(kept.len(), 1);
-    history.redo(&session.expected_head().unwrap()).unwrap();
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.redo(&session.branch_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(lines(), kept, "undone, redone and undone again");
-    history.undo(&session.expected_head().unwrap()).unwrap();
+    history.undo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(lines(), kept, "undone further");
 }
 
@@ -94,7 +94,7 @@ fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
     set_y(&session, bolt, 1);
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     set_y(&session, bolt, 7);
     let kept = (session.history().lines().unwrap().into_iter())
@@ -103,17 +103,17 @@ fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
         .line();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     session.history().checkout_history(kept).unwrap();
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     assert_eq!(head_y(&session, bolt), 0);
     let HistoryStep::ChoiceRequired(choices) = session
         .history()
-        .redo(&session.expected_head().unwrap())
+        .redo(&session.branch_head().unwrap())
         .unwrap()
     else {
         panic!("two futures wait at the head")
@@ -132,17 +132,17 @@ fn redo_asks_to_choose_when_two_lines_wait_at_one_head() {
         moved,
         HistoryStep::Moved {
             line: MAIN,
-            head: session.expected_head().unwrap(),
+            head: session.branch_head().unwrap(),
             selected: true,
         }
     );
     session.history().checkout_history(kept).unwrap();
-    let from = session.expected_head().unwrap();
+    let from = session.branch_head().unwrap();
     assert!(matches!(
         session.history().redo_to(main),
         Err(Error::HeadMoved { branch: MAIN })
     ));
-    assert_eq!(session.expected_head().unwrap(), from);
+    assert_eq!(session.branch_head().unwrap(), from);
     session
         .history()
         .redo_to(choices.iter().find(|o| o.line() == kept).unwrap())
@@ -156,10 +156,7 @@ fn one_users_undo_never_freezes_the_shared_branch_for_another() {
     let second = home.session(principal(&home, "second", EDITOR)).unwrap();
     let bolt = bolt(&first);
     set_y(&first, bolt, 1);
-    first
-        .history()
-        .undo(&first.expected_head().unwrap())
-        .unwrap();
+    first.history().undo(&first.branch_head().unwrap()).unwrap();
     set_y(&second, bolt, 5);
     assert_eq!(second.branch().unwrap(), MAIN);
     assert_eq!(first.branch().unwrap(), MAIN);
@@ -215,7 +212,7 @@ fn lines_past_recent_steps_are_deleted_with_their_records_and_answer_a_truncated
     for y in 10..20 {
         session
             .history()
-            .undo(&session.expected_head().unwrap())
+            .undo(&session.branch_head().unwrap())
             .unwrap();
         first = first.or_else(|| session.history().lines().unwrap().first().map(|l| l.line()));
         set_y(&session, bolt, y);
@@ -257,7 +254,7 @@ fn a_branch_forbidding_deletion_still_prunes_its_lines_and_removes_its_bookmarks
     for y in 10..15 {
         session
             .history()
-            .undo(&session.expected_head().unwrap())
+            .undo(&session.branch_head().unwrap())
             .unwrap();
         set_y(&session, bolt, y);
         let live = session.history().lines().unwrap();
@@ -279,10 +276,10 @@ fn lines_bookmarks_and_redo_choices_list_only_what_the_principal_may_read() {
     set_y(&editor, bolt, 2);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert!(!editor.history().lines().unwrap().is_empty());
-    let current = editor.expected_head().unwrap();
+    let current = editor.branch_head().unwrap();
     assert!(!editor.history().redo_choices(&current).unwrap().is_empty());
     let stranger = home
         .session(home.governance().register_principal(b"stranger").unwrap())
@@ -305,7 +302,7 @@ fn a_reader_without_write_cannot_move_history_or_bookmark() {
     for refused in [
         viewer
             .history()
-            .undo(&viewer.expected_head().unwrap())
+            .undo(&viewer.branch_head().unwrap())
             .map(|_| ()),
         viewer.history().bookmark("mine"),
         viewer.begin_gesture().map(|_| ()),
@@ -326,7 +323,7 @@ fn a_branch_forbidding_direct_writes_refuses_undo_and_gestures() {
     for refused in [
         editor
             .history()
-            .undo(&editor.expected_head().unwrap())
+            .undo(&editor.branch_head().unwrap())
             .map(|_| ()),
         editor.begin_gesture().map(|_| ()),
     ] {
@@ -379,7 +376,7 @@ fn a_visible_bookmark_cannot_cost_an_editor_their_last_future() {
     set_y(&editor, part, 1);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     let future = editor.history().lines().unwrap()[0].line();
     set_y(&editor, part, 2);
@@ -413,7 +410,7 @@ fn refused_redo_keeps_the_original_standing() {
     set_y(&editor, part, 1);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         limited.pin().unwrap().commit(),
@@ -423,7 +420,7 @@ fn refused_redo_keeps_the_original_standing() {
         limited.history().redo_to(
             &limited
                 .history()
-                .redo_choices(&limited.expected_head().unwrap())
+                .redo_choices(&limited.branch_head().unwrap())
                 .unwrap()
                 .into_iter()
                 .find(|o| o.line() == MAIN)
@@ -442,22 +439,22 @@ fn retention_skips_a_line_under_a_gesture_and_prunes_the_next_one() {
     let part = bolt(&editor);
     let history = editor.history();
     set_y(&editor, part, 1);
-    history.undo(&editor.expected_head().unwrap()).unwrap();
+    history.undo(&editor.branch_head().unwrap()).unwrap();
     let first = history.lines().unwrap()[0].line();
     history.checkout_history(first).unwrap();
     let gesture = editor.begin_gesture().unwrap();
     history.checkout_history(MAIN).unwrap();
     set_y(&editor, part, 2);
-    history.undo(&editor.expected_head().unwrap()).unwrap();
+    history.undo(&editor.branch_head().unwrap()).unwrap();
     let second = history.lines().unwrap()[1].line();
     set_y(&editor, part, 3);
-    let step = history.undo(&editor.expected_head().unwrap()).unwrap();
+    let step = history.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(
         step,
         HistoryStep::Moved {
             line: MAIN,
             selected: true,
-            head: editor.expected_head().unwrap()
+            head: editor.branch_head().unwrap()
         }
     );
     assert_eq!(head_y(&editor, part), 0);
@@ -474,10 +471,10 @@ fn retention_skips_a_line_under_a_gesture_and_prunes_the_next_one() {
 fn redo_choices_hide_a_peer_move_from_unreadable_sessions_and_reject_stale_heads() {
     let (home, session) = editor_home();
     bolt(&session);
-    let seen = session.expected_head().unwrap();
+    let seen = session.branch_head().unwrap();
     let peer = home.session(session.principal()).unwrap();
     peer.history().undo(&seen).unwrap();
-    let moved = peer.expected_head().unwrap();
+    let moved = peer.branch_head().unwrap();
     let stranger = home
         .session(home.governance().register_principal(b"stranger").unwrap())
         .unwrap();
@@ -486,7 +483,7 @@ fn redo_choices_hide_a_peer_move_from_unreadable_sessions_and_reject_stale_heads
         session.history().redo_choices(&seen),
         Err(Error::HeadMoved { branch: MAIN })
     ));
-    assert_eq!(session.expected_head().unwrap(), moved);
+    assert_eq!(session.branch_head().unwrap(), moved);
     assert!(!session.history().redo_choices(&moved).unwrap().is_empty());
 }
 
@@ -494,7 +491,7 @@ fn redo_choices_hide_a_peer_move_from_unreadable_sessions_and_reject_stale_heads
 fn returning_to_the_same_commit_invalidates_the_old_generation() {
     let (_home, session) = editor_home();
     bolt(&session);
-    let seen = session.expected_head().unwrap();
+    let seen = session.branch_head().unwrap();
     let history = session.history();
     let HistoryStep::Moved { head: rewound, .. } = history.undo(&seen).unwrap() else {
         panic!("expected undo")
@@ -510,7 +507,7 @@ fn returning_to_the_same_commit_invalidates_the_old_generation() {
     for result in [history.undo(&seen), history.redo(&rewound)] {
         assert!(matches!(result, Err(Error::HeadMoved { branch: MAIN })));
     }
-    assert_eq!(session.expected_head().unwrap(), returned);
+    assert_eq!(session.branch_head().unwrap(), returned);
 }
 
 #[test]
@@ -520,7 +517,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     let (home, session) = editor_home();
     let session = Arc::new(session);
     let part = bolt(&session);
-    let base = session.expected_head().unwrap();
+    let base = session.branch_head().unwrap();
     let elsewhere = session.branches().create("elsewhere").unwrap();
     for y in [1, 2] {
         let (_, receipt) = session
@@ -529,9 +526,9 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        assert_eq!(receipt.head(), Some(session.expected_head().unwrap()));
+        assert_eq!(receipt.head(), Some(session.branch_head().unwrap()));
     }
-    let seen = session.expected_head().unwrap();
+    let seen = session.branch_head().unwrap();
     let history = session.history();
     let HistoryStep::Moved { head: undo, .. } = history.undo(&seen).unwrap() else {
         panic!("undo")
@@ -560,7 +557,7 @@ fn a_landed_redo_survives_a_competing_switch_and_a_later_writer() {
     assert_eq!(session.branch().unwrap(), elsewhere);
     assert_eq!(head_y(&session, part), 0);
     let advanced = history
-        .redo_choices(&session.expected_head().unwrap())
+        .redo_choices(&session.branch_head().unwrap())
         .unwrap()
         .into_iter()
         .find(|o| o.line() == MAIN)

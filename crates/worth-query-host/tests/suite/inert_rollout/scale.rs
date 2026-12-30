@@ -31,7 +31,7 @@ fn measure(size: u64) -> u64 {
             .unwrap();
         }
         home.checkpoint().unwrap();
-        (owner, session.expected_head().unwrap().head())
+        (owner, session.branch_head().unwrap().head())
     };
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(owner).unwrap();
@@ -47,7 +47,7 @@ fn measure(size: u64) -> u64 {
         "rows={size} grants={size} misses={misses} {media:?}"
     );
     session.branches().switch(branch).unwrap();
-    assert_eq!(session.expected_head().unwrap().head(), head);
+    assert_eq!(session.branch_head().unwrap().head(), head);
     bytes
 }
 

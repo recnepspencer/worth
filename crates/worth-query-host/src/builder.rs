@@ -328,7 +328,7 @@ registrations! {
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self
     where
-        A: WorthAction,
+        A: WorthAction<Basis = worth_query_decl::Latest>,
         P: Declares<Action, A> + 'static,
     {
         self.bindings().schedules.register::<P, A>(handler);

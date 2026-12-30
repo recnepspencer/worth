@@ -193,7 +193,7 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
         .unwrap();
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     let again = editor

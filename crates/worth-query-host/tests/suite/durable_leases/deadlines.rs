@@ -35,7 +35,7 @@ fn place_within<'o>(
 fn a_deadline_already_passed_refuses_before_the_draft_writes() {
     let o = office();
     let who = staff(&o.home, "late", &[]);
-    let head = o.admin.expected_head().unwrap();
+    let head = o.admin.branch_head().unwrap();
     let now = o.home.clock().unwrap();
     changed(organize(&o.admin, |w| {
         // A deadline bounds `[start, deadline)`: it has passed at itself.
@@ -49,23 +49,23 @@ fn a_deadline_already_passed_refuses_before_the_draft_writes() {
         w.require_before(now)?;
         w.place_principal(who, Employee { name: text("late") })
     }));
-    assert_eq!(o.admin.expected_head().unwrap(), head, "nothing landed");
+    assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
 }
 
 #[test]
 fn a_deadline_still_ahead_at_the_seal_lets_the_commit_land() {
     let o = office();
-    let head = o.admin.expected_head().unwrap();
+    let head = o.admin.branch_head().unwrap();
     organize(&o.admin, place_within(&o, "on-time", &[TTL], TTL - MICRO)).unwrap();
-    assert_ne!(o.admin.expected_head().unwrap(), head);
+    assert_ne!(o.admin.branch_head().unwrap(), head);
 }
 
 #[test]
 fn a_deadline_passing_before_the_seal_refuses_the_commit_and_its_preview() {
     let o = office();
-    let head = o.admin.expected_head().unwrap();
+    let head = o.admin.branch_head().unwrap();
     changed(organize(&o.admin, place_within(&o, "stalled", &[TTL], TTL)));
-    assert_eq!(o.admin.expected_head().unwrap(), head, "nothing landed");
+    assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
     let subject = o.admin.principal();
     changed(o.admin.preview_act::<Organize, _, _>(
         subject,
@@ -79,19 +79,19 @@ fn a_deadline_passing_before_the_seal_refuses_the_commit_and_its_preview() {
         .admin
         .preview_act::<Organize, _, _>(subject, None, in_time, |(), _| Ok(()));
     assert!(settled.is_ok(), "{settled:?}");
-    assert_eq!(o.admin.expected_head().unwrap(), head, "nothing landed");
+    assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
 }
 
 #[test]
 fn the_earliest_deadline_required_binds_the_seal() {
     let o = office();
-    let head = o.admin.expected_head().unwrap();
+    let head = o.admin.branch_head().unwrap();
     for (name, within) in [
         ("early-late", [TTL, TTL * 2]),
         ("late-early", [TTL * 2, TTL]),
     ] {
         changed(organize(&o.admin, place_within(&o, name, &within, TTL)));
-        assert_eq!(o.admin.expected_head().unwrap(), head, "nothing landed");
+        assert_eq!(o.admin.branch_head().unwrap(), head, "nothing landed");
     }
     for (name, within) in [
         ("early-late-ok", [TTL, TTL * 2]),
@@ -99,5 +99,5 @@ fn the_earliest_deadline_required_binds_the_seal() {
     ] {
         organize(&o.admin, place_within(&o, name, &within, TTL - MICRO)).unwrap();
     }
-    assert_ne!(o.admin.expected_head().unwrap(), head);
+    assert_ne!(o.admin.branch_head().unwrap(), head);
 }

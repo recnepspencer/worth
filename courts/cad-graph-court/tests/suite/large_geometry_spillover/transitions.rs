@@ -104,12 +104,12 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 0));
     session
         .history()
-        .redo(&session.expected_head().unwrap())
+        .redo(&session.branch_head().unwrap())
         .unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
     drop(session);

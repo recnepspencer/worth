@@ -378,10 +378,11 @@ binds the home, line, commit and movement generation. A commit reached again
 by undo and redo has a new generation.
 
 ```rust
-let (seen, pin) = session.durable_head_pin()?;
-let page = pin.commit_log(None, 20)?;
+let shown = session.durable_shown()?;
+let seen = shown.head().position();
+let page = shown.pin().commit_log(None, 20)?;
 let history = session.history();
-if let HistoryStep::Moved { head, selected: true, .. } = history.undo(&seen)? {
+if let HistoryStep::Moved { head, selected: true, .. } = history.undo(seen)? {
     match history.redo(&head)? {
         HistoryStep::ChoiceRequired(offers) => {
             // Retain the exact offer the user picked, including both tokens.
@@ -482,7 +483,7 @@ previously published bytes on retry.
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Settled snapshot differences | `PreviewSnapshot::diff_from`, `edge_diff_from` | Compare the settled pin to a published pin of the same home, principal and purpose. The candidate fences target history as landing would. A merge borrows the target's commit ID, so its relation epoch cannot certify unchanged disclosure. Other branches retain their own fences through release. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
-| Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `ReadView::branch_head` obtains the token and speculative status from the authorized root. `Session::expected_head` allows previews. `durable_expected_head` and `durable_head_pin` require a durable branch. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
+| Reviewed actions | `worth-query-host/src/session/mod.rs::Session::act_reviewed` | `Shown::head` binds a reader and branch position from one authorized view. After admission `Tx::decide_key` resolves a matching or conflicting receipt first. A new request requires the reviewed position at opening and again at publication under the writer lock. |
 | Conditional branch deletion | `worth-query-host/src/session/branches.rs::SessionBranches::delete_expected` | Deletes a named branch by ID only while its head token and its `ExpectedSharingToken` (`Session::expected_sharing`, the range stamp of the grants on the branch itself) still match. `worth-relational/src/view/branch_condition.rs::require_branch_unmoved` decides both inside `worth-home/src/noted.rs::Home::delete_branch_expected`, on the root the deletion publishes onto. Deletion by name runs the same reducer without the condition. A grant moves no head, so sharing is its own token and survives the branch's own commits. A protection change moves the generation in the head token. Changes to who belongs to a granted group are not the branch's sharing. Branch IDs are never reused, so a branch that took the name is never reached. |
 | Declared deadlines | `worth-query-decl/src/decl/entity.rs::EntityDecl`, `worth-relational/src/view/fields.rs::ReadView`, `worth-home/src/clock.rs::AuthorityClock` | A branch entity's `valid_until` field feeds the ordered index and the disclosed offer. The verified `deadline_meet` keeps the earliest applicable instant. The writer binds its sample to the WAL record and recovery restores the floor. A wall reading below that floor cannot authorize timed publication. Reads, untimed edits, quote renewals and grant revocations remain available at the clamped time. A current gate without a standing deadline imposes no clock boundary. |
 | Action deadlines | `worth-query-host/src/write/leases.rs::Draft::require_before` | `Draft::now` reads the home's clock inside the attempt. `require_before` refuses with `Error::LeaseChanged` once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview_act` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
@@ -562,15 +563,15 @@ previously published bytes on retry.
 | Part registration | `worth-query-host/src/builder.rs::{HomeBuilder, PartBuilder}` | `HomeBuilder::part::<M>` lends the same producer, rule and schedule registries to `PartBuilder<M>`. Each binding requires the part's declaration proofs. Indexes are installed from declarations. Only the whole builder owns opening and recovery. |
 | Public face of a program | `worth-query-decl/src/program/face.rs::FaceOf`, `worth-query-host/src/home/face.rs::Home::behind` | `face_of: Whole` in `worth_program!` publishes a crate-private program as another type with the same name, version, parts and authorization, listing only the types others may use. Only the face's own crate can say what it fronts. `behind` hands that crate the same open home, or isolated snapshot, as the private program once `ProgramDecl::installs` finds everything it declares there. `worth_sso::Identity` is such a face, so no other crate can name the identity home's records or the action writing them. |
 
-**Head tokens and S8.** `Session::expected_head` and
-`durable_expected_head` answer the branch head token (home, branch, head
+**Head tokens and S8.** `Session::branch_head` and
+`durable_branch_head` answer the branch head token (home, branch, head
 commit, movement generation, speculative flag) to any principal holding
 `Enter` on the branch, and refuse one that does not.
-`durable_expected_head` (like `durable_head_pin`) also refuses a memory-only
+`durable_branch_head` (like `durable_shown`) also refuses a memory-only
 fork or gesture with `Error::SpeculativeBranch`, even to a holder of `Enter`. The token is branch
 metadata outside the row and field disclosure S8 governs: a commit moves it
 even when every row it wrote is one the reader may not see, and
-`act_expected` then refuses with `Error::HeadMoved`. What the reader is
+a new `act_reviewed` request then refuses with `Error::HeadMoved`. What the reader is
 disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a

@@ -113,7 +113,7 @@ fn only_the_admitted_actions_of_a_group_store_their_derived_blobs() {
     let disk = RamDisk::new();
     opened(&disk, &source).close().unwrap();
     let home = opened(&disk, &source);
-    let head = home.expected_head(MAIN).unwrap();
+    let head = home.branch_head(MAIN).unwrap();
     let (lead, slot) = parked_leader(&home, &source);
     let mut admitted = home.begin(MAIN, None).unwrap();
     let node = name(&mut admitted, "admitted");

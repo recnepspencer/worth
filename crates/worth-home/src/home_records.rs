@@ -11,8 +11,8 @@ use super::Home;
 use crate::Error;
 use worth_relational::{
     admit, cell_expiry, decode_expiry_target, expiry_of_key, program_nonce_key,
-    record_expiry_range, record_key, DbRoot, ExpectedHeadToken, Holder, LoggedWrite, PinSnapshotOp,
-    Role, RootDelta, RowKey, Scope, SnapshotPin, SystemCluster, WriteRecordsOp,
+    record_expiry_range, record_key, BranchHead, DbRoot, Holder, LoggedWrite, PinSnapshotOp, Role,
+    RootDelta, RowKey, Scope, SnapshotPin, SystemCluster, WriteRecordsOp,
 };
 
 /// A typed keyed home record scannable via [`HomeRecords::scan_prefix`].
@@ -69,8 +69,8 @@ pub struct HomeRecords {
 /// The source is present even when no redo is available.
 // v2-guard: plain-data
 pub struct RedoFutures {
-    pub from: ExpectedHeadToken,
-    pub candidates: Vec<(ExpectedHeadToken, worth_id::CommitId)>,
+    pub from: BranchHead,
+    pub candidates: Vec<(BranchHead, worth_id::CommitId)>,
 }
 
 impl HomeRecords {

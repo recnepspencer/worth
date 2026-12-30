@@ -1,0 +1,17 @@
+error[E0271]: type mismatch resolving `<Edit as WorthAction>::Basis == Reviewed`
+ --> tests/suite/ui/act_reviewed_on_latest_action.rs:6:36
+  |
+6 |     let _ = session.act_reviewed::<Edit, _>(shown.head(), key, session.principal(), None, |_| Ok(()));
+  |                                    ^^^^ type mismatch resolving `<Edit as WorthAction>::Basis == Reviewed`
+  |
+note: expected this to be `Reviewed`
+ --> tests/suite/ui/parts/mod.rs
+  |
+  | #[derive(WorthAction)]
+  |          ^^^^^^^^^^^
+note: required by a bound in `Session::<P>::act_reviewed`
+ --> src/session/mod.rs
+  |
+  |     pub fn act_reviewed<A: WorthAction<Basis = Reviewed>, R>(
+  |                                        ^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::act_reviewed`
+  = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

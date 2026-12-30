@@ -6,7 +6,7 @@ error[E0599]: the method `send_effect` exists for struct `Draft<'_, Model, Edit>
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -27,7 +27,7 @@ error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
 help: the trait `WorthProgram` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 help: the trait `WorthProgram` is implemented for `App`
   --> tests/suite/ui/parts/mod.rs
@@ -53,7 +53,7 @@ error[E0599]: the method `rename` exists for struct `Draft<'_, Model, Edit>`, bu
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -73,7 +73,7 @@ error[E0599]: the method `spend_nonce` exists for struct `Draft<'_, Model, Edit>
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -93,7 +93,7 @@ error[E0599]: the method `schedule` exists for struct `Draft<'_, Model, Edit>`, 
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -113,7 +113,7 @@ error[E0599]: the method `unschedule` exists for struct `Draft<'_, Model, Edit>`
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:
@@ -133,7 +133,7 @@ error[E0599]: the method `release_lease` exists for struct `Draft<'_, Model, Edi
    |
   ::: tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ------------------------------ doesn't satisfy `Model: WorthProgram`
    |
    = note: the following trait bounds were not satisfied:

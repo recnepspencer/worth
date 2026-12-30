@@ -273,7 +273,7 @@ impl Bench {
             Call::Undo => {
                 let shop = &self.inbox.shop;
                 let billing = shop.home.session(shop.people.billing)?;
-                billing.history().undo(&billing.expected_head()?)?;
+                billing.history().undo(&billing.branch_head()?)?;
                 ("undo", 0, "ok")
             }
             Call::Staged(call) => self.quarantine.call(call)?,

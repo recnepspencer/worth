@@ -49,9 +49,9 @@ fn recover(workers: usize) -> Vec<u8> {
     assert_eq!(take(&events), [10]);
     let edited = answers(&s);
     assert_eq!(edited, [vec![1, 0, 30, 1], vec![1, 10, 0, 0]]);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answers(&s), initial);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answers(&s), edited);
     pages
 }

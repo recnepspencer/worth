@@ -35,7 +35,7 @@ impl<P> PluginSession<P> {
     }
 
     /// Runs declared action `A` as the plugin, in one commit.
-    pub fn act<A: WorthAction, R>(
+    pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
         &self,
         run: Run,
         write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,

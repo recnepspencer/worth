@@ -60,7 +60,6 @@ crates/worth-home/src/ledger.rs ledger::check_pin EffectRecord
 crates/worth-home/src/ledger.rs ledger::record EffectRecord
 crates/worth-home/src/ledger.rs ledger::rewrite EffectRecord
 crates/worth-home/src/ledger.rs ledger::rewrite_with EffectRecord
-crates/worth-home/src/lib.rs Home::expected_head expected_head
 crates/worth-home/src/lib.rs Shared InFlight
 crates/worth-home/src/lib.rs reference EntryWatch KeyedOutcome KeyedRun ReconciliationStatus ReplicaGrant Subscription audit_publications
 crates/worth-home/src/live.rs live::Home::observe_watch observe_watch
@@ -141,6 +140,7 @@ crates/worth-http/src/router.rs router::Subscribe LiveStreamController
 crates/worth-http/src/source.rs reference LiveStreamController
 crates/worth-http/src/source.rs source::LiveSource::new LiveStreamController next_posture_boundary on_dirty
 crates/worth-id/src/derive.rs reference KeyedRun
+crates/worth-jobs/src/basis.rs basis::Reviewed::stage RunKey
 crates/worth-macros/src/program.rs program::expand observed
 crates/worth-net/src/client.rs client::WorthNetClient::report report
 crates/worth-net/src/client.rs client::WorthNetClient::take_report_status ReportStatus
@@ -304,10 +304,9 @@ crates/worth-query-host/src/schedule.rs schedule::ScheduleRegistry::tick fire_du
 crates/worth-query-host/src/session/branches.rs reference EffectPosture
 crates/worth-query-host/src/session/branches.rs session::branches::SessionBranches::effect_posture EffectPosture EffectPosture effect_posture effect_posture
 crates/worth-query-host/src/session/mod.rs reference SharedPage Watches
+crates/worth-query-host/src/session/mod.rs session::Session::act_reviewed RunKey act_reviewed
+crates/worth-query-host/src/session/mod.rs session::Session::try_act_reviewed RunKey
 crates/worth-query-host/src/session/mod.rs session::SessionCore Watches
-crates/worth-query-host/src/session/mod.rs session::Session::act_expected act_expected
-crates/worth-query-host/src/session/mod.rs session::Session::expected_head expected_head
-crates/worth-query-host/src/session/mod.rs session::Session::try_act_expected expect_head
 crates/worth-query-host/src/session/observed.rs reference ObservedValue ReportConnection ReportStatus
 crates/worth-query-host/src/session/observed.rs session::observed::Session::enroll_reporter ReportConnection enroll_reporter enroll_reporter
 crates/worth-query-host/src/session/observed.rs session::observed::Session::observed ObservedValue
@@ -327,6 +326,7 @@ crates/worth-query-host/src/write/action.rs write::action::sends_effects EffectP
 crates/worth-query-host/src/write/keyed.rs reference KeyedOutcome KeyedRun RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey RunKey
 crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::issued KeyedRun
+crates/worth-query-host/src/write/keyed.rs write::keyed::RunKey::reviewed Keyed
 crates/worth-query-host/src/write/keyed.rs write::keyed::replayed_effects EffectRecord
 crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedOutcome KeyedRun RunKey run_with_key
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease acquire_lease
@@ -340,7 +340,6 @@ crates/worth-query-host/src/write/outcome.rs reference Committed EffectRecord Ru
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted Committed EffectRecord
 crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Committed
 crates/worth-query-host/src/write/outcome.rs write::outcome::Run Keyed Run RunKey
-crates/worth-query-host/src/write/preconditions.rs write::preconditions::Draft::expect_head expect_head expect_head
 crates/worth-relational/src/commit/expect.rs commit::expect::Tx::expect_head expect_head
 crates/worth-relational/src/commit/mod.rs reference ObservationRevision Observations
 crates/worth-relational/src/commit/observations.rs commit::observations::ObservationRevision ObservationRevision

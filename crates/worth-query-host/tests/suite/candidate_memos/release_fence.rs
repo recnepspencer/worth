@@ -152,7 +152,7 @@ fn a_moved_target_or_source_head_refuses_the_candidate() {
             edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
             w.merger
                 .history()
-                .undo(&w.merger.expected_head().unwrap())
+                .undo(&w.merger.branch_head().unwrap())
                 .unwrap();
         }),
     ]);

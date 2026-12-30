@@ -233,7 +233,7 @@ fn reapplying_an_undone_merge_that_named_an_edge_since_unrelated_is_a_conflict()
         .unwrap();
     parts
         .home
-        .undo(&parts.home.expected_head(MAIN).unwrap(), None)
+        .undo(&parts.home.branch_head(MAIN).unwrap(), None)
         .unwrap();
     on(&parts, MAIN, |tx| tx.unrelate(LINK, from, to));
     let reapplied =

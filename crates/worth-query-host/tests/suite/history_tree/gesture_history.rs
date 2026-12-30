@@ -3,7 +3,7 @@ use super::*;
 fn undo(session: &Session<Cad>) {
     session
         .history()
-        .undo(&session.expected_head().unwrap())
+        .undo(&session.branch_head().unwrap())
         .unwrap();
 }
 
@@ -11,7 +11,7 @@ fn redo(session: &Session<Cad>) {
     assert!(matches!(
         session
             .history()
-            .redo(&session.expected_head().unwrap())
+            .redo(&session.branch_head().unwrap())
             .unwrap(),
         HistoryStep::Moved { .. }
     ));
@@ -22,7 +22,7 @@ fn closing_a_gesture_releases_every_future_and_only_adopts_the_selected_head() {
     for close in ["adopt", "cancel", "drop"] {
         let (_home, session) = editor_home();
         let bolt = bolt(&session);
-        let before = session.expected_head().unwrap();
+        let before = session.branch_head().unwrap();
         let gesture = session.begin_gesture().unwrap();
         session.branches().switch(gesture.branch()).unwrap();
         set_y(&session, bolt, 1);
@@ -53,11 +53,11 @@ fn closing_a_gesture_releases_every_future_and_only_adopts_the_selected_head() {
         if close == "adopt" {
             assert_eq!(head_y(&session, bolt), 3);
             undo(&session);
-            assert_eq!(session.expected_head().unwrap().head(), before.head());
+            assert_eq!(session.branch_head().unwrap().head(), before.head());
             redo(&session);
             assert_eq!(head_y(&session, bolt), 3);
         } else {
-            assert_eq!(session.expected_head().unwrap(), before);
+            assert_eq!(session.branch_head().unwrap(), before);
             assert_eq!(head_y(&session, bolt), 0);
         }
     }

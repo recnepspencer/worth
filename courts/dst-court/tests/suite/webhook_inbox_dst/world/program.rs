@@ -36,6 +36,13 @@ pub struct Payments;
 pub struct RecordPayment {}
 
 #[derive(WorthAction)]
+#[worth(
+    action = "till.record_payment_staged", basis = reviewed,
+    writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
+)]
+pub struct StageRecordPayment {}
+
+#[derive(WorthAction)]
 #[worth(action = "till.notify", writes(Payment), effect = external)]
 pub struct Notify {}
 
@@ -46,7 +53,7 @@ worth_program! {
     entities: [Payment],
     records: [WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Payments],
-    actions: [RecordPayment, Notify, AppendWebhook],
+    actions: [RecordPayment, StageRecordPayment, Notify, AppendWebhook],
     effects: [InboxDelivery<Billing>, InboxDelivery<Ledger>, Notice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -89,7 +96,7 @@ impl WorthWebhook for Ledger {
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(INTAKE);
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = InvoicePaid;
-    type Admit = RecordPayment;
+    type Admit = StageRecordPayment;
 
     fn version(event: &InvoicePaid) -> ExternalVersion {
         Billing::version(event)
@@ -111,7 +118,10 @@ impl WorthEffect for Notice {
     const OPERATION: u64 = 1;
 }
 
-pub fn record(d: &mut Draft<'_, Till, RecordPayment>, event: &InvoicePaid) -> Result<(), Error> {
+pub fn record<A: worth_query_decl::Writes<Payment>>(
+    d: &mut Draft<'_, Till, A>,
+    event: &InvoicePaid,
+) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Payment {
         invoice: event.invoice,
         seq: event.seq,

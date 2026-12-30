@@ -139,7 +139,7 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_another() {
     let session = home.session(stranger).unwrap();
     // The stranger loses Enter on main, the line its session stands on.
     let governance = home.governance();
-    let seen = session.expected_head().unwrap();
+    let seen = session.branch_head().unwrap();
     let id = governance.grant_id(b"stranger@main");
     governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
     let undo = session.history();
@@ -168,7 +168,7 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     set(0);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     let truncated = editor.history().lines().unwrap()[0].line();
     editor.history().checkout_history(truncated).unwrap();
@@ -176,14 +176,14 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     editor.history().checkout_history(MAIN).unwrap();
     let offers = editor
         .history()
-        .redo_choices(&editor.expected_head().unwrap())
+        .redo_choices(&editor.branch_head().unwrap())
         .unwrap();
     let offer = offers.iter().find(|o| o.line() == truncated).unwrap();
     for y in 1..4 {
         set(y);
         editor
             .history()
-            .undo(&editor.expected_head().unwrap())
+            .undo(&editor.branch_head().unwrap())
             .unwrap();
     }
     let lines = editor.history().lines().unwrap();
@@ -194,7 +194,7 @@ fn a_session_shut_out_of_its_own_line_learns_nothing_of_a_truncated_one() {
     let stranger = entrant(&home, "stranger");
     let session = home.session(stranger).unwrap();
     let governance = home.governance();
-    let seen = session.expected_head().unwrap();
+    let seen = session.branch_head().unwrap();
     let id = governance.grant_id(b"stranger@main");
     governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
     let unknown = BranchId::new(truncated.get() + 1_000);

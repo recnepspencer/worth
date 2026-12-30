@@ -74,7 +74,7 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
     .unwrap();
     o.admin
         .history()
-        .undo(&o.admin.expected_head().unwrap())
+        .undo(&o.admin.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,
@@ -83,7 +83,7 @@ fn undo_redo_and_an_older_branch_share_the_committed_high_water() {
     assert_eq!(o.state(), Some(first));
     o.admin
         .history()
-        .redo(&o.admin.expected_head().unwrap())
+        .redo(&o.admin.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         o.admin.pin().unwrap().view(o.subject).unwrap().name,

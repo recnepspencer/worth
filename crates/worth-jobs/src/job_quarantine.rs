@@ -16,13 +16,13 @@
 //! once the ledger closes its attempt or ends the job; the recorded one
 //! each such retirement seals again, so a crash after the record cannot
 //! leave its agent a grant there.
-use worth_query_decl::{Action, Declares, Writes};
+use worth_query_decl::{Action, Declares, WorthAction, Writes};
 use worth_query_host::{Draft, GrantTarget, Stamp};
 
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
-use crate::staging::Intake;
+use crate::staging::{Intake, IntakeWrite};
 use crate::{
     Error, JobAdmission, JobAuthority, JobId, JobProgram, JobRun, StagingPolicy, WorthJob,
 };
@@ -48,9 +48,23 @@ impl<P: JobProgram> Inner<P> {
         let intake = self
             .intakes
             .intake(policy, token.agent(), token.origin(), name)?;
-        let acted = self
-            .stage::<J>(fence, &intake, admit)
-            .and_then(|()| self.record(fence, &intake));
+        let acted = match self.stage::<J>(fence, &intake, admit) {
+            Ok(IntakeWrite::Busy) => {
+                return Err(worth_query_host::Error::Contended { attempts: 1 }.into())
+            }
+            Ok(IntakeWrite::Settled) => self.record(fence, &intake),
+            // A concurrent revocation or completion can withhold the
+            // agent's entire reply. Only report what governance can
+            // establish independently on the current job record.
+            Err(error @ Error::Home(worth_query_host::Error::ReleaseUnavailable)) => {
+                match self.home.govern_read(|d| Self::pending(d, fence, &intake)) {
+                    Ok(None) => Ok(None),
+                    Ok(Some(_)) => return Err(error),
+                    Err(current) => Err(current),
+                }
+            }
+            Err(error) => Err(error),
+        };
         if acted.is_err() {
             self.intakes
                 .discard(policy, (intake.name(), intake.branch))?;
@@ -93,7 +107,7 @@ impl<P: JobProgram> Inner<P> {
         (token, (attempt, authority), digest): Fence<'_>,
         intake: &Intake,
         admit: &mut impl FnMut(&mut Draft<'_, P, J::Admit>, &JobRun) -> Result<(), Error>,
-    ) -> Result<(), Error>
+    ) -> Result<IntakeWrite, Error>
     where
         P: Declares<Action, J::Admit>,
         J::Admit: Writes<JobRun>,
@@ -104,46 +118,58 @@ impl<P: JobProgram> Inner<P> {
         let on = GrantTarget::Branch(intake.branch);
         self.intakes.at_fork_head(intake, &session, |expected| {
             let purpose = Some(token.purpose());
-            let agent = token.agent();
-            session
-                .try_act_expected::<J::Admit, _, Error>(expected, agent, None, |d| {
+            <<J::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<J::Admit>>::stage(
+                &session,
+                expected,
+                token.job().to_bytes(),
+                digest,
+                |d| {
                     if let Some(run) = opened(d, token, (attempt, authority), digest)? {
                         d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
                         admit(d, &run)?;
                     }
                     Ok(())
-                })
-                .map(drop)
+                },
+            )
         })
     }
 
-    /// Settle only the home record. No branch head moves in this commit.
-    fn record(
-        &self,
+    /// Check the same job and authority for a read or the recording commit.
+    fn pending<const WRITE: bool>(
+        d: &mut worth_query_host::GovernanceTx<'_, P, WRITE>,
         (token, (attempt, authority), digest): Fence<'_>,
         intake: &Intake,
-    ) -> Result<Option<Stamp>, Error> {
+    ) -> Result<Option<JobRun>, Error> {
         let on = GrantTarget::Branch(intake.branch);
+        d.require_before(attempt.expires_at)?;
+        let run = d
+            .record::<JobRun>(&token.job().key()?)?
+            .ok_or(Error::UnknownJob)?;
+        run.validate_state()?;
+        if run.replays(attempt, digest) {
+            return Ok(None);
+        }
+        run.require_live(attempt)?;
+        token.require_generation(d.require_current_effect(
+            token.effect(),
+            run.origin(),
+            token.agent(),
+            token.purpose(),
+        )?)?;
+        if let JobAuthority::Delegated { grant, target, .. } = authority {
+            d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
+        }
+        d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
+        Ok(Some(run))
+    }
+
+    /// Settle only the home record. No branch head moves in this commit.
+    fn record(&self, fence: Fence<'_>, intake: &Intake) -> Result<Option<Stamp>, Error> {
+        let (token, _, digest) = fence;
         let (fresh, receipt) = self.home.govern_with_receipt(|d| {
-            d.require_before(attempt.expires_at)?;
-            let mut run = d
-                .record::<JobRun>(&token.job().key()?)?
-                .ok_or(Error::UnknownJob)?;
-            run.validate_state()?;
-            if run.replays(attempt, digest) {
+            let Some(mut run) = Self::pending(d, fence, intake)? else {
                 return Ok::<_, Error>(false);
-            }
-            run.require_live(attempt)?;
-            token.require_generation(d.require_current_effect(
-                token.effect(),
-                run.origin(),
-                token.agent(),
-                token.purpose(),
-            )?)?;
-            if let JobAuthority::Delegated { grant, target, .. } = authority {
-                d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
-            }
-            d.require_grant_stands(intake.agent, on, intake.grant, Some(token.purpose()))?;
+            };
             run.release_uploads(d)?;
             run.complete(digest, Some(intake.branch))?;
             d.release_effect_inputs(token.effect())?;

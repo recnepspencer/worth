@@ -13,10 +13,9 @@ use crate::Error;
 use worth_authz::{Ability, Audience, BranchOperation, BranchProtection, ProtectionRule};
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_relational::{
-    admit, fork_plane, protection_key, require_branch_right, require_branch_unmoved,
-    BranchSharingRow, DbRoot, DeleteBranchOp, DurabilityPolicy, ExpectedHeadToken,
-    ExpectedSharingToken, ForkGrantCeiling, ForkHistoryLineOp, ForkOp, GatePass, GatedOp,
-    LoggedWrite, RefOp, RootDelta,
+    admit, fork_plane, protection_key, require_branch_right, require_branch_unmoved, BranchHead,
+    BranchSharingRow, DbRoot, DeleteBranchOp, DurabilityPolicy, ExpectedSharingToken,
+    ForkGrantCeiling, ForkHistoryLineOp, ForkOp, GatePass, GatedOp, LoggedWrite, RefOp, RootDelta,
 };
 
 pub enum ForkNote {
@@ -215,7 +214,7 @@ impl Home {
         &self,
         branch: BranchId,
         by: Option<EntityId>,
-        head: &ExpectedHeadToken,
+        head: &BranchHead,
         sharing: &ExpectedSharingToken,
     ) -> Result<Receipt, Error> {
         self.delete_seen(branch, by, DeleteNote::Held, Some((head, sharing)), None)
@@ -225,7 +224,7 @@ impl Home {
         branch: BranchId,
         by: Option<EntityId>,
         note: DeleteNote,
-        seen: Option<(&ExpectedHeadToken, &ExpectedSharingToken)>,
+        seen: Option<(&BranchHead, &ExpectedSharingToken)>,
         extra: Option<crate::proposal::PublicationWrite>,
     ) -> Result<Receipt, Error> {
         let pass = admit::<DeleteBranchOp>(&self.shared.admission)?;

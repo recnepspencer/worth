@@ -1,0 +1,17 @@
+error[E0271]: type mismatch resolving `<Apply as WorthAction>::Basis == Latest`
+ --> tests/suite/ui/act_on_reviewed_action.rs:6:27
+  |
+6 |     let _ = session.act::<Apply, _>(Run::Fresh, session.principal(), None, |_| Ok(()));
+  |                           ^^^^^ type mismatch resolving `<Apply as WorthAction>::Basis == Latest`
+  |
+note: expected this to be `Latest`
+ --> tests/suite/ui/parts/mod.rs
+  |
+  | #[derive(WorthAction)]
+  |          ^^^^^^^^^^^
+note: required by a bound in `Session::<P>::act`
+ --> src/session/mod.rs
+  |
+  |     pub fn act<A: WorthAction<Basis = Latest>, R>(
+  |                               ^^^^^^^^^^^^^^ required by this bound in `Session::<P>::act`
+  = note: this error originates in the derive macro `WorthAction` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -181,9 +181,9 @@ fn four_ranks(workers: usize) -> Vec<u8> {
             vec![0, 0, 0, 0],
         ]
     );
-    w.s.history().undo(&w.s.expected_head().unwrap()).unwrap();
+    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(answers()[3], [3, 3, 12, 0]);
-    w.s.history().redo(&w.s.expected_head().unwrap()).unwrap();
+    w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(answers()[3], [0, 0, 0, 0]);
     w.home.checkpoint().unwrap();
     disk.contents("pages/slots.dat").unwrap()

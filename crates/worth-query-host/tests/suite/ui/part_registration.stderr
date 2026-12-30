@@ -7,7 +7,7 @@ error[E0277]: `Model` does not declare `Cost` as `Producer`
 help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Cost` to the worth_program! list of kind `Producer`; a listing in another list declares another kind
 help: the following other types implement trait `worth_query_decl::PartAt<M>`
@@ -108,7 +108,7 @@ error[E0277]: `Model` does not declare `Order` as `worth_query_decl::Entity`
 help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Order` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
 help: the following other types implement trait `worth_query_decl::PartAt<M>`
@@ -185,7 +185,7 @@ error[E0277]: `Model` does not declare `Budget` as `Rule`
 help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
-   | worth_part! { pub struct Model; entities: [Body], actions: [Edit] }
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Budget` to the worth_program! list of kind `Rule`; a listing in another list declares another kind
 help: the following other types implement trait `worth_query_decl::PartAt<M>`

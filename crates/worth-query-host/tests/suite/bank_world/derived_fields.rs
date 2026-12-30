@@ -16,7 +16,7 @@ use super::program::{
 };
 
 /// Runs `A` once and answers what its commit's settlement did.
-fn settled<A: WorthAction>(
+fn settled<A: WorthAction<Basis = worth_query_decl::Latest>>(
     session: &Session<Bank>,
     write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<(), Error>,
 ) -> DerivedReport

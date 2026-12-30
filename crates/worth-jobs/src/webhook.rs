@@ -34,7 +34,9 @@ pub trait WorthWebhook: 'static {
     /// A verified body, decoded within the provider's budget.
     type Event: WorthBinaryValue + Send + 'static;
     /// The declared action that admits an event.
-    type Admit: WorthAction;
+    /// Direct admission uses the default basis. Staged admission declares
+    /// `basis = reviewed` to publish only on the intake's fork head.
+    type Admit: WorthAction<Basis: crate::basis::AdmissionBasis<Self::Admit>>;
 
     /// The subject `event` mirrors and its place in the provider's order.
     fn version(event: &Self::Event) -> ExternalVersion;

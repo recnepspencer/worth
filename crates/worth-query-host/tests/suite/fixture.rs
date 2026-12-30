@@ -268,6 +268,10 @@ pub struct Invoice {
 )]
 pub struct Edit {}
 
+#[derive(WorthAction)]
+#[worth(action = "cad.apply_batch", writes(Part), basis = reviewed)]
+pub struct ApplyBatch {}
+
 /// Retags a region, with a hand-written bound past its declaration: a
 /// write the derive would never have admitted compiles, and the run-time
 /// confinement behind the bound refuses it.
@@ -301,7 +305,7 @@ worth_program! {
     queries: [PartsAtX, PartsByName, Costly],
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
     rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
-    actions: [Edit, Retag, Stray, Invoice],
+    actions: [Edit, ApplyBatch, Retag, Stray, Invoice],
     producers: [PartCount],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

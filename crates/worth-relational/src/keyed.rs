@@ -1,7 +1,7 @@
 //! Tracked lookup and retirement of durable keyed receipts.
 use crate::{
     commit::{DbRoot, RootDelta, Tx},
-    kernel::{admit_key, raised, retires, KeyAdmission, UNBOUNDED},
+    kernel::{admit_key, decide_write, raised, retires, KeyAdmission, WriteDecision, UNBOUNDED},
     rows::{
         Atom, KeyedReceiptRow, LoggedWrite, RetentionRow, RowKey, Scope, StoredCell, SystemCluster,
         PRESENCE,
@@ -69,12 +69,16 @@ impl Tx {
         issued: Timestamp,
         digest: [u8; 32],
         required: Option<(worth_authz::Ability, EntityId)>,
+        reviewed: Option<crate::BranchHead>,
     ) -> Result<KeyDecision, Error> {
         let found = self.home.get(&key)?;
         let watermark = self.home.get(&watermark_key())?;
         let mark = watermark_of(watermark.as_ref()).map(Timestamp::unix_micros);
         let admission = admit_key(found.is_some(), issued.unix_micros(), mark);
-        if let (KeyAdmission::Answer, Some(fields)) = (admission, found) {
+        if admission == KeyAdmission::Unknown {
+            return Ok(KeyDecision::IdempotencyUnknown);
+        }
+        if admission == KeyAdmission::Answer || reviewed.is_some() {
             let view = self.view()?;
             view.require_on_branch(worth_authz::Ability::Enter)?;
             view.require_on_branch(worth_authz::Ability::Commit)?;
@@ -88,43 +92,61 @@ impl Tx {
                     }));
                 }
             }
-            let stamp = self.home.base().get(&key)?.map(|row| row.stamp());
-            let row = KeyedReceiptRow::decode(&fields)?;
-            let stamp = stamp.ok_or(Error::Corrupt("key without stamp"))?;
-            if row.principal != principal {
-                return Ok(KeyDecision::Foreign);
-            }
-            if row.bound != digest {
-                return Ok(KeyDecision::Conflict);
-            }
-            if let Some((action, Some(id))) = row.signed {
-                return Ok(KeyDecision::Signed(action, id, stamp));
-            }
-            return Ok(KeyDecision::Replayed {
-                stamp,
-                issued: row.issued,
-                effects: ReplayEffects {
+        }
+        let receipt = found.as_ref().map(KeyedReceiptRow::decode).transpose()?;
+        if receipt
+            .as_ref()
+            .is_some_and(|row| row.principal != principal)
+        {
+            return Ok(KeyDecision::Foreign);
+        }
+        // Never consult the current head for a receipt, even on a conflict.
+        let matches = receipt.as_ref().is_some_and(|row| row.bound == digest);
+        let current = receipt.is_none()
+            && reviewed.is_none_or(|head| self.reference.token(self.base.home) == head);
+        let row = match decide_write(receipt.is_some(), matches, current) {
+            WriteDecision::Conflict => return Ok(KeyDecision::Conflict),
+            WriteDecision::HeadMoved => {
+                return Err(Error::HeadMoved {
                     branch: self.branch,
-                    rows: row
-                        .effects
-                        .into_iter()
-                        .map(|id| {
-                            let row = self
-                                .base
-                                .home_rows
-                                .get(&crate::effects::effect_key(id))?
-                                .ok_or(Error::UnknownEffect(id))?;
-                            Ok::<_, Error>((id, row.cell().clone()))
-                        })
-                        .collect::<Result<_, _>>()?,
-                },
-            });
+                })
+            }
+            WriteDecision::Proceed => {
+                if reviewed.is_some() {
+                    self.fence_head();
+                }
+                return Ok(KeyDecision::Run);
+            }
+            WriteDecision::Replay => receipt.ok_or(Error::Corrupt("missing keyed receipt"))?,
+        };
+        let stamp = self
+            .home
+            .base()
+            .get(&key)?
+            .ok_or(Error::Corrupt("key without stamp"))?
+            .stamp();
+        if let Some((action, Some(id))) = row.signed {
+            return Ok(KeyDecision::Signed(action, id, stamp));
         }
-        if admission == KeyAdmission::Unknown {
-            return Ok(KeyDecision::IdempotencyUnknown);
-        }
-
-        Ok(KeyDecision::Run)
+        Ok(KeyDecision::Replayed {
+            stamp,
+            issued: row.issued,
+            effects: ReplayEffects {
+                branch: self.branch,
+                rows: row
+                    .effects
+                    .into_iter()
+                    .map(|id| {
+                        let row = self
+                            .base
+                            .home_rows
+                            .get(&crate::effects::effect_key(id))?
+                            .ok_or(Error::UnknownEffect(id))?;
+                        Ok::<_, Error>((id, row.cell().clone()))
+                    })
+                    .collect::<Result<_, _>>()?,
+            },
+        })
     }
     pub fn record_keyed_receipt(
         &mut self,

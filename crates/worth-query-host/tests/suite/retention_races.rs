@@ -39,13 +39,8 @@ fn undos_pruning_at_once_on_two_branches_always_leave_a_line() {
         edit(&main, &format!("main {round}"));
         edit(&other, &format!("other {round}"));
         thread::scope(|scope| {
-            scope.spawn(|| {
-                other
-                    .history()
-                    .undo(&other.expected_head().unwrap())
-                    .unwrap()
-            });
-            main.history().undo(&main.expected_head().unwrap()).unwrap();
+            scope.spawn(|| other.history().undo(&other.branch_head().unwrap()).unwrap());
+            main.history().undo(&main.branch_head().unwrap()).unwrap();
         });
         let lines = main.history().lines().unwrap();
         assert!(!lines.is_empty(), "round {round} pruned every line");
@@ -60,7 +55,7 @@ fn ahead(session: &Session<Cad>, line: BranchId) -> RedoOffer {
     session.history().checkout_history(original).unwrap();
     session
         .history()
-        .redo_choices(&session.expected_head().unwrap())
+        .redo_choices(&session.branch_head().unwrap())
         .unwrap()
         .into_iter()
         .find(|o| o.line() == line)
@@ -99,7 +94,7 @@ fn a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
         edit(&tested, "kept");
         tested
             .history()
-            .undo(&tested.expected_head().unwrap())
+            .undo(&tested.branch_head().unwrap())
             .unwrap();
         let line = tested.history().lines().unwrap()[0].line();
         let offer = redoing.then(|| ahead(&tested, line));
@@ -107,7 +102,7 @@ fn a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
             edit(&racing, "newer");
             racing
                 .history()
-                .undo(&racing.expected_head().unwrap())
+                .undo(&racing.branch_head().unwrap())
                 .unwrap();
         });
         let stepped = step(&tested, line, offer);
@@ -134,19 +129,15 @@ fn a_session_racing_retention_for_a_line_always_stands_on_a_live_branch() {
     let stood = main.branch().unwrap();
     for round in 0..200 {
         edit(&main, &format!("main {round}"));
-        main.history().undo(&main.expected_head().unwrap()).unwrap();
+        main.history().undo(&main.branch_head().unwrap()).unwrap();
         let line = main.history().lines().unwrap().last().unwrap().line();
         let offer = ahead(&main, line);
         edit(&other, &format!("other {round}"));
         // Steps on and off the line until the prune has been and gone, so
         // it lands between a step's checks and its claim in some rounds.
         thread::scope(|scope| {
-            let pruning = scope.spawn(|| {
-                other
-                    .history()
-                    .undo(&other.expected_head().unwrap())
-                    .unwrap()
-            });
+            let pruning =
+                scope.spawn(|| other.history().undo(&other.branch_head().unwrap()).unwrap());
             let mut redoing = false;
             while !pruning.is_finished() {
                 if matches!(
@@ -171,7 +162,7 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
     edit(&tested, "kept");
     tested
         .history()
-        .undo(&tested.expected_head().unwrap())
+        .undo(&tested.branch_head().unwrap())
         .unwrap();
     let line = tested.history().lines().unwrap()[0].line();
     tested.history().checkout_history(line).unwrap();
@@ -179,7 +170,7 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
         edit(&racing, &format!("round {round}"));
         racing
             .history()
-            .undo(&racing.expected_head().unwrap())
+            .undo(&racing.branch_head().unwrap())
             .unwrap();
         assert_eq!(tested.pin().unwrap().branch(), line);
     }
@@ -187,7 +178,7 @@ fn a_line_a_session_stands_on_outlives_every_prune_until_it_leaves() {
     edit(&racing, "last");
     racing
         .history()
-        .undo(&racing.expected_head().unwrap())
+        .undo(&racing.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         tested.history().checkout_history(line).unwrap(),

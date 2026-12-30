@@ -271,7 +271,7 @@ fn editing_either_rule_reopens_the_same_derived_edge() {
         assert_eq!(now.chosen_derived(reopened).unwrap(), None);
         now.choose_derived(reopened, Side::Target).unwrap();
         w.actor.branches().switch(branch).unwrap();
-        let head = w.actor.expected_head().expect("edited branch head");
+        let head = w.actor.branch_head().expect("edited branch head");
         w.actor.history().undo(&head).unwrap();
         w.actor.branches().switch(MAIN).unwrap();
     }

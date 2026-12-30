@@ -141,7 +141,7 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     assert!(editor.branches().create("copy").is_err());
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(
         editor.history().lines().unwrap().len(),
@@ -150,7 +150,7 @@ fn a_branch_forbidding_branching_from_it_still_keeps_its_undo_history() {
     );
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
 }
 
@@ -191,7 +191,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let session = home.session(editor).unwrap();
             session
                 .history()
-                .undo(&session.expected_head().unwrap())
+                .undo(&session.branch_head().unwrap())
                 .unwrap();
             count(home.media_counters().since(&before))
         };
@@ -210,7 +210,7 @@ fn a_crash_during_an_undo_never_parts_it_from_the_line_that_protects_the_future(
             let session = home.session(editor).unwrap();
             let error = session
                 .history()
-                .undo(&session.expected_head().unwrap())
+                .undo(&session.branch_head().unwrap())
                 .unwrap_err();
             assert!(
                 matches!(&error, worth_query_host::Error::Relational(e)

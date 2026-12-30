@@ -132,7 +132,7 @@ pub struct ShipmentUpdate {}
 /// A supplier's new unit price, admitted on an intake branch only.
 #[derive(WorthAction)]
 #[worth(
-    action = "workshop.supplier_price",
+    action = "workshop.supplier_price", basis = reviewed,
     writes(PoLine::UNIT_PRICE_CENTS, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct SupplierPrice {}

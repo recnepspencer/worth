@@ -165,7 +165,7 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let seen = editor.expected_head().unwrap();
+    let seen = editor.branch_head().unwrap();
     assert_eq!(home.close().unwrap_err().spec().code, "REL_HOLDERS_REMAIN");
     let closed = |result: Result<(), Error>| {
         assert_eq!(result.unwrap_err().spec().code, "REL_HOME_CLOSED");

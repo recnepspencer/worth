@@ -80,12 +80,16 @@ pub struct Curate {}
 #[worth(action = "shop.approve_po", writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
 pub struct ApprovePo {}
 
+#[derive(WorthAction)]
+#[worth(action = "shop.review_po", basis = reviewed, writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
+pub struct ReviewPo {}
+
 worth_program! {
     pub struct Shop;
     name: "shop.floor",
     entities: [WorkOrder, CatalogPart, PurchaseOrder],
     relations: [Uses, Cites],
-    actions: [Plan, Curate, ApprovePo],
+    actions: [Plan, Curate, ApprovePo, ReviewPo],
     abilities: [ShopAbility],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

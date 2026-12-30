@@ -18,14 +18,14 @@ pub use provider::{Dispatch, Probe, ProviderAttempt};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, Stamp};
 use worth_relational::{
-    CommitStage, DbRoot, DerivedReport, ExpectedHeadToken, GatePass, GatedOp, LogPosition,
-    PendingSpends, Staged, SystemCluster, PRESENCE,
+    BranchHead, CommitStage, DbRoot, DerivedReport, GatePass, GatedOp, LogPosition, PendingSpends,
+    Staged, SystemCluster, PRESENCE,
 };
 
 /// What a committed delta did.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Receipt {
-    head: Option<ExpectedHeadToken>,
+    head: Option<BranchHead>,
     stamp: Stamp,
     need: Option<Need>,
     effects: Vec<u64>,
@@ -34,7 +34,7 @@ pub struct Receipt {
 }
 impl Receipt {
     /// The exact reference after this decision, before later writes in the same batch.
-    pub fn head(&self) -> Option<ExpectedHeadToken> {
+    pub fn head(&self) -> Option<BranchHead> {
         self.head
     }
 
@@ -72,7 +72,7 @@ impl Receipt {
 }
 #[derive(Default)]
 pub(crate) struct Details {
-    pub(crate) unchanged_head: Option<ExpectedHeadToken>,
+    pub(crate) unchanged_head: Option<BranchHead>,
     pub(crate) derived: DerivedReport,
     pub(crate) stages: Vec<CommitStage>,
     /// Landed with the change, once its cut has flushed.
@@ -80,7 +80,7 @@ pub(crate) struct Details {
 }
 
 struct Change {
-    head: Option<ExpectedHeadToken>,
+    head: Option<BranchHead>,
     at: LogPosition,
     effects: Vec<u64>,
     need: Need,
