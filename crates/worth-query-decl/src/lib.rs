@@ -81,12 +81,13 @@ pub use names::name_digest;
 pub use naming::{NamingSchemeDecl, SplitRule, WorthNameDiscriminator, WorthNameRole};
 pub use observed::{ObservedChannelDecl, WorthObservedChannel};
 pub use program::{
-    Action, Behind, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction, Effect,
-    EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, Listed, ListedOrder, Listing, Naming,
-    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl, PathProducer, Place, Producer,
-    ProgramDecl, ProgramParts, Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource, Reach,
-    Record, Relation, Rule, Settled, SettledDecl, SettledKey, SettledRef, ValueRange,
-    WorthPairProducer, WorthPathProducer, WorthProgram, WorthSettledRow,
+    Action, Behind, Contains, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction,
+    Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
+    Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
+    PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Relation, Rule, Settled, SettledDecl,
+    SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart, WorthPathProducer,
+    WorthProgram, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
@@ -102,10 +103,10 @@ pub use worth_authz::{
 };
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
-    worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthManagedIndex,
-    WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection,
-    WorthQuery, WorthReach, WorthRecord, WorthSchema, WorthSettledRow,
+    worth_part, worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch,
+    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
+    WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

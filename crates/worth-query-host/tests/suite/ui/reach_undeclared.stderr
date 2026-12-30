@@ -2,22 +2,23 @@ error[E0277]: `Picks` does not declare `Other` as `Reach`
  --> tests/suite/ui/reach_undeclared.rs:5:15
   |
 5 |     let _ = p.reaches::<Other>(a, b);
-  |               ^^^^^^^ not declared as `Reach` by this program
+  |               ^^^^^^^ not declared as `Reach` by this scope
   |
-help: the trait `worth_query_decl::Listed<Reach, Other>` is not implemented for `Picks`
+help: the trait `worth_query_decl::ListedIn<Picks, Reach>` is not implemented for `Other`
+ --> tests/suite/ui/../compile_fences/reach.rs
+  |
+  | pub struct Other;
+  | ^^^^^^^^^^^^^^^^
+  = note: list `Other` as `Reach` directly or include its part
+help: the trait `worth_query_decl::ListedIn<Picks, Reach>` is implemented for `Path`
  --> tests/suite/ui/../compile_fences/reach.rs
   |
   | / worth_program! {
   | |     pub struct Picks;
-  | |____________________^
-  = note: add `Other` to the worth_program! list of kind `Reach`; a listing in another list declares another kind
-  = help: `Picks` implements trait `worth_query_decl::Listed<K, D>`:
-            worth_query_decl::Listed<Producer, Slot>
-            worth_query_decl::Listed<Reach, Path>
-            worth_query_decl::Listed<Relation, Before>
-            worth_query_decl::Listed<Relation, Member>
-            worth_query_decl::Listed<worth_query_decl::Entity, Order>
-            worth_query_decl::Listed<worth_query_decl::Entity, Task>
+  | |     name:"pick.world", entities:[Task,Order], relations:[Member,Before],producers:[Slot],
+  | |     topological_ranks:[TopologicalRank::new(Task::RANK,&Member::RELATION,&[Before::RELATION])],
+  | |     reaches:[Path], authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+  | |_________________^
   = note: required for `Picks` to implement `worth_query_decl::program::listed::sealed::Holds<Reach, Other>`
   = note: required for `Picks` to implement `Declares<Reach, Other>`
 note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::reaches`

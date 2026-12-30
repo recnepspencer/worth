@@ -1,5 +1,5 @@
 //! Requests leave in grant order. Replies can arrive in either order.
-use super::wide_transfers::{draw, Operations, Sheets};
+use super::wide_transfers::{draw, Operations, Sheet, Sheets};
 use crate::suite::fixture::{clock, entrant, grant, principal, EDITOR, HOME};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -57,7 +57,7 @@ fn correlated_reads_saturate_then_release_and_expire_independently() {
     let read = |id| {
         home.session(editor)
             .unwrap()
-            .replicated_row(id)
+            .replicated_row::<Sheet>(id)
             .unwrap()
             .number
     };
