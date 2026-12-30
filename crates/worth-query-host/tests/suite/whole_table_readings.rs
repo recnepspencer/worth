@@ -1,15 +1,14 @@
-//! A reading's footprint is fixed by the constructor that made it. A row
-//! reading is moved only by an edit of a row it names; a whole-table
-//! reading of the same table by an edit of any of its rows. No later call
-//! narrows a whole-table reading to rows.
+//! What moves an answer is what its recipe read. One that viewed a row is
+//! moved only by an edit of that row; one that counted the whole table by an
+//! edit of any of its rows.
 
-use crate::suite::one_job::DemandOnce;
-use worth_query_host::{Acted, Reading, Run};
+use crate::suite::one_job::AskOnce;
+use worth_query_host::{Acted, Run};
 
-use super::fixture::{editor_home, observed, part, Edit, Memo, Part, PartCount};
+use super::fixture::{editor_home, observed, part, Count, Edit, Memo, Part, PartCount};
 
 #[test]
-fn an_edit_outside_the_named_rows_moves_only_the_whole_table_reading() {
+fn an_edit_of_another_row_moves_only_the_answer_that_read_the_table() {
     let (home, editor) = editor_home();
     let ([named, other], _) = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -20,19 +19,15 @@ fn an_edit_outside_the_named_rows_moves_only_the_whole_table_reading() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let rows = [named.id()];
-    let read = |reading: Reading<'_>| {
+    let read = |count: Count| {
         let pin = editor.pin().unwrap();
-        observed(&home, || {
-            pin.ask_once::<PartCount>(reading, |reads, _| Ok(reads.view(named)?.x as u64))
-                .unwrap()
-        })
+        observed(&home, || pin.once::<PartCount>(count).unwrap())
     };
-    let tracked = || read(Reading::for_rows(b"rows", &rows));
-    let whole = || read(Reading::whole_tables(b"table"));
+    let tracked = || read(Count::X(named));
+    let whole = || read(Count::All);
     assert_eq!(
         (tracked(), whole()),
-        ((1, Memo::Produced), (1, Memo::Produced))
+        ((1, Memo::Produced), (2, Memo::Produced))
     );
     let edit = |id, x| {
         editor
@@ -45,11 +40,11 @@ fn an_edit_outside_the_named_rows_moves_only_the_whole_table_reading() {
     edit(other, 9);
     assert_eq!(
         (tracked(), whole()),
-        ((1, Memo::Reused), (1, Memo::Produced))
+        ((1, Memo::Reused), (2, Memo::Produced))
     );
     edit(named, 5);
     assert_eq!(
         (tracked(), whole()),
-        ((5, Memo::Produced), (5, Memo::Produced))
+        ((5, Memo::Produced), (2, Memo::Produced))
     );
 }

@@ -17,7 +17,7 @@ mod revocation;
 mod sharing;
 mod wakes;
 
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -376,10 +376,10 @@ pub fn matches_fresh(page: &Held<Ledger, TopAccounts>, session: &Session<Ledger>
 }
 
 #[test]
-fn display_validates_twenty_unchanged_producers_without_evaluating_them() {
-    use super::fixture::{editor_home, Cad, Edit as PartEdit, Part, PartCount};
+fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
+    use super::fixture::{editor_home, Cad, Count, Edit as PartEdit, Part, PartCount};
     use super::live_frames::{install, offered};
-    use worth_query_host::{DisplayFrame, Reading, Shown};
+    use worth_query_host::{DisplayFrame, Shown};
     for edits in [1, 100] {
         let (home, s) = editor_home();
         let a = super::live_queries::insert(&s, "a", 3);
@@ -387,17 +387,9 @@ fn display_validates_twenty_unchanged_producers_without_evaluating_them() {
         let mut d = s.live_display().unwrap();
         install(&mut d);
         let demand = |v: &Shown<Cad>| {
-            for i in 0..20u8 {
-                assert_eq!(
-                    v.pin()
-                        .ask_once::<PartCount>(Reading::for_rows(&[i], &[a.id()]), |r, _| Ok(r
-                            .view(a)?
-                            .x
-                            as u64
-                            + u64::from(i)))
-                        .unwrap(),
-                    3 + u64::from(i)
-                );
+            for tag in 0..20 {
+                let x = v.pin().once::<PartCount>(Count::X(a).tagged(tag));
+                assert_eq!(x.unwrap(), 3);
             }
         };
         demand(d.shown().unwrap());
@@ -411,7 +403,8 @@ fn display_validates_twenty_unchanged_producers_without_evaluating_them() {
         }
         let next = offered(&mut d);
         let stats = || {
-            home.reading_stats::<PartCount>(next.shown().pin(), None)
+            home.diagnostics()
+                .question_stats::<PartCount>(next.shown().pin(), None)
                 .unwrap()
         };
         let start = stats();

@@ -3,10 +3,11 @@
 //! home narrows to its operator ceiling, and a job that ignores a refused
 //! charge still fails. A reading over the rows it names survives an edit
 //! of another row; a whole-table reading of the same table does not.
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use worth_query_host::Stop;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
@@ -14,8 +15,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Ability, Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Reading, Rights, Run,
-    ScopeKey, Session, Stop, Timestamp, Work, MAIN,
+    GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
+    Session, Timestamp, Work, MAIN,
 };
 
 use super::desk_world::Test;
@@ -31,9 +32,21 @@ pub struct Crate {
 #[worth(action = "bench.pack", writes(Crate))]
 pub struct Pack {}
 
+#[derive(Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "bench.selection")]
+pub struct Selection {
+    named: EntityRef<Crate>,
+    all: bool,
+}
+impl worth_query_decl::WorthQuestion for Selection {}
+
+#[derive(worth_query_decl::WorthQuery)]
+#[worth(query = "bench.all", from = Crate, public, order_by(label))]
+pub struct Packed;
+
 /// The weight a reader sees.
 #[derive(WorthProducer)]
-#[worth(producer = "bench.weight", evaluation = fresh, output = u64, reads(Crate::LABEL))]
+#[worth(producer = "bench.weight", evaluation = fresh, question = Selection, output = u64, reads(Crate::LABEL))]
 pub struct Weight;
 
 worth_program! {
@@ -42,6 +55,7 @@ worth_program! {
     version: 1,
     entities: [Crate],
     actions: [Pack],
+    queries: [Packed],
     producers: [Weight],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -52,11 +66,26 @@ fn budget(units: u64, bytes: u64) -> Test<ExecutionBudget> {
 }
 
 /// A packer on a bench home whose jobs spend at most `max_job`.
-fn packer(max_job: ExecutionBudget) -> Test<Session<Bench>> {
+fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, CursorKey::new([9; 32]))
         .max_job_budget(max_job);
-    let (home, _) = Home::<Bench>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (home, _) = Home::<Bench>::builder(RamMedia::new(&RamDisk::new()), config)
+        .recipe::<Weight>(move |reads, selection| {
+            runs.fetch_add(1, Ordering::Relaxed);
+            let named = selection.named;
+            if selection.all {
+                for row in reads.query_all(Packed)? {
+                    if row.id()? == named {
+                        return Ok(row.view()?.weight);
+                    }
+                }
+                Err(Error::NotFound(named.id()).into())
+            } else {
+                Ok(reads.view(named)?.weight)
+            }
+        })
+        .open()?;
     let g = home.governance();
     let packer = g.register_principal(b"packer")?;
     let data = Rights::of(&[Ability::Read, Ability::Write]);
@@ -97,7 +126,8 @@ fn stop<R>(run: Result<R, Error>) -> Option<ExecutionStop> {
 
 #[test]
 fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() -> Test {
-    let session = packer(budget(10, 4_096)?)?;
+    let runs = Arc::new(AtomicU64::new(0));
+    let session = packer(budget(10, 4_096)?, runs.clone())?;
     let crates = pack(&session, &[4, 4, 4])?;
     let job = session.compute_job(
         budget(1_000_000, 1 << 20)?,
@@ -151,23 +181,17 @@ fn a_desk_tally_spends_within_the_operator_ceiling_and_cannot_hide_an_overrun() 
 
 #[test]
 fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
-    let session = packer(budget(10, 4_096)?)?;
+    let runs = Arc::new(AtomicU64::new(0));
+    let session = packer(budget(10, 4_096)?, runs.clone())?;
     let packed = pack(&session, &[1, 2])?;
     let (Some(&named), Some(&other)) = (packed.first(), packed.get(1)) else {
         return Err("two crates".into());
     };
-    let runs = AtomicU64::new(0);
-    let read = |reading: Reading<'_>| -> Result<u64, Error> {
-        session.pin()?.ask_once::<Weight>(reading, |reads, _| {
-            runs.fetch_add(1, Ordering::Relaxed);
-            Ok(reads.view(named)?.weight)
-        })
-    };
-    let rows = [named.id()];
+    let read = |all| session.pin()?.once::<Weight>(Selection { named, all });
     let both = || -> Test<u64> {
         let before = runs.load(Ordering::Relaxed);
-        let by_rows = read(Reading::for_rows(b"named", &rows))?;
-        assert_eq!(by_rows, read(Reading::whole_tables(b"all"))?);
+        let by_rows = read(false)?;
+        assert_eq!(by_rows, read(true)?);
         Ok(runs.load(Ordering::Relaxed) - before)
     };
     assert_eq!(both()?, 2, "both readings ran once");

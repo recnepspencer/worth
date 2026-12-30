@@ -58,7 +58,7 @@ pub struct Weight;
 
 /// A doc's size as its reader sees it, memoized.
 #[derive(WorthProducer)]
-#[worth(producer = "dst.seen", evaluation = fresh, output = i64, reads(Doc::{COST, SIZE}))]
+#[worth(producer = "dst.seen", question=worth_query_decl::EntityRef<Doc>, evaluation = fresh, output = i64, reads(Doc::{COST, SIZE}))]
 pub struct Seen;
 
 #[derive(WorthQuery)]
@@ -152,6 +152,13 @@ pub(super) fn configured(
     config: HomeConfig,
 ) -> HomeBuilder<Vault> {
     Home::<Vault>::builder(media, config)
+        .recipe::<Seen>(|r, &doc| {
+            Ok(if r.exists(doc)? {
+                r.view(doc)?.size
+            } else {
+                -1
+            })
+        })
         .produce::<Weight>(|reads, id| {
             Ok(weight(
                 reads.field(id, Doc::SIZE)?,

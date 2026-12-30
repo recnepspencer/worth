@@ -151,7 +151,10 @@ impl WorkerLease {
             }
             if team.reserve(1).is_some() {
                 state.active.push(id);
-                return Some(Caller { team });
+                return Some(Caller {
+                    team,
+                    owns_slot: true,
+                });
             }
             let wake = state.available.get_or_insert_with(Arc::default).clone();
             drop(state);
@@ -163,6 +166,13 @@ impl WorkerLease {
 
     pub(crate) fn report_to(&mut self, threads: &HelperThreads) {
         self.reported = Some(threads.clone());
+    }
+
+    pub(crate) fn continuation(&self) -> Continuation<'_> {
+        Continuation {
+            team: self.team.as_deref(),
+            handoff: Handoff::new(self.reported.clone()),
+        }
     }
 
     /// Reserve only idle slots. A worker must never wait for a grant
@@ -179,15 +189,45 @@ impl WorkerLease {
     }
 }
 
+/// The caller's place in the team, for a thread that carries on its work
+/// while it waits.
+pub(crate) struct Continuation<'l> {
+    team: Option<&'l Team>,
+    handoff: Handoff,
+}
+
+impl Continuation<'_> {
+    pub(crate) fn carry<R>(&self, run: impl FnOnce() -> R) -> R {
+        let _active = self.team.map(Caller::borrowed);
+        self.handoff.help(run)
+    }
+}
+
 pub(crate) struct Caller<'a> {
     team: &'a Team,
+    // Admitted roots and dispatched helpers own a permit. A fresh-stack
+    // continuation borrows its waiting caller's permit.
+    owns_slot: bool,
+}
+
+impl<'a> Caller<'a> {
+    /// This thread runs in a slot another guard holds.
+    fn borrowed(team: &'a Team) -> Self {
+        team.lock().active.push(thread::current().id());
+        Self {
+            team,
+            owns_slot: false,
+        }
+    }
 }
 
 impl Drop for Caller<'_> {
     fn drop(&mut self) {
         let id = thread::current().id();
         self.team.lock().active.retain(|t| *t != id);
-        self.team.release(1);
+        if self.owns_slot {
+            self.team.release(1);
+        }
     }
 }
 
@@ -218,7 +258,10 @@ impl Helpers<'_> {
                 self.held -= 1;
                 scope.execute(|| {
                     team.lock().active.push(thread::current().id());
-                    let _active = Caller { team };
+                    let _active = Caller {
+                        team,
+                        owns_slot: true,
+                    };
                     *slot = self.handoff.help(&run);
                 });
             }

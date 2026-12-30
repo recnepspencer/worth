@@ -1,33 +1,21 @@
 //! Warm and cold checks use the same pre-edit evidence. Only the cold
 //! demand writes the next persisted answer.
+use super::shop::Appraising;
 use super::*;
-use crate::suite::fixture::TurnedDown;
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_decl::NoRefusal;
-use worth_query_host::{Demanded, SnapshotRead, Work};
+use worth_query_decl::Answer::{Answered, Declined};
+use worth_query_host::SnapshotRead;
 
-fn digits(r: &Confined<'_, Shop>, _: &Work) -> Result<u64, Demanded<NoRefusal>> {
-    let mut result = 0;
-    for row in r.query_all(Low { ceiling: 9 })? {
-        result = result * 10 + row.value(Solid::HEIGHT)?.present().unwrap() as u64;
-    }
-    Ok(result)
-}
+const DOWN: TurnedDown = TurnedDown::Because { code: 1 };
 
-fn demand(home: &Home<Shop>, reader: &Session<Shop>, persist: bool) -> (usize, u64) {
+/// How often the digits were read for this demand, and what they are.
+fn demand(home: &Home<Shop>, reader: &Session<Shop>, persist: bool) -> (u64, u64) {
     let pin = reader.pin().unwrap();
-    let reading = Reading::for_rows(b"digits", &[]).with_queries();
-    let mut calls = 0;
-    let run = |r: &Confined<'_, Shop>, work: &Work| {
-        calls += 1;
-        digits(r, work)
-    };
-    let value = if persist {
-        home.save::<Measure>(&pin, reading, run)
-    } else {
-        pin.ask_once::<Measure>(reading, run)
-    };
-    (calls, value.unwrap())
+    if persist {
+        return saved(home, &pin, Look::Digits);
+    }
+    let ask = || pin.once::<Measure>(Look::Digits).unwrap();
+    let (answer, ran) = runs::<_, Measure, _>(home, &pin, ask);
+    (ran, answer)
 }
 
 #[test]
@@ -78,13 +66,13 @@ fn third_page_changes_invalidate_resident_and_reopened_answers_but_private_rows_
             Some(id) if height == 0 => d.delete(id).map(|()| None),
             Some(id) => d.set(id, Solid::HEIGHT, height).map(|()| Some(id)),
         });
-        let outcome = (usize::from(!hidden), expected);
+        let outcome = (u64::from(!hidden), expected);
         assert_eq!(demand(&home, &session, false), outcome);
-        let fresh = session.pin().unwrap().ask_once::<Measure>(
-            Reading::for_rows(&[u8::try_from(height).unwrap(), u8::from(hidden)], &[])
-                .with_queries(),
-            digits,
-        );
+        let tag = 1 + 2 * u8::try_from(height).unwrap() + u8::from(hidden);
+        let fresh = session
+            .pin()
+            .unwrap()
+            .once::<Measure>(Look::Digits.tagged(tag));
         assert_eq!(fresh.unwrap(), expected);
         assert_eq!(
             before.query_all(Low { ceiling: 9 }).unwrap().len(),
@@ -103,63 +91,42 @@ fn third_page_changes_invalidate_resident_and_reopened_answers_but_private_rows_
 }
 
 #[test]
-fn callback_refusal_leaves_neither_parent_nor_child_in_either_cache() {
+fn a_decline_after_a_warm_and_a_cold_answer_is_kept_with_both() {
     let disk = RamDisk::new();
     let home = open(&disk);
     let who = principal(&home, "reader", EDITOR);
     let pin = home.session(who).unwrap().pin().unwrap();
-    let parent = Reading::for_rows(b"parent", &[]);
-    let child = Reading::for_rows(b"child", &[]);
-    let grandchild = Reading::for_rows(b"grandchild", &[]);
-    let warm = Reading::for_rows(b"warm", &[]);
-    pin.ask_once::<Measure>(warm, |_, _| Ok(9)).unwrap();
+    let leaf = |n| Measuring::from(Look::Constant(n));
+    let warm = leaf(9);
+    let ordinary = Measuring::from(Look::Through(packed(&leaf(13))));
+    let asked = Appraising::Declined(1, vec![packed(&ordinary), packed(&warm)]);
+    pin.once::<Measure>(warm.clone()).unwrap();
     let before = home.media_counters();
-    let failed = home.persist::<Appraise>(&pin, parent, |r, _| {
-        assert_eq!(r.produce::<Appraise>(child, |_, _| Ok(12)).unwrap(), 12);
-        let ordinary = r.produce::<Measure>(Reading::for_rows(b"ordinary", &[]), |c, _| {
-            c.produce::<Measure>(grandchild, |_, _| Ok(13))
-        });
-        assert_eq!(ordinary.unwrap(), 13);
-        assert_eq!(
-            r.produce::<Measure>(warm, |_, _| panic!("lost hit"))
-                .unwrap(),
-            9
-        );
-        Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
-    });
-    assert!(matches!(
-        failed,
-        Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
-    ));
-    assert_eq!(home.media_counters().since(&before).writes, 0);
-    for reading in [parent, child, grandchild] {
-        let refusal = TurnedDown::Because { code: 17 };
-        let refused =
-            pin.demand::<Appraise>(reading, |_, _| Err(Demanded::Refused(refusal.clone())));
-        assert!(matches!(refused, Err(Demanded::Refused(seen)) if seen == refusal));
-        let answered = pin.demand::<Appraise>(reading, |_, _| Ok(42));
-        assert_eq!(answered.unwrap(), 42, "no refusal was kept");
-        assert_eq!(pin.ask_once::<Measure>(reading, |_, _| Ok(43)).unwrap(), 43);
-    }
+    let save = || home.persist::<Appraise>(&pin, &asked).unwrap();
+    assert_eq!(
+        runs::<_, Measure, _>(&home, &pin, save),
+        (Declined(DOWN), 2)
+    );
+    assert!(home.media_counters().since(&before).writes > 0);
     drop(pin);
     home.close().unwrap();
     drop(home);
     let home = open(&disk);
     let pin = home.session(who).unwrap().pin().unwrap();
-    for reading in [parent, child, grandchild, warm] {
-        let answer = home.persist::<Measure>(&pin, reading, |_, _| Ok(27));
-        assert_eq!(answer.unwrap(), 27);
-        assert_eq!(
-            home.save::<Measure>(&pin, reading, |_, _| panic!("lost hit"))
-                .unwrap(),
-            27
-        );
+    let kept = || pin.demand::<Appraise>(&asked).unwrap();
+    assert_eq!(
+        runs::<_, Appraise, _>(&home, &pin, kept),
+        (Declined(DOWN), 0)
+    );
+    for (asked, expected) in [(ordinary, 13), (leaf(13), 13), (warm, 9)] {
+        let kept = || pin.once::<Measure>(asked).unwrap();
+        assert_eq!(runs::<_, Measure, _>(&home, &pin, kept), (expected, 0));
     }
 }
 
 #[test]
 fn translated_disclosure_denial_and_revoked_release_outrank_domain_refusals() {
-    let home = open(&RamDisk::new());
+    let (home, watch) = watched(&RamDisk::new(), config());
     let editor = home.session(principal(&home, "writer", EDITOR)).unwrap();
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     let visible = edit(&editor, |d| d.insert(solid(0., 1)));
@@ -172,25 +139,21 @@ fn translated_disclosure_denial_and_revoked_release_outrank_domain_refusals() {
     );
     let hidden = edit(&editor, |d| d.in_scope(private).insert(solid(0., 2)));
     let pin = reader.pin().unwrap();
-    let denied = pin.demand::<Appraise>(Reading::for_rows(b"hidden", &[hidden.id()]), |r, _| {
-        r.view(hidden)
-            .map_err(|_| Demanded::Refused(TurnedDown::Because { code: 1 }))?;
-        Ok(1)
-    });
-    assert!(matches!(denied, Err(Demanded::Host(Error::NotFound(id))) if id == hidden.id()));
-    let revoked = home.persist::<Appraise>(
-        &pin,
-        Reading::for_rows(b"release", &[visible.id()]),
-        |r, _| {
-            assert!(r.exists(visible).unwrap());
+    let denied = pin.demand::<Appraise>(&Appraising::Shown(hidden));
+    assert!(
+        matches!(denied, Err(Error::NotFound(id)) if id == hidden.id()),
+        "{denied:?}"
+    );
+    let revoked = watch.hold.during(
+        || home.persist::<Appraise>(&pin, &Appraising::Found(visible)),
+        || {
             let g = home.governance();
             g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
                 .unwrap();
-            Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
         },
     );
     assert!(
-        matches!(revoked, Err(Demanded::Host(Error::ReleaseUnavailable))),
+        matches!(revoked, Err(Error::ReleaseUnavailable)),
         "{revoked:?}"
     );
 }
@@ -199,8 +162,7 @@ fn translated_disclosure_denial_and_revoked_release_outrank_domain_refusals() {
 fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
     let home = open(&RamDisk::new());
     let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let reading = Reading::for_rows(b"preview", &[]).with_queries();
-    let parent = Reading::for_rows(b"preview-parent", &[]);
+    let digits = || Measuring::from(Look::Digits);
     s.preview_act::<Edit, _, _>(
         s.principal(),
         None,
@@ -212,24 +174,14 @@ fn a_preview_drains_the_settled_rows_without_publishing_its_reading() {
         },
         |(), preview| {
             assert_eq!(preview.query_all(Low { ceiling: 9 })?.len(), 5);
-            assert_eq!(
-                preview
-                    .ask_once::<Measure>(parent, |p, _| p.produce::<Measure>(reading, digits))
-                    .unwrap(),
-                12345
-            );
+            let through = Look::Through(packed(&digits()));
+            assert_eq!(preview.once::<Measure>(through)?, 12345);
             Ok(())
         },
     )
     .unwrap();
     assert_eq!(home.memo_stats().unwrap().resident, 0);
-    assert_eq!(
-        s.pin()
-            .unwrap()
-            .ask_once::<Measure>(reading, digits)
-            .unwrap(),
-        0
-    );
+    assert_eq!(s.pin().unwrap().once::<Measure>(digits()).unwrap(), 0);
 }
 
 #[test]
@@ -240,44 +192,26 @@ fn ordinary_child_handles_missing_rows_equally_on_miss_resident_hit_and_reopen()
     let editor = home.session(who).unwrap();
     let missing = edit(&editor, |d| d.insert(solid(0., 1)));
     edit(&editor, |d| d.delete(missing));
-    let ids = [missing.id()];
-    let child = Reading::for_rows(b"optional", &ids);
-    let optional = |r: &Confined<'_, Shop>, _: &Work| match r.view(missing) {
-        Err(Error::NotFound(_)) => Ok(0),
-        Err(other) => Err(other.into()),
-        Ok(_) => Ok(1),
-    };
-    let check = |home: &Home<Shop>, key: &[u8], expected_calls| {
+    let optional = Measuring::from(Look::Optional(missing));
+    let check = |home: &Home<Shop>, tag, expected_runs| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let mut calls = 0;
-        let result = home.persist::<Appraise>(&pin, Reading::for_rows(key, &[]), |p, _| {
-            let child = p.produce::<Measure>(child, |r, work| {
-                calls += 1;
-                optional(r, work)
-            });
-            child.map_err(Demanded::widen)
-        });
-        assert!(matches!(result, Ok(0)), "{result:?}");
-        assert_eq!(calls, expected_calls);
+        let parent = Appraising::Sum(vec![packed(&optional)], tag);
+        let save = || home.persist::<Appraise>(&pin, &parent).unwrap();
+        let saved = runs::<_, Measure, _>(home, &pin, save);
+        assert_eq!(saved, (Answered(0), expected_runs));
     };
-    check(&home, b"cold", 1);
+    check(&home, 0, 1);
     let pin = editor.pin().unwrap();
-    assert_eq!(pin.ask_once::<Measure>(child, optional).unwrap(), 0);
-    check(&home, b"warm", 0);
-    let escaped = pin.demand::<Appraise>(Reading::for_rows(b"required", &[]), |p, _| {
-        p.produce::<Measure>(Reading::for_rows(b"strict", &ids), |r, _| {
-            r.view(missing)?;
-            Ok(1)
-        })
-        .map_err(|_| Demanded::Refused(TurnedDown::Because { code: 1 }))
-    });
-    assert!(matches!(escaped, Err(Demanded::Host(Error::NotFound(id))) if id == missing.id()));
-    home.save::<Measure>(&pin, child, |_, _| panic!("lost resident child"))
-        .unwrap();
+    assert_eq!(pin.once::<Measure>(optional.clone()).unwrap(), 0);
+    check(&home, 1, 0);
+    let strict = Measuring::from(Look::Strict(missing));
+    let escaped = pin.demand::<Appraise>(&Appraising::Unless(packed(&strict)));
+    assert!(matches!(escaped, Err(Error::NotFound(id)) if id == missing.id()));
+    assert_eq!(saved(&home, &pin, Look::Optional(missing)), (0, 0));
     drop((pin, editor));
     home.close().unwrap();
     drop(home);
-    check(&open(&disk), b"reopened", 0);
+    check(&open(&disk), 2, 0);
 }
 
 #[test]

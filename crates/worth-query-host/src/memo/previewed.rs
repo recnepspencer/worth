@@ -29,6 +29,11 @@ struct Previewed {
 pub(super) struct Previews(Vec<Previewed>);
 
 impl Previews {
+    /// The entries' places they hold.
+    pub(super) fn held(&self) -> usize {
+        self.0.iter().map(|kept| kept.answers.len()).sum()
+    }
+
     /// Lets go of the first, unless the oldest `resident` was used before it.
     pub(super) fn evict(&mut self, resident: Option<u64>) -> bool {
         let first = self.0.first().map(|kept| kept.used);

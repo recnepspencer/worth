@@ -13,6 +13,7 @@ mod suite {
     mod exec_vectors;
     mod execution_stops;
     mod feature_waves;
+    mod fresh_stacks;
     mod helper_threads;
     mod map_ordered;
     mod nested_budgets;

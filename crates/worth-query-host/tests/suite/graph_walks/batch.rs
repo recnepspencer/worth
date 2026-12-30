@@ -1,18 +1,15 @@
 //! One projection per distinct visible target, with per-source attribution.
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_decl::{BoundedString, WorthProjection, WorthRelation};
-use worth_query_host::{Error, Reading, ScopeKey};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+use worth_query_decl::{BoundedString, WorthProjection};
+use worth_query_host::{Error, ScopeKey};
 
 use super::super::fixture::text;
-use super::program::{edit, graph_home, nodes, Degree, Link, Node, Tag, HIDDEN};
+use super::program::{
+    edit, graph_home, nodes, Around, Degree, Graph, Label, Link, Neighbours, Node, Publishing, Tag,
+    HIDDEN,
+};
 
 const SHARED: ScopeKey = ScopeKey::DEFAULT;
-
-#[derive(Debug, Eq, PartialEq, WorthProjection)]
-#[worth(of = Node)]
-pub(super) struct Label {
-    pub(super) label: BoundedString<16>,
-}
 
 #[derive(WorthProjection)]
 #[worth(of = Node)]
@@ -169,19 +166,13 @@ fn hidden_neighbors_leave_the_visible_limit_and_projection_count_unchanged() {
 }
 
 #[test]
-fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
+fn a_recipes_batch_is_moved_by_the_edges_and_rows_its_reader_sees() {
     use super::super::fixture::{observed, Memo};
     let (home, editor, reader) = graph_home();
     let v = edit(&editor, |w| nodes(w, SHARED, 2));
     let degree = || {
-        reader
-            .pin()
-            .unwrap()
-            .ask_once::<Degree>(Reading::whole_tables(b"degree"), |c, _| {
-                let batch = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
-                Ok(u64::try_from(c.project_many::<Label>(batch.unique_targets())?.len()).unwrap())
-            })
-            .unwrap()
+        let pin = reader.pin().unwrap();
+        pin.once::<Degree>(Around::Out(v[0])).unwrap()
     };
     assert_eq!(degree(), 0);
     edit(&editor, |w| {
@@ -193,19 +184,6 @@ fn confined_batches_respect_named_rows_and_refresh_on_edge_changes() {
     assert_eq!(degree(), 1);
     edit(&editor, |w| w.unrelate::<Link>(v[0], v[1]));
     assert_eq!(degree(), 0);
-    let pin = reader.pin().unwrap();
-    let rows = [v[0].id()];
-    let limited = Reading::for_rows(b"named", &rows);
-    let refused = pin.ask_once::<Degree>(limited, |c, _| {
-        c.project_many::<Label>(&v)?;
-        Ok(0)
-    });
-    assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
-    let refused = pin.ask_once::<Degree>(limited, |c, _| {
-        c.neighbors_in_many::<Link, Label>(&[v[0]], 1)?;
-        Ok(0)
-    });
-    assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
 }
 
 #[test]
@@ -214,28 +192,14 @@ fn persisted_owner_adjacency_observes_only_incident_disclosed_changes() {
         let (home, editor, reader) = graph_home();
         let v = edit(&editor, |w| nodes(w, SHARED, 4));
         let secret = edit(&editor, |w| nodes(w, HIDDEN, 1))[0];
-        let ids = [v[0].id()];
-        let reading = Reading::for_relation_owners(Link::RELATION, &ids).inputs(b"degree");
-        let pin = reader.pin().unwrap();
-        let refused = home.save::<Degree>(&pin, reading, |c, _| {
-            c.neighbors_many::<Link, Label>(&[v[0], v[1]], 5)?;
-            Ok(0)
-        });
-        assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
-        let calls = std::cell::Cell::new(0);
+        let total = std::cell::Cell::new(0);
         let read = || {
-            let value = home
-                .save::<Degree>(&reader.pin().unwrap(), reading, |c, _| {
-                    calls.set(calls.get() + 1);
-                    let out = c.neighbors_many::<Link, Label>(&[v[0]], 5)?;
-                    let incoming = c.neighbors_in_many::<Link, Label>(&[v[0]], 5)?;
-                    Ok(
-                        u64::try_from(out.unique_targets().len() + incoming.unique_targets().len())
-                            .unwrap(),
-                    )
-                })
-                .unwrap();
-            (value, calls.get())
+            let pin = reader.pin().unwrap();
+            let (value, ran) = runs::<Graph, Degree, _>(&home, &pin, || {
+                home.save::<Degree>(&pin, Around::Both(v[0])).unwrap()
+            });
+            total.set(total.get() + ran);
+            (value, total.get())
         };
         let mut trace = vec![read()];
         edit(&editor, |w| {
@@ -288,45 +252,16 @@ fn a_high_degree_projection_moves_its_owners() {
         }));
     }
     let owner = leaves[0];
-    let ids = [owner.id()];
-    let direct = || {
-        reader
-            .pin()
-            .unwrap()
-            .ask_once::<Degree>(Reading::for_rows(b"direct", &ids), |c, _| {
-                Ok(u64::from(c.exists(owner)?))
-            })
-            .unwrap()
+    let ask = |around: Around| {
+        let pin = reader.pin().unwrap();
+        runs::<Graph, Degree, _>(&home, &pin, || {
+            home.save::<Degree>(&pin, around.clone()).unwrap()
+        })
     };
-    let alone = || {
-        let (runs, ids) = (std::cell::Cell::new(0), [loner.id()]);
-        reader
-            .pin()
-            .unwrap()
-            .ask_once::<Degree>(
-                Reading::for_relation_owners(Link::RELATION, &ids),
-                |c, _| {
-                    runs.set(1);
-                    Ok(c.neighbors::<Link>(loner, 1)?.len() as u64)
-                },
-            )
-            .unwrap();
-        runs.get()
-    };
+    let direct = || ask(Around::Itself(owner)).0;
+    let alone = || ask(Around::First(loner)).1;
+    let projected = || ask(Around::After(owner)).0;
     assert_eq!(alone(), 1);
-    let projected = || {
-        home.save::<Degree>(
-            &reader.pin().unwrap(),
-            Reading::for_relation_owners(Link::RELATION, &ids),
-            |c, _| {
-                let batch = c.neighbors_many::<Link, Label>(&[owner], 1)?;
-                Ok(u64::from(
-                    batch.target(hub).unwrap().label.as_str() == "after",
-                ))
-            },
-        )
-        .unwrap()
-    };
     assert_eq!(direct(), 1);
     edit(&editor, |w| w.set(hub, Node::LABEL, text("before")));
     assert_eq!(direct(), 1);
@@ -343,25 +278,15 @@ fn one_more_target_changes_truncation_but_leaves_the_id_prefix_alone() {
     let (home, editor, reader) = graph_home();
     let v = edit(&editor, |w| nodes(w, SHARED, 3));
     edit(&editor, |w| w.relate::<Link>(v[0], v[1]));
-    let ids = [v[0].id()];
     let read = |batch: bool| {
+        let around = if batch {
+            Around::Truncated
+        } else {
+            Around::First
+        };
         observed(&home, || {
             let pin = reader.pin().unwrap();
-            let reading = Reading::for_relation_owners(Link::RELATION, &ids);
-            if batch {
-                pin.ask_once::<Degree>(reading, |c, _| {
-                    Ok(u64::from(
-                        c.neighbors_many::<Link, Label>(&[v[0]], 1)?.truncated(),
-                    ))
-                })
-                .unwrap()
-            } else {
-                pin.ask_once::<Degree>(
-                    Reading::for_relation_owners(Link::RELATION, &[v[0].id(), v[2].id()]),
-                    |c, _| Ok(c.neighbors::<Link>(v[0], 1)?.len() as u64),
-                )
-                .unwrap()
-            }
+            pin.once::<Degree>(around(v[0])).unwrap()
         })
     };
     assert_eq!(read(true), (0, Memo::Produced));
@@ -381,13 +306,11 @@ fn a_named_answer_is_caused_by_the_neighbours_projected_in_either_direction() {
         Ok(v)
     });
     let pin = reader.pin().unwrap();
-    let reading = Reading::whole_tables(b"named").publishes(v[3], Node::LABEL);
-    home.save::<Degree>(&pin, reading, |c, _| {
-        c.neighbors_many::<Link, Label>(&v[..1], 5)?;
-        c.neighbors_in_many::<Link, Label>(&v[..1], 5)?;
-        Ok(2)
-    })
-    .unwrap();
+    let asked = Publishing {
+        around: v[0],
+        shown: v[3],
+    };
+    assert_eq!(home.save::<Neighbours>(&pin, asked).unwrap(), 2);
     let budget = worth_query_host::CausalBudget {
         max_nodes: 8,
         max_depth: 2,

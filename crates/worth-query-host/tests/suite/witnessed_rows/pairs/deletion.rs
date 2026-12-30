@@ -2,13 +2,13 @@
 //! removes its deciding edge, even though other blocks retain their owners.
 use super::{cube, Recipe};
 use crate::suite::fixture::{config, principal, EDITOR};
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
 use worth_query_decl::*;
-use worth_query_host::{Home, RamDisk, RamMedia, Reading, Run};
+use worth_query_host::{Home, RamDisk, RamMedia, Run};
 
 #[derive(WorthSchema)]
 #[worth(entity = "layout.block", disclosed_with = Recipe)]
@@ -38,7 +38,7 @@ pub struct Overlap {
 pub struct Find;
 
 #[derive(WorthProducer)]
-#[worth(producer = "layout.count", evaluation = fresh, output = u64, reads(Overlap::LEFT))]
+#[worth(producer = "layout.count", evaluation = fresh, question = EntityRef<Block>, output = u64, reads(Overlap::LEFT))]
 pub struct Count;
 
 #[derive(WorthAction)]
@@ -63,6 +63,9 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
                 calls.fetch_add(1, Ordering::Relaxed);
                 Ok(Some(OverlapOpen { weight: 1 }))
             })
+            .recipe::<Count>(
+                |r, end| Ok(r.pairs_of::<Find>(*end)?.complete().unwrap().len() as u64),
+            )
             .open()
             .unwrap()
             .0
@@ -98,16 +101,7 @@ fn removing_a_class_member_reruns_only_its_overlapping_group() {
         .0;
     let count = |home: &Home<Layout>, end: EntityRef<Block>| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let mut calls = 0;
-        let key = end.id().to_le_bytes();
-        let page = Reading::for_rows(&key, &[]).with_queries();
-        let value = home
-            .save::<Count>(&pin, page, |r, _| {
-                calls += 1;
-                Ok(r.pairs_of::<Find>(end)?.complete().unwrap().len() as u64)
-            })
-            .unwrap();
-        (value, calls)
+        runs::<_, Count, _>(home, &pin, || home.save::<Count>(&pin, end).unwrap())
     };
     assert_eq!(count(&home, near), (1, 1));
     assert_eq!(count(&home, far), (1, 1));

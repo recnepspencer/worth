@@ -1,16 +1,23 @@
 //! The same edits cross the spatial boundary and the second page of an
 //! ordered query. Only the query sees the two fixed rows on page one.
-use crate::suite::fixture::{config, grant, principal, TurnedDown, EDITOR, SCOPE, VIEWER};
+use crate::suite::fixture::{config, grant, packed, principal, TurnedDown, EDITOR, SCOPE, VIEWER};
 use crate::suite::lean_vectors::{definition, items, numbers, vector};
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, NoRefusal, RebacPolicy, SpatialBox, WorthAction,
     WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, IndexProbe, QueryPlan, RamDisk,
-    RamMedia, Reading, Run, ScopeKey, Session, Work,
+    Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, IndexProbe, InlineBytes,
+    PinnedSnapshot, QueryPlan, RamDisk, RamMedia, Run, ScopeKey, Session,
 };
+
+mod causes;
+mod exhaustive;
+mod hidden;
+mod shop;
+mod typed;
+use shop::{open, watched, Look, Measuring};
 
 #[derive(WorthSchema)]
 #[worth(entity = "shop.solid")]
@@ -42,16 +49,16 @@ pub struct Low {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.measure", evaluation = fresh, output = u64, reads(Solid::AREA))]
+#[worth(producer = "shop.measure", evaluation = fresh, question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure))]
 pub struct Measure;
 
 /// A measure that may be declined.
 #[derive(WorthProducer)]
-#[worth(producer = "shop.appraise", evaluation = fresh, output = u64, refusal = TurnedDown, reads(Solid::AREA))]
+#[worth(producer = "shop.appraise", evaluation = fresh, question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise))]
 pub struct Appraise;
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.height_only", evaluation = fresh, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
+#[worth(producer = "shop.height_only", evaluation = fresh, question = shop::Measuring, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
 pub struct OnlyHeight;
 
 #[derive(WorthAction)]
@@ -64,13 +71,9 @@ worth_program! {
     entities: [Solid, Note],
     indexes: [Areas, Heights],
     queries: [Low],
-    producers: [Measure, Appraise, OnlyHeight],
+    producers: [Measure, Appraise, OnlyHeight, causes::Noted],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-fn open(disk: &RamDisk) -> Home<Shop> {
-    Home::open(RamMedia::new(disk), config()).unwrap().0
 }
 
 fn edit<T>(s: &Session<Shop>, f: impl FnMut(&mut Draft<'_, Shop, Edit>) -> Result<T, Error>) -> T {
@@ -88,54 +91,15 @@ fn solid(x: f64, height: i64) -> Solid {
     }
 }
 
-fn region() -> IndexProbe {
-    IndexProbe::overlapping(SpatialBox::new([0.; 3], [1., 1., 0.4]).unwrap()).unwrap()
-}
-
-fn probe(r: &Confined<'_, Shop>, _: &Work) -> Result<u64, Demanded<NoRefusal>> {
-    let rows = r.probe::<Areas>(&region())?;
-    Ok(rows
-        .iter()
-        .map(|row| row.value(Solid::HEIGHT).unwrap().present().unwrap() as u64)
-        .sum())
-}
-
-fn pages(r: &Confined<'_, Shop>, _: &Work) -> Result<u64, Demanded<NoRefusal>> {
-    let query = || Low { ceiling: 4 };
-    let mut page = r.query(query())?;
-    let mut answer = 0;
-    loop {
-        assert_eq!(
-            page.plan(),
-            QueryPlan::Ordered {
-                index: "shop.height"
-            }
-        );
-        for row in page.rows() {
-            answer = answer * 10 + row.value(Solid::HEIGHT)?.present().unwrap() as u64;
-        }
-        let Some(next) = page.next() else {
-            return Ok(answer);
-        };
-        page = r.query_after(query(), next)?;
-    }
+/// How often one measure ran for `pin`, and its answer.
+fn saved(home: &Home<Shop>, pin: &PinnedSnapshot<Shop>, look: Look) -> (u64, u64) {
+    let (answer, ran) = runs::<_, Measure, _>(home, pin, || home.save::<Measure>(pin, look));
+    (ran, answer.unwrap())
 }
 
 fn observe(home: &Home<Shop>, session: &Session<Shop>) -> [(u64, u64); 2] {
     let pin = session.pin().unwrap();
-    let run =
-        |key: &[u8], read: fn(&Confined<'_, Shop>, &Work) -> Result<u64, Demanded<NoRefusal>>| {
-            let mut executions = 0;
-            let reading = Reading::for_rows(key, &[]).with_queries();
-            let result = home
-                .save::<Measure>(&pin, reading, |r, work| {
-                    executions += 1;
-                    read(r, work)
-                })
-                .unwrap();
-            (executions, result)
-        };
-    [run(b"probe", probe), run(b"pages", pages)]
+    [Look::Probe, Look::Pages].map(|look| saved(home, &pin, look))
 }
 
 #[test]
@@ -146,11 +110,7 @@ fn disclosed_predicate_changes_match_the_proved_vector_across_reopen() {
     // The Lean trace compares only the preceding answer for each of the
     // two predicates. Keep exactly those two slots across this script.
     let budget = worth_query_host::MemoBudget::entries(2.try_into().unwrap());
-    let open_pair = || {
-        Home::<Shop>::open(RamMedia::new(&disk), config().memo_budget(budget))
-            .unwrap()
-            .0
-    };
+    let open_pair = || watched(&disk, config().memo_budget(budget)).0;
     let home = open_pair();
     let actor = principal(&home, "editor", EDITOR);
     let editor = home.session(actor).unwrap();
@@ -197,7 +157,7 @@ fn disclosed_predicate_changes_match_the_proved_vector_across_reopen() {
 #[test]
 fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_pin() {
     let world = |hidden: bool| {
-        let home = open(&RamDisk::new());
+        let (home, watch) = watched(&RamDisk::new(), config());
         let writer = principal(&home, "writer", EDITOR);
         let elsewhere = ScopeKey::named("private");
         grant(
@@ -229,14 +189,9 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
         history.push(observe(&home, &reader));
         // Force fresh execution with the private row still present. A warm
         // hit alone would not expose a disclosure bug in the read itself.
-        let fresh = reader.pin().unwrap().ask_once::<Measure>(
-            Reading::for_rows(b"fresh", &[]).with_queries(),
-            |r, work| {
-                assert_eq!(probe(r, work)?, 6);
-                pages(r, work)
-            },
-        );
-        assert_eq!(fresh.unwrap(), 123);
+        let pin = reader.pin().unwrap();
+        let fresh = |look: Look| pin.once::<Measure>(look.tagged(1)).unwrap();
+        assert_eq!([fresh(Look::Probe), fresh(Look::Pages)], [6, 123]);
         if let Some(id) = id {
             assert_eq!(observe(&home, &writer), [(1, 7), (1, 1123)]);
             edit(&writer, |d| d.delete(id));
@@ -246,19 +201,12 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
         history.push(observe(&home, &reader));
         assert_eq!(history[1..], [[(0, 6), (0, 123)]; 2]);
         let pin = reader.pin().unwrap();
-        let result = home.save::<Measure>(
-            &pin,
-            Reading::for_rows(b"revoke", &[]).with_queries(),
-            |r, work| {
-                let first = r.query(Low { ceiling: 4 })?;
-                assert_eq!(probe(r, work)?, 6);
+        let result = watch.hold.during(
+            || home.save::<Measure>(&pin, Look::Turned),
+            || {
                 let g = home.governance();
-                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))?;
-                assert!(r
-                    .query_after(Low { ceiling: 4 }, first.next().unwrap())?
-                    .rows()
-                    .is_empty());
-                Ok(6)
+                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
+                    .unwrap();
             },
         );
         assert!(
@@ -313,31 +261,23 @@ fn a_continuation_alone_tracks_its_predicate_through_a_nested_resident_hit() {
     });
     let first = editor.pin().unwrap().query(Low { ceiling: 4 }).unwrap();
     let cursor = first.next().unwrap();
-    let read = || {
-        let mut calls = 0;
-        let parent = Reading::for_rows(cursor.as_bytes(), &[]);
-        let answer = editor
-            .pin()
-            .unwrap()
-            .ask_once::<Measure>(parent, |r, _| {
-                calls += 1;
-                r.produce::<Measure>(parent.with_queries(), |child, _| {
-                    let last = child.query_after(Low { ceiling: 4 }, cursor)?;
-                    Ok(last.rows()[0].value(Solid::HEIGHT)?.present().unwrap() as u64)
-                })
-            })
-            .unwrap();
-        (calls, answer)
+    let after = |ceiling| {
+        let cursor = InlineBytes::try_new(cursor.as_bytes().to_vec()).unwrap();
+        Measuring::from(Look::After(cursor, ceiling))
     };
-    assert_eq!(read(), (1, 3));
+    let read = || {
+        let pin = editor.pin().unwrap();
+        let through = Look::Through(packed(&after(4)));
+        let ask = || pin.once::<Measure>(through).unwrap();
+        let (answer, ran) = runs::<_, Measure, _>(&home, &pin, ask);
+        (ran, answer)
+    };
+    assert_eq!(read(), (2, 3));
     assert_eq!(read(), (0, 3));
     edit(&editor, |d| d.set(id, Solid::HEIGHT, 4));
-    assert_eq!(read(), (1, 4));
+    assert_eq!(read(), (2, 4));
     let pin = editor.pin().unwrap();
-    let refused = pin.ask_once::<Measure>(Reading::whole_tables(b"foreign"), |r, _| {
-        r.query_after(Low { ceiling: 5 }, cursor)?;
-        Ok(0)
-    });
+    let refused = pin.once::<Measure>(after(5));
     assert!(matches!(
         refused,
         Err(Error::Cursor(worth_query_host::CursorRefusal::Foreign))
@@ -348,22 +288,9 @@ fn a_continuation_alone_tracks_its_predicate_through_a_nested_resident_hit() {
 fn a_handled_invalid_box_cannot_poison_a_later_lookup() {
     let home = open(&RamDisk::new());
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let invalid = IndexProbe::overlapping(SpatialBox::new([0.; 2], [1.; 2]).unwrap()).unwrap();
     let run = || {
-        editor
-            .pin()
-            .unwrap()
-            .ask_once::<Measure>(
-                Reading::for_rows(b"fallback", &[]).with_queries(),
-                |r, work| {
-                    assert!(matches!(
-                        r.probe::<Areas>(&invalid),
-                        Err(Error::Unsupported { .. })
-                    ));
-                    pages(r, work)
-                },
-            )
-            .unwrap()
+        let pin = editor.pin().unwrap();
+        pin.once::<Measure>(Look::PagesAfterInvalid).unwrap()
     };
     assert_eq!(run(), 0);
     edit(&editor, |d| d.insert(Note { number: 1 }));
@@ -371,40 +298,12 @@ fn a_handled_invalid_box_cannot_poison_a_later_lookup() {
 }
 
 #[test]
-fn predicate_permission_is_separate_from_direct_rows_and_field_only_memos() {
+fn a_field_only_footprint_admits_queries_of_its_own_fields_alone() {
     let home = open(&RamDisk::new());
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
-    let id = edit(&editor, |d| d.insert(solid(0., 3)));
+    edit(&editor, |d| d.insert(solid(0., 3)));
     let pin = editor.pin().unwrap();
-    let direct = Reading::for_rows(b"direct", &[]);
-    let denied = |r: &Confined<'_, Shop>, work: &Work| {
-        assert!(matches!(
-            probe(r, work),
-            Err(Demanded::Host(Error::OutsideFootprint { .. }))
-        ));
-        assert!(matches!(
-            pages(r, work),
-            Err(Demanded::Host(Error::OutsideFootprint { .. }))
-        ));
-        Ok(0)
-    };
-    pin.ask_once::<Measure>(direct, denied).unwrap();
-    let selected = pin.ask_once::<OnlyHeight>(direct.with_queries(), |r, work| {
-        assert!(matches!(
-            probe(r, work),
-            Err(Demanded::Host(Error::OutsideFootprint { .. }))
-        ));
-        pages(r, work)
-    });
-    assert_eq!(selected.unwrap(), 3);
-    let allowed = pin.ask_once::<Measure>(direct.with_queries(), |r, work| {
-        assert!(matches!(r.view(id), Err(Error::OutsideFootprint { .. })));
-        probe(r, work)
-    });
-    assert_eq!(allowed.unwrap(), 3);
+    // The recipe itself is refused the probe by area.
+    assert_eq!(pin.once::<OnlyHeight>(Look::Pages).unwrap(), 3);
+    assert_eq!(pin.once::<Measure>(Look::Probe).unwrap(), 3);
 }
-
-mod causes;
-mod exhaustive;
-mod hidden;
-mod typed;

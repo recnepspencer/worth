@@ -3,7 +3,7 @@
 // disclose the selected snapshot's pair. No denied probe. Discard even
 // errors on a release race. Rust replay in
 // crates/worth-home/tests/suite/quint_traces/groups.rs.
-// crates/worth-query-host/src/disclose/pinned.rs Pinned::disclosed/refenced and
+// crates/worth-query-host/src/home/pinned.rs Pinned::disclosed/refenced and
 // crates/worth-relational/src/commit/root.rs branch_commit: reachability is weaker
 // than origin (RetroactivePin, witnessSecond, witnessTip).
 // crates/worth-relational/src/git/transition.rs transition and

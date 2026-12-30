@@ -1,22 +1,29 @@
 use super::*;
+use crate::suite::fixture::Counting;
 use crate::suite::fixture::VIEWER;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_host::{RamDisk, RamMedia};
 
+const WARM: u32 = 0;
+const COLD: u32 = 1;
+const OPEN: u32 = 2;
+const GONE: u32 = 3;
+
+/// The saved answer to `count`, and whether its recipe ran for it.
+fn saved(home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, count: Counting) -> (u64, bool) {
+    let ask = || home.save::<PartCount>(pin, count.clone()).unwrap();
+    let (value, ran) = runs::<_, PartCount, _>(home, pin, ask);
+    (value, ran > 0)
+}
+
+/// Different tags are different questions of the same row.
 fn persisted_x(
     home: &Home<Cad>,
     pin: &PinnedSnapshot<Cad>,
     id: EntityRef<Part>,
-    key: &[u8],
+    tag: u32,
 ) -> (u64, bool) {
-    let mut ran = false;
-    let value = home
-        .save::<PartCount>(pin, Reading::for_rows(key, &[id.id()]), |reads, _| {
-            ran = true;
-            Ok(reads.view(id)?.x as u64)
-        })
-        .unwrap();
-    (value, ran)
+    saved(home, pin, Count::X(id).tagged(tag))
 }
 
 #[test]
@@ -30,21 +37,21 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
     let drag = editor.begin_gesture().unwrap();
     // A later frame replaces this slot before adoption.
     assert_eq!(
-        persisted_x(&home, &drag.pin().unwrap(), id, b"warm"),
+        persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (0, true)
     );
     drag.act::<Edit, _>(Run::Fresh, who, None, |w| w.set(id, Part::X, 42))
         .unwrap();
     assert_eq!(
-        persisted_x(&home, &drag.pin().unwrap(), id, b"warm"),
+        persisted_x(&home, &drag.pin().unwrap(), id, WARM),
         (42, true)
     );
     let branch_pin = editor.pin_branch(drag.branch()).unwrap();
-    assert_eq!(persisted_x(&home, &branch_pin, id, b"cold"), (42, true));
+    assert_eq!(persisted_x(&home, &branch_pin, id, COLD), (42, true));
     drop(branch_pin);
     drag.adopt_with_summary("Move part").unwrap();
     assert_eq!(
-        persisted_x(&home, &editor.pin().unwrap(), id, b"warm"),
+        persisted_x(&home, &editor.pin().unwrap(), id, WARM),
         (42, false)
     );
     drop(editor);
@@ -53,7 +60,7 @@ fn adopted_readings_are_durable_before_the_first_parent_read() {
     let home = open();
     let editor = home.session(who).unwrap();
     assert_eq!(
-        persisted_x(&home, &editor.pin().unwrap(), id, b"cold"),
+        persisted_x(&home, &editor.pin().unwrap(), id, COLD),
         (42, false)
     );
 }
@@ -63,17 +70,17 @@ fn open_and_cancelled_gestures_never_supply_the_parent_even_at_the_same_commit()
     let (home, editor) = editor_home();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
-    for key in [b"open", b"gone"] {
+    for key in [OPEN, GONE] {
         assert_eq!(persisted_x(&home, &drag.pin().unwrap(), id, key), (0, true));
     }
     assert_eq!(
-        persisted_x(&home, &editor.pin().unwrap(), id, b"open"),
+        persisted_x(&home, &editor.pin().unwrap(), id, OPEN),
         (0, true)
     );
     drag.cancel().unwrap();
     editor.begin_gesture().unwrap().adopt().unwrap();
     assert_eq!(
-        persisted_x(&home, &editor.pin().unwrap(), id, b"gone"),
+        persisted_x(&home, &editor.pin().unwrap(), id, GONE),
         (0, true)
     );
 }
@@ -86,7 +93,7 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
     let who = editor.principal();
     for (i, id) in ids.iter().enumerate() {
         assert_eq!(
-            persisted_x(&home, &drag.pin().unwrap(), *id, b"x"),
+            persisted_x(&home, &drag.pin().unwrap(), *id, WARM),
             (i as u64, true)
         );
     }
@@ -97,8 +104,8 @@ fn adoption_compares_inputs_changed_on_the_parent_and_on_the_gesture() {
         .unwrap();
     drag.adopt().unwrap();
     let pin = editor.pin().unwrap();
-    assert_eq!(persisted_x(&home, &pin, ids[0], b"x"), (12, true));
-    assert_eq!(persisted_x(&home, &pin, ids[1], b"x"), (34, true));
+    assert_eq!(persisted_x(&home, &pin, ids[0], WARM), (12, true));
+    assert_eq!(persisted_x(&home, &pin, ids[1], WARM), (34, true));
 }
 
 #[test]
@@ -106,16 +113,7 @@ fn adopted_sensitive_observations_stay_with_the_cleared_reader() {
     let (home, editor) = editor_home();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let id = parts(&editor, 1)[0];
-    let cost = |pin: &PinnedSnapshot<Cad>| {
-        let mut ran = false;
-        let value = home
-            .save::<PartCount>(pin, Reading::for_rows(b"cost", &[id.id()]), |reads, _| {
-                ran = true;
-                Ok(reads.field(id, Part::COST)?.present().unwrap_or_default() as u64)
-            })
-            .unwrap();
-        (value, ran)
-    };
+    let cost = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Cost(id).into());
     let drag = editor.begin_gesture().unwrap();
     drag.act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
         w.set(id, Part::COST, 987)
@@ -136,16 +134,7 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
-    let seen = |pin: &PinnedSnapshot<Cad>| {
-        let mut ran = false;
-        let result = home
-            .save::<PartCount>(pin, Reading::for_rows(b"seen", &[id.id()]), |reads, _| {
-                ran = true;
-                Ok(u64::from(reads.exists(id)?))
-            })
-            .unwrap();
-        (result, ran)
-    };
+    let seen = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Exists(id).into());
     assert_eq!(seen(&reader.pin_branch(drag.branch()).unwrap()), (1, true));
     let gov = home.governance();
     gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reader"))
@@ -155,7 +144,7 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
 }
 
 #[test]
-fn adoption_saves_a_nested_reading_with_its_child() {
+fn adoption_saves_an_answer_with_what_it_was_given() {
     let (home, editor) = editor_home();
     let id = parts(&editor, 1)[0];
     let drag = editor.begin_gesture().unwrap();
@@ -163,25 +152,13 @@ fn adoption_saves_a_nested_reading_with_its_child() {
         w.set(id, Part::X, 21)
     })
     .unwrap();
-    let twice = Reading::for_rows(b"twice", &[]);
-    let result = home
-        .save::<PartCount>(&drag.pin().unwrap(), twice, |reads, _| {
-            let x = reads
-                .produce::<PartCount>(Reading::for_rows(b"x", &[id.id()]), |child, _| {
-                    Ok(child.view(id)?.x as u64)
-                })?;
-            Ok(x * 2)
-        })
-        .unwrap();
-    assert_eq!(result, 42);
+    let twice = Count::sum(&[Count::X(id).tagged(WARM), Count::X(id).tagged(COLD)]);
+    let on = drag.pin().unwrap();
+    assert_eq!(home.save::<PartCount>(&on, twice.clone()).unwrap(), 42);
     drag.adopt().unwrap();
     let pin = editor.pin().unwrap();
-    assert_eq!(persisted_x(&home, &pin, id, b"x"), (21, false));
-    assert_eq!(
-        home.save::<PartCount>(&pin, twice, |_, _| panic!("recomputed parent"))
-            .unwrap(),
-        42
-    );
+    assert_eq!(persisted_x(&home, &pin, id, WARM), (21, false));
+    assert_eq!(saved(&home, &pin, twice.into()), (42, false));
 }
 
 #[test]
@@ -196,14 +173,9 @@ fn inherited_access_must_still_reach_the_document_at_adoption() {
         })
         .unwrap();
         let size = |pin: &PinnedSnapshot<Drive>| {
-            let mut ran = false;
-            let result = home
-                .save::<SeenSize>(pin, Reading::for_rows(b"size", &[doc.id()]), |reads, _| {
-                    ran = true;
-                    Ok(reads.get(doc)?.map_or(-1, |row| row.size))
-                })
-                .unwrap();
-            (result, ran)
+            let ask = || home.save::<SeenSize>(pin, doc).unwrap();
+            let (size, ran) = runs::<_, SeenSize, _>(&home, pin, ask);
+            (size, ran > 0)
         };
         assert_eq!(size(&reader.pin_branch(drag.branch()).unwrap()), (99, true));
         if moved {

@@ -1,6 +1,7 @@
 //! A workspace gesture's commits never sync the media; adopting it syncs
 //! once, as its author's own write; cancelling it leaves the parent untouched.
 
+use crate::suite::fixture::cad;
 use worth_query_host::{Acted, Error, GrantTarget, Run};
 
 use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SCOPE, VIEWER};
@@ -109,7 +110,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
 
     in_directory("drag", |path| {
         let open = |mode| {
-            Home::<Cad>::directory(path, mode, config())
+            cad(Home::<Cad>::directory(path, mode, config()))
                 .open()
                 .unwrap()
                 .0

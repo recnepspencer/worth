@@ -1,17 +1,14 @@
 use super::super::fixture::{config, observed, principal, text, Memo, EDITOR};
-use super::batch::Label;
-use super::program::{edit, nodes, Graph, LabelLength, Link, Node};
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_decl::WorthRelation;
-use worth_query_host::{Home, RamDisk, RamMedia, Reading, ScopeKey, Work};
+use super::program::{edit, nodes, walked, Graph, LabelLength, Link, Node};
+use crate::suite::one_job::{AskOnce, SaveOnce};
+use worth_query_host::{Home, RamDisk, RamMedia, ScopeKey};
 
 #[test]
 fn a_strict_subset_batch_projection_survives_reopen() {
     let disk = RamDisk::new();
     let open = || {
-        Home::<Graph>::open(RamMedia::new(&disk), config())
-            .unwrap()
-            .0
+        let home = Home::<Graph>::builder(RamMedia::new(&disk), config());
+        walked(home).open().unwrap().0
     };
     let home = open();
     let who = principal(&home, "editor", EDITOR);
@@ -23,20 +20,13 @@ fn a_strict_subset_batch_projection_survives_reopen() {
         w.relate::<Link>(v[0], v[1])?;
         Ok(v)
     });
-    let owners = [rows[0].id()];
-    let reading = Reading::for_relation_owners(Link::RELATION, &owners);
     let read = |home: &Home<Graph>, save: bool| {
         observed(home, || {
             let pin = home.session(who).unwrap().pin().unwrap();
-            let produce = |reads: &worth_query_host::Confined<'_, Graph>, _: &Work| {
-                let batch = reads.neighbors_many::<Link, Label>(&rows[..1], 1)?;
-                Ok(batch.target(rows[1]).unwrap().label.as_str().len() as u64
-                    + u64::from(batch.truncated()))
-            };
             if save {
-                home.save::<LabelLength>(&pin, reading, produce)
+                home.save::<LabelLength>(&pin, rows[0])
             } else {
-                pin.ask_once::<LabelLength>(reading, produce)
+                pin.once::<LabelLength>(rows[0])
             }
             .unwrap()
         })

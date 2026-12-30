@@ -8,14 +8,14 @@
 //! public rows. Commit ids are content hashes of rows the reader may not
 //! see, so no line carries one; the page cursor counts by presence.
 
-use crate::suite::one_job;
+use crate::suite::{governed_home::Tally, one_job};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Aggregate, BranchId, Changes, CommitId, DisclosedEntity, EntityId, Error, Folded, Frame, Home,
-    Live, Pace, Reading, Session,
+    Live, Pace, Session,
 };
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};
@@ -147,15 +147,5 @@ fn folded(live: &mut Live<Gov, Items, Folded>) -> Result<Aggregate, Error> {
 
 /// A memoized sum of the public amounts the reader sees on a fresh pin.
 fn memo(session: &Session<Gov>, public: &[EntityRef<Item>]) -> Result<i64, Error> {
-    let rows: Vec<EntityId> = public.iter().map(|item| item.id()).collect();
-    let amounts = Reading::for_rows(b"amounts", &rows);
-    one_job::ask::<_, Seen>(&session.pin()?, amounts, |reads, _| {
-        let mut sum = 0;
-        for item in public {
-            if reads.exists(*item)? {
-                sum += reads.view(*item)?.amount;
-            }
-        }
-        Ok(sum)
-    })
+    one_job::ask::<_, Seen>(&session.pin()?, &Tally::Amounts(public.to_vec()))
 }

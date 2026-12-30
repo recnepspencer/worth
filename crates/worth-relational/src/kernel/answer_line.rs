@@ -79,6 +79,28 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// Whether one step must settle some of what a line rests on: its own
+    /// reads, or the answers it was given. A crossing of either is met where
+    /// it happened, since a later one may put the old value back. A log of
+    /// the target says nothing of a source or of another placement.
+    pub(crate) fn line_owes(retired: bool, epoch: LineEpoch, source: bool, crossed: bool) -> (owes: bool);
+    ensures {
+        retired ==> !owes,
+        epoch == LineEpoch::Retire ==> !owes,
+        !retired && epoch == LineEpoch::Compare ==> owes,
+        !retired && epoch == LineEpoch::Same ==> owes == (source || crossed),
+    }
+    body {
+        !retired
+            && match epoch {
+                LineEpoch::Retire => false,
+                LineEpoch::Compare => true,
+                LineEpoch::Same => source || crossed,
+            }
+    }
+}
+
+verus_fn! {
     pub(crate) fn line_step(retired: bool, differs: bool) -> (next: bool);
     ensures {
         retired ==> next,

@@ -89,12 +89,14 @@ help: the trait `worth_query_decl::ListedIn<declared::Jobs, Producer>` is not im
 help: the following other types implement trait `worth_query_decl::ListedIn<P, K>`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
-   | // worth_program! {
-   | ||     pub struct Jobs;
-   | ||     name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers:[Cost,Lines],
-   | ||_______________________________________________________________________________^_____^ `declared::Lines`
-   | |________________________________________________________________________________|
-   |                                                                                  `declared::Cost`
+   | //// worth_program! {
+   | ||||     pub struct Jobs;
+   | ||||     name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers:[Cost,Lines,Price,Bill],
+   | ||||_______________________________________________________________________________^_____^_____^____^ `Bill`
+   |  |||_______________________________________________________________________________|_____|_____|
+   |   ||_______________________________________________________________________________|_____|     `Price`
+   |   |________________________________________________________________________________|     `declared::Lines`
+   |                                                                                    `declared::Cost`
    = note: required for `declared::Jobs` to implement `worth_query_decl::program::listed::sealed::Holds<Producer, Demand>`
    = note: required for `declared::Jobs` to implement `Declares<Producer, Demand>`
 note: required by a bound in `HomeBuilder::<P>::produce`

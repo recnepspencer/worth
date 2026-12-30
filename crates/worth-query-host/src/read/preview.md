@@ -6,18 +6,18 @@ or [`MergeReview::with_candidate`](crate::MergeReview::with_candidate) for
 the call alone. That head was never published: it reads as a
 [`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be
 cloned, kept or returned. It has no lease and cannot be handed to
-[`Home::produce_persisted`](crate::Home::produce_persisted). Once the head
-lands, though, `produce_persisted` saves what the same reading computed here
+[`MemoWriter::ask`](crate::MemoWriter::ask). Once the head
+lands, though, `MemoWriter::ask` saves what the same reading computed here
 instead of computing it again, for each answer whose reads still stand.
 
 Its reads are those of a pinned snapshot:
 
 ```
 # use worth_query_decl::*;
-# use worth_query_host::{Error, Home, JobContext, LeaseState, PrincipalId, Reading, Session, SnapshotRead};
+# use worth_query_host::{Error, Home, JobContext, LeaseState, PrincipalId, Session, SnapshotRead};
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthProducer)]
-# #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag::CODE))]
+# #[worth(producer = "tag.count", evaluation = fresh, question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
 # pub struct Count;
 # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
@@ -26,14 +26,15 @@ Its reads are those of a pinned snapshot:
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
     session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
-        let rows = [tag.id()];
         seen.with_job(|job| {
-            Ok(job.produce::<Count>(Reading::for_rows(b"", &rows), |c, _| Ok(c.row(tag)?.code))?)
+            let Answer::Answered(value) = job.ask::<Count>(&tag)?;
+            Ok(value)
         })
     })
 }
-fn persisted(home: &Home<Tags>, job: &JobContext<'_, Tags>) -> Result<i64, Error> {
-    Ok(home.produce_persisted::<Count>(job, Reading::whole_tables(b""), |_, _| Ok(0))?)
+fn persisted(home: &Home<Tags>, job: &JobContext<'_, Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
+    let Answer::Answered(value) = home.memo_writer().ask::<Count>(job, &tag)?;
+    Ok(value)
 }
 fn leased(session: &Session<Tags>, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
     session.pin()?.lease(subject)
@@ -78,10 +79,10 @@ and never persists a reading:
 
 ```compile_fail
 # use worth_query_decl::*;
-# use worth_query_host::{Error, Home, Reading, Session};
+# use worth_query_host::{Error, Home, Session};
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthProducer)]
-# #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag::CODE))]
+# #[worth(producer = "tag.count", evaluation = fresh, question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
 # pub struct Count;
 # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
@@ -91,7 +92,7 @@ and never persists a reading:
 fn persisted(home: &Home<Tags>, session: &Session<Tags>, tag: EntityRef<Tag>) {
     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
         seen.with_job(|job| {
-            Ok(home.produce_persisted::<Count>(job, Reading::whole_tables(b""), |_, _| Ok(0))?)
+            home.memo_writer().ask::<Count>(job, &tag)
         })
     });
 }

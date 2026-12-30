@@ -1,10 +1,10 @@
 //! Membership, placement and changes as the assembly reviewer sees them.
 use super::super::{edit, item, open, Assembly, Edit, Mass, Member, Occurrence, Test, Weight};
 use super::{reviewer, withdraw, Part};
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use worth_query_host::{
     Ability, ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, RamDisk,
-    Reading, Rights, Run, ScopeKey, Session, SnapshotRead, MAIN,
+    Rights, Run, ScopeKey, Session, SnapshotRead, MAIN,
 };
 
 fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly>> {
@@ -51,12 +51,7 @@ fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
         None,
         |_| Ok(()),
         |(), p| {
-            let value =
-                p.ask_once::<Weight>(Reading::for_rows(b"mass", &[part.id()]), |c, _| {
-                    Ok(c.field(part, Occurrence::WEIGHT)?
-                        .present()
-                        .ok_or(Error::NotFound(part.id()))?)
-                })?;
+            let value = p.once::<Weight>(super::Inspection::Mass(part))?;
             assert_eq!(value, 9);
             detach(&editor, part, owner)?;
             Ok(value)

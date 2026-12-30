@@ -347,7 +347,29 @@ fn query_field<'e>(
 }
 
 fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), Error> {
-    if producer.read_set().is_empty() {
+    let asked = producer.asked_inputs();
+    let folds = producer.fold_inputs();
+    let asks = !(asked.is_empty() && folds.is_empty());
+    if asks && !producer.is_asked() {
+        return Err(Error::invalid(
+            producer.name(),
+            "only a producer with a question asks another or reads a fold",
+        ));
+    }
+    let listed = |name: &&str| {
+        (catalog.parts.producers.iter()).any(|child| child.name() == *name && child.is_asked())
+    };
+    if !asked.iter().all(listed)
+        || !folds
+            .iter()
+            .all(|name| catalog.parts.folds.iter().any(|fold| fold.name() == *name))
+    {
+        return Err(Error::invalid(
+            producer.name(),
+            "it uses a question or fold the program does not list",
+        ));
+    }
+    if producer.read_set().is_empty() && !asks {
         return Err(Error::invalid(
             producer.name(),
             "declare a field in `reads(Entity::FIELD)`",

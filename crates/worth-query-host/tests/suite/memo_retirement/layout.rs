@@ -1,18 +1,9 @@
 use super::*;
-use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_store::Media;
 
-fn quote(home: &Home<Press>, key: u8, ran: &Ran) {
+fn like(home: &Home<Press>, key: u8) {
     let pin = session(home).pin().unwrap();
-    let inputs = [key];
-    let reading = Reading::for_rows(&inputs, &[]).with_queries();
-    let value = home
-        .save::<Quote>(&pin, reading, |reads, _| {
-            ran.0.borrow_mut().push(key.into());
-            Ok(reads.query_all(Sized { sizes: vec![0] })?.len() as i64)
-        })
-        .unwrap();
-    assert_eq!(value, 1);
+    assert_eq!(home.save::<Quote>(&pin, Quoting::Like(key)).unwrap(), 1);
 }
 
 // Closed by the prior writer at 9865c24a41 after inserting one plate and
@@ -37,21 +28,22 @@ fn prior_layout_misses_before_the_tail_and_replacements_survive_reopen() {
         "pages/slots.dat",
         "wal/0000000000000002.wal"
     );
-    let home: Home<Press> = open(&disk, config());
+    let ran = Ran::default();
+    let home: Home<Press> = ran.open(&disk, config());
     assert_eq!(
         disk.contents("manifest").unwrap(),
         include_bytes!("prior/manifest")
     );
-    let ran = Ran::default();
     for _ in 0..2 {
-        quote(&home, 0, &ran);
-        quote(&home, 1, &ran);
+        like(&home, 0);
+        like(&home, 1);
     }
     assert_eq!(ran.take(), [0, 1]);
-    assert_eq!(retire(&home, WHOLE), step(3, 1));
-    let home: Home<Press> = cold(&disk, home);
-    quote(&home, 0, &ran);
-    quote(&home, 1, &ran);
+    // No question of the prior writer is named as this one names it.
+    assert_eq!(retire(&home, WHOLE), step(5, 3));
+    let home: Home<Press> = ran.cold(&disk, home);
+    like(&home, 0);
+    like(&home, 1);
     assert_eq!(ran.take(), NONE);
     assert_eq!(retire(&home, WHOLE), step(2, 0));
 }
@@ -64,9 +56,8 @@ fn encoded_read_units_are_bounded_before_union() {
     let disk = RamDisk::new();
     let home: Home<Press> = open(&disk, config());
     let who = session(&home).principal();
-    let reading = Reading::for_rows(b"empty", &[]);
     let pin = home.session(who).unwrap().pin().unwrap();
-    home.save::<Quote>(&pin, reading, |_, _| Ok(7)).unwrap();
+    assert_eq!(home.save::<Quote>(&pin, Quoting::Fixed(7)).unwrap(), 7);
     drop((pin, home));
 
     // Reframe through the WAL. The table projection costs two units. Each
@@ -105,7 +96,7 @@ fn encoded_read_units_are_bounded_before_union() {
     drop(store);
     let home: Home<Press> = open(&disk, config());
     let pin = home.session(who).unwrap().pin().unwrap();
-    let answer = pin.ask_once::<Quote>(reading, |_, _| Ok(8));
+    let answer = pin.once::<Quote>(Quoting::Fixed(7));
     assert!(
         matches!(&answer, Err(Error::Relational(e)) if matches!(**e,worth_relational::Error::Corrupt("memo dependencies"))),
         "{answer:?}"
@@ -127,33 +118,39 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
+impl Floor for RenamedPress {
+    fn installed(home: HomeBuilder<Self>, ran: &Ran) -> HomeBuilder<Self> {
+        let ran = ran.clone();
+        home.recipe::<Render>(|_, _| panic!("no sheet is quoted"))
+            .recipe::<Weigh>(|_, _| panic!("no plate is weighed"))
+            .recipe::<Quote>(move |c, _| {
+                ran.push(0);
+                Ok(c.query_all(BySize { sizes: vec![0] })?.len() as i64)
+            })
+    }
+}
+
 #[test]
 fn renamed_query_misses_and_supersedes_persisted_reading_without_corruption() {
     let disk = RamDisk::new();
-    let home: Home<Press> = open(&disk, config());
-    plates(&session(&home), 1);
     let ran = Ran::default();
-    quote(&home, 0, &ran);
-    quote(&home, 1, &ran);
+    let home: Home<Press> = ran.open(&disk, config());
+    plates(&session(&home), 1);
+    like(&home, 0);
+    like(&home, 1);
     assert_eq!(ran.take(), [0, 1]);
 
     let save = |home: &Home<RenamedPress>| {
         let pin = session(home).pin().unwrap();
-        let reading = Reading::for_rows(&[0], &[]).with_queries();
-        let value = home
-            .save::<Quote>(&pin, reading, |reads, _| {
-                ran.0.borrow_mut().push(0);
-                Ok(reads.query_all(BySize { sizes: vec![0] })?.len() as i64)
-            })
-            .unwrap();
+        let value = home.save::<Quote>(&pin, Quoting::Like(0)).unwrap();
         assert_eq!(value, 1);
     };
-    let home: Home<RenamedPress> = cold(&disk, home);
+    let home: Home<RenamedPress> = ran.cold(&disk, home);
     save(&home);
     assert_eq!(ran.take(), [0]);
     // The untouched slot still names the old query. Only it should retire.
     assert_eq!(retire(&home, WHOLE), step(2, 1));
-    let home: Home<RenamedPress> = cold(&disk, home);
+    let home: Home<RenamedPress> = ran.cold(&disk, home);
     save(&home);
     assert_eq!(ran.take(), NONE);
     assert_eq!(retire(&home, WHOLE), step(1, 0));

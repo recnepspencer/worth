@@ -129,6 +129,7 @@ impl Shopfront {
     pub fn open(plugin: Plugin, secret: u64) -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
         let (home, _) = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config(HOME, &clock))
+            .recipe::<super::shop::Due>(super::shop::Due::evaluate)
             .admit_answer::<Synced>(|_, _, _, _| Ok(()))
             .open()
             .expect("a home");

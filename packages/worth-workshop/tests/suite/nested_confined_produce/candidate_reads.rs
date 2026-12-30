@@ -2,16 +2,14 @@
 mod graph;
 
 use super::{
-    edit, editor, item, open, open_with_report, Assembly, Mass, Member, Occurrence, Placed, Test,
+    edit, editor, item, open, open_with_report, Assembly, Inspection, Member, Occurrence, Test,
     Weight,
 };
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_decl::{
-    EntityRef, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRelation,
-};
+use crate::suite::one_job::{AskOnce, SaveOnce};
+use worth_query_decl::{EntityRef, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{
-    Ability, Confined, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, Reading,
-    ResolvedName, Rights, Session, SnapshotRead, Work, MAIN,
+    Ability, Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Rights,
+    Session, SnapshotRead, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -135,42 +133,13 @@ fn a_hidden_candidate_name_and_producer_subject_answer_like_an_absent_one() -> T
             let verify = p.verify_name(name.id().to_bytes()).map_err(refusal);
             let resolve = p.resolve_name(name, NameSelection::Exact).map_err(refusal);
             assert!(verify.is_err() && resolve.is_err());
-            let output =
-                p.ask_once::<Weight>(Reading::for_rows(b"placement", &[row.id()]), |c, _| {
-                    Ok(c.produced::<Placed, _>(row)?
-                        .ok_or(Error::NotFound(row.id()))?)
-                });
+            let output = p.once::<Weight>(Inspection::Placement(row));
             assert!(matches!(output, Err(Error::NotFound(_))));
             Ok((verify, resolve, output.map_err(refusal)))
         })
     };
     assert_eq!(observe(private)?, observe(clear)?);
     Ok(())
-}
-
-fn inspect(c: &Confined<'_, Assembly>, owner: Part) -> Result<u64, Error> {
-    let position = c
-        .produced::<Placed, _>(owner)?
-        .ok_or(Error::NotFound(owner.id()))?;
-    let range = [owner.id()];
-    let members = Reading::for_relation_owners(Member::RELATION, &range);
-    let weight = c.produce::<Weight>(members, |child, _| {
-        let batch = child.neighbors_in_many::<Member, Mass>(&[owner], 10)?;
-        let mut total = 0;
-        for &id in batch.for_source(owner) {
-            total += batch.target(id).ok_or(Error::NotFound(id.id()))?.weight;
-            total += child.produce::<Weight>(
-                Reading::for_rows(b"placement", &[id.id()]),
-                |part, _| {
-                    Ok(part
-                        .produced::<Placed, _>(id)?
-                        .ok_or(Error::NotFound(id.id()))?)
-                },
-            )?;
-        }
-        Ok(total)
-    })?;
-    Ok(position + weight)
 }
 
 #[test]
@@ -196,14 +165,8 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     })?;
     b.switch(MAIN)?;
     edit(&s, |w| w.set(owner, Occurrence::TRANSFORM, 5))?;
-    let rows = [owner.id()];
-    let reading = Reading::for_rows(b"assembly", &rows);
-    let evaluate = |c: &Confined<'_, Assembly>, _: &Work| Ok(inspect(c, owner)?);
-    assert_eq!(
-        home.memo_writer()
-            .save::<Weight>(&s.pin()?, reading, evaluate)?,
-        20
-    );
+    let reading = Inspection::Assembly(owner);
+    assert_eq!(home.memo_writer().save::<Weight>(&s.pin()?, reading)?, 20);
     home.checkpoint()?;
     let before = b.list("")?;
     let head = s.pin()?.commit();
@@ -212,7 +175,7 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     let review = b.review(source)?;
     assert!(!review.fast_forward());
     let candidate = review.with_candidate(|p| {
-        let value = p.ask_once::<Weight>(reading, evaluate)?;
+        let value = p.once::<Weight>(reading)?;
         assert_eq!(value, 10 + 8 + 14 + 7 + 6);
         assert_eq!(home.memo_stats()?, memo);
         assert_eq!(b.list("")?, before);
@@ -228,13 +191,10 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     let s = home.session(who)?;
     assert_eq!(s.pin()?.commit(), head);
     assert_eq!(s.branches().list("")?, before);
-    assert_eq!(home.save::<Weight>(&s.pin()?, reading, evaluate)?, 20);
+    assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, 20);
     assert_eq!(home.memo_stats()?.misses, 0);
     s.branches().merge_branch(source, None, None)?;
-    assert_eq!(
-        home.save::<Weight>(&s.pin()?, reading, evaluate)?,
-        candidate
-    );
+    assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, candidate);
     Ok(())
 }
 
@@ -251,22 +211,22 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     })?;
     let b = s.branches();
     let source = b.create("assembly")?;
-    let rows = [owner.id()];
-    let reading = Reading::for_rows(b"assembly", &rows);
-    let runs = std::cell::Cell::new(0);
-    let evaluate = |c: &Confined<'_, Assembly>, _: &Work| {
-        runs.set(runs.get() + 1);
-        Ok(inspect(c, owner)?)
+    let reading = Inspection::Assembly(owner);
+    let sample = || {
+        home.diagnostics()
+            .question_stats::<Weight>(&s.pin()?, Some(&reading))
     };
-    let saved = home.save::<Weight>(&s.pin()?, reading, evaluate)?;
-    assert_eq!(runs.take(), 1);
-    let preview = |change: (Part, u64)| -> Test<(u64, u32)> {
+    let before = sample()?;
+    let saved = home.save::<Weight>(&s.pin()?, reading)?;
+    assert_eq!(sample()?.since(before)?.executions, 1);
+    let preview = |change: (Part, u64)| -> Test<(u64, u64)> {
         b.switch(source)?;
         edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
         b.switch(MAIN)?;
         let review = b.review(source)?;
-        let seen = review.with_candidate(|p| p.ask_once::<Weight>(reading, evaluate))?;
-        Ok((seen, runs.take()))
+        let before = sample()?;
+        let seen = review.with_candidate(|p| p.once::<Weight>(reading))?;
+        Ok((seen, sample()?.since(before)?.preview_executions))
     };
     assert_eq!(preview((apart, 90))?, (saved, 0));
     let (seen, ran) = preview((part, 5))?;
@@ -290,9 +250,7 @@ fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Tes
     let review = b.review(source)?;
     let answer = review.with_candidate(|p| {
         let found = p.name_of(row.id())?;
-        let value = p.ask_once::<Weight>(Reading::for_rows(b"assembly", &[row.id()]), |c, _| {
-            Ok(inspect(c, row)?)
-        })?;
+        let value = p.once::<Weight>(Inspection::Assembly(row))?;
         assert_eq!((found, value), (Some(name), 6));
         withdraw(&home, &s, row)?;
         Ok((found, value))

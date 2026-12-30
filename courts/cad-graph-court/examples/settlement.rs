@@ -6,12 +6,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
+    worth_program, Answer, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
+    WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia,
-    Reading, Rights, Run, ScopeKey, Timestamp, MAIN,
+    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia, Rights,
+    Run, ScopeKey, Timestamp, MAIN,
 };
 use worth_value::{Clock, SystemClock};
 
@@ -30,7 +31,7 @@ pub struct Part {
 pub struct Mesh;
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.size", evaluation = fresh, output = u64, reads(Part::WIDTH))]
+#[worth(producer = "assembly.size", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
 pub struct Size;
 
 #[derive(WorthAction)]
@@ -57,12 +58,18 @@ fn main() {
     const ROWS: u64 = 3000;
     let disk = RamDisk::new();
     let calls = Arc::new(AtomicUsize::new(0));
+    let sizes = Arc::new(AtomicUsize::new(0));
     let open = || {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(42)));
         let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]))
             .workers(ExecutionRequestPolicy::Automatic(4.try_into().unwrap()));
         let count = calls.clone();
+        let probes = sizes.clone();
         Home::<Assembly>::builder(RamMedia::new(&disk), config)
+            .recipe::<Size>(move |r, seed| {
+                probes.fetch_add(1, Ordering::Relaxed);
+                Ok(r.view(*seed)?.width)
+            })
             .produce::<Mesh>(move |r, id| {
                 count.fetch_add(1, Ordering::Relaxed);
                 let n = r.field(id, Part::NUMBER)?;
@@ -109,16 +116,14 @@ fn main() {
         .act::<Add, _>(Run::Fresh, who, None, |d| d.insert(part(0)))
         .and_then(Acted::executed)
         .unwrap();
-    let ids = [seed.id()];
-    let reading = Reading::for_rows(b"size", &ids);
     let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
-    session
+    let (initial, _) = session
         .compute_job(budget, CancellationSource::new().token())
         .unwrap()
-        .run(
-            |job| Ok(home.produce_persisted::<Size>(job, reading, |r, _| Ok(r.view(seed)?.width))?),
-        )
+        .run(|job| home.memo_writer().ask::<Size>(job, &seed))
         .unwrap();
+    assert_eq!(initial, Answer::Answered(17));
+    assert_eq!(sizes.load(Ordering::Relaxed), 1);
     let timer = SystemClock::new();
     let mut settle = 0;
     let mut preview = 0;
@@ -138,10 +143,9 @@ fn main() {
                 },
                 |_, snapshot| {
                     let settled = timer.monotonic().saturating_duration_since(start);
-                    let size = snapshot.with_job(|job| {
-                        Ok(job.produce::<Size>(reading, |_, _| panic!("unchanged seed"))?)
-                    })?;
-                    assert_eq!(size, 17);
+                    let size = snapshot.with_job(|job| job.ask::<Size>(&seed))?;
+                    assert_eq!(size, Answer::Answered(17));
+                    assert_eq!(sizes.load(Ordering::Relaxed), 1, "unchanged seed");
                     Ok((
                         settled,
                         timer.monotonic().saturating_duration_since(start) - settled,

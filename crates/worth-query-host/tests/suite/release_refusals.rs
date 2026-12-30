@@ -4,19 +4,21 @@
 //! with `ReleaseUnavailable` and leaves no memo or cache behind; a
 //! zero-write action is judged on what it read like any other.
 
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::SaveOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_id::EntityId;
 use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Reading, Run, Session, Value, MAIN,
+    Ability, Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, Value, MAIN,
 };
 
 use super::bookmark_races::{race_clock, RaceClock};
-use super::fixture::{config_at, open_on, part, principal, text, Cad, Edit, Part, SeenSize};
-use super::fixture::{Supplier, Unit, EDITOR, SCOPE};
-use super::posture_isolation::{drive, refile};
+use super::fixture::{
+    config_at, drive_home, open_on, part, principal, seen_size, text, Cad, Edit, Interlude, Part,
+    SeenSize, Supplier, Unit, EDITOR, SCOPE,
+};
+use super::posture_isolation::{drive_in, refile};
 
 mod edges;
 
@@ -133,23 +135,28 @@ fn a_zero_write_action_is_judged_on_the_row_it_read() {
 
 #[test]
 fn a_persisted_answer_revoked_mid_compute_is_refused_and_never_cached() {
-    let (home, editor, reader, (first, second, doc)) = drive();
-    let pin = reader.pin().unwrap();
-    let mut after_refile = None;
-    let produced = home.save::<SeenSize>(&pin, Reading::whole_tables(b"size"), |reads, _| {
-        let size = reads.row(doc)?.size;
-        refile(&editor, doc, (first, second));
-        after_refile = Some(home.media_counters());
+    let interlude = Interlude::default();
+    let hold = interlude.clone();
+    let home = drive_home(move |reads, doc| {
+        let size = seen_size(reads, doc)?;
+        hold.pause();
         Ok(size)
     });
+    let (home, editor, reader, (first, second, doc)) = drive_in(home);
+    let pin = reader.pin().unwrap();
+    let mut after_refile = None;
+    let produced = interlude.during(
+        || home.save::<SeenSize>(&pin, doc),
+        || {
+            refile(&editor, doc, (first, second));
+            after_refile = Some(home.media_counters());
+        },
+    );
     unavailable(produced);
     assert_eq!(home.memo_stats().unwrap().resident, 0);
     let writes = home.media_counters().since(&after_refile.unwrap()).writes;
     assert_eq!(writes, 0, "nothing reaches the persistent cache");
-    let pin = reader.pin().unwrap();
-    let again = home.save::<SeenSize>(&pin, Reading::whole_tables(b"size"), |reads, _| {
-        Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
-    });
+    let again = home.save::<SeenSize>(&reader.pin().unwrap(), doc);
     assert_eq!(again.unwrap(), -1, "recomputed under the reader's rights");
 }
 

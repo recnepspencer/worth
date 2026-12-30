@@ -9,7 +9,7 @@ pub struct Lot { pub size: u64 }
 pub struct Tax { pub rate: u64 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.price", evaluation = fresh, output = u64, reads(Tax::RATE))]
+#[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Lot>, output = u64, reads(Tax::RATE))]
 pub struct Price;
 
 #[derive(WorthSchema)]
@@ -21,7 +21,7 @@ pub struct Appraisal {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.live", evaluation = fresh, output = u64, reads(Lot::SIZE), require_fresh_occurrence)]
+#[worth(producer = "bank.live", evaluation = fresh, question = EntityRef<Lot>, output = u64, reads(Lot::SIZE), require_fresh_occurrence)]
 pub struct Live;
 
 #[derive(WorthSchema)]

@@ -1,13 +1,15 @@
 //! Only the stored reference crosses the callback boundary.
 use super::*;
 use crate::suite::fixture::grant;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs as executions, SaveOnce};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_decl::{NameStanding, NamedRef};
-use worth_query_host::{Grant, GrantTarget, InlineBytes, Reading, Rights};
+use worth_query_decl::{NameStanding, NamedRef, NoRefusal};
+
+use super::confined::packed_ids as holders;
+use worth_query_host::{Confined, Demanded, Grant, GrantTarget, InlineBytes, Rights};
 
 #[derive(WorthNamingScheme)]
 #[worth(scheme = "storage.shelves", entity = Shelf, role = Role, split(Side = Side))]
@@ -55,8 +57,18 @@ pub struct Place;
 #[worth(names(ParcelNames, ShelfNames), producer = "storage.follow", subject = Ticket, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Follow;
 
+/// The holders a ticket's name leads to, or what another such lookup found.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "storage.following")]
+pub struct Following {
+    ticket: EntityRef<Ticket>,
+    through_another: bool,
+}
+
+impl WorthQuestion for Following {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lookup", evaluation = fresh, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
+#[worth(producer = "storage.lookup", evaluation = fresh, question = Following, output = InlineBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup))]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
@@ -80,16 +92,6 @@ worth_program! {
     queries: [Parcels],
     naming: [ParcelNames, ShelfNames], policies: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-fn holders(mut ids: Vec<EntityId>) -> InlineBytes {
-    ids.sort();
-    InlineBytes::try_new(
-        ids.into_iter()
-            .flat_map(EntityId::to_le_bytes)
-            .collect::<Vec<_>>(),
-    )
-    .unwrap()
 }
 
 fn missing() -> InlineBytes {
@@ -131,49 +133,54 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
                 answer,
             ))
         })
+        .recipe::<Lookup>(look_up)
         .open()
         .unwrap()
         .0
 }
 
+fn look_up(
+    r: &Confined<'_, Inventory, Lookup>,
+    asked: &Following,
+) -> Result<InlineBytes, Demanded<NoRefusal>> {
+    if asked.through_another {
+        let through_another = false;
+        let ticket = asked.ticket;
+        let child = r.ask::<Lookup>(&Following {
+            ticket,
+            through_another,
+        })?;
+        return Ok(crate::suite::fixture::answered(child));
+    }
+    let row = r.row(asked.ticket)?;
+    let target = row.target.map(NamedRef::id);
+    let key = target.or(row.shelf.map(NamedRef::id)).unwrap().to_bytes();
+    match r.resolve_stored_name(key, NameSelection::AllDescendants) {
+        Ok(found) => Ok(answer(found)),
+        Err(Error::Relational(e)) => {
+            let worth_relational::Error::UnknownName(id) = *e else {
+                panic!("unexpected refusal: {e:?}")
+            };
+            assert_eq!(id.to_bytes(), key);
+            Ok(missing())
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// What a lookup through another answers, and how many of both ran.
 fn lookup(
     home: &Home<Inventory>,
     s: &Session<Inventory>,
     ticket: EntityRef<Ticket>,
-) -> (InlineBytes, usize) {
+) -> ReadingResult {
     let pin = s.pin().unwrap();
-    let key = ticket.id().to_le_bytes();
-    let rows = [ticket.id()];
-    let reading = Reading::for_rows(&key, &rows).with_dynamic_reads();
-    let mut calls = 0;
-    let child = reading.inputs(b"child");
-    let value = home
-        .save::<Lookup>(&pin, reading, |outer, _| {
-            calls += 1;
-            outer.produce::<Lookup>(child, |r, _| {
-                calls += 1;
-                let row = r.row(ticket)?;
-                let key = row
-                    .target
-                    .map(NamedRef::id)
-                    .or(row.shelf.map(NamedRef::id))
-                    .unwrap()
-                    .to_bytes();
-                match r.resolve_stored_name(key, NameSelection::AllDescendants) {
-                    Ok(found) => Ok(answer(found)),
-                    Err(Error::Relational(e)) => {
-                        let worth_relational::Error::UnknownName(id) = *e else {
-                            panic!("unexpected refusal: {e:?}")
-                        };
-                        assert_eq!(id.to_bytes(), key);
-                        Ok(missing())
-                    }
-                    Err(e) => Err(e.into()),
-                }
-            })
-        })
-        .unwrap();
-    (value, calls)
+    let asked = Following {
+        ticket,
+        through_another: true,
+    };
+    let save = || home.save::<Lookup>(&pin, asked).unwrap();
+    executions::<_, Lookup, _>(home, &pin, save)
 }
 
 fn act<T>(
@@ -303,7 +310,7 @@ fn birth(s: &Session<Inventory>, row: EntityRef<Shelf>) -> EntityName {
     act(s, |d| Ok(d.name_entity(row, "storage.shelves", b"root")?.0))
 }
 
-type ReadingResult = (InlineBytes, usize);
+type ReadingResult = (InlineBytes, u64);
 
 fn observe_ticket(
     home: &Home<Inventory>,

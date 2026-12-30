@@ -2,9 +2,12 @@
 //! the folder's grants, and what its readers produce and query.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer,
-    WorthQuery, WorthRelation, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal,
+    RebacPolicy, WorthAction, WorthProducer, WorthQuery, WorthRelation, WorthSchema,
 };
+use worth_query_host::{Confined, Demanded, Home, HomeBuilder};
+
+use super::{answered, config, RamDisk, RamMedia};
 
 #[derive(WorthSchema)]
 #[worth(entity = "drive.folder")]
@@ -23,9 +26,9 @@ pub struct Doc {
 #[worth(relation = "drive.filed_in", from = Doc, to = Folder)]
 pub struct FiledIn;
 
-/// A doc's size as its reader sees it.
+/// A doc's size as its reader sees it, or -1 where they see none.
 #[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", evaluation = fresh, output = i64, reads(Doc::SIZE))]
+#[worth(producer = "drive.seen_size", evaluation = fresh, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
 pub struct SeenSize;
 
 /// Every doc its reader may see.
@@ -38,6 +41,11 @@ pub struct Docs;
 #[worth(action = "drive.edit", writes(Folder, Doc, FiledIn))]
 pub struct DriveEdit {}
 
+/// The same size, as another recipe passes it on.
+#[derive(WorthProducer)]
+#[worth(producer = "drive.relayed_size", evaluation = fresh, question = EntityRef<Doc>, output = i64, uses(SeenSize))]
+pub struct RelayedSize;
+
 worth_program! {
     pub struct Drive;
     name: "drive.core",
@@ -46,8 +54,42 @@ worth_program! {
     relations: [FiledIn],
     queries: [Docs],
     actions: [DriveEdit],
-    producers: [SeenSize],
+    producers: [SeenSize, RelayedSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),
+}
+
+/// For any program that has docs.
+pub fn seen_size<P: Declares<Entity, Doc>, W>(
+    c: &Confined<'_, P, W>,
+    doc: &EntityRef<Doc>,
+) -> Result<i64, Demanded<NoRefusal>> {
+    Ok(c.get(*doc)?.map_or(-1, |doc| doc.size))
+}
+
+pub fn relay_size(
+    c: &Confined<'_, Drive, RelayedSize>,
+    doc: &EntityRef<Doc>,
+) -> Result<i64, Demanded<NoRefusal>> {
+    Ok(answered(c.ask::<SeenSize>(doc)?))
+}
+
+/// `builder` with the recipes the drive declares.
+pub fn sized(builder: HomeBuilder<Drive>) -> HomeBuilder<Drive> {
+    let home = builder.recipe::<SeenSize>(seen_size);
+    home.recipe::<RelayedSize>(relay_size)
+}
+
+/// A drive on a fresh RAM disk, sizing docs with `size`.
+pub fn drive_home(
+    size: impl Fn(&Confined<'_, Drive, SeenSize>, &EntityRef<Doc>) -> Result<i64, Demanded<NoRefusal>>
+        + Send
+        + Sync
+        + 'static,
+) -> Home<Drive> {
+    let home = Home::<Drive>::builder(RamMedia::new(&RamDisk::new()), config());
+    let home = home.recipe::<SeenSize>(size);
+    let home = home.recipe::<RelayedSize>(relay_size);
+    home.open().expect("the drive opens").0
 }

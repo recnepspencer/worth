@@ -331,7 +331,9 @@ impl PurchaseDesk {
 /// The desk's home on `media` under `config`, not yet open, with the check
 /// every acknowledgement of a sync must pass.
 pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<Workshop> {
-    Home::builder(media, config).admit_answer::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
+    Home::builder(media, config)
+        .recipe::<crate::erp::ErpHandoff>(crate::erp::ErpHandoff::evaluate)
+        .admit_answer::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
 }
 
 /// The label of `who`'s grant on the orders' rows.

@@ -1,15 +1,16 @@
 //! Display readings on a personal branch, including a cold restart with redo pending.
 
-use crate::suite::one_job::{DemandOnce, PersistOnce};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::io::Read;
 use std::path::Path;
 use worth_query_decl::{
     encode_column, worth_program, BlobField, BranchAuthorization, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuestion,
+    WorthSchema,
 };
 use worth_query_host::{
-    BranchHead, BranchId, CommitId, Confined, EntityId, EntityName, Error, FsMedia, HistoryStep,
-    Home, NameSelection, PinnedSnapshot, RamDisk, RamMedia, Reading, ResolvedName, Run, Session,
+    BranchHead, BranchId, CommitId, EntityId, EntityName, Error, FsMedia, HistoryStep, Home, Media,
+    NameSelection, OpenReport, PinnedSnapshot, RamDisk, RamMedia, ResolvedName, Run, Session,
 };
 
 use super::fixture::{config, directory, principal, OWNER};
@@ -50,8 +51,18 @@ pub struct Bounds {
     top: u32,
 }
 
+/// A face, drawn so many times as large.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "sheet.scaled")]
+pub struct Scaled {
+    face: EntityRef<Face>,
+    by: u32,
+}
+
+impl WorthQuestion for Scaled {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.outline", evaluation = fresh, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
+#[worth(producer = "sheet.outline", evaluation = fresh, question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
 pub struct Outline;
 
 worth_program! {
@@ -63,7 +74,19 @@ worth_program! {
 type Selection = (EntityRef<Face>, EntityName);
 
 fn open(disk: &RamDisk) -> Home<Sheet> {
-    Home::open(RamMedia::new(disk), config()).unwrap().0
+    opened(RamMedia::new(disk)).0
+}
+
+fn opened(media: impl Media + 'static) -> (Home<Sheet>, OpenReport) {
+    let home = Home::<Sheet>::builder(media, config()).recipe::<Outline>(|reads, scaled| {
+        let right = reads.field(scaled.face, Face::WIDTH)?.present();
+        let top = reads.field(scaled.face, Face::HEIGHT)?.present();
+        Ok(Bounds {
+            right: right.unwrap() * scaled.by,
+            top: top.unwrap() * scaled.by,
+        })
+    });
+    home.open().unwrap()
 }
 
 fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
@@ -91,19 +114,6 @@ fn sheet(home: &Home<Sheet>) -> (Session<Sheet>, Vec<Selection>) {
     (s, faces)
 }
 
-fn outline(
-    reads: &Confined<'_, Sheet>,
-    face: EntityRef<Face>,
-    scale: u32,
-) -> Result<Bounds, Error> {
-    let width = reads.field(face, Face::WIDTH)?.present().unwrap();
-    let height = reads.field(face, Face::HEIGHT)?.present().unwrap();
-    Ok(Bounds {
-        right: width * scale,
-        top: height * scale,
-    })
-}
-
 /// Observe actual computations, including misses that go through both memo tiers.
 fn display(
     home: &Home<Sheet>,
@@ -121,15 +131,10 @@ fn display(
         );
         let width = if i == 0 { first_width } else { 10 };
         assert_eq!(pin.row(face).unwrap().width, width);
-        let rows = [face.id()];
-        let inputs = scale.to_le_bytes();
-        let reading = Reading::for_rows(&inputs, &rows);
-        let bounds = home
-            .save::<Outline>(pin, reading, |reads, _| {
-                computed.push(i);
-                Ok(outline(reads, face, scale)?)
-            })
-            .unwrap();
+        let scaled = Scaled { face, by: scale };
+        let ask = || home.save::<Outline>(pin, scaled).unwrap();
+        let (bounds, ran) = runs::<_, Outline, _>(home, pin, ask);
+        computed.extend((ran > 0).then_some(i));
         assert_eq!(
             bounds,
             Bounds {
@@ -194,12 +199,7 @@ fn display_edit_then_undo(
 }
 
 fn check_retained_edit(edited: &PinnedSnapshot<Sheet>, face: EntityRef<Face>) {
-    let rows = [face.id()];
-    let scale = 2_u32.to_le_bytes();
-    let reading = Reading::for_rows(&scale, &rows);
-    let old = edited
-        .ask_once::<Outline>(reading, |r, _| Ok(outline(r, face, 2)?))
-        .unwrap();
+    let old = edited.once::<Outline>(Scaled { face, by: 2 }).unwrap();
     assert_eq!(old, Bounds { right: 34, top: 2 });
 }
 
@@ -259,7 +259,7 @@ fn display_misses_leave_the_authored_undo_and_redo_intact_across_reopen() {
 }
 
 fn first_display_after_undo(path: &Path) -> Vec<u8> {
-    let (home, report) = Home::<Sheet>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+    let (home, report) = opened(FsMedia::open(path).unwrap());
     assert!(report.created);
     let (s, faces, edited) = display_edit_then_undo(&home, 2);
     let pending = s.pin().unwrap();
@@ -297,7 +297,7 @@ fn first_display_after_undo(path: &Path) -> Vec<u8> {
 fn cold_display_and_redo(path: &Path, input: &mut dyn Read) {
     let original = CommitId::from_bytes(directory::read(input));
     let head = CommitId::from_bytes(directory::read(input));
-    let (home, report) = Home::<Sheet>::open(FsMedia::open(path).unwrap(), config()).unwrap();
+    let (home, report) = opened(FsMedia::open(path).unwrap());
     assert!(!report.created);
     let (who, _) = home.governance().find_principal(b"designer").unwrap();
     let s = home.session(who).unwrap();

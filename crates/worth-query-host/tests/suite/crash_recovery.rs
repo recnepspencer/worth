@@ -1,6 +1,7 @@
 //! Committed batches survive a crash on directory and RAM media; gesture
 //! work that was never adopted does not.
 
+use crate::suite::fixture::cad;
 use worth_query_host::{Acted, Error, FsMedia, Home, RamDisk, RamMedia, Run, RunKey};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -69,7 +70,9 @@ fn crash_during_gesture(flush: Flush) {
         (bolt, editor, parent, abandoned)
     };
     disk.crash();
-    let (home, report) = Home::<Cad>::open(RamMedia::new(&disk), config()).unwrap();
+    let (home, report) = cad(Home::<Cad>::builder(RamMedia::new(&disk), config()))
+        .open()
+        .unwrap();
     assert_eq!(report.from_checkpoint, matches!(flush, Flush::Checkpoint));
     let session = home.session(editor).unwrap();
     assert_eq!(session.pin().unwrap().commit(), parent);
@@ -145,7 +148,9 @@ fn a_crash_before_the_commit_sync_loses_only_that_commit() {
 fn check_directory_in_child(path: std::ffi::OsString) -> ! {
     let media = FsMedia::open(path).unwrap();
     if std::env::var_os("WORTH_EXPECT_LOCKED").is_some() {
-        let error = worth_query_host::Home::<super::fixture::Cad>::open(media, config())
+        let home = worth_query_host::Home::<super::fixture::Cad>::builder(media, config());
+        let error = cad(home)
+            .open()
             .err()
             .expect("another process owns the writer lock");
         assert_eq!(error.spec().code, "STORE_WRITER_LOCKED");

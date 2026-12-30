@@ -2,12 +2,14 @@
 //! deliberately allow broken picks.
 use super::{config, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, NameStanding,
-    NamedRef, RebacPolicy, WorthAction, WorthBranch, WorthBranchPolicy, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthSchema,
+    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Contains, Declares,
+    EntityRef, NameStanding, NamedRef, Producer, RebacPolicy, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, BranchId, Draft, EntityName, Error, Home, RamDisk, RamMedia, Run, Session,
+    Acted, BranchId, Draft, EntityName, Error, Home, HomeBuilder, Picked, RamDisk, RamMedia, Run,
+    Session,
 };
 
 #[derive(WorthSchema)]
@@ -111,7 +113,7 @@ impl WorthBranchPolicy for StudyRelease {
 }
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "pick.inspect", evaluation = fresh, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces))]
+#[worth(producer = "pick.inspect", evaluation = fresh, question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces))]
 pub struct Inspect;
 
 #[derive(WorthAction)]
@@ -152,7 +154,29 @@ worth_program! {
 }
 
 pub fn open(disk: &RamDisk) -> Home<Picks> {
-    Home::open(RamMedia::new(disk), config()).unwrap().0
+    inspecting(Home::builder(RamMedia::new(disk), config()))
+        .open()
+        .unwrap()
+        .0
+}
+
+/// `home` with the recipe for [`Inspect`].
+pub fn inspecting<P>(home: HomeBuilder<P>) -> HomeBuilder<P>
+where
+    P: WorthProgram + Declares<Producer, Inspect> + Contains<Geometry>,
+{
+    home.recipe::<Inspect>(|c, usage| {
+        Ok(match c.part::<Geometry>().picked(*usage, Usage::TARGET)? {
+            Picked::Holder(face) => held_by(face),
+            Picked::Choose(pieces) => pieces.len() as u64,
+            Picked::Gone | Picked::Cleared | Picked::Withheld => 0,
+        })
+    })
+}
+
+/// What [`Inspect`] answers about a usage whose pick `face` alone holds.
+pub fn held_by(face: EntityRef<Face>) -> u64 {
+    face.id().slot() + 1000
 }
 
 pub fn edit<T>(

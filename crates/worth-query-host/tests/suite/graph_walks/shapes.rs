@@ -133,7 +133,7 @@ fn the_depth_and_row_bounds_cut_the_walk_exactly_where_they_say() {
 
 #[test]
 fn two_hops_of_a_diamond_project_the_shared_target_once() {
-    use super::batch::Label;
+    use super::program::Label;
     let (n, pin) = ladder(1);
     let first = pin.neighbors_many::<Link, Label>(&[n[0]], 2).unwrap();
     let second = pin

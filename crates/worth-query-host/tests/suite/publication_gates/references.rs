@@ -1,10 +1,8 @@
 //! Destination-wide obligations and owner-local repair.
 use crate::suite::fixture::datums::*;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::SaveOnce;
 use worth_query_decl::NameStanding;
-use worth_query_host::{
-    Ability, Grant, GrantTarget, Picked, RamDisk, Reading, Rights, SnapshotRead, MAIN,
-};
+use worth_query_host::{Ability, Grant, GrantTarget, Picked, RamDisk, Rights, SnapshotRead, MAIN};
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
@@ -96,26 +94,8 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     .unwrap();
     // Both standings are Live. The replacement still belongs to a different class.
     assert!(edit(&s, |d| d.set(first, Usage::TARGET, foreign)).is_err());
-    let inspect = || {
-        let pin = s.pin().unwrap();
-        let ids = [first.id()];
-        let reading = Reading::for_rows(b"first", &ids).with_dynamic_reads();
-        home.save::<Inspect>(&pin, reading, |r, _| {
-            Ok(match r.part::<Geometry>().picked(first, Usage::TARGET)? {
-                Picked::Holder(id) if id == w.root => 1,
-                Picked::Choose(pieces) if pieces.len() == 2 => 2,
-                Picked::Holder(id) if id == w.left => 3,
-                Picked::Holder(id) if id == w.right => 4,
-                Picked::Holder(_)
-                | Picked::Choose(_)
-                | Picked::Gone
-                | Picked::Cleared
-                | Picked::Withheld => 0,
-            })
-        })
-        .unwrap()
-    };
-    assert_eq!(inspect(), 1);
+    let inspect = || home.save::<Inspect>(&s.pin().unwrap(), first).unwrap();
+    assert_eq!(inspect(), held_by(w.root));
     w.split(&s);
     assert_eq!(inspect(), 2);
     let count = |study: bool| {
@@ -187,19 +167,19 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     .unwrap();
     assert_eq!(inspect(), 2);
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
-    assert_eq!(inspect(), 3);
+    assert_eq!(inspect(), held_by(w.left));
     counts.push(count(false));
     s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(inspect(), 2);
     assert_eq!(count(false), 2);
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
-    assert_eq!(inspect(), 3);
+    assert_eq!(inspect(), held_by(w.left));
     // Both sides stay live. Only the authored pick changes, while the
     // previous resolution and standing would still be reusable.
     edit(&s, |d| d.set(first, Usage::TARGET, right)).unwrap();
-    assert_eq!(inspect(), 4);
+    assert_eq!(inspect(), held_by(w.right));
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
-    assert_eq!(inspect(), 3);
+    assert_eq!(inspect(), held_by(w.left));
     edit(&s, |d| {
         d.require_unbroken::<Resolve, _>(one)?;
         d.set(second, Usage::TARGET, right)

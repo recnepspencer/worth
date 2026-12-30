@@ -6,7 +6,7 @@
 //! change stream. Stepping the wall clock back into the window restores
 //! none of them.
 
-use crate::suite::one_job;
+use crate::suite::{governed_home::Tally, one_job};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,8 +14,7 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Ability, Acted, BreakGlassReason, BreakGlassRequest, DisclosedEntity, EntityId, Error, Folded,
-    Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk, Reading, Rights, Run, Session,
-    MAIN,
+    Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk, Rights, Run, Session, MAIN,
 };
 
 use super::super::governed_home::{
@@ -131,15 +130,7 @@ fn costs(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> Result<Vec<Opt
 /// A memoized sum of the costs `pin`'s reader is disclosed, with their
 /// count.
 fn memo(pin: &PinnedSnapshot<Gov>, items: &[EntityRef<Item>]) -> (i64, i64) {
-    let rows: Vec<EntityId> = items.iter().map(|item| item.id()).collect();
-    let sum = one_job::ask::<_, Seen>(pin, Reading::for_rows(b"costs", &rows), |reads, _| {
-        let mut sum = 0;
-        for item in items {
-            sum += 1_000_000 + reads.view(*item)?.cost.present().unwrap_or(0);
-        }
-        Ok(sum)
-    })
-    .expect("memoizes");
+    let sum = one_job::ask::<_, Seen>(pin, &Tally::Costs(items.to_vec())).expect("memoizes");
     (sum / 1_000_000, sum % 1_000_000)
 }
 

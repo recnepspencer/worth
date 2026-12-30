@@ -5,7 +5,7 @@ mod nominal_identity;
 mod ranked;
 mod ranked_identity;
 use super::fixture::{config, principal, EDITOR, VIEWER};
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthSchema,
@@ -71,6 +71,7 @@ fn open(disk: &RamDisk) -> Home<Mail> {
             Ok(total)
         })
         .produce::<References>(|r, id| Ok(u64::try_from(r.incoming::<Link>(id)?.len()).unwrap()))
+        .recipe::<Probe>(|c, message| Ok(c.view(*message).map(|_| 1)?))
         .open()
         .unwrap()
         .0
@@ -179,7 +180,6 @@ fn a_full_collection_in_a_blob_survives_checkpoint_and_reopen() {
 
 #[test]
 fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
-    use worth_query_host::Reading;
     for scoped in [false, true] {
         let home = open(&RamDisk::new());
         let who = principal(&home, "writer", EDITOR);
@@ -191,19 +191,13 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        let runs = std::cell::Cell::new(0);
         let read = || {
-            let rows = [message.id()];
             let pin = session.pin().unwrap();
-            pin.ask_once::<Probe>(Reading::for_rows(b"size", &rows), |r, _| {
-                runs.set(runs.get() + 1);
-                Ok(r.view(message).map(|_| 1)?)
-            })
-            .unwrap()
+            let ask = || pin.once::<Probe>(message).unwrap();
+            runs::<_, Probe, _>(&home, &pin, ask)
         };
-        read();
-        read();
-        assert_eq!(runs.get(), 1);
+        assert_eq!(read(), (1, 1));
+        assert_eq!(read(), (1, 0));
         session
             .act::<Edit, _>(Run::Fresh, who, None, |d| {
                 if scoped {
@@ -214,11 +208,10 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        read();
-        assert_eq!(runs.get(), 1, "scoped {scoped}");
+        assert_eq!(read(), (1, 0), "scoped {scoped}");
     }
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.probe", evaluation = fresh, output = u64, reads(Message::SIZE))]
+#[worth(producer = "mail.probe", evaluation = fresh, question = EntityRef<Message>, output = u64, reads(Message::SIZE))]
 pub struct Probe;

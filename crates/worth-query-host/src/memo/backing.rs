@@ -7,7 +7,7 @@ use std::sync::{Arc, Weak};
 use worth_id::CommitId;
 
 pub(crate) struct Backing {
-    slots: BTreeMap<MemoBinding, (Weak<worth_home::MemoResidency>, Option<CommitId>)>,
+    slots: BTreeMap<MemoBinding, (Weak<()>, Option<CommitId>)>,
     limit: usize,
     pub(crate) revision: u64,
     pub(crate) retirement: u64,

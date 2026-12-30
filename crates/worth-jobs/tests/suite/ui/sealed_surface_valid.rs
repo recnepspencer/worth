@@ -9,7 +9,7 @@ use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer,
     PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
 };
-use worth_query_host::{AnswerQuestion, Confined, Draft, PinnedSnapshot, PurposeId, Session};
+use worth_query_host::{Confined, Draft, PinnedSnapshot, PurposeId, Session};
 
 /// Asks every question of an artifact.
 #[derive(WorthAction)]
@@ -51,16 +51,13 @@ pub struct Artifact {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "ui.brief", evaluation = fresh, reads(Artifact::PAGES),
+#[worth(producer = "ui.brief", question = EntityRef<Artifact>, evaluation = fresh, reads(Artifact::PAGES),
         memo(Artifact::PAGES), output = Pages)]
 pub struct Brief;
 
-impl AnswerQuestion<Desk> for Brief {
-    type Subject = Artifact;
-    fn evaluate(
-        reads: &Confined<'_, Desk>,
-        artifact: EntityRef<Artifact>,
-    ) -> Result<Pages, worth_query_host::Error> {
+impl Brief {
+    fn evaluate(reads: &Confined<'_, Desk, Self>, artifact: &EntityRef<Artifact>) -> Result<Pages,worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>> {
+        let artifact = *artifact;
         let pages = reads.field(artifact, Artifact::PAGES)?.present();
         Ok(Pages {
             pages: pages.unwrap_or(0),
@@ -191,5 +188,5 @@ fn verified(manifest: &worth_jobs::VerifiedPluginManifest) {
 
 fn main() {
     let _ = (ask, complete, complete_pages, approve, follow, payload);
-    let _ = (use_plugin, verified);
+    let _ = (use_plugin, verified, Brief::evaluate);
 }

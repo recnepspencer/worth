@@ -19,8 +19,9 @@ use worth_relational::{OrderedRows, OrderedScan, ReadView, WatchFootprint};
 
 use super::access::{selector, RowSource};
 use super::{slot, QueryPlan};
-use crate::disclose::{decode, disclose_fields, disclose_scan, Pinned, Slots};
+use crate::disclose::{decode, disclose_fields, disclose_scan, Slots};
 use crate::home::Core;
+use crate::home::Pinned;
 use crate::schema::EntityLayout;
 use crate::Error;
 

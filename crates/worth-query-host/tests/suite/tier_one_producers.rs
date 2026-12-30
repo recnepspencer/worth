@@ -4,9 +4,10 @@
 //! at all, a home missing a required implementation never opens, and a
 //! produced output is disclosed like the fields it reads.
 
+use worth_query_decl::ProducerRefusal;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError,
-    ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction, WorthProducer,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, ProgramDecl,
+    RebacPolicy, SecretField, WorthAction, WorthBinaryValue, WorthProducer, WorthQuestion,
     WorthSchema,
 };
 use worth_query_host::{
@@ -30,8 +31,22 @@ pub struct Panel {
 #[worth(producer = "sheet.area", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Area;
 
+/// A panel's area, shown as the cost of another panel.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "sheet.measured")]
+pub struct Measured {
+    panel: EntityRef<Panel>,
+    shown_on: EntityRef<Panel>,
+}
+
+impl WorthQuestion for Measured {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.shown_on.id())
+    }
+}
+
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.measure", evaluation = fresh, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[worth(producer = "sheet.measure", evaluation = fresh, question = Measured, publishes = Panel::COST, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct Measure;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -138,6 +153,7 @@ fn extent<
 
 pub(super) fn builder() -> HomeBuilder<Sheet> {
     Home::<Sheet>::builder(RamMedia::new(&RamDisk::new()), config())
+        .recipe::<Measure>(|r, asked| Ok(r.produced::<Area, _>(asked.panel)?.unwrap()))
         .produce::<Area>(|reads, id| {
             let (width, height) = extent(reads, id)?;
             Ok(width * height)
@@ -311,10 +327,8 @@ fn a_home_missing_a_required_producer_never_opens() {
     let refused = Home::<Sheet>::open(RamMedia::new(&RamDisk::new()), config())
         .err()
         .unwrap();
-    assert!(
-        matches!(refused, Error::ProducerUnregistered { .. }),
-        "{refused}"
-    );
+    // Nothing answers what the sheet may be asked either.
+    assert!(matches!(refused, Error::RecipeBinding { .. }), "{refused}");
 }
 
 #[test]

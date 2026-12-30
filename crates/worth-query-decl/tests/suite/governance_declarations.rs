@@ -55,7 +55,7 @@ pub struct Retitle {
 pub struct ExchangeRate;
 
 #[derive(WorthProducer)]
-#[worth(producer = "review.sample", evaluation = fresh, output = u64, reproducibility = seeded, require_fresh_occurrence, reads(Paper::TITLE))]
+#[worth(producer = "review.sample", evaluation = fresh, output = u64, question = worth_query_decl::EntityRef<Paper>, require_fresh_occurrence, reads(Paper::TITLE))]
 pub struct Sample;
 
 #[derive(WorthProducer)]
@@ -119,7 +119,7 @@ fn governance_producers_declare_reproducibility_and_fresh_occurrence() {
     );
     assert_eq!(
         Sample::PRODUCER.reproducibility_posture(),
-        Reproducibility::Seeded
+        Reproducibility::Exact
     );
     assert!(Sample::PRODUCER.requires_fresh_occurrence());
     assert_eq!(

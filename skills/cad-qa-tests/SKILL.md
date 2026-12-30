@@ -116,12 +116,11 @@ through real production calls. Reuse existing evidence. If the pinned public
 facades lack a guarantee, report the public gap and hold that kernel feature
 until it ships. Never simulate the missing guarantee in a fixture.
 
-1. **Persisted derivations.** Exercise `Home::produce_persisted` with
-   `Reading::for_rows`. Edit one dependency and verify the changed geometry
-   and reuse of independent results. Reserve
-   `Reading::self_contained_untracked` for pure geometry with zero snapshot
-   reads. Reject ephemeral `.rows(&[])`, process-local `Mutex`, `RwLock` or
-   `OnceLock` caches and read-path `Author` commits.
+1. **Persisted derivations.** Install a recipe on the home and use
+   `MemoWriter::ask` for reusable geometry. Include every operand in the
+   typed question and read snapshot inputs through `Confined`. Edit one
+   dependency and verify the changed geometry and reuse of independent
+   results. Reject process-local caches and read-path `Author` commits.
 2. **Incremental edits and branches.** Check the affected objects for
    `diff_from`, `edit_delta` and `MergeReview::landed()`, including removals
    and unresolved conflicts. Reject whole-workspace `partition::<T>` rebuilds.

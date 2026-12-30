@@ -15,9 +15,9 @@ use worth_query_decl::{
     WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    AnswerQuestion, AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined,
-    CursorKey, HomeConfig, HomeId, ManualClock, PinnedSnapshot, PurposeId, RamDisk, RamMedia,
-    ReclaimLimits, RecoveryLimits, Run, Standing, Timestamp,
+    AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined, CursorKey, HomeConfig,
+    HomeId, ManualClock, PinnedSnapshot, PurposeId, RamDisk, RamMedia, ReclaimLimits,
+    RecoveryLimits, Run, Standing, Timestamp,
 };
 use worth_store::{FaultEffect, FaultPlan, StoreConfig};
 
@@ -38,19 +38,21 @@ pub enum Miscounted {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.grid", evaluation = fresh, reads(Model::COUNT), memo(Model::COUNT),
+#[worth(producer = "desk.grid", question = EntityRef<Model>, evaluation = fresh, reads(Model::COUNT), memo(Model::COUNT),
         output = u32, refusal = Miscounted)]
 pub struct Grid;
 
-impl AnswerQuestion<Desk> for Grid {
-    type Subject = Model;
-
-    fn evaluate(
-        reads: &Confined<'_, Desk>,
-        model: EntityRef<Model>,
-    ) -> Result<u32, worth_query_host::Error> {
+impl Grid {
+    pub(crate) fn evaluate(
+        reads: &Confined<'_, Desk, Self>,
+        model: &EntityRef<Model>,
+    ) -> Result<u32, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let model = *model;
         let count = reads.field(model, Model::COUNT)?.present();
-        count.ok_or(worth_query_host::Error::NotFound(model.id()))
+        count
+            .ok_or(worth_query_host::Error::NotFound(model.id()))
+            .map_err(Into::into)
     }
 }
 

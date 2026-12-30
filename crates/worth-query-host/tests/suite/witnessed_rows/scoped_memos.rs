@@ -1,8 +1,7 @@
 //! A witnessed table in a schema must not turn a single edit into a table scan.
 use super::*;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 use std::io::Write;
-use worth_query_host::Reading;
 
 fn work(n: u64) -> [u64; 2] {
     let disk = RamDisk::new();
@@ -18,13 +17,7 @@ fn work(n: u64) -> [u64; 2] {
         }
         Ok(())
     });
-    let reading = Reading::whole_tables(b"part");
-    let gap = || {
-        world
-            .home
-            .save::<PartGap>(&world.pin(), reading, |r, _| Ok(r.view(subject)?.gap))
-            .unwrap()
-    };
+    let gap = || world.home.save::<PartGap>(&world.pin(), subject).unwrap();
     assert_eq!(gap(), 7);
     edit(&world.author, |d| d.set(subject, Part::GAP, 11));
     let changed = allocation_counter::measure(|| assert_eq!(gap(), 11));
@@ -48,8 +41,8 @@ fn work(n: u64) -> [u64; 2] {
     let pin = home.session(who).unwrap().pin().unwrap();
     let before = home.diagnostics().reading_stats();
     let recall = allocation_counter::measure(|| {
-        let result = home.save::<PartGap>(&pin, reading, |_, _| panic!("recomputed"));
-        assert_eq!(result.unwrap(), 11);
+        let saved = || home.save::<PartGap>(&pin, subject).unwrap();
+        assert_eq!(runs::<_, PartGap, _>(&home, &pin, saved), (11, 0));
     });
     assert!(home.diagnostics().reading_stats().compared > before.compared);
     let costs = [changed.count_total, recall.count_total];

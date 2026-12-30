@@ -16,7 +16,7 @@ use worth_query_host::{
 pub use clock::SetClock;
 pub use program::{
     Account, Chain, Chains, Debit, Edit, FiledIn, Folder, Gov, Item, ItemPages, Items, Linked,
-    Revise, Seen, CEILING,
+    Revise, Seen, Tally, CEILING,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xD9; 16]);
@@ -49,6 +49,24 @@ pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
 pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
     use worth_query_decl::EntityRef;
     Home::<Gov>::builder(RamMedia::new(disk), config)
+        .recipe::<Seen>(|reads, tally| {
+            let mut total = 0;
+            match tally {
+                Tally::Amounts(items) => {
+                    for &item in items {
+                        if reads.exists(item)? {
+                            total += reads.view(item)?.amount;
+                        }
+                    }
+                }
+                Tally::Costs(items) => {
+                    for &item in items {
+                        total += 1_000_000 + reads.view(item)?.cost.present().unwrap_or(0);
+                    }
+                }
+            }
+            Ok(total)
+        })
         .approval_case::<Revise>(|reads, id, _| {
             let field = if let Ok(folder) = EntityRef::<Folder>::new(id) {
                 reads.field(folder, Folder::LABEL)?

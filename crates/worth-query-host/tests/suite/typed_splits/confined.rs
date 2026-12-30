@@ -1,11 +1,129 @@
 use super::*;
-use crate::suite::one_job::{DemandOnce, PersistOnce};
-use worth_query_host::{CausalBudget, Confined, PinnedSnapshot, Reading, Work};
+use crate::suite::one_job::{runs, AskOnce, SaveOnce};
+
+use worth_query_decl::{
+    NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer, WorthQuestion,
+};
+use worth_query_host::{CausalBudget, Confined, EntityId, HomeBuilder, PinnedSnapshot};
 
 const BUDGET: CausalBudget = CausalBudget {
     max_depth: 3,
     max_nodes: 10,
 };
+
+/// What a recipe looks up about a name or its holder.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "lot.lookup")]
+#[repr(u8)]
+pub enum Lookup {
+    /// How many live descendants the name has, or why it has none:
+    /// [`UNKNOWN`] or [`RETIRED`].
+    Descendants(PersistentNameId) = 1,
+    /// The same, given up as unknown unless each side answers as it does
+    /// for a reader who sees one of them.
+    OneSide(PersistentNameId) = 2,
+    /// The one holder's slot, or how many there are to choose from.
+    Holder(PersistentNameId) = 3,
+    /// One where the row has a name.
+    Named(EntityRef<Parcel>) = 4,
+    /// The area of a named row, found again through its name.
+    AreaByName(EntityRef<Parcel>) = 5,
+}
+
+const UNKNOWN: u64 = 1_000;
+const RETIRED: u64 = 1_001;
+
+impl WorthQuestion for Lookup {}
+
+#[derive(WorthProducer)]
+#[worth(producer = "lot.locate", evaluation = fresh, question = Lookup, output = u64, reads(Parcel::AREA))]
+pub struct Locate;
+
+/// The same lookup, whose answer is shown as the area of a parcel.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "lot.shown_on")]
+pub struct ShownOn {
+    on: EntityRef<Parcel>,
+    lookup: Lookup,
+}
+
+impl WorthQuestion for ShownOn {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.on.id())
+    }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "lot.shown", evaluation = fresh, question = ShownOn, publishes = Parcel::AREA, output = u64, reads(Parcel::AREA))]
+pub struct Shown;
+
+/// One that declares no row to find holders among.
+#[derive(WorthProducer)]
+#[worth(producer = "lot.unread", evaluation = fresh, question = Lookup, output = u64, uses(Locate))]
+pub struct Unread;
+
+fn look<W: WorthProducer<Refusal = NoRefusal>>(
+    c: &Confined<'_, Lots, W>,
+    asked: &Lookup,
+) -> Result<u64, Error> {
+    let descendants = |name: &PersistentNameId| {
+        let found = c.resolve_stored_name(name.to_bytes(), NameSelection::AllDescendants);
+        Ok(match found {
+            Ok(ResolvedName::Exact(_)) => 1,
+            Ok(ResolvedName::Plural(ids) | ResolvedName::Ambiguous { candidates: ids }) => {
+                ids.len() as u64
+            }
+            Ok(ResolvedName::Retired { .. }) => RETIRED,
+            Err(Error::Relational(e)) if matches!(*e, worth_relational::Error::UnknownName(id) if id == *name) => {
+                UNKNOWN
+            }
+            Err(error) => return Err(error),
+        })
+    };
+    match asked {
+        Lookup::Descendants(name) => descendants(name),
+        Lookup::OneSide(name) => {
+            let side =
+                c.resolve_stored_side::<Names, _>(name.to_bytes(), Role::Side, &ordinal(HIGH))?;
+            match side {
+                ResolvedName::Ambiguous { candidates } if candidates.len() == 1 => {
+                    descendants(name)
+                }
+                ResolvedName::Exact(_)
+                | ResolvedName::Plural(_)
+                | ResolvedName::Retired { .. }
+                | ResolvedName::Ambiguous { .. } => Ok(UNKNOWN),
+            }
+        }
+        Lookup::Holder(name) => Ok(
+            match c.resolve_stored_name(name.to_bytes(), NameSelection::Exact)? {
+                ResolvedName::Exact(id) => id.slot(),
+                ResolvedName::Plural(ids) | ResolvedName::Ambiguous { candidates: ids } => {
+                    ids.len() as u64
+                }
+                ResolvedName::Retired { .. } => RETIRED,
+            },
+        ),
+        Lookup::Named(row) => Ok(u64::from(c.name_of(row.id())?.is_some())),
+        Lookup::AreaByName(row) => {
+            let Some(name) = c.name_of(row.id())? else {
+                return Ok(0);
+            };
+            assert_eq!(
+                c.resolve_name(name, NameSelection::Exact)?,
+                ResolvedName::Exact(row.id())
+            );
+            Ok(c.view(*row)?.area as u64)
+        }
+    }
+}
+
+pub(super) fn locating(home: HomeBuilder<Lots>) -> Home<Lots> {
+    let home = home.recipe::<Locate>(|c, asked| Ok(look(c, asked)?));
+    let home = home.recipe::<Shown>(|c, asked| Ok(look(c, &asked.lookup)?));
+    let home = home.recipe::<Unread>(|c, asked| Ok(look(c, asked)?));
+    home.open().unwrap().0
+}
 
 fn inspect(pin: &PinnedSnapshot<Lots>, root: Row, shown: Row, hidden: Row) {
     let source = (shown.id(), Parcel::AREA.id());
@@ -42,47 +160,22 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
     );
     edit(&s, |w| w.move_scope(hidden, secret)).unwrap();
     let children = split(&s, parent, shown, hidden, false);
-    let key = parent.id().to_bytes();
-    let reading = Reading::for_rows(&key, &[])
-        .with_dynamic_reads()
-        .publishes(root, Parcel::AREA);
     let pin = home.session(reader).unwrap().pin().unwrap();
-    pin.ask_once::<Locate>(Reading::whole_tables(b"visibility"), |r, _| {
-        assert_eq!(
-            r.resolve_name(parent, NameSelection::Exact)?,
-            ResolvedName::Ambiguous {
-                candidates: vec![shown.id()]
-            }
-        );
-        assert_eq!(
-            r.resolve_name(parent, NameSelection::AllDescendants)?,
-            ResolvedName::Exact(shown.id())
-        );
-        let refusal = r
-            .resolve_name(children[1], NameSelection::Exact)
-            .unwrap_err();
-        assert!(matches!(refusal, Error::Relational(e)
-            if matches!(*e, worth_relational::Error::UnknownName(id) if id == children[1].id())));
-        assert_eq!(r.name_of(hidden.id())?, None);
-        Ok(1)
-    })
-    .unwrap();
-    let count = |r: &Confined<'_, Lots>, _: &Work| match r
-        .resolve_name(parent, NameSelection::AllDescendants)?
-    {
-        ResolvedName::Exact(id) => {
-            assert_eq!(id, shown.id());
-            Ok(1)
-        }
-        ResolvedName::Plural(ids) => {
-            assert!(ids.contains(&hidden.id()));
-            Ok(ids.len() as u64)
-        }
-        ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => {
-            panic!("expected disclosed descendants")
-        }
+    // One holder to choose from, and it is the one descendant.
+    let look = |lookup| pin.once::<Locate>(lookup);
+    assert_eq!(look(Lookup::Holder(parent.id())).unwrap(), 1);
+    assert_eq!(look(Lookup::Descendants(parent.id())).unwrap(), 1);
+    let refusal = look(Lookup::Holder(children[1].id())).unwrap_err();
+    assert!(matches!(refusal, Error::Relational(e)
+        if matches!(*e, worth_relational::Error::UnknownName(id) if id == children[1].id())));
+    assert_eq!(look(Lookup::Named(hidden)).unwrap(), 0);
+    assert_eq!(look(Lookup::Named(shown)).unwrap(), 1);
+
+    let asked = ShownOn {
+        on: root,
+        lookup: Lookup::Descendants(parent.id()),
     };
-    assert_eq!(home.save::<Locate>(&pin, reading, count).unwrap(), 1);
+    assert_eq!(home.save::<Shown>(&pin, asked.clone()).unwrap(), 1);
     inspect(&pin, root, shown, hidden);
     let owner = s.principal();
     drop((pin, s));
@@ -90,21 +183,11 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
     drop(home);
     let home = open(&disk);
     let pin = home.session(reader).unwrap().pin().unwrap();
-    let start = home.reading_stats::<Locate>(&pin, None).unwrap();
-    inspect(&pin, root, shown, hidden);
-    assert_eq!(
-        home.save::<Locate>(&pin, reading, |_, _| panic!("cold hit"))
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        home.reading_stats::<Locate>(&pin, None)
-            .unwrap()
-            .since(start)
-            .unwrap()
-            .executions,
-        0
-    );
+    let kept = runs::<_, Shown, _>(&home, &pin, || {
+        inspect(&pin, root, shown, hidden);
+        home.save::<Shown>(&pin, asked.clone()).unwrap()
+    });
+    assert_eq!(kept, (1, 0));
 
     // Disclosure changes without a naming write. The old causal edge
     // must expire before a replacement answer is computed.
@@ -116,34 +199,30 @@ fn withheld_successor_is_absent_from_results_and_persisted_causes_even_after_reo
         .unwrap()
         .derived
         .is_empty());
-    assert_eq!(home.save::<Locate>(&pin, reading, count).unwrap(), 2);
+    assert_eq!(home.save::<Shown>(&pin, asked).unwrap(), 2);
 }
 
 #[test]
-fn resolving_discovered_holders_requires_a_dynamic_or_whole_table_reading() {
+fn a_recipe_resolves_names_only_to_rows_it_declares() {
     let home = open(&RamDisk::new());
-    let (s, name, _) = setup(&home);
+    let (s, name, [root, ..]) = setup(&home);
     let pin = s.pin().unwrap();
-    let result = pin.ask_once::<Locate>(Reading::self_contained_untracked(b""), |r, _| {
-        r.resolve_name(name, NameSelection::Exact)?;
-        Ok(1)
-    });
-    assert!(matches!(result, Err(Error::OutsideFootprint { .. })));
+    for lookup in [
+        Lookup::Holder(name.id()),
+        Lookup::Descendants(name.id()),
+        Lookup::OneSide(name.id()),
+        Lookup::Named(root),
+    ] {
+        let refused = pin.once::<Unread>(lookup);
+        assert!(matches!(refused, Err(Error::OutsideFootprint { .. })));
+    }
 }
 
 #[test]
 fn a_cached_absent_holder_lookup_observes_a_birth_without_a_row_edit() {
     let home = open(&RamDisk::new());
     let (s, _, [_, row, _]) = setup(&home);
-    let key = row.id().to_le_bytes();
-    let lookup = || {
-        s.pin()
-            .unwrap()
-            .ask_once::<Locate>(Reading::for_rows(&key, &[]).with_dynamic_reads(), |r, _| {
-                Ok(u64::from(r.name_of(row.id())?.is_some()))
-            })
-            .unwrap()
-    };
+    let lookup = || s.pin().unwrap().once::<Locate>(Lookup::Named(row)).unwrap();
     assert_eq!(lookup(), 0);
     edit(&s, |w| w.name_entity(row, "lot.names", b"new")).unwrap();
     assert_eq!(lookup(), 1);
@@ -166,60 +245,26 @@ fn withheld_sibling_edits_preserve_supplier_name_memo_and_causality() {
     }
     edit(&s, |w| w.move_scope(hidden, a)).unwrap();
     let children = split(&s, parent, shown, hidden, false);
-    let key = parent.id().to_bytes();
-    let reading = Reading::for_rows(&key, &[])
-        .with_dynamic_reads()
-        .publishes(root, Parcel::AREA);
-    // A resident-only recipe cannot fall back to a durable answer.
-    let resident = Reading::for_rows(b"resident", &[]).with_dynamic_reads();
-    supplier
-        .pin()
-        .unwrap()
-        .ask_once::<Locate>(resident, |r, _| {
-            assert_eq!(
-                r.resolve_name(parent, NameSelection::AllDescendants)?,
-                ResolvedName::Exact(shown.id())
-            );
-            Ok(1)
-        })
-        .unwrap();
+    let asked = ShownOn {
+        on: root,
+        lookup: Lookup::OneSide(parent.id()),
+    };
+    // A resident-only answer cannot fall back to a durable one.
+    let resident = Lookup::Descendants(parent.id());
     let observe = || {
         let pin = supplier.pin().unwrap();
-        let before = home.reading_stats::<Locate>(&pin, None).unwrap();
-        assert_eq!(
-            pin.ask_once::<Locate>(resident, |_, _| panic!("resident hit"))
-                .unwrap(),
-            1
-        );
+        let resident = || pin.once::<Locate>(resident.clone()).unwrap();
+        let resident = runs::<_, Locate, _>(&home, &pin, resident);
         let impact = pin.impact(shown, Parcel::AREA, BUDGET).unwrap();
         let why = pin.why_derived(root, Parcel::AREA, BUDGET).unwrap();
-        let answer = home
-            .save::<Locate>(&pin, reading, |r, _| {
-                assert_eq!(r.name_of(hidden.id())?, None);
-                assert_eq!(
-                    r.resolve_side::<Names, _>(parent, Role::Side, &ordinal(HIGH))?,
-                    ResolvedName::Ambiguous {
-                        candidates: vec![shown.id()]
-                    }
-                );
-                assert_eq!(
-                    r.resolve_name(parent, NameSelection::AllDescendants)?,
-                    ResolvedName::Exact(shown.id())
-                );
-                Ok(1)
-            })
-            .unwrap();
-        let runs = home
-            .reading_stats::<Locate>(&pin, None)
-            .unwrap()
-            .since(before)
-            .unwrap()
-            .executions;
-        (answer, runs, impact, why)
+        let answer = || home.save::<Shown>(&pin, asked.clone()).unwrap();
+        let answer = runs::<_, Shown, _>(&home, &pin, answer);
+        (resident, answer, impact, why)
     };
-    assert_eq!(observe().1, 1);
+    let first = observe();
+    assert_eq!((first.0, first.1), ((1, 1), (1, 1)));
     let baseline = observe();
-    assert_eq!((baseline.0, baseline.1), (1, 0));
+    assert_eq!((baseline.0, baseline.1), ((1, 0), (1, 0)));
     inspect(&supplier.pin().unwrap(), root, shown, hidden);
     edit(&s, |w| w.move_scope(hidden, b)).unwrap();
     let moved = observe();
@@ -253,26 +298,13 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
         Ok(())
     })
     .unwrap();
-    let key = name.id().to_bytes();
-    let reading = Reading::for_rows(&key, &[]).with_dynamic_reads();
-    let pin = home.session(reader).unwrap().pin().unwrap();
-    let confined = pin.ask_once::<Locate>(Reading::self_contained_untracked(&key), |r, _| {
-        r.resolve_stored_name(key, NameSelection::AllDescendants)?;
-        Ok(1)
-    });
-    assert!(matches!(confined, Err(Error::OutsideFootprint { .. })));
-    let result = home
-        .save::<Locate>(&pin, reading, |r, _| {
-            let refusal = r
-                .resolve_stored_name(key, NameSelection::AllDescendants)
-                .unwrap_err();
-            assert!(matches!(refusal, Error::Relational(e)
-            if matches!(*e, worth_relational::Error::UnknownName(id) if id.to_bytes() == key)));
-            Ok(0)
-        })
-        .unwrap();
-    assert_eq!(result, 0);
-    drop(pin);
+    let asked = Lookup::Descendants(name.id());
+    let looked = |home: &Home<Lots>| {
+        let pin = home.session(reader).unwrap().pin().unwrap();
+        let save = || home.save::<Locate>(&pin, asked.clone()).unwrap();
+        runs::<_, Locate, _>(home, &pin, save)
+    };
+    assert_eq!(looked(&home), (UNKNOWN, 1));
     split(&s, name, a, b, false);
     edit(&s, |w| {
         w.delete(a)?;
@@ -283,32 +315,14 @@ fn a_negative_stored_lookup_survives_private_split_retirement_and_reopen() {
     home.close().unwrap();
     drop(home);
     let home = open(&disk);
-    let pin = home.session(reader).unwrap().pin().unwrap();
-    assert_eq!(
-        home.save::<Locate>(&pin, reading, |_, _| panic!(
-            "private changes woke the reader"
-        ))
-        .unwrap(),
-        0
-    );
+    assert_eq!(looked(&home), (UNKNOWN, 0), "a private change woke it");
     grant(
         &home,
         ("disclose", reader),
         VIEWER,
         GrantTarget::Scope(secret),
     );
-    let pin = home.session(reader).unwrap().pin().unwrap();
-    assert_eq!(
-        home.save::<Locate>(&pin, reading, |r, _| {
-            assert!(matches!(
-                r.resolve_stored_name(key, NameSelection::AllDescendants)?,
-                ResolvedName::Retired { .. }
-            ));
-            Ok(1)
-        })
-        .unwrap(),
-        1
-    );
+    assert_eq!(looked(&home), (RETIRED, 1));
 }
 
 #[test]
@@ -317,22 +331,7 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     let home = open(&RamDisk::new());
     let (s, _, [_, row, _]) = setup(&home);
     let mut d = s.live_display().unwrap();
-    let lookup = |pin: &PinnedSnapshot<Lots>| {
-        pin.ask_once::<Locate>(
-            Reading::for_rows(&row.id().to_le_bytes(), &[row.id()]).with_dynamic_reads(),
-            |r, _| {
-                let Some(name) = r.name_of(row.id())? else {
-                    return Ok(0);
-                };
-                assert_eq!(
-                    r.resolve_name(name, NameSelection::Exact)?,
-                    ResolvedName::Exact(row.id())
-                );
-                Ok(r.view(row)?.area as u64)
-            },
-        )
-        .unwrap()
-    };
+    let lookup = |pin: &PinnedSnapshot<Lots>| pin.once::<Locate>(Lookup::AreaByName(row)).unwrap();
     install(&mut d);
     let supplier = home
         .session(crate::suite::fixture::entrant(&home, "supplier"))

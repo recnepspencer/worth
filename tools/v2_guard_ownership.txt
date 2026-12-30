@@ -281,15 +281,14 @@ crates/worth-query-host/src/live/relayed.rs reference LiveStreamController Subsc
 crates/worth-query-host/src/memo/mod.rs reference FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
-crates/worth-query-host/src/memo/store.rs memo::store::Leader::drop FlightKey
 crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
 crates/worth-query-host/src/memo/store.rs memo::store::MemoStore FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey FlightKey Leader
+crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey Leader
 crates/worth-query-host/src/memo/store.rs reference Leader Leader
 crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
 crates/worth-query-host/src/read/access.rs reference LeaseState
-crates/worth-query-host/src/read/memo/mod.rs read::memo::PinnedCore::resolve FlightKey acquire
-crates/worth-query-host/src/read/memo/mod.rs reference FlightKey
+crates/worth-query-host/src/read/memo/engine/recall.rs read::memo::engine::recall::Engine::begin FlightKey acquire
+crates/worth-query-host/src/read/memo/engine/recall.rs reference FlightKey
 crates/worth-query-host/src/read/memo/persisted.rs read::memo::persisted::Slot::save FlightKey acquire
 crates/worth-query-host/src/read/memo/persisted.rs reference FlightKey
 crates/worth-query-host/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status reconciliation_status

@@ -2,7 +2,7 @@
 //! work may show it: every verdict is the one a full walk gives.
 use super::super::fixture::budget;
 use super::*;
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::AskOnce;
 use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget};
 
 const EDITS: u64 = 32;
@@ -180,10 +180,7 @@ fn earlier_reads_never_sway_a_line_over_witnessed_rows() {
 fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let (home, s, lot) = world(&RamDisk::new());
     let price = |pin: &PinnedSnapshot<Bank>| {
-        let ids = [lot.id()];
-        let reading = Reading::for_rows(b"price", &ids);
-        pin.ask_once::<Price>(reading, |r, _| Ok(Price::evaluate(r, lot)?))
-            .unwrap()
+        assert_eq!(pin.once::<Price>(lot).unwrap(), 14);
     };
     let pin = s.pin().unwrap();
     price(&pin);
@@ -198,4 +195,63 @@ fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     assert!(viewer.pin().unwrap().exists(row).unwrap());
     assert!(viewer.pin().unwrap().standing(row).unwrap().is_none());
+}
+
+#[test]
+fn a_grandchild_that_changed_back_retires_the_original_offer_after_recovery() {
+    let disk = RamDisk::new();
+    let (home, s, lot) = world(&disk);
+    let who = s.principal();
+    let row = edit(&s, lot, |d| Ok(d.ask::<Offer>(lot)?.row()));
+    let before = s.pin().unwrap().commit();
+    let result = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| {
+        assert_eq!(d.rely_on(row)?, 14);
+        d.set(lot, Property::SIZE, 9)
+    });
+    assert!(
+        matches!(result, Err(Error::Relational(ref e)) if matches!(**e, worth_relational::Error::AskedThenChanged)),
+        "{result:?}"
+    );
+    assert_eq!(s.pin().unwrap().commit(), before);
+    for size in [9, 7] {
+        edit(&s, lot, |d| d.set(lot, Property::SIZE, size));
+    }
+    home.checkpoint().unwrap();
+    drop((s, home));
+    disk.crash();
+    let home = builder(&disk, config_at(clock())).open().unwrap().0;
+    let pin = home.session(who).unwrap().pin().unwrap();
+    assert_eq!(pin.once::<Quote>(lot).unwrap(), 14);
+    assert!(
+        matches!(pin.standing(row).unwrap(), Some(Standing::Retired(value)) if value.historical() == Some(&14))
+    );
+}
+
+#[test]
+fn a_merged_offer_keeps_the_history_of_its_grandchild_on_the_source() {
+    for changes_back in [false, true] {
+        let (_home, s, lot) = world(&RamDisk::new());
+        let branches = s.branches();
+        let source = branches.create("source").unwrap();
+        branches.switch(source).unwrap();
+        let row = edit(&s, lot, |d| Ok(d.ask::<Offer>(lot)?.row()));
+        if changes_back {
+            for size in [8, 7] {
+                edit(&s, lot, |d| d.set(lot, Property::SIZE, size));
+            }
+        }
+        branches.switch(MAIN).unwrap();
+        edit(&s, lot, |d| d.set(lot, Property::NOTE, 1));
+        let review = branches.review(source).unwrap();
+        branches
+            .merge_branch(source, Some(review.digest()), None)
+            .unwrap();
+        let pin = s.pin().unwrap();
+        let seen = pin.standing(row).unwrap();
+        if changes_back {
+            assert!(matches!(seen, Some(Standing::Retired(_))));
+        } else {
+            assert!(matches!(seen, Some(Standing::Current(value)) if *value.value() == 14));
+        }
+    }
 }

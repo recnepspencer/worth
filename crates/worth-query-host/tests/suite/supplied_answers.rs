@@ -6,12 +6,12 @@ use std::cell::Cell;
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, ProducerRefusal, RebacPolicy,
-    SpatialBox, WorthAction, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    SpatialBox, WorthAction, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, AnswerQuestion, AnswerRejection, ChargedBytes, Confined, Draft, Error,
-    GrantTarget, Home, HomeBuilder, IndexProbe, RamDisk, RamMedia, Run, Session, Standing,
-    Timestamp, UploadedParts, Work,
+    Ability, Acted, AnswerRejection, ChargedBytes, Confined, Draft, Error, GrantTarget, Home,
+    HomeBuilder, IndexProbe, RamDisk, RamMedia, Run, Session, Standing, Timestamp, UploadedParts,
+    Work,
 };
 
 #[derive(WorthSchema)]
@@ -29,9 +29,9 @@ pub struct Part {
 #[worth(index = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthSchema)]
-#[worth(relation = "floor.clamps", from = Part, to = Part)]
-pub struct Clamps;
+#[derive(WorthQuery)]
+#[worth(query = "floor.parts", from = Part, public, order_by(note), select(note))]
+pub struct Parts;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
 #[worth(namespace = "floor.finding_refusal")]
@@ -42,19 +42,23 @@ pub enum Refused {
 
 /// What an inspector is told: the part's nominal size.
 #[derive(WorthProducer)]
-#[worth(producer = "floor.inspect", evaluation = fresh, output = u64, refusal = Refused,
+#[worth(producer = "floor.size", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::SIZE), memo(Part::SIZE))]
+pub struct Size;
+
+#[derive(WorthProducer)]
+#[worth(producer = "floor.inspect", uses(Size), question = EntityRef<Part>, evaluation = fresh, output = u64, refusal = Refused,
         reads(Part::SIZE), memo(Part::SIZE))]
 pub struct Inspect;
 
 /// How many parts stand near the origin.
 #[derive(WorthProducer)]
-#[worth(producer = "floor.crowd", evaluation = fresh, output = u64, reads(Part::AREA), probes(Areas), memo(Part::AREA))]
+#[worth(producer = "floor.crowd", question = EntityRef<Part>, evaluation = fresh, output = u64, reads(Part::AREA), probes(Areas), memo(Part::AREA))]
 pub struct Crowd;
 
-/// Whether the part is clamped to anything.
+/// How many parts the inspector can see across the entire floor.
 #[derive(WorthProducer)]
-#[worth(producer = "floor.held", evaluation = fresh, output = u64, outgoing(Clamps))]
-pub struct Held;
+#[worth(producer = "floor.inventory", question = EntityRef<Part>, evaluation = fresh, output = u64, reads(Part::NOTE))]
+pub struct Inventory;
 
 #[derive(WorthSchema)]
 #[worth(entity = "floor.inspection", answers = Inspect)]
@@ -77,11 +81,11 @@ pub struct Clearance {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "floor.fixing", answers = Held)]
+#[worth(entity = "floor.fixing", answers = Inventory)]
 pub struct Fixing {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
-    pub asked: EvidenceRef<Held>,
+    pub asked: EvidenceRef<Inventory>,
     #[worth(answer = person)]
     pub sound: Option<u64>,
 }
@@ -100,41 +104,52 @@ pub struct Nominal {
 #[derive(WorthAction)]
 #[worth(
     action = "floor.work",
-    writes(Part, Clamps, Inspection, Clearance, Fixing, Nominal)
+    writes(Part, Inspection, Clearance, Fixing, Nominal)
 )]
 pub struct Shift {}
 
 worth_program! {
     pub struct Floor;
     name: "floor", entities: [Part, Inspection, Clearance, Fixing, Nominal],
-    relations: [Clamps], indexes: [Areas], actions: [Shift], producers: [Inspect, Crowd, Held],
+    queries: [Parts], indexes: [Areas], actions: [Shift], producers: [Size, Inspect, Crowd, Inventory],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type PartRef = EntityRef<Part>;
 
-impl AnswerQuestion<Floor> for Inspect {
-    type Subject = Part;
-    fn evaluate(r: &Confined<'_, Floor>, part: PartRef) -> Result<u64, Error> {
+impl Size {
+    fn evaluate(
+        r: &Confined<'_, Floor, Self>,
+        part: &EntityRef<Part>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let part = *part;
         r.field(part, Part::SIZE)?
             .present()
             .ok_or(Error::NotFound(part.id()))
+            .map_err(Into::into)
     }
 }
 
-impl AnswerQuestion<Floor> for Crowd {
-    type Subject = Part;
-    fn evaluate(r: &Confined<'_, Floor>, _: PartRef) -> Result<u64, Error> {
+impl Crowd {
+    fn evaluate(
+        r: &Confined<'_, Floor, Self>,
+        _: &EntityRef<Part>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
         let window = SpatialBox::new([0.; 2], [2.; 2])?;
         let near = r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?;
         Ok(near.len() as u64)
     }
 }
 
-impl AnswerQuestion<Floor> for Held {
-    type Subject = Part;
-    fn evaluate(r: &Confined<'_, Floor>, part: PartRef) -> Result<u64, Error> {
-        Ok(u64::from(r.exists(part)?))
+impl Inventory {
+    fn evaluate(
+        r: &Confined<'_, Floor, Self>,
+        _: &EntityRef<Part>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        Ok(r.query_all(Parts)?.len() as u64)
     }
 }
 
@@ -167,6 +182,13 @@ fn builder(
     time: std::sync::Arc<worth_query_host::ManualClock>,
 ) -> HomeBuilder<Floor> {
     Home::<Floor>::builder(RamMedia::new(disk), config_at(time))
+        .recipe::<Size>(Size::evaluate)
+        .recipe::<Inspect>(|r, subject| match r.ask::<Size>(subject)? {
+            worth_query_decl::Answer::Answered(value) => Ok(value),
+            worth_query_decl::Answer::Declined(never) => match never {},
+        })
+        .recipe::<Crowd>(Crowd::evaluate)
+        .recipe::<Inventory>(Inventory::evaluate)
 }
 
 fn checked(builder: HomeBuilder<Floor>) -> HomeBuilder<Floor> {

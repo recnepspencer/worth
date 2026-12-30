@@ -1,8 +1,13 @@
 //! Confined case evaluations cannot use a warm answer as seal evidence.
-use super::{Call, Confined, Demanded, Error, Inherited, MemoDisclosure, PinnedSnapshot, Reading};
-use crate::{AnswerLine, StandingVerdict, Work};
+use std::sync::Arc;
+
+use super::confined::{ConfinedCore, Footprint};
+use super::engine::{self, Kind, Mode};
+use super::{Confined, MemoDisclosure, Pinned, PinnedCore, PinnedSnapshot};
+use crate::home::Call;
+use crate::{AnswerLine, Error, StandingVerdict, Work};
 use worth_id::EntityId;
-use worth_query_decl::{FieldPolicy, NoRefusal, ProducerDecl, WorthEntity};
+use worth_query_decl::{FieldPolicy, ProducerDecl, WorthEntity};
 use worth_relational::{ActionPlan, CaseReview};
 use worth_value::{Timestamp, Value};
 
@@ -23,7 +28,7 @@ pub struct CaseOutput<'read, C> {
     read: std::marker::PhantomData<&'read ()>,
 }
 
-impl<'read, P> Confined<'read, P> {
+impl<'read, P, W> Confined<'read, P, W> {
     /// Seal the typed projection for this call. Attach issued answers
     /// with [`CaseOutput::answer`] before returning it to the host.
     ///
@@ -89,39 +94,46 @@ impl<P> PinnedSnapshot<P> {
         Ok(AnswerRef { id, line, deadline })
     }
 
-    pub(crate) fn evaluate_case<C: WorthEntity>(
+    pub(crate) fn evaluate_case<W, C: WorthEntity>(
         &self,
         producer: ProducerDecl,
         action: ActionPlan,
         input: &[Option<Value>],
         check: bool,
         produce: impl for<'read> Fn(
-            &Confined<'read, P>,
+            &Confined<'read, P, W>,
             EntityId,
         ) -> Result<CaseOutput<'read, C>, Error>,
     ) -> Result<CaseReview, Error> {
-        let pinned = self.pinned()?;
+        let pinned = &self.inner.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let view = &disclosure.view;
         let work = pinned.core.review_work();
-        let mut call = Call::new(&work, Inherited::default(), true);
-        let mut references = Vec::new();
-        let key = action.input_digest();
-        let reading = Reading::for_rows(&key, &[])
-            .with_dynamic_reads()
-            .with_queries();
-        call.enter(pinned, producer, &reading)?;
-        let (_, slots) = self.inner.compute(
-            producer,
-            &disclosure,
-            reading,
-            &mut |inner| {
-                let result = produce(&Confined::new(inner), action.entity())?;
-                references = result.answers;
-                Ok::<_, Demanded<NoRefusal>>(result.row.into_slots().map_err(Error::from)?)
-            },
-            &mut call,
-        )?;
+        let reads = Footprint::of(producer);
+        let kind = Kind {
+            decl: producer,
+            typed: true,
+            traced: false,
+        };
+        let mut evaluated = None;
+        let mode = Mode::Private { answering: false };
+        engine::settled(pinned, &work, mode, |engine, at, left| {
+            let mut evaluate = |call: &Call<'_>, on: &Arc<Pinned>| {
+                let snapshot = PinnedCore { pinned: on.clone() };
+                let confined = Confined::new(ConfinedCore {
+                    call,
+                    snapshot: &snapshot,
+                    reads: &reads,
+                });
+                let case = produce(&confined, action.entity())?;
+                evaluated = Some((case.row.into_slots()?, case.answers));
+                // The slots stay typed here. Nothing keeps this answer.
+                Ok(Value::Bool(true))
+            };
+            engine.execute(at, kind, &mut evaluate, left)?;
+            Ok(((), None))
+        })?;
+        let (slots, references) = evaluated.ok_or(worth_relational::Error::StalePlan)?;
         let mut deadline = match C::ENTITY.deadline() {
             Some((index, _)) => match slots.get(usize::from(index)) {
                 Some(Some(Value::Timestamp(end))) => Some(*end),

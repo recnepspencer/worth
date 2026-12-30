@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // System guarantee: NoStaleRelease, NoRevokedRelease, NoOrphanParent,
 // StoppedLeavesNothing and NoWaitCycle under one in-flight root.
-// Modeled Rust paths: crates/worth-query-host/src/read/memo/asked/settle.rs
+// Modeled Rust paths: crates/worth-query-host/src/read/memo/engine.rs
 // Engine::settle, Engine::advance and Engine::publish. Eviction and crossing
 // in crates/worth-relational/src/readings/branch.rs propagate suspicion.
 // crates/worth-query-host/src/read/memo/persisted.rs Slot::save publishes one

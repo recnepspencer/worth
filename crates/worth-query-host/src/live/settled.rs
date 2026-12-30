@@ -3,10 +3,8 @@
 //! only those changed since the last one, unless too many did.
 use super::{admitted::changed, demand::Demand, Changes, Frame, Pace};
 use crate::{
-    disclose::{again, Slots},
-    home::Mark,
-    read::Partition,
-    Error, Gap, IndexProbe, Session, SettledPage, SettledView,
+    disclose::Slots, home::again, home::Mark, read::Partition, Error, Gap, IndexProbe, Session,
+    SettledPage, SettledView,
 };
 use std::collections::BTreeMap;
 use worth_id::EntityId;

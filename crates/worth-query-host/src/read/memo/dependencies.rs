@@ -2,13 +2,14 @@
 //! No store or graph lock survives into disclosure.
 mod columns;
 use super::predicates::Probe;
-use super::{keys, record, Cached, Error, MemoDisclosure, Pinned};
-use crate::memo::stored::Demand;
+use super::{Error, MemoDisclosure, Pinned};
+use crate::home::Fenced;
 use crate::read::{
     coverage::{coverage, watched},
     pairs::PairsOf,
 };
 use crate::schema::{IndexPlan, Lowered, Settling};
+use crate::Unknown;
 use columns::Columns;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,149 +18,55 @@ use std::{
 };
 use worth_id::CommitId;
 use worth_relational::{
-    EdgeDirection, ReadView, ReadingKey, ReadsToCompare, RecordedRead as Read, RecordedReads,
-    Standing, WatchFootprint,
+    EdgeDirection, ReadView, ReadsToCompare, RecordedRead as Read, RecordedReads, WatchFootprint,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
-// A missing view means the caller must recompute privately, even on a match.
-type Resident = (Arc<Cached>, Option<Arc<ReadView>>);
-
-pub(super) fn resident(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    key: ReadingKey,
-) -> Result<Option<Resident>, Error> {
-    let graph = pinned.core.rel.readings();
-    let at = disclosure.commit();
-    let mut tried = Vec::new();
-    loop {
-        let Some((cached, standing)) = pinned.core.memo.lock()?.lookup(key, at, &tried)? else {
-            return Ok(None);
-        };
-        if !record::installed(pinned, &cached.reads) {
-            match standing {
-                Standing::Current(id) | Standing::Compare { id, .. } => tried.push(id),
-                Standing::Unknown => return Ok(None),
-            }
-            continue;
-        }
-        match standing {
-            Standing::Current(_) => {
-                let view = disclosure.relying(pinned, &cached)?;
-                return Ok(Some((cached, view)));
-            }
-            Standing::Unknown => return Ok(None),
-            Standing::Compare {
-                id,
-                basis,
-                reads,
-                token,
-            } => {
-                let Some(old) = keys::previous(pinned, disclosure, basis)? else {
-                    tried.push(id);
-                    continue;
-                };
-                if !compare(pinned, disclosure, &cached.reads, &old.view, &reads)? {
-                    graph.lock()?.refute(id, at, token);
-                    tried.push(id);
-                    continue;
-                }
-                // A hidden witness can make a deleted row look unchanged.
-                // Only an authorized head answer can extend the span.
-                let view = disclosure.relying(pinned, &cached)?;
-                if view.is_none()
-                    || disclosure.fenced_by_another()
-                    || graph.lock()?.confirm(id, at, token)
-                {
-                    return Ok(Some((cached, view)));
-                }
-            }
-        }
-    }
-}
-
-/// An answer a branch this one forked from holds, now kept as `demand`. Those
-/// it demanded are named for that branch's slots, never for this one's.
-pub(super) fn fork(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    (key, demand): (ReadingKey, Demand),
-) -> Option<Cached> {
-    let graph = pinned.core.rel.readings();
-    let candidates = graph.lock().ok()?.ancestors(&key, &disclosure.view);
-    for candidate in candidates {
-        let Some(cached) = pinned.core.memo.lock().ok()?.candidate(candidate.id) else {
-            continue;
-        };
-        let Ok(Some(old)) =
-            pinned
-                .core
-                .try_open_view(candidate.id.branch(), pinned.reader, Some(candidate.at))
-        else {
-            continue;
-        };
-        if old.posture.bytes() != candidate.posture || !record::installed(pinned, &cached.reads) {
-            continue;
-        }
-        // The caller checks every witness against the fork before admission.
-        if compare(
-            pinned,
-            disclosure,
-            &cached.reads,
-            &old.view,
-            &ReadsToCompare::All,
-        )
-        .unwrap_or(false)
-        {
-            return Some(Cached {
-                demand,
-                demands: crate::memo::Demands::unnamed_if(cached.demands.any()),
-                ..cached.at(disclosure.commit())
-            });
-        }
-    }
-    None
-}
-
-pub(super) fn durable(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    cached: &Cached,
-) -> Result<bool, Error> {
-    let Some(old) = keys::previous(pinned, disclosure, cached.from)? else {
-        return Ok(false);
-    };
-    if !cached.reads.can_compare(&old.view, &disclosure.view) {
-        return Ok(false);
-    }
-    compare(
-        pinned,
-        disclosure,
-        &cached.reads,
-        &old.view,
-        &ReadsToCompare::All,
-    )
-}
-
-/// Whether everything a durable row names reads here as it did at `from`,
-/// for inspection, which needs no output and installs nothing.
+/// How what an answer read at `from` reads here, for inspection, which
+/// installs nothing.
 pub(super) fn unmoved(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     from: CommitId,
     reads: &RecordedReads,
-) -> Result<bool, Error> {
-    if from == disclosure.commit() {
-        return Ok(true);
-    }
-    let Some(old) = keys::previous(pinned, disclosure, from)? else {
-        return Ok(false);
+) -> Result<Compared, Error> {
+    let Some(old) = previous(pinned, disclosure, from)? else {
+        return Ok(Compared::Moved);
     };
     if !reads.can_compare(&old.view, &disclosure.view) {
-        return Ok(false);
+        return Ok(Compared::Moved);
+    }
+    if from == disclosure.commit() {
+        let none = ReadsToCompare::Crossed(BTreeSet::new());
+        return compare(pinned, disclosure, reads, &old.view, &none);
     }
     compare(pinned, disclosure, reads, &old.view, &ReadsToCompare::All)
+}
+
+/// `from` as this disclosure's reader saw it, or `None` once another
+/// posture would disclose it: a revocation at reopen could hide a
+/// previously visible deletion. An unpublished head is compared with the
+/// history it settles over, not with what the home published since.
+pub(super) fn previous(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    from: CommitId,
+) -> Result<Option<Fenced>, Error> {
+    let opened = if pinned.is_attempt() {
+        let settled = disclosure.view.settled_over(from).map_err(Error::from);
+        Unknown::Commit
+            .absent(settled)?
+            .map(|view| {
+                let posture = view.posture()?.into();
+                Ok::<_, Error>(Fenced { posture, view })
+            })
+            .transpose()?
+    } else {
+        pinned
+            .core
+            .try_open_view(pinned.branch(), pinned.reader, Some(from))?
+    };
+    Ok(opened.filter(|old| old.posture == disclosure.posture))
 }
 
 impl Columns {
@@ -204,7 +111,38 @@ pub(super) fn page_routes(
     }
     Ok(worth_relational::PageRoutes::recording(&watch))
 }
+/// What the direct reads of an answer say about it. An answer that asked
+/// others is never settled by its own reads alone.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Compared {
+    Moved,
+    /// Everything it read reads the same, and it asked nothing.
+    Same,
+    /// Everything it read reads the same. Each answer it was given still has
+    /// to be settled and compared, in the order it asked.
+    Asks,
+}
+
 pub(super) fn compare(
+    pinned: &Pinned,
+    disclosure: &MemoDisclosure,
+    recorded: &RecordedReads,
+    old: &ReadView,
+    selection: &ReadsToCompare,
+) -> Result<Compared, Error> {
+    // A branch frontier selects direct comparisons only. Even when it
+    // selected no edges, an answer with children still owes validation.
+    if !same_direct(pinned, disclosure, recorded, old, selection)? {
+        return Ok(Compared::Moved);
+    }
+    Ok(if recorded.asked() {
+        Compared::Asks
+    } else {
+        Compared::Same
+    })
+}
+
+fn same_direct(
     pinned: &Pinned,
     disclosure: &MemoDisclosure,
     recorded: &RecordedReads,
@@ -231,7 +169,9 @@ pub(super) fn compare(
     pinned.core.readings.lock()?.compared += worth_id::usize_to_u64(selected.len());
     for read in selected {
         match read {
-            Read::Asked { .. } => continue,
+            // The direct selection above excludes child edges. Fail closed
+            // if a future selector hands one to the direct comparator.
+            Read::Asked { .. } => return Ok(false),
             Read::Resolution(name, selection) => {
                 if !old.same_resolution(new, *name, selection)? {
                     return Ok(false);
@@ -358,35 +298,4 @@ pub(super) fn compare(
     }
     Ok(columns.unchanged(old, new, page)?
         && super::predicates::valid(pinned, disclosure, old, predicates)?)
-}
-
-pub(super) fn preview(
-    pinned: &Pinned,
-    disclosure: &MemoDisclosure,
-    identity: [u8; 32],
-) -> Result<Option<Arc<Cached>>, Error> {
-    let key = disclosure.key(identity);
-    let mut tried = Vec::new();
-    loop {
-        let Some(private) = pinned.core.rel.readings().lock()?.preview(&key, &tried) else {
-            return Ok(None);
-        };
-        let (id, basis) = private.candidate();
-        tried.push(id);
-        let Some(cached) = pinned.core.memo.lock()?.peek(id) else {
-            continue;
-        };
-        let Some(old) = keys::previous(pinned, disclosure, basis)? else {
-            continue;
-        };
-        let (reads, built) = private.advance(&old.view, &disclosure.view)?;
-        if built {
-            pinned.core.readings.lock()?.preview_diffs += 1;
-        }
-        if record::installed(pinned, &cached.reads)
-            && compare(pinned, disclosure, &cached.reads, &old.view, &reads)?
-        {
-            return Ok(Some(cached));
-        }
-    }
 }

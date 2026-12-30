@@ -1,13 +1,38 @@
 //! `why_derived` follows a settled row through the keyed children that led
 //! to it, up to the root of its producer.
 use super::*;
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::SaveOnce;
 use std::collections::BTreeSet;
-use worth_query_host::{
-    Ability, CausalBudget, EntityId, Grant, GrantTarget, Reading, Rights, ScopeKey,
-};
+use worth_query_host::{Ability, CausalBudget, EntityId, Grant, GrantTarget, Rights, ScopeKey};
 
 const HIDDEN: ScopeKey = ScopeKey::__from_raw_storage(0x7001);
+
+/// The paths of `root` at one place, counted for a container that shows them.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "assembly.placed_at")]
+pub struct PlacedAt {
+    root: EntityRef<Root>,
+    at: i64,
+    shown_on: EntityRef<Container>,
+}
+
+impl WorthQuestion for PlacedAt {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.shown_on.id())
+    }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "assembly.placed", evaluation = fresh, question = PlacedAt, publishes = Container::SIZE, output = u64, reads(PlacedPath::ROOT))]
+pub struct Placed;
+
+pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {
+    home.recipe::<Placed>(|reads, asked| {
+        let probe = IndexProbe::overlapping_in(asked.root, area(asked.at))?;
+        let (rows, _) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
+        Ok(worth_id::usize_to_u64(rows.len()))
+    })
+}
 
 #[test]
 fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
@@ -45,16 +70,14 @@ fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
         .unwrap()
         .executed()
         .unwrap();
-    let probe = IndexProbe::overlapping_in(root, area(60)).unwrap();
-    let asked = Reading::for_rows(b"placed", &[])
-        .with_queries()
-        .publishes(summary, Container::SIZE);
+    let asked = PlacedAt {
+        root,
+        at: 60,
+        shown_on: summary,
+    };
     let explained = |who: EntityId, hits: u64| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let found = home.save::<Missing>(&pin, asked, |reads, _| {
-            let (rows, _) = reads.settled::<ProjectedAreas>(&probe)?.into_parts();
-            Ok(worth_id::usize_to_u64(rows.len()))
-        });
+        let found = home.save::<Placed>(&pin, asked.clone());
         assert_eq!(found.unwrap(), hits);
         let budget = CausalBudget {
             max_depth: 16,

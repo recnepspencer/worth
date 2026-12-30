@@ -35,7 +35,7 @@ impl ProducerRegistry {
             }
         }
         if !decl.is_required() {
-            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with JobContext::produce"));
+            return Err(Error::unsupported(name, "only a required producer settles in the commit; memoize a fresh one with JobContext::ask"));
         }
         if decl.subject_entity().as_ref() != Some(subject) {
             return Err(Error::unsupported(

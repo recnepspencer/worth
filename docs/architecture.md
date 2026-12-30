@@ -1000,7 +1000,7 @@ Inspection never publishes a revision or wakes subscribers.
   continues through their readers. Backward inspection follows the child's
   source record to the disclosed writer. A required output with no public
   field contributes its disclosed inputs.
-- A persisted reading can name its output with `Reading::publishes`.
+- A recipe can name its output with `publishes` and `WorthQuestion::about`.
   Inspection visits metadata one memo at a time without loading the
   output. Named readings store packed row, aspect and child references.
   Their inputs include direct field reads and returned query and spatial
@@ -1058,7 +1058,7 @@ Inspection never publishes a revision or wakes subscribers.
   fence. The spine checks entry for the reader, direct-write authority for
   the principal without a purpose, and the new target's reachability before
   changing the home tag row. A stale comparison reveals no competing id.
-- `Home::produce_persisted` explicitly persists a reusable producer reading
+- `MemoWriter::ask` explicitly persists a reusable producer reading
   for a snapshot of that home. The spine memo row binds the full recipe,
   program version, disclosure posture and footprint to the producing commit
   and output. Nonempty direct footprints also bind the relation epoch.
@@ -1069,7 +1069,7 @@ Inspection never publishes a revision or wakes subscribers.
   recorded observations through the saved and current views. A match
   installs a resident graph node. Publication tracks subsequent crossings
   on that branch. Losing the base commit costs a recomputation. Ordinary
-  `JobContext::produce` remains a read with a resident cache.
+  `JobContext::ask` remains a read with a resident cache.
 - Gesture adoption can carry persisted readings to the parent. While a
   gesture is open, the host keeps bounded pairs of gesture and parent slot
   keys. Only after successful adoption does it compare the saved observations

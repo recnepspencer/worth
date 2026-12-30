@@ -4,11 +4,11 @@ adopted_answer_is_fresh, carried_child_is_fresh and adoption_is_noninterfering.
 Assumptions: the view supplies a deterministic disclosed projection. A raw
 crossing can change work even when disclosed content is equal. A producer
 reads only what it recorded (Computed), which Confined enforces, and a parent
-records what its children did, which Evidence::merge does.
+records the answers it received in Engine::below.
 Modeled Rust paths: crates/worth-query-host/src/read/memo/dependencies.rs
-resident, compare and fork, crates/worth-query-host/src/read/memo/previewed.rs
-candidate and adopt, crates/worth-query-host/src/read/memo/nested.rs find,
-crates/worth-query-host/src/disclose/pinned/kept.rs release_kept, and
+compare, crates/worth-query-host/src/read/memo/engine/recall.rs
+resident, forked, candidate and adopted,
+crates/worth-query-host/src/home/pinned/kept.rs release_kept, and
 crates/worth-query-host/src/memo/store.rs MemoStats.
 Unmodeled Rust paths: grant evaluation, IO failures, waiting, which preview
 the budget lets go of first, and witnesses, which WitnessProjection models.

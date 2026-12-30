@@ -23,7 +23,7 @@ use super::delta::RowDelta;
 use super::fold::{Bucket, Fold};
 use super::{demand::Demand, Changes};
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
-use crate::disclose::Pinned;
+use crate::home::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Mark};
 use crate::kernel::plan_poll;
 use crate::query::{self, Matcher, QueryPage, Serves};

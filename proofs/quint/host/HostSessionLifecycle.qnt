@@ -76,7 +76,7 @@
 //      watch and a snapshot pinned before it, and an edit re-decides only what its
 //      row version keys: `Core::open_view`
 //      (crates/worth-query-host/src/home/fenced.rs), `Pinned::posture`
-//      (crates/worth-query-host/src/disclose/pinned.rs). Mutant
+//      (crates/worth-query-host/src/home/pinned.rs). Mutant
 //      `RelationMoveSkipsWatchOrPin` leaves the epoch out and keeps the pinned
 //      commit's edges.
 //   A3 The posture is derived from the very rows the served view reads, with
@@ -87,7 +87,7 @@
 //      `IndeterminateSkipsPostureAdvance` keeps the posture apart from the
 //      view. It trusts hits under the last committed posture even when
 //      Home::check_health (crates/worth-home/src/release.rs) refuses
-//      to issue the view needed by PinnedCore::resolve.
+//      to issue the view needed by Engine::settle.
 //   A4 A live page evaluates nothing before its first poll, and a poll after
 //      its principal's posture moved evaluates at once whatever the pace holds:
 //      `Live::poll` (crates/worth-query-host/src/live/page.rs) plans the poll
@@ -148,8 +148,8 @@
 //   crates/worth-query-host/src/home/fenced.rs: Core::open_view
 //   crates/worth-relational/src/view/posture.rs: ReadView::posture
 //   crates/worth-relational/src/commit/relation.rs: relation_epoch
-//   crates/worth-query-host/src/disclose/pinned.rs: Pinned::posture, view
-//   crates/worth-query-host/src/read/memo/mod.rs: JobContext::produce
+//   crates/worth-query-host/src/home/pinned.rs: Pinned::posture, view
+//   crates/worth-query-host/src/read/memo/asking.rs: JobContext::ask
 //   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
 //   crates/worth-query-host/src/live/admitted.rs: Admitted::update
 //   crates/worth-query-host/src/live/fold.rs: Fold
@@ -171,9 +171,9 @@
 // Unmodeled Rust paths (outside this model's boundary):
 //   groups, delegation chains and branch-scoped lanes (proved in
 //   proofs/lean/HostSoundness/PostureSoundness.lean); memo budget eviction
-//   (`MemoStore::record` in crates/worth-query-host/src/memo/store.rs, which
+//   (`MemoStore::record` in crates/worth-query-host/src/memo/resident.rs, which
 //   only drops entries past the budget); paged footprint diffs
-//   (crates/worth-query-host/src/read/memo/keys.rs); window delivery (separate
+//   (crates/worth-query-host/src/read/memo/asking.rs); window delivery (separate
 //   WatchDelivery projection below); field-level withholding and secrets; tier-one
 //   producers (proved in Tier1Exposure.lean); merges beyond a preview of Alice's
 //   own draft; effect leases, retries and the driver's own crash

@@ -5,6 +5,7 @@ use super::initial_owner::grants;
 use super::{
     config, in_directory, open, refused, CreateOnly, Drive, ExistingOnly, FsMedia, Home, Path, HOME,
 };
+use crate::suite::fixture::sized;
 use worth_query_host::{GrantTarget, Rights};
 use worth_store::{Durability, Store, StoreConfig};
 
@@ -15,7 +16,7 @@ fn store(path: &Path) -> (Store, worth_store::Recovery) {
 fn incarnation(name: &str, rights: &[(GrantTarget, Rights)]) -> Vec<u8> {
     let mut payload = Vec::new();
     in_directory(name, |path| {
-        let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
             .initial_owner(b"creator", rights.iter().copied())
             .open()
             .unwrap();
@@ -125,7 +126,7 @@ fn replay_requires_strict_grant_order_and_distinct_targets() {
 fn a_missing_or_unknown_fork_class_refuses_open_before_any_write() {
     let mut log = Vec::new();
     in_directory("fork-class", |path| {
-        let (home, _) = Home::<Drive>::directory(path, CreateOnly, config(HOME))
+        let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
             .initial_owner(b"creator", grants())
             .open()
             .unwrap();

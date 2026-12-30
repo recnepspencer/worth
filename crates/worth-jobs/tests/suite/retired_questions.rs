@@ -15,8 +15,8 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Ability, AnswerQuestion, Confined, Draft, Grant, GrantTarget, Home, IndexProbe, ManualClock,
-    PurposeId, RamDisk, RamMedia, Rights, Run, Session, Standing, Timestamp, MAIN,
+    Ability, Confined, Draft, Grant, GrantTarget, Home, IndexProbe, ManualClock, PurposeId,
+    RamDisk, RamMedia, Rights, Run, Session, Standing, Timestamp, MAIN,
 };
 
 type Host<T> = Result<T, worth_query_host::Error>;
@@ -39,37 +39,52 @@ pub struct Stacked;
 
 /// What a pallet weighs.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.weight", evaluation = fresh, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[worth(producer = "yard.scale", evaluation = fresh, question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+pub struct Scale;
+
+#[derive(WorthProducer)]
+#[worth(producer = "yard.weight", uses(Scale), question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
 pub struct Weight;
 
 /// How many pallets are stacked on it.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.load", evaluation = fresh, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
+#[worth(producer = "yard.load", question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
 pub struct Load;
 
 /// How many pallets stand at the gate.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.gate", evaluation = fresh, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
+#[worth(producer = "yard.gate", question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
 pub struct Gate;
 
-impl AnswerQuestion<Yard> for Weight {
-    type Subject = Pallet;
-    fn evaluate(r: &Confined<'_, Yard>, pallet: EntityRef<Pallet>) -> Host<u64> {
+impl Scale {
+    fn evaluate(
+        r: &Confined<'_, Yard, Self>,
+        pallet: &EntityRef<Pallet>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let pallet = *pallet;
         Ok(r.field(pallet, Pallet::WEIGHT)?.present().unwrap_or(0))
     }
 }
 
-impl AnswerQuestion<Yard> for Load {
-    type Subject = Pallet;
-    fn evaluate(r: &Confined<'_, Yard>, pallet: EntityRef<Pallet>) -> Host<u64> {
+impl Load {
+    fn evaluate(
+        r: &Confined<'_, Yard, Self>,
+        pallet: &EntityRef<Pallet>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
+        let pallet = *pallet;
         let load = r.neighbors_in::<Stacked>(pallet, 8)?;
         Ok(u64::try_from(load.len()).unwrap_or(u64::MAX))
     }
 }
 
-impl AnswerQuestion<Yard> for Gate {
-    type Subject = Pallet;
-    fn evaluate(r: &Confined<'_, Yard>, _: EntityRef<Pallet>) -> Host<u64> {
+impl Gate {
+    fn evaluate(
+        r: &Confined<'_, Yard, Self>,
+        _: &EntityRef<Pallet>,
+    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    {
         let window = SpatialBox::new([0.; 2], [2.; 2])?;
         let near = r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?;
         Ok(u64::try_from(near.len()).unwrap_or(u64::MAX))
@@ -124,7 +139,7 @@ worth_program! {
     indexes: [Areas],
     records: [JobRun],
     actions: [Shift],
-    producers: [Weight, Load, Gate],
+    producers: [Scale, Weight, Load, Gate],
     effects: [JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -147,6 +162,13 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let media = RamMedia::new(&RamDisk::new());
         let (home, _) = Home::<Yard>::builder(media, config(HOME, &clock))
+            .recipe::<Scale>(Scale::evaluate)
+            .recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
+                worth_query_decl::Answer::Answered(value) => Ok(value),
+                worth_query_decl::Answer::Declined(never) => match never {},
+            })
+            .recipe::<Load>(Load::evaluate)
+            .recipe::<Gate>(Gate::evaluate)
             .admit_answer::<Weighed>(|_, _, _, _| Ok(()))
             .admit_answer::<Inspected>(|_, _, _, _| Ok(()))
             .admit_answer::<Cleared>(|_, _, _, _| Ok(()))
@@ -210,7 +232,6 @@ impl World {
     where
         J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet>,
-        <J::Answer as WorthAnswer>::Question: AnswerQuestion<Yard, Subject = Pallet>,
         Shift: worth_query_decl::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
@@ -252,7 +273,6 @@ impl World {
     where
         J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet, Value = u64>,
-        <J::Answer as WorthAnswer>::Question: AnswerQuestion<Yard, Subject = Pallet>,
         Shift: worth_query_decl::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>

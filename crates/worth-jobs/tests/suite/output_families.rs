@@ -14,8 +14,8 @@ use worth_query_decl::{
     WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    AnswerQuestion, AnswerRejection, Confined, PurposeId, ReclaimLimits, Run, Session, Standing,
-    UploadedParts, Work,
+    AnswerRejection, Confined, PurposeId, ReclaimLimits, Run, Session, Standing, UploadedParts,
+    Work,
 };
 
 pub(super) type Body = InlineBytes<4194304>;
@@ -38,18 +38,23 @@ pub enum Flawed {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.grid", evaluation = fresh, output = Cells, refusal = Flawed,
+#[worth(producer = "desk.grid", question = EntityRef<Quote>, evaluation = fresh, output = Cells, refusal = Flawed,
         reads(Quote::{WANTED, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
         memo(Quote::WANTED, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
 pub struct Grid;
 
-impl AnswerQuestion<Desk> for Grid {
-    type Subject = Quote;
-    fn evaluate(
-        r: &Confined<'_, Desk>,
-        quote: EntityRef<Quote>,
-    ) -> Result<Cells, worth_query_host::Error> {
+impl Grid {
+    pub(crate) fn evaluate<P>(
+        r: &Confined<'_, P, Self>,
+        quote: &EntityRef<Quote>,
+    ) -> Result<Cells, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    where
+        P: worth_query_decl::Declares<worth_query_decl::Entity, Quote>
+            + worth_query_decl::Declares<worth_query_decl::Entity, super::worker_control::Artifact>
+            + worth_query_decl::Declares<worth_query_decl::Entity, super::input_blobs::Restricted>,
+    {
+        let quote = *quote;
         let wanted = r.field(quote, Quote::WANTED)?.present();
         let wanted = wanted.ok_or(worth_query_host::Error::NotFound(quote.id()))?;
         Ok(Cells {

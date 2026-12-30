@@ -1,9 +1,9 @@
-//! The lawful uses beside the fences on lent work, memo doors and counters.
+//! The lawful uses beside the fences on lent work, questions and counters.
 use super::declared::*;
-use worth_query_decl::{EntityRef, NoRefusal};
+use worth_query_decl::{Answer, EntityRef, NoRefusal};
 use worth_query_host::{
-    ChargedBytes, Demanded, Diagnostics, Error, Home, JobContext, ProducerReads, ProducerStats,
-    ProducerStop, Reading,
+    ChargedBytes, Confined, Demanded, Diagnostics, Error, Home, JobContext, PinnedSnapshot,
+    PreviewSnapshot, ProducerReads, ProducerStats, ProducerStop,
 };
 
 #[test]
@@ -20,23 +20,43 @@ fn a_producer_may_read_and_charge_inside_its_lent_work() {
     let _ = cost;
 }
 
+type Price64 = Answer<i64, NoRefusal>;
+
 #[test]
-fn a_job_demands_memos_and_lends_them_its_work() {
-    fn demand(home: &Home<Jobs>, job: &JobContext<'_, Jobs>) -> Result<i64, Demanded<NoRefusal>> {
-        let whole = Reading::whole_tables(b"whole");
-        let resident = job.produce::<Cost>(whole, |_, work| {
-            work.charge(1, ChargedBytes::ZERO)?;
-            Ok(1)
-        })?;
-        let durable = home.produce_persisted::<Cost>(job, whole, |memo, _| {
-            memo.with_work(|_, work| {
-                work.charge(1, ChargedBytes::ZERO)?;
-                Ok(1)
-            })
-        })?;
-        Ok(resident + durable)
+fn a_job_asks_a_declared_recipe_and_the_writer_saves_its_answer() {
+    fn ask(
+        home: &Home<Jobs>,
+        pin: &PinnedSnapshot<Jobs>,
+        job: &JobContext<'_, Jobs, PinnedSnapshot<Jobs>>,
+        shown: &JobContext<'_, Jobs, PreviewSnapshot<'_, Jobs>>,
+        task: EntityRef<Task>,
+    ) -> Result<[Price64; 4], Error> {
+        Ok([
+            pin.ask::<Price>(&task)?,
+            job.ask::<Price>(&task)?,
+            home.memo_writer().ask::<Price>(job, &task)?,
+            shown.ask::<Price>(&task)?,
+        ])
     }
-    let _ = demand;
+    let _ = ask;
+}
+
+#[test]
+fn a_recipe_asks_what_it_uses_and_charges_inside_its_lent_work() {
+    fn bill(
+        c: &Confined<'_, Jobs, Bill>,
+        tasks: &[EntityRef<Task>],
+    ) -> Result<Vec<Price64>, Demanded<NoRefusal>> {
+        c.with_work(|_, work| {
+            work.charge(1, ChargedBytes::ZERO)?;
+            Ok(())
+        })?;
+        for task in tasks {
+            c.ask::<Price>(task)?;
+        }
+        c.ask_each::<Price>(tasks)
+    }
+    let _ = bill;
 }
 
 #[test]

@@ -11,7 +11,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, RebacPolicy,
     WorthAction, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
-use worth_query_host::{AnswerQuestion, Confined, Draft, HomeBuilder, HomeId, PurposeId, ScopeKey};
+use worth_query_host::{Confined, Draft, HomeBuilder, HomeId, PurposeId, ScopeKey};
 
 pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
 pub const IDP: HomeId = HomeId::from_bytes([62; 16]);
@@ -47,16 +47,22 @@ pub struct OrderRef {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "mart.ticketing", evaluation = fresh, output = OrderRef, reads(Due::ORDER),
+#[worth(producer = "mart.ticketing", question = EntityRef<Due>, evaluation = fresh, output = OrderRef, reads(Due::ORDER),
         memo(Due::ORDER))]
 pub struct Ticketing;
 
-impl AnswerQuestion<Mart> for Ticketing {
-    type Subject = Due;
-    fn evaluate(
-        r: &Confined<'_, Mart>,
-        due: EntityRef<Due>,
-    ) -> Result<OrderRef, worth_query_host::Error> {
+impl Ticketing {
+    fn evaluate<P>(
+        r: &Confined<'_, P, Self>,
+        due: &EntityRef<Due>,
+    ) -> Result<
+        OrderRef,
+        worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>,
+    >
+    where
+        P: worth_query_decl::Declares<worth_query_decl::Entity, Due>,
+    {
+        let due = *due;
         let order = r.field(due, Due::ORDER)?.present();
         let order = order.ok_or(worth_query_host::Error::NotFound(due.id()))?;
         Ok(OrderRef { order })
@@ -79,10 +85,17 @@ pub struct Filing {
 pub struct Filings;
 
 /// `builder` with the market's check of a filing: every sequence will do.
-pub fn checked<P: WorthProgram + Declares<Entity, Filing>>(
+pub fn checked<
+    P: WorthProgram
+        + Declares<Entity, Filing>
+        + Declares<Entity, Due>
+        + Declares<worth_query_decl::Producer, Ticketing>,
+>(
     builder: HomeBuilder<P>,
 ) -> HomeBuilder<P> {
-    builder.admit_answer::<Filing>(|_, _, _, _| Ok(()))
+    builder
+        .recipe::<Ticketing>(Ticketing::evaluate)
+        .admit_answer::<Filing>(|_, _, _, _| Ok(()))
 }
 
 #[derive(WorthSchema)]

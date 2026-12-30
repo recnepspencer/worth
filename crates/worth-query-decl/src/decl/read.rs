@@ -10,6 +10,10 @@ pub enum Read {
     Outgoing(&'static RelationDecl),
     Incoming(&'static RelationDecl),
     Uses(&'static str, &'static str),
+    /// An installed question another recipe may ask.
+    Asks(&'static str),
+    /// A relation fold read as its whole summary.
+    Folds(&'static str),
     Probes(&'static IndexDecl),
     Names(&'static NamingSchemeDecl),
     Linked(&'static LinkedInput),
@@ -67,8 +71,12 @@ impl Read {
             Self::Reaches(r) => [Some(r.over().name()), None, None],
             Self::Rank(rank, owner) => [Some(rank.row()), Some(owner.row()), None],
             Self::Linked(l) => [Some(l.relation().from()), None, None],
-            // A fold supplies its summary, never the rows beneath it.
-            Self::Includes(_) | Self::Departing(_) | Self::Reduces(_) => [None; 3],
+            // A summary or a child's answer supplies itself, never the rows beneath it.
+            Self::Includes(_)
+            | Self::Departing(_)
+            | Self::Reduces(_)
+            | Self::Asks(_)
+            | Self::Folds(_) => [None; 3],
         }
     }
 

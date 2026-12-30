@@ -101,7 +101,9 @@ pub use diagnostics::{
 pub use disclose::{DisclosedEntity, FieldRevision, IndexProbe};
 pub use effects::{HomeEffectLedger, HomeWorkerBuilder, WorthEffect};
 pub(crate) use error::Unknown;
-pub use error::{CursorRefusal, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer};
+pub use error::{
+    CursorRefusal, Demanded, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer,
+};
 pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
 pub use home::{
@@ -138,13 +140,11 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerQuestion, AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, Demanded,
-    DisplayProducer, DisplayQuestion, Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket,
-    MemoWriter, NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, Reading,
-    RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk,
-    WalkRelation,
+    AnswerRef, BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion,
+    Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch, Picked,
+    PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown,
+    SnapshotRead, Standing, Walk, WalkRelation,
 };
-pub use schema::RecipeContext;
 pub use schema::{PairStats, PathStats, UndecidedReason};
 pub use session::{
     reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,
@@ -154,7 +154,6 @@ pub use session::{
     Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, SignedMergePlan,
     SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
 };
-pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,

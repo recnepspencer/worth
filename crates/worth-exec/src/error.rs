@@ -18,6 +18,8 @@ pub enum Error {
     WorkCeilingReached { ceiling: u64 },
     /// A charge would take the charged bytes past the budget's ceiling.
     ByteCeilingReached { ceiling: u64 },
+    /// The system granted no thread to carry a deep descent on.
+    StackUnavailable,
     /// A charge would pass a nested scope's ceiling. The stop is local to
     /// that scope: the request's token and budget are untouched and the
     /// work around the scope may go on.
@@ -49,6 +51,7 @@ impl Error {
             Self::Cancelled => ExecutionStop::Cancelled,
             Self::TimedOut => ExecutionStop::TimedOut,
             Self::InvalidReading
+            | Self::StackUnavailable
             | Self::WorkCeilingReached { .. }
             | Self::ByteCeilingReached { .. } => ExecutionStop::BudgetExceeded,
             Self::NestedBudgetExceeded(_) => ExecutionStop::NestedBudgetExceeded,
@@ -61,6 +64,9 @@ impl fmt::Display for Error {
         match self {
             Self::InvalidReading => formatter.write_str("meter demand is below spend"),
             Self::WorkerPanicked { index } => write!(formatter, "the worker evaluating item {index} panicked"),
+            Self::StackUnavailable => formatter.write_str(
+                "the system granted no thread to carry the descent on; ask to a lesser depth or retry",
+            ),
             Self::Cancelled => formatter.write_str("the work was cancelled by its requester"),
             Self::TimedOut => formatter.write_str(
                 "the work passed its requester's deadline; raise the deadline or narrow the request",

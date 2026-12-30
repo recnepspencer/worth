@@ -1,14 +1,15 @@
 //! The case producer receives the references issued by the asking session.
-use super::super::fixture::{budget, config_at};
+use super::super::fixture::{budget, config_at, SCOPE};
 use crate::suite::one_job::on_pin;
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_program, Ability, BranchAuthorization, Declares, EntityRef, ExactSum, FoldLaw, Producer,
+    QuorumExpr, RebacPolicy, Reduced, WorthAction, WorthFold, WorthProducer, WorthRecipe,
+    WorthSchema,
 };
 use worth_query_host::{
     Acted, ActionPlan, AnswerRef, CancellationSource, Draft, Error, Home, ManualClock, RamDisk,
-    RamMedia, Reading, Run, Session, Timestamp,
+    RamMedia, Run, Session, Timestamp,
 };
 
 #[derive(WorthSchema)]
@@ -38,11 +39,9 @@ pub struct Basis {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Part))]
+#[worth(action = "release.edit", writes(Part, Station))]
 pub struct Edit {}
 
-/// Reading links observes their endpoint table too. Parts are edited by
-/// these tests, so links join stations and only an epoch can retire them.
 #[derive(WorthSchema)]
 #[worth(entity = "release.station")]
 pub struct Station {
@@ -50,15 +49,26 @@ pub struct Station {
 }
 
 #[derive(WorthSchema)]
-#[worth(relation = "release.link", from = Station, to = Station)]
+#[worth(relation = "release.link", from = Station, to = Station, acyclic)]
 pub struct Link;
 
+/// The stations joined below one.
+#[derive(WorthFold)]
+#[worth(fold = "release.joined", along = Link, node(Station::NAME), summary = ExactSum<u8>)]
+pub struct Joined;
+impl FoldLaw for Joined {
+    fn node(_: JoinedNode) -> ExactSum<u8> {
+        ExactSum::of(1)
+    }
+}
+
+/// Whether links join anything for a part, none of which is of it.
 #[derive(WorthProducer)]
-#[worth(producer = "release.links", evaluation = fresh, output = u64, outgoing(Link))]
+#[worth(producer = "release.links", evaluation = fresh, question = EntityRef<Part>, publishes = Part::EVIDENCE, output = u64, folds(Joined))]
 pub struct Links;
 
 #[derive(WorthProducer)]
-#[worth(producer = "release.analyze", evaluation = fresh, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
+#[worth(producer = "release.analyze", evaluation = fresh, question = EntityRef<Part>, publishes = Part::EVIDENCE, output = u64, memo(Part::ANALYSIS), reads(Part::ANALYSIS))]
 pub struct Analyze;
 
 #[derive(WorthProducer)]
@@ -79,7 +89,7 @@ pub struct Release {
 
 worth_program! {
     pub struct Plant;
-    name: "release", entities: [Part, Station], relations: [Link], actions: [Edit, Release], producers: [Analyze, Links],
+    name: "release", entities: [Part, Station], relations: [Link], folds: [Joined], actions: [Edit, Release], producers: [Analyze, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -137,6 +147,17 @@ pub(super) fn open(
             }
             Ok(case)
         })
+        .recipe::<Analyze>(|reads, row| {
+            let analysis = reads.field(*row, Part::ANALYSIS)?.present();
+            Ok(analysis.ok_or(Error::NotFound(row.id()))?)
+        })
+        .recipe::<Links>(|reads, _| {
+            let station = EntityRef::keyed(SCOPE, b"first");
+            Ok(match reads.folded::<Joined>(station)? {
+                Reduced::Complete(_) => 2,
+                Reduced::Undisclosed => 1,
+            })
+        })
         .open()
         .unwrap()
         .0
@@ -152,24 +173,30 @@ pub(super) fn edit<T>(
         .0
 }
 
+/// Founds the station [`Links`] folds from.
+pub(super) fn found_first(draft: &mut Draft<'_, Plant, Edit>) -> Result<(), Error> {
+    let station = Station { name: 1 };
+    draft
+        .in_scope(SCOPE)
+        .insert_keyed(b"first", station)
+        .map(drop)
+}
+
 pub(super) fn ask(user: &User, row: Row) -> AnswerRef {
-    let ids = [row.id()];
-    let reading = Reading::for_rows(b"inspection", &ids).publishes(row, Part::EVIDENCE);
-    let (_, line) = on_pin(&user.pin().unwrap(), |job| {
-        job.record_answer_line::<Analyze>(reading, |reads, _| {
-            Ok(reads.field(row, Part::ANALYSIS)?.present().unwrap())
-        })
-    })
-    .unwrap();
-    publish(user, row, line)
+    recorded::<Analyze>(user, row)
 }
 
 pub(super) fn ask_links(user: &User, row: Row) -> AnswerRef {
-    let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
-    let (_, line) = on_pin(&user.pin().unwrap(), |job| {
-        job.record_answer_line::<Links>(reading, |_, _| Ok(1))
-    })
-    .unwrap();
+    recorded::<Links>(user, row)
+}
+
+fn recorded<W>(user: &User, row: Row) -> AnswerRef
+where
+    Plant: Declares<Producer, W>,
+    W: WorthRecipe<Question = Row>,
+{
+    let pin = user.pin().unwrap();
+    let (_, line) = on_pin(&pin, |job| job.record_answer_line::<W>(&row)).unwrap();
     publish(user, row, line)
 }
 

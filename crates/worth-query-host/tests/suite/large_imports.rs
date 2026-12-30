@@ -1,16 +1,14 @@
 //! An import larger than one page of the comparison it causes moves the
 //! readings it touches and no other: what stays warm does not depend on
 //! how much else a commit wrote.
-use crate::suite::one_job::DemandOnce;
-use std::cell::Cell;
-
 use worth_query_decl::EntityRef;
-use worth_query_host::{Draft, EntityId, Error, Home, RamDisk, Reading, Session};
+use worth_query_host::{Draft, Error, Home, RamDisk, Session};
 
 use super::fixture::{principal, EDITOR};
+use super::one_job::{runs, AskOnce, SaveOnce};
 use super::ordered_demands::program::{
-    assembly, edit, height, open, report, request, solid, workers, Assembly, Board, By, Contact,
-    Edit, Kind, Measure, Report, Solid,
+    assembly, edit, observe, open, solid, workers, Assembly, Board, Contact, Edit, Gauge, Kind,
+    Measure, Report, Runs, Solid,
 };
 
 mod scale;
@@ -37,74 +35,60 @@ fn import(
     })
 }
 
-/// The board's parent on the head: whether it ran, its children's runs and
-/// its answer.
-fn observe(home: &Home<Assembly>, s: &Session<Assembly>, board: &Board) -> (u64, [u64; 10], u64) {
-    let mut parents = 0;
-    let answer = request(s, |ctx| {
-        Ok(home.produce_persisted::<Report>(ctx, report(), |c, _| {
-            parents += 1;
-            Ok(board.fan(c, By::Batch(ctx.work()))?)
-        })?)
-    })
-    .unwrap();
-    (parents, board.runs(), answer)
-}
-
 #[test]
 fn an_import_of_five_thousand_rows_reruns_only_the_readings_it_touches() {
     let disk = RamDisk::new();
-    let home = open(&disk, workers(4));
+    let runs = Runs::default();
+    let home = open(&disk, workers(4), &runs);
     let editor = principal(&home, "editor", EDITOR);
     let s = home.session(editor).unwrap();
-    let board = Board::new(&s);
-    let (_, runs, answer) = observe(&home, &s, &board);
-    assert_eq!(runs, [1; 10]);
+    let board = Board::new(&s, runs.clone());
+    let answer = home.save::<Report>(&s.pin().unwrap(), board.fan(true));
+    let answer = answer.unwrap();
+    assert_eq!(board.runs(), [1; 10]);
     import(&s, IMPORT, |_| Ok(()));
     // The durable answer alone, compared across the import from disk.
     drop(s);
     home.close().unwrap();
     drop(home);
-    let home = open(&disk, workers(4));
+    let home = open(&disk, workers(4), &runs);
     let s = home.session(editor).unwrap();
-    assert_eq!(observe(&home, &s, &board), (0, [0; 10], answer));
+    assert_eq!(observe(&home, &s, &board, true), (0, [0; 10], answer));
     // Touched inside a second import, two children rerun and six do not.
     import(&s, IMPORT, |d| {
         board.touch_in(d, Kind::EmptyRange)?;
         board.touch_in(d, Kind::Query)
     });
-    let (parents, runs, moved) = observe(&home, &s, &board);
+    let (parents, runs, moved) = observe(&home, &s, &board, true);
     assert_eq!((parents, runs), (1, [0, 0, 0, 1, 0, 0, 1, 0, 0, 0]));
     assert_ne!(moved, answer);
 }
 
-/// One reading per row, each on its own row alone; the rows whose reading ran.
-fn sweep(s: &Session<Assembly>, ids: &[EntityRef<Solid>]) -> Vec<EntityId> {
+/// One question per row, each about its own row alone. The rows whose recipe
+/// ran.
+fn sweep(
+    home: &Home<Assembly>,
+    s: &Session<Assembly>,
+    ids: &[EntityRef<Solid>],
+) -> Vec<EntityRef<Solid>> {
     let pin = s.pin().unwrap();
-    let ran = Cell::new(false);
-    let mut moved = Vec::new();
-    for &id in ids {
-        ran.set(false);
-        pin.ask_once::<Measure>(Reading::for_rows(b"alone", &[id.id()]), |c, _| {
-            ran.set(true);
-            Ok(height(c, id)?)
-        })
-        .unwrap();
-        moved.extend(ran.get().then(|| id.id()));
-    }
-    moved
+    let ran = |id| {
+        let ask = || pin.once::<Measure>(Gauge::Height(id)).unwrap();
+        runs::<_, Measure, _>(home, &pin, ask).1 > 0
+    };
+    ids.iter().copied().filter(|&id| ran(id)).collect()
 }
 
 #[test]
 fn a_change_beyond_the_first_page_of_a_comparison_still_moves_its_reading() {
-    let (_home, s) = assembly(workers(0));
+    let (home, s) = assembly(workers(0));
     let mut ids = edit(&s, |d| {
         (0..64)
             .map(|_| d.insert(solid(50., 9)))
             .collect::<Result<Vec<_>, _>>()
     });
     ids.sort_unstable();
-    assert_eq!(sweep(&s, &ids).len(), 64);
+    assert_eq!(sweep(&home, &s, &ids).len(), 64);
     let edited = [ids[0], ids[31], ids[63]];
     let imported = import(&s, IMPORT, |d| {
         (edited.iter()).try_for_each(|&id| d.set(id, Solid::HEIGHT, 8))
@@ -112,6 +96,6 @@ fn a_change_beyond_the_first_page_of_a_comparison_still_moves_its_reading() {
     // A comparison walks rows in identity order.
     let ahead = imported.iter().filter(|id| **id < ids[63]).count();
     assert!(ahead > 4_096, "only {ahead} changes precede the last edit");
-    assert_eq!(sweep(&s, &ids), edited.map(|id| id.id()));
-    assert!(sweep(&s, &ids).is_empty());
+    assert_eq!(sweep(&home, &s, &ids), edited);
+    assert!(sweep(&home, &s, &ids).is_empty());
 }

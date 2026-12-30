@@ -2,12 +2,16 @@
 //! protection silently refusing or open, never at its first use: a step-up
 //! action no issuer is bound to, or a reveal policy that trusts none.
 
+use crate::suite::fixture::cad;
+use crate::suite::fixture::sized;
 use worth_query_host::{CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::{clock, config, Cad, HOME};
 
 fn refusal(config: HomeConfig) -> Option<Error> {
-    Home::<Cad>::open(RamMedia::new(&RamDisk::new()), config).err()
+    cad(Home::<Cad>::builder(RamMedia::new(&RamDisk::new()), config))
+        .open()
+        .err()
 }
 
 #[test]
@@ -47,8 +51,10 @@ fn store_settings_are_validated_before_a_host_creates_media() {
     ] {
         let disk = RamDisk::new();
         let cfg = HomeConfig::from_store(invalid, clock(), CursorKey::new([7; 32]));
-        assert!(matches!(Home::<Drive>::open(RamMedia::new(&disk), cfg),
-            Err(Error::Store(error)) if matches!(*error, StoreError::InvalidConfig { .. })));
+        assert!(
+            matches!(sized(Home::<Drive>::builder(RamMedia::new(&disk), cfg)).open(),
+            Err(Error::Store(error)) if matches!(*error, StoreError::InvalidConfig { .. }))
+        );
         assert!(RamMedia::new(&disk).list("").unwrap().is_empty());
     }
 }
@@ -70,7 +76,9 @@ fn a_private_budget_replaces_a_shared_pool_and_preserves_store_policy_on_reopen(
         .cache_pool(pool.clone())
         .storage_budget(budget);
     {
-        let (home, _) = Home::<Cad>::open(RamMedia::new(&disk), cfg.clone()).unwrap();
+        let (home, _) = cad(Home::<Cad>::builder(RamMedia::new(&disk), cfg.clone()))
+            .open()
+            .unwrap();
         assert_eq!(home.storage().storage_budget(), budget);
         let editor = principal(&home, "editor", EDITOR);
         let session = home.session(editor).unwrap();
@@ -82,8 +90,12 @@ fn a_private_budget_replaces_a_shared_pool_and_preserves_store_policy_on_reopen(
         home.close().unwrap();
     }
     // A single-record batch cannot combine the incarnation with an action.
-    let (home, report) =
-        Home::<Cad>::open(RamMedia::new(&disk), cfg.cache_pool(pool.clone())).unwrap();
+    let (home, report) = cad(Home::<Cad>::builder(
+        RamMedia::new(&disk),
+        cfg.cache_pool(pool.clone()),
+    ))
+    .open()
+    .unwrap();
     assert!(report.writer_active);
     assert_eq!(home.storage().storage_budget(), pool.envelope());
 }

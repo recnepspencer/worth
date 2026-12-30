@@ -51,16 +51,15 @@ disallowed_methods = "deny"
 """
 
 LAWFUL = """use std::num::NonZeroU64;
-use worth_query_host::{CancellationSource, ExecutionBudget, Reading, ScopeKey};
+use worth_query_host::{CancellationSource, ExecutionBudget, ScopeKey};
 
 pub fn orders() -> ScopeKey { ScopeKey::named("orders") }
 
 pub fn lawful(rows: &[worth_query_host::EntityId]) -> (Option<u64>, bool, usize) {
     let budget = ExecutionBudget::bounded(NonZeroU64::MIN, NonZeroU64::MIN).work_units();
     let token = CancellationSource::new().token();
-    let reading = Reading::for_rows(b"in", rows);
     let worker = std::thread::current();
-    (budget, token.is_cancelled(), std::mem::size_of_val(&(reading, worker)))
+    (budget, token.is_cancelled(), std::mem::size_of_val(&(rows, worker)))
 }
 """
 

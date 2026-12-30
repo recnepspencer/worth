@@ -1,5 +1,32 @@
+use super::shop::{pages, probe};
 use super::*;
-use crate::suite::one_job::PersistOnce;
+use worth_query_decl::{WorthBinaryValue, WorthQuestion};
+use worth_query_host::EntityId;
+
+/// What the low solids or those in the region add up to, for a note.
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "shop.noting")]
+pub struct Noting {
+    on: EntityRef<Note>,
+    pages: bool,
+}
+
+impl WorthQuestion for Noting {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.on.id())
+    }
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "shop.noted", evaluation = fresh, question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT))]
+pub struct Noted;
+
+pub(super) fn noted(r: &Confined<'_, Shop, Noted>, asked: &Noting) -> Result<u64, Error> {
+    match asked.pages {
+        true => pages(r),
+        false => probe(r),
+    }
+}
 
 #[test]
 fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
@@ -16,12 +43,11 @@ fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
         ))
     });
     let pin = editor.pin().unwrap();
-    let reading = Reading::for_rows(b"probe", &[]).with_queries();
-    home.save::<Measure>(&pin, reading.publishes(spatial, Note::NUMBER), probe)
-        .unwrap();
-    home.save::<Measure>(&pin, reading.publishes(ordered, Note::NUMBER), pages)
-        .unwrap();
-    let inspect = |pin: &worth_query_host::PinnedSnapshot<Shop>| {
+    for (on, pages) in [(spatial, false), (ordered, true)] {
+        let noted = home.save::<Noted>(&pin, Noting { on, pages });
+        assert_eq!(noted.unwrap(), 3);
+    }
+    let inspect = |pin: &PinnedSnapshot<Shop>| {
         let budget = worth_query_host::CausalBudget {
             max_depth: 2,
             max_nodes: 10,

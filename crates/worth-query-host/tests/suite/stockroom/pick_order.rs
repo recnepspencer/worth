@@ -1,12 +1,13 @@
 //! A picker asks which tasks can precede its own cut.
 use crate::suite::fixture::{config, grant, principal, OWNER, VIEWER};
-use crate::suite::one_job::PersistOnce;
+use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, TopologicalRank,
-    WorthAction, WorthProducer, WorthReach, WorthRelation, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthProducer, WorthQuestion, WorthReach, WorthRelation,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, GrantTarget, Home, ProducerDefect, RamDisk, RamMedia, Reading, Run,
+    Acted, Draft, Error, GrantTarget, Home, HomeBuilder, ProducerDefect, RamDisk, RamMedia, Run,
     ScopeKey, Session, TraversalLimit,
 };
 
@@ -72,8 +73,13 @@ type Attempt = crate::suite::Unlisted<AttemptClaims>;
 #[derive(WorthProducer)]
 #[worth(includes(Attempt), producer="stock.ready", subject = PickTask, output=bool, rank=PickTask::RANK, owner=PickTask::WAVE, reads(PickTask::START), reaches(PickOrder, One))]
 pub struct Ready;
+/// Whether the first task comes before the second.
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "stock.precedes")]
+pub struct Precedes(Task, Task);
+impl WorthQuestion for Precedes {}
 #[derive(WorthProducer)]
-#[worth(producer="stock.order_answer", evaluation=fresh, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore))]
+#[worth(producer="stock.order_answer", evaluation=fresh, question=Precedes, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder))]
 pub struct Answer;
 
 worth_program! {
@@ -87,9 +93,15 @@ worth_program! {
 type Task = EntityRef<PickTask>;
 type Writer<'a> = Draft<'a, Stockroom, Edit>;
 
-fn open(disk: &RamDisk) -> Home<Stockroom> {
+/// Everything but the implementation of [`Ready`].
+fn builder(disk: &RamDisk) -> HomeBuilder<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(disk), config())
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
+        .recipe::<Answer>(|c, asked| Ok(c.reaches::<PickOrder>(asked.0, asked.1)?))
+}
+
+fn open(disk: &RamDisk) -> Home<Stockroom> {
+    builder(disk)
         .produce::<Ready>(|reads, id| {
             let Some(start) = reads.field(id, PickTask::START)? else {
                 return Ok(false);
@@ -177,8 +189,7 @@ fn exact_row_edge_and_depth_bounds_distinguish_closed_from_unfinished() {
 
 #[test]
 fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
-    let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
-        .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
+    let home = builder(&RamDisk::new())
         .produce::<Ready>(|reads, id| {
             let answer = reads.scoped::<Attempt>().reaches::<Unlisted>(id, id);
             assert!(answer.is_err());
@@ -202,8 +213,7 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
 
 #[test]
 fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
-    let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
-        .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
+    let home = builder(&RamDisk::new())
         .produce::<Ready>(|reads, id| {
             let Some(start) = reads.field(id, PickTask::START)? else {
                 return Ok(false);
@@ -340,39 +350,29 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
     });
     let ask = |home: &Home<Stockroom>| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        let mut runs = 0;
-        let result = home
-            .save::<Answer>(
-                &pin,
-                Reading::for_rows(b"order", &[]).with_dynamic_reads(),
-                |c, _| {
-                    runs += 1;
-                    Ok(c.reaches::<PickOrder>(v[0], v[2])?)
-                },
-            )
-            .unwrap();
-        (runs, result)
+        let ask = || home.save::<Answer>(&pin, Precedes(v[0], v[2])).unwrap();
+        runs::<_, Answer, _>(home, &pin, ask)
     };
-    assert_eq!(ask(&home), (1, false));
+    assert_eq!(ask(&home), (false, 1));
     drop(s);
     home.checkpoint().unwrap();
     home.close().unwrap();
     drop(home);
     let home = open(&disk);
     let s = home.session(who).unwrap();
-    assert_eq!(ask(&home), (0, false));
+    assert_eq!(ask(&home), (false, 0));
     // The reopened memo observed the target's rank, not its other fields.
     edit(&s, |w| w.set(v[2], PickTask::START, Some(v[0])));
-    assert_eq!(ask(&home), (0, false));
+    assert_eq!(ask(&home), (false, 0));
     edit(&s, |w| w.set(v[2], PickTask::RANK, 5));
-    assert_eq!(ask(&home), (1, false));
+    assert_eq!(ask(&home), (false, 1));
     let before = home.diagnostics().rank_reads();
     edit(&s, |w| w.relate::<AuthoredBefore>(v[3], v[4]));
     assert_eq!(home.diagnostics().rank_reads() - before, 2);
-    assert_eq!(ask(&home), (0, false));
+    assert_eq!(ask(&home), (false, 0));
     edit(&s, |w| w.relate::<AisleBefore>(v[1], v[2]));
-    assert_eq!(ask(&home), (1, true));
-    assert_eq!(ask(&home), (0, true));
+    assert_eq!(ask(&home), (true, 1));
+    assert_eq!(ask(&home), (true, 0));
 }
 
 mod scale {
@@ -505,8 +505,7 @@ fn seeded_link_and_unlink_sequence_agrees_with_transitive_closure() {
 
 #[test]
 fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
-    let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
-        .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
+    let home = builder(&RamDisk::new())
         .produce::<Ready>(|reads, id| {
             Ok(reads
                 .scoped::<Attempt>()

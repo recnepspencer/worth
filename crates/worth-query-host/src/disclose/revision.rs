@@ -7,7 +7,7 @@ use worth_query_decl::{FieldId, FieldType};
 use worth_relational::{DisclosedCommit, MergeDecision};
 use worth_value::Value;
 
-use super::Pinned;
+use crate::home::Pinned;
 use crate::{Error, PrincipalId, Timestamp, TransactionKind};
 
 /// One disclosed first-parent change, newest first in a history.

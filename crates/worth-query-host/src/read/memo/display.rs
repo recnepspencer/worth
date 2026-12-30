@@ -1,7 +1,10 @@
-//! A screen prepares one worker input through the producer recorder. The
-//! current claim owns that evidence independently of memo residency.
-use super::{dependencies, Call, Confined, Demanded, Inherited, MemoDisclosure, Reading};
-use crate::{disclose::Pinned, memo::Witness, DisclosureFingerprint, Error, Shown, Timestamp};
+//! A screen asks an installed question for one worker's input. The current
+//! claim owns that answer's evidence independently of memo residency.
+use super::dependencies::{self, Compared};
+use super::engine::{self, Mode, Settled};
+use super::{asking, disclosure, MemoDisclosure, Pinned};
+use crate::memo::Cached;
+use crate::{DisclosureFingerprint, Error, Shown, Timestamp};
 use std::{
     collections::BTreeSet,
     marker::PhantomData,
@@ -9,27 +12,20 @@ use std::{
 };
 use worth_exec::{CancellationToken, ExecutionStop};
 use worth_id::{CommitId, EntityId};
-use worth_query_decl::{
-    Declares, Entity, EntityRef, NoRefusal, Producer, WorthEntity, WorthProducer,
-};
-use worth_relational::RecordedReads;
+use worth_query_decl::{Answer, Declares, Entity, EntityRef, Producer, WorthEntity, WorthRecipe};
 use worth_signal::{
     Completion, GraphValue, Obligation, ObligationPool, ObligationTicket, Serving, Tick,
 };
 
-/// A fresh producer whose output supplies all inputs to a screen worker.
-/// Read through `reads`, including predicate windows that currently have no
-/// matches. The worker computes `Answer` solely from the prepared output.
+/// A question whose answer supplies all inputs to a screen worker. Its
+/// recipe reads through [`Confined`](crate::Confined), including predicate
+/// windows that currently have no matches. The worker computes `Answer`
+/// solely from the prepared output.
 // v2-guard: law-trait
-pub trait DisplayProducer: WorthProducer + Sized {
+pub trait DisplayProducer: WorthRecipe<Question = EntityRef<Self::Subject>> + Sized {
     type Program: Declares<Producer, Self> + Declares<Entity, Self::Subject>;
     type Subject: WorthEntity;
     type Answer: GraphValue;
-
-    fn read(
-        reads: &Confined<'_, Self::Program>,
-        subject: EntityRef<Self::Subject>,
-    ) -> Result<Self::Output, Error>;
 }
 
 /// The single-use completion right for one launch of this producer.
@@ -56,9 +52,9 @@ struct Question {
     posture: DisclosureFingerprint,
     view: Weak<Pinned>,
     from: CommitId,
-    reads: RecordedReads,
-    witnesses: Arc<BTreeSet<Witness>>,
-    deadlines: Arc<BTreeSet<EntityId>>,
+    /// The answer that prepared the worker, resting on what it was given at
+    /// `from`.
+    input: Arc<Cached>,
     until: Option<Timestamp>,
     // No claim means launch failed. Dropping it cancels even an escaped ticket.
     claim: Option<Obligation>,
@@ -99,6 +95,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
     ) -> Result<(), Error> {
         let old = self.current.take();
         let pinned = shown.pin().pinned()?;
+        let held = &shown.pin().inner.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         if let Some(mut prior) = old {
             if prior.carry(shown, subject.id(), &disclosure)? {
@@ -108,33 +105,24 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
             drop(prior);
         }
         super::persisted::reusable(Q::PRODUCER)?;
-        let rows = [subject.id()];
-        let reading = Reading::for_rows(&[], &rows)
-            .with_queries()
-            .with_dynamic_reads();
-        let work = pinned.core.admission_work();
-        let mut call = Call::new(&work, Inherited::default(), true);
-        call.enter(pinned, Q::PRODUCER, &reading)?;
-        let (_, input) = shown.pin().inner.compute(
-            Q::PRODUCER,
-            &disclosure,
-            reading,
-            &mut |inner| {
-                let reads = Confined::new(inner);
-                if !reads.exists(subject)? {
-                    return Err(Error::NotFound(subject.id()).into());
-                }
-                Ok::<_, Demanded<NoRefusal>>(Q::read(&reads, subject)?)
-            },
-            &mut call,
-        )?;
-        let evidence = call.evidence.into_inner();
-        if evidence.incomplete {
-            return Err(Error::ObservationUnavailable);
+        // Read through the offer itself, which then answers for the row.
+        if !pinned.origin().exists(subject.id())? {
+            return Err(Error::NotFound(subject.id()));
         }
-        let deadlines = evidence.deadline_rows;
-        let until = deadline(shown, &deadlines)?;
-        bind(pinned, &evidence.witnesses, &deadlines)?;
+        let work = pinned.core.admission_work();
+        let question = asking::encoded::<Q>(&subject)?;
+        let settled = engine::answer(held, &work, &question, Mode::Ask)?;
+        let cached = covered(settled)?;
+        let input = match asking::decoded::<Q>(&cached.value)? {
+            Answer::Answered(input) => input,
+            Answer::Declined(_) => {
+                return Err(Error::QuestionDeclined {
+                    recipe: Q::PRODUCER.name(),
+                });
+            }
+        };
+        let until = deadline(shown, &cached.deadline_rows)?;
+        bind(pinned, &cached)?;
         let (claim, ticket, stop) = self
             .pool
             .ask(UNTIMED)
@@ -143,11 +131,9 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
             subject: subject.id(),
             core: Arc::downgrade(&pinned.core),
             posture: disclosure.posture,
-            view: Arc::downgrade(&shown.pin().inner.pinned),
+            view: Arc::downgrade(held),
             from: pinned.commit(),
-            reads: evidence.session.finish(),
-            witnesses: evidence.witnesses,
-            deadlines,
+            input: cached,
             until,
             claim: None,
         });
@@ -224,15 +210,42 @@ impl Question {
         ) {
             return Ok(false);
         }
-        let unchanged = dependencies::unmoved(pinned, disclosure, self.from, &self.reads)?;
-        let until = deadline(shown, &self.deadlines)?;
-        if !crate::kernel::can_carry(unchanged, until == self.until) {
+        let held = &shown.pin().inner.pinned;
+        let reads = &self.input.reads;
+        let (unchanged, input) = match dependencies::unmoved(pinned, disclosure, self.from, reads)?
+        {
+            Compared::Moved => (false, self.input.clone()),
+            Compared::Same => (true, self.input.clone()),
+            Compared::Asks => {
+                let work = pinned.core.admission_work();
+                match engine::given(held, &work, reads, Mode::Ask)? {
+                    Some(given) => {
+                        let input = given.answers.under(&self.input, disclosure.commit());
+                        (true, Arc::new(input))
+                    }
+                    None => (false, self.input.clone()),
+                }
+            }
+        };
+        let until = deadline(shown, &input.deadline_rows)?;
+        let shown_still = pinned.origin().exists(subject)?;
+        if !crate::kernel::can_carry(unchanged && shown_still, until == self.until) {
             return Ok(false);
         }
-        bind(pinned, &self.witnesses, &self.deadlines)?;
-        self.view = Arc::downgrade(&shown.pin().inner.pinned);
+        bind(pinned, &input)?;
+        self.input = input;
+        self.view = Arc::downgrade(held);
         self.from = pinned.commit();
         Ok(true)
+    }
+}
+
+/// An answer whose evidence is complete, so a later display can tell when
+/// it stops holding.
+fn covered(settled: Settled) -> Result<Arc<Cached>, Error> {
+    match settled.covered {
+        true => Ok(settled.cached),
+        false => Err(Error::ObservationUnavailable),
     }
 }
 
@@ -244,26 +257,17 @@ fn deadline<P>(shown: &Shown<P>, rows: &BTreeSet<EntityId>) -> Result<Option<Tim
     Ok(selected.next_deadline()?)
 }
 
-// Install the producer's witness obligations on the offer itself so
+// Install the recipe's witness obligations on the offer itself so
 // acceptance and later releases observe changes in witness visibility.
 // Arm its deadlines without judging them. Refusing an expired offer here
 // would keep the caller from `accept`, which alone renews the display.
-fn bind(
-    pinned: &Pinned,
-    witnesses: &BTreeSet<Witness>,
-    rows: &BTreeSet<EntityId>,
-) -> Result<(), Error> {
+fn bind(pinned: &Pinned, input: &Cached) -> Result<(), Error> {
     let origin = pinned.origin();
-    let read = super::evidence::witnesses(
-        witnesses
-            .iter()
-            .map(|w| (w.entity, w.scope, (w.needed.0, &w.needed.1[..]))),
-    )
-    .ok_or(Error::ReleaseUnavailable)?;
+    let read = disclosure::witnesses(&input.witnesses).ok_or(Error::ReleaseUnavailable)?;
     if !origin.rely_on_witnesses(read)? {
         return Err(Error::ReleaseUnavailable);
     }
-    origin.collect_selected(rows.iter().copied())?;
+    origin.collect_selected(input.deadline_rows.iter().copied())?;
     release(pinned, None)
 }
 

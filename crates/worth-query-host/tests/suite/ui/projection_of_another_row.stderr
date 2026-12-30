@@ -9,7 +9,7 @@ error[E0308]: mismatched types
    = note: expected struct `EntityRef<Item>`
               found struct `EntityRef<Order>`
 note: method defined here
-  --> src/read/memo/footprint.rs
+  --> src/read/memo/confined.rs
    |
    |     pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
    |            ^^^^^^^

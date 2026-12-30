@@ -72,6 +72,12 @@ mod suite {
             let (flat, _) = flat
                 .produce::<Diameter>(diameter)
                 .produce::<Clearance>(clearance)
+                .recipe::<Quote>(|reads, &body| {
+                    Ok(cad_assembly::quote_bytes(
+                        reads.view(body)?.radius,
+                        reads.field(body, Body::COST)?,
+                    ))
+                })
                 .open()?;
             Ok(Self { composed, flat })
         }

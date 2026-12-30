@@ -1,5 +1,6 @@
 //! Conditional writes and the disclosed first-parent history they leave.
 
+use crate::suite::fixture::cad;
 use worth_query_host::{
     Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
     Run, RunKey, MAIN,
@@ -94,7 +95,8 @@ fn snapshot_diff_requires_one_home_principal_and_purpose() {
         CursorKey::new([1; 32]),
     );
     let config = config.action_issuer::<super::fixture::Invoice, _>(super::fixture::issuer());
-    let foreign = Home::<Cad>::open(RamMedia::new(&RamDisk::new()), config)
+    let foreign = cad(Home::<Cad>::builder(RamMedia::new(&RamDisk::new()), config))
+        .open()
         .unwrap()
         .0;
     let who = foreign.governance().register_principal(b"editor").unwrap();

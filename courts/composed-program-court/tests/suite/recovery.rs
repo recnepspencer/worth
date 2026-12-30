@@ -74,11 +74,25 @@ fn reopen(dir: &Path) -> Result<(), Error> {
     let (composed, composed_report) =
         Home::<ComposedCadApp>::directory(composed_path, ExistingOnly, config())
             .part::<ModelPart>(|b| b.produce::<Diameter>(measure.clone()))
-            .part::<AssemblyPart>(|b| b.produce::<Clearance>(fit.clone()))
+            .part::<AssemblyPart>(|b| {
+                b.produce::<Clearance>(fit.clone())
+                    .recipe::<Quote>(|r, &id| {
+                        Ok(cad_assembly::quote_bytes(
+                            r.view(id)?.radius,
+                            r.part::<ModelPart>().field(id, Body::COST)?,
+                        ))
+                    })
+            })
             .open()?;
     let (flat, flat_report) = Home::<FlatCadApp>::directory(flat_path, ExistingOnly, config())
         .produce::<Diameter>(measure)
         .produce::<Clearance>(fit)
+        .recipe::<Quote>(|reads, &body| {
+            Ok(cad_assembly::quote_bytes(
+                reads.view(body)?.radius,
+                reads.field(body, Body::COST)?,
+            ))
+        })
         .open()?;
     assert!(composed_report.from_checkpoint && flat_report.from_checkpoint);
     let drawing = Drawing {

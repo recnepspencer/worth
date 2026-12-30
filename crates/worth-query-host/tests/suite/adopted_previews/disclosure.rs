@@ -38,16 +38,14 @@ fn supplier_sees(hidden: i64, inspected: bool) -> [(i64, Vec<usize>); 3] {
     if inspected {
         assert_eq!(w.review().0, 100 + hidden * hidden + 9);
     }
-    let ran = Ran::default();
     let read = || {
-        let pin = supplier.pin().unwrap();
-        let total = ran.persisted::<_, Area>(&w.home, &pin, &w.ids);
-        (total, ran.take())
+        let total = Mill::saved(&w.home, &supplier.pin().unwrap(), &w.ids);
+        (total, w.ran.take())
     };
     let before = read();
     let review = supplier.branches().review(w.work).unwrap();
-    let shown = review.with_candidate(|head| ran.previewed(head, &w.ids));
-    let shown = (shown.unwrap(), ran.take());
+    let shown = review.with_candidate(|head| previewed(head, &w.ids));
+    let shown = (shown.unwrap(), w.ran.take());
     w.merge();
     if inspected {
         assert_eq!(w.read(), (100 + hidden * hidden + 9, vec![]));
@@ -87,12 +85,22 @@ fn a_preview_withheld_at_its_release_keeps_nothing() {
     let w = World::new();
     w.set(w.work, 0, 10);
     let review = w.maker.branches().review(w.work).unwrap();
+    let pin = w.maker.pin().unwrap();
+    let sample = || {
+        w.home
+            .diagnostics()
+            .question_stats::<Total>(&pin, None)
+            .unwrap()
+    };
+    let start = sample();
     let withheld = review.with_candidate(|head| {
-        let total = w.ran.previewed(head, &w.ids)?;
+        let total = previewed(head, &w.ids)?;
         w.set(MAIN, 2, 30);
         Ok(total)
     });
     assert!(matches!(withheld, Err(Error::ReleaseUnavailable)));
+    let attempts = sample().since(start).unwrap().attempts.merge_preview;
+    assert_eq!((attempts.executions, attempts.discarded), (1, 1));
     assert_eq!(w.home.diagnostics().reading_stats().staged, 0);
     w.ran.take();
     w.merge();

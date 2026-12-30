@@ -24,7 +24,7 @@ pub(super) enum Probe<'a> {
     Query(&'static str, &'a FieldSelection),
 }
 
-impl<P> Confined<'_, P> {
+impl<P, W> Confined<'_, P, W> {
     #[inline]
     pub fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
         &self,
@@ -37,55 +37,55 @@ impl<P> Confined<'_, P> {
     }
 
     #[inline]
-    pub fn pairs_of<W: WorthPairProducer>(
+    pub fn pairs_of<R: WorthPairProducer>(
         &self,
-        end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error>
+        end: EndRef<R::Left>,
+    ) -> Result<SettledPage<R::Row>, Error>
     where
-        P: Declares<PairProducer, W>,
+        P: Declares<PairProducer, R>,
     {
-        self.inner.pairs_of::<W>(end)
+        self.inner.pairs_of::<R>(end)
     }
 
     #[inline]
-    pub fn pairs_of_right<W: WorthPairProducer>(
+    pub fn pairs_of_right<R: WorthPairProducer>(
         &self,
-        end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error>
+        end: EndRef<R::Right>,
+    ) -> Result<SettledPage<R::Row>, Error>
     where
-        P: Declares<PairProducer, W>,
+        P: Declares<PairProducer, R>,
     {
-        self.inner.pairs_of_right::<W>(end)
+        self.inner.pairs_of_right::<R>(end)
     }
 
     #[inline]
-    pub fn pairs_of_within<W: WorthPairProducer>(
+    pub fn pairs_of_within<R: WorthPairProducer>(
         &self,
-        end: EndRef<W::Left>,
+        end: EndRef<R::Left>,
         clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
+    ) -> Result<SettledPage<R::Row>, Error>
     where
-        P: Declares<PairProducer, W>,
+        P: Declares<PairProducer, R>,
     {
-        self.inner.pairs_of_within::<W>(end, clearance)
+        self.inner.pairs_of_within::<R>(end, clearance)
     }
 
     /// Canonical pairs with both ends in the same disclosed spatial
     /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
     #[inline]
-    pub fn settled_pairs_in<W: WorthPairProducer>(
+    pub fn settled_pairs_in<R: WorthPairProducer>(
         &self,
         probe: &IndexProbe,
         clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
+    ) -> Result<SettledPage<R::Row>, Error>
     where
-        P: Declares<PairProducer, W>,
+        P: Declares<PairProducer, R>,
     {
-        self.inner.settled_pairs_in::<W>(probe, clearance)
+        self.inner.settled_pairs_in::<R>(probe, clearance)
     }
 
-    /// The first page of a declared query. A row or relation reading
-    /// must opt in with [`Reading::with_queries`](super::Reading::with_queries).
+    /// The first page of a declared query. The answer depends on all its
+    /// disclosed matches, including a future first one.
     #[inline]
     pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
@@ -151,7 +151,7 @@ impl super::ConfinedCore<'_> {
         probe: &IndexProbe,
     ) -> Result<SettledPage<I::On>, Error> {
         self.call.read(|| {
-            self.admit_query(I::INDEX.on())?;
+            self.admit(I::INDEX.on())?;
             let name = I::INDEX.name();
             let pin = self.snapshot.pinned()?;
             let lowered = &pin.core.lowered;
@@ -231,7 +231,7 @@ impl super::ConfinedCore<'_> {
         asked: Result<PairsOf, Error>,
     ) -> Result<SettledPage<W::Row>, Error> {
         self.call.read(|| {
-            self.admit_query(W::Row::ROW_NAME)?;
+            self.admit(W::Row::ROW_NAME)?;
             let asked = asked?;
             let lowered = &self.snapshot.pinned()?.core.lowered;
             let mut routes =
@@ -291,7 +291,6 @@ impl super::ConfinedCore<'_> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let row = query::registered::<Q>(&pinned.core)?.name;
-            self.admit_source(row, self.queries || self.rows.is_none())?;
             let call = QueryCall::of(&pinned.core, query, window)?;
 
             let matcher =
@@ -330,7 +329,7 @@ impl super::ConfinedCore<'_> {
             let index = lowered.index(name)?;
             let layout = lowered.layout(index.table)?;
             layout.admit_row_type::<I::On>()?;
-            self.admit_query(layout.name)?;
+            self.admit(layout.name)?;
             let operands = super::record::spatial_operands(name, probe)?;
             let answer = self.snapshot.probe::<I>(probe);
             for row in answer.iter().flatten() {
@@ -354,7 +353,6 @@ impl super::ConfinedCore<'_> {
             let index = pinned.core.lowered.index(name)?;
             let layout = pinned.core.lowered.layout(index.table)?;
             layout.admit_row_type::<I::On>()?;
-            self.admit_source(layout.name, self.queries || self.rows.is_none())?;
             let fields = index
                 .plan
                 .membership_columns()

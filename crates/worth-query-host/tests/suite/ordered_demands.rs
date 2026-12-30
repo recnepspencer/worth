@@ -6,7 +6,6 @@ mod budgets;
 mod contention;
 mod footprints;
 mod inline_prefix;
-mod prepared;
 mod principals;
 pub(super) mod program;
 mod scheduling;

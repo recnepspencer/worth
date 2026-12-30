@@ -5,7 +5,7 @@ use worth_query_decl::{
     Declares, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation, WorthRow,
 };
 use worth_relational::EdgeDirection;
-impl<P> Confined<'_, P> {
+impl<P, W> Confined<'_, P, W> {
     /// Outgoing neighbor identities only, without reading any row fields.
     #[inline]
     pub fn neighbors<R: WorthRelation>(
@@ -77,27 +77,13 @@ impl<P> Confined<'_, P> {
 
 impl super::ConfinedCore<'_> {
     /// Adjacency requires the declared relation and both endpoint tables.
-    /// The whole-table footprint tracks the relation's visible adjacency.
-    fn admit_relation<R: WorthRelation>(
-        &self,
-        mut sources: impl Iterator<Item = EntityId>,
-        projection: Option<(&'static str, &[usize])>,
-    ) -> Result<(), Error> {
-        if let Some((row, indices)) = projection {
-            self.admit_fields(row, indices)?;
-        }
-        let admitted = self.dynamic
-            || self.rows.is_none()
-            || (self.relation == Some(R::ROW_NAME)
-                && self
-                    .rows
-                    .is_some_and(|owners| sources.all(|id| owners.binary_search(&id).is_ok())));
-        self.admit_source(R::ROW_NAME, admitted)?;
+    fn admit_relation<R: WorthRelation>(&self) -> Result<(), Error> {
+        self.admit_source(R::ROW_NAME, true)?;
         self.admit_source(R::From::ROW_NAME, true)?;
         self.admit_source(R::To::ROW_NAME, true)
     }
 
-    pub(super) fn neighbors<R: WorthRelation>(
+    fn neighbors<R: WorthRelation>(
         &self,
         from: EntityRef<R::From>,
         rows: usize,
@@ -105,7 +91,7 @@ impl super::ConfinedCore<'_> {
         self.neighbor_ids::<R, _>(from.id(), EdgeDirection::Out, rows)
     }
 
-    pub(super) fn neighbors_in<R: WorthRelation>(
+    fn neighbors_in<R: WorthRelation>(
         &self,
         to: EntityRef<R::To>,
         rows: usize,
@@ -120,7 +106,7 @@ impl super::ConfinedCore<'_> {
         rows: usize,
     ) -> Result<Vec<EntityRef<E>>, Error> {
         self.call.read(|| {
-            self.admit_relation::<R>(std::iter::once(owner), None)?;
+            self.admit_relation::<R>()?;
             let pinned = self.snapshot.pinned()?;
             let kind = pinned.core.lowered.relation(R::ROW_NAME)?;
             self.call.evidence.borrow_mut().observe(
@@ -175,7 +161,8 @@ impl super::ConfinedCore<'_> {
     ) -> Result<NeighborBatch<S, M>, Error> {
         let owners = || sources.iter().map(|id| id.id());
         self.call.read(|| {
-            self.admit_relation::<R>(owners(), Some((M::Of::ROW_NAME, M::FIELDS)))?;
+            self.admit_relation::<R>()?;
+            self.admit_fields(M::Of::ROW_NAME, M::FIELDS)?;
             self.snapshot
                 .batch::<R, S, M>(sources, direction, rows, |targets| {
                     for &target in targets {
@@ -200,10 +187,9 @@ impl super::ConfinedCore<'_> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let plan = crate::schema::reach::<R>(pinned.core.program.parts().reaches)?;
-            let allowed = (self.dynamic || self.rows.is_none()) && self.fields.is_none();
-            self.admit_source(R::Over::ROW_NAME, allowed)?;
+            self.admit(R::Over::ROW_NAME)?;
             for relation in R::REACH.along() {
-                self.admit_source(relation.name(), allowed)?;
+                self.admit(relation.name())?;
             }
             pinned.read(|view| {
                 Ok(view.reaches(&plan, from.id(), to.id(), &mut |read| {

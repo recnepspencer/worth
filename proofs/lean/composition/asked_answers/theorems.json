@@ -1,7 +1,9 @@
 {
   "imports": ["AskedAnswers"],
   "theorems": [
-    {"name":"AskedAnswers.reopened_release_refines","type":"open AskedAnswers ChildCutoff in ∀ row now run xs value, Clean xs → reopen row now run xs = some value → row.layout = 7 ∧ row.childBatch ≤ row.parentBatch ∧ row.direct = true ∧ row.current = true ∧ now < row.deadline ∧ value = run (xs.map Edge.now)"},
+    {"name":"AskedAnswers.fold_settle_eq_cold","type":"open AskedAnswers ChildCutoff RelationFold in ∀ {S : Type} [Reduction.Lawful S] [DecidableEq S] (edge : Nat → S → S) (before after : Graph S) (old next cold : Nat → S) (root : Nat) (digest : S → Nat) (run : List Nat → Nat) (value : Nat), WellFounded (child after) → (∀ v, old v = step edge (before v) old) → (∀ v, next v = refresh edge (before v) (after v) old next v) → (∀ v, cold v = step edge (after v) cold) → settle run [rootEdge (digest (old root)) (digest (next root))] true true = some value → value = run [digest (cold root)]"},
+    {"name":"AskedAnswers.fold_vector_settles","type":"open AskedAnswers in [price 1 1, price 1 1, price 1 2, price 2 0] = prices"},
+    {"name":"AskedAnswers.reopened_release_refines","type":"open AskedAnswers ChildCutoff in ∀ row now run xs value, Clean xs → reopen row now run xs = some value → row.layout = 8 ∧ row.childBatch ≤ row.parentBatch ∧ row.direct = true ∧ row.current = true ∧ now < row.deadline ∧ value = run (xs.map Edge.now)"},
     {"name":"AskedAnswers.reopen_vector","type":"open AskedAnswers in reopenCases.map result = [0,0,1]"}
   ]
 }

@@ -1,10 +1,9 @@
 use super::*;
-use crate::suite::one_job::DemandOnce;
+use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::WorthProducer;
-use worth_query_host::Reading;
 
 #[derive(WorthProducer)]
-#[worth(producer="s8hist.visible", evaluation=fresh, output=u64, reads(Node::LABEL))]
+#[worth(producer="s8hist.visible", evaluation=fresh, question=EntityRef<Node>, output=u64, reads(Node::LABEL))]
 pub struct Visible;
 
 worth_program! {
@@ -25,22 +24,17 @@ worth_program! {
 
 #[test]
 fn new_intermediate_and_conflict_edges_revalidate_existing_readings() {
-    let home = Home::<Paths>::open(RamMedia::new(&RamDisk::new()), config())
-        .unwrap()
-        .0;
+    let home = Home::<Paths>::builder(RamMedia::new(&RamDisk::new()), config())
+        .recipe::<Visible>(|r, row| Ok(u64::from(r.get(*row)?.is_some())));
+    let home = home.open().unwrap().0;
     let (admin, reader) = setup_roles(&home, true);
     let admin = home.session(admin).unwrap();
     let reader = home.session(reader).unwrap();
     let (row, _) = act(&admin, shared_scope(), |d| d.insert(node("existing")));
     let observe = || {
         let pin = reader.pin().unwrap();
-        let mut runs = 0;
-        let output = pin
-            .ask_once::<Visible>(Reading::for_rows(b"row", &[row.id()]), |r, _| {
-                runs += 1;
-                Ok(u64::from(r.get(row)?.is_some()))
-            })
-            .unwrap();
+        let visible = || pin.once::<Visible>(row).unwrap();
+        let (output, runs) = runs::<_, Visible, _>(&home, &pin, visible);
         assert_eq!(output, 1);
         (runs, pin.disclosure_fingerprint().unwrap())
     };

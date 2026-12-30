@@ -4,44 +4,23 @@ use super::*;
 #[test]
 fn an_oversized_child_is_recalled_locally_and_keeps_its_parent_out_of_storage() {
     let disk = RamDisk::new();
+    let ran = Ran::default();
     let open = || {
         let budget = MemoBudget::default().reading_units(40).unwrap();
-        Home::<Cad>::builder(RamMedia::new(&disk), config().memo_budget(budget))
-            .recipe::<PartCount>(async |mut ctx: RecipeContext<'_, Cad>, q: Price| {
-                if q.depth == 0 {
-                    let mut count = 0;
-                    for row in q.choices {
-                        count +=
-                            u64::from(ctx.row_dynamic(EntityRef::<Part>::new(row)?)?.is_some());
-                    }
-                    return Ok(Answered(count));
-                }
-                let child = Price { depth: 0, ..q };
-                let first = ctx.ask::<PartCount>(child.clone()).await?;
-                let second = ctx.ask::<PartCount>(child).await?;
-                assert_eq!(first, second);
-                Ok(second)
-            })
-            .open()
-            .unwrap()
-            .0
+        ran.open(&disk, config().memo_budget(budget))
     };
     let home = open();
-    let reader = principal(&home, "editor", OWNER);
-    let ids = parts(&home.session(reader).unwrap(), 48);
-    let question = Price {
-        choices: ids.iter().map(|p| p.id()).collect(),
-        ..price(ids[0], 1)
-    };
-    let check = |home: &Home<Cad>| {
-        let pin = home.session(reader).unwrap().pin().unwrap();
+    let who = principal(&home, "editor", OWNER);
+    let ids = goods(&home.session(who).unwrap(), 48);
+    let asked = Quoting::Twice(packed(&Quoting::Present(ids)));
+    let check = |home: &Home<Tariff>| {
+        let pin = home.session(who).unwrap().pin().unwrap();
         let before = home.diagnostics().reading_stats();
         let misses = home.memo_stats().unwrap().misses;
-        assert_eq!(
-            home.ask_persisted::<PartCount>(&pin, question.clone())
-                .unwrap(),
-            Answered(48)
-        );
+        ran.take();
+        let saved = home.persist::<Quote>(&pin, &asked).unwrap();
+        assert_eq!(saved, Answered(48));
+        assert_eq!(ran.take().len(), 2, "asked twice, answered by one run");
         let stats = home.diagnostics().reading_stats();
         // Only the leaf overflows. The two ordered asks both fit the parent.
         assert_eq!(stats.not_admitted - before.not_admitted, 1);

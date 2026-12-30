@@ -16,10 +16,9 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Ability, AnswerQuestion, AnswerRejection, ChargedBytes, Confined, CursorKey, EntityId, Grant,
-    GrantTarget, Home, HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider,
-    ManualClock, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Standing, Timestamp,
-    MAIN,
+    Ability, AnswerRejection, ChargedBytes, Confined, CursorKey, EntityId, Grant, GrantTarget,
+    Home, HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock,
+    PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Standing, Timestamp, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
@@ -93,17 +92,22 @@ pub enum Refused {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.briefing", evaluation = fresh, output = Brief, refusal = Refused,
+#[worth(producer = "desk.briefing", question = EntityRef<Quote>, evaluation = fresh, output = Brief, refusal = Refused,
         reads(Quote::{NUMBER, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
         memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
 pub struct Briefing;
 
 /// The files `quote` names, in order.
-pub(super) fn files(
-    r: &Confined<'_, Desk>,
+pub(super) fn files<P, W>(
+    r: &Confined<'_, P, W>,
     quote: EntityRef<Quote>,
-) -> Result<Vec<BlobField<Sheet>>, worth_query_host::Error> {
+) -> Result<Vec<BlobField<Sheet>>, worth_query_host::Error>
+where
+    P: Declares<worth_query_decl::Entity, Quote>
+        + Declares<worth_query_decl::Entity, Artifact>
+        + Declares<worth_query_decl::Entity, Restricted>,
+{
     let mut files = Vec::new();
     for name in [
         r.field(quote, Quote::FIRST)?,
@@ -119,12 +123,17 @@ pub(super) fn files(
     Ok(files)
 }
 
-impl AnswerQuestion<Desk> for Briefing {
-    type Subject = Quote;
-    fn evaluate(
-        r: &Confined<'_, Desk>,
-        quote: EntityRef<Quote>,
-    ) -> Result<Brief, worth_query_host::Error> {
+impl Briefing {
+    fn evaluate<P>(
+        r: &Confined<'_, P, Self>,
+        quote: &EntityRef<Quote>,
+    ) -> Result<Brief, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    where
+        P: worth_query_decl::Declares<worth_query_decl::Entity, Quote>
+            + worth_query_decl::Declares<worth_query_decl::Entity, Artifact>
+            + worth_query_decl::Declares<worth_query_decl::Entity, Restricted>,
+    {
+        let quote = *quote;
         let number = r.field(quote, Quote::NUMBER)?.present();
         Ok(Brief {
             quote: number.ok_or(worth_query_host::Error::NotFound(quote.id()))?,
@@ -240,12 +249,19 @@ impl Hold {
 pub(super) fn checked<P>(builder: HomeBuilder<P>, hold: &Hold) -> HomeBuilder<P>
 where
     P: worth_query_decl::WorthProgram
+        + Declares<worth_query_decl::Entity, Quote>
+        + Declares<worth_query_decl::Entity, Artifact>
+        + Declares<worth_query_decl::Entity, Restricted>
+        + Declares<worth_query_decl::Producer, Briefing>
+        + Declares<worth_query_decl::Producer, Grid>
         + Declares<worth_query_decl::Entity, Rendering>
         + Declares<worth_query_decl::Entity, Scan>
         + Declares<worth_query_decl::Entity, Field>,
 {
     let (rendered, scanned, solved) = (hold.clone(), hold.clone(), hold.clone());
     builder
+        .recipe::<Briefing>(Briefing::evaluate)
+        .recipe::<Grid>(Grid::evaluate)
         .admit_answer::<Rendering>(move |brief, pages, parts, work| {
             rendered.pass();
             assert!(parts.is_empty());

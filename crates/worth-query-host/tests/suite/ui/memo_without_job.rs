@@ -1,15 +1,14 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_host::{Home, JobContext, PinnedSnapshot, Reading};
+use worth_query_decl::EntityRef;
+use worth_query_host::{Home, JobContext, PinnedSnapshot};
 
-/// A memo is demanded by a job, whose work its callback is handed.
-fn demands(home: &Home<Jobs>, pin: &PinnedSnapshot<Jobs>, job: &JobContext<'_, Jobs>) {
-    let whole = Reading::whole_tables(b"whole");
-    let _ = pin.produce::<Cost>(whole, |_, _| Ok(1));
-    let _ = pin.try_produce::<Cost>(whole, |_, _| Ok(1));
-    let _ = home.produce_persisted::<Cost>(pin, whole, |_, _| Ok(1));
-    let _ = job.produce::<Cost>(whole, |_| Ok(1));
+/// Saving needs a job. Callers cannot supply recipe code.
+fn asks(home: &Home<Jobs>, pin: &PinnedSnapshot<Jobs>, job: &JobContext<'_, Jobs>, task: EntityRef<Task>) {
+    let _ = home.ask::<Price>(&task);
+    let _ = home.memo_writer().ask::<Price>(pin, &task);
+    let _ = job.ask::<Price>(&task, |_, _| Ok(1));
 }
 
 fn main() {}
