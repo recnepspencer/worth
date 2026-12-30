@@ -1,5 +1,0 @@
-error: unknown key `stage`; this derive accepts: producer, version, evaluation, output, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), after(..), coupled(..), reproducibility, require_fresh_occurrence
- --> tests/suite/ui/manual_ranked_stage.rs:3:57
-  |
-3 |         rank = Entry::POSITION, owner = Entry::ACCOUNT, stage = 1)]
-  |                                                         ^^^^^

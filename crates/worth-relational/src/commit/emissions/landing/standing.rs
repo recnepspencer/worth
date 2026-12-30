@@ -75,7 +75,7 @@ impl Remap {
         let mut sets = BTreeMap::new();
         for (&writer, landed) in &self.slots {
             let decl = tx.schema.producer(writer.aspect());
-            if decl.is_none_or(|(_, d)| d.terminal_stage().is_none()) {
+            if decl.is_none_or(|(_, d)| !d.observes_departures()) {
                 continue;
             }
             if let Some(slots) = self.slots_after(tx, source, (writer, landed))? {

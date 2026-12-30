@@ -131,6 +131,7 @@ impl Backing {
                 }
             }
         }
+        self.bind_cuts(schema, next, declared.iter().copied())?;
         for target in declared {
             if next.get(&directory_key(target.1))?.is_none() {
                 continue;
@@ -150,12 +151,67 @@ impl Backing {
             None,
             |target| output(schema, prior_rows, *target).map(Some),
         )?;
+        self.bind_cuts(
+            schema,
+            next,
+            entered.readers.iter().map(|(_, target)| *target),
+        )?;
         self.bind_prefixes(schema, next, &entered.readers)?;
         self.seed_visits += usize_to_u64(entered.readers.len());
         for (_, target) in entered.readers {
             self.load(target)?;
         }
         self.check(schema)
+    }
+
+    /// An explicit read of the earlier rank field enumerates a closed prefix.
+    /// Bind only its postings, once per partition up to the largest cut.
+    /// The candidates themselves are still supplied by the normal row cone.
+    fn bind_cuts(
+        &mut self,
+        schema: &Schema,
+        rows: &RowSpace,
+        readers: impl Iterator<Item = Target>,
+    ) -> Result<(), Error> {
+        if self.head.tree.len() <= SMALL_RANK_PARTITION {
+            return Ok(());
+        }
+        let mut cuts = BTreeMap::new();
+        for target in readers {
+            let d = schema.numbered(target.0)?;
+            let Order::Ranked { field, .. } = d.order else {
+                continue;
+            };
+            if !d
+                .observations()
+                .any(|input| input == (crate::Observed::Aspect(field), crate::Reach::EarlierRanks))
+                || rows.get(&directory_key(target.1))?.is_none()
+            {
+                continue;
+            }
+            let mut targets = Vec::new();
+            declare_for(schema, target.1, &mut targets);
+            for index in targets {
+                if schema.numbered(index.0)?.rank_input() != Some(field) {
+                    continue;
+                }
+                let key = output(schema, rows, index)?;
+                if let Some(last) = key.entity().slot().checked_sub(1) {
+                    let at = cuts
+                        .entry((key.cluster(), target.1.table(), field))
+                        .or_insert(last);
+                    *at = (*at).max(last);
+                }
+            }
+        }
+        let mut postings = BTreeSet::new();
+        for ((cluster, table, field), rank) in cuts {
+            let at = |r| RowKey::rank_key(cluster, table, field, r);
+            self.head
+                .edges
+                .demanded(at(0), *at(rank).items_range().end(), None, &mut postings)?;
+        }
+        postings.into_iter().try_for_each(|t| self.hold(t))
     }
 
     /// A woken ranked reader may scan a prefix it never read before.

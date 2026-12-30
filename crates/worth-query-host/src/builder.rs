@@ -259,40 +259,6 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self
     }
 
-    /// Register a keyed writer that runs after every rank has settled.
-    /// [`ProducerReads::departing`] supplies only this writer and subject's
-    /// committed slots, independently of the current stage order.
-    /// Unlike [`Self::produce_rows`], it sees the entire rank range within
-    /// its disclosure partition. It may also read the rows, links and
-    /// outputs of strictly earlier terminal stages. A read of its own stage
-    /// or a later one refuses the commit, even if the callback catches it.
-    ///
-    /// Its subject is an authored row, or one emitted by a ranked writer or
-    /// an earlier terminal stage. Opening refuses any other order. Scalar
-    /// reductions may read the rows of every stage.
-    #[must_use]
-    pub fn produce_terminal_rows<W, E>(
-        mut self,
-        stage: u16,
-        produce: impl Fn(
-                &mut ProducerReads<'_, '_, '_>,
-                EntityRef<E>,
-                &mut crate::RowSet<W>,
-            ) -> Result<W::Output, Unproduced>
-            + Send
-            + Sync
-            + 'static,
-    ) -> Self
-    where
-        W: WorthProducer,
-        E: WorthEntity,
-        P: Declares<Producer, W> + Declares<Entity, E>,
-    {
-        self.producers
-            .register_rows::<W, E>(Production::TerminalRows(stage), produce);
-        self
-    }
-
     /// Registers `handler` as what declared action `A` does each time a
     /// schedule defined with [`Draft::schedule`] fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`

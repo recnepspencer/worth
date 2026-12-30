@@ -72,8 +72,9 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             }
             found.push(node.index());
         }
-        found.sort_unstable();
-        found.dedup();
+        // The caller's order is the serial adoption order of this wave.
+        let mut seen = std::collections::BTreeSet::new();
+        found.retain(|node| seen.insert(*node));
         Ok(found)
     }
 

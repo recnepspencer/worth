@@ -1,7 +1,7 @@
 //! Derived outputs under every way a branch can move, against a home that
 //! never settled anything incrementally. Sheets own cells; a cell's outputs
 //! follow a pointer, read another output, walk links, probe an index of
-//! another output from the same stage and emit rows, and the sheet totals
+//! another output at earlier ranks and emit rows, and the sheet totals
 //! its cluster and tallies the emitted rows through their own index.
 //!
 //! Commits, racing commits, scope moves, deletes, forks, merges (fast
@@ -101,7 +101,7 @@ fn derived_completeness_dst() {
         "crash under a step",
         "emitted rows",
         "an output reached through another",
-        "a probe of the same stage",
+        "a probe of earlier ranks",
         "a box met another",
         "a box met an earlier one",
         "a cell changed owner",

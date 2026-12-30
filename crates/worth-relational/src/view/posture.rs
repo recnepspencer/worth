@@ -23,7 +23,7 @@ use worth_value::Timestamp;
 
 use super::ReadView;
 use crate::commit::DbRoot;
-use crate::constraints::{grant_key, Lane, Lanes, Reach};
+use crate::constraints::{grant_key, GrantReach, Lane, Lanes};
 use crate::git::CommitNode;
 use crate::kernel::{reach_step, window, Window};
 use crate::rows::{BranchSharingRow, GrantRow, RowKey, RowSpace};
@@ -220,9 +220,9 @@ fn reach(
             for lane in [Lane::Subject(subject), Lane::SubjectOn(subject, branch)] {
                 for (_, row) in lanes.for_lane(&local, lane).lane(lane) {
                     let targets: Vec<EntityId> = match row.reach {
-                        Reach::Nothing => Vec::new(),
-                        Reach::Group(group) => vec![group],
-                        Reach::Parent(grant) => match lane {
+                        GrantReach::Nothing => Vec::new(),
+                        GrantReach::Group(group) => vec![group],
+                        GrantReach::Parent(grant) => match lane {
                             Lane::Subject(_) => lanes.holders_of(grant).collect(),
                             Lane::SubjectOn(_, on) => {
                                 let key = grant_key(worth_authz::GrantTarget::Branch(on), grant);

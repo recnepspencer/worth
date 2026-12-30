@@ -62,9 +62,9 @@ fn calendar(runs: Runs) -> Schema {
     }
     schema
         .derived(writer.emits(MEMBER).disclosed_emission(MEMBER, OWNER))
-        .derived(scalar)
-        .derived(field)
-        .derived(row.reads_indexes())
+        .derived(scalar.observes(Observed::Aspect(ACTIVE), Reach::Settled))
+        .derived(field.observes(Observed::Aspect(ACTIVE), Reach::Settled))
+        .derived(row.observes(Observed::Index(SCORE), Reach::Settled))
         .build()
         .unwrap()
 }

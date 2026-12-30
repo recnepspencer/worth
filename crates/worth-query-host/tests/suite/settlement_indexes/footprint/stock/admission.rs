@@ -77,7 +77,7 @@ pub struct Datum;
 pub struct Envelope;
 #[derive(WorthProducer)]
 #[worth(producer="shop.locate",evaluation=fresh,output=u64,reads(Reader,Booking),required,
- rank=Reader::POSITION,owner=Reader::TRACK, after(Envelope))]
+ rank=Reader::POSITION,owner=Reader::TRACK, uses(Envelope))]
 pub struct Locate;
 #[derive(WorthProducer)]
 #[worth(producer="shop.cut",evaluation=fresh,output=u64,reads(Reader),required,
@@ -132,7 +132,8 @@ fn named_prerequisites_drain_across_tables_with_different_first_stages() {
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(s.pin().unwrap().produced::<Cut, _>(cut).unwrap(), Some(12));
     let result = s.act::<Add, _>(Run::Fresh, who, None, |d| d.set(cut, Reader::POSITION, 10));
-    assert!(matches!(result, Err(Error::ProducerRefused { .. })));
+    result.and_then(Acted::executed).unwrap();
+    assert_eq!(s.pin().unwrap().produced::<Cut, _>(cut).unwrap(), Some(12));
     s.act::<Add, _>(Run::Fresh, who, None, |d| d.set(stock, Booking::END, 8))
         .and_then(Acted::executed)
         .unwrap();

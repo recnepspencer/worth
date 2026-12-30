@@ -153,7 +153,7 @@ pub(super) fn check(
             .iter()
             .copied()
             .chain(p.emitted())
-            .chain(p.upstream().iter().copied())
+            .chain(p.upstream().iter().chain(p.earlier_outputs()).copied())
             .chain(p.coupled_with().iter().copied())
             .chain(p.footprint_source())
             .chain(p.linked_inputs().iter().map(|i| i.end()))

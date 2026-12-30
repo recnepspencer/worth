@@ -24,8 +24,8 @@ Modeled Rust paths and assumptions.
   reference mutants change readiness. Honest means every actual conflict
   is represented by the footprint or a reference. No hidden reads and
   deterministic callbacks are environment assumptions.
-* crates/worth-relational/src/commit/settle/dag.rs Publication::drain and
-  Frontier::enqueue, crates/worth-relational/src/derived/advance.rs
+* crates/worth-relational/src/commit/settle/dag.rs Publication::wave and
+  Publication::ranked_wave, crates/worth-relational/src/derived/advance.rs
   commit_phase, crates/worth-signal/src/graph/regions.rs
   Graph::cross and crates/worth-signal/src/graph/stage.rs
   Graph::settle_wave. A key abstracts a row, producer or predicate hit.

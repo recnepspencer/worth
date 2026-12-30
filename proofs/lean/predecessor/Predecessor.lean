@@ -16,6 +16,9 @@ Modeled Rust paths and assumptions.
 Unmodeled Rust paths. Page encodings, lineage, index internals, graph
 reachability for unused edges, merge and scheduling.
 
+* crates/worth-relational/src/kernel/settlement.rs strict_input and crates/worth-relational/src/schema/stages/plan.rs
+  order by condensation height then rank then local level. The plan supplies
+  the height on cross-group inputs and the same-root test on ties.
 Rust witnesses:
   crates/worth-query-host/tests/suite/branching_document/conformance.rs::scoped_membership_matches_lean_vectors
 -/
@@ -61,5 +64,38 @@ def answer (a b : Nat) : Nat :=
 def vectors : List (Nat × Nat × Nat) := [(4,4,6), (12,4,0), (12,12,0), (4,12,6), (3,4,6)]
 
 theorem examples : vectors.all (fun (a,b,n) => answer a b == n) = true := by decide
+
+abbrev Position := Nat × Nat × Nat
+
+def input (a b : Position) : Prop :=
+  a.1 < b.1 ∨ (a.1 = b.1 ∧ (earlier a.2.1 b.2.1 = true ∨
+    (a.2.1 = b.2.1 ∧ a.2.2 < b.2.2)))
+
+theorem strict_predecessor_descent (a b : Position) (h : input a b) :
+    Prod.Lex (· < ·) (Prod.Lex (· < ·) (· < ·)) a b := by
+  rcases a with ⟨ga,ra,la⟩
+  rcases b with ⟨gb,rb,lb⟩
+  simp only [input, earlier, decide_eq_true_eq] at h
+  rcases h with down | ⟨rfl, down | ⟨rfl, down⟩⟩
+  · exact .left _ _ down
+  · exact .right _ (.left _ _ down)
+  · exact .right _ (.right _ down)
+
+theorem value_dependencies_wellFounded : WellFounded input :=
+  Subrelation.wf (fun h => strict_predecessor_descent _ _ h)
+    (Prod.lex Nat.lt_wfRel (Prod.lex Nat.lt_wfRel Nat.lt_wfRel)).wf
+
+/-- Negative witnesses also require executable refutation for the mutations.
+    Equal levels, equal ranks and a later group cannot authorize the read. -/
+theorem strict_cut_examples :
+    ¬ input (1,3,2) (1,3,2) ∧ ¬ input (1,4,0) (1,3,2) ∧
+    ¬ input (2,0,0) (1,3,2) ∧
+    hit false 1 2 4 4 ⟨1,2,2,4,1⟩ = false ∧
+    hit true 1 2 4 4 ⟨3,2,2,4,1⟩ = false ∧
+    hit true 1 2 4 4 ⟨1,3,2,4,1⟩ = false ∧
+    hit true 1 2 4 6 ⟨1,2,2,4,1⟩ = true ∧
+    settle true false = false ∧ settle false true = true := by
+  unfold input
+  decide
 
 end Predecessor

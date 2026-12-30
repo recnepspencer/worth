@@ -3,6 +3,8 @@
     "Predecessor"
   ],
   "theorems": [
+    {"name": "Predecessor.value_dependencies_wellFounded", "type": "open Predecessor in WellFounded input"},
+    {"name": "Predecessor.strict_predecessor_descent", "type": "open Predecessor in ∀ a b : Position, input a b → Prod.Lex (· < ·) (Prod.Lex (· < ·) (· < ·)) a b"},
     {
       "name": "Predecessor.scoped_hit",
       "type": "∀ (e : Bool) (o p n x : Nat) (r : Predecessor.Row), Predecessor.hit e o p n x r = true ↔ e = true ∧ r.owner = o ∧ r.root = p ∧ r.rank < n ∧ r.start ≤ x ∧ x ≤ r.start + 2"

@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), after(..), coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -152,7 +152,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         (Some(rank), Some(owner)) => {
             let rank = rank.path()?;
             let owner = owner.path()?;
-            decl.extend(quote!(.ranked_auto(#rank, #owner)));
+            decl.extend(quote!(.ranked(#rank, #owner)));
             if !earlier.is_empty() {
                 decl.extend(quote!(.reads_earlier(&[#(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])));
             }
@@ -185,9 +185,18 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             footprint = Some(source);
         }
     }
-    if let Some(entry) = attrs.take("after")? {
+    if attrs.flag("departing")? {
+        decl.extend(quote!(.reads_departing()));
+    }
+    if let Some(entry) = attrs.take("uses_earlier")? {
         let inputs = entry.names()?;
-        decl.extend(quote!(.after(&[#(<#inputs as ::worth_query_decl::WorthProducer>::NAME),*])));
+        decl.extend(
+            quote!(.uses_earlier(&[#(<#inputs as ::worth_query_decl::WorthProducer>::NAME),*])),
+        );
+    }
+    if let Some(entry) = attrs.take("uses")? {
+        let inputs = entry.names()?;
+        decl.extend(quote!(.uses(&[#(<#inputs as ::worth_query_decl::WorthProducer>::NAME),*])));
     }
     if let Some(entry) = attrs.take("coupled")? {
         let partners = entry.names()?;

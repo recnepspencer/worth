@@ -68,7 +68,7 @@ pub struct Lines;
 
 #[derive(WorthProducer)]
 #[worth(producer = "stock.fits", evaluation = fresh, output = bool, required,
-        reads(PickLine), linked(PicksFrom, Bin::CAPACITY))]
+        reads(PickLine), uses(Display), linked(PicksFrom, Bin::CAPACITY))]
 pub struct Fits;
 
 #[derive(WorthProducer)]
@@ -399,6 +399,46 @@ fn reopening_never_reinterprets_text_or_a_different_label_bound() {
         );
     }
     Home::<Current>::open(RamMedia::new(&disk), config()).unwrap();
+}
+
+#[test]
+fn structural_closure_follows_outputs_from_earlier_ranks() {
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.slot", disclosed_with = PickList, via = list)]
+    struct Slot {
+        list: EntityRef<PickList>,
+        position: u64,
+    }
+
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.prior", evaluation = fresh, output = bool, required,
+            reads(Slot), rank = Slot::POSITION, owner = Slot::LIST)]
+    struct Prior;
+
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.next", evaluation = fresh, output = bool, required,
+            reads(Slot), rank = Slot::POSITION, owner = Slot::LIST, uses_earlier(Prior))]
+    struct Next;
+
+    let parts =
+        ProgramParts::new().entities(&[PickList::ENTITY, Slot::ENTITY, payloads::Vendor::ENTITY]);
+    ProgramDecl::assemble(
+        "stock",
+        1,
+        &parts.producers(&[Next::PRODUCER, Prior::PRODUCER]),
+    )
+    .unwrap();
+
+    // An imported producer with the same name can read an ordinary class.
+    const IMPORT: worth_query_decl::ProducerDecl = Prior::PRODUCER.reads(&["stock.vendor"]);
+    let error = ProgramDecl::assemble("stock", 1, &parts.producers(&[Next::PRODUCER, IMPORT]))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error
+            .contains("stock.pick_list -> stock.slot -> stock.next -> stock.prior -> stock.vendor"),
+        "{error}"
+    );
 }
 
 #[test]

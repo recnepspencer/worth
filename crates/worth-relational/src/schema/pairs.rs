@@ -100,16 +100,6 @@ impl DerivedDecl {
 }
 
 impl PairInputs {
-    /// Every table whose rows a pair is computed from.
-    pub(super) fn tables(&self, catalog: &Catalog) -> Result<BTreeSet<TableId>, Error> {
-        let mut tables: BTreeSet<_> = self.ends.iter().map(|end| end.table).collect();
-        for field in self.fields.iter().chain(&self.detail) {
-            let decl = catalog.aspects.get(field);
-            tables.insert(decl.ok_or(Error::UnknownAspect(*field))?.table());
-        }
-        Ok(tables)
-    }
-
     pub(super) fn admit(&self, catalog: &Catalog) -> Result<(), Error> {
         let mut open = (self.ends.iter().flat_map(PairEnd::joined))
             .chain(&self.fields)

@@ -127,7 +127,12 @@ pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
     w
 }
 
-pub(super) fn warehouse(s: &Session<Storage>) -> EntityRef<Warehouse> {
+pub(super) fn warehouse<
+    P: worth_query_decl::Declares<worth_query_decl::Action, Arrange>
+        + worth_query_decl::Declares<worth_query_decl::Entity, Warehouse>,
+>(
+    s: &Session<P>,
+) -> EntityRef<Warehouse> {
     s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
         d.insert(Warehouse { revision: 0 })
     })
@@ -241,7 +246,12 @@ pub(super) fn parcels(s: &Session<Storage>) -> BTreeMap<EntityId, String> {
 }
 
 /// The name of every live parcel, by `shelf/key`.
-pub(super) fn named(pin: &PinnedSnapshot<Storage>) -> BTreeMap<String, EntityName> {
+pub(super) fn named<
+    P: worth_query_decl::Declares<worth_query_decl::Query, Parcels>
+        + worth_query_decl::Declares<worth_query_decl::Entity, Parcel>,
+>(
+    pin: &PinnedSnapshot<P>,
+) -> BTreeMap<String, EntityName> {
     let page = pin.query(Parcels).unwrap();
     let ids = page.rows().iter().map(|r| r.id().unwrap());
     ids.map(|id| {

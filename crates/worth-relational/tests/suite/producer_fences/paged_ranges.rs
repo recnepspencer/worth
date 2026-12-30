@@ -52,7 +52,7 @@ fn schema(ran: &Ran) -> Schema {
         });
         builder = builder
             .aspect(AspectDecl::field(output, MEMBER, FieldPolicy::Open))
-            .derived(count.ranked_auto(RANK, OWNER, &[], &[]));
+            .derived(count.ranked(RANK, OWNER));
     }
     builder.build().unwrap()
 }
