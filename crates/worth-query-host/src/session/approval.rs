@@ -1,4 +1,4 @@
-//! A typed action input and the subject revision its reviewers saw.
+//! A typed action input and the case or branch contribution its reviewers saw.
 
 use super::Session;
 use crate::{
@@ -11,7 +11,7 @@ use worth_home::ApprovalProposal;
 use worth_id::BranchMergePair;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{Action, ActionDecl, Declares, WorthAction, WorthRow};
+use worth_query_decl::{Action, ActionDecl, Approves, Declares, WorthAction, WorthRow};
 use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
 use worth_value::{encode_column, Value};
 
@@ -47,7 +47,7 @@ impl<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow> ActionPlan<A> 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Bind the typed input to the subject on the current branch.
     #[inline]
-    pub fn preview_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    pub fn preview_action<A: Approves>(
         &self,
         subject: EntityId,
         input: A,
@@ -120,7 +120,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
 }
 
 impl crate::session::SessionCore {
-    fn preview_action<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow>(
+    fn preview_action<A: Approves>(
         &self,
         subject: EntityId,
         input: A,
@@ -137,23 +137,8 @@ impl crate::session::SessionCore {
         let proposal =
             self.core
                 .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
-                    let case = A::ACTION
-                        .approval_case()
-                        .map(|_| self.core.evaluate_case(&view, bound, &slots, true))
-                        .transpose()?;
-                    let digest = match &case {
-                        Some(case) => case.digest(),
-                        None => view.preview_action(&bound)?,
-                    };
-                    let proposal = ApprovalProposal::action(
-                        view.branch(),
-                        bound,
-                        ApprovalDigest::from_bytes(digest),
-                    );
-                    Ok::<_, Error>(match case {
-                        Some(case) => proposal.with_case(case),
-                        None => proposal,
-                    })
+                    let case = self.core.evaluate_case(&view, bound, &slots, true)?;
+                    Ok::<_, Error>(ApprovalProposal::action(case))
                 })?;
         Ok(ActionPlan {
             subject,
@@ -214,35 +199,40 @@ impl crate::session::SessionCore {
                 let view = self.core.open_view(branch, self.reader(), None)?.view;
                 self.core
                     .release_after(worth_home::ReleaseFence::Views(&[&view]), None, || {
-                        if let Some(case) = self.core.rel.reviewed_case(proposal)? {
-                            let current = match self.core.refresh_case(&view, case, true) {
-                                Ok(current) => current,
-                                Err(
-                                    Error::NotFound(_)
-                                    | Error::Withheld { .. }
-                                    | Error::ForeignView
-                                    | Error::SnapshotStale { .. },
-                                ) => {
-                                    let progress = crate::ApprovalProgress {
-                                        verdict: crate::GateReadiness::Unknown,
-                                        reason: Some(crate::ReadinessReason::CaseUnavailable),
-                                        approvers: Vec::new(),
-                                        discarded: Vec::new(),
-                                    };
-                                    return Ok(crate::ApprovalReadiness {
-                                        approvals: vec![(case.action().rule().id(), progress)],
-                                        require_fresh_auth: case.action().requires_fresh_auth(),
-                                        ..Default::default()
-                                    });
-                                }
-                                Err(error) => return Err(error),
-                            };
-                            return Ok(proposal
-                                .clone()
-                                .with_case(current)
-                                .entity_readiness(&view)?);
-                        }
-                        Ok(proposal.entity_readiness(&view)?)
+                        let case = self
+                            .core
+                            .rel
+                            .reviewed_case(proposal)?
+                            .ok_or(worth_relational::Error::StalePlan)?;
+                        let reason = match self.core.refresh_case(&view, case, true) {
+                            Ok(current) => {
+                                return Ok(proposal
+                                    .clone()
+                                    .with_case(current)
+                                    .entity_readiness(&view)?)
+                            }
+                            Err(Error::NotFound(id)) if id == case.action().entity() => {
+                                crate::ReadinessReason::SubjectUnavailable
+                            }
+                            Err(
+                                Error::NotFound(_)
+                                | Error::Withheld { .. }
+                                | Error::ForeignView
+                                | Error::SnapshotStale { .. },
+                            ) => crate::ReadinessReason::CaseUnavailable,
+                            Err(error) => return Err(error),
+                        };
+                        let progress = crate::ApprovalProgress {
+                            verdict: crate::GateReadiness::Unknown,
+                            reason: Some(reason),
+                            approvers: Vec::new(),
+                            discarded: Vec::new(),
+                        };
+                        Ok(crate::ApprovalReadiness {
+                            approvals: vec![(case.action().rule().id(), progress)],
+                            require_fresh_auth: case.action().requires_fresh_auth(),
+                            ..Default::default()
+                        })
                     })
             }
         }

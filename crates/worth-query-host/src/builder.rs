@@ -28,9 +28,9 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Action, Declares, DetailOf, EndRef, Entity, NoDetail, OpenOf, PairProducer, Producer,
-    ProgramDecl, Settled, WorthAction, WorthPairProducer, WorthProducer, WorthProgram,
-    WorthSettledRow,
+    Action, ApprovalCase, Approves, Declares, DetailOf, EndRef, Entity, NoDetail, OpenOf,
+    PairProducer, Producer, ProgramDecl, Settled, WorthAction, WorthPairProducer, WorthProducer,
+    WorthProgram, WorthSettledRow,
 };
 use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
@@ -321,19 +321,24 @@ registrations! {
     /// Install the producer for one action's declared approval case.
     /// The callback receives only the declared reads, subject and canonical input.
     #[must_use]
-    pub fn approval_case<A, C>(
+    pub fn approval_case<A: Approves>(
         mut self,
-        produce: impl Fn(&crate::Confined<'_, P>, crate::EntityId, &A) -> Result<crate::CaseOutput<C>, Error>
+        produce: impl for<'read> Fn(
+            &crate::Confined<'read, P>,
+            crate::EntityId,
+            &A,
+        ) -> Result<crate::CaseOutput<'read, <A::Case as ApprovalCase>::Output>, Error>
             + Send + Sync + 'static,
     ) -> Self
     where
-        A: WorthAction + worth_query_decl::WorthRow,
-        C: worth_query_decl::WorthEntity,
         P: Declares<Action, A> + 'static,
     {
         let cases = &mut self.bindings().cases;
         let name = A::ACTION.name();
-        let Some((_, decl)) = A::ACTION.approval_case().filter(|(row, _)| *row == std::any::TypeId::of::<C>()) else {
+        let Some((_, decl)) = A::ACTION
+            .approval_case()
+            .filter(|(case, _)| *case == std::any::TypeId::of::<A::Case>())
+        else {
             cases.invalid = Some(name);
             return self;
         };

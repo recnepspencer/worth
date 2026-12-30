@@ -30,15 +30,14 @@ impl Cases {
         }
         for action in program.parts().actions {
             if action.approval_case().is_some()
-                && (action.approval_rule().is_none()
-                    || self
-                        .producers
-                        .get(action.name())
-                        .is_none_or(|(decl, _)| decl != action))
+                && self
+                    .producers
+                    .get(action.name())
+                    .is_none_or(|(decl, _)| decl != action)
             {
                 return Err(Error::unsupported(
                     action.name(),
-                    "a case requires its declared quorum and producer",
+                    "missing or mismatched approval case producer",
                 ));
             }
         }

@@ -697,25 +697,27 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
   tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
-  subject, canonical input and digest together. By default the `ApprovalDigest` binds the home,
-  branch, action name and version, subject id, canonical input and ordered
-  stored subject fields. Preview, approval and execution require complete
-  subject disclosure before digest comparison. A withheld field and an
+  subject, canonical input and digest together. Every entity quorum names a
+  required case producer with `approves`. The producer runs with confined
+  reads and returns a typed output bound to that call. Preview, approval
+  and execution require complete subject disclosure before digest comparison. A withheld field and an
   absent subject both return `NotFound`. Execution rechecks disclosure at
   commit time. Readiness returns `Unknown` when the subject is withheld or the
   reader cannot see other principals. Hidden approvals never affect that
   reader's counts or discards. `ReadinessReason` distinguishes hidden
   accounts from missing author evidence. Each write reports only the
   submitting principal's vote through `ApprovalOutcome`.
-- **Case approvals.** For an action with a declared case, the digest binds
+- **Case approvals.** The digest binds
   action name and version, subject id, canonical input, case name and
   version, and canonical case output including ordered answer identities.
   The vote account and single-use spend remain scoped to Home and branch.
   Case evaluation runs under the current reader at preview, vote, readiness
   and execution. Each execution attempt walks each referenced answer on
   its transaction root and fences publication to that head. The earliest
-  case or answer deadline bounds the commit. The signed branch publication
-  path keeps its own exact-head authorization.
+  case or answer deadline bounds the commit. A changed digest refuses
+  with `StalePlan` before a step-up challenge or spend. Branch publication
+  actions declare `branch_quorum` and use the contribution review. Signed
+  branch publication keeps its own exact-head authorization.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts

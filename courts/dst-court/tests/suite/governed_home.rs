@@ -43,7 +43,23 @@ pub const START: i64 = 1_000_000;
 /// after.
 pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([0xD9; 32]));
+    configured(disk, config)
+}
+
+pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
+    use worth_query_decl::EntityRef;
     Home::<Gov>::builder(RamMedia::new(disk), config)
+        .approval_case::<Revise>(|reads, id, _| {
+            let field = if let Ok(folder) = EntityRef::<Folder>::new(id) {
+                reads.field(folder, Folder::LABEL)?
+            } else {
+                reads.field(EntityRef::new(id)?, Item::COST)?
+            };
+            let value = field
+                .present()
+                .ok_or(worth_query_host::Error::NotFound(id))?;
+            Ok(reads.case(program::Revision { value }))
+        })
         .open()
         .expect("the governed home opens")
         .0

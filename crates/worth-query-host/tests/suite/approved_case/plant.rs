@@ -2,12 +2,12 @@
 use super::super::fixture::{budget, config_at};
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
-    worth_program, Ability, ActionDecl, ActionWrite, BranchAuthorization, EntityRef, QuorumExpr,
-    RebacPolicy, WorthAction, WorthProducer, WorthRow, WorthSchema, WritesField,
+    worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
+    WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRef, CancellationSource, CaseOutput, Draft, Error, Home, ManualClock,
-    RamDisk, RamMedia, Reading, Run, Session, Timestamp,
+    Acted, ActionPlan, AnswerRef, CancellationSource, Draft, Error, Home, ManualClock, RamDisk,
+    RamMedia, Reading, Run, Session, Timestamp,
 };
 
 #[derive(WorthSchema)]
@@ -40,33 +40,37 @@ pub struct Basis {
 #[worth(action = "release.edit", writes(Part))]
 pub struct Edit {}
 
+#[derive(WorthSchema)]
+#[worth(relation = "release.link", from = Part, to = Part)]
+pub struct Link;
+
+#[derive(WorthProducer)]
+#[worth(producer = "release.links", evaluation = fresh, output = u64, reads(Link))]
+pub struct Links;
+
 #[derive(WorthProducer)]
 #[worth(producer = "release.analyze", evaluation = fresh, output = u64, reads(Part), memo(Part::ANALYSIS))]
 pub struct Analyze;
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.input")]
+#[derive(WorthProducer)]
+#[worth(producer = "release.case", version = 3, evaluation = fresh, required, reads(Part), case = Basis)]
+pub struct ReleaseCaseOf;
+
+const TWO: QuorumExpr = QuorumExpr::AtLeast {
+    count: NonZeroU8::new(2).unwrap(),
+    ability: Ability::Approve,
+    distinct_from_authors: true,
+};
+
+#[derive(WorthAction)]
+#[worth(action = "release.land", writes(Part::RELEASED), quorum = TWO, approves = ReleaseCaseOf)]
 pub struct Release {
     pub(super) lot: u64,
 }
 
-impl WorthAction for Release {
-    type Basis = worth_query_decl::Latest;
-    const ACTION: ActionDecl = ActionDecl::new("release.land", 1)
-        .fields(Self::FIELDS)
-        .writes(&[ActionWrite::Field(Part::RELEASED.id())])
-        .quorum(QuorumExpr::AtLeast {
-            count: NonZeroU8::new(2).unwrap(),
-            ability: Ability::Approve,
-            distinct_from_authors: true,
-        })
-        .approves::<Basis>(&[Part::ROW_NAME]);
-}
-impl<const I: u16> WritesField<Part, I> for Release {}
-
 worth_program! {
     pub struct Plant;
-    name: "release", entities: [Part], actions: [Edit, Release], producers: [Analyze],
+    name: "release", entities: [Part], relations: [Link], actions: [Edit, Release], producers: [Analyze, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -98,9 +102,9 @@ pub(super) fn open(
     answers: Vec<AnswerRef>,
 ) -> Home<Plant> {
     Home::<Plant>::builder(RamMedia::new(disk), config_at(clock))
-        .approval_case::<Release, Basis>(move |reads, id, _| {
+        .approval_case::<Release>(move |reads, id, _| {
             let row = EntityRef::<Part>::new(id)?;
-            let mut case = CaseOutput::new(Basis {
+            let mut case = reads.case(Basis {
                 diameter: reads
                     .field(row, Part::DIAMETER)?
                     .present()
@@ -149,6 +153,20 @@ pub(super) fn ask(user: &User, row: Row) -> AnswerRef {
             Ok(reads.field(row, Part::ANALYSIS)?.present().unwrap())
         })
         .unwrap();
+    publish(user, row, line)
+}
+
+pub(super) fn ask_links(user: &User, row: Row) -> AnswerRef {
+    let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
+    let (_, line) = user
+        .pin()
+        .unwrap()
+        .record_answer_line::<Links>(reading, |_| Ok(1))
+        .unwrap();
+    publish(user, row, line)
+}
+
+fn publish(user: &User, row: Row, line: worth_query_host::AnswerLine) -> AnswerRef {
     edit(user, |draft| {
         draft.set(row, Part::EVIDENCE, line.evidence_stamp())
     });

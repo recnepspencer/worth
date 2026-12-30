@@ -80,7 +80,10 @@ fn cold_reopen_delivers_only_new_publications() {
     let disk = RamDisk::new();
     let open = || {
         let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-        Home::<Bank>::open(RamMedia::new(&disk), config).unwrap().0
+        super::program::pricing(Home::<Bank>::builder(RamMedia::new(&disk), config))
+            .open()
+            .unwrap()
+            .0
     };
     let home = open();
     let writer = member(&home, "writer", TELLER);

@@ -78,6 +78,9 @@ FOLD_INPUTS = (
 )
 
 ANSWER_LINE_INPUTS = (
+    "crates/worth-macros/src/action.rs",
+    "crates/worth-macros/src/producer.rs",
+    "crates/worth-query-decl/src/program/policy.rs",
     "crates/worth-relational/src/kernel/approved_case.rs",
     "crates/worth-relational/src/approval.rs",
     "crates/worth-relational/src/approval/",
@@ -96,6 +99,8 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-query-host/src/read/memo/approved_case.rs",
     "crates/worth-query-host/src/session/approval.rs",
     "crates/worth-query-host/src/write/action.rs",
+    "crates/worth-query-host/tests/suite/action_approvals.rs",
+    "crates/worth-query-host/tests/suite/action_approvals/",
     "crates/worth-query-host/tests/suite/approved_case.rs",
     "crates/worth-query-host/tests/suite/approved_case/",
     "crates/worth-relational/src/kernel/answer_line.rs",

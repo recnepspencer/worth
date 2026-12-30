@@ -201,12 +201,36 @@ fn action_quorums_and_bypasses_validate_every_custom_ability() {
     };
     const EDIT: ActionDecl =
         ActionDecl::new("shop.edit", 1).writes(&[ActionWrite::Row("shop.item")]);
-    const NESTED: ActionDecl = EDIT.quorum(QuorumExpr::Any(&[TWO, UNKNOWN]));
-    const BYPASS: ActionDecl = EDIT.quorum(TWO).bypassable_by(UNDECLARED);
+    #[derive(worth_query_decl::WorthProducer)]
+    #[worth(producer = "shop.offer", case = Item, required, evaluation = fresh, reads(Item))]
+    struct Offer;
+    const NESTED: ActionDecl = EDIT.quorum::<Offer>(QuorumExpr::Any(&[TWO, UNKNOWN]));
+    const BYPASS: ActionDecl = EDIT.branch_quorum(TWO).bypassable_by(UNDECLARED);
     for parts in [ITEMS.actions(&[NESTED]), ITEMS.actions(&[BYPASS])] {
         assert!(matches!(
             ProgramDecl::assemble("shop", 1, &parts),
             Err(Error::Undeclared { by, list: "abilities", .. }) if by == "shop.edit"
         ));
     }
+}
+
+#[test]
+fn approval_case_reads_must_belong_to_the_program() {
+    use worth_query_decl::{ActionDecl, ActionWrite, Error, WorthProducer};
+    #[derive(WorthSchema)]
+    #[worth(entity = "shop.quote")]
+    struct Quote {
+        price: i64,
+    }
+
+    #[derive(WorthProducer)]
+    #[worth(producer = "shop.quoted", case = Quote, required, evaluation = fresh, reads(Quote))]
+    struct Quoted;
+    const EDIT: ActionDecl = ActionDecl::new("shop.edit", 1)
+        .writes(&[ActionWrite::Row("shop.item")])
+        .quorum::<Quoted>(TWO);
+    assert!(matches!(
+        ProgramDecl::assemble("shop", 1, &ITEMS.actions(&[EDIT])),
+        Err(Error::Undeclared { by, missing, .. }) if by == "shop.quoted" && missing == "shop.quote"
+    ));
 }

@@ -8,7 +8,7 @@ use std::sync::Barrier;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthAction, WorthSchema,
+    WorthAbilities, WorthAction, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
     Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, CursorKey, Error,
@@ -16,7 +16,7 @@ use worth_query_host::{
     Session, MAIN,
 };
 
-use super::fixture::{clock, grant, principal, EDITOR, HOME, VIEWER};
+use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, VIEWER};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
 #[worth(abilities = "qms.abilities")]
@@ -50,15 +50,31 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
+#[derive(WorthSchema)]
+#[worth(entity = "qms.basis")]
+pub struct Revision {
+    #[worth(sensitive)]
+    revision: i64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "qms.revision", case = Revision, required, evaluation = fresh, reads(Eco, Restricted))]
+pub struct RevisionOf;
+
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO))]
+#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO, approves = RevisionOf))]
 pub struct ReleaseEco {
     pub revision: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "qms.override", writes(Eco), quorum = TWO, bypassable_by = Role::Override)]
+#[worth(action = "qms.override", writes(Eco), quorum = TWO, approves = RevisionOf, bypassable_by = Role::Override)]
 pub struct Override {}
+
+#[derive(WorthAction)]
+#[worth(action = "qms.certify", writes(Eco::RELEASED), quorum = TWO, approves = RevisionOf,
+        fresh_auth(max_age_secs = 60, single_use))]
+pub struct Certify {}
 
 const INPUT: ReleaseEco = ReleaseEco { revision: 7 };
 const KEYED: Run = Run::Keyed {
@@ -68,13 +84,39 @@ const KEYED: Run = Run::Keyed {
 
 worth_program! {
     pub struct Qms;
-    name: "qms", entities: [Eco, Restricted], actions: [Edit, ReleaseEco, Override], abilities: [Role],
+    name: "qms", entities: [Eco, Restricted], actions: [Edit, ReleaseEco, Override, Certify], abilities: [Role],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Qms> {
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-    Home::open(RamMedia::new(disk), config).unwrap().0
+    configured(disk, config)
+}
+
+fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Qms> {
+    Home::<Qms>::builder(
+        RamMedia::new(disk),
+        config.action_issuer::<Certify, _>(issuer()),
+    )
+    .approval_case::<Certify>(|reads, id, _| revision(reads, id))
+    .approval_case::<ReleaseEco>(|reads, id, _| revision(reads, id))
+    .approval_case::<Override>(|reads, id, _| revision(reads, id))
+    .open()
+    .unwrap()
+    .0
+}
+
+fn revision<'read>(
+    reads: &worth_query_host::Confined<'read, Qms>,
+    id: worth_query_host::EntityId,
+) -> Result<worth_query_host::CaseOutput<'read, Revision>, Error> {
+    let value = if let Ok(eco) = EntityRef::<Eco>::new(id) {
+        reads.field(eco, Eco::REVISION)?
+    } else {
+        reads.field(EntityRef::<Restricted>::new(id)?, Restricted::REVISION)?
+    };
+    let revision = value.present().ok_or(Error::NotFound(id))?;
+    Ok(reads.case(Revision { revision }))
 }
 
 struct Review {
@@ -302,8 +344,19 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
             }
             w.set(r.eco, Eco::RELEASED, 7)
         });
-        assert_eq!(refused.unwrap_err().kind(), RefusalKind::Approval);
+        assert_eq!(
+            refused.unwrap_err().kind(),
+            if concurrent {
+                RefusalKind::Conflict
+            } else {
+                RefusalKind::Approval
+            }
+        );
         assert_eq!(calls, usize::from(concurrent));
+        assert_eq!(
+            r.release(Run::Fresh).unwrap_err().kind(),
+            RefusalKind::Approval
+        );
         assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
         assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
         r.approve(2);
@@ -338,8 +391,12 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
             .count(),
         1
     );
+    assert!(matches!(
+        results.into_iter().find_map(Result::err),
+        Some(Error::HeadMoved { branch: MAIN })
+    ));
     assert_eq!(
-        results.into_iter().find_map(Result::err).unwrap().kind(),
+        r.release(Run::Fresh).unwrap_err().kind(),
         RefusalKind::Approval
     );
     assert_eq!(r.readiness().verdict, GateReadiness::Fail);
@@ -398,4 +455,48 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
             .len(),
         1
     );
+}
+
+#[test]
+fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
+    let r = Review::new(&RamDisk::new());
+    let id = r.eco.id();
+    let plan = r.author.preview_action(id, Certify {}).unwrap();
+    for voter in &r.qa[..2] {
+        voter.branches().approve(plan.proposal()).unwrap();
+    }
+    let proof = issuer()
+        .issue(
+            &72,
+            r.author.principal(),
+            plan.proposal().intent(),
+            [GrantTarget::Entity(id)],
+        )
+        .unwrap();
+    let certify = |proof| {
+        r.author.act_approved(Run::Fresh, &plan, proof, |d, _| {
+            d.set(r.eco, Eco::RELEASED, 7)
+        })
+    };
+    let revise = |revision| {
+        r.author
+            .act::<Edit, _>(Run::Fresh, id, None, |d| {
+                d.set(r.eco, Eco::REVISION, revision)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+    };
+    assert!(matches!(certify(None), Err(Error::StepUpRequired(_))));
+    revise(8);
+    for offered in [Some(&proof), None] {
+        assert_eq!(certify(offered).unwrap_err().kind(), RefusalKind::StalePlan);
+    }
+    assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 0);
+    revise(7);
+    certify(Some(&proof)).and_then(Acted::executed).unwrap();
+    assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 7);
+    assert!(matches!(
+        certify(Some(&proof)),
+        Err(Error::StepUpRequired(_))
+    ));
 }

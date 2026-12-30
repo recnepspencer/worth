@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, refusal, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, case, refusal, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -20,6 +20,27 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let name = attrs.name("producer", "acme.daily_totals")?;
     let version = attrs.version()?;
+    if let Some(entry) = attrs.take("case")? {
+        let output = entry.path()?;
+        let ident = &input.ident;
+        let evaluation = attrs.required("evaluation", "an approval case")?;
+        let reads = attrs.optional_names("reads")?;
+        if evaluation.word()? != "fresh" || !attrs.flag("required")? || reads.is_empty() {
+            return Err(Error::new(
+                entry.span(),
+                "an approval case needs evaluation = fresh, required and nonempty reads(...)",
+            ));
+        }
+        attrs.finish("producer, version, evaluation, required, reads(..), case")?;
+        return Ok(quote! {
+            impl ::worth_query_decl::ApprovalCase for #ident {
+                type Output = #output;
+                const NAME: &'static str = #name;
+                const VERSION: u16 = #version;
+                const READS: &'static [&'static str] = &[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME),*];
+            }
+        });
+    }
     let evaluation = match attrs.take("evaluation")? {
         None => {
             return Err(Error::new(

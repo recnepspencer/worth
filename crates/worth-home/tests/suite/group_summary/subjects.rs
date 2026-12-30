@@ -18,7 +18,19 @@ fn action_approval_digest_depends_on_the_subject_and_not_its_index() {
             .0;
         let row = home.act(MAIN, |tx| insert(tx, owner, 7, cents)).unwrap().0;
         let plan = ActionPlan::new("bank.reprice", 1, row, b"70", review(distinct(1)));
-        (row, view(&home).preview_action(&plan).unwrap())
+        let pin = view(&home);
+        let price = pin.get(row, PRICE).unwrap().unwrap();
+        let value = price.field(0).unwrap().value().cloned();
+        let case = pin
+            .review_case(
+                plan,
+                &[],
+                ("bank.price", 1),
+                (vec![value], vec![Some("price")]),
+                (vec![], Some(vec![]), None),
+            )
+            .unwrap();
+        (row, case.digest())
     };
     let plain = digest(builder().build().unwrap(), 100);
     let indexed = digest(schema(), 100);

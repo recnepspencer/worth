@@ -34,6 +34,9 @@ impl CaseReview {
     pub fn input(&self) -> &[Option<Value>] {
         &self.input
     }
+    pub fn branch(&self) -> worth_id::BranchId {
+        self.head.branch
+    }
     pub fn home(&self) -> worth_id::HomeId {
         self.head.home
     }
@@ -103,6 +106,16 @@ impl CaseReview {
             return Err(Error::StalePlan);
         }
         Ok(())
+    }
+
+    /// Only a matching plan can request or spend a step-up. A refusal
+    /// during host admission uses the same decision as the transaction.
+    pub fn requires_step(&self, expected: Digest) -> Result<bool, Error> {
+        match kernel::case_step(self.digest == expected, self.action.requires_fresh_auth()) {
+            kernel::CaseStep::Stale => Err(Error::StalePlan),
+            kernel::CaseStep::Spend => Ok(true),
+            kernel::CaseStep::Proceed => Ok(false),
+        }
     }
 
     pub(super) fn seal(&self, expected: Digest) -> Result<crate::commit::CaseSeal, Error> {

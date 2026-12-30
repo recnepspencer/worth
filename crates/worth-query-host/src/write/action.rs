@@ -40,7 +40,7 @@ impl<'a> ActionRun<'a> {
     /// `subject`, then its step-up with `proof` for `intent` on `subject`. A keyed run is
     /// admitted before its receipt replays, so a revoked ability replays nothing.
     pub(crate) fn admit(
-        core: &Core,
+        core: &Arc<Core>,
         (branch, actor): (BranchId, Reader),
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&'a FreshAuthProof>,
@@ -90,18 +90,38 @@ impl<'a> ActionRun<'a> {
         let admission = match decl.fresh_auth_policy() {
             None => None,
             Some(_) => {
-                let policy = (core.config.action_policy(decl.name()))
-                    .ok_or(Error::StepUpRequired(subject))?;
                 let needed = Rights::NONE.with(decl.required_ability().unwrap_or(Ability::Write));
-                let step = StepUp {
-                    policy,
-                    intent,
-                    needed,
+                let admission = match core.config.action_policy(decl.name()) {
+                    Some(policy) => match view.step_up(
+                        subject,
+                        StepUp {
+                            policy,
+                            intent,
+                            needed,
+                        },
+                        proof,
+                    )? {
+                        FreshAuthDecision::Allowed(admission) => Some(admission),
+                        FreshAuthDecision::Denied(_) => None,
+                    },
+                    None => None,
                 };
-                match view.step_up(subject, step, proof)? {
-                    FreshAuthDecision::Allowed(admission) => Some(admission),
-                    FreshAuthDecision::Denied(_) => return Err(Error::StepUpRequired(subject)),
+                if admission.is_none() {
+                    // Do not challenge for an obsolete case. A successful
+                    // admission leaves refresh to the actual attempt, so
+                    // replay never needs the post-commit case.
+                    if let Some(plan) = approved
+                        && let Some(case) = core.rel.reviewed_case(plan)?
+                    {
+                        core.release_after(ReleaseFence::Views(&[&view]), None, || {
+                            let current = core.refresh_case(&view, case, false)?;
+                            current.requires_step(plan.digest().to_bytes())?;
+                            Ok::<_, Error>(())
+                        })?;
+                    }
+                    return Err(Error::StepUpRequired(subject));
                 }
+                admission
             }
         };
         Ok(Self {

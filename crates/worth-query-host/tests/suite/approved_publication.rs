@@ -24,7 +24,7 @@ pub struct Cites;
 #[worth(action = "release.edit", writes(Entry))]
 pub struct Edit {}
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action="release.sign",writes(Entry,Cites),quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
+#[worth(action="release.sign",writes(Entry,Cites),branch_quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
 pub struct Sign {
     pub value: i64,
 }

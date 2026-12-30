@@ -312,5 +312,5 @@ const APPROVAL: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtL
 };
 
 #[derive(WorthAction)]
-#[worth(action = "yard.sign", writes(Part, Chunk), quorum=APPROVAL)]
+#[worth(action = "yard.sign", writes(Part, Chunk), branch_quorum=APPROVAL)]
 pub struct Sign {}

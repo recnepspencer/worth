@@ -1,0 +1,65 @@
+error: an entity quorum requires `approves`
+  --> tests/suite/ui/approval_declarations.rs:17:12
+   |
+17 | pub struct NoCase {}
+   |            ^^^^^^
+
+error: approves requires quorum
+  --> tests/suite/ui/approval_declarations.rs:20:46
+   |
+20 | #[worth(action = "plant.sign", writes(Part), approves = Part)]
+   |                                              ^^^^^^^^
+
+error: an approval case needs evaluation = fresh, required and nonempty reads(...)
+  --> tests/suite/ui/approval_declarations.rs:24:65
+   |
+24 | #[worth(producer = "plant.empty", evaluation = fresh, required, case = Part)]
+   |                                                                 ^^^^
+
+error: an approval case needs evaluation = fresh, required and nonempty reads(...)
+  --> tests/suite/ui/approval_declarations.rs:28:71
+   |
+28 | #[worth(producer = "plant.optional", evaluation = fresh, reads(Part), case = Part)]
+   |                                                                       ^^^^
+
+error: an approval case needs evaluation = fresh, required and nonempty reads(...)
+  --> tests/suite/ui/approval_declarations.rs:32:91
+   |
+32 | #[worth(producer = "plant.cached", evaluation = history_dependent, required, reads(Part), case = Part)]
+   |                                                                                           ^^^^
+
+error[E0277]: the trait bound `Total: ApprovalCase` is not satisfied
+  --> tests/suite/ui/approval_declarations.rs:40:72
+   |
+40 | #[worth(action = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
+   |                                                                        ^^^^^ unsatisfied trait bound
+   |
+help: the trait `ApprovalCase` is not implemented for `Total`
+  --> tests/suite/ui/approval_declarations.rs:37:1
+   |
+37 | pub struct Total;
+   | ^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_decl::Approves::Case`
+  --> $WORKSPACE/crates/worth-query-decl/src/decl/action.rs
+   |
+   |     type Case: ApprovalCase;
+   |                ^^^^^^^^^^^^ required by this bound in `Approves::Case`
+
+error[E0277]: the trait bound `Total: ApprovalCase` is not satisfied
+  --> tests/suite/ui/approval_declarations.rs:40:72
+   |
+39 | #[derive(WorthAction)]
+   |          ----------- required by a bound introduced by this call
+40 | #[worth(action = "plant.issue", writes(Part), quorum = ONE, approves = Total)]
+   |                                                                        ^^^^^ unsatisfied trait bound
+   |
+help: the trait `ApprovalCase` is not implemented for `Total`
+  --> tests/suite/ui/approval_declarations.rs:37:1
+   |
+37 | pub struct Total;
+   | ^^^^^^^^^^^^^^^^
+note: required by a bound in `ActionDecl::quorum`
+  --> $WORKSPACE/crates/worth-query-decl/src/decl/action.rs
+   |
+   |     pub const fn quorum<C: ApprovalCase>(self, quorum: QuorumExpr) -> Self {
+   |                            ^^^^^^^^^^^^ required by this bound in `ActionDecl::quorum`

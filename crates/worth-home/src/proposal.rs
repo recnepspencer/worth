@@ -7,7 +7,7 @@ use worth_authz::{
     PublicationEdits, RefOrigin,
 };
 pub use worth_authz::{BranchIntent, ExtraClauses};
-use worth_id::{BranchId, BranchMergePair, CommitId, Derivation, Domain, EntityId, HomeId, Stamp};
+use worth_id::{BranchMergePair, CommitId, Derivation, Domain, EntityId, HomeId, Stamp};
 use worth_merge::ApprovalDigest;
 use worth_relational::{
     ActionPlan, ApprovalDecl, ApprovalTouch, BranchSharingRow, Reader, Resolutions, RowKey,
@@ -235,10 +235,7 @@ impl Default for Publication {
 }
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
-    Action(
-        ActionPlan,
-        Option<std::sync::Arc<worth_relational::CaseReview>>,
-    ),
+    Action(std::sync::Arc<worth_relational::CaseReview>),
     Branch(Publication, Resolutions),
 }
 
@@ -255,11 +252,11 @@ impl std::fmt::Debug for ApprovalProposal {
     }
 }
 impl ApprovalProposal {
-    pub fn action(branch: BranchId, action: ActionPlan, digest: ApprovalDigest) -> Self {
+    pub fn action(case: worth_relational::CaseReview) -> Self {
         Self {
-            subject: action.subject(branch),
-            digest,
-            operation: Operation::Action(action, None),
+            subject: case.action().subject(case.branch()),
+            digest: ApprovalDigest::from_bytes(case.digest()),
+            operation: Operation::Action(std::sync::Arc::new(case)),
         }
     }
     pub fn case_deadline(&self) -> Option<worth_value::Timestamp> {
@@ -268,12 +265,12 @@ impl ApprovalProposal {
     }
     pub(crate) fn reviewed_case(&self) -> Option<&worth_relational::CaseReview> {
         match &self.operation {
-            Operation::Action(_, case) => case.as_deref(),
+            Operation::Action(case) => Some(case),
             Operation::Branch(..) => None,
         }
     }
     pub fn with_case(mut self, case: worth_relational::CaseReview) -> Self {
-        self.operation = Operation::Action(case.action(), Some(std::sync::Arc::new(case)));
+        self.operation = Operation::Action(std::sync::Arc::new(case));
         self
     }
     pub(crate) fn merge_source(&self) -> Result<(BranchMergePair, CommitId), Error> {

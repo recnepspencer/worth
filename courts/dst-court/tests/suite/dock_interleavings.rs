@@ -11,8 +11,8 @@ use std::sync::{
 };
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_host::{
-    Ability, Acted, Clock, CursorKey, Error, GrantTarget, Home, HomeConfig, ManualClock, RamDisk,
-    RamMedia, Run, Session, Timestamp, MAIN,
+    Ability, Acted, Clock, CursorKey, Error, GrantTarget, HomeConfig, ManualClock, RamDisk, Run,
+    Session, Timestamp, MAIN,
 };
 
 type Race = (usize, Box<dyn FnOnce() + Send>);
@@ -75,9 +75,7 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
             let mut rng = Rng::new(seed);
             let clock = Interleave::starting(Timestamp::from_unix_micros(START));
             let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([8; 32]));
-            let home = Home::<Gov>::open(RamMedia::new(&RamDisk::new()), config)
-                .expect("open")
-                .0;
+            let home = super::governed_home::configured(&RamDisk::new(), config);
             let admin = administrator(&home, MAIN);
             let main = GrantTarget::Branch(MAIN);
             allow(&home, "delete", admin, &[Ability::Delete], main);
@@ -176,9 +174,7 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
 fn a_sibling_storm_never_refuses_the_viewers_own_branch() {
     let time = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
     let config = HomeConfig::new(HOME, time, CursorKey::new([8; 32]));
-    let home = Home::<Gov>::open(RamMedia::new(&RamDisk::new()), config)
-        .expect("open")
-        .0;
+    let home = super::governed_home::configured(&RamDisk::new(), config);
     let admin = administrator(&home, MAIN);
     let main = GrantTarget::Branch(MAIN);
     allow(&home, "delete", admin, &[Ability::Delete], main);

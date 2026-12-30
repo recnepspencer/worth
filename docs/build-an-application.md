@@ -1085,9 +1085,10 @@ revision changes the request and can lead to `Acted::Conflict`. A matching
 receipt replays even after the original write moved the head. WORTH checks
 current permissions again before releasing the receipt.
 
-**Pre-execution approvals.** Declare the quorum on the action and include
-the action and its ability set in the program. Here two of three principals
-with the `Role::Qa` branch ability must approve the same stored `Eco` revision.
+**Pre-execution approvals.** Declare the quorum and the case producer on
+the action. Include the action, subject entity and ability set in the
+program. Here two principals with the `Role::Qa` branch ability must approve
+the same projected revision and input.
 Each also needs `Read` on that row. Repeating an approval replaces that
 principal's earlier one for the same action, branch and subject.
 
@@ -1098,12 +1099,33 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
+#[derive(WorthSchema)]
+#[worth(entity = "qms.release_basis")]
+pub struct ReleaseBasis {
+    pub revision: i64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "qms.release_case", version = 1, evaluation = fresh,
+        required, reads(Eco), case = ReleaseBasis)]
+pub struct ReleaseCaseOf;
+
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO))]
+#[worth(action(name = "qms.release", version = 2, writes(Eco),
+               quorum = TWO, approves = ReleaseCaseOf))]
 pub struct ReleaseEco {
     pub revision: i64,
 }
 
+let (home, _) = Home::<Qms>::builder(media, config)
+    .approval_case::<ReleaseEco>(|reads, id, _input| {
+        let revision = reads.field(EntityRef::new(id)?, Eco::REVISION)?
+            .present().ok_or(Error::NotFound(id))?;
+        Ok(reads.case(ReleaseBasis { revision }))
+    })
+    .open()?;
+
+let session = home.session(author)?;
 let input = ReleaseEco { revision: 7 };
 let plan: ActionPlan<ReleaseEco> = session.preview_action(eco.id(), input)?;
 for reviewer in [&qa_one, &qa_two] {
@@ -1187,8 +1209,9 @@ cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
 `plan.input()?` and `plan.digest()`. Use the approved input in the closure.
-A different input needs its own preview and approvals. By default a stored
-field change makes the old plan stale (`RefusalKind::StalePlan`). A keyed retry
+A different input needs its own preview and approvals. A changed case
+returns `RefusalKind::StalePlan` before asking for or spending step-up
+authentication. Issue the proof for `plan.proposal().intent()`. A keyed retry
 of a committed request returns its original receipt. A fresh attempt
 cannot spend the plan twice, even after undo.
 
@@ -1204,15 +1227,17 @@ the complete quorum and current rights again. To allow an audited bypass,
 add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `act_approved`.
 
-**Approving a typed case.** On a hand-written `WorthAction`, follow
-`.quorum(...)` with `.approves::<Basis>(&[Part::ROW_NAME])`. Define `Basis`
-as a versioned `WorthSchema` row and register
-`HomeBuilder::approval_case::<Release, Basis>(|reads, subject, input| ...)`
-at every open. Use the confined reader to build `CaseOutput::new(basis)`.
-Only changes in the canonical output, case identity, action, subject or
-input change this digest. A field read can change while its projection
-stays equal. `CaseChanged(field)` names a disclosed difference. Hidden or
-unavailable differences give `Unknown`.
+**Approving a typed case.** The action declares its case producer directly.
+Register its implementation with `approval_case::<ReleaseEco>` at every
+open. The producer needs `required`, `evaluation = fresh`, a nonempty
+`reads(...)` declaration and a `case` row derived with `WorthSchema`.
+Use the callback's confined reader to read and return the projection.
+The host evaluates it anew for each preview, vote, readiness check and
+execution attempt. A change to the action, input, subject, producer name
+or version, canonical output or ordered answer identities changes the
+digest. Unrelated edits and reads that project to the same output keep
+the votes. `CaseChanged(field)` names an open difference. A hidden or
+unavailable difference gives `Unknown`.
 
 For each published analysis the case relies on, issue a reference with
 `snapshot.answer_ref(line, work)?` and append it with `.answer(reference)`.
@@ -1220,8 +1245,9 @@ Keep these references with the producer across opens. The executing
 reader must be able to verify each original answer line on the current
 branch. A retired answer blocks execution even when its value returns.
 `plan.deadline()` includes the earliest case or answer validity limit.
-Use a separate branch publication review for a merge. A case quorum
-alone cannot authorize publication of a branch.
+Use `branch_quorum = TEAM` for an action reviewed against a branch
+contribution through `preview_branch_action` or a signed merge. A case
+quorum cannot authorize publication of a branch.
 
 **`Draft` methods.**
 

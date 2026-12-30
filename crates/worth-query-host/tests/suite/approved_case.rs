@@ -1,7 +1,7 @@
 //! The approval account survives crash recovery. A later attempt evaluates
 //! the case on its own branch root and must still justify every answer.
 mod plant;
-use super::fixture::{clock, config_at, principal, OWNER};
+use super::fixture::{clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER};
 use plant::{ask, edit, open, part, part_until, Part, Plan, Plant, Release, Row, User};
 use std::{sync::Arc, time::Duration};
 use worth_query_decl::Ability;
@@ -23,6 +23,10 @@ struct Review {
 
 impl Review {
     fn new(with_answers: bool) -> Self {
+        Self::with_evidence(with_answers.then_some(ask))
+    }
+
+    fn with_evidence(issue: Option<fn(&User, Row) -> AnswerRef>) -> Self {
         let disk = RamDisk::new();
         let clock = clock();
         let home = open(&disk, clock.clone(), Vec::new());
@@ -32,11 +36,11 @@ impl Review {
                 .unwrap()
         });
         let row = edit(&owner, |draft| draft.insert(part()));
-        let (home, owner, voters, answers) = if with_answers {
+        let (home, owner, voters, answers) = if let Some(issue) = issue {
             let other = edit(&owner, |draft| {
                 draft.insert(part_until(Some(Timestamp::from_unix_micros(1_000_005))))
             });
-            let answers = vec![ask(&owner, other), ask(&owner, row)];
+            let answers = vec![ask(&owner, other), issue(&owner, row)];
             let who = owner.principal();
             let signers = voters.each_ref().map(User::principal);
             drop((owner, voters, home));
@@ -111,15 +115,12 @@ impl Review {
 fn votes_survive_a_thousand_edits_and_equal_output_after_reopen() {
     let r = Review::new(false);
     r.approve();
-    let rows = edit(&r.owner, |d| {
-        (0..1000)
-            .map(|_| d.insert(part()))
-            .collect::<Result<Vec<_>, _>>()
-    });
+    let other = edit(&r.owner, |d| d.insert(part()));
+    for color in 1..=1_000 {
+        edit(&r.owner, |d| d.set(other, Part::COLOR, color));
+        assert_eq!(r.preview().digest(), r.plan.digest());
+    }
     edit(&r.owner, |d| {
-        for row in &rows {
-            d.set(*row, Part::DIAMETER, 12)?;
-        }
         d.set(r.row, Part::COLOR, 99)?;
         d.set(r.row, Part::MARGIN, 2)
     });
@@ -235,6 +236,7 @@ fn persisted_approval_matches_the_lean_vector() {
             6 => edit(&r.owner, |d| d.set(r.row, Part::MARGIN, 1)),
             _ => {}
         }
+        let r = r.reopen();
         let run = Run::Keyed {
             key: RunKey::unbounded([9; 32]),
             request: [8; 32],
@@ -283,8 +285,16 @@ fn first_embedded_deadline_closes_the_plan_before_its_row_expires() {
         r.plan.deadline(),
         Some(Timestamp::from_unix_micros(1_000_005))
     );
+    let r = r.reopen();
     r.clock.advance(Duration::from_micros(5)).unwrap();
-    assert!(r.land(Run::Fresh).is_err());
+    assert_eq!(
+        r.progress(&r.plan).reason,
+        Some(ReadinessReason::CaseExpired)
+    );
+    assert_eq!(
+        r.land(Run::Fresh).unwrap_err().kind(),
+        worth_query_host::RefusalKind::StalePlan
+    );
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);
 }
 
@@ -332,4 +342,42 @@ fn a_case_quorum_cannot_authorize_branch_publication() {
         })
     ));
     assert!(r.progress(&r.plan).met());
+}
+
+#[test]
+fn scope_epoch_crossing_retires_relation_references_but_keeps_field_references() {
+    for (issue, whole_relation) in [
+        (ask as fn(&User, Row) -> AnswerRef, false),
+        (plant::ask_links, true),
+    ] {
+        let r = Review::with_evidence(Some(issue));
+        r.approve();
+        assert!(r.progress(&r.plan).met());
+        let elsewhere = EDITED_ELSEWHERE[0];
+        grant(
+            &r.home,
+            ("elsewhere", r.owner.principal()),
+            OWNER,
+            worth_query_host::GrantTarget::Scope(elsewhere),
+        );
+        let other = edit(&r.owner, |d| d.insert(part()));
+        edit(&r.owner, |d| d.move_scope(other, elsewhere));
+        let r = r.reopen();
+        assert_eq!(r.preview().digest(), r.plan.digest());
+        let progress = r.progress(&r.plan);
+        if whole_relation {
+            assert_eq!(progress.reason, Some(ReadinessReason::AnswerNotCurrent));
+            assert_eq!(
+                r.land(Run::Fresh).unwrap_err().kind(),
+                worth_query_host::RefusalKind::StalePlan
+            );
+        } else {
+            assert!(progress.met());
+            r.land(Run::Fresh).and_then(Acted::executed).unwrap();
+        }
+        assert_eq!(
+            r.owner.pin().unwrap().row(r.row).unwrap().released,
+            !whole_relation
+        );
+    }
 }

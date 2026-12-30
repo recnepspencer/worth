@@ -49,3 +49,31 @@ verus_loop_fn! {
     }
     after { true }
 }
+
+verus_items! {
+    #[derive(Clone, Copy)]
+    pub(crate) enum CaseStep {
+        Stale,
+        Proceed,
+        Spend,
+    }
+}
+
+verus_fn! {
+    /// Decide whether the refreshed case permits spending a step-up.
+    pub(crate) fn case_step(equal: bool, required: bool) -> (step: CaseStep);
+    ensures {
+        (step == CaseStep::Stale) <==> !equal,
+        (step == CaseStep::Spend) <==> equal && required,
+        (step == CaseStep::Proceed) <==> equal && !required,
+    }
+    body {
+        if !equal {
+            CaseStep::Stale
+        } else if required {
+            CaseStep::Spend
+        } else {
+            CaseStep::Proceed
+        }
+    }
+}

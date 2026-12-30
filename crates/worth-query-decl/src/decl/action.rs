@@ -63,7 +63,7 @@ pub struct ActionDecl {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CaseDecl {
-    row: std::any::TypeId,
+    producer: std::any::TypeId,
     name: &'static str,
     version: u16,
     reads: &'static [&'static str],
@@ -116,8 +116,12 @@ impl ActionDecl {
         self
     }
 
-    /// Require approvals for this action's exact input and subject state.
-    pub const fn quorum(self, quorum: QuorumExpr) -> Self {
+    /// A branch contribution, reviewed through the publication gates.
+    pub const fn branch_quorum(self, quorum: QuorumExpr) -> Self {
+        assert!(
+            self.approval.is_none(),
+            "an action has one approval subject"
+        );
         Self {
             approval: Some(ApprovalRule::new(
                 self.name,
@@ -128,16 +132,18 @@ impl ActionDecl {
         }
     }
 
-    /// Bind the quorum to a typed case row. The row name and version
-    /// identify the producer. Its implementation is installed at open.
-    pub const fn approves<C: crate::WorthEntity>(mut self, reads: &'static [&'static str]) -> Self {
-        self.case = Some(CaseDecl {
-            row: std::any::TypeId::of::<C>(),
-            name: C::ROW_NAME,
-            version: C::VERSION,
-            reads,
-        });
-        self
+    /// Require a fresh evaluation of this case for each attempt.
+    pub const fn quorum<C: ApprovalCase>(self, quorum: QuorumExpr) -> Self {
+        assert!(!C::READS.is_empty(), "an approval case declares its reads");
+        Self {
+            case: Some(CaseDecl {
+                producer: std::any::TypeId::of::<C>(),
+                name: C::NAME,
+                version: C::VERSION,
+                reads: C::READS,
+            }),
+            ..self.branch_quorum(quorum)
+        }
     }
 
     pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::ProducerDecl)> {
@@ -148,8 +154,9 @@ impl ActionDecl {
             crate::Evaluation::Fresh,
         )
         .reads(case.reads)
+        .required()
         .require_fresh_occurrence();
-        Some((case.row, producer))
+        Some((case.producer, producer))
     }
 
     /// Allow an audited bypass of the declared quorum.
@@ -219,6 +226,22 @@ mod sealed {
 pub trait WorthAction: 'static {
     type Basis: sealed::Basis;
     const ACTION: ActionDecl;
+}
+
+/// A required, read-bound producer of a case row. Its canonical slots
+/// and issued answer references travel together through the host.
+// v2-guard: law-trait
+pub trait ApprovalCase: 'static {
+    type Output: crate::WorthEntity;
+    const NAME: &'static str;
+    const VERSION: u16;
+    const READS: &'static [&'static str];
+}
+
+/// The producer selected by an entity action's `approves` declaration.
+// v2-guard: law-trait
+pub trait Approves: WorthAction<Basis = Latest> + crate::WorthRow {
+    type Case: ApprovalCase;
 }
 
 /// This action includes the entire declared write set of A.

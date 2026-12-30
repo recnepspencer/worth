@@ -76,19 +76,13 @@ impl ReadView {
     }
 
     /// A plan needs the entire declared shape, including absent optional fields.
-    pub(crate) fn action_subject(
-        &self,
-        entity: EntityId,
-    ) -> Result<Option<(ActionSubject, u64)>, Error> {
+    pub(crate) fn action_subject(&self, entity: EntityId) -> Result<Option<ActionSubject>, Error> {
         self.disclose(|disclosure| {
             let Some(at) = self.rows().placement(entity)? else {
                 return Ok(None);
             };
             let row = RowRef::new(entity, at.scope);
-            Ok(self
-                .schema
-                .observes_subject(disclosure, row)?
-                .map(|subject| (subject, at.cluster)))
+            self.schema.observes_subject(disclosure, row)
         })
     }
 

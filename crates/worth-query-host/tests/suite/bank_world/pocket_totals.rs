@@ -247,7 +247,12 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     use worth_query_host::{CursorKey, HomeConfig, RamDisk, RamMedia};
     let clock = race_clock();
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
-    let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let (home, _) = super::program::pricing(Home::<Bank>::builder(
+        RamMedia::new(&RamDisk::new()),
+        config,
+    ))
+    .open()
+    .unwrap();
     let teller = member(&home, "teller", TELLER);
     let owner = open_account(&teller, NORTH, open_hub(&teller), "ada").account;
     let row = add(&teller, owner, 5);
@@ -299,7 +304,9 @@ fn checkpoint_and_uncheckpointed_tail_reopen_in_fresh_processes() {
     const EDITOR: &str = "WORTH_POCKET_EDITOR";
     let open = |path: &Path, mode| {
         let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
-        Home::<Bank>::directory(path, mode, config).open().unwrap()
+        super::program::pricing(Home::<Bank>::directory(path, mode, config))
+            .open()
+            .unwrap()
     };
     if let Some(path) = std::env::var_os(WRITER) {
         let path = Path::new(&path);

@@ -35,6 +35,12 @@ pub(super) fn check_policies(
     for action in parts.actions {
         if let Some(rule) = action.approval_rule() {
             check_approval(catalog, declared, &rule)?;
+            if let Some((_, producer)) = action.approval_case() {
+                check_name(producer.name())?;
+                for &row in producer.read_set() {
+                    catalog.row(producer.name(), row)?;
+                }
+            }
         }
     }
     for policy in parts.policies {
