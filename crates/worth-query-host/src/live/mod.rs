@@ -28,7 +28,9 @@ mod page;
 mod ranked;
 mod record;
 mod reduce;
+mod relation_fold;
 mod relayed;
+pub use relation_fold::LiveFold;
 mod settled;
 pub use settled::{LiveSettled, SettledDelta};
 

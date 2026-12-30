@@ -274,6 +274,14 @@ registrations! {
         self
     }
 
+    /// Install a declared release for commit-time settlement on every subject.
+    #[must_use]
+    pub fn fold<F:worth_query_decl::WorthFold<Audience=worth_query_decl::ReleasedFold>>(mut self)->Self
+    where P:Declares<worth_query_decl::Fold,F> {
+        self.bindings().producers.fold::<F>();
+        self
+    }
+
     /// Registers `produce` as required producer `W`, settled over every
     /// row of `E` inside each commit that changes what it reads. Its
     /// refusal refuses that commit.

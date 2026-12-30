@@ -127,6 +127,7 @@ impl ProgramDecl {
             records,
             relations,
             topological_ranks: _,
+            folds: _,
             reaches: _,
             actions,
             // Checked above; they read and write the schemas below.

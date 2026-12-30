@@ -23,7 +23,9 @@ mod predicate;
 pub(crate) use predicate::Predicate;
 mod projection;
 pub(crate) use projection::ordered_value;
+mod fold;
 mod record;
+pub(crate) use fold::{fold_fields, installed_fold};
 mod relation;
 use relation::lower_relation;
 mod rule;
@@ -118,6 +120,7 @@ impl Lowered {
             records,
             relations: _,
             topological_ranks,
+            folds: _,
             reaches: _, // Checked at assembly, read through the program.
             naming,
             observed: _, // Volatile channels have no stored schema.

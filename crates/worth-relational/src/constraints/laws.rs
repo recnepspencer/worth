@@ -3,6 +3,8 @@
 //! draft, so whatever it relied on is in the read set and re-proved at the
 //! writer fence.
 
+use std::collections::BTreeSet;
+
 use worth_id::EntityId;
 
 use crate::rows::{in_range, locate, out_range, require, sources, Draft, Edge};
@@ -36,6 +38,30 @@ pub(super) fn check_added_edge(
     if decl.symmetric() && !draft.contains(&crate::rows::out_key(edge.to, edge.kind, edge.from))? {
         return Err(refuse(GraphBreach::Symmetry, edge.to));
     }
+    check_acyclic(decl, draft, edge)
+}
+
+/// Refuses a cycle an added edge closes along the relations in `folded`.
+/// Settling a fold needs its relation in order, so this runs before
+/// settlement does.
+pub(crate) fn check_folded_edges(
+    schema: &Schema,
+    draft: &mut Draft,
+    folded: &BTreeSet<u32>,
+) -> Result<(), Error> {
+    for change in draft.changes()?.iter() {
+        if change.before.is_none()
+            && change.after.is_some()
+            && let Some(edge) = Edge::from_out_row(&change.key)
+            && folded.contains(&edge.kind)
+        {
+            check_acyclic(schema.relation(edge.kind)?, draft, edge)?;
+        }
+    }
+    Ok(())
+}
+
+fn check_acyclic(decl: &RelationDecl, draft: &mut Draft, edge: Edge) -> Result<(), Error> {
     // A self edge is a cycle of one edge.
     if decl.acyclic()
         && (edge.from == edge.to || draft_reaches(draft, edge.kind, (edge.to, edge.from))?)

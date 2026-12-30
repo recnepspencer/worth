@@ -1,0 +1,10 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/fold_field_of_another_row.rs:16:53
+   |
+15 | #[derive(WorthFold)]
+   |          --------- expected because of the type of the constant
+16 | #[worth(fold = "stock.kit_mass", along = Line, node(Crate::GRAMS), summary = ExactSum<u8>)]
+   |                                                     ^^^^^^^^^^^^ expected `FieldRef<Item, i64, 0>`, found `FieldRef<Crate, i64, 0>`
+   |
+   = note: expected struct `FieldRef<Item, i64, 0>`
+              found struct `FieldRef<Crate, i64, 0>`

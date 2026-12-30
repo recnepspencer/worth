@@ -37,6 +37,7 @@ impl<'a> Catalog<'a> {
             records,
             relations,
             topological_ranks: _,
+            folds,
             reaches,
             actions,
             queries,
@@ -57,6 +58,7 @@ impl<'a> Catalog<'a> {
             .chain(records.iter().map(|d| (d.name(), d.field_decls())))
             .chain(relations.iter().map(|d| (d.name(), d.field_decls())));
         let mut others = (actions.iter().map(|d| d.name()))
+            .chain(folds.iter().map(|d| d.name()))
             .chain(reaches.iter().map(|d| d.name()))
             .chain(queries.iter().map(|d| d.name()))
             .chain(settled.iter().map(|d| d.name()))
@@ -73,6 +75,9 @@ impl<'a> Catalog<'a> {
             rows.insert(name, fields);
         }
         others.try_for_each(&mut claim)?;
+        for fold in folds {
+            fold.validate(entities, relations)?;
+        }
         for channel in observed {
             claim(channel.name())?;
             channel.validate()?;

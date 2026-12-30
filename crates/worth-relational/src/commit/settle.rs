@@ -333,7 +333,12 @@ impl Stages<'_> {
 pub(super) fn settle_graph(tx: &mut Tx) -> Result<(), Error> {
     super::identified::follow_identified_edges(tx)?;
     tx.retire_unwitnessed()?;
-    super::topological::settle_topological_ranks(tx)
+    super::topological::settle_topological_ranks(tx)?;
+    let folded = tx.schema.folded_relations();
+    if !folded.is_empty() && tx.transition.laws().invariants.enforced() {
+        crate::constraints::check_folded_edges(&tx.schema, &mut tx.rows, &folded)?;
+    }
+    Ok(())
 }
 
 /// Settles `tx`'s derived outputs exactly as its seal will, storing no

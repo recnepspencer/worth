@@ -121,7 +121,7 @@ pub use worth_relational::{DependencyStep, OrderProblem, RelationalLimits};
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
     FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
-    LiveDelivery, LiveDisplay, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
+    LiveDelivery, LiveDisplay, LiveFold, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
     PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};

@@ -31,7 +31,7 @@ const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 /// does not keep the home open; once the home is dropped or closing, every
 /// write is refused as closed.
 pub struct MemoWriter<P> {
-    core: Weak<Core>,
+    pub(super) core: Weak<Core>,
     _program: PhantomData<fn(P) -> P>,
 }
 
@@ -174,7 +174,7 @@ fn persisting() -> Inherited {
     }
 }
 
-fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
+pub(super) fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
     core.require_open()?;
     if !Arc::ptr_eq(core, &pinned.core) {
         return Err(Error::unsupported(

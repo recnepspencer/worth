@@ -6,7 +6,7 @@ use syn::parse::{Parse, ParseStream, Parser};
 use syn::punctuated::Punctuated;
 use syn::{bracketed, Error, Ident, LitInt, LitStr, Result, Token, Type, Visibility};
 
-const LISTS: [&str; 19] = [
+const LISTS: [&str; 20] = [
     "settled",
     "path_producers",
     "pair_producers",
@@ -14,6 +14,7 @@ const LISTS: [&str; 19] = [
     "records",
     "relations",
     "reaches",
+    "folds",
     "topological_ranks",
     "actions",
     "queries",
@@ -342,6 +343,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
     let pair_producers = list("pair_producers");
     let entities = list("entities");
     let records = list("records");
+    let folds = list("folds");
     let reaches = list("reaches");
     let relations = list("relations");
     let actions = list("actions");
@@ -365,6 +367,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
         ("Record", records),
         ("Relation", relations),
         ("Reach", reaches),
+        ("Fold", folds),
         ("Action", actions),
         ("Query", queries),
         ("Producer", producers),
@@ -426,6 +429,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
                 .entities(&[#(<#entities as ::worth_query_decl::WorthEntity>::ENTITY),*])
                 .records(&[#(<#records as ::worth_query_decl::WorthRecord>::RECORD),*])
                 .topological_ranks(&[#topological_ranks])
+                .folds(&[#(<#folds as ::worth_query_decl::WorthFold>::FOLD),*])
                 .reaches(&[#(<#reaches as ::worth_query_decl::WorthReach>::REACH),*])
                 .relations(&[#(<#relations as ::worth_query_decl::WorthRelation>::RELATION),*])
                 .actions(&[#(<#actions as ::worth_query_decl::WorthAction>::ACTION),*])

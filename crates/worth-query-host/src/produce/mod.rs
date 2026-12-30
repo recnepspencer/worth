@@ -12,6 +12,7 @@ mod admission;
 mod departing;
 pub use departing::Departing;
 mod fetch;
+mod fold;
 mod names;
 mod pairs;
 mod paths;
@@ -174,6 +175,13 @@ impl ProducerRegistry {
             .iter()
             .filter(|d| d.is_required())
             .map(ProducerDecl::name)
+            .chain(
+                parts
+                    .folds
+                    .iter()
+                    .filter(|f| matches!(f.mode(), worth_query_decl::FoldMode::Releases { .. }))
+                    .map(|f| f.name()),
+            )
             .chain(parts.path_producers.iter().map(|path| path.name()))
             .chain(parts.pair_producers.iter().map(|pair| pair.name()));
         for producer in required {

@@ -1,0 +1,5 @@
+error: releases and withheld_targets are mutually exclusive
+ --> tests/suite/ui/fold_released_and_withheld.rs:3:12
+  |
+3 | pub struct Mass;
+  |            ^^^^

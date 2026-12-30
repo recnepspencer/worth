@@ -57,3 +57,29 @@ verus_fn! {
     }
     body { complete && line && child }
 }
+
+verus_fn! {
+    pub(crate) fn fold_binding(acyclic: bool, homogeneous: bool, subject: bool) -> (ok: bool);
+    ensures { ok <==> acyclic && homogeneous && subject, }
+    body { acyclic && homogeneous && subject }
+}
+
+verus_fn! {
+    pub(crate) fn fold_present(standing: bool, endpoint: bool) -> (ok: bool);
+    ensures { ok <==> standing && endpoint, }
+    body { standing && endpoint }
+}
+
+verus_fn! {
+    pub(crate) fn fold_payload(release: bool, wire: usize, bound: usize) -> (ok: bool);
+    ensures {
+        ok <==> 8 <= wire && wire <= bound + 8 && (!release || wire <= 16),
+    }
+    body { wire >= 8 && wire - 8 <= bound && (!release || wire <= 16) }
+}
+
+verus_fn! {
+    pub(crate) fn fold_public_error(release: bool) -> (mask: bool);
+    ensures { mask == release, }
+    body { release }
+}

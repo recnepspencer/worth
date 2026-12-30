@@ -51,6 +51,11 @@ mod codec;
 mod evolution;
 mod field_index;
 mod fields;
+mod fold;
+#[proc_macro_derive(WorthFold, attributes(worth))]
+pub fn worth_fold(input: TokenStream) -> TokenStream {
+    emit(fold::derive(parse_macro_input!(input as DeriveInput)))
+}
 mod group;
 #[proc_macro_derive(WorthGroup, attributes(worth))]
 pub fn worth_group(input: TokenStream) -> TokenStream {

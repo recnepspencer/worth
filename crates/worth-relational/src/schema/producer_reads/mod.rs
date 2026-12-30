@@ -5,6 +5,8 @@ mod disclosure;
 mod disputes;
 mod emission;
 mod emitted;
+mod fold;
+pub use fold::{FoldLine, FoldNode};
 mod frozen;
 pub use emission::EmittedEndpoint;
 pub(crate) use emission::{Local, Occurrence, PlannedName};
@@ -287,7 +289,11 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         let Some(place) = self.read_placement(entity, Some(aspect))? else {
             return Ok(None);
         };
-        let key = aspect_key(place, entity, aspect);
+        self.produced_at(aspect_key(place, entity, aspect))
+    }
+
+    fn produced_at(&mut self, key: RowKey) -> Result<Option<Arc<[Value]>>, Unproduced> {
+        let unproduced = || Unproduced::refused("no producer for this row aspect");
         let read = self.reads.producer_value(self.source, &key);
         match self.record(read)?.map(scalar) {
             Some(Ok(StoredDerivedOutput::Absent)) => Ok(None),

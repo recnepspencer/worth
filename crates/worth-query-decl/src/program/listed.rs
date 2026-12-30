@@ -10,12 +10,12 @@ use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
 use super::kind::{
-    Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Reach, Record, Relation, Rule, Settled,
+    Action, Effect, Entity, Fold, Index, Naming, Observed, PairProducer, PathProducer, Producer,
+    Query, Reach, Record, Relation, Rule, Settled,
 };
 use super::{ProgramDecl, ProgramParts, ProgramScope, WorthProgram};
 use crate::{
-    EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex,
+    EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthFold, WorthIndex,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
     WorthQuery, WorthReach, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
 };
@@ -277,6 +277,7 @@ listed_kinds! {
     PairProducer: WorthPairProducer, pair_producers, PAIRS;
     Record: WorthRecord, records, RECORD;
     Relation: WorthRelation, relations, RELATION;
+    Fold: WorthFold, folds, FOLD;
     Reach: WorthReach, reaches, REACH;
     Action: WorthAction, actions, ACTION;
     Query: WorthQuery, queries, QUERY;

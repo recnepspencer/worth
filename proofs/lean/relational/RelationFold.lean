@@ -1,7 +1,12 @@
 /- Assumptions & Code-Path Map
 System guarantees. fold_wellfounded uses the checked topological position.
-fold_incremental_eq_cold proves the reuse rule for any deterministic law
-and any previous valid cache. fold_eq_exploded requires edge maps to be
+fold_incremental_eq_cold proves extensional equality for a lawful monoid
+and deterministic edge transform. It assumes total old and cold solutions of
+their respective recurrences, a well-founded new graph and an update satisfying
+refresh at every vertex. A hit requires equal projected rows AND equal answers
+at every retained child. A miss must compute step on the new child answers.
+It does not prove cache admission, existence of solutions, or that a sparse
+store satisfies these premises. fold_eq_exploded requires edge maps to be
 monoid homomorphisms. Sticky overflow followed by zero violates this premise.
 Modeled Rust paths. crates/worth-relational/src/relation_fold.rs projects
 a row into its node contribution and ordered lines. RelationFold::settle
@@ -12,7 +17,9 @@ answer are functions on node IDs, with absent nodes extended by empty rows.
 Assumptions. Callbacks are pure, Eq is semantic, and a row hit implies equal
 node contributions and ordered lines. The stale-child and dropped-line
 mutants exercise these seams. The diamond and its edits are replayed below.
+The host replays the same vector cold, reopened and edited.
 Rust witnesses:
+  crates/worth-query-host/tests/suite/stockroom/kits.rs::deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answers
   crates/worth-relational/tests/suite/relation_fold.rs::diamond_counts_paths_but_evaluates_each_node_once
   crates/worth-relational/tests/suite/relation_fold.rs::seeded_dag_edits_match_cold_explosion_in_every_mode
 Unmodeled. Discovery, encoding, access decisions (ReducedDisclosure), host

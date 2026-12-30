@@ -64,6 +64,8 @@ pub struct DerivedDecl {
     pub(super) partitions: Vec<(TableId, SchemaAspectId)>,
     pub(crate) indexed: u8,
     pub(super) footprint: Option<super::stages::Binding>,
+    /// The acyclic relation a released fold settles along.
+    pub(crate) folds: Option<u32>,
 }
 
 impl DerivedDecl {
@@ -201,6 +203,7 @@ impl DerivedDecl {
             partitions: Vec::new(),
             indexed: 0,
             footprint: None,
+            folds: None,
         }
     }
 
@@ -248,6 +251,11 @@ pub fn decl_numbers<T>(decls: &[T]) -> impl Iterator<Item = (u32, &T)> {
 }
 
 impl Schema {
+    /// The relations some released fold settles along.
+    pub(crate) fn folded_relations(&self) -> BTreeSet<u32> {
+        self.derived().iter().filter_map(|d| d.folds).collect()
+    }
+
     pub(crate) fn numbered(&self, decl: u32) -> Result<&DerivedDecl, Error> {
         (self.derived().get(worth_id::u32_to_usize(decl)))
             .ok_or(Error::Schema("a derived target names no declaration"))

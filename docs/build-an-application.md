@@ -135,6 +135,7 @@ The declarations below all come from the crate test suites.
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
 | `WorthProducer` | a derived value | `#[worth(producer = "x.count", evaluation = fresh, output = u64, reads(E))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
+| `WorthFold` | a summary folded up an acyclic relation | `#[worth(fold = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
 | `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
 | `WorthSchema` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
@@ -3128,11 +3129,30 @@ operand withholds the entire answer.
 
 ### Fold a value along an acyclic relation
 
-Use `worth_query_decl::FoldLaw` to describe a local contribution with
-`node(row)` and the effect of one line with `edge(line, child)`. The default
-edge passes the child's summary through. Both endpoints must have the same
-table. Lines combine in line ID order for identified relations and target ID
-order for plain relations.
+Derive `WorthFold` on a unit struct and implement `FoldLaw` for it. The
+derive names the relation, the node and line fields the law may read, and
+the summary. It generates one input struct for the node and one for the
+line. List the fold under `folds` in `worth_program!`.
+
+```rust,ignore
+#[derive(WorthFold)]
+#[worth(fold = "stock.kit_mass", along = KitLine, node(Item::TARE_GRAMS),
+        edge(KitLine::QUANTITY), summary = Grams,
+        withheld_targets = "a shipping weight that omits a part is wrong")]
+pub struct KitMass;
+impl FoldLaw for KitMass {
+    fn node(item: KitMassNode) -> Grams { Grams::of(item.tare_grams) }
+    fn edge(line: KitMassEdge, part: &Grams) -> Grams { part.times(line.quantity) }
+}
+
+let weight = pin.folded::<KitMass>(ctx.work(), kit)?;
+```
+
+`node(row)` is the local contribution. `edge(line, child)` is the effect of
+one line, and by default passes the child's summary through. The relation
+must be `acyclic` and join one table to itself. Only an identifiable
+relation has line fields. Lines combine in line ID order for identifiable
+relations and target ID order for plain relations.
 
 A bolt shared by two brackets is evaluated once. If the kit uses two of
 one bracket and three of the other, and they require five and seven bolts,
@@ -3142,20 +3162,32 @@ an exploded parts list, the edge transform must preserve the identity and
 distribute over combine. Sticky overflow followed by a zero quantity can
 break that law.
 
-Implement `FoldDisclosure` on the same declaration. Its `MODE` selects
-one `FoldMode`.
+The declaration chooses one disclosure mode.
 
-| Mode | What the reader can learn |
+| Attribute | What the reader can learn |
 |---|---|
-| `Default` | Hidden targets are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
-| `WithheldTargets { reason }` | A hidden target also withholds the answer. Only the presence of a hidden target enters the reader's evidence. |
-| `Releases { reason }` | Protected inputs contribute to a summary of at most eight payload bytes per authorized key. The result gives no list of keys or descendants. |
+| neither | Hidden parts and lines are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
+| `withheld_targets = "reason"` | A hidden part or line also makes the answer `Undisclosed`. The reader learns that something is hidden, never how much. |
+| `releases = "reason"` | Protected inputs contribute to a summary of at most eight payload bytes, settled inside each commit. Everyone who may see the row may read that summary. |
 
-The platform driver accepts projected inputs and prior node answers.
-When a node's answer stays equal, its parents can reuse their evidence.
-Recomputing a kit with 5,000 lines still combines all 5,000 contributions.
-The declaration laws are available now. Host registration and pinned
-reads belong to the installed-question integration.
+Read the first two with `folded`, under the caller's rights and `&Work`
+budget. Only visible nodes and lines are charged, so spending tells nothing
+about hidden ones. A stop returns its error and stores nothing. A hidden or
+absent root is `Undisclosed`. `Home::memo_writer().fold_persisted` also saves
+each node's answer for reuse after the home is closed and opened again.
+
+Register a released fold with `HomeBuilder::fold::<F>()` and read it with
+`released`. It returns `None` for a row the reader may not see. Its failures
+name no row, since the cause may be hidden.
+
+`Session::live_fold` and `live_released` follow one root. Each `poll` returns
+`Frame::Quiet` while the answer is equal. A private line gives no notice, so
+poll a `withheld_targets` fold before acting on its answer.
+
+When a node's answer stays equal, its ancestors reuse theirs. Recomputing a
+kit with 5,000 lines still combines all 5,000 contributions. The
+[stockroom tests](../crates/worth-query-host/tests/suite/stockroom/kits.rs)
+show budgets, merge, backup and reopen.
 
 ### Read an account's pocket in cents
 

@@ -7,7 +7,7 @@ mod reduced;
 use std::marker::PhantomData;
 
 use crate::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
-pub use fold::{FoldDisclosure, FoldLaw, FoldMode};
+pub use fold::{FoldDisclosure, FoldLaw, FoldMode, FoldTypes};
 pub use reduced::Reduced;
 
 /// An ordered monoid. Combining adjacent runs must be total and associative,

@@ -1,4 +1,5 @@
 //! Structural storage through the consumer facades, including an imported child.
+mod kits;
 mod pick_order;
 mod waves;
 

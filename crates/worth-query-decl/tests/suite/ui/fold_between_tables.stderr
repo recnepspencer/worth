@@ -1,0 +1,50 @@
+error[E0271]: type mismatch resolving `<Line as WorthRelation>::To == Item`
+  --> tests/suite/ui/fold_between_tables.rs:16:42
+   |
+16 | #[worth(fold = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY), summary = ExactSum<u8>)]
+   |                                          ^^^^ type mismatch resolving `<Line as WorthRelation>::To == Item`
+   |
+note: expected this to be `Item`
+  --> tests/suite/ui/fold_between_tables.rs:12:56
+   |
+12 | #[worth(relation = "stock.kit_line", from = Item, to = Crate, acyclic, identifiable)]
+   |                                                        ^^^^^
+note: required by a bound in `worth_query_decl::WorthFold::Along`
+  --> src/fold.rs
+   |
+   |     type Along: WorthRelation<To = FoldSubject<Self>>;
+   |                               ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthFold::Along`
+
+error[E0080]: evaluation panicked: acyclic and symmetric laws require the same entity at both ends
+  --> tests/suite/ui/fold_between_tables.rs:11:10
+   |
+11 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ evaluation of `<Line as worth_query_decl::WorthRelation>::RELATION` failed inside this call
+   |
+note: inside `RelationDecl::laws`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/decl/relation.rs
+   |
+   | /         assert!(
+   | |             homogeneous
+   | |                 || !(declares(seen, GraphLaw::Acyclic) || declares(seen, GraphLaw::Symmetric)),
+   | |             "acyclic and symmetric laws require the same entity at both ends"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+ --> src/fold.rs
+  |
+  |         let along = F::Along::RELATION;
+  |                     ^^^^^^^^^^^^^^^^^^
+
+note: erroneous constant encountered
+  --> tests/suite/ui/fold_between_tables.rs:15:10
+   |
+15 | #[derive(WorthFold)]
+   |          ^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

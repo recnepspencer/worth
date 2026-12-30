@@ -17,6 +17,8 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod fold;
+pub(crate) use fold::{fold_installed, fold_notify, fold_save};
 mod frozen;
 mod pacer_kernel;
 mod review;

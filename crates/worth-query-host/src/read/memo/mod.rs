@@ -10,6 +10,7 @@ mod dynamic;
 mod evidence;
 mod failure;
 mod fields;
+mod fold;
 mod footprint;
 mod keys;
 mod names;
