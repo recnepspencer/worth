@@ -476,6 +476,83 @@ worth_program! {
 }
 
 #[test]
+fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
+    use super::super::directory_open::in_directory;
+    use super::super::fixture::{clock, HOME};
+    use worth_query_host::{
+        BackupArchive, BackupRequest, CursorKey, HomeConfig, HomeId, RecoveryLimits,
+    };
+
+    in_directory("mounted-island", |path| {
+        let builder = |config| {
+            Home::<Yard>::builder(RamMedia::new(&RamDisk::new()), config)
+                .produce::<Size, Island>(|r, c| Ok(r.members(&c)?.len() as u64))
+        };
+        let request = BackupRequest {
+            attempt: [3; 32],
+            deployment: [1; 32],
+            limits: RecoveryLimits::default(),
+        };
+        let source = builder(config());
+        let release = source.installed_release(request.deployment).unwrap();
+        let (home, _) = source.open().unwrap();
+        let picker = principal(&home, "picker", OWNER);
+        let s = home.session(picker).unwrap();
+        let (x, y) = s
+            .act::<Arrange, _>(Run::Fresh, picker, None, |d| {
+                let depot = d.insert(Depot { number: 1 })?;
+                let bin = |number| Bin {
+                    depot,
+                    number,
+                    grounded: false,
+                };
+                let x = d.insert(bin(1))?;
+                let y = d.insert(bin(2))?;
+                for a in [Some(x), None] {
+                    for b in [Some(y), None] {
+                        d.insert(Mount {
+                            depot,
+                            a,
+                            b,
+                            active: true,
+                        })?;
+                    }
+                }
+                Ok((x, y))
+            })
+            .and_then(Acted::executed)
+            .unwrap()
+            .0;
+        let before = s.pin().unwrap();
+        let island = before.component_of::<Island>(x).unwrap().unwrap();
+        assert_eq!(before.component_of::<Island>(y).unwrap(), Some(island));
+        assert_eq!(before.produced::<Size>(&island).unwrap(), Some(2));
+
+        let mut archive = BackupArchive::create(path).unwrap();
+        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let base = archive.verify(receipt.id, request.limits).unwrap();
+        let inspection = base.inspect(&release, request.limits);
+        let child = HomeConfig::new(
+            HomeId::from_bytes([5; 16]),
+            clock(),
+            CursorKey::new([9; 32]),
+        );
+        let (restored, _) = builder(child)
+            .recovery_source(HOME, request.deployment)
+            .restore_isolated(base)
+            .unwrap_or_else(|e| {
+                panic!("restore failed with {e:?}, inspection returned {inspection:?}")
+            });
+        assert_eq!(inspection.unwrap().cut, receipt.cut);
+        let after = restored.inspect(picker).unwrap();
+        for bin in [x, y] {
+            assert_eq!(after.component_of::<Island>(bin).unwrap(), Some(island));
+        }
+        assert_eq!(after.produced::<Size>(&island).unwrap(), Some(2));
+    });
+}
+
+#[test]
 fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
     let home = Home::<Yard>::builder(RamMedia::new(&RamDisk::new()), config())
         .produce::<Size, Island>(|r, c| Ok(r.members(&c)?.len() as u64))
