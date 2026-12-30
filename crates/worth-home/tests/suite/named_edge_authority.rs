@@ -322,3 +322,57 @@ fn adoption_requires_prior_source_write_to_transfer_a_name_during_detach() {
     );
     assert_eq!(home.branch(MAIN).unwrap().head(), head);
 }
+
+#[test]
+fn a_frozen_class_guards_edge_names_at_the_source_only() {
+    use super::fixture::NOTE;
+    use worth_authz::FieldPolicy;
+    use worth_relational::{AspectDecl, Error};
+    use worth_value::{InlineBytes, Value};
+
+    let released = Value::Bytes(InlineBytes::try_new(vec![1]).unwrap());
+    let schema = Schema::builder()
+        .table(NODE)
+        .aspect(AspectDecl::field(NOTE, NODE, FieldPolicy::Open))
+        .naming(NamingScheme::new(NAMES))
+        // An ordinary cascading graph within a table has no owned_by
+        // parent table. Frozen membership remains per node.
+        .relation(RelationDecl::new(LINK, NODE, NODE).laws(&[
+            GraphLaw::Owned,
+            GraphLaw::Acyclic,
+            GraphLaw::Cardinality {
+                max_out: None,
+                max_in: Some(1),
+            },
+        ]))
+        .frozen_when(NODE, NOTE, released.clone(), |old, new, changed| {
+            !changed || !(old || new)
+        })
+        .build()
+        .unwrap();
+    let home = open(&RamDisk::new(), schema, &clock());
+    let ((first, middle, last), _) = home
+        .act(MAIN, |tx| {
+            let first = tx.create(NODE, 0, SCOPE)?;
+            let middle = tx.create(NODE, 0, SCOPE)?;
+            let last = tx.create(NODE, 0, SCOPE)?;
+            tx.relate(LINK, first, middle)?;
+            tx.relate(LINK, middle, last)?;
+            Ok((first, middle, last))
+        })
+        .unwrap();
+    home.act(MAIN, |tx| tx.put(middle, NOTE, vec![released.clone()]))
+        .unwrap();
+    let name = |from, to, occurrence: &[u8]| {
+        let mut batch = NamingBatch::<OfRelation>::new();
+        batch.birth(
+            RelationEdge::new(LINK, from, to),
+            NameSpec::new(NAMES, occurrence),
+        );
+        home.act(MAIN, |tx| tx.name(&batch))
+    };
+    let head = home.branch(MAIN).unwrap().head();
+    assert!(matches!(name(middle, last, b"out"), Err(Error::Frozen {owner}) if owner == middle));
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+    name(first, middle, b"in").unwrap();
+}

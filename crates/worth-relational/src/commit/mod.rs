@@ -19,6 +19,7 @@ mod feed;
 mod fence;
 mod fields;
 mod fresh_auth;
+mod frozen;
 mod governed;
 mod group;
 mod identified;
