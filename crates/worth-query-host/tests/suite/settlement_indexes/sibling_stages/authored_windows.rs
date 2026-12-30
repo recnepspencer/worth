@@ -1,0 +1,114 @@
+//! The authored index is complete before settlement. Its readers still
+//! see only hits whose parent booking is strictly earlier.
+use super::*;
+
+#[derive(WorthSchema)]
+#[worth(entity="schedule.task", disclosed_with=Track)]
+pub struct Task {
+    pub track: EntityRef<Track>,
+    #[worth(weak_ref = "the rank binding checks parent presence and placement")]
+    pub booking: EntityRef<Booking>,
+    pub start: i64,
+    pub end: i64,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index="schedule.task_windows", on=Task, interval(start,end))]
+pub struct TaskWindows;
+
+#[derive(WorthAction)]
+#[worth(action = "schedule.plan", writes(Track, Booking, Task))]
+pub struct Plan {}
+
+#[derive(WorthProducer)]
+#[worth(producer="schedule.units", subject=Task, output=u64,
+    rank=Booking::POSITION, owner=Task::BOOKING, footprint=global("all tasks share the track"))]
+pub struct Units;
+
+#[derive(WorthProducer)]
+#[worth(producer="schedule.hits", subject=Booking, output=u64,
+    rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK),
+    probes_earlier(TaskWindows), footprint=global("all earlier windows can match"))]
+pub struct Hits;
+
+#[derive(WorthProducer)]
+#[worth(producer="schedule.total", subject=Booking, output=u64,
+    rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK),
+    probes_earlier(TaskWindows), uses_earlier(Units), footprint=global("all earlier windows can match"))]
+pub struct TotalUnits;
+
+worth_program! {
+    pub struct Calendar;
+    name:"schedule.calendar",
+    entities:[Track,Booking,Task],
+    indexes:[TaskWindows],
+    actions:[Plan],
+    producers:[Units,Hits,TotalUnits],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
+) -> Result<(), Error> {
+    let home = Home::<Calendar>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce::<Units, Task>(|_, _| Ok(1))
+        .produce::<Hits, Booking>(|r, id| {
+            let owner = r.field(id, Booking::TRACK)?;
+            Ok(
+                r.probe_earlier::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
+                    .len() as u64,
+            )
+        })
+        .produce::<TotalUnits, Booking>(|r, id| {
+            let owner = r.field(id, Booking::TRACK)?;
+            let mut units = 0;
+            for task in r.probe_earlier::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))? {
+                units += r.produced::<Units, _>(task)?.unwrap();
+            }
+            Ok(units)
+        })
+        .open()?
+        .0;
+    let who = principal(&home, "planner", EDITOR);
+    let s = home.session(who)?;
+    let ((bookings, outside), _) = s
+        .act::<Plan, _>(Run::Fresh, who, None, |d| {
+            let track = d.insert(Track {
+                calendar: 1,
+                support: 1,
+            })?;
+            let last = d.insert(marker(track, 3, 0.1))?;
+            let first = d.insert(marker(track, 1, 0.1))?;
+            let second = d.insert(marker(track, 2, 0.1))?;
+            for booking in [last, second, first, second] {
+                d.insert(Task {
+                    track,
+                    booking,
+                    start: 1,
+                    end: 9,
+                })?;
+            }
+            let outside = d.insert(Task {
+                track,
+                booking: first,
+                start: 7,
+                end: 9,
+            })?;
+            Ok(([first, second, last], outside))
+        })?
+        .executed()?;
+    let counts = || {
+        let pin = s.pin().unwrap();
+        bookings.map(|id| {
+            (
+                pin.produced::<Hits, _>(id).unwrap(),
+                pin.produced::<TotalUnits, _>(id).unwrap(),
+            )
+        })
+    };
+    assert_eq!(counts(), [0, 1, 3].map(|n| (Some(n), Some(n))));
+    s.act::<Plan, _>(Run::Fresh, who, None, |d| d.set(outside, Task::START, 1))?
+        .executed()?;
+    assert_eq!(counts(), [0, 2, 4].map(|n| (Some(n), Some(n))));
+    Ok(())
+}

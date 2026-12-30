@@ -260,13 +260,14 @@ impl ProducerDecl {
         }
     }
 
-    /// Tables needed only at earlier ranks. A probe alone can introduce a
-    /// prefix dependency, but never weakens a current read of the same table.
-    pub fn earlier_tables(&self) -> Vec<&'static str> {
+    /// Emitted tables observed only at earlier ranks. An earlier output
+    /// has its own ranked dependency even when its subject is authored.
+    pub fn earlier_tables(&self, emitted: impl Fn(&str) -> bool) -> Vec<&'static str> {
         #[derive(Default)]
         struct RankInputs {
             field: bool,
             probe: bool,
+            output: bool,
             current: bool,
         }
         let mut tables = std::collections::BTreeMap::<_, RankInputs>::new();
@@ -277,13 +278,13 @@ impl ProducerDecl {
                 tables.entry(f.row()).or_default().current = true
             }
             Read::Probes(i) => tables.entry(i.on()).or_default().current = true,
+            Read::UsesEarlier(_, row) => tables.entry(row).or_default().output = true,
             Read::Uses(_, row) => tables.entry(row).or_default().current = true,
             Read::Names(s) => tables.entry(s.entity()).or_default().current = true,
             Read::Outgoing(_)
             | Read::Incoming(_)
             | Read::Predecessor(_)
             | Read::Disputes(_)
-            | Read::UsesEarlier(..)
             | Read::Linked(_)
             | Read::Reaches(_)
             | Read::Rank(..)
@@ -293,8 +294,14 @@ impl ProducerDecl {
         tables
             .into_iter()
             .filter_map(|(table, reads)| {
-                crate::kernel::earlier_only(reads.field, reads.probe, reads.current)
-                    .then_some(table)
+                crate::kernel::earlier_only(
+                    reads.field,
+                    reads.probe,
+                    reads.output,
+                    reads.current,
+                    emitted(table),
+                )
+                .then_some(table)
             })
             .collect()
     }

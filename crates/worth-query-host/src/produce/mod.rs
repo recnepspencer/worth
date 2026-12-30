@@ -235,7 +235,6 @@ impl ProducerRegistry {
         let manifest = decl.manifest();
         let upstream = decl.upstream();
         let earlier = decl.earlier_outputs();
-        let earlier_tables = decl.earlier_tables();
         let read: BTreeMap<TableId, EntityLayout> = rows
             .iter()
             .filter_map(|row| program.entity(row))
@@ -351,6 +350,11 @@ impl ProducerRegistry {
             .flat_map(|p| p.emitted())
             .filter_map(|name| program.entity(name).map(|e| e.table()))
             .collect();
+        let earlier_tables = decl.earlier_tables(|name| {
+            program
+                .entity(name)
+                .is_some_and(|row| emitted_tables.contains(&row.table()))
+        });
         use crate::schema::IndexPlan;
         let probeable = |i: &crate::schema::LoweredIndex| {
             matches!(

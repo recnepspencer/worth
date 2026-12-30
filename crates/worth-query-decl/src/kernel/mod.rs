@@ -9,13 +9,15 @@ use vstd::prelude::*;
 mod verus_macros;
 
 verus_fn! {
-    /// A current observation needs the writer to settle even when an
-    /// additional read observes only the strict prefix.
-    pub(crate) fn earlier_only(field: bool, probe: bool, current: bool) -> (prefix: bool);
+    /// Only emitted rows depend on their writer's earlier ranks. An
+    /// authored projection must settle before a reader filters its hits.
+    pub(crate) fn earlier_only(
+        field: bool, probe: bool, output: bool, current: bool, emitted: bool,
+    ) -> (prefix: bool);
     ensures {
-        prefix <==> !current && (field || probe),
+        prefix <==> emitted && !current && (field || probe || output),
     }
     body {
-        (field || probe) && !current
+        emitted && (field || probe || output) && !current
     }
 }

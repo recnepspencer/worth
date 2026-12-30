@@ -329,3 +329,4 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
     assert_eq!(report.dag_nodes_executed, 6);
 }
 mod authored;
+mod authored_windows;
