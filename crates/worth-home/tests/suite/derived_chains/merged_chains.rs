@@ -69,7 +69,9 @@ fn adoption_reuses_the_final_drag_and_reopens_without_running_producers() {
     let (disk, ran) = (RamDisk::new(), Ran::default());
     let home = counted(&disk, &ran);
     let links = chain(&home, 3);
-    assert_eq!(take(&ran).len(), 6);
+    // Three fresh attempts discover the two dependencies. Each blocked
+    // reader resumes only when its own supplier is ready.
+    assert_eq!(take(&ran).len(), 5);
     let gesture = home.begin_gesture(MAIN, None).unwrap();
     for value in [3, 6, 9] {
         home.act(gesture, |tx| tx.put(links[0], VALUE, int(value)))

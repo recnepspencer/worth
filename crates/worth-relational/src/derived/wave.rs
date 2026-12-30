@@ -37,8 +37,8 @@ impl DerivedState {
         work: &Work,
         report: &mut DerivedReport,
         canonical: bool,
-        parents: Option<&Parents<'_>>,
-    ) -> Result<(Vec<NodeId>, Vec<(NodeId, NodeId)>), Error> {
+        (parents, parts): (&Parents<'_>, &Parts),
+    ) -> Result<(Vec<NodeId>, worth_signal::SettleReport<Produced>), Error> {
         report.settlement_waves += 1;
         // Internal rank postings and managed index projections have no user callback.
         let callbacks = nodes
@@ -50,15 +50,13 @@ impl DerivedState {
         report.max_in_flight = report
             .max_in_flight
             .max(callbacks.min(work.policy().max_workers().get()));
-        let parts = self.rehearsed(nodes, roots.0)?;
-        let compute = self.computations(nodes, Some(roots), parents, &parts)?;
+        let compute = self.computations(nodes, Some(roots), Some(parents), parts)?;
         let (settled, records) = self
             .graph
             .settle_wave(nodes, work, compute)
             .map_err(signal)?;
-        let waits = settled.waits().to_vec();
-        let accepted = self.finish_bucket(nodes, settled, records, report, canonical)?;
-        Ok((accepted, waits))
+        let accepted = self.finish_bucket(nodes, &settled, records, report, canonical)?;
+        Ok((accepted, settled))
     }
 
     pub(crate) fn computations<'a>(
@@ -97,13 +95,13 @@ impl DerivedState {
     pub(crate) fn finish_bucket(
         &mut self,
         nodes: &[NodeId],
-        settled: worth_signal::SettleReport<Produced>,
+        settled: &worth_signal::SettleReport<Produced>,
         records: Vec<(NodeId, WaveWork)>,
         report: &mut DerivedReport,
         canonical: bool,
     ) -> Result<Vec<NodeId>, Error> {
         report.phases = report.phases.max(1);
-        self.record_settlement(&settled, report, canonical, Some(&records));
+        self.record_settlement(settled, report, canonical, Some(&records));
         let mut accepted = Vec::new();
         for &node in nodes {
             if self.graph.is_current(node).map_err(signal)? {

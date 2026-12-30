@@ -21,12 +21,20 @@ impl Publication<'_> {
         &mut self,
         stages: &mut Stages<'_>,
         mut touched: Vec<NodeId>,
+        cutoffs: &[NodeId],
         refusals: Option<&mut Vec<Target>>,
     ) -> Result<bool, Error> {
         let state = &mut stages.state;
         let schema = &self.tx.schema;
         let demand = &stages.materialized.1;
-        if state.expand(schema, demand, &touched)? {
+        let retry = state.expand(schema, demand, &touched)?;
+        // Equality stops propagation only once the answer has all its
+        // suppliers. A discarded cold read cannot also claim a cutoff.
+        let accepted = cutoffs
+            .iter()
+            .filter(|node| retry.as_ref().is_none_or(|set| !set.contains(node)));
+        self.report.cut_off += worth_id::usize_to_u64(accepted.count());
+        if retry.is_some() {
             return Ok(false);
         }
         // Hydrate the entire attempt first. A refused read can be

@@ -185,6 +185,16 @@ impl Publication<'_> {
             self.ranked_wave(stages, ranked, prefix, work, &mut wave.nodes)?;
             ready.visits += std::mem::take(&mut prefix.visits);
         }
+        let mut waiting = BTreeMap::new();
+        let parts = stages
+            .state
+            .rehearsed(&wave.nodes, &stages.materialized.1, &mut waiting)?;
+        if !waiting.is_empty() {
+            wave.nodes.retain(|node| !waiting.contains_key(node));
+            for (node, (writer, group)) in waiting {
+                ready.park(node, writer, group);
+            }
+        }
         if wave.nodes.is_empty() {
             return Ok(false);
         }
@@ -203,20 +213,27 @@ impl Publication<'_> {
             .copied()
             .partition(|&node| state.target_of(node).is_some_and(|t| state.witnesses(t)));
         let mut silent = super::DerivedReport::default();
-        for (batch, report) in [(visible, &mut *self.report), (hidden, &mut silent)] {
+        let mut public = None;
+        for (batch, report, disclose) in [
+            (visible, &mut *self.report, true),
+            (hidden, &mut silent, false),
+        ] {
             if batch.is_empty() {
                 continue;
             }
-            let (done, blocked) = state.settle_bucket(
+            let (done, settled) = state.settle_bucket(
                 &batch,
                 (&before, &old),
                 work,
                 report,
                 stages.canonical,
-                Some(parents),
+                (parents, &parts),
             )?;
             accepted.extend(done);
-            waits.extend(blocked);
+            waits.extend_from_slice(settled.waits());
+            if disclose {
+                public = Some(settled);
+            }
         }
         let mut retry = false;
         for (node, upstream) in waits {
@@ -273,7 +290,8 @@ impl Publication<'_> {
         }
         let mut refusals = Vec::new();
         let defer = (!members.is_empty()).then_some(&mut refusals);
-        if !self.publish(stages, accepted, defer)? {
+        let cutoffs: &[NodeId] = public.as_ref().map_or(&[], |result| result.cut_off_nodes());
+        if !self.publish(stages, accepted, cutoffs, defer)? {
             stages.reseeded = true;
             for prefix in prefixes.values_mut() {
                 prefix.active = None;
@@ -335,7 +353,7 @@ impl Publication<'_> {
                     stages.state.graph.reschedule(&[node]).map_err(signal)?;
                     prefix.active = None;
                 } else {
-                    let grew = !self.publish(stages, vec![node], None)?;
+                    let grew = !self.publish(stages, vec![node], &[], None)?;
                     stages.reseeded |= grew;
                 }
             }

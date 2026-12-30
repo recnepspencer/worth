@@ -89,22 +89,23 @@ impl DerivedState {
     }
 
     /// Admit any outputs demanded by a changed pointer or scan that were not
-    /// in the initial cone. Answers whether `nodes` must run again.
+    /// in the initial cone. Return the readers whose provisional answers
+    /// must be discarded and recomputed with the missing inputs.
     pub(crate) fn expand(
         &mut self,
         schema: &Schema,
         rows: &RowSpace,
         nodes: &[NodeId],
-    ) -> Result<bool, Error> {
+    ) -> Result<Option<BTreeSet<NodeId>>, Error> {
         let Some(mut backing) = self.backing.take() else {
-            return Ok(false);
+            return Ok(None);
         };
         let (wanted, unfed) = self.demanded(schema, &backing, nodes)?;
         let needed = wanted.iter().any(|target| !backing.holds(target));
         if !needed {
             self.graph.track_unbound_producers();
             self.backing = Some(backing);
-            return Ok(needed);
+            return Ok(None);
         }
         for target in wanted {
             backing.hold(target)?;
@@ -112,13 +113,13 @@ impl DerivedState {
         backing.check(schema)?;
 
         // The rest of the wave answered from what it read.
-        let (unfed, fed): (Vec<_>, Vec<_>) = nodes.iter().copied().partition(|n| unfed.contains(n));
-        self.graph.reschedule(&unfed).map_err(signal)?;
+        let (retry, fed): (Vec<_>, Vec<_>) = nodes.iter().copied().partition(|n| unfed.contains(n));
+        self.graph.reschedule(&retry).map_err(signal)?;
         self.graph.recheck(&fed).map_err(signal)?;
         self.extend_at(schema, rows, &mut backing)?;
         self.graph.track_unbound_producers();
         self.backing = Some(backing);
-        Ok(true)
+        Ok(Some(unfed))
     }
 
     /// The head's targets whose outputs `nodes` read or scanned, and the

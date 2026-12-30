@@ -26,7 +26,7 @@ impl DerivedState {
                 work,
                 &mut report,
                 false,
-                Some(&parents),
+                (&parents, &Default::default()),
             )?;
             if settled.is_empty() {
                 return Err(Error::Corrupt("no dispatchable historical producer"));

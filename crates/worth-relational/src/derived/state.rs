@@ -132,7 +132,6 @@ impl DerivedState {
         wave: Option<&[(NodeId, WaveWork)]>,
     ) {
         report.evaluated += settled.evaluated();
-        report.cut_off += settled.cut_off();
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
         if canonical {

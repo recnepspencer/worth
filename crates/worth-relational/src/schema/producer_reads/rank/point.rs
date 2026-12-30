@@ -87,9 +87,15 @@ impl DerivedReads<'_, '_> {
         output: Option<SchemaAspectId>,
     ) -> Result<Option<DirectoryRow>, Unproduced> {
         let mut phase = self.admit_order(entity.table())?;
+        // A scalar chain can refer to a different subject of its own
+        // declaration. A row writer cannot consume its own current population,
+        // even through a retained ID whose row has already disappeared.
         if self.position.is_none()
             && let Some(writer) = output
-            && (writer == self.output || self.schema.completed_before(self.output, writer))
+            && ((writer == self.output
+                && (entity == self.subject
+                    || self.schema.producer(writer).is_some_and(|(_, d)| d.keyed())))
+                || self.schema.completed_before(self.output, writer))
         {
             return Err(self.out_of_order());
         }
