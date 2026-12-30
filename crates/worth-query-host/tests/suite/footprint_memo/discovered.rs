@@ -584,6 +584,13 @@ fn cold_neighbour_comparison_reuses_shared_endpoints_and_detects_a_removed_link(
         cost.bytes_total
     )
     .unwrap();
+    // Shared endpoints cost about 1.44 MB here. Reopening disclosure
+    // for each probe cost 2.30 MB with the same 65 observations.
+    assert!(
+        cost.bytes_total < 1_900_000,
+        "cold neighbour comparison allocated {} bytes, expected fewer than 1,900,000",
+        cost.bytes_total
+    );
     drop(pin);
     edit(&s, |d| {
         d.subaction::<Connect>().unrelate::<Link>(owner, end)
