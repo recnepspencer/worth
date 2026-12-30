@@ -164,6 +164,7 @@ TRACES.extend([
     (GROUP_DRAFT, "GroupDraftTrace", CONFORMANCE / "group_draft.itf.json"),
     (GROUP_SUM, "GroupSumTrace", CONFORMANCE / "group_sum.itf.json"),
     (GROUP_PIN, "GroupPinTrace", CONFORMANCE / "group_pin.itf.json"),
+    (GROUP_PIN, "OccupancyTrace", HERE / "group_subject.itf.json"),
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
@@ -198,6 +199,8 @@ for model, clean, defects, scenarios in (
      ("LeavesDeparture", "KeepsPrice", "KeepsEqualPair", "EarlyRoot", "WalLeaks", "TrustsField",
       "TrustsEdge", "UsesParent", "DropsTail", "TornRoot"),
      ("Swap", "Merge", "Field", "Edge", "Recovery", "Wal", "Waiting", "Abort", "Rollback")),
+    (GROUP_PIN, "ManagedGroups", ("OnlyArrival", "LeakTicket", "RestartSwap", "ReuseEmpty", "EarlyWriter", "EarlyDonor"),
+     ("Swap", "Move", "Retire", "Reentry", "Writer", "Donor")),
     (GROUP_PIN, "GroupReads",
      ("RetroactivePin", "AllowsABA", "CheckCountOnly", "CheckNewestOnly", "OldPlacement", "ProbeHidden",
       "LatestValue", "MissesGeneration", "MissesRevocation", "SelectedOnly"),
@@ -337,6 +340,7 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "OccupancyTrace": [(2, "life", "2"), (3, "a", "1"), (4, "rows", "1")],
         "SplitTrace": [(8, "refusal", "0"), (9, "c", "1"), (10, "a", "2"),
                        (21, "b", "2"), (26, "a", "0"), (30, "a", "1"), (37, "c", "0"),
                        (43, "liveTwo", "1"), (48, "x", "0"), (48, "y", "2"),

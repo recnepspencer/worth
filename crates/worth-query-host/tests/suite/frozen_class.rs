@@ -608,12 +608,9 @@ mod bank {
         );
         s.act::<Post, _>(Run::Fresh, who, None, |w| w.set(rate, Rate::PRICE, 5))
             .unwrap();
-        assert_eq!(closed.produced::<Converted, _>(statement).unwrap(), Some(6));
+        assert_eq!(closed.produced::<Converted>(statement).unwrap(), Some(6));
         let latest = s.pin().unwrap();
-        assert_eq!(
-            latest.produced::<Converted, _>(statement).unwrap(),
-            Some(15)
-        );
+        assert_eq!(latest.produced::<Converted>(statement).unwrap(), Some(15));
         assert_eq!(latest.row(line).unwrap().amount, 3);
     }
 }

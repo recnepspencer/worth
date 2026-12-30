@@ -101,7 +101,7 @@ fn run_layers(count: u64) -> u64 {
         .unwrap();
     assert_eq!(receipt.derived().dag_waves, 4);
     assert_eq!(receipt.derived().dag_nodes_executed as u64, 4 * count);
-    s.pin().unwrap().produced::<Finish, _>(id).unwrap().unwrap()
+    s.pin().unwrap().produced::<Finish>(id).unwrap().unwrap()
 }
 
 #[derive(WorthProducer)]
@@ -231,7 +231,7 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
             })
         })
         .and_then(Acted::executed)?;
-    Ok(s.pin()?.produced::<ReadPeer, _>(id)?.unwrap())
+    Ok(s.pin()?.produced::<ReadPeer>(id)?.unwrap())
 }
 
 #[test]

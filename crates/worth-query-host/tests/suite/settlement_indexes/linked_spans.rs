@@ -63,7 +63,7 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let checked = || s.pin().unwrap().produced::<Check, _>(id).unwrap();
+    let checked = || s.pin().unwrap().produced::<Check>(id).unwrap();
     assert_eq!(checked(), Some(7));
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(id, Booking::POSITION, 1))
         .and_then(Acted::executed)
@@ -157,8 +157,8 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
         .and_then(Acted::executed)
         .unwrap();
     let before = s.pin().unwrap();
-    assert_eq!(before.produced::<Count, _>(first).unwrap(), Some(0));
-    assert_eq!(before.produced::<Count, _>(second).unwrap(), Some(1));
+    assert_eq!(before.produced::<Count>(first).unwrap(), Some(0));
+    assert_eq!(before.produced::<Count>(second).unwrap(), Some(1));
 
     // The booking side of HasSpan is not the writer's local span anchor.
     let result = s.act::<Edit, _>(Run::Fresh, who, None, |d| {

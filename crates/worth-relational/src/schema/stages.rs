@@ -173,6 +173,9 @@ pub(super) fn bind_lookup(catalog: &mut Catalog) -> Result<(), Error> {
             .get(&decl.output)
             .ok_or(Error::UnknownAspect(decl.output))?
             .table();
+        if decl.occupancy.is_some() {
+            catalog.group_writers.push(number);
+        }
         if catalog
             .derived_by_output
             .insert(decl.output, number)

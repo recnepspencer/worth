@@ -55,6 +55,7 @@ use crate::Error;
 /// One tier-one output: the aspect it settles into on `table`'s rows and
 /// the derived declaration the spine settles it by.
 pub(crate) struct ProducedOutput {
+    pub(crate) group: Option<worth_relational::GroupInputs>,
     pub(crate) meter: Option<std::sync::Arc<WorkMeter>>,
     pub(crate) producer: &'static str,
     pub(crate) table: TableId,
@@ -238,7 +239,23 @@ impl Lowered {
         }
         let mut produced = BTreeMap::new();
         let mut meters = BTreeMap::new();
+        let mut groups = BTreeMap::new();
         for output in outputs(&layouts, &indexes)? {
+            if let Some(group) = output.group {
+                match groups.entry(group.name) {
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        builder = builder.managed_group(group.clone())?;
+                        slot.insert(group);
+                    }
+                    std::collections::btree_map::Entry::Occupied(slot) if slot.get() != &group => {
+                        return Err(Error::unsupported(
+                            group.name,
+                            "conflicting group definitions",
+                        ))
+                    }
+                    std::collections::btree_map::Entry::Occupied(_) => {}
+                }
+            }
             if let Some(meter) = output.meter {
                 meters.insert(output.producer, meter);
             }

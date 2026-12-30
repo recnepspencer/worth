@@ -191,8 +191,8 @@ mod suite {
             assert_eq!(
                 outputs,
                 (
-                    flat.produced::<Diameter, _>(self.body)?,
-                    flat.produced::<Clearance, _>(self.seat)?
+                    flat.produced::<Diameter>(self.body)?,
+                    flat.produced::<Clearance>(self.seat)?
                 )
             );
             assert_eq!(outputs, (Some(diameter), Some(clearance)));

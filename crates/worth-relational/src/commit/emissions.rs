@@ -3,6 +3,7 @@
 
 mod birth;
 mod boundary;
+pub(super) mod groups;
 mod handoff;
 mod import;
 pub use import::Remap;

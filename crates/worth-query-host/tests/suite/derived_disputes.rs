@@ -243,7 +243,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
     assert!(review.lifecycle_conflicts().is_empty());
     assert_eq!(
         review
-            .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+            .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
             .unwrap(),
         Some(Ambiguous)
     );
@@ -267,7 +267,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         assert_eq!(dispute.alternative::<Precedes>(side), Some((winner, loser)));
         assert_eq!(
             choices
-                .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+                .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
                 .unwrap(),
             Some(action)
         );
@@ -275,7 +275,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         assert!(chosen.derived_conflicts().is_empty());
         assert_eq!(
             chosen
-                .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+                .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
                 .unwrap(),
             Some(action)
         );
@@ -293,7 +293,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Allow)
     );
@@ -301,7 +301,7 @@ fn unresolved_policy_blocks_landing_but_both_directions_preview_independently() 
         w.actor
             .pin_branch(w.source)
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Deny)
     );
@@ -326,12 +326,9 @@ fn agreeing_or_disjoint_rules_land_without_any_decision() {
             .unwrap();
         let pin = w.actor.pin().unwrap();
         assert_eq!(
-            pin.produced::<EffectivePolicy, _>(w.reports).unwrap(),
+            pin.produced::<EffectivePolicy>(w.reports).unwrap(),
             Some(Allow)
         );
-        assert_eq!(
-            pin.produced::<EffectivePolicy, _>(key).unwrap(),
-            Some(action)
-        );
+        assert_eq!(pin.produced::<EffectivePolicy>(key).unwrap(), Some(action));
     }
 }

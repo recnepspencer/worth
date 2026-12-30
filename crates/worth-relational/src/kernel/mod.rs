@@ -26,6 +26,7 @@ mod approved_case;
 mod cascade;
 mod components;
 mod deadline;
+mod group_occupancy;
 mod idempotency;
 mod index_source;
 mod mint_order;
@@ -53,6 +54,7 @@ pub(crate) use components::{
     conducts, edge_phases, partition_change, prefer_member, write_label, EdgePhase, PartitionChange,
 };
 pub(crate) use deadline::deadline_meet;
+pub(crate) use group_occupancy::{admit_group_birth, group_move, group_ready, group_step};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
     admit_key, decide_write, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled,

@@ -12,6 +12,8 @@ mod index;
 mod invariant;
 mod linked;
 mod naming;
+mod occupancy;
+pub use occupancy::GroupInputs;
 mod pairs;
 mod producer_reads;
 mod ranks;
@@ -79,6 +81,7 @@ struct Catalog {
     invariants: Vec<InvariantDecl>,
     isolated: BTreeSet<SchemaAspectId>,
     derived: Vec<DerivedDecl>,
+    group_writers: Vec<u32>,
     derived_by_output: BTreeMap<SchemaAspectId, u32>,
     derived_by_table: BTreeMap<TableId, Vec<u32>>,
     emitted: BTreeMap<TableId, SchemaAspectId>,

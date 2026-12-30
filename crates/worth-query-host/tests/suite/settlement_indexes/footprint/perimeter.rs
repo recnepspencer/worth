@@ -113,7 +113,7 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     calls.lock().unwrap().clear();
     let home = monitor(&disk, calls.clone());
     let s = home.session(who)?;
-    let level = || s.pin()?.produced::<Sample, _>(subscriber);
+    let level = || s.pin()?.produced::<Sample>(subscriber);
     assert_eq!(level()?, Some(10));
     assert!(calls.lock().unwrap().is_empty());
     let diagnostics = home.diagnostics();
@@ -144,7 +144,7 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     calls.lock().unwrap().clear();
     let home = monitor(&disk, calls.clone());
     let s = home.session(who)?;
-    assert_eq!(s.pin()?.produced::<Sample, _>(subscriber)?, Some(17));
+    assert_eq!(s.pin()?.produced::<Sample>(subscriber)?, Some(17));
     assert!(calls.lock().unwrap().is_empty());
     // An isolated reader edit checks its persisted, clean predecessor.
     s.act::<Edit, _>(Run::Fresh, who, None, |d| {
@@ -152,7 +152,7 @@ fn perimeter_skips_the_gap_and_wakes_once_inside_the_second_zone() -> Result<(),
     })?
     .executed()?;
     assert_eq!(*calls.lock().unwrap(), [2]);
-    assert_eq!(s.pin()?.produced::<Sample, _>(subscriber)?, Some(27));
+    assert_eq!(s.pin()?.produced::<Sample>(subscriber)?, Some(27));
     Ok(())
 }
 
@@ -188,6 +188,6 @@ fn shared_lower_corners_keep_both_arms_of_a_clean_bridge_after_reopen() -> Resul
         .executed()?;
     assert_eq!(receipt.derived().dag_waves, 3);
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
-    assert_eq!(s.pin()?.produced::<Sample, _>(c)?, Some(11));
+    assert_eq!(s.pin()?.produced::<Sample>(c)?, Some(11));
     Ok(())
 }

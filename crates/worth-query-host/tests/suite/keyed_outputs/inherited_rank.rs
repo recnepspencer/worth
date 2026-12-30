@@ -98,9 +98,9 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
         .unwrap();
     let pin = s.pin().unwrap();
     let child = pin.query(Charges).unwrap().rows()[0].id().unwrap();
-    assert_eq!(pin.produced::<Tax, _>(child).unwrap(), Some(7));
+    assert_eq!(pin.produced::<Tax>(child).unwrap(), Some(7));
     s.act::<Place, _>(Run::Fresh, who, None, |d| d.set(order, Order::POSITION, 0))
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Tax, _>(child).unwrap(), Some(0));
+    assert_eq!(s.pin().unwrap().produced::<Tax>(child).unwrap(), Some(0));
 }

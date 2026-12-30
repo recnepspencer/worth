@@ -4,6 +4,7 @@
 //! writer fence.
 
 mod dag;
+mod groups;
 mod materialize;
 mod names;
 mod publish;
@@ -148,9 +149,15 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
     let preview: Option<&crate::derived::wave::Visible<'_>> = previewer.is_some().then_some(&sees);
     stages.reseed(&mut ready, &schema, preview)?;
+    let mut groups = groups::Groups::default();
+    let grouped = schema.groups().next().is_some();
 
     loop {
         work.checkpoint()?;
+        if grouped && groups.close(tx, &mut stages, &ready, &mut names)? {
+            stages.ingest_ready(&mut ready, &schema, preview)?;
+            continue;
+        }
         let mut publication = Publication {
             tx,
             names: &mut names,
@@ -177,6 +184,9 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             }
         }
         let Some(settled) = stages.settle_last(tx, &mut names, &mut wakes)? else {
+            if grouped && !groups.finished(&stages) {
+                continue;
+            }
             break;
         };
         if settled {

@@ -64,7 +64,7 @@ pub struct Attach {}
 #[derive(WorthAction)]
 #[worth(
     action = "desk.attach_staged", basis = reviewed,
-    writes(Rendering, Artifact, JobRun)
+    writes(Rendering, Artifact, Field, Tile, JobRun)
 )]
 pub struct StageAttach {}
 

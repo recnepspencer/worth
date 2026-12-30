@@ -262,7 +262,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
         }
         let expected = holders(ids);
         assert_eq!(
-            s.pin().unwrap().produced::<Follow, _>(ticket).unwrap(),
+            s.pin().unwrap().produced::<Follow>(ticket).unwrap(),
             Some(expected.clone())
         );
         assert_eq!(lookup(&home, &s, ticket), (expected.clone(), 2));
@@ -274,7 +274,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
         s = home.session(who).unwrap();
         assert_eq!(lookup(&home, &s, ticket), (expected.clone(), 0));
         assert_eq!(
-            s.pin().unwrap().produced::<Follow, _>(ticket).unwrap(),
+            s.pin().unwrap().produced::<Follow>(ticket).unwrap(),
             Some(expected)
         );
         assert_eq!(runs.load(Ordering::Relaxed), 0);
@@ -308,7 +308,7 @@ fn observe_ticket(
     let value = reader
         .pin()
         .unwrap()
-        .produced::<Follow, _>(ticket)
+        .produced::<Follow>(ticket)
         .unwrap()
         .unwrap();
     let cold = lookup(home, reader, ticket);
@@ -387,7 +387,7 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
         reader
             .pin()
             .unwrap()
-            .produced::<Follow, _>(private_ticket)
+            .produced::<Follow>(private_ticket)
             .unwrap(),
         Some(holders(vec![hidden.id()]))
     );
@@ -451,7 +451,7 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
         )
     });
     assert_eq!(
-        reader.pin().unwrap().produced::<Follow, _>(ticket).unwrap(),
+        reader.pin().unwrap().produced::<Follow>(ticket).unwrap(),
         Some(holders(vec![a.id(), b.id(), c.id(), d.id()]))
     );
     assert_eq!(runs.load(Ordering::Relaxed), 2);

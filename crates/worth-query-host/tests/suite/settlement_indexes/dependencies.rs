@@ -67,8 +67,8 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.produced::<Allocate, _>(track).unwrap(), Some(8));
-    assert_eq!(pin.produced::<Count, _>(track).unwrap(), Some(1));
+    assert_eq!(pin.produced::<Allocate>(track).unwrap(), Some(8));
+    assert_eq!(pin.produced::<Count>(track).unwrap(), Some(1));
     s.act::<Change, _>(Run::Fresh, s.principal(), None, |d| d.delete(track))
         .and_then(Acted::executed)
         .unwrap();
@@ -152,11 +152,8 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
         .and_then(Acted::executed)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(
-        pin.produced::<AllocateFromBooking, _>(row).unwrap(),
-        Some(5)
-    );
-    assert_eq!(pin.produced::<CountSpans, _>(track).unwrap(), Some(1));
+    assert_eq!(pin.produced::<AllocateFromBooking>(row).unwrap(), Some(5));
+    assert_eq!(pin.produced::<CountSpans>(track).unwrap(), Some(1));
 }
 
 #[test]
@@ -216,7 +213,7 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
         .unwrap();
     let totals = || {
         let pin = s.pin().unwrap();
-        [first, second, last].map(|id| pin.produced::<Early, _>(id).unwrap().unwrap())
+        [first, second, last].map(|id| pin.produced::<Early>(id).unwrap().unwrap())
     };
     assert_eq!(totals(), [0, 2, 6]);
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(first, Booking::START, 6))

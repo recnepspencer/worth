@@ -51,6 +51,8 @@ mod decl;
 mod error;
 mod field;
 mod filter;
+mod group;
+pub use group::{GroupDecl, GroupField, GroupKey, GroupRef, SubjectRef, WorthGroup, WorthSubject};
 mod handles;
 mod invariant;
 mod key;
@@ -135,10 +137,10 @@ pub use worth_authz::{
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer,
-    WorthProducer, WorthProjection, WorthQuery, WorthReach, WorthRecord, WorthReferenceGate,
-    WorthSchema, WorthSettledRow,
+    WorthBranch, WorthGroup, WorthKey, WorthManagedIndex, WorthMultikeyIndex,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
+    WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection, WorthQuery, WorthReach,
+    WorthRecord, WorthReferenceGate, WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;

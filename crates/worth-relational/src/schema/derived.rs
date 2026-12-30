@@ -43,6 +43,7 @@ pub struct DerivedDecl {
     pub(crate) output: SchemaAspectId,
     version: u16,
     pub(crate) producer: Producer,
+    pub(crate) occupancy: Option<Arc<super::GroupInputs>>,
     pub(crate) child_producer: Option<ChildProducer>,
     pub(crate) on_child_settled: Option<ChildSettled>,
     pub(crate) on_retract: Option<RetractHook>,
@@ -102,6 +103,16 @@ impl DerivedDecl {
     }
 
     pub fn bind_emission_keys(&self, mut hash: worth_id::Derivation) -> worth_id::Derivation {
+        if let Some(g) = &self.occupancy {
+            hash = hash
+                .fixed(b"group-v1")
+                .framed(g.name.as_bytes())
+                .fixed(&g.row.get().to_le_bytes())
+                .fixed(&g.via.get().to_le_bytes());
+            for field in &g.fields {
+                hash = hash.fixed(&field.get().to_le_bytes());
+            }
+        }
         for (table, key, wide, owner_life) in &self.keys {
             hash = hash
                 .fixed(b"emission-key-v1")
@@ -169,6 +180,7 @@ impl DerivedDecl {
             output,
             version: 1,
             producer: Arc::new(producer),
+            occupancy: None,
             child_producer: None,
             on_child_settled: None,
             on_retract: None,

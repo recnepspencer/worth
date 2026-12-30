@@ -543,10 +543,7 @@ fn boundary(units: u64, whole_first: bool) -> Vec<u8> {
     assert_eq!(read(&home), (0, 1));
     let s = home.session(writer).unwrap();
     update(&s, |d| d.set(at, Bin::COUNT, 4));
-    assert_eq!(
-        s.pin().unwrap().produced::<Inventory, _>(id).unwrap(),
-        Some(4)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Inventory>(id).unwrap(), Some(4));
     assert_eq!(read(&home), (0, 1));
     update(&s, |d| d.set(at, Bin::QUANTITY, 5));
     assert_eq!(read(&home), (1, 5));

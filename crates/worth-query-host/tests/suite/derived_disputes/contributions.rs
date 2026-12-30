@@ -47,7 +47,7 @@ fn editing_a_shared_rule_against_an_insert_requires_a_direction_in_either_merge_
         let pin = w.actor.pin().unwrap();
         assert!(pin.exists(b).unwrap());
         assert_eq!(
-            pin.produced::<EffectivePolicy, _>(w.reports).unwrap(),
+            pin.produced::<EffectivePolicy>(w.reports).unwrap(),
             Some(Deny)
         );
     }
@@ -82,7 +82,7 @@ pub(super) fn activate_against_edit(w: &World, disagree: bool) -> BranchId {
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Allow)
     );
@@ -102,7 +102,7 @@ fn a_new_dispute_between_shared_rules_requires_a_direction() {
     assert!(review.landed_edges().is_none());
     assert_eq!(
         review
-            .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+            .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
             .unwrap(),
         Some(Ambiguous)
     );
@@ -128,7 +128,7 @@ fn pairs_already_reported_on_either_input_stay_out_of_the_merge_review() {
             w.actor
                 .pin_branch(branch)
                 .unwrap()
-                .produced::<EffectivePolicy, _>(w.reports)
+                .produced::<EffectivePolicy>(w.reports)
                 .unwrap(),
             Some(Ambiguous)
         );
@@ -160,7 +160,7 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Allow)
     );
@@ -170,7 +170,7 @@ fn reapplication_recognizes_a_pair_reported_by_the_original_source_before_it_mov
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Ambiguous)
     );

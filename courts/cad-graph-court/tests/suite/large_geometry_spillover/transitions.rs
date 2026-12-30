@@ -18,14 +18,14 @@ use super::program::{
 const CUT_CHUNKS: u64 = WRAP_CUT.div_ceil(64 << 10) as u64;
 
 fn cut_of(pin: &PinnedSnapshot<Parts>, cut: EntityRef<WrapCutFeature>) -> (u32, u32) {
-    let solid = pin.produced::<WrapCutSolver, _>(cut).unwrap().unwrap();
+    let solid = pin.produced::<WrapCutSolver>(cut).unwrap().unwrap();
     let row = pin.row(cut).unwrap();
     assert_eq!(solid, wrap_cut_solid(row.slot_count, row.revision));
     (row.slot_count, row.revision)
 }
 
 fn sweep_of(pin: &PinnedSnapshot<Parts>, part: EntityRef<SweepFeature>) -> u32 {
-    let solid = pin.produced::<SweepSolver, _>(part).unwrap().unwrap();
+    let solid = pin.produced::<SweepSolver>(part).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), SWEEP);
     let row = pin.row(part).unwrap();
     assert_eq!(solid, sweep_solid(row.lumens, row.revision));
@@ -59,7 +59,7 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     })
     .unwrap();
     let pin = session.pin().unwrap();
-    let solid = pin.produced::<WrapCutSolver, _>(cut).unwrap().unwrap();
+    let solid = pin.produced::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(solid.shell_bytes.as_bytes().len(), WRAP_CUT);
     assert_eq!((cut_of(&pin, cut), sweep_of(&pin, part)), ((34, 0), 0));
     drop((pin, session));
@@ -70,7 +70,7 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     let home = directory(&dir, DirectoryMode::ExistingOnly);
     let session = home.session(engineer).unwrap();
     let pin = session.pin().unwrap();
-    let cold = pin.produced::<WrapCutSolver, _>(cut).unwrap().unwrap();
+    let cold = pin.produced::<WrapCutSolver>(cut).unwrap().unwrap();
     assert_eq!(cold.face_count, 34 * FACES_PER_SLOT);
     assert_eq!(cold, solid);
     assert_eq!(

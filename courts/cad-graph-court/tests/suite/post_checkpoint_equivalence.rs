@@ -202,7 +202,7 @@ fn snapshot_state(
     let mut pairs = BTreeMap::new();
     for &id in ids {
         let row = pin.view(id).unwrap();
-        let quad = pin.produced::<QuadLoad, _>(id).unwrap().unwrap();
+        let quad = pin.produced::<QuadLoad>(id).unwrap().unwrap();
         scalars.push((row.doubled, quad));
         for clash in pin.pairs_of::<CheckClash>(id).unwrap().complete().unwrap() {
             let left = present(clash.value(EquivClash::LEFT).unwrap()).id();

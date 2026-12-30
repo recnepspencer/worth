@@ -74,13 +74,8 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
         .unwrap();
     rows.sort_unstable_by_key(|row| row.id());
     let slot = |i: usize| rows[i].id().slot();
-    let answer = |s: &Session<Schedule>| {
-        s.pin()
-            .unwrap()
-            .produced::<Elect, _>(track)
-            .unwrap()
-            .unwrap()
-    };
+    let answer =
+        |s: &Session<Schedule>| s.pin().unwrap().produced::<Elect>(track).unwrap().unwrap();
     let take = || std::mem::take(&mut *calls.lock().unwrap());
     assert_eq!(take(), vec![0; tracks as usize]);
     assert_eq!(answer(&s), 0);

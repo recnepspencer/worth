@@ -137,7 +137,7 @@ fn edit<T>(
 }
 
 fn answer(s: &Session<Allotment>, id: EntityRef<Booking>) -> Vec<u64> {
-    s.pin().unwrap().produced::<Allot, _>(id).unwrap().unwrap()
+    s.pin().unwrap().produced::<Allot>(id).unwrap().unwrap()
 }
 
 /// Every position that ran since the last call, in order.

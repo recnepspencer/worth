@@ -83,6 +83,7 @@ impl Diagnostics {
         let (_, aspect) = self.lowered.produced(W::PRODUCER.name())?;
         let worth_relational::SettlementStats {
             executions,
+            group_key_visits,
             early_cutoffs,
             footprint_skips,
             probe_candidates,
@@ -91,6 +92,7 @@ impl Diagnostics {
         } = self.lowered.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats {
             executions,
+            group_key_visits,
             early_cutoffs,
             footprint_skips,
             probe_candidates,

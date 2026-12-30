@@ -52,8 +52,8 @@ use interval::IntervalSlot;
 pub(crate) use interval::{interval, interval_of};
 pub(crate) use multikey::keys_of;
 use multikey::MultikeySlot;
+pub(crate) use ordered::entity_bounds;
 use ordered::OrderedIndex;
-pub(crate) use ordered::{entity_bounds, key_over_budget};
 use spatial::{GridIndex, Grids};
 use text::TextIndex;
 

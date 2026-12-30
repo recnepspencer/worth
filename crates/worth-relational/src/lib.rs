@@ -90,11 +90,12 @@ pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
     ChangedRow, CheckReads, DependencyStep, DerivedDecl, DerivedOutput, DerivedReads,
     EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding,
-    GateRefusal, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal,
-    InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides,
-    MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs,
-    PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
-    ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField,
+    ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs,
+    PathInputs, PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
+    SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced,
+    MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};

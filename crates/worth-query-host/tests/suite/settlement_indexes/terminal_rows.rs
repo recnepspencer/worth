@@ -113,7 +113,7 @@ fn check(s: &Session<Calendar>, expected: &[[i64; 2]]) {
         .iter()
         .filter_map(|row| {
             let gap = pin
-                .produced::<Coverage, _>(row.id().unwrap())
+                .produced::<Coverage>(row.id().unwrap())
                 .unwrap()
                 .unwrap();
             (!gap.is_empty()).then_some(gap)

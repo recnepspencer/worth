@@ -159,7 +159,7 @@ fn told_by_name(named: bool) -> Vec<String> {
     if named {
         w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
         let pin = w.s.pin().unwrap();
-        assert_eq!(pin.produced::<Trace, _>(w.members[1]).unwrap(), Some(0));
+        assert_eq!(pin.produced::<Trace>(w.members[1]).unwrap(), Some(0));
     }
     let gov = w.home.governance();
     let deny = Grant::deny(

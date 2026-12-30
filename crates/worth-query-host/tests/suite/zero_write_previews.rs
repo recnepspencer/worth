@@ -10,7 +10,7 @@ fn seen(
     sheet: worth_query_decl::EntityRef<Sheet>,
 ) -> String {
     let view = snapshot.view(sheet).map(|view| (view.kind, view.size));
-    let rendering = snapshot.produced::<Render, _>(sheet);
+    let rendering = snapshot.produced::<Render>(sheet);
     let drawing = snapshot
         .open_blob(sheet, Sheet::DRAWING)
         .map(|reader| reader.map(read_out));

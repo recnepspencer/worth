@@ -68,6 +68,6 @@ fn ranked_and_terminal_readers_elect_the_minimum_id_at_their_nearest_visible_key
         .unwrap()
         .id()
         .unwrap();
-    assert_eq!(pin.produced::<Label, _>(reader).unwrap(), Some(1));
-    assert_eq!(pin.produced::<Partition, _>(reader).unwrap(), Some(1));
+    assert_eq!(pin.produced::<Label>(reader).unwrap(), Some(1));
+    assert_eq!(pin.produced::<Partition>(reader).unwrap(), Some(1));
 }

@@ -147,6 +147,16 @@ COMPONENT_INPUTS = (
     "crates/worth-relational/src/kernel/components.rs",
     "crates/worth-relational/tests/suite/components.rs",
 )
+GROUP_INPUTS = (
+    "crates/worth-macros/src/group.rs",
+    "crates/worth-query-decl/src/group.rs",
+    "crates/worth-query-host/tests/suite/stockroom/waves/",
+    "crates/worth-relational/src/commit/emissions/groups.rs",
+    "crates/worth-relational/src/commit/settle/groups.rs",
+    "crates/worth-relational/src/kernel/group_occupancy.rs",
+    "crates/worth-relational/src/schema/occupancy.rs",
+    "crates/worth-query-host/tests/suite/stockroom/waves.rs",
+)
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
     "crates/worth-relational/src/commit/emissions/landing.rs",
@@ -466,6 +476,12 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_track or track in registered or touches(changed, claims)]
     if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS) and "relational" not in verus:
         verus.append("relational")
+    if touches(changed, GROUP_INPUTS):
+        lean = sorted(set(lean) | {"relational", "composition/grouped_settlement"})
+        if "relational" not in verus:
+            verus.append("relational")
+        if "relational" not in quint:
+            quint.append("relational group-reads")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")

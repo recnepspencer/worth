@@ -6,11 +6,7 @@ fn answers(s: &Session<Schedule>) -> Vec<Vec<u64>> {
     assert_eq!(pin.query(Markers).unwrap().rows().len(), rows.rows().len());
     rows.rows()
         .iter()
-        .map(|row| {
-            pin.produced::<Event, _>(row.id().unwrap())
-                .unwrap()
-                .unwrap()
-        })
+        .map(|row| pin.produced::<Event>(row.id().unwrap()).unwrap().unwrap())
         .collect()
 }
 

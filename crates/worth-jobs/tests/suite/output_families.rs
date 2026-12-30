@@ -2,13 +2,16 @@
 mod limits;
 mod manifest;
 use super::staging_world::{Staging, BULK};
-use super::world::{Attach, Desk, RenderInput, Test, RENDER_PURPOSE, SCOPE};
+use super::world::{Attach, Desk, RenderInput, StageAttach, Test, RENDER_PURPOSE, SCOPE};
 use worth_jobs::{
     open_part, pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits,
     FamilyManifest, FamilyPart, JobAdmission, JobBlob, JobDispatch, JobLeaseToken, JobLimits,
-    JobStatus, PartIdentity, WorthJob,
+    JobRun, JobStatus, PartIdentity, WorthJob,
 };
-use worth_query_decl::{BlobField, Declares, Effect, EntityRef, FieldRef, WorthQuery, WorthSchema};
+use worth_query_decl::{
+    Action, BlobField, Declares, Effect, EntityRef, FieldRef, WorthQuery, WorthSchema, Writes,
+    WritesField,
+};
 use worth_query_host::{PurposeId, ReclaimLimits, Run, SnapshotRead};
 use worth_store::{FaultEffect, FaultPlan};
 
@@ -92,7 +95,7 @@ impl WorthJob for ImportField {
     };
     type Input = RenderInput;
     type Output = Vec<JobBlob>;
-    type Admit = Attach;
+    type Admit = StageAttach;
 }
 
 fn wire(keys: &[u64]) -> Test<Vec<u8>> {
@@ -105,14 +108,15 @@ fn wire(keys: &[u64]) -> Test<Vec<u8>> {
     Ok(pack_v1(&entries)?)
 }
 
-fn publish<J: WorthJob<Output = Vec<JobBlob>, Admit = Attach>>(
+fn publish<J: WorthJob<Output = Vec<JobBlob>>>(
     s: &Staging,
     token: JobLeaseToken,
     packs: &Vec<JobBlob>,
     keys: &[u64],
 ) -> Result<(JobAdmission, EntityRef<Field>), Error>
 where
-    Desk: Declares<Effect, JobDispatch<J>>,
+    Desk: Declares<Effect, JobDispatch<J>> + Declares<Action, J::Admit>,
+    J::Admit: Writes<JobRun> + Writes<Field> + Writes<Tile> + WritesField<Tile, 2>,
 {
     let mut id = None;
     let receipt =
