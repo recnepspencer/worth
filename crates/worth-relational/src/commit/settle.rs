@@ -156,6 +156,14 @@ fn settle(tx: &mut Tx, work: &Work, scope: AttemptScope) -> Result<Option<Settle
     let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
     let preview: Option<&crate::derived::wave::Visible<'_>> = previewer.is_some().then_some(&sees);
     stages.reseed(&mut ready, &schema, preview)?;
+    let prior = scratch
+        .entry(tx.branch)
+        .filter(|head| head.head() == tx.reference.head);
+    let recall = |number, subject| match prior {
+        Some(head) => head.emissions(Target::root(number, subject)),
+        None => Ok(None),
+    };
+    let shared = crate::schema::Shared::new(&recall);
     let mut groups = groups::Groups::default();
     let grouped = schema.groups().next().is_some();
 
@@ -173,7 +181,7 @@ fn settle(tx: &mut Tx, work: &Work, scope: AttemptScope) -> Result<Option<Settle
             clock,
         };
         if !ready.is_empty() {
-            let parents = crate::schema::Parents::new(&base, incoming.as_ref());
+            let parents = crate::schema::Parents::new(&base, incoming.as_ref(), &shared);
             let published =
                 publication.wave(&mut stages, &mut ready, work, &mut prefixes, &parents)?;
             opening.record(&stages.state, parents, &mut publication.tx.rows);

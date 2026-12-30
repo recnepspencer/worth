@@ -13,6 +13,15 @@ pub trait WorthSubject: 'static {
     fn bind(owner: EntityId, key: &[Value]) -> Result<Self::Ref, Error>;
 }
 
+impl crate::ProducerDecl {
+    /// Bind the row input and whether settlement iterates its occupied groups.
+    pub const fn subject<S: WorthSubject>(mut self) -> Self {
+        self.subject = Some(S::Input::ENTITY);
+        self.grouped = S::GROUP.is_some();
+        self
+    }
+}
+
 impl<E: WorthEntity> WorthSubject for E {
     type Ref = EntityRef<E>;
     type Input = E;

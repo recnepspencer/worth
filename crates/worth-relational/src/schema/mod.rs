@@ -52,7 +52,7 @@ pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
     row_layout, scalar, Author, Children, Disclosers, Emissions, EmittedRows, Fault, Fields,
     Holder, Incoming, Local, Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced,
-    ProducerFailure, RowStore, Standing, StoredDerivedOutput, Terminal,
+    ProducerFailure, RowStore, Shared, Standing, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{
     DerivedReads, EmittedEndpoint, FoldLine, FoldNode, ProducerStop, Refusal, Unproduced,

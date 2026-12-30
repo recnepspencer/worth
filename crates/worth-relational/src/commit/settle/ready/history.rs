@@ -16,7 +16,8 @@ impl DerivedState {
     ) -> Result<u64, Error> {
         let mut ready = OrderedReady::new();
         ready.seed(self, schema, rows, None)?;
-        let parents = Parents::new(rows, None);
+        let shared = crate::schema::Shared::new(&|_, _| Ok(None));
+        let parents = Parents::new(rows, None, &shared);
         let mut report = DerivedReport::default();
         let mut attempt = Attempt::new(AttemptScope::Rehearsal, schema);
         while self.has_unsettled() {

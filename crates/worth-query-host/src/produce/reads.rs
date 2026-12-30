@@ -14,6 +14,7 @@ use super::refusal::codec;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) shared: super::shared::Evaluations,
     pub(super) reductions:
         BTreeMap<&'static str, (worth_query_decl::ReductionDecl, worth_id::SchemaAspectId)>,
     pub(super) manifest: super::dispatch::Manifest,

@@ -1989,6 +1989,54 @@ therefore report two waves in total. Stage batches count separately.
 `max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
+### Share a calculation across settled writers
+
+A ranked writer can inspect its earlier claims while a group writer
+sees the final membership. If both need the same calculation, give it
+one nominal input and declare `shares(Closed)` on each writer.
+
+```rust,ignore
+#[derive(WorthBinaryValue)]
+#[worth(namespace = "ledger.closed")]
+pub struct Closed {
+    basis: u64,
+    entries: Vec<(u64, u64)>,
+}
+impl WorthShared for Closed {
+    type Output = Option<u64>;
+    const VERSION: u16 = 1;
+}
+
+let builder = builder.shared_eval::<Closed>(|input, work| {
+    let mut total = 0u64;
+    for (_, amount) in &input.entries {
+        work.charge(1, ChargedBytes::ZERO)?;
+        let Some(sum) = total.checked_add(*amount) else { return Ok(None) };
+        total = sum;
+    }
+    Ok(total.checked_mul(input.basis))
+});
+
+// Inside either writer, after gathering its own declared reads
+entries.sort_unstable();
+let answer = reads.shared(&Closed { basis, entries })?;
+```
+
+Each writer reads its own facts under its existing permissions. Include
+every operand, including the root, participant identities and basis when
+they affect the answer. Use a consistent order for sets. The installed
+function receives only the decoded input and borrowed work. Keep it pure
+and increment `VERSION` when its meaning changes.
+
+Within one settlement and disclosure owner, identical encoded inputs for
+the same calculation share one completed answer across waves. Each writer
+retains just its current calls with its published graph entry, including
+after reopening. Dropping the entry drops its reuse. Return a domain
+refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
+through the caller and leaves no answer. `home.diagnostics().shared_attempts::<Closed>()`
+counts executions and stopped executions, excluding hits. See
+[the ranked and grouped example](../crates/worth-query-host/tests/suite/shared_inputs.rs).
+
 ### Produce one result per occupied group
 
 Suppose `PickLine` declares `disclosed_with = Order`. Use a named group
@@ -2110,8 +2158,12 @@ For a row whose life follows an authored occurrence, include a required
 producer must declare the input. WORTH checks each origin for a live,
 non-recyclable identity under the subject's owner and scope. Key parts
 may also be fixed integers, booleans, fieldless binary enums, options
-or fixed arrays of supported parts. Text and emitted references cannot
-supply a key.
+or fixed arrays and `BoundedVec<T, N>` of supported parts. For example,
+derive `WorthKey` on `Hop(EntityRef<Generator>, u32)` and on
+`Chain(Hop, BoundedVec<Hop, 2>)` for one to three authored hops.
+The required first hop supplies life. Each present hop is checked,
+including those inside options and bounded suffixes. Construction and
+decoding enforce the bound. Text and emitted references cannot supply a key.
 
 Choose `emitted_key = K` for an address shared by the subjects of one
 disclosure owner. Declare `targets(Settlement)` on the producer that

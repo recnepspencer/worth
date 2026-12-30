@@ -49,6 +49,7 @@ pub struct SettlementCounts {
 type Selection = (u32, Option<EntityId>);
 #[derive(Default)]
 pub(super) struct Counters {
+    shared: Mutex<BTreeMap<&'static str, (u64, u64)>>,
     entries: Mutex<BTreeMap<Selection, SettlementCounts>>,
     run: OnceLock<u64>,
     resets: AtomicU64,
@@ -94,6 +95,25 @@ impl Schema {
             selection,
         };
         Ok(SettlementStats { origin, counts })
+    }
+
+    /// Closed calculations run and stopped since open or reset, including
+    /// speculative attempts. Reuse does not run a calculation.
+    pub fn shared_attempts(&self, name: &'static str) -> (u64, u64) {
+        self.1
+            .shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn record_shared(&self, name: &'static str, stopped: bool) {
+        let mut calls = self.1.shared.lock().unwrap_or_else(PoisonError::into_inner);
+        let counts = calls.entry(name).or_default();
+        counts.0 += 1;
+        counts.1 += u64::from(stopped);
     }
 
     /// Range reads attempted after reduction disclosure checks.
@@ -143,6 +163,11 @@ impl Schema {
         let stats = &*self.1;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         counters.clear();
+        stats
+            .shared
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
         stats.resets.fetch_add(1, Ordering::Relaxed);
         stats.directory_scans.store(0, Ordering::Relaxed);
         stats.active.store(false, Ordering::Release);

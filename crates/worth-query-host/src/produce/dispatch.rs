@@ -266,6 +266,16 @@ impl<C> ProducerReads<'_, C> {
     ) -> Result<T, ProducerStop> {
         self.call(Op::Work, None, |source| source.reads(act))
     }
+    /// Share one closed calculation with other writers of this owner.
+    /// Supply all operands, including order, participants and basis. Each
+    /// writer still tracks its own reads. The evaluator gets no read handle.
+    pub fn shared<Q: d::WorthShared>(&mut self, input: &Q) -> Result<Q::Output, ProducerStop>
+    where
+        C: SettledProducer + d::Shares<Q>,
+    {
+        self.ordinary(Op::Work, None, |r| r.shared(input))
+    }
+
     pub fn rank(&mut self) -> Result<Option<u64>, ProducerStop>
     where
         C: d::Ranked,

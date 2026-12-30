@@ -314,6 +314,17 @@ registrations! {
         self
     }
 
+    /// Install one pure calculation declared by `shares(Q)`. The function
+    /// receives only its canonical input and the invoking settlement's work.
+    /// Return deterministic refusals in Q::Output. A stop never supplies a value.
+    #[must_use]
+    pub fn shared_eval<Q: worth_query_decl::WorthShared>(
+        mut self, evaluate: fn(&Q, &crate::Work) -> Result<Q::Output, ProducerStop>,
+    ) -> Self {
+        self.bindings().producers.register_shared::<Q>(evaluate);
+        self
+    }
+
     /// Registers a required producer returning both a scalar and the complete
     /// keyed set of its declared tables for each subject.
     #[must_use]

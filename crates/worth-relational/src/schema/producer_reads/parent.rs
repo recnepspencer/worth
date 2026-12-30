@@ -13,6 +13,7 @@ use worth_signal::NodeId;
 
 /// The opening head as one run of one producer reads it.
 pub(crate) struct Parent<'a> {
+    pub(super) shared: &'a super::Shared<'a>,
     rows: RefCell<Draft>,
     incoming: Option<&'a Incoming>,
     /// The run was shown what a landing leaves standing.
@@ -21,6 +22,7 @@ pub(crate) struct Parent<'a> {
 
 /// The opening head as the producers of one wave read it.
 pub(crate) struct Parents<'a> {
+    shared: &'a super::Shared<'a>,
     base: &'a RowSpace,
     incoming: Option<&'a Incoming>,
     seen: Mutex<BTreeMap<NodeId, Opened>>,
@@ -92,8 +94,13 @@ impl<B> PlannedName<B> {
 }
 
 impl<'a> Parents<'a> {
-    pub(crate) fn new(base: &'a RowSpace, incoming: Option<&'a Incoming>) -> Self {
+    pub(crate) fn new(
+        base: &'a RowSpace,
+        incoming: Option<&'a Incoming>,
+        shared: &'a super::Shared<'a>,
+    ) -> Self {
         Self {
+            shared,
             base,
             incoming,
             seen: Mutex::default(),
@@ -102,6 +109,7 @@ impl<'a> Parents<'a> {
 
     pub(crate) fn run<T>(&self, node: NodeId, run: impl FnOnce(&Parent<'_>) -> T) -> T {
         let parent = Parent {
+            shared: self.shared,
             rows: RefCell::new(Draft::new(self.base.clone())),
             incoming: self.incoming,
             landing: Cell::default(),

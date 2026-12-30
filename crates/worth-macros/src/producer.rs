@@ -6,7 +6,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, subject, output, question, publishes, case, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, subject, output, question, publishes, case, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
 /// The declared refusal type, or the one no producer can construct.
 pub(crate) fn refusal(attrs: &mut Attrs) -> Result<TokenStream> {
     Ok(match attrs.take("refusal")? {
@@ -145,7 +145,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             .reads(<Self as ::worth_query_decl::WorthReadSet>::READS)
     };
     if let Some(subject) = &subject {
-        decl.extend(quote!(.subject::<<#subject as ::worth_query_decl::WorthSubject>::Input>()));
+        decl.extend(quote!(.subject::<#subject>()));
     }
     let question = attrs
         .take("question")?
@@ -171,6 +171,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             ));
         }
         decl.extend(quote!(.publishes(#field.id())));
+    }
+    if let Some(entry) = attrs.take("shares")? {
+        let inputs = entry.names()?;
+        for input in &inputs {
+            set.permission(quote!(#input,23));
+        }
+        decl.extend(quote!(.shares(&[#(::worth_query_decl::SharedDecl::of::<#inputs>()),*])));
     }
     let labels = attrs.take("labels")?;
     let reads_labels = labels.is_some();
