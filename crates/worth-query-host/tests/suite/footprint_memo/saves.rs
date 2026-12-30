@@ -387,5 +387,104 @@ fn a_single_staging_slot_is_shared_with_saves_and_released_on_unwind() {
     assert_eq!(stats().nodes, 1);
     assert!((BYTES..2 * BYTES).contains(&stats().answer_bytes));
 }
+
+#[test]
+fn gesture_adoption_budgets_each_demand_tree_independently() {
+    let limit = BYTES + 1024;
+    let budget = worth_query_host::MemoBudget::default().resident_bytes(limit);
+    let disk = RamDisk::new();
+    let home = Home::<Loom>::open(RamMedia::new(&disk), config().memo_budget(budget))
+        .unwrap()
+        .0;
+    let weaver = session(&home);
+    let drag = weaver.begin_gesture().unwrap();
+    let pin = drag.pin().unwrap();
+    for key in 0..4u8 {
+        home.produce_persisted::<Cloth>(&pin, Reading::for_rows(&[key], &[]), |_| {
+            Ok(cloth(key.into()))
+        })
+        .unwrap();
+    }
+    let large = Reading::for_rows(b"large", &[]);
+    let wide = || InlineBytes::try_new(vec![7; 2 * BYTES]).unwrap();
+    home.produce_persisted::<Cloth>(&pin, large, |_| Ok(wide()))
+        .unwrap();
+    // The gesture really persisted this spill despite refusing it residency.
+    assert_eq!(
+        pin.produce::<Cloth>(large, |_| panic!("missing spill"))
+            .unwrap(),
+        wide()
+    );
+
+    let pair = Reading::for_rows(b"pair", &[]);
+    home.produce_persisted::<Cloth>(&pin, pair, |reads| {
+        reads.produce::<Cloth, _, _>(Reading::for_rows(&[0], &[]), |_| panic!("missing child"))?;
+        Ok(cloth(5))
+    })
+    .unwrap();
+    drop(pin);
+    drag.adopt().unwrap();
+    let stats = home.diagnostics().reading_stats();
+    assert_eq!(stats.staged, 0);
+    assert!(stats.answer_bytes <= limit);
+    let pin = weaver.pin().unwrap();
+    for key in 0..4u8 {
+        let answer = pin
+            .produce::<Cloth>(Reading::for_rows(&[key], &[]), |_| panic!("lost {key}"))
+            .unwrap();
+        assert_eq!(answer, cloth(key.into()));
+    }
+    // Each exceeded the budget on its own, either directly or with its child.
+    for (reading, expected) in [(large, wide()), (pair, cloth(5))] {
+        let mut ran = false;
+        let actual = pin
+            .produce::<Cloth>(reading, |_| {
+                ran = true;
+                Ok(expected.clone())
+            })
+            .unwrap();
+        assert!(ran, "oversized reading carried: {reading:?}");
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn gesture_adoption_respects_another_readings_staged_bytes() {
+    let budget = worth_query_host::MemoBudget::default().resident_bytes(BYTES + 1024);
+    let home = Home::<Loom>::open(RamMedia::new(&RamDisk::new()), config().memo_budget(budget))
+        .unwrap()
+        .0;
+    let weaver = session(&home);
+    let drag = weaver.begin_gesture().unwrap();
+    let offer = Reading::for_rows(b"offer", &[]);
+    home.produce_persisted::<Cloth>(&drag.pin().unwrap(), offer, |_| Ok(cloth(1)))
+        .unwrap();
+    let pin = weaver.pin().unwrap();
+    home.try_produce_persisted::<Cloth, Error>(&pin, Reading::for_rows(b"loom", &[]), |parent| {
+        parent.produce::<Cloth, _, _>(Reading::for_rows(b"held", &[]), |_| Ok(cloth(2)))?;
+        let before = home.diagnostics().reading_stats();
+        assert_eq!(before.staged, 1);
+        assert!(before.answer_bytes >= BYTES);
+        thread::scope(|scope| scope.spawn(move || drag.adopt()).join().unwrap().unwrap());
+        let after = home.diagnostics().reading_stats();
+        assert_eq!(after.staged, 1);
+        assert_eq!(after.answer_bytes, before.answer_bytes);
+        assert_eq!(after.not_admitted, before.not_admitted + 1);
+        Ok(cloth(3))
+    })
+    .unwrap();
+    assert_eq!(home.diagnostics().reading_stats().staged, 0);
+    let mut ran = false;
+    weaver
+        .pin()
+        .unwrap()
+        .produce::<Cloth>(offer, |_| {
+            ran = true;
+            Ok(cloth(1))
+        })
+        .unwrap();
+    assert!(ran);
+}
+
 mod memory;
 mod reopen;
