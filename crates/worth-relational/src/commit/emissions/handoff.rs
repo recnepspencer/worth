@@ -275,7 +275,7 @@ impl Pending {
         let has_live_name = held(tx, child)?.is_some();
         // A source commit can supply the slot and its authored links
         // before the target's first plan for this writer has settled.
-        let was_committed = tx.rows.get_committed(&at)?.is_some() || tx.imported.owned(at)?;
+        let was_committed = tx.rows.get_committed(&at)?.is_some() || tx.imported.owned(at);
         self.outputs.insert(writer.aspect());
         let pool = self.pools.entry(key).or_default();
         pool.reservations.release(child, subject)?;

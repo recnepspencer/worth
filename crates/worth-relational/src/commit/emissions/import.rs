@@ -20,6 +20,9 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<RowKey, Owned>,
+    /// Reverse index of imported slots by writer and mapped child. A
+    /// replay selects only part of its source, and a keeper can change keys.
+    arrived: BTreeSet<RowKey>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
     /// What the source forked from.
@@ -163,6 +166,7 @@ impl Tx {
             .entry(writer)
             .or_default()
             .insert(local, mapped);
+        self.imported.arrived.insert(writer.with_item(mapped));
         self.imported.ids.insert(child, mapped);
         Ok(())
     }
@@ -288,21 +292,8 @@ impl Remap {
         self.slots.get(&writer)?.get(local).copied()
     }
 
-    /// A keeper may change local keys while its plan waits. Check the
-    /// same writer and child as the opening read, in source coordinates.
-    pub(super) fn owned(&self, at: RowKey) -> Result<bool, Error> {
-        let (Some(source), Some(subject), Some(child)) = (
-            &self.source,
-            self.origin(at.entity()),
-            self.origin(at.item()),
-        ) else {
-            return Ok(false);
-        };
-        if self.is_hidden(subject) || self.is_hidden(child) {
-            return Ok(false);
-        }
-        let key = ownership(subject, at.aspect()).with_item(child);
-        Ok(source.get(&key)?.is_some())
+    pub(super) fn owned(&self, at: RowKey) -> bool {
+        self.arrived.contains(&at)
     }
 
     /// Whether the source split or merged names away.

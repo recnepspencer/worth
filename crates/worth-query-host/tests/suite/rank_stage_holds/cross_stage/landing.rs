@@ -1,5 +1,7 @@
 //! Main lacks the last stud. A merge brings it and its authored link,
 //! then earlier raises change which slot the last layout emits.
+mod replay;
+
 use super::*;
 use worth_query_host::{Session, MAIN};
 
@@ -58,6 +60,10 @@ fn rig(
                         "u:5"
                     }
                 }
+                // A fixed row lets a replay change both plans without
+                // changing the emitted row in the selected commit.
+                2 if r.field(id, Member::BIAS)? == 1 => "z:9=z0",
+                2 if r.field(id, Member::BIAS)? == 2 => "z:9",
                 2 if route == Route::Rekey => {
                     if has_peg(r, frame, 4)? {
                         "r:10"
