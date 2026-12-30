@@ -29,7 +29,9 @@ mod tally;
 pub(crate) use budget::{charge, charge_root};
 pub(crate) use field::{field_access, field_bits, field_view, FieldBits, FieldView};
 pub use field::{FieldAccess, FieldPolicy};
-pub(crate) use policy_fold::{declared_source, feed, producer_feed, strictest, Feed, PolicyFold};
+pub(crate) use policy_fold::{
+    declared_source, feed, producer_feed, relation_policy, strictest, Feed, PolicyFold,
+};
 pub use rights::AbilityId;
 pub(crate) use rights::{
     holds_slot, mask_none, mask_union, mask_with_slot, Mask, DOMAIN_SLOTS, READ_BIT,

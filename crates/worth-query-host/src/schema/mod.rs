@@ -457,7 +457,7 @@ pub(crate) fn reach<R: worth_query_decl::WorthReach>(
     installed: &[worth_query_decl::ReachDecl],
 ) -> Result<worth_relational::ReachPlan, Error> {
     let decl = R::REACH;
-    if !decl.matches::<R>() || !installed.contains(&decl) {
+    if !crate::kernel::graph_admitted(installed.contains(&decl), decl.matches::<R>()) {
         return Err(Error::Undeclared { name: decl.name() });
     }
     Ok(worth_relational::ReachPlan::new(

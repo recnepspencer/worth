@@ -73,7 +73,7 @@ and inherits its scope and cluster. Equal first births converge. Divergent
 values on one field use ordinary field conflicts. Deleting and recreating
 a slug with a different owner ID starts a separate set of children.
 
-A required producer may declare `reads(Definition), linked(DefinitionPlugin,
+A required producer may declare `subject = Definition, linked(DefinitionPlugin,
 PluginBundleRow::MANIFEST)` and call
 `reads.linked_field::<DefinitionPlugin, _, _>(definition, PluginBundleRow::MANIFEST)?`.
 To read a row that points at that target, such as a summary another

@@ -27,3 +27,15 @@ pub(crate) use pacer_kernel::{admit_page, plan_poll, PageAdmission, PollPlan};
 verus! {
     global size_of usize == 8;
 }
+
+verus_fn! {
+    /// A graph read needs the exact operation in this reader's catalog
+    /// and a type matching the registered declaration.
+    pub(crate) fn graph_admitted(declared: bool, matches_type: bool) -> (allowed: bool);
+    ensures {
+        allowed <==> declared && matches_type,
+    }
+    body {
+        declared && matches_type
+    }
+}

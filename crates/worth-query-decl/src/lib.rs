@@ -53,6 +53,7 @@ mod field;
 mod filter;
 mod handles;
 mod invariant;
+mod kernel;
 mod key;
 mod names;
 mod naming;

@@ -19,6 +19,7 @@ mod formula_fields;
 mod holds;
 mod identified_edges;
 mod keyed_accounts;
+mod linked_disclosure;
 mod linked_ledger;
 mod live_board;
 mod loan_schedule;

@@ -349,7 +349,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                     Some(endpoint) => {
                         let relation = reads
                             .inputs
-                            .relations
+                            .emission_relations
                             .iter()
                             .find(|r| Some(r.name()) == field.linked_relation())
                             .ok_or_else(|| Unproduced::refused("unknown bound relation"))?;
@@ -363,7 +363,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             engine.emit(table, key, fields)?;
         }
         for (link, from, to) in self.links {
-            if !reads.inputs.relations.contains(&link) {
+            if !reads.inputs.emission_relations.contains(&link) {
                 return Err(Unproduced::refused("unknown emitted relation"));
             }
             engine.emit_link(link.kind().get(), from, to)?;

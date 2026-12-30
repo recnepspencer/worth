@@ -313,8 +313,30 @@ impl ProducerRegistry {
                     Ok((scheme.name(), (lowered.id(), *scheme)))
                 })
                 .collect::<Result<_, Error>>()?,
-            relations: program.parts().relations,
-            reaches: program.parts().reaches,
+            emission_relations: program.parts().relations,
+            relations: manifest
+                .iter()
+                .copied()
+                .filter(|input| {
+                    matches!(
+                        input,
+                        Read::Outgoing(_)
+                            | Read::Incoming(_)
+                            | Read::Predecessor(_)
+                            | Read::Disputes(_)
+                    )
+                })
+                .collect(),
+            reaches: manifest
+                .iter()
+                .filter_map(|input| {
+                    if let Read::Reaches(reach) = input {
+                        Some(**reach)
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
             outputs: self
                 .registered
                 .iter()

@@ -492,3 +492,22 @@ fn seeded_link_and_unlink_sequence_agrees_with_transitive_closure() {
         }
     }
 }
+
+#[test]
+fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
+    let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
+        .produce::<Ready, PickTask>(|reads, id| Ok(reads.reaches::<Short>(id, id).unwrap_or(false)))
+        .open()
+        .unwrap()
+        .0;
+    let s = home.session(principal(&home, "picker", OWNER)).unwrap();
+    let before = s.pin().unwrap().commit();
+    let result = s
+        .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
+        .and_then(Acted::executed);
+    assert!(
+        matches!(result, Err(Error::ProducerRefused { reason }) if reason.contains("undeclared reach"))
+    );
+    assert_eq!(before, s.pin().unwrap().commit());
+}

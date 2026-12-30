@@ -6,7 +6,8 @@ use std::collections::BTreeMap;
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
     decode_atomic, ClassChild, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe,
-    LinkedInput, ProducerDecl, RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
+    LinkedInput, ProducerDecl, Read, RelationDecl, WorthEntity, WorthIndex, WorthProducer,
+    WorthRelation,
 };
 use worth_relational::{DerivedReads, EdgeDirection, Unproduced};
 
@@ -29,8 +30,10 @@ pub(super) struct Inputs {
     pub(super) indexes: BTreeMap<&'static str, (IndexDecl, crate::schema::LoweredIndex)>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
-    pub(super) reaches: &'static [worth_query_decl::ReachDecl],
-    pub(super) relations: &'static [RelationDecl],
+    pub(super) reaches: Vec<worth_query_decl::ReachDecl>,
+    pub(super) relations: Vec<Read>,
+    /// Resolving emitted links grants no observation of existing edges.
+    pub(super) emission_relations: &'static [RelationDecl],
     pub(super) peers: std::collections::BTreeSet<&'static str>,
     pub(super) peer_rows: std::collections::BTreeSet<TableId>,
     pub(super) outputs: BTreeMap<&'static str, (EntityDecl, std::any::TypeId)>,
@@ -185,7 +188,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         predecessor: EntityRef<R::To>,
         probe: &IndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
-        let kind = self.dependency::<R>()?;
+        let kind = self.dependency::<R>(Read::Predecessor(&R::RELATION))?;
         let p = self.predicate::<I>(probe)?;
         entities(self.reads.borrow_mut().probe_predecessor(
             kind,
@@ -201,7 +204,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         predecessor: EntityRef<R::To>,
         name: worth_relational::EntityName,
     ) -> Result<Option<EntityRef<E>>, Unproduced> {
-        let kind = self.dependency::<R>()?;
+        let kind = self.dependency::<R>(Read::Predecessor(&R::RELATION))?;
         if !self.declares::<E>() || !self.inputs.layouts.contains_key(&E::ENTITY.table()) {
             return Err(Unproduced::refused("undeclared name input"));
         }
@@ -211,12 +214,19 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             .map(|id| EntityRef::new(id).map_err(refusal))
             .transpose()
     }
-    fn dependency<R: WorthRelation>(&self) -> Result<u32, Unproduced> {
-        if !self.inputs.relations.contains(&R::RELATION)
-            || !R::RELATION.matches_endpoints::<R>()
-            || !self.declares::<R::To>()
-            || !self.inputs.layouts.contains_key(&R::To::ENTITY.table())
-        {
+    fn admit_relation<R: WorthRelation>(&self, operation: Read) -> Result<(), Unproduced> {
+        if !crate::kernel::graph_admitted(
+            self.inputs.relations.contains(&operation),
+            R::RELATION.matches_endpoints::<R>(),
+        ) {
+            return Err(self.reads.borrow_mut().out_of_order());
+        }
+        Ok(())
+    }
+
+    fn dependency<R: WorthRelation>(&self, operation: Read) -> Result<u32, Unproduced> {
+        self.admit_relation::<R>(operation)?;
+        if !self.declares::<R::To>() || !self.inputs.layouts.contains_key(&R::To::ENTITY.table()) {
             return Err(Unproduced::refused("undeclared dependency"));
         }
         Ok(R::RELATION.kind().get())
@@ -366,8 +376,8 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         a: EntityRef<R::From>,
         b: EntityRef<R::To>,
     ) -> Result<(), Unproduced> {
+        let kind = self.dependency::<R>(Read::Disputes(&R::RELATION))?;
         self.layout(a)?;
-        let kind = self.dependency::<R>()?;
         self.reads
             .borrow_mut()
             .dispute_precedence(kind, a.id(), b.id())
@@ -382,7 +392,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, crate::Error> {
-        let plan = crate::schema::reach::<R>(self.inputs.reaches).inspect_err(|_| {
+        let plan = crate::schema::reach::<R>(&self.inputs.reaches).inspect_err(|_| {
             self.reads
                 .borrow_mut()
                 .refuse_standing("required producer used an undeclared reach");
@@ -399,13 +409,13 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         Ok(self.reads.borrow_mut().reaches(&plan, from.id(), to.id())?)
     }
 
-    /// Direct targets in entity order. Include both endpoints in `reads`.
-    /// For an emitted relation, include the relation too so its writer
-    /// completes before an unranked reader, even for an empty range.
+    /// Direct targets in entity order. Declare `outgoing(R)` so a writer
+    /// settles before an unranked reader, including for an empty range.
     pub fn neighbors<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
     ) -> Result<Vec<EntityRef<R::To>>, Unproduced> {
+        self.admit_relation::<R>(Read::Outgoing(&R::RELATION))?;
         self.layout(from)?;
         self.adjacent::<R, R::To>(from.id(), EdgeDirection::Out)
     }
@@ -415,6 +425,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         &mut self,
         to: EntityRef<R::To>,
     ) -> Result<Vec<EntityRef<R::From>>, Unproduced> {
+        self.admit_relation::<R>(Read::Incoming(&R::RELATION))?;
         self.layout(to)?;
         self.adjacent::<R, R::From>(to.id(), EdgeDirection::In)
     }
@@ -426,7 +437,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     ) -> Result<Vec<EntityRef<E>>, Unproduced> {
         self.check_table(E::ENTITY.table())?;
         let relation = R::RELATION;
-        if !self.inputs.relations.contains(&relation) || relation.is_identifiable() {
+        if relation.is_identifiable() {
             return Err(Unproduced::refused(
                 "producer adjacency requires a declared relation without an independent edge row",
             ));

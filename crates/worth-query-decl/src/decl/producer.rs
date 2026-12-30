@@ -260,15 +260,41 @@ impl ProducerDecl {
         }
     }
 
+    /// Tables needed only at earlier ranks. A probe alone can introduce a
+    /// prefix dependency, but never weakens a current read of the same table.
     pub fn earlier_tables(&self) -> Vec<&'static str> {
-        self.manifest()
+        #[derive(Default)]
+        struct RankInputs {
+            field: bool,
+            probe: bool,
+            current: bool,
+        }
+        let mut tables = std::collections::BTreeMap::<_, RankInputs>::new();
+        self.visit_inputs(|input, _| match input {
+            Read::Earlier(f) => tables.entry(f.row()).or_default().field = true,
+            Read::ProbesEarlier(i) => tables.entry(i.on()).or_default().probe = true,
+            Read::Field(f) | Read::Evaluates(f) => {
+                tables.entry(f.row()).or_default().current = true
+            }
+            Read::Probes(i) => tables.entry(i.on()).or_default().current = true,
+            Read::Uses(_, row) => tables.entry(row).or_default().current = true,
+            Read::Names(s) => tables.entry(s.entity()).or_default().current = true,
+            Read::Outgoing(_)
+            | Read::Incoming(_)
+            | Read::Predecessor(_)
+            | Read::Disputes(_)
+            | Read::UsesEarlier(..)
+            | Read::Linked(_)
+            | Read::Reaches(_)
+            | Read::Rank(..)
+            | Read::Departing(_)
+            | Read::Includes(_) => {}
+        });
+        tables
             .into_iter()
-            .filter_map(|read| {
-                if let Read::Earlier(f) = read {
-                    Some(f.row())
-                } else {
-                    None
-                }
+            .filter_map(|(table, reads)| {
+                crate::kernel::earlier_only(reads.field, reads.probe, reads.current)
+                    .then_some(table)
             })
             .collect()
     }

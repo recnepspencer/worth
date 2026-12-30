@@ -260,6 +260,20 @@ fn fed(
     }
     use crate::{FieldId, Read};
     let invalid = || Error::invalid(producer.name(), "undeclared or mismatched producer input");
+    let relation_policy = |relation: &crate::RelationDecl| {
+        if !catalog.parts.relations.contains(relation) {
+            return Err(invalid());
+        }
+        // Assembly admits at most one field binding a given relation.
+        let link = catalog
+            .entity(producer.name(), relation.from())?
+            .field_decls()
+            .iter()
+            .find(|field| field.linked_relation() == Some(relation.name()))
+            .map(|field| field.shape().policy());
+        let payload = relation.field_decls().iter().map(|f| f.shape().policy());
+        FieldPolicy::relation_source(payload, link).ok_or_else(invalid)
+    };
     let mut selected = BTreeMap::new();
     let mut policies = Vec::new();
     for (read, included) in producer.sources() {
@@ -291,7 +305,13 @@ fn fed(
             Read::Field(f) | Read::Earlier(f) | Read::Evaluates(f) | Read::Departing(f) => {
                 field(f)?
             }
-            Read::Linked(link) => field(link.field())?,
+            Read::Linked(link) => {
+                // A public projection can still reveal a protected path.
+                for edge in std::iter::once(link.relation()).chain(link.back()) {
+                    policies.push(relation_policy(edge)?);
+                }
+                field(link.field())?;
+            }
             Read::Rank(rank, owner) => {
                 field(rank)?;
                 field(owner)?;
@@ -332,10 +352,7 @@ fn fed(
                 }
             }
             Read::Outgoing(r) | Read::Incoming(r) | Read::Predecessor(r) | Read::Disputes(r) => {
-                if !catalog.parts.relations.contains(r) {
-                    return Err(invalid());
-                }
-                policies.extend(r.field_decls().iter().map(|f| f.shape().policy()));
+                policies.push(relation_policy(r)?);
             }
             Read::Names(s) => {
                 // Name and holder existence are open within their disclosure class.
@@ -348,7 +365,7 @@ fn fed(
                     return Err(invalid());
                 }
                 for edge in r.along() {
-                    policies.extend(edge.field_decls().iter().map(|f| f.shape().policy()));
+                    policies.push(relation_policy(edge)?);
                 }
             }
             Read::Includes(_) => return Err(invalid()),

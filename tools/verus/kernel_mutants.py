@@ -11,6 +11,18 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("producer: ignore bound endpoint policy", "authz", "policy_fold.rs",
+     "stricter(strictest(payload), link)", "strictest(payload)"),
+    ("producer: ignore edge payload policy", "authz", "policy_fold.rs",
+     "stricter(strictest(payload), link)", "PolicyFold::Strictest(link)"),
+    ("producer: undeclared graph read", "query_host", "mod.rs",
+     "        declared && matches_type", "        matches_type"),
+    ("producer: graph read through a mismatched type", "query_host", "mod.rs",
+     "        declared && matches_type", "        declared"),
+    ("producer: schedule prefix probe as current", "query_decl", "mod.rs",
+     "(field || probe) && !current", "field && !current"),
+    ("producer: drop current observation beside prefix probe", "query_decl", "mod.rs",
+     "(field || probe) && !current", "field || probe"),
     ("producer: fold whole row", "authz", "policy_fold.rs", "if direct || included { policy }", "if true { policy }"),
     ("producer: omit included read set", "authz", "policy_fold.rs", "if direct || included { policy }", "if direct { policy }"),
     ("producer: emit from gated inputs", "authz", "policy_fold.rs", "if emits && !matches!", "if false && !matches!"),

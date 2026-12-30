@@ -108,3 +108,107 @@ fn probing_a_sensitive_key_protects_the_default_unit_result() {
     decode_atomic::<()>(&encoded).unwrap();
     assert!(decode_atomic::<bool>(&encoded).is_err());
 }
+
+#[test]
+fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
+    #[derive(WorthReads)]
+    #[worth(probes_earlier(ByAmount))]
+    struct Prefix;
+
+    #[derive(WorthProducer)]
+    #[worth(producer = "billing.prefix", subject = Entry, rank = Entry::POSITION,
+        owner = Entry::ACCOUNT, includes(Prefix))]
+    struct Count;
+
+    use worth_query_decl::WorthIndex;
+    const EARLIER: Read = Read::Includes(Prefix::READS);
+    const CURRENT: Read = Read::Probes(&ByAmount::INDEX);
+    const AMOUNT: Read = Read::Field(Entry::AMOUNT.id());
+    assert_eq!(Count::PRODUCER.earlier_tables(), [Entry::ROW_NAME]);
+    for producer in [
+        Count::PRODUCER.reads(&[EARLIER, CURRENT]),
+        Count::PRODUCER.reads(&[CURRENT, EARLIER]),
+        Count::PRODUCER.reads(&[EARLIER, AMOUNT]),
+        Count::PRODUCER.reads(&[AMOUNT, EARLIER]),
+    ] {
+        assert!(producer.earlier_tables().is_empty());
+    }
+}
+
+#[test]
+fn every_graph_observation_inherits_the_bound_endpoint_capability() {
+    use worth_query_decl::{
+        ProducerDecl, TopologicalRank, WorthAbilities, WorthReach, WorthRelation,
+    };
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
+    #[worth(abilities = "billing.controls")]
+    enum Controls {
+        Audit,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(entity = "billing.posting", disclosed_with = Account)]
+    struct Posting {
+        account: EntityRef<Account>,
+        position: u64,
+        #[worth(public_projection)]
+        reference: u64,
+        #[worth(link = Replaces, capability = Controls::Audit)]
+        prior: Option<EntityRef<Posting>>,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "billing.posted_in", from = Posting, to = Account)]
+    struct PostedIn;
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "billing.replaces", from = Posting, to = Posting, max_out = 1, max_in = 1, on_delete = block)]
+    struct Replaces;
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "billing.latest", from = Posting, to = Posting, max_out = 1)]
+    struct Latest;
+
+    #[derive(WorthReach)]
+    #[worth(reach = "billing.history", over = Posting, along(Replaces), rows = 32, edges = 32)]
+    struct History;
+
+    #[derive(WorthProducer)]
+    #[worth(producer = "billing.revised", subject = Posting, rank = Posting::POSITION,
+        owner = Posting::ACCOUNT, reaches(History))]
+    struct Revised;
+
+    const PARTS: ProgramParts = ProgramParts::new()
+        .entities(&[Account::ENTITY, Posting::ENTITY])
+        .abilities(&[Controls::ABILITIES])
+        .relations(&[PostedIn::RELATION, Replaces::RELATION, Latest::RELATION])
+        .topological_ranks(&[TopologicalRank::new(
+            Posting::POSITION,
+            &PostedIn::RELATION,
+            &[Replaces::RELATION],
+        )])
+        .reaches(&[History::REACH]);
+    const DIRECT: Read = Read::Linked(&ProducerDecl::linked_field::<Replaces, _, _>(
+        Posting::REFERENCE,
+    ));
+    const BACK: Read = Read::Linked(&ProducerDecl::linked_through::<Latest, Replaces, _, _>(
+        Posting::REFERENCE,
+    ));
+    const CASES: [ProgramParts; 7] = [
+        PARTS.producers(&[Revised::PRODUCER]),
+        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Outgoing(&Replaces::RELATION)])]),
+        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Incoming(&Replaces::RELATION)])]),
+        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Predecessor(&Replaces::RELATION)])]),
+        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Disputes(&Replaces::RELATION)])]),
+        PARTS.producers(&[Revised::PRODUCER.reads(&[DIRECT])]),
+        PARTS.producers(&[Revised::PRODUCER.reads(&[BACK])]),
+    ];
+    for inputs in CASES {
+        let program = ProgramDecl::assemble("billing", 1, &inputs).unwrap();
+        assert_eq!(
+            program.produced_policy(Revised::NAME),
+            Some(FieldPolicy::Capability(Controls::Audit.id()))
+        );
+    }
+}

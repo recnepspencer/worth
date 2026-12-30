@@ -193,3 +193,19 @@ verus_fn! {
         if direct || included { policy } else { FieldPolicy::Open }
     }
 }
+
+verus_fn! {
+    /// Observing an edge reveals its endpoint even when the edge carries
+    /// no payload. An unbound edge supplies Open for the endpoint policy.
+    pub(crate) fn relation_policy(payload: &Vec<FieldPolicy>, link: FieldPolicy) -> (fold: PolicyFold);
+    ensures {
+        policy_rank(link) <= rank(fold),
+        forall|i: int| 0 <= i < payload@.len() ==> policy_rank(#[trigger] payload@[i]) <= rank(fold),
+        rank(fold) == 1 ==> link == FieldPolicy::Open || fold == PolicyFold::Strictest(link),
+        rank(fold) == 1 ==> forall|i: int| 0 <= i < payload@.len() ==>
+            #[trigger] payload@[i] == FieldPolicy::Open || fold == PolicyFold::Strictest(payload@[i]),
+    }
+    body {
+        stricter(strictest(payload), link)
+    }
+}

@@ -12,12 +12,19 @@ impl ProducerRegistry {
         subject: &EntityDecl,
     ) -> Result<(), Error> {
         let name = decl.name();
-        for table in decl.earlier_tables() {
+        // Only reads_earlier requires an emitted supplier. A prefix
+        // probe can also range over an authored index.
+        let manifest = decl.manifest();
+        for read in &manifest {
+            let worth_query_decl::Read::Earlier(field) = read else {
+                continue;
+            };
+            let table = field.row();
             let supplier = self
                 .registered
                 .values()
                 .find(|r| r.decl.emitted().any(|e| e == table));
-            let also_current = decl.manifest().iter().any(|read| {
+            let also_current = manifest.iter().any(|read| {
                 matches!(read, worth_query_decl::Read::Field(f) | worth_query_decl::Read::Evaluates(f) if f.row() == table)
             });
             if also_current || supplier.is_none_or(|r| decl.upstream().contains(&r.decl.name())) {

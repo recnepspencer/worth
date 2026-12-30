@@ -9,6 +9,22 @@ impl FieldPolicy {
     pub fn declared_source(self, direct: bool, included: bool) -> Self {
         crate::kernel::declared_source(self, direct, included)
     }
+    /// Observing a relation reveals both its edge data and the source
+    /// field that stores its target, if it has one.
+    pub fn relation_source(
+        payload: impl IntoIterator<Item = FieldPolicy>,
+        link: Option<FieldPolicy>,
+    ) -> Option<FieldPolicy> {
+        let fold = crate::kernel::relation_policy(
+            &payload.into_iter().collect(),
+            link.unwrap_or(Self::Open),
+        );
+        match fold {
+            PolicyFold::Strictest(policy) => Some(policy),
+            PolicyFold::Conflicted => None,
+        }
+    }
+
     /// Join exactly the declared sources of a scalar or row writer.
     pub fn produced(
         policies: impl IntoIterator<Item = FieldPolicy>,
