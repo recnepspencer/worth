@@ -346,3 +346,67 @@ fn ambiguous_suppressed_split_histories_cannot_choose_an_arbitrary_life() {
     w.refuse(&[(0, "a<w#1")], "ambiguous split parent");
     assert!(w.names().is_empty());
 }
+
+#[test]
+fn live_sibling_disambiguates_split_child_restoration_when_another_subject_shares_key() {
+    for first in [0, 1] {
+        let w = setup(&RamDisk::new(), &["w=first", "w=second"]);
+        let plans = [(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#2")];
+        w.plan(&plans).unwrap();
+        let names = w.names();
+        let lives = parcels(&w.s);
+        w.plan(&[(0, "b<w#2"), (1, "d<w#2")]).unwrap();
+        w.plan(&[plans[first]]).unwrap();
+        let (back, suppressed) = if first == 0 {
+            ("0/a", "1/c")
+        } else {
+            ("1/c", "0/a")
+        };
+        assert_eq!(w.names()[back], names[back]);
+        assert!(w.now(names[suppressed]).is_empty());
+        w.plan(&plans).unwrap();
+        assert_eq!(w.names(), names);
+        assert_eq!(parcels(&w.s), lives);
+    }
+}
+
+#[test]
+fn a_remote_sibling_selects_one_life_and_excludes_other_parents_sides() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second", ""]);
+    w.plan(&[(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#3")]).unwrap();
+    let first = w.parcel(0, "a");
+    let names = w.names();
+    w.plan(&[(0, "b<w#2"), (1, "")]).unwrap();
+    // Only the second parent ever had side 3. A unique retired match
+    // must not override the evidence of the surviving first sibling.
+    w.refuse(&[(2, "x<w#3")], "missing prior key");
+    w.plan(&[(2, "x<w#1")]).unwrap();
+    assert_eq!(w.parcel(2, "x"), first);
+    assert_eq!(w.name(2, "x"), names["0/a"]);
+    assert!(w.now(names["1/c"]).is_empty());
+    assert!(w.now(names["1/d"]).is_empty());
+}
+
+#[test]
+fn a_parent_still_held_on_another_subject_precludes_restoration() {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+    let old = w.names();
+    w.plan(&[(0, ""), (1, "w=second")]).unwrap();
+    let second = w.parcel(1, "w");
+    w.refuse(&[(0, "a<w#1 b<w#2")], "missing prior key");
+    assert_eq!(w.parcel(1, "w"), second);
+    assert!(old.values().all(|&name| w.now(name).is_empty()));
+}
+
+#[test]
+fn an_equal_live_side_of_another_parent_is_not_a_sibling() {
+    let w = setup(&RamDisk::new(), &["w=first", "w=second", ""]);
+    w.plan(&[(0, "a<w#1 b<w#2"), (1, "c<w#1 d<w#2")]).unwrap();
+    let first = w.parcel(0, "a");
+    let other = w.parcel(1, "c");
+    w.plan(&[(0, "b<w#2"), (1, "c<w#1")]).unwrap();
+    w.plan(&[(2, "x<w#1")]).unwrap();
+    assert_eq!(w.parcel(2, "x"), first);
+    assert_eq!(w.parcel(1, "c"), other);
+}

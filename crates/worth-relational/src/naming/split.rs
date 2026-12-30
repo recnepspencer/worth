@@ -13,6 +13,20 @@ use super::posture::{PostureCheck, SplitPosture};
 use super::record::{LineageOp, NameState, Record};
 use crate::Error;
 
+impl Record {
+    /// Birth and restoration identify a side by exactly the same grammar.
+    pub(crate) fn split_grammar(&self, discriminator: Discriminator) -> Grammar<'_> {
+        Grammar {
+            kind: self.kind,
+            scheme: self.scheme,
+            occurrence: &self.occurrence,
+            roles: &self.roles,
+            parents: std::slice::from_ref(&self.name),
+            discriminator,
+        }
+    }
+}
+
 impl Naming<'_> {
     pub(crate) fn split_entity<D: WorthBinaryValue + Eq>(
         &mut self,
@@ -74,14 +88,7 @@ impl Naming<'_> {
                 names.push(name);
                 continue;
             }
-            let grammar = Grammar {
-                kind: parent.kind,
-                scheme: parent.scheme,
-                occurrence: &parent.occurrence,
-                roles: &parent.roles,
-                parents: &[name],
-                discriminator: discriminator.clone(),
-            };
+            let grammar = parent.split_grammar(discriminator.clone());
             let mut child = Self::born(&grammar, *holder);
             child.split_origin = origin.cloned();
             names.push(child.name);

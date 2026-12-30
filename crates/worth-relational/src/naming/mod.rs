@@ -45,5 +45,7 @@ pub(crate) use record::{holder_key, SplitOrigin};
 pub use record::{is_lineage_row, lineage_key, NameState, Record};
 pub(crate) use resolve::{resolve_raw, resolve_selected, typed, Hidden, LineageSource};
 pub use standing::held_by;
-pub(crate) use standing::{held, lineage_record, placed, release_index, stands_in, NameRows};
+pub(crate) use standing::{
+    held, held_record, lineage_record, placed, release_index, stands_in, NameRows,
+};
 pub(crate) use visibility::{disclosed, holder_disclosed, NameAudience};

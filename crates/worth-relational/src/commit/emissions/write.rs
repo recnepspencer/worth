@@ -233,7 +233,7 @@ impl Context {
             }
             let plan = set.plans.get(local);
             let returning = if imported.is_none() {
-                birth::returning_side(tx, (writer.aspect(), owner), &held, plan, local.0)?
+                names.returning_side(tx, (writer, owner), &held, plan, local.0)?
             } else {
                 None
             };

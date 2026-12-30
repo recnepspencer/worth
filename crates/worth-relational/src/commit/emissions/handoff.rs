@@ -16,6 +16,7 @@ use worth_value::InlineBytes;
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
+    pub(super) split_openings: BTreeMap<(SchemaAspectId, EntityId), super::split::Opening>,
     /// Rows not named yet. One that departs again was never a prior.
     pub(super) fresh: BTreeSet<EntityId>,
     /// Departed rows and their placement and source records until swept.

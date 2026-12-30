@@ -9,6 +9,7 @@ pub use import::Remap;
 mod landing;
 mod links;
 mod names;
+mod split;
 mod write;
 pub(super) use write::materialize;
 pub(super) mod witnessed;

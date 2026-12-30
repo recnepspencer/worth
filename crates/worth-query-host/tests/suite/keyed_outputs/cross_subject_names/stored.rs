@@ -504,3 +504,62 @@ fn two_buyers_follow_the_destination_holder_after_independent_emission() {
             .is_empty());
     }
 }
+
+#[test]
+fn reused_parent_key_across_subjects_starts_a_fresh_split() {
+    use worth_query_host::Picked;
+    for keep_side in [false, true] {
+        for position in 0..3 {
+            let home = open(&RamDisk::new(), &Arc::default());
+            let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+            let warehouse = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+            // Vary which allocated subject supplies the parent independently
+            // of the order in which the plans are submitted.
+            let mut racks =
+                [0, 1, 2].map(|i| shelf(&s, warehouse, if i == position { "w=first" } else { "" }));
+            racks.rotate_left(position);
+            let plan = |entries: [&str; 3]| {
+                act(&s, |d| {
+                    for (rack, entry) in racks.into_iter().zip(entries) {
+                        d.set(rack, Shelf::PARCELS, text(entry))?;
+                    }
+                    Ok(())
+                })
+            };
+            let picks = || {
+                parcels_now(&s)
+                    .into_iter()
+                    .map(|id| {
+                        let target = s
+                            .pin()
+                            .unwrap()
+                            .named::<ParcelNames>(EntityRef::new(id).unwrap())
+                            .unwrap();
+                        (target, watch(&s, warehouse, Some(target), None))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            plan(["", "a<w#1", "b<w#2"]);
+            let old = picks();
+            assert_eq!(old.len(), 2);
+            plan(["w=second", "", ""]);
+            let second = picks()[0].1;
+            plan(if keep_side {
+                ["b<w#2", "a<w#1", ""]
+            } else {
+                ["", "a<w#1", "b<w#2"]
+            });
+            let pin = s.pin().unwrap();
+            let Picked::Choose(parts) = pin.picked(second, Ticket::TARGET).unwrap() else {
+                panic!("the replacement parent must split into its own two children")
+            };
+            assert_eq!(parts.len(), 2);
+            for (name, ticket) in old {
+                assert_eq!(pin.picked(ticket, Ticket::TARGET).unwrap(), Picked::Gone);
+                assert!(parts
+                    .iter()
+                    .all(|&row| pin.named::<ParcelNames>(row).unwrap() != name));
+            }
+        }
+    }
+}
