@@ -122,8 +122,11 @@ impl<P> PinnedSnapshot<P> {
                 return Ok(Some(fresh(output)));
             };
             let memo = &pinned.core.memo;
-            let charge =
-                (memo.lock().map_err(Error::from)?).reserve(&cached, &mut evidence.recording);
+            let charge = (memo.lock().map_err(Error::from)?).reserve(
+                cached.units(),
+                cached.answer_bytes(),
+                &mut evidence.recording,
+            );
             if let Some(_charge) = charge {
                 let answer = Arc::new(Answer { cached, _charge });
                 call.preview(pinned, Answers::from([(key, answer)]));

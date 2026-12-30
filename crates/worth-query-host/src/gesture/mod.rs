@@ -15,6 +15,7 @@ use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::Reader;
 
 use crate::home::Core;
+use crate::memo::stored::GestureSlots;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::write::{Acted, Draft, Run};
@@ -39,6 +40,15 @@ impl<P> Session<P> {
             .core
             .rel
             .begin_gesture(parent, Some(self.principal()))?;
+        if let Ok(mut memo) = self.core.memo.lock() {
+            memo.gestures.insert(
+                gesture,
+                GestureSlots {
+                    parent,
+                    offers: Default::default(),
+                },
+            );
+        }
         Ok(WorkspaceGesture {
             core: self.core.clone(),
             parent,
@@ -101,13 +111,19 @@ impl<P> WorkspaceGesture<P> {
         may_land(&self.core, self.parent, self.actor)?;
         let actor = self.actor.principal();
         let core = &self.core;
+        let readings = GestureSlots::capture(core, self.gesture);
         let receipt = core.rel.adopt_gesture(
             self.gesture,
             ReplayActor::Principal(self.actor),
             Some(&mut |tx| crate::write::note(core, tx, actor, summary.take())),
         )?;
         self.open = false;
-
+        if let Some(commit) = receipt.commit() {
+            for reading in readings {
+                // A cache miss cannot undo an already published adoption.
+                drop(reading.promote(core, self.parent, commit));
+            }
+        }
         Ok(receipt)
     }
 
@@ -128,6 +144,9 @@ fn may_land(core: &Core, parent: BranchId, actor: Reader) -> Result<(), Error> {
 
 impl<P> Drop for WorkspaceGesture<P> {
     fn drop(&mut self) {
+        if let Ok(mut memo) = self.core.memo.lock() {
+            memo.gestures.remove(&self.gesture);
+        }
         if self.open {
             // A drop cannot report; a gesture the home refuses to cancel
             // (it is sealed or closed) is memory-only and goes with it.

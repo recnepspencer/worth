@@ -351,4 +351,5 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
     assert_eq!(world(1), world(5));
 }
 mod frontier;
+mod gestures;
 mod persisted_columns;

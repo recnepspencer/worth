@@ -158,14 +158,15 @@ impl Drop for Reservation {
     }
 }
 impl MemoStore {
+    /// Reserve the recorded cost before staging an answer, including one
+    /// whose payload has not yet been fetched from durable storage.
     pub(crate) fn reserve(
         &mut self,
-        value: &Cached,
+        units: usize,
+        bytes: usize,
         recording: &mut Recording,
     ) -> Option<Reservation> {
-        let units = value.units();
         let added = units - recording.units;
-        let bytes = value.answer_bytes();
         if !self.room(units, recording.units, bytes, true) {
             lock(&self.meter).not_admitted += 1;
             return None;
