@@ -5,9 +5,9 @@ use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, IndexDecl, IndexKind, Listed,
-    ProgramParts, RebacPolicy, Value, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthManagedIndex, WorthProgram, WorthSchema,
+    worth_part, BlobField, BranchAuthorization, EntityRef, IndexDecl, IndexKind, Member, PartAt,
+    Place, ProgramParts, ProgramScope, RebacPolicy, Value, WorthAction, WorthBinaryValue,
+    WorthIndex, WorthManagedIndex, WorthProgram, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig,
@@ -89,30 +89,28 @@ static INDEXES: [IndexDecl; 347] = {
     indexes
 };
 
-worth_program! {
-    struct Probe;
-    name: "probe.core", entities: [File, Unused], actions: [Edit], indexes: [ByIndex],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+worth_part! {
+    pub struct Probe;
+    entities: [File, Unused], actions: [Edit], indexes: [ByIndex],
 }
 
 /// [`Probe`] with `N` more indexes, on its empty table.
 struct Files<const N: usize>;
 
-impl<const N: usize, K, D> Listed<K, D> for Files<N>
-where
-    Probe: Listed<K, D>,
-{
-    type At = <Probe as Listed<K, D>>::At;
+impl<const N: usize> PartAt<Probe> for Files<N> {
+    type At = Place<0, 0, 1>;
+}
+
+impl<const N: usize> ProgramScope for Files<N> {
+    const OWN: ProgramParts = ProgramParts::new().indexes(INDEXES.split_at(N + 1).0.split_at(1).1);
+    type Declared = ();
+    type Parts = (((Member<Self>, Member<Probe>),),);
 }
 
 impl<const N: usize> WorthProgram for Files<N> {
     const NAME: &'static str = "probe.core";
     const VERSION: u16 = 1;
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[File::ENTITY, Unused::ENTITY])
-        .actions(&[Edit::ACTION])
-        .indexes(INDEXES.split_at(N + 1).0);
-    type Declared = <Probe as WorthProgram>::Declared;
+    const PARTS: ProgramParts = Probe::OWN.indexes(INDEXES.split_at(N + 1).0);
 
     fn authorization() -> BranchAuthorization {
         BranchAuthorization::all_from(RebacPolicy::new())

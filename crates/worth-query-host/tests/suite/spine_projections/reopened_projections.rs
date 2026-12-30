@@ -2,8 +2,8 @@
 //! refuses a different interpretation of the same projected aspect.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ProgramParts, RebacPolicy, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProgram,
+    worth_program, BranchAuthorization, Member, ProgramParts, ProgramScope, RebacPolicy,
+    WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, IndexProbe, RamDisk, RamMedia, Run,
@@ -212,22 +212,30 @@ fn checkpoint_reopen_binds_spatial_axes() {
 struct Foreign;
 struct Upgrade;
 
+impl ProgramScope for Foreign {
+    const OWN: ProgramParts = Slate::PARTS;
+    type Declared = <Slate as ProgramScope>::Declared;
+    type Parts = (((Member<Self>,),),);
+}
+
 impl WorthProgram for Foreign {
     const NAME: &'static str = "slate.other";
     const VERSION: u16 = Slate::VERSION;
-    const PARTS: ProgramParts = Slate::PARTS;
-    type Declared = <Slate as WorthProgram>::Declared;
 
     fn authorization() -> BranchAuthorization {
         Slate::authorization()
     }
 }
 
+impl ProgramScope for Upgrade {
+    const OWN: ProgramParts = Slate::PARTS;
+    type Declared = <Slate as ProgramScope>::Declared;
+    type Parts = (((Member<Self>,),),);
+}
+
 impl WorthProgram for Upgrade {
     const NAME: &'static str = Slate::NAME;
     const VERSION: u16 = Slate::VERSION + 1;
-    const PARTS: ProgramParts = Slate::PARTS;
-    type Declared = <Slate as WorthProgram>::Declared;
 
     fn authorization() -> BranchAuthorization {
         Slate::authorization()

@@ -1,0 +1,39 @@
+error[E0277]: the trait bound `Empty: worth_query_decl::program::listed::sealed::Has<Model>` is not satisfied
+ --> tests/suite/ui/part_claimed_by_hand.rs:6:26
+  |
+6 | impl Contains<Model> for Empty {}
+  |                          ^^^^^ unsatisfied trait bound
+  |
+help: the trait `worth_query_decl::PartAt<Model>` is not implemented for `Empty`
+ --> tests/suite/ui/part_claimed_by_hand.rs:4:1
+  |
+4 | worth_part! { pub struct Empty; }
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Has<Model>`
+note: required by a bound in `Contains`
+ --> src/program/listed.rs
+  |
+  | pub trait Contains<M>: ProgramScope + sealed::Has<M> {}
+  |                                       ^^^^^^^^^^^^^^ required by this bound in `Contains`
+  = note: `Contains` is a "sealed trait", because to implement it you also need to implement `worth_query_decl::program::listed::sealed::Has`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+  = help: the following type implements the trait:
+            P
+  = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<(((Member<Empty>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Model>`
+ --> tests/suite/ui/part_claimed_by_hand.rs:6:26
+  |
+6 | impl Contains<Model> for Empty {}
+  |                          ^^^^^ expected `Member<Model>`, found `Member<Empty>`
+  |
+  = note: expected struct `Member<Model>`
+             found struct `Member<Empty>`
+  = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Has<Model>`
+note: required by a bound in `Contains`
+ --> src/program/listed.rs
+  |
+  | pub trait Contains<M>: ProgramScope + sealed::Has<M> {}
+  |                                       ^^^^^^^^^^^^^^ required by this bound in `Contains`
+  = note: `Contains` is a "sealed trait", because to implement it you also need to implement `worth_query_decl::program::listed::sealed::Has`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+  = help: the following type implements the trait:
+            P
