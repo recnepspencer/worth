@@ -265,6 +265,7 @@ dependencies.
 20 worth-jobs        ← value, decl, host, http, sso
 packages/worth-review-pkg   ← worth-query-decl + worth-query-host only
 packages/worth-workshop     ← decl + host + http + sso + jobs (devtools, tests only)
+packages/fund-workbench     ← (none yet: exact accounting and Monte Carlo risk)
 courts/*                    ← tier-2 test crates; no core package may depend on one
 ```
 
@@ -1852,6 +1853,9 @@ branch lands through the same governed fence as a human change:
   certified 12/12. When it needed a missing facade export, the export was
   added to the facade (`worth_sso::{MasterKey, SecretBinding}`,
   `PluginHost::audience`) rather than routed around the firewall.
+  `fund-workbench` is a fund's risk desk. So far it holds only the pure
+  arithmetic: exact ledgers, a deterministic value at risk simulation and
+  the metered check of its answers.
 - **`courts/`** holds tier-2 test crates: allocation-counting performance
   gates and the DST court. They install their own global allocator, so the
   core stays `#![forbid(unsafe_code)]`.
