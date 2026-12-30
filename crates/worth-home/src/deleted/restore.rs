@@ -1,6 +1,5 @@
-//! Keeping an entity against its delete puts back all the delete took: the
-//! entity's placement and authored rows, its edges, the row of each
-//! identified edge, and the names they held.
+//! Keeping an entity restores its placement, authored rows, edges to kept
+//! endpoints, the row of each identified edge, and the names they held.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -81,9 +80,8 @@ impl Deletions<'_> {
         Ok(())
     }
 
-    /// Restore independent edges with their names and identified rows.
-    /// A restored source can owe its outgoing destination or its owner.
-    /// An unrelated incoming edge never resurrects a deleted source.
+    /// An independent edge cannot keep either endpoint alive. If the
+    /// other end is restored later, its own scan finds this edge again.
     fn restore_edge(
         &self,
         rows: &mut Draft,
@@ -91,6 +89,12 @@ impl Deletions<'_> {
         other: EntityId,
         restored: &mut Restored,
     ) -> Result<(), Error> {
+        if !edge.references_record()
+            && !self.schema.emitted(other.table())
+            && locate(rows, other)?.is_none()
+        {
+            return Ok(());
+        }
         let taken = match named(cell) {
             Some(row) if locate(rows, row)?.is_none() => Some(row),
             _ => None,
@@ -99,16 +103,6 @@ impl Deletions<'_> {
             && self.let_go(row, side)?
         {
             return Ok(());
-        }
-        if !edge.references_record()
-            && !self.schema.emitted(other.table())
-            && locate(rows, other)?.is_none()
-        {
-            let owner = self.schema.relation(edge.kind).is_ok_and(|r| r.owned());
-            if (other == edge.from && !owner) || self.let_go(other, side)? {
-                return Ok(());
-            }
-            restored.pending.push_back((other, side));
         }
         restored.edges.insert(edge);
         if let Some(row) = taken {

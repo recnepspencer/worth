@@ -134,33 +134,96 @@ fn restoring_a_bound_chain_is_independent_of_source_order() -> Test {
 }
 
 #[test]
-fn restoration_follows_independent_edges_and_terminates_on_a_mixed_cycle() -> Test {
+fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> Test {
+    use worth_query_host::SnapshotRead;
+
+    let (s, [_, b, c]) = route(true)?;
+    let who = s.principal();
+    s.act::<Route, _>(Run::Fresh, who, None, |d| d.relate::<Transfer>(b, c))?
+        .executed()?;
+    let branches = s.branches();
+    let fork = branches.create("remove_stops")?;
+    branches.switch(fork)?;
+    s.act::<Route, _>(Run::Fresh, who, None, |d| {
+        d.delete(b)?;
+        d.delete(c)
+    })?
+    .executed()?;
+    branches.switch(MAIN)?;
+    s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(b, Stop::NUMBER, 42))?
+        .executed()?;
+
+    let review = branches.preview_merge(fork, None)?;
+    let [conflict] = review.lifecycle_conflicts() else {
+        return Err("expected one edit against deletion".into());
+    };
+    assert_eq!(conflict.entity(), b.id());
+    assert_eq!(review.edge_conflicts().count(), 0);
+    let mut choices = review.resolutions();
+    review.choose_lifecycle(&mut choices, conflict, Side::Target)?;
+    review.with_candidate(&choices, |pin| {
+        assert_eq!(pin.row(b)?.number, 42);
+        assert!(!pin.exists(c)?);
+        assert!(!pin.edge::<Transfer>(b, c)?);
+        Ok(())
+    })?;
+    branches.merge_branch(fork, Some(&choices), None, None)?;
+    let pin = s.pin()?;
+    assert_eq!(pin.row(b)?.number, 42);
+    assert!(!pin.exists(c)?);
+    assert!(pin.neighbors::<Transfer>(b, 2)?.steps().is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_transfer_returns_only_when_a_bound_link_restores_its_other_end() -> Test {
     for ascending in [false, true] {
-        let (s, [a, b, c]) = route(ascending)?;
-        let who = s.principal();
-        s.act::<Route, _>(Run::Fresh, who, None, |d| {
-            d.relate::<Transfer>(b, c)?;
-            d.set(c, Stop::NEXT, Some(b))
-        })?
-        .executed()?;
-        let branches = s.branches();
-        let fork = branches.create("remove_cycle")?;
-        branches.switch(fork)?;
-        s.act::<Route, _>(Run::Fresh, who, None, |d| {
-            d.delete(c)?;
-            d.delete(b)
-        })?
-        .executed()?;
-        branches.switch(MAIN)?;
-        s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(a, Stop::NEXT, Some(b)))?
+        for bound in [false, true] {
+            let (s, [a, b, c]) = route(ascending)?;
+            let who = s.principal();
+            s.act::<Route, _>(Run::Fresh, who, None, |d| {
+                d.relate::<Transfer>(b, c)?;
+                d.set(c, Stop::NEXT, Some(b))?;
+                if bound {
+                    d.set(b, Stop::NEXT, Some(c))?;
+                }
+                Ok(())
+            })?
             .executed()?;
-        land(&s, fork, a, Side::Target)?;
-        let pin = s.pin()?;
-        assert_eq!(pin.row(a)?.next, Some(b));
-        assert_eq!(pin.row(c)?.next, Some(b));
-        assert_eq!(pin.neighbors_in::<Next>(b, 3)?.steps().len(), 2);
-        assert!(pin.edge::<Transfer>(b, c)?);
-        assert_eq!(pin.neighbors_in::<Transfer>(c, 2)?.steps()[0].1.id()?, b);
+            let branches = s.branches();
+            let fork = branches.create("remove_cycle")?;
+            branches.switch(fork)?;
+            s.act::<Route, _>(Run::Fresh, who, None, |d| {
+                if bound {
+                    d.set(b, Stop::NEXT, None)?;
+                }
+                d.delete(c)?;
+                d.delete(b)
+            })?
+            .executed()?;
+            branches.switch(MAIN)?;
+            s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(a, Stop::NEXT, Some(b)))?
+                .executed()?;
+            land(&s, fork, a, Side::Target)?;
+            let pin = s.pin()?;
+            assert_eq!(pin.row(a)?.next, Some(b));
+            assert_eq!(pin.exists(c)?, bound);
+            assert_eq!(pin.edge::<Transfer>(b, c)?, bound);
+            assert_eq!(
+                pin.neighbors::<Transfer>(b, 2)?.steps().len(),
+                usize::from(bound)
+            );
+            if bound {
+                // B's first scan found C absent. Restoring C closes the
+                // cycle and brings the transfer back from its reverse half.
+                linked(&s, b, c)?;
+                assert_eq!(pin.row(c)?.next, Some(b));
+                assert_eq!(pin.neighbors_in::<Next>(b, 3)?.steps().len(), 2);
+                assert_eq!(pin.neighbors_in::<Transfer>(c, 2)?.steps()[0].1.id()?, b);
+            } else {
+                linked(&s, a, b)?;
+            }
+        }
     }
     Ok(())
 }
