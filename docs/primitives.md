@@ -23,6 +23,7 @@ The two application facades remain `worth-query-decl` and `worth-query-host`.
 | Identified edge rows | `worth-relational/src/commit/identified.rs::follow_identified_edges` | Keeps each graph edge equal to its `RelationId` row before a seal. |
 | Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge` and `component` over typed `WalkRelation` values. |
 | Connected components | `worth-relational/src/view/walks.rs::ReadView::component_fields` | Check both endpoint tables against the root, then traverse and project under one disclosure. A visible symmetric link between distinct rows costs four adjacency visits across its two endpoints. |
+| Incremental component labels | `worth-relational/src/components.rs::Components::repair` | For one admitted owner, maintain weak connectivity across direct relations and participating link rows. World and prescribed endpoints retain incidence without joining islands. Repair cut regions against final topology and merge intact groups by label. The least mobile member represents each group. |
 | Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
 
 ### Stored references and linked inputs

@@ -87,6 +87,11 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
+COMPONENT_INPUTS = (
+    "crates/worth-relational/src/components.rs",
+    "crates/worth-relational/src/kernel/components.rs",
+    "crates/worth-relational/tests/suite/components.rs",
+)
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
     "crates/worth-relational/src/commit/emissions/landing.rs",
@@ -355,6 +360,7 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
     if "relational" not in lean and touches(changed, (
+        *COMPONENT_INPUTS,
         "crates/worth-macros/src/key.rs",
         "crates/worth-query-decl/src/key.rs",
         "crates/worth-query-decl/src/pending.rs",
@@ -380,6 +386,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if touches(changed, COMPONENT_INPUTS) and "relational" not in verus:
+        verus.append("relational")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")
