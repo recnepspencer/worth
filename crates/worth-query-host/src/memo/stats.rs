@@ -7,7 +7,7 @@ use worth_id::CommitId;
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProducerStats {
-    /// Canonical settled evaluations or memo callback invocations.
+    /// Completed canonical producer callbacks or memo callback invocations. Replays contribute no executions.
     pub executions: u64,
     /// Settled outputs equal to their previous value.
     pub early_cutoffs: u64,
