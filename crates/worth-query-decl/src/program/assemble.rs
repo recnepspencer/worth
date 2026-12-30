@@ -140,6 +140,15 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
     let mut grouped = BTreeSet::new();
     for entity in parts.entities {
         check_fields(catalog, entity.name(), entity.scope(), entity.field_decls())?;
+        if let Some(name) = entity.answers()
+            && !parts.producers.iter().any(|p| p.name() == name)
+        {
+            return Err(Error::Undeclared {
+                by: entity.name().into(),
+                missing: name.into(),
+                list: "producers",
+            });
+        }
         if let Some((at, index)) = entity.deadline() {
             let timestamp = entity.field_decls().get(usize::from(at)).is_some_and(|f| {
                 f.identity() == <crate::Timestamp as crate::FieldType>::IDENTITY

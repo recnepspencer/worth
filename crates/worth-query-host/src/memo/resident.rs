@@ -88,7 +88,8 @@ impl MemoStore {
             }
             drop(meter);
             let oldest = self.by_use.first_key_value().map(|(&used, _)| used);
-            if self.previews.evict(oldest) {
+            let before_previews = oldest.into_iter().chain(self.checked.oldest()).min();
+            if self.previews.evict(before_previews) || self.checked.evict(oldest) {
                 continue;
             }
             let Some((_, id)) = self.by_use.pop_first() else {

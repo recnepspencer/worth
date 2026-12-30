@@ -169,6 +169,30 @@ impl RecordedReads {
     pub fn can_compare(&self, old: &crate::ReadView, new: &crate::ReadView) -> bool {
         old.relation_epoch() == new.relation_epoch() || self.compares_placements()
     }
+    /// Whether a later head can change what an older commit answers here.
+    /// Only a row disclosed by its witnesses is judged where the head has
+    /// them, and no relation may name one. Names and settled pages lead to
+    /// rows their reads do not state, so those always count.
+    pub(super) fn follow_head(&self, schema: &crate::Schema) -> bool {
+        schema.has_witnessed_rows()
+            && self.reads.iter().any(|read| match read {
+                RecordedRead::Row { row, .. } | RecordedRead::Output { row, .. } => {
+                    schema.witnessed(row.table())
+                }
+                RecordedRead::Table { table, .. }
+                | RecordedRead::Index { table, .. }
+                | RecordedRead::Area { table, .. }
+                | RecordedRead::Query { table, .. } => schema.witnessed(*table),
+                RecordedRead::Neighbours { .. }
+                | RecordedRead::NeighbourBatch { .. }
+                | RecordedRead::Relation { .. } => false,
+                RecordedRead::Asked { .. }
+                | RecordedRead::Resolution(..)
+                | RecordedRead::HeldName(_)
+                | RecordedRead::Coverage { .. }
+                | RecordedRead::Pairs { .. } => true,
+            })
+    }
     pub fn reads(&self) -> &[RecordedRead] {
         &self.reads
     }

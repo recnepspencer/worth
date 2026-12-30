@@ -56,6 +56,7 @@ impl Tx {
             },
             stages: 0,
             field_conflict_checks: 0,
+            answer_checks: Vec::new(),
             expectations: Vec::new(),
             probes: RefCell::default(),
             budget: unbounded_budget(),
@@ -191,6 +192,7 @@ impl Tx {
         self.grant_reads = old.grant_reads.clone();
         self.lease_deadline = old.lease_deadline;
         self.kind = old.kind;
+        self.answer_checks.clone_from(&old.answer_checks);
         self.expectations = old.expectations.clone();
         self.head_fence = old.head_fence;
         self.probes = old.probes.clone();

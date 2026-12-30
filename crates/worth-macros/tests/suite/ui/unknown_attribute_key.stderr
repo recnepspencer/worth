@@ -1,4 +1,4 @@
-error: unknown key `colour`; this derive accepts: entity, family, part_of, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)
+error: unknown key `colour`; this derive accepts: entity, answers, family, part_of, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)
  --> tests/suite/ui/unknown_attribute_key.rs:2:32
   |
 2 | #[worth(entity = "acme.order", colour = "red")]

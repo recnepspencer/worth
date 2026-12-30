@@ -139,6 +139,11 @@ impl ReadView {
         observed.map_or_else(Vec::new, |reads| reads.witnesses(self.branch))
     }
 
+    /// Additional positive decisions for a durable, cross-reader answer.
+    pub fn answer_rows(&self) -> Option<Vec<(EntityId, ScopeKey, Rights)>> {
+        self.observed.as_ref()?.answer_rows(self.branch)
+    }
+
     /// Makes this answer rely on what an earlier one read of its witnesses.
     /// False when this audience may no longer read one of them.
     pub fn rely_on_witnesses(

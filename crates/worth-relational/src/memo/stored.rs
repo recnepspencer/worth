@@ -49,15 +49,7 @@ pub fn memo_row(
     if units > crate::MAX_READING_UNITS {
         return Err(corrupt());
     }
-    use Value::{Bytes, Text, UInt};
-    // The header already binds the root stamp. Only descendants need
-    // independent stamps, including those which recorded no observations.
-    // One of the root's own producer has none but the root's, repeated here:
-    // a row without stamps is a leaf's.
-    let children = reads
-        .recipes()
-        .iter()
-        .filter(|r| demanded || r.name != name);
+    use Value::{Bytes, UInt};
     let mut row = vec![
         Bytes(InlineBytes::from_array(binding)),
         UInt(branch.get()),
@@ -73,7 +65,44 @@ pub fn memo_row(
             UInt(usize_to_u64(index)),
         ]);
     }
-    for r in children {
+    // A leaf memo already binds the root recipe in its header.
+    observations(
+        &mut row,
+        reads,
+        (!demanded).then_some(name),
+        (witnesses, deadline_rows, direct),
+    )?;
+    Ok(row)
+}
+
+impl RecordedReads {
+    /// Same tagged observations as a durable memo, including the root
+    /// recipe. An answer has no evictable memo header or causal slot list.
+    pub fn evidence(&self, witnesses: &BTreeSet<MemoWitness>) -> Result<Vec<Value>, Error> {
+        if self.units() + witnesses.iter().map(MemoWitness::units).sum::<usize>()
+            > crate::MAX_READING_UNITS
+        {
+            return Err(corrupt());
+        }
+        let mut row = Vec::new();
+        inputs::pack(&BTreeSet::new(), &mut row)?;
+        observations(&mut row, self, None, (witnesses, &BTreeSet::new(), None))?;
+        Ok(row)
+    }
+}
+
+fn observations(
+    row: &mut Vec<Value>,
+    reads: &RecordedReads,
+    root: Option<&str>,
+    (witnesses, deadline_rows, direct): (
+        &BTreeSet<MemoWitness>,
+        &BTreeSet<EntityId>,
+        Option<&DirectDisclosure>,
+    ),
+) -> Result<(), Error> {
+    use Value::{Text, UInt};
+    for r in reads.recipes().iter().filter(|r| Some(r.name) != root) {
         row.extend([
             UInt(r.version.into()),
             Text(r.name.into()),
@@ -118,9 +147,9 @@ pub fn memo_row(
         ]);
     }
     for read in reads.reads() {
-        read.encode(&mut row)?;
+        read.encode(row)?;
     }
-    Ok(row)
+    Ok(())
 }
 
 fn corrupt() -> Error {

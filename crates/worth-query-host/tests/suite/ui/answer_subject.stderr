@@ -1,0 +1,64 @@
+error[E0080]: evaluation panicked: the question must declare its subject in reads(...)
+  --> tests/suite/ui/answer_subject.rs:15:10
+   |
+15 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ evaluation of `<Appraisal as worth_query_decl::WorthEntity>::ENTITY` failed inside this call
+   |
+note: inside `EntityDecl::__answers::<Price, Lot>`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: $WORKSPACE/crates/worth-query-decl/src/decl/entity.rs
+   |
+   | /         assert!(
+   | |             self.answers.is_some(),
+   | |             "the question must declare its subject in reads(...)"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/answer_subject.rs:15:10
+   |
+15 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: answers require a reusable fresh producer
+  --> tests/suite/ui/answer_subject.rs:27:10
+   |
+27 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ evaluation of `<Unsealed as worth_query_decl::WorthEntity>::ENTITY` failed inside this call
+   |
+note: inside `EntityDecl::__answers::<Live, Lot>`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: $WORKSPACE/crates/worth-query-decl/src/decl/entity.rs
+   |
+   | /         assert!(
+   | |             matches!(question.evaluation(), crate::Evaluation::Fresh)
+   | |                 && !question.requires_fresh_occurrence(),
+   | |             "answers require a reusable fresh producer"
+   | |         );
+   | |_________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/answer_subject.rs:27:10
+   |
+27 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/answer_subject.rs:35:10
+   |
+35 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ expected `PhantomData<EvidenceRef<Price>>`, found `PhantomData<EvidenceRef<Live>>`
+   |
+   = note: expected struct `PhantomData<EvidenceRef<Price>>`
+              found struct `PhantomData<EvidenceRef<Live>>`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

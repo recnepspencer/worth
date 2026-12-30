@@ -31,7 +31,8 @@ use worth_id::{BranchId, CommitId, EntityId};
 
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use memo::{
-    AnswerRef, CaseOutput, Confined, MemoWriter, PreparedOrdered, ProduceError, Reading,
+    AnswerQuestion, AnswerRef, CaseOutput, Confined, CurrentAnswer, MemoWriter, PreparedOrdered,
+    ProduceError, Reading, RetiredAnswer, Standing,
 };
 pub use preview::PreviewSnapshot;
 pub use surface::SnapshotRead;
