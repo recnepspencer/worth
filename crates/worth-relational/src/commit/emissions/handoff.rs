@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::InlineBytes;
 
+type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
+
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
     pub(super) outputs: BTreeSet<SchemaAspectId>,
@@ -22,8 +24,13 @@ pub(in crate::commit) struct Pending {
     pub(super) fresh: BTreeSet<EntityId>,
     /// Rows withdrawn by this wave, before the next index advance.
     pub(super) erasing: BTreeSet<EntityId>,
-    /// Departed rows and their placement and source records until swept.
-    pub(super) unclaimed: BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>,
+    /// Departures still awaiting their writer's sweep.
+    pub(super) unclaimed: Withdrawals,
+    /// These rows have left their populations. Only their authored links
+    /// await an endpoint in another pool, which may depend on this writer.
+    deferred: Withdrawals,
+    /// A reclaimed endpoint can release its neighbors without being swept.
+    reclaimed: BTreeSet<EntityId>,
     /// Slots whose row moved on before their own set omitted them.
     pub(super) lent: BTreeSet<(RowKey, Local)>,
     pub(super) settled: Settled,
@@ -61,7 +68,11 @@ impl Pending {
         self.outputs.iter().copied()
     }
 
-    pub(super) fn has_withdrawals(&self, schema: &crate::Schema, output: SchemaAspectId) -> bool {
+    fn withdrawn(&self, id: &EntityId) -> bool {
+        self.unclaimed.contains_key(id) || self.deferred.contains_key(id)
+    }
+
+    pub(super) fn awaits_sweep(&self, schema: &crate::Schema, output: SchemaAspectId) -> bool {
         schema.producer(output).is_some_and(|(_, d)| {
             d.emits.iter().any(|&table| {
                 self.unclaimed
@@ -106,7 +117,7 @@ impl Pending {
                 .map(|p| &p.departing)
         });
         let left = departures.and_then(|rows| rows.get(local)?.get(&writer.entity()));
-        let Some(&child) = left.filter(|id| self.unclaimed.contains_key(id)) else {
+        let Some(&child) = left.filter(|id| self.withdrawn(id)) else {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {
@@ -126,7 +137,13 @@ impl Pending {
         child: EntityId,
         place: DirectoryRow,
     ) -> Result<(), Error> {
-        let unclaimed = self.unclaimed.remove(&child);
+        let unclaimed = self
+            .unclaimed
+            .remove(&child)
+            .or_else(|| self.deferred.remove(&child));
+        if unclaimed.is_some() && !self.deferred.is_empty() {
+            self.reclaimed.insert(child);
+        }
         if locate(&mut tx.rows, child)?.is_none() {
             tx.rows.place(child, None, place)
         } else if unclaimed.is_some() {
@@ -161,13 +178,16 @@ impl Pending {
         tx: &mut Tx,
         mut entity: EntityId,
     ) -> Result<bool, Error> {
-        while !self.unclaimed.is_empty() && !self.unclaimed.contains_key(&entity) {
+        if self.unclaimed.is_empty() && self.deferred.is_empty() {
+            return Ok(false);
+        }
+        while !self.withdrawn(&entity) {
             match source(tx, entity)? {
                 Some(source) => entity = source.subject,
                 None => return Ok(false),
             }
         }
-        Ok(!self.unclaimed.is_empty())
+        Ok(true)
     }
 
     /// Frees the slot of `child` and keeps the row to claim again. Reads the
@@ -208,7 +228,7 @@ impl Pending {
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
-        if self.unclaimed.is_empty() {
+        if self.unclaimed.is_empty() && self.deferred.is_empty() {
             return Ok(());
         }
         // Take only rows of closing writers. Other groups can have large
@@ -226,10 +246,6 @@ impl Pending {
                 gone.extend(self.unclaimed.extract_if(rows, |_, _| true));
             }
         }
-        if gone.is_empty() {
-            return Ok(());
-        }
-        self.visits += worth_id::usize_to_u64(gone.len());
         for key in &boundary.running {
             if let Some(pool) = self.pools.get(key) {
                 for child in pool.departing.values().flat_map(BTreeMap::values) {
@@ -241,33 +257,46 @@ impl Pending {
             let decl = tx.schema.relation(kind).ok();
             decl.is_none_or(|d| d.identified().is_none())
         };
-        // Start at the closing side of a link to an unfinished pool.
-        // Only its connected component needs to follow the held row.
-        let mut pending = Vec::new();
-        if !self.unclaimed.is_empty() {
-            for &row in gone.keys() {
-                if incident(&mut tx.rows, row)?.into_iter().any(|edge| {
+        // Revisit only the components touched by a release. A final sweep
+        // has no unfinished pools, including when their last rows returned.
+        let mut pending = BTreeSet::new();
+        let mut released = std::mem::take(&mut self.reclaimed);
+        if self.unclaimed.is_empty() {
+            gone.append(&mut self.deferred);
+        } else {
+            released.extend(gone.keys());
+            while let Some(row) = released.pop_first() {
+                self.visits += 1;
+                for edge in incident(&mut tx.rows, row)? {
+                    if !anonymous(tx, edge.kind) {
+                        continue;
+                    }
                     let other = if edge.from == row { edge.to } else { edge.from };
-                    anonymous(tx, edge.kind) && self.unclaimed.contains_key(&other)
-                }) {
-                    pending.push(row);
+                    if let Some(stood) = self.deferred.remove(&other) {
+                        gone.insert(other, stood);
+                        released.insert(other);
+                    } else if self.unclaimed.contains_key(&other) && gone.contains_key(&row) {
+                        pending.insert(row);
+                    }
                 }
             }
-            for row in &pending {
-                self.unclaimed.extend(gone.remove_entry(row));
-            }
         }
-        while let Some(row) = pending.pop() {
+        // Only a connection to a still reclaimable row can defer cleanup.
+        // Do not put those neighbors back in the writer's pending population.
+        while let Some(row) = pending.pop_first() {
+            let Some(stood) = gone.remove(&row) else {
+                continue;
+            };
+            self.visits += 1;
+            self.deferred.insert(row, stood);
             for edge in incident(&mut tx.rows, row)? {
                 let other = if edge.from == row { edge.to } else { edge.from };
-                if anonymous(tx, edge.kind)
-                    && let Some(stood) = gone.remove(&other)
-                {
-                    self.unclaimed.insert(other, stood);
-                    pending.push(other);
+                if anonymous(tx, edge.kind) && gone.contains_key(&other) {
+                    pending.insert(other);
                 }
             }
         }
+        self.visits += worth_id::usize_to_u64(gone.len());
         for &row in gone.keys() {
             links::follow(tx, row)?;
         }

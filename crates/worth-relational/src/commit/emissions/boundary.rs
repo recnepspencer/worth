@@ -259,12 +259,14 @@ impl Pending {
             self.settled.remove(&id);
         }
         if !boundary.provisional {
+            // Authored links awaiting another pool do not supply values.
+            // Waiting for that pool here can block its own prerequisites.
             let closed: Vec<_> = self
                 .unfinished()
                 .filter(|&output| {
                     boundary.includes(output)
                         && self.for_output(output).next().is_none()
-                        && !self.has_withdrawals(&tx.schema, output)
+                        && !self.awaits_sweep(&tx.schema, output)
                 })
                 .collect();
             for output in closed {

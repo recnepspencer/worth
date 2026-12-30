@@ -1,5 +1,7 @@
 //! A case emits the parcel inside it, and shelves authored tags on both. A
 //! case that a draft dropped and restored lands with all of them.
+mod linked_withdrawals;
+
 use super::handoffs::PinsParcel;
 use super::*;
 use worth_query_host::{ConflictKind, PinnedSnapshot};
