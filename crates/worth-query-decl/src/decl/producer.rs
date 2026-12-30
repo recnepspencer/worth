@@ -72,6 +72,7 @@ pub struct ProducerDecl {
     /// is never stored.
     output_type: TypeId,
     pub(crate) structural_output: bool,
+    shared: &'static [SharedDecl],
     labels: &'static [FieldId],
     reads: &'static [Read],
     subject: Option<crate::EntityDecl>,
@@ -103,6 +104,7 @@ impl ProducerDecl {
             output: T::FINGERPRINT,
             output_type: TypeId::of::<T>(),
             structural_output: false,
+            shared: &[],
             labels: &[],
             reads: &[],
             subject: None,
@@ -166,6 +168,18 @@ impl ProducerDecl {
             structural_output,
             ..self
         }
+    }
+
+    pub const fn shares(self, shared: &'static [SharedDecl]) -> Self {
+        assert!(
+            self.subject.is_some(),
+            "only settled producers share closed inputs"
+        );
+        Self { shared, ..self }
+    }
+
+    pub const fn shared(&self) -> &'static [SharedDecl] {
+        self.shared
     }
 
     pub const fn labels(self, labels: &'static [FieldId]) -> Self {
@@ -627,4 +641,37 @@ pub enum Answer<T, R> {
 // v2-guard: law-trait
 pub trait WorthRecipe: WorthProducer {
     type Question: WorthQuestion;
+}
+
+/// The complete input of a pure calculation shared by settled writers.
+/// Its binary namespace identifies the calculation. Bump VERSION when
+/// its meaning changes. An output can include a deterministic refusal.
+// v2-guard: law-trait
+pub trait WorthShared: WorthBinaryValue + 'static {
+    type Output: WorthBinaryValue + 'static;
+    const VERSION: u16;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct SharedDecl {
+    pub input: TypeFingerprint,
+    pub output: TypeFingerprint,
+    pub version: u16,
+    implementation: TypeId,
+}
+
+impl SharedDecl {
+    pub const fn of<Q: WorthShared>() -> Self {
+        assert!(
+            Q::VERSION != 0,
+            "a shared evaluation needs a positive version"
+        );
+        Self {
+            input: Q::FINGERPRINT,
+            output: Q::Output::FINGERPRINT,
+            version: Q::VERSION,
+            implementation: TypeId::of::<Q>(),
+        }
+    }
 }

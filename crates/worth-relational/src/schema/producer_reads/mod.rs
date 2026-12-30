@@ -24,7 +24,9 @@ mod stored;
 pub(crate) use refusal::{Author, Disclosers, Fault, ProducerFailure};
 pub use refusal::{ProducerStop, Refusal, Unproduced};
 pub(crate) use stored::StoredDerivedOutput;
+mod shared;
 mod work;
+pub(crate) use shared::Shared;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;

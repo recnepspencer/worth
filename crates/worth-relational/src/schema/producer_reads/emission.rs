@@ -38,6 +38,7 @@ pub(crate) enum PlannedName<B = (u32, Occurrence)> {
 
 #[derive(Default)]
 pub(super) struct Building {
+    pub(super) shared: BTreeMap<super::shared::Key, super::shared::Answer>,
     pub(super) children: BTreeMap<InlineBytes, InlineBytes>,
     pub(super) rows: BTreeMap<Local, super::Fields>,
     links: BTreeSet<super::emitted::Link>,
@@ -49,6 +50,7 @@ pub(super) struct Building {
 impl Building {
     pub(super) fn freeze(self) -> super::Emissions {
         super::Emissions {
+            shared: self.shared.into(),
             children: self.children.into(),
             disputes: (!self.disputes.is_empty()).then(|| std::sync::Arc::new(self.disputes)),
             rows: self.rows.into(),

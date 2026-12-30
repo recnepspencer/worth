@@ -6,6 +6,7 @@ mod cyclic_references;
 pub(super) mod immediate_links;
 mod inherited_rank;
 mod links_and_lineage;
+mod origin_chain;
 mod ownership;
 mod previews;
 mod ranked_keys;

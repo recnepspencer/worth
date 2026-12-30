@@ -131,6 +131,8 @@ fn printing(refuses: bool, watch: Arc<OnceLock<EntityName>>) -> Home<Shop> {
                 let slot = rows.put(Number(number), NewLabel { position })?;
                 if number == 99 {
                     rows.name(slot, NamePlan::birth::<LabelNames>(&Number(99)))?;
+                } else if number == 100 {
+                    rows.name(slot, NamePlan::merge_keeping(Number(99), &[]))?;
                 }
             }
             Ok(number)
@@ -346,4 +348,49 @@ fn a_drafted_name_alone_wakes_a_ranked_holder_under_a_clean_tag() {
         );
         assert_eq!(s.pin().unwrap().commit(), head);
     }
+}
+
+#[test]
+fn a_kept_holder_cannot_satisfy_a_request_for_its_old_key() {
+    let home = shop();
+    let who = principal(&home, "editor", OWNER);
+    let s = home.session(who).unwrap();
+    let ((order, request), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let account = d.insert(Account { number: 1 })?;
+            Ok((
+                d.insert(Order {
+                    account,
+                    position: 1,
+                    number: 99,
+                })?,
+                d.insert(Request {
+                    account,
+                    number: 99,
+                })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = s.pin().unwrap();
+    let holder = before.query(Labels).unwrap().rows()[0].id().unwrap();
+    let name = before.name_of(holder.id()).unwrap().unwrap();
+    let broken = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| d.set(order, Order::NUMBER, 100))
+        .and_then(Acted::executed);
+    assert!(
+        matches!(&broken,Err(Error::BrokenReference(b)) if b.subject == request.id() && b.breach==ReferenceBreach::Withdrawn),
+        "{broken:?}"
+    );
+    assert_eq!(s.pin().unwrap().commit(), before.commit());
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(request, Request::NUMBER, 100)?;
+        d.set(order, Order::NUMBER, 100)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let pin = s.pin().unwrap();
+    let tag = pin.query(Tags).unwrap().rows()[0].id().unwrap();
+    assert_eq!(pin.row(tag).unwrap().label, holder);
+    assert_eq!(pin.name_of(holder.id()).unwrap(), Some(name));
 }

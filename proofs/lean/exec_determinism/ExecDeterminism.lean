@@ -4,10 +4,12 @@ System guarantees
   ExecDeterminism.ordered_work_replay_deterministic equates aggregate
   admission and the accepted ledger with a serial walk of any cost tree.
   parallel_span and peak_bytes cover the ordered fold in
-  crates/worth-exec/src/work/replay.rs (Prefix::walk, Prefix::extend,
+  crates/worth-exec/src/work/replay.rs (MeasuredCost::walk, MeasuredCost::extend,
   Work::replay_cost) and crates/worth-exec/src/kernel/latch.rs. The environment supplies
   an eligible, dependency-validated record and no asynchronous stop.
-  Scope limits apply anew, loans come from Reading::of_meter. Natural
+  Scope limits apply anew. Loan events carry both the spent ledger and
+  peak demand, from Reading::of_meter or Work::charge_recorded with
+  a valid measured cost. Natural
   arithmetic excludes overflow (checked by Verus), recording caps,
   unwinds and worker scheduling. The tree vectors in crates/worth-exec/tests/suite/exec_vectors.rs
   witness exact, short and shifted prefixes. Mutants change span, peak,

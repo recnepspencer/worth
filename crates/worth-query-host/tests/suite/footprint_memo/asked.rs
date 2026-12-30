@@ -113,12 +113,17 @@ fn quote(
             let weight = c.field(*id, Good::WEIGHT)?.present();
             let weight = weight.ok_or(Error::NotFound(id.id()))?;
             ran.hold.pause();
-            u64::try_from(weight)
-                .map(|weight| weight / 10)
-                .map_err(|_| {
-                    let code = u32::try_from(weight.unsigned_abs()).unwrap();
-                    Demanded::Refused(TurnedDown::Because { code })
-                })
+            c.with_work(|_, work| {
+                if weight == -99 {
+                    assert!(work.charge(u64::MAX, ChargedBytes::ZERO).is_err());
+                }
+                u64::try_from(weight)
+                    .map(|weight| weight / 10)
+                    .map_err(|_| {
+                        let code = u32::try_from(weight.unsigned_abs()).unwrap();
+                        Demanded::Refused(TurnedDown::Because { code })
+                    })
+            })
         }
         Quoting::Through(id, depth) => ask(Quoting::Through(*id, depth - 1)),
         Quoting::Spread(id, depth) => {
@@ -519,4 +524,56 @@ fn a_declared_question_requires_exactly_one_recipe_at_open() {
             })
         ));
     }
+}
+
+#[test]
+fn parent_persists_a_work_refusal_but_cannot_hide_or_save_a_work_stop() {
+    let disk = RamDisk::new();
+    let ran = Ran::default();
+    let config = || entries(16).max_job_budget(budget(1 << 20, 1 << 24));
+    let home = ran.open(&disk, config());
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let good = goods(&s, 1)[0];
+    weigh(&s, good, -9);
+    let decline = Quoting::Through(good, 1);
+    let stop = Quoting::Through(good, 2);
+    assert_eq!(
+        home.persist::<Quote>(&s.pin().unwrap(), &decline).unwrap(),
+        BECAUSE_NINE
+    );
+    assert_eq!(ran.take(), [1, 0]);
+    assert_eq!(ask(&s, &decline), BECAUSE_NINE);
+    assert_eq!(ran.take(), NOTHING);
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+
+    let home = ran.open(&disk, config());
+    let s = home.session(who).unwrap();
+    assert_eq!(ask(&s, &decline), BECAUSE_NINE);
+    assert_eq!(ran.take(), NOTHING);
+    weigh(&s, good, -99);
+    for _ in 0..2 {
+        let err = home.persist::<Quote>(&s.pin().unwrap(), &stop).unwrap_err();
+        assert_eq!(
+            err.interruption(),
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+        );
+        assert!(ran.take().contains(&0));
+    }
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    let home = ran.open(&disk, config());
+    let s = home.session(who).unwrap();
+    assert_eq!(
+        s.pin()
+            .unwrap()
+            .ask::<Quote>(&stop)
+            .unwrap_err()
+            .interruption(),
+        Some(Stop::Execution(ExecutionStop::BudgetExceeded))
+    );
+    assert!(ran.take().contains(&0));
 }

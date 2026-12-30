@@ -231,6 +231,18 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         .map(|hit| pin.row(hit.row().id().unwrap()).unwrap().list)
         .collect();
     assert_eq!(owners, [a, b].into());
+    let stats = || home.diagnostics().settlement_stats::<Fits>(None).unwrap();
+    let before = stats();
+    s.act::<Pack, _>(Run::Fresh, who, None, |d| {
+        d.set(first, PickLine::TITLE, Label::new("Green crate")?)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(stats().since(before).unwrap().executions, 0);
+    assert_eq!(
+        s.pin().unwrap().produced::<Display>(first).unwrap(),
+        Some(false)
+    );
     s.act::<Pack, _>(Run::Fresh, who, None, |d| d.set(bin, Bin::CAPACITY, 1))
         .and_then(Acted::executed)
         .unwrap();

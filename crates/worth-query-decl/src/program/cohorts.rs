@@ -23,6 +23,18 @@ fn reachable(edges: &Dependencies, start: Name) -> BTreeMap<Name, (Name, Name)> 
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     let producers = catalog.parts.producers;
+    // A group sees the whole settled membership. Its own current rows
+    // would close a value cycle even without explicit identity targets.
+    // Departing reads add no edge. A row writer can inherit a strict rank.
+    for p in producers.iter().filter(|p| p.group.is_some()) {
+        let reads = p.read_set();
+        if let Some(row) = p.emitted().find(|name| reads.contains(name)) {
+            return Err(Error::invalid(
+                p.name(),
+                format!("group value cycle through {row}"),
+            ));
+        }
+    }
     if producers.iter().all(|p| p.target_set().is_empty()) {
         return Ok(());
     }

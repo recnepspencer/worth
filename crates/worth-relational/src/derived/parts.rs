@@ -29,7 +29,7 @@ impl WorthBinaryValue for Settled {
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.relational.derived_settled", 9)
             .__derived_field("changed", Stamp::FINGERPRINT)
-            .__derived_field("emissions", crate::schema::Emissions::FINGERPRINT)
+            .__derived_field("emissions", crate::schema::Emissions::BASE)
             .__derived_field("key", RowKey::FINGERPRINT)
             .__derived_field("region", RowRegion::FINGERPRINT)
             .__derived_field("value", StoredCell::FINGERPRINT);
@@ -95,8 +95,8 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             if rows.is_empty() {
                 out.write_tag_u8(0);
             } else {
-                out.write_tag_u8(4);
-                out.write(rows)?;
+                out.write_tag_u8(if rows.shared.is_empty() { 4 } else { 7 });
+                rows.write(out)?;
             }
             out.write(fields)
         }
@@ -116,24 +116,16 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
                 out.write_tag_u8(3);
                 Ok(())
             } else {
-                out.write_tag_u8(6);
-                out.write(rows)
+                out.write_tag_u8(if rows.shared.is_empty() { 6 } else { 8 });
+                rows.write(out)
             }
         }
     }
 }
 
 fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
-    let read_rows = |input: &mut ColumnReader<'_>| -> Result<crate::schema::Emissions, ValueError> {
-        let rows: crate::schema::Emissions = input.read()?;
-        if rows.is_empty() {
-            return Err(ValueError::NonCanonical {
-                reason: "empty emissions must use the compact derived output tag",
-            });
-        }
-        Ok(rows)
-    };
-    Ok(match input.read_tag_u8()? {
+    let tag = input.read_tag_u8()?;
+    Ok(match tag {
         0 => Ok((
             StoredDerivedOutput::Inline(input.read()?),
             Default::default(),
@@ -150,11 +142,14 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
             })
         }
         3 => Ok((StoredDerivedOutput::Absent, Default::default())),
-        4 => {
-            let rows = read_rows(input)?;
+        4 | 7 => {
+            let rows = crate::schema::Emissions::read(input, tag == 7)?;
             Ok((StoredDerivedOutput::Inline(input.read()?), rows))
         }
-        6 => Ok((StoredDerivedOutput::Absent, read_rows(input)?)),
+        6 | 8 => Ok((
+            StoredDerivedOutput::Absent,
+            crate::schema::Emissions::read(input, tag == 8)?,
+        )),
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",

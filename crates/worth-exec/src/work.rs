@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 mod replay;
-pub use replay::CostRecord;
+pub use replay::{CostRecord, MeasuredCost};
 pub(crate) use replay::{Event, Recorder};
 
 use crate::allowance::{Allowance, RemainingBalance, StaticCeiling};
@@ -248,6 +248,33 @@ impl Work {
         Ok(())
     }
 
+    /// Measure a closed computation on this request's remaining balance.
+    /// Its own ledger starts at zero, even if the parent has saturated.
+    /// A handled refusal makes the measurement ineligible for sharing.
+    pub fn measure<R, E: From<Error>>(
+        &self,
+        run: impl FnOnce(&Work) -> Result<R, E>,
+    ) -> Result<(R, Option<MeasuredCost>), E> {
+        self.nested(crate::unbounded_budget(), |piece| {
+            let value = run(piece)?;
+            Ok((value, (!piece.refused()).then(|| piece.measured_cost())))
+        })
+    }
+
+    // Use exactly the observation that decides speculative admission.
+    fn measured_cost(&self) -> MeasuredCost {
+        MeasuredCost {
+            spent: self.ledger(),
+            peak: self.peak_demand(),
+        }
+    }
+
+    /// Charge the measured ledger and check both peaks through the ordinary
+    /// loan event, including inside an enclosing rehearsal recording.
+    pub fn charge_recorded(&self, cost: MeasuredCost) -> Result<(), Error> {
+        self.lend(|_| (Reading(cost), ()))
+    }
+
     fn record_demand(&self, held: WorkLedger, asked: WorkLedger) {
         self.demand.set(self.demand.get().peak(held.then(asked)));
     }
@@ -257,13 +284,14 @@ impl Work {
     /// checks denied demand against the balance before that debit.
     pub fn lend<R>(&self, piece: impl FnOnce(&Loan<'_>) -> (Reading, R)) -> Result<R, Error> {
         self.checkpoint()?;
-        let (Reading { spent, asked }, answer) = piece(&Loan {
+        let (Reading(cost), answer) = piece(&Loan {
             work: self,
             balance: self.remaining().balance(),
         });
         // A callback can also charge its parent directly. Never overdraw it.
         let held = self.ledger();
-        self.events.push(Event::Loan(spent, asked));
+        self.events.push(Event::Loan(cost));
+        let MeasuredCost { spent, peak: asked } = cost;
         self.record_demand(held, asked);
         if self.allowance.admits_more(held, spent) {
             self.ledger.set(held.then(spent));
@@ -369,10 +397,7 @@ impl Work {
                 .finish()
                 .filter(|_| result.is_ok() && !self.refused() && self.check_stop().is_ok()),
             result,
-            prefix: replay::Prefix {
-                spent: self.ledger.get(),
-                peak: self.peak_demand(),
-            },
+            prefix: self.measured_cost(),
             refused: self.refused.get(),
             exceeded: self.exceeded.get(),
             stopped: self.stopped.get(),
@@ -431,7 +456,7 @@ impl Work {
 pub(crate) struct Attempt<R, E> {
     pub(crate) cost: Option<CostRecord>,
     pub(crate) result: std::thread::Result<Result<R, E>>,
-    prefix: replay::Prefix,
+    prefix: MeasuredCost,
     pub(crate) refused: bool,
     pub(crate) exceeded: Option<Error>,
     pub(crate) stopped: Option<Error>,
@@ -535,21 +560,11 @@ pub struct Usage {
 }
 
 /// The granted prefix and peak cumulative demand, including denied requests.
-pub struct Reading {
-    spent: WorkLedger,
-    asked: WorkLedger,
-}
+pub struct Reading(MeasuredCost);
 
 impl Reading {
     /// Only the trusted meter adapter can attest to the actual reservations.
     pub fn of_meter(spent: Usage, asked: Usage) -> Result<Self, Error> {
-        if spent.units > asked.units || spent.bytes > asked.bytes {
-            return Err(Error::InvalidReading);
-        }
-        let ledger = |u: Usage| WorkLedger::default().plus(u.units, u.bytes);
-        Ok(Self {
-            spent: ledger(spent),
-            asked: ledger(asked),
-        })
+        MeasuredCost::from_recorded(spent, spent.units, asked).map(Self)
     }
 }

@@ -46,7 +46,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "ptree_plan": ("crates/worth-ptree/src/kernel/mod.rs", 33),
     "signal": ("crates/worth-signal/src/kernel/mod.rs", 48),
     "store": ("crates/worth-store/src/kernel/mod.rs", 76),
-    "relational": ("crates/worth-relational/src/kernel/mod.rs", 183),
+    "relational": ("crates/worth-relational/src/kernel/mod.rs", 184),
     "home": ("crates/worth-home/src/kernel/mod.rs", 1),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 29),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 58),

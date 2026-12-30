@@ -202,6 +202,7 @@ mod suite {
     mod settlement_indexes;
     mod shadow_row_types;
     mod shared_causal_graphs;
+    mod shared_inputs;
     mod spatial_and_each_indexes;
     mod spatial_partition;
     mod speculative_branches_at_close;

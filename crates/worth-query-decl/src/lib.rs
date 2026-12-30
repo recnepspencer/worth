@@ -103,11 +103,11 @@ pub use decl::{
     NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
     Permanent, PlatformRecord, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
     ReachDecl, Read, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl,
-    Reproducibility, Reviewed, RowScope, SplitsWith, TopologicalRank, UniqueDecl, WorthAbilities,
-    WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink,
-    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
-    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes,
-    WritesField,
+    Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank, UniqueDecl,
+    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
+    WorthLink, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
+    WorthQuery, WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared,
+    WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
@@ -145,9 +145,9 @@ pub use program::{
     Ranked, Reach, Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField,
     ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
     ReadsPresence, ReadsReduction, Record, Reduction, Relation, RowWriter, Rule, Scalar, ScopeKind,
-    Settled, SettledDecl, SettledKey, SettledProducer, SettledRef, Targets, Uses, UsesEarlier,
-    ValueRange, WitnessedProducer, WorthCheck, WorthPairProducer, WorthPart, WorthPathProducer,
-    WorthProgram, WorthReadSet, WorthSettledRow,
+    Settled, SettledDecl, SettledKey, SettledProducer, SettledRef, Shares, Targets, Uses,
+    UsesEarlier, ValueRange, WitnessedProducer, WorthCheck, WorthPairProducer, WorthPart,
+    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,

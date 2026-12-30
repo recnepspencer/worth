@@ -86,6 +86,14 @@ impl DerivedState {
     > {
         let mut ready = BTreeMap::new();
         for &node in nodes {
+            // Offer retained answers before dispatch. A new caller can lead
+            // the wave without racing the previous holder to the flight.
+            if let Some(parents) = parents
+                && let Some(Ok((_, rows))) = self.graph.peek(node).map_err(signal)?
+                && !rows.shared.is_empty()
+            {
+                parents.shared.offer(rows);
+            }
             ready.insert(node, self.bound(node)?);
         }
         let replayed = self.replaying(parts);

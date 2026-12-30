@@ -19,6 +19,7 @@ mod paths;
 mod refusal;
 pub use refusal::{ProducerStop, Unproduced};
 mod settled;
+mod shared;
 pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
@@ -87,6 +88,7 @@ struct Order {
 pub(crate) struct ProducerRegistry {
     pub(crate) reductions: crate::schema::reduction::Registry,
     pub(crate) settlement: Arc<crate::schema::Settlement>,
+    shared: shared::Evaluations,
     settled: BTreeMap<&'static str, Install>,
     stages: BTreeMap<&'static str, ranks::Projection>,
     footprints: BTreeMap<TableId, ranks::Binding>,
@@ -303,6 +305,7 @@ impl ProducerRegistry {
             .map(|d| (d.name, (d, aspect_id(d.name, "reduction", 0))))
             .collect();
         let read = reads::Inputs {
+            shared: self.shared_inputs(decl.shared())?,
             reductions,
             manifest: dispatch::Manifest::lower(&manifest, registration.group.is_some()),
             fields: manifest

@@ -78,3 +78,12 @@ impl<T: KeyPart, const N: usize> __KeyRecord for [T; N] {
         }
     }
 }
+
+impl<T: KeyPart, const N: usize> __KeyRecord for crate::BoundedVec<T, N> {
+    // Like Option, an empty sequence cannot supply a required lifetime.
+    fn origins(&self, visit: &mut impl FnMut(TableId, EntityId)) {
+        for part in self.as_slice() {
+            part.visit_part(visit);
+        }
+    }
+}

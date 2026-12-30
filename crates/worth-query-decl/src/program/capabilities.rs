@@ -201,3 +201,8 @@ impl<T: SettledProducer> __Used<T> {
         <<T::Subject as WorthSubject>::Input as WorthRow>::ROW_NAME,
     );
 }
+
+#[diagnostic::on_unimplemented(message = "declare shares({Q}) on {Self}")]
+// v2-guard: law-trait
+pub trait Shares<Q>: HasRead<ReadSlot<Q, 23>> {}
+impl<C: HasRead<ReadSlot<Q, 23>>, Q> Shares<Q> for C {}

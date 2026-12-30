@@ -61,6 +61,13 @@ impl Diagnostics {
         stats
     }
 
+    /// Shared evaluations attempted and stopped in this home, including
+    /// speculative work. A completed flight or persisted hit costs no attempt.
+    pub fn shared_attempts<Q: worth_query_decl::WorthShared>(&self) -> Result<(u64, u64), Error> {
+        self.lowered.settlement.check()?;
+        Ok(self.schema.shared_attempts(Q::FINGERPRINT.namespace()))
+    }
+
     /// Rank cells examined by topological settlement since opening this home.
     pub fn rank_reads(&self) -> u64 {
         self.schema.rank_reads()
