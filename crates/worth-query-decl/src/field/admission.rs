@@ -1,0 +1,223 @@
+//! Storage classification belongs to the declaration, never to an open codec.
+//! A derived record can contain a byte scalar, but a sequence of bytes is
+//! opaque. A reference needs a row-level binding and cannot enter a record.
+
+use super::{
+    BlobField, BoundedString, BoundedVec, DeltaSum, FieldType, FormulaField, InlineBytes, Label,
+    NameStanding, SpatialBox, Summand,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use worth_value::{
+    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, References,
+    SecretEnvelope, SecretField, Timestamp,
+};
+
+pub enum Ordinary {}
+pub enum Structural {}
+#[doc(hidden)]
+pub enum __DerivedByte {}
+#[doc(hidden)]
+pub enum __DerivedSlot {}
+
+mod private {
+    // v2-guard: law-trait
+    pub trait Profile {}
+    // v2-guard: law-trait
+    pub trait Stored {}
+    // v2-guard: law-trait
+    pub trait Admitted<P> {}
+    // v2-guard: law-trait
+    pub trait Value {}
+}
+
+/// The storage policy inherited by every member of a disclosure class.
+// v2-guard: law-trait
+pub trait Profile: private::Profile {
+    const STRUCTURAL: bool;
+}
+impl private::Profile for Ordinary {}
+impl Profile for Ordinary {
+    const STRUCTURAL: bool = false;
+}
+impl private::Profile for Structural {}
+impl Profile for Structural {
+    const STRUCTURAL: bool = true;
+}
+
+/// Built-in or derived storage with a known declaration identity.
+// v2-guard: law-trait
+pub trait StoredField: FieldType + private::Stored + 'static {}
+impl<T: FieldType> private::Stored for T {}
+impl<T: FieldType + 'static> StoredField for T {}
+
+/// Storage allowed under the enclosing entity's profile.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be stored in a {P} class",
+    note = "use #[worth(link = Relation)] EntityRef<T> or Label<N> for display text"
+)]
+// v2-guard: law-trait
+pub trait AdmittedIn<P: Profile>: StoredField + private::Admitted<P> {}
+#[diagnostic::do_not_recommend]
+impl<T: StoredField, P: Profile> AdmittedIn<P> for T where T: private::Admitted<P> {}
+impl<T: StoredField> private::Admitted<Ordinary> for T {}
+impl<T: StoredField> private::Admitted<Structural> for T where T::Storage: StructuralSlot {}
+
+// v2-guard: law-trait
+pub trait StructuralSlot {}
+impl StructuralSlot for Structural {}
+impl StructuralSlot for __DerivedByte {}
+impl StructuralSlot for __DerivedSlot {}
+
+impl private::Value for Structural {}
+impl private::Value for __DerivedByte {}
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(message = "`{Self}` cannot be nested in a structural value")]
+// v2-guard: law-trait
+pub trait __DerivedValue: __DerivedFieldMarker {}
+#[diagnostic::do_not_recommend]
+impl<T: __DerivedFieldMarker> __DerivedValue for T where T::Storage: private::Value {}
+
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait __DerivedKind {
+    type Sequence: __DerivedKind;
+    type Optional: __DerivedKind;
+    const NESTED: bool;
+    const STRUCTURAL: bool;
+}
+macro_rules! kind {
+    ($k:ty, $sequence:ty, $optional:ty, $allowed:expr, $nested:expr) => {
+        impl __DerivedKind for $k {
+            type Sequence = $sequence;
+            type Optional = $optional;
+            const STRUCTURAL: bool = $allowed;
+            const NESTED: bool = $nested;
+        }
+    };
+}
+kind!(Ordinary, Ordinary, Ordinary, false, false);
+kind!(Structural, Structural, Structural, true, true);
+kind!(__DerivedByte, Ordinary, Structural, true, true);
+kind!(__DerivedSlot, Ordinary, __DerivedSlot, true, false);
+
+/// The two facts a composite inherits from every component.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct __DerivedLayout {
+    pub references: References,
+    pub labels: bool,
+}
+impl __DerivedLayout {
+    pub const fn new(references: References) -> Self {
+        Self {
+            references,
+            labels: false,
+        }
+    }
+    pub const fn combine(self, other: Self) -> Self {
+        Self {
+            references: self.references.combine(other.references),
+            labels: self.labels || other.labels,
+        }
+    }
+}
+
+/// Reserved to the platform and the binary derive by both application guards.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait __DerivedFieldMarker {
+    type Storage: __DerivedKind;
+    const CONTENT: __DerivedLayout = __DerivedLayout::new(References::None);
+}
+
+/// At a concrete derive site Rust resolves the inherent constant when a
+/// descriptor exists. Otherwise only the fallback trait constant is in
+/// scope. An application codec has no way to override the fallback.
+#[doc(hidden)]
+pub struct __DerivedProbe<T>(std::marker::PhantomData<T>);
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait __DerivedFallback {
+    const LAYOUT: __DerivedLayout = __DerivedLayout::new(References::Unknown);
+    const STRUCTURAL: bool = false;
+}
+impl<T> __DerivedFallback for __DerivedProbe<T> {}
+impl<T: __DerivedFieldMarker> __DerivedProbe<T> {
+    pub const LAYOUT: __DerivedLayout = T::CONTENT;
+    pub const STRUCTURAL: bool = T::Storage::NESTED;
+}
+
+macro_rules! scalars {
+    ($kind:ty; $($ty:ty),*) => {$(impl __DerivedFieldMarker for $ty {type Storage = $kind;})*};
+}
+scalars!(Structural; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, BigInt, Decimal, CanonicalF64, CivilDate, Timestamp);
+scalars!(__DerivedByte; u8);
+scalars!(Ordinary; String, std::sync::Arc<str>, worth_value::InlineBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
+// Only direct fields perform the finite binary32 conversion. The raw
+// binary32 codec also represents infinities and canonical NaN.
+scalars!(__DerivedSlot; NameStanding, CanonicalF32);
+impl __DerivedFieldMarker for worth_id::EntityId {
+    type Storage = Ordinary;
+    const CONTENT: __DerivedLayout = __DerivedLayout::new(References::Entities);
+}
+impl __DerivedFieldMarker for PersistentNameId {
+    type Storage = Ordinary;
+    const CONTENT: __DerivedLayout = __DerivedLayout::new(References::Names);
+}
+impl<const N: usize> __DerivedFieldMarker for Label<N> {
+    type Storage = Structural;
+    const CONTENT: __DerivedLayout = __DerivedLayout {
+        references: References::None,
+        labels: true,
+    };
+}
+impl<const N: usize> __DerivedFieldMarker for BoundedString<N> {
+    type Storage = Ordinary;
+}
+impl<const N: usize> __DerivedFieldMarker for InlineBytes<N> {
+    type Storage = Ordinary;
+}
+impl<const N: usize> __DerivedFieldMarker for SpatialBox<N> {
+    type Storage = Structural;
+}
+impl<T: Summand> __DerivedFieldMarker for DeltaSum<T> {
+    type Storage = T::Storage;
+    const CONTENT: __DerivedLayout = T::CONTENT;
+}
+impl<T> __DerivedFieldMarker for FormulaField<T> {
+    type Storage = Ordinary;
+}
+impl<T: __DerivedFieldMarker> __DerivedFieldMarker for Option<T> {
+    type Storage = <T::Storage as __DerivedKind>::Optional;
+    const CONTENT: __DerivedLayout = T::CONTENT;
+}
+macro_rules! sequence {
+    ($container:ty) => {
+        impl<T: __DerivedFieldMarker, const N: usize> __DerivedFieldMarker for $container {
+            type Storage = <T::Storage as __DerivedKind>::Sequence;
+            const CONTENT: __DerivedLayout = T::CONTENT;
+        }
+    };
+}
+sequence!([T; N]);
+sequence!(BoundedVec<T,N>);
+macro_rules! ordinary {
+    ($($container:ty),*) => {$(
+        impl<T: __DerivedFieldMarker> __DerivedFieldMarker for $container {
+            type Storage = Ordinary;
+            const CONTENT: __DerivedLayout = T::CONTENT;
+        }
+    )*};
+}
+ordinary!(BlobField<T>, SecretField<T>, Vec<T>, BTreeSet<T>);
+macro_rules! pair {
+    ($container:ty) => {
+        impl<A: __DerivedFieldMarker, B: __DerivedFieldMarker> __DerivedFieldMarker for $container {
+            type Storage = Ordinary;
+            const CONTENT: __DerivedLayout = A::CONTENT.combine(B::CONTENT);
+        }
+    };
+}
+pair!(BTreeMap<A,B>);
+pair!((A, B));

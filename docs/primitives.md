@@ -46,9 +46,20 @@ inside a derived value also counts as a reference.
   writes, candidate settlement, merge, revert and replay.
 - Use `#[worth(weak_ref = "original author of the imported revision")]`
   for historical pointers whose targets may disappear. Give a nonblank
-  reason. Opaque and manual codecs with unknown contents also need a
-  decision. Use `#[worth(no_refs)]` only when the representation contains
-  no references. Assembly refuses this assertion on known references.
+  reason. This is available only in ordinary storage. The derive combines
+  reference content across all fields and variants. A manual or opaque
+  codec contributes `Unknown`, which absorbs every other result, even
+  through an option or collection. Store such payloads only as explicit
+  historical data in an ordinary row.
+- A `structural` disclosure root requires a sealed `StoredField` admitted
+  by `AdmittedIn<Structural>` in every member. References need an owner
+  slot, a blocking bound link or a registered name and standing pair.
+  The binary codec alone grants no storage authority. A byte scalar is
+  admissible, a byte array is opaque.
+- `Label<N>` bounds display text in UTF-8 bytes and supports ordering,
+  search and uniqueness. The ordered index encoding grants no authority
+  to address a child or supply a `WorthKey` part. Producers declare their
+  display reads with `labels(Row::TITLE)` and cannot address emitted rows.
 
 Call `program.require_relation_coverage::<PurchaseOrder>(Direction::Incoming,
 [Watch::links::<LineOf>()])?` after assembly. The list must cover the exact

@@ -108,6 +108,7 @@ impl ProgramDecl {
             }
             access.insert(name, query.access);
         }
+        super::structural::check(&catalog, &expressions, &indexes)?;
         let abilities = check_governance(&catalog)?;
         check_policies(&catalog, abilities, &mut expressions)?;
         let produced = check_storage(&catalog, &filters)?;

@@ -22,6 +22,11 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("storage: skip option", "ReferenceAdmission.lean", ".optional x => accepts x", ".optional _ => true"),
+    ("storage: skip record tail", "ReferenceAdmission.lean", ".record x y => accepts x && accepts y", ".record x _ => accepts x"),
+    ("storage: skip imported child", "ReferenceAdmission.lean", "accepts fields && accepts children", "accepts fields"),
+    ("storage: admit bytes", "ReferenceAdmission.lean", "!bytes && accepts x", "accepts x"),
+    ("storage: trust unknown", "ReferenceAdmission.lean", "_, .unknown => .unknown", "_, .unknown => .empty"),
     ("plan: accept mixed roots", "SettlementPlan.lean", "c.members.all (fun v => c.root v == some c.common)", "true"),
     ("plan: settle a strict cut", "SettlementPlan.lean", "e.earlier || decide", "false || decide"),
     ("plan: registration tiebreak", "SettlementPlan.lean", "xs.mergeSort (fun a b => decide (a ≤ b))", "xs"),
@@ -402,6 +407,11 @@ def build(project: pathlib.Path) -> subprocess.CompletedProcess[str]:
 def reference_kill(target: pathlib.Path, label: str) -> bool:
     """Count only proof failures inside the law each mutation challenges."""
     theorem = {
+        "storage: skip option": "closed",
+        "storage: skip record tail": "closed",
+        "storage: skip imported child": "closed",
+        "storage: admit bytes": "closed",
+        "storage: trust unknown": "union_table",
         "keys: wrong version": "layout",
         "links: keep old reverse": "edit_pair",
     }.get(label, "accepted_canonical")

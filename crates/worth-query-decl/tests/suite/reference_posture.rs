@@ -94,28 +94,38 @@ pub struct Note {
 
 #[test]
 fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() {
-    assert_eq!(Snapshot::REFERENCES, References::Present);
-    assert_eq!(Import::REFERENCES, References::Unknown);
     assert_eq!(
-        BTreeMap::<EntityRef<Task>, u64>::REFERENCES,
-        References::Present
+        FieldDecl::of::<Snapshot>("selected").references(),
+        References::Entities
     );
-    assert_eq!(Vec::<Option<(bool, u64)>>::REFERENCES, References::None);
+    assert_eq!(
+        FieldDecl::of::<Import>("import").references(),
+        References::Unknown
+    );
+    assert_eq!(
+        FieldDecl::of::<BTreeMap<EntityRef<Task>, u64>>("map").references(),
+        References::Entities
+    );
+    #[derive(WorthBinaryValue)]
+    #[worth(namespace = "plan.tuples")]
+    struct Tuples(Vec<Option<(bool, u64)>>);
+    assert_eq!(
+        FieldDecl::of::<Tuples>("tuples").references(),
+        References::None
+    );
     let parts = ProgramParts::new().entities(&[Task::ENTITY, Milestone::ENTITY, Note::ENTITY]);
     let err = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
     assert!(err.to_string().contains("secondary"));
     const NESTED: FieldDecl = FieldDecl::of::<Option<Snapshot>>("history");
     const ARCHIVE: FieldDecl = FieldDecl::of::<Archive>("archive");
     const RAW: FieldDecl = FieldDecl::of::<Import>("original");
-    const INVALID: FieldDecl = NESTED.no_refs();
     const BLANK: FieldDecl = NESTED.weak_ref("  ");
     const HISTORY: FieldDecl = NESTED.weak_ref("archived selection");
-    const BYTES: FieldDecl = RAW.no_refs();
+    const BYTES: FieldDecl = RAW.weak_ref("external archive, no live targets");
     let admit = |fields| ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(fields));
     assert!(admit(const { &[Task::ENTITY.fields(&[NESTED])] }).is_err());
-    assert!(admit(const { &[Task::ENTITY.fields(&[INVALID])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[BLANK])] }).is_err());
-    assert_eq!(Archive::REFERENCES, References::Present);
+    assert_eq!(ARCHIVE.references(), References::Entities);
     assert!(admit(const { &[Task::ENTITY.fields(&[ARCHIVE])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[RAW])] }).is_err());
     admit(const { &[Task::ENTITY.fields(&[HISTORY, BYTES])] }).unwrap();
@@ -248,11 +258,48 @@ fn a_name_needs_a_disclosure_safe_standing_or_a_historical_reason() {
     const HIDDEN: FieldDecl = STATE.sensitive();
     const HISTORICAL: FieldDecl = NAME.weak_ref("archived pick");
     let admit = |fields| ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(fields));
-    assert_eq!(Option::<PersistentNameId>::REFERENCES, References::Present);
+    assert_eq!(
+        FieldDecl::of::<Option<PersistentNameId>>("name").references(),
+        References::Names
+    );
     assert!(admit(const { &[Task::ENTITY.fields(&[NAME])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[ORPHAN])] }).is_err());
     assert!(admit(const { &[Drawing::ENTITY.fields(&[CHECKED]), Datum::ENTITY] }).is_err());
     assert!(admit(const { &[Drawing::ENTITY.fields(&[PRIVATE, STATE]), Datum::ENTITY] }).is_err());
     admit(const { &[Drawing::ENTITY.fields(&[PRIVATE, HIDDEN]), Datum::ENTITY] }).unwrap();
     admit(const { &[Task::ENTITY.fields(&[HISTORICAL])] }).unwrap();
+}
+
+#[test]
+fn a_manual_codec_borrowing_a_scalar_fingerprint_is_still_unknown() {
+    use worth_query_decl::{ColumnReader, ColumnWriter, TypeFingerprint, ValueError};
+
+    struct Manual(u32);
+    impl WorthBinaryValue for Manual {
+        const FINGERPRINT: TypeFingerprint = u32::FINGERPRINT;
+        const MIN_WIRE_BYTES: usize = 4;
+        fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
+            out.write(&self.0)
+        }
+        fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> {
+            input.read().map(Self)
+        }
+    }
+
+    #[derive(WorthBinaryValue)]
+    #[worth(namespace = "plan.known")]
+    struct Known(EntityId, Option<PersistentNameId>);
+
+    #[derive(WorthBinaryValue)]
+    #[worth(namespace = "plan.untrusted")]
+    struct Untrusted(Known, Option<Manual>);
+
+    assert_eq!(
+        FieldDecl::of::<Known>("known").references(),
+        References::Both
+    );
+    assert_eq!(
+        FieldDecl::of::<Untrusted>("unknown").references(),
+        References::Unknown
+    );
 }

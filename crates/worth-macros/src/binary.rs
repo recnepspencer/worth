@@ -10,7 +10,7 @@ use crate::codec::{impls, Codec};
 use crate::evolution::Layouts;
 use crate::fields::{check_scalar, persisted};
 
-const KEYS: &str = "namespace, version, opaque(namespace, layout, max_bytes)";
+const KEYS: &str = "namespace, version, structural, opaque(namespace, layout, max_bytes)";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -25,7 +25,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     } else {
         TokenStream::new()
     };
-    let codec = emit(input, &mut attrs)?;
+    let structural = attrs.flag("structural")? || !part.is_empty();
+    let namespace = attrs.name("namespace", "acme.point")?;
+    let version = attrs.version()?;
+    let codec = emit_named(input, namespace, version, structural)?;
     attrs.finish(KEYS)?;
     Ok(quote!(#codec #part))
 }
@@ -34,13 +37,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 pub(crate) fn emit(input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStream> {
     let namespace = attrs.name("namespace", "acme.point")?;
     let version = attrs.version()?;
-    emit_named(input, namespace, version)
+    emit_named(input, namespace, version, false)
 }
 
 pub(crate) fn emit_named(
     input: DeriveInput,
     namespace: String,
     version: u16,
+    structural: bool,
 ) -> Result<TokenStream> {
     let codec = match &input.data {
         Data::Struct(data) => struct_codec(&input, &data.fields, namespace, version)?,
@@ -52,7 +56,7 @@ pub(crate) fn emit_named(
             ))
         }
     };
-    Ok(impls(input, codec))
+    Ok(impls(input, codec, structural))
 }
 
 /// The fingerprint fold, minimum width, field bindings and constructor of

@@ -76,6 +76,7 @@ impl WorthRow for Forged {
 }
 
 impl WorthEntity for Forged {
+    type Profile = worth_query_decl::Ordinary;
     type Origin = worth_query_decl::Authored;
     const ENTITY: EntityDecl = <Sensor as WorthEntity>::ENTITY;
     type View = ();

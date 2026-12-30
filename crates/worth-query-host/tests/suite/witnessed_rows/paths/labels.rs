@@ -1,0 +1,102 @@
+//! Index membership observes a label without ever fetching its field.
+use super::*;
+
+#[derive(WorthSchema)]
+#[worth(entity = "assembly.tag", disclosed_with = Root)]
+pub struct Tag {
+    pub root: EntityRef<Root>,
+    pub title: Label<16>,
+}
+
+#[derive(WorthManagedIndex)]
+#[worth(index = "assembly.titles", on = Tag, ordered(title))]
+pub struct Titles;
+
+#[derive(WorthAction)]
+#[worth(action = "assembly.tag_step", writes(Container, Root, Step, Tag))]
+pub struct TagStep {}
+
+#[derive(WorthPathProducer)]
+#[worth(paths = "assembly.unlisted", root = Root, start = Root::CONTAINER,
+    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64)]
+pub struct Unlisted;
+
+#[derive(WorthPathProducer)]
+#[worth(paths = "assembly.listed", root = Root, start = Root::CONTAINER,
+    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64,
+    reads(Tag::TITLE), labels(Tag::TITLE))]
+pub struct ListedTitles;
+
+macro_rules! probe {
+    ($producer:ident) => {{
+        worth_program! {
+            pub struct Tagged;
+            name: "assembly.tagged", entities: [Container, Root, Step, Tag], relations: [Inner],
+            indexes: [Members, Titles, ProjectedAreas], settled: [PlacedPath],
+            path_producers: [$producer], actions: [TagStep],
+            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        }
+        let home = Home::<Tagged>::builder(RamMedia::new(&RamDisk::new()), config())
+            .produce_paths::<$producer>(|reads, at| {
+                let matched = reads
+                    .class_rows::<Titles, _>(at.root, &IndexProbe::Exact(Value::text("Blue")))?;
+                if matched.is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(Reached {
+                    row: PlacedPathOpen {
+                        pose: 7,
+                        area: area(7),
+                    },
+                    below: Below::Stop,
+                }))
+            })
+            .open()
+            .unwrap()
+            .0;
+        let who = principal(&home, "builder", EDITOR);
+        let s = home.session(who).unwrap();
+        let (root, _) = s
+            .act::<TagStep, _>(Run::Fresh, who, None, |d| {
+                let container = d.insert(Container { size: 3 })?;
+                let root = d.insert(Root { container })?;
+                d.insert(Step {
+                    container,
+                    offset: 1,
+                    cost: 0,
+                })?;
+                d.insert(Tag {
+                    root,
+                    title: Label::new("Blue")?,
+                })?;
+                Ok(root)
+            })
+            .unwrap()
+            .executed()
+            .unwrap();
+        let query = IndexProbe::overlapping_in(root, area(7)).unwrap();
+        s.pin()
+            .unwrap()
+            .settled::<ProjectedAreas>(&query)
+            .unwrap()
+            .into_parts()
+    }};
+}
+
+#[test]
+fn a_path_cannot_probe_an_undeclared_label_index() {
+    let (hits, gaps) = probe!(Unlisted);
+    assert!(hits.is_empty());
+    assert_eq!(gaps.len(), 1);
+    assert!(
+        matches!(&gaps[0].reason, UndecidedReason::Refused(reason) if reason.contains("labels"))
+    );
+}
+
+#[test]
+fn a_path_declaring_the_label_can_probe_its_index() {
+    let (hits, gaps) = probe!(ListedTitles);
+    assert!(gaps.is_empty());
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].decode().unwrap().pose, 7);
+}

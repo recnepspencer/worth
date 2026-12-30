@@ -137,7 +137,6 @@ impl<R: WorthSettledRow> std::fmt::Debug for SettledRef<R> {
 }
 
 impl<R: WorthSettledRow> WorthBinaryValue for SettledRef<R> {
-    const REFERENCES: crate::References = crate::References::Present;
     const FINGERPRINT: TypeFingerprint = crate::field::reference_identity(R::ROW_NAME);
     const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
 
@@ -151,10 +150,16 @@ impl<R: WorthSettledRow> WorthBinaryValue for SettledRef<R> {
     }
 }
 
-impl<R> crate::field::__DerivedFieldMarker for SettledRef<R> where R: WorthSettledRow {}
+impl<R> crate::field::__DerivedFieldMarker for SettledRef<R>
+where
+    R: WorthSettledRow,
+{
+    type Storage = crate::Ordinary;
+    const CONTENT: crate::__DerivedLayout =
+        crate::__DerivedLayout::new(crate::References::Entities);
+}
 impl<R: WorthSettledRow> FieldType for SettledRef<R> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<R>());
-    const REFERENCE_CONTENT: crate::References = Self::REFERENCES;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
         .referencing(R::ROW_NAME);
