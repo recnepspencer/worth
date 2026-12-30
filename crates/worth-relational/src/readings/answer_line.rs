@@ -1,15 +1,18 @@
 //! The observation belongs to one asking write, not to an endpoint value.
 //! The checked prefix keeps no pages alive and is never branch authority.
-use super::{branch::Held, RecordedReads};
+use super::{branch::Held, RecordedRead, RecordedReads};
 use crate::git::{CommitKind, CommitNode};
-use crate::kernel::{checked_prefix, line_origin, line_step, line_verdict, line_write, LineOrigin};
+use crate::kernel::{
+    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
+    LineOrigin,
+};
 use crate::rows::aspect_key;
 use crate::view::HistoryStep;
 use crate::{AuthorityPosture, Error, ReadView, Reader, StandingVerdict, StoredCell};
 use std::sync::Arc;
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeId, SchemaAspectId};
-use worth_value::Timestamp;
+use worth_value::{encode_column, Timestamp, Value};
 
 type Cell = (EntityId, SchemaAspectId);
 type Fence = (BranchId, AuthorityPosture, Option<CommitId>);
@@ -29,11 +32,25 @@ pub struct AnswerLine {
     branch: BranchId,
     evidence: Cell,
     reads: Arc<RecordedReads>,
+    whole_relation: bool,
     deadline: Option<Timestamp>,
     checked: Option<Checked>,
 }
 
 impl AnswerLine {
+    /// Write this basis to the dedicated evidence field in the asking
+    /// action, even when the computed value is unchanged.
+    pub fn evidence_stamp(&self) -> [u8; 32] {
+        self.asked_on.to_bytes()
+    }
+
+    fn matches_stamp(&self, cell: &StoredCell) -> Result<bool, Error> {
+        let [Value::Bytes(bytes)] = cell.fields()? else {
+            return Ok(false);
+        };
+        Ok(bytes.as_bytes() == encode_column(&self.evidence_stamp())?.as_bytes())
+    }
+
     /// Evict the acceleration hint. The next inspection walks the full line.
     pub fn evict(&mut self) {
         self.checked = None;
@@ -59,6 +76,10 @@ impl ReadView {
             asked_on: self.commit(),
             branch: self.branch(),
             evidence,
+            whole_relation: reads
+                .reads()
+                .iter()
+                .any(|read| matches!(read, RecordedRead::Relation { .. })),
             reads,
             deadline: deadlines.next_deadline()?,
             checked: None,
@@ -90,7 +111,9 @@ impl ReadView {
             self.settles_rows().then_some(self.head.id),
         );
         let mut retired = None;
-        if let Some((_, cell)) = self.visible_authored_field(line.evidence.0, line.evidence.1)? {
+        if let Some((_, cell)) = self.visible_authored_field(line.evidence.0, line.evidence.1)?
+            && line.matches_stamp(&cell)?
+        {
             retired = self.walk_answer(line, &cell, fence, work, &mut unchanged)?;
         }
         work.checkpoint().map_err(Error::from)?;
@@ -149,16 +172,21 @@ impl ReadView {
             };
             // Logs describe the target edge. A target-only restamp or
             // even an empty log may change what the source observed.
-            let compare = !retired
-                && (origin == LineOrigin::Source
-                    || before.relation_epoch != step.commit.relation_epoch
-                    || step.crossed(
-                        self,
-                        &before,
-                        routes.get_or_insert_with(|| Held::recording(&line.reads)),
-                        work,
-                    )?);
-            let differs = if compare {
+            let epoch = line_epoch(
+                before.relation_epoch != step.commit.relation_epoch,
+                line.whole_relation,
+            );
+            let differs = if retired || epoch == LineEpoch::Retire {
+                true
+            } else if origin == LineOrigin::Source
+                || epoch == LineEpoch::Compare
+                || step.crossed(
+                    self,
+                    &before,
+                    routes.get_or_insert_with(|| Held::recording(&line.reads)),
+                    work,
+                )?
+            {
                 work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)
                     .map_err(Error::from)?;
                 let old = self.historical_view(before);

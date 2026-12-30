@@ -1,6 +1,6 @@
 //! A field, a negative point lookup and an empty region, recorded by a
 //! confined reading. No reconstructed write lists or mock comparisons.
-use super::fixture::{budget, clock, config_at, principal, OWNER, SCOPE};
+use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
@@ -8,8 +8,9 @@ use worth_query_decl::{
     WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, AnswerLine, CancellationSource, Draft, Error, ExecutionStop, Home, IndexProbe,
-    ManualClock, PinnedSnapshot, RamDisk, RamMedia, Reading, Run, Session, StandingVerdict, MAIN,
+    Acted, AnswerLine, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home,
+    IndexProbe, ManualClock, PinnedSnapshot, RamDisk, RamMedia, Reading, Run, Session,
+    StandingVerdict, MAIN,
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
@@ -21,7 +22,8 @@ pub struct Part {
     area: SpatialBox<2>,
     #[worth(valid_until)]
     until: Timestamp,
-    evidence: u64,
+    result: u64,
+    evidence: [u8; 32],
 }
 
 #[derive(WorthMultikeyIndex)]
@@ -32,13 +34,21 @@ pub struct Nearby;
 #[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part), memo(Part::LENGTH, Part::AREA))]
 pub struct Measure;
 
+#[derive(WorthSchema)]
+#[worth(relation = "inspection.link", from = Part, to = Part)]
+pub struct Link;
+
+#[derive(WorthProducer)]
+#[worth(producer = "inspection.links", evaluation = fresh, output = u64, reads(Link))]
+pub struct Links;
+
 #[derive(WorthAction)]
 #[worth(action = "inspection.edit", writes(Part))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part], indexes: [Nearby], actions: [Edit], producers: [Measure],
+    name: "inspection", entities: [Part], relations: [Link], indexes: [Nearby], actions: [Edit], producers: [Measure, Links],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -55,7 +65,8 @@ fn part() -> Part {
         color: 0,
         area: area(8.),
         until: Timestamp::from_unix_micros(1_000_002),
-        evidence: 0,
+        result: 0,
+        evidence: [0; 32],
     }
 }
 
@@ -93,9 +104,16 @@ fn record(pin: &PinnedSnapshot<Inspection>, row: Row) -> (u64, AnswerLine) {
     .unwrap()
 }
 
+fn publish(s: &Editor, row: Row, result: u64, line: &AnswerLine) {
+    edit(s, |d| {
+        d.set(row, Part::RESULT, result)?;
+        d.set(row, Part::EVIDENCE, line.evidence_stamp())
+    });
+}
+
 fn ask(s: &Editor, row: Row) -> AnswerLine {
     let (result, line) = record(&s.pin().unwrap(), row);
-    edit(s, |d| d.set(row, Part::EVIDENCE, result));
+    publish(s, row, result, &line);
     line
 }
 
@@ -234,7 +252,7 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
         .merge_branch(other, Some(review.digest()), None)
         .unwrap();
     let pin = s.pin().unwrap();
-    assert_eq!(pin.row(row).unwrap().evidence, 7);
+    assert_eq!(pin.row(row).unwrap().result, 7);
     assert_eq!(pin.why_changed(row, Part::EVIDENCE, 2).unwrap().len(), 2);
     verdict(&s, &mut line)
 }
@@ -257,7 +275,7 @@ fn persisted_lines_match_the_lean_vector() {
     seen.push(verdict(&s, &mut line));
     s.branches().switch(foreign).unwrap();
     s.branches().cherry_pick(asking).unwrap();
-    assert_eq!(s.pin().unwrap().row(row).unwrap().evidence, 7);
+    assert_eq!(s.pin().unwrap().row(row).unwrap().result, 7);
     seen.push(verdict(&s, &mut line));
 
     let (_home, s, row) = world(&RamDisk::new(), clock());
@@ -303,4 +321,103 @@ fn persisted_lines_match_the_lean_vector() {
         })
         .collect();
     assert_eq!(format!("{codes:?}"), vector, "{seen:?}");
+}
+
+#[test]
+fn asking_again_after_retirement_can_publish_the_same_result() {
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let mut first = ask(&s, row);
+    edit(&s, |d| d.set(row, Part::LENGTH, 9));
+    edit(&s, |d| d.set(row, Part::LENGTH, 7));
+    assert_eq!(verdict(&s, &mut first), Retired);
+    let mut again = ask(&s, row);
+    assert_ne!(first.evidence_stamp(), again.evidence_stamp());
+    assert_eq!(
+        s.pin().unwrap().row(row).unwrap().evidence,
+        again.evidence_stamp()
+    );
+    assert_eq!(s.pin().unwrap().row(row).unwrap().result, 7);
+    assert_eq!(verdict(&s, &mut again), Current);
+    again.evict();
+    assert_eq!(verdict(&s, &mut again), Current);
+}
+
+#[test]
+fn an_unmarked_or_wrongly_marked_child_cannot_establish_the_ask() {
+    for stamp in [[0; 32], [1; 32]] {
+        let (_home, s, row) = world(&RamDisk::new(), clock());
+        let (result, mut line) = record(&s.pin().unwrap(), row);
+        edit(&s, |d| {
+            d.set(row, Part::RESULT, result)?;
+            d.set(row, Part::EVIDENCE, stamp)
+        });
+        assert_eq!(verdict(&s, &mut line), ForeignLine);
+        publish(&s, row, result, &line);
+        assert_eq!(verdict(&s, &mut line), ForeignLine);
+    }
+}
+
+fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
+    grant(
+        home,
+        ("elsewhere", s.principal()),
+        OWNER,
+        GrantTarget::Scope(EDITED_ELSEWHERE[0]),
+    );
+    edit(s, |d| d.insert(part()))
+}
+
+fn ask_links(s: &Editor, row: Row) -> AnswerLine {
+    let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
+    let (result, mut line) = s
+        .pin()
+        .unwrap()
+        .record_answer_line::<Links>(reading, |_| Ok(1))
+        .unwrap();
+    publish(s, row, result, &line);
+    assert_eq!(verdict(s, &mut line), Current);
+    line
+}
+
+#[test]
+fn moving_scope_retires_a_whole_relation_observation() {
+    let (home, s, row) = world(&RamDisk::new(), clock());
+    let other = movable(&home, &s);
+    let mut line = ask_links(&s, row);
+    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
+    assert_eq!(verdict(&s, &mut line), Retired);
+}
+
+#[test]
+fn moving_an_unrelated_row_preserves_a_field_observation() {
+    let (home, s, row) = world(&RamDisk::new(), clock());
+    let other = movable(&home, &s);
+    let ids = [row.id()];
+    let reading = Reading::for_rows(b"length", &ids).publishes(row, Part::EVIDENCE);
+    let (result, mut line) = s
+        .pin()
+        .unwrap()
+        .record_answer_line::<Measure>(reading, |r| {
+            Ok(r.field(row, Part::LENGTH)?.present().unwrap())
+        })
+        .unwrap();
+    publish(&s, row, result, &line);
+    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
+    assert_eq!(verdict(&s, &mut line), Current);
+}
+
+#[test]
+fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
+    let (home, s, row) = world(&RamDisk::new(), clock());
+    let other = movable(&home, &s);
+    let source = s.branches().create("source").unwrap();
+    s.branches().switch(source).unwrap();
+    let mut line = ask_links(&s, row);
+    s.branches().switch(MAIN).unwrap();
+    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
+    let review = s.branches().review(source).unwrap();
+    s.branches()
+        .merge_branch(source, Some(review.digest()), None)
+        .unwrap();
+    assert_eq!(verdict(&s, &mut line), Retired);
 }

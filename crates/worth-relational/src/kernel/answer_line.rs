@@ -12,6 +12,13 @@ verus_items! {
         Missing,
     }
 
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum LineEpoch {
+        Same,
+        Compare,
+        Retire,
+    }
+
     /// Applicability of a recorded answer at one committed branch revision.
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum StandingVerdict {
@@ -26,6 +33,26 @@ verus_fn! {
     pub(crate) fn line_write(restamped: bool) -> (written: bool);
     ensures { written == !restamped, }
     body { !restamped }
+}
+
+verus_fn! {
+    /// Whole-relation adjacency diffs require one placement epoch. Other
+    /// observations can still be compared directly after a scope move.
+    pub(crate) fn line_epoch(crossed: bool, whole_relation: bool) -> (step: LineEpoch);
+    ensures {
+        (step == LineEpoch::Same) == !crossed,
+        (step == LineEpoch::Retire) == (crossed && whole_relation),
+        (step == LineEpoch::Compare) == (crossed && !whole_relation),
+    }
+    body {
+        if !crossed {
+            LineEpoch::Same
+        } else if whole_relation {
+            LineEpoch::Retire
+        } else {
+            LineEpoch::Compare
+        }
+    }
 }
 
 verus_fn! {

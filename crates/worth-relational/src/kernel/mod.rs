@@ -35,7 +35,8 @@ mod split_lineage;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub use answer_line::StandingVerdict;
 pub(crate) use answer_line::{
-    checked_prefix, line_origin, line_step, line_verdict, line_write, LineOrigin,
+    checked_prefix, line_epoch, line_origin, line_step, line_verdict, line_write, LineEpoch,
+    LineOrigin,
 };
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use deadline::deadline_meet;

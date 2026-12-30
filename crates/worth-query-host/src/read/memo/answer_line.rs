@@ -4,12 +4,13 @@
 use super::{dependencies, record, Call, Confined, Error, MemoDisclosure, PinnedSnapshot, Reading};
 use crate::{AnswerLine, StandingVerdict, Work};
 use std::sync::Arc;
-use worth_query_decl::{Declares, Producer, WorthProducer};
+use worth_query_decl::{Declares, FieldType, Producer, WorthProducer};
 use worth_relational::ReadsToCompare;
 
 impl<P> PinnedSnapshot<P> {
     /// Compute or recall a complete reading on this commit. The next
-    /// commit must write the field named by [`Reading::publishes`].
+    /// action must write [`AnswerLine::evidence_stamp`] to the dedicated
+    /// `[u8; 32]` field named by [`Reading::publishes`].
     /// This records applicability, not permission to publish a value.
     pub fn record_answer_line<W: WorthProducer>(
         &self,
@@ -24,7 +25,16 @@ impl<P> PinnedSnapshot<P> {
         let (id, field) = reading.output.ok_or_else(|| {
             Error::unsupported(W::PRODUCER.name(), "a published evidence field is required")
         })?;
-        let aspect = pinned.core.lowered.layout(id.table())?.aspect_of(field)?;
+        let layout = pinned.core.lowered.layout(id.table())?;
+        let aspect = layout.aspect_of(field)?;
+        if !layout.fields.get(field).is_some_and(|decl| {
+            decl.identity().identity_tag() == <[u8; 32]>::IDENTITY.identity_tag()
+        }) {
+            return Err(Error::unsupported(
+                W::PRODUCER.name(),
+                "answer evidence requires a dedicated [u8; 32] stamp field",
+            ));
+        }
         let mut call = Call::default();
         let value = self.inner.produce_owned::<W, _>(
             reading,
