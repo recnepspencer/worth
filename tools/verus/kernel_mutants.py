@@ -11,6 +11,21 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("home: append a scalar producer", "home", "mod.rs",
+     "        keyed && !retained_subject && !retained_emission && !retained_link\n    }",
+     "        !retained_subject && !retained_emission && !retained_link\n    }"),
+    ("home: append over a retained subject", "home", "mod.rs",
+     "        keyed && !retained_subject && !retained_emission && !retained_link\n    }",
+     "        keyed && !retained_emission && !retained_link\n    }"),
+    ("home: append over a retained emission", "home", "mod.rs",
+     "        keyed && !retained_subject && !retained_emission && !retained_link\n    }",
+     "        keyed && !retained_subject && !retained_link\n    }"),
+    ("home: append over a retained link", "home", "mod.rs",
+     "        keyed && !retained_subject && !retained_emission && !retained_link\n    }",
+     "        keyed && !retained_subject && !retained_emission\n    }"),
+    ("home: append refuses a fresh writer", "home", "mod.rs",
+     "        keyed && !retained_subject && !retained_emission && !retained_link\n    }",
+     "        false\n    }"),
     ("codec: span end overflows past the input", "value_codec", "mod.rs",
      "if at <= total && length <= total - at {", "if at <= total {"),
     ("codec: forged count admitted beyond the remaining bytes", "value_codec", "mod.rs",

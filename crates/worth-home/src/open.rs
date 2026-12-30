@@ -157,7 +157,7 @@ pub(super) fn replay_prefix(
             ..
         } = &logged.delta
         {
-            declarations.require(*stored, relations)?;
+            declarations.require(stored, relations)?;
             if bound && bootstrap.is_some() {
                 return Err(Error::Corrupt("owner enrollment after declaration binding"));
             }

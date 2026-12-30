@@ -2,7 +2,7 @@
 
 use worth_authz::{Ability, FieldPolicy};
 use worth_home::Home;
-use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
+use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, Error, Extractor, IndexDecl, Schema, MAIN,
 };
@@ -49,6 +49,22 @@ fn schema(change: &str) -> Schema {
     for &id in outputs {
         builder = builder.derived(producer(id));
     }
+    if matches!(change, "extend" | "backfill") {
+        let fresh = TableId::new(2);
+        let emitted = TableId::new(3);
+        let output = SchemaAspectId::new(9);
+        let subject = if change == "extend" { fresh } else { NODE };
+        builder = builder
+            .table(fresh)
+            .table(emitted)
+            .aspect(AspectDecl::field(output, subject, FieldPolicy::Open))
+            .derived(
+                DerivedDecl::tracked(output, |_, _| {
+                    Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
+                })
+                .emits(emitted),
+            );
+    }
     let first = IndexDecl::Ordered {
         aspect: LABEL,
         field: usize::from(change != "index"),
@@ -83,7 +99,7 @@ fn check(home: &Home, id: EntityId, rank: i64) {
 }
 
 #[test]
-fn each_recovery_prefix_binds_the_program_slots_and_producer_ordinals() {
+fn recovery_preserves_fixed_layouts_and_accepts_independent_terminal_extensions() {
     let disk = RamDisk::new();
     let clock = clock();
     let open = |change| Home::open(RamMedia::new(&disk), schema(change), config(&clock));
@@ -116,7 +132,7 @@ fn each_recovery_prefix_binds_the_program_slots_and_producer_ordinals() {
         drop(home);
         disk.crash();
         for change in [
-            "index", "insert", "swap", "program", "remove", "add", "kind", "reorder",
+            "index", "insert", "swap", "program", "backfill", "remove", "add", "kind", "reorder",
         ] {
             let error = open(change).err();
             let reason = if change == "program" {
@@ -125,7 +141,7 @@ fn each_recovery_prefix_binds_the_program_slots_and_producer_ordinals() {
                 "incompatible index or derived declarations"
             };
             assert_eq!(error, Some(Error::Schema(reason)), "{prefix} {change}");
-            if matches!(change, "index" | "insert" | "swap" | "program") {
+            if matches!(change, "index" | "insert" | "swap" | "program" | "backfill") {
                 record(change, error.is_none(), -1, false);
             }
         }
@@ -146,6 +162,16 @@ fn each_recovery_prefix_binds_the_program_slots_and_producer_ordinals() {
         record("open", true, indexed.len() as i64, report.from_checkpoint);
         home = recovered;
     }
+    drop(home);
+    disk.crash();
+    let (home, report) = open("extend").unwrap();
+    let rows = home
+        .view(MAIN, reader, None)
+        .unwrap()
+        .ordered(ROUND, 0, ..)
+        .unwrap();
+    assert_eq!(rows.len(), ids.len());
+    record("extend", true, rows.len() as i64, report.from_checkpoint);
     home.act(MAIN, |tx| {
         tx.put(ids[0], LABEL, vec![Value::text("name"), Value::Int(11)])
     })
@@ -268,8 +294,10 @@ fn empty_sequences_bind_the_same_digest_in_the_incarnation_and_top_page() {
         .u64(0)
         .fixed(b"producer-plan-v1")
         .u64(0)
+        .fixed(b"tables-v1")
+        .u64(0)
         .finish();
-    let expected = [unnamed, empty].concat();
+    let expected = [unnamed.as_slice(), &empty, &[0; 12]].concat();
     let disk = RamDisk::new();
     let schema = Schema::builder().build().unwrap();
     let clock = clock();

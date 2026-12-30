@@ -99,7 +99,7 @@ fn discovered_components_depend_on_membership_and_only_the_field_read() {
 }
 
 // A real Stockroom image written by the layout-4 writer at d41768f4.
-// Only the incarnation binding and its frame checksum were updated for producer-plan-v1.
+// The WAL was reframed with the current declaration binding and column tags.
 // The old answer was 42 and its untagged row cannot be decoded as layout 5.
 #[test]
 fn a_prior_generation_is_skipped_then_replaced_once() {
