@@ -166,11 +166,11 @@ fn start(home: &Home<Shop>) -> (Session<Shop>, Vec<Id>, DerivedReport) {
 
 fn observe(s: &Session<Shop>, ids: &[Id]) -> [i64; 3] {
     let pin = s.pin().unwrap();
-    let x = |i: usize| pin.produced::<Place, _>(ids[i]).unwrap().unwrap().min()[0] as i64;
+    let x = |i: usize| pin.produced::<Place>(ids[i]).unwrap().unwrap().min()[0] as i64;
     [
         x(1),
         x(2),
-        pin.produced::<Machine, _>(ids[2]).unwrap().unwrap() as i64,
+        pin.produced::<Machine>(ids[2]).unwrap().unwrap() as i64,
     ]
 }
 

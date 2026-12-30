@@ -95,14 +95,15 @@ impl<P> PinnedSnapshot<P> {
     /// the reader, [`Error::Withheld`] when the output reads a field the
     /// reader may not observe.
     #[inline]
-    pub fn produced<W: WorthProducer, E: WorthEntity>(
+    pub fn produced<W: WorthProducer>(
         &self,
-        entity: EntityRef<E>,
+        entity: impl worth_query_decl::SubjectRef<P>,
     ) -> Result<Option<W::Output>, Error>
     where
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        P: Declares<Producer, W>,
     {
-        self.inner.produced::<W, E>(entity)
+        let (id, group) = entity.subject()?;
+        self.inner.produced::<W>(id, group)
     }
 
     /// The first page of declared query `Q`.
@@ -283,17 +284,32 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn produced<W: WorthProducer, E: WorthEntity>(
+    pub(super) fn produced<W: WorthProducer>(
         &self,
-        entity: EntityRef<E>,
+        id: EntityId,
+        group: Option<(&'static str, Vec<worth_value::Value>)>,
     ) -> Result<Option<W::Output>, Error> {
         let pinned = self.pinned()?;
-        pinned.read(
-            |view| match read_output(pinned, view, entity.id(), W::NAME)? {
-                Some(value) => Ok(Some(decode_atomic(&value)?)),
-                None => Ok(None),
-            },
-        )
+        pinned.read(|view| {
+            let subject = if let Some((name, key)) = &group {
+                if !view.exists(id)? {
+                    return Err(Error::NotFound(id));
+                }
+                let table = worth_id::TableId::derive(name);
+                if pinned.core.lowered.produced(W::NAME)?.0 != table {
+                    return Err(Error::unsupported(W::NAME, "different group subject"));
+                }
+                let Some(subject) = view.group_subject(table, id, key.clone())? else {
+                    return Ok(None);
+                };
+                subject
+            } else {
+                id
+            };
+            read_output(pinned, view, subject, W::NAME)?
+                .map(|v| decode_atomic(&v).map_err(Error::from))
+                .transpose()
+        })
     }
 
     pub(super) fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error> {

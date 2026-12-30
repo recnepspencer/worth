@@ -134,7 +134,7 @@ fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
 fn ranks(pin: &impl SnapshotRead<Schedule>, tasks: Tasks) -> [u64; 5] {
     tasks.map(|id| {
         let rank = pin.row(id).unwrap().position;
-        assert_eq!(pin.produced::<Slot, _>(id).unwrap(), Some(rank));
+        assert_eq!(pin.produced::<Slot>(id).unwrap(), Some(rank));
         rank
     })
 }
@@ -191,7 +191,7 @@ fn required_reach_refuses_identifiable_hops_even_when_the_producer_catches_the_e
         }
         let pin = s.pin().unwrap();
         assert_eq!(pin.row(d).unwrap().previous, None);
-        assert_eq!(pin.produced::<Slot, _>(d).unwrap(), Some(40));
+        assert_eq!(pin.produced::<Slot>(d).unwrap(), Some(40));
     }
 }
 
@@ -367,7 +367,7 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
     let session = reopened.session(who).unwrap();
     let pin = session.pin().unwrap();
     assert_eq!(ranks(&pin, tasks), [0, 10, 20, 30, 40]);
-    assert_eq!(pin.produced::<Slot, _>(e).unwrap(), Some(u64::MAX));
+    assert_eq!(pin.produced::<Slot>(e).unwrap(), Some(u64::MAX));
     assert_eq!(calls.load(Ordering::Relaxed), 0);
 }
 

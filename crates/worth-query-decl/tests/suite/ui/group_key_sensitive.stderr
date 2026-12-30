@@ -1,0 +1,64 @@
+error[E0080]: evaluation panicked: a group key must be open
+  --> tests/suite/ui/group_key_sensitive.rs:14:10
+   |
+14 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `_::{constant#0}` failed inside this call
+   |
+note: inside `FieldRef::<Line, u64, 1>::group_position`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   | /             assert!(
+   | |                 matches!(shape.policy(), crate::FieldPolicy::Open),
+   | |                 "a group key must be open"
+   | |             );
+   | |_____________- in this macro invocation
+
+error[E0080]: evaluation panicked: a group key must be open
+  --> tests/suite/ui/group_key_sensitive.rs:14:10
+   |
+14 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::WorthGroup>::Key::{constant#0}` failed inside this call
+   |
+note: inside `FieldRef::<Line, u64, 1>::group_position`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   | /             assert!(
+   | |                 matches!(shape.policy(), crate::FieldPolicy::Open),
+   | |                 "a group key must be open"
+   | |             );
+   | |_____________- in this macro invocation
+
+error[E0080]: evaluation panicked: a group key must be open
+  --> tests/suite/ui/group_key_sensitive.rs:14:10
+   |
+14 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ evaluation of `<Wave as worth_query_decl::WorthSubject>::GROUP` failed inside this call
+   |
+note: inside `FieldRef::<Line, u64, 1>::group_position`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/row/field_ref.rs
+   |
+   | /             assert!(
+   | |                 matches!(shape.policy(), crate::FieldPolicy::Open),
+   | |                 "a group key must be open"
+   | |             );
+   | |_____________- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/group_key_sensitive.rs:14:10
+   |
+14 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

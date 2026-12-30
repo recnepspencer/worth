@@ -177,9 +177,9 @@ fn exercise(read: Read, retract: bool, cold: bool) -> Result<u64, Error> {
     let pin = s.pin()?;
     if matches!(read, Read::Prefix) {
         let last = pin.query(Spans)?.rows().last().unwrap().id()?;
-        return Ok(pin.produced::<Prefix, _>(last)?.unwrap());
+        return Ok(pin.produced::<Prefix>(last)?.unwrap());
     }
-    Ok(pin.produced::<Count, _>(b)?.unwrap())
+    Ok(pin.produced::<Count>(b)?.unwrap())
 }
 
 #[test]

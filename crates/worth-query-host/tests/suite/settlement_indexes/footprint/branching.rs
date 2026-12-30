@@ -178,7 +178,7 @@ fn a_moved_span_wakes_the_diamond_but_not_the_sibling() -> Result<(), Error> {
         d.set(left, Revision::START, 10)
     })?
     .executed()?;
-    assert_eq!(s.pin()?.produced::<Transform, _>(sibling)?, Some(5 + 1 + 3));
+    assert_eq!(s.pin()?.produced::<Transform>(sibling)?, Some(5 + 1 + 3));
     let before = s.pin()?.commit();
     let scoped = s.act::<Revise, _>(Run::Fresh, who, None, |d| {
         d.set(sibling, Revision::SCOPED, true)

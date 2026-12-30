@@ -210,7 +210,7 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
             assert!(rows
                 .iter()
                 .all(|r| r.value(Room::FLOOR).unwrap().present() == Some(key)));
-            assert_eq!(pin.produced::<Count, _>(displays[i]).unwrap(), Some(count));
+            assert_eq!(pin.produced::<Count>(displays[i]).unwrap(), Some(count));
             let change = after[i].since(before[i]);
             assert_eq!(change.executions, wakes, "{action} floor {key}");
             if wakes == 0 {

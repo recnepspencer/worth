@@ -87,6 +87,16 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
+GROUP_INPUTS = (
+    "crates/worth-macros/src/group.rs",
+    "crates/worth-query-decl/src/group.rs",
+    "crates/worth-query-host/tests/suite/stockroom/waves/",
+    "crates/worth-relational/src/commit/emissions/groups.rs",
+    "crates/worth-relational/src/commit/settle/groups.rs",
+    "crates/worth-relational/src/kernel/group_occupancy.rs",
+    "crates/worth-relational/src/schema/occupancy.rs",
+    "crates/worth-query-host/tests/suite/stockroom/waves.rs",
+)
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
     "crates/worth-relational/src/commit/emissions/landing.rs",
@@ -380,6 +390,12 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if touches(changed, GROUP_INPUTS):
+        lean = sorted(set(lean) | {"relational", "composition/grouped_settlement"})
+        if "relational" not in verus:
+            verus.append("relational")
+        if "relational" not in quint:
+            quint.append("relational group-reads")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")

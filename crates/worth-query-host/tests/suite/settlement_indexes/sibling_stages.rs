@@ -199,7 +199,7 @@ fn later_overlaps_never_wake_siblings_and_earlier_edits_wake_only_the_hit() {
     assert_eq!(checks.rows().len(), 2);
     for (row, count) in checks.rows().iter().zip([1, 0]) {
         assert_eq!(
-            pin.produced::<Inspect, _>(row.id().unwrap()).unwrap(),
+            pin.produced::<Inspect>(row.id().unwrap()).unwrap(),
             Some(count)
         );
     }
@@ -236,7 +236,7 @@ fn keyed_siblings_track_prefix_gaps_after_reopen() {
             .unwrap()
             .id()
             .unwrap();
-        pin.produced::<Inspect, _>(id).unwrap().unwrap()
+        pin.produced::<Inspect>(id).unwrap().unwrap()
     };
     assert_eq!(count(&s), 2);
     home.checkpoint().unwrap();
@@ -278,7 +278,7 @@ fn siblings_of_one_rank_stay_hidden_from_each_others_same_stage_probes() {
         .iter()
         .map(|row| (row.decode().unwrap(), row.id().unwrap()))
         .filter(|(check, _)| check.time < 0)
-        .map(|(check, id)| (check.position, pin.produced::<Inspect, _>(id).unwrap()))
+        .map(|(check, id)| (check.position, pin.produced::<Inspect>(id).unwrap()))
         .collect();
     seen.sort_unstable();
     // Each rank sees both segments of every lower rank, never its sibling's.

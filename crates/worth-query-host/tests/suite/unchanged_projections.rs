@@ -206,8 +206,8 @@ fn set(
 fn shapes<S: SnapshotRead<Drives>>(head: &S, rig: Rig) -> Result<[Option<u64>; 2], Error> {
     let [idler, driven] = rig.features;
     Ok([
-        head.produced::<Shape, _>(idler)?,
-        head.produced::<Shape, _>(driven)?,
+        head.produced::<Shape>(idler)?,
+        head.produced::<Shape>(driven)?,
     ])
 }
 

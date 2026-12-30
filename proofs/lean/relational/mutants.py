@@ -22,6 +22,10 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("groups: miss old address", "GroupSubjects.lean", "else [old, next]", "else [next]"),
+    ("groups: restart on swap", "GroupSubjects.lean", "if prior = 0 ∧", "if prior - removed = 0 ∧"),
+    ("groups: lose departure", "GroupSubjects.lean", "prior - removed + added", "prior + added"),
+    ("groups: leave a row", "GroupSubjects.lean", "then [] else rows", "then rows.take 1 else rows"),
     ("storage: skip option", "ReferenceAdmission.lean", ".optional x => accepts x", ".optional _ => true"),
     ("storage: skip record tail", "ReferenceAdmission.lean", ".record x y => accepts x && accepts y", ".record x _ => accepts x"),
     ("storage: skip imported child", "ReferenceAdmission.lean", "accepts fields && accepts children", "accepts fields"),

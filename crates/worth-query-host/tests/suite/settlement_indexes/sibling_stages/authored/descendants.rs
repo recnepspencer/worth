@@ -70,11 +70,7 @@ fn answers(s: &Session<Pipeline>) -> Vec<Vec<u64>> {
         .unwrap()
         .rows()
         .iter()
-        .map(|row| {
-            pin.produced::<Compare, _>(row.id().unwrap())
-                .unwrap()
-                .unwrap()
-        })
+        .map(|row| pin.produced::<Compare>(row.id().unwrap()).unwrap().unwrap())
         .collect()
 }
 

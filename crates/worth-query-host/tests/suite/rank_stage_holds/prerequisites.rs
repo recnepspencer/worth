@@ -111,7 +111,7 @@ fn plane(policy: ExecutionRequestPolicy, guided: bool, widths: &[u64]) -> Vec<u6
     let pin = s.pin().unwrap();
     let planed = planks
         .iter()
-        .map(|&plank| pin.produced::<Plane, _>(plank).unwrap().unwrap());
+        .map(|&plank| pin.produced::<Plane>(plank).unwrap().unwrap());
     planed.collect()
 }
 

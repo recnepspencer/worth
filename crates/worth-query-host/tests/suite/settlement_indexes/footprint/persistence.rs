@@ -178,7 +178,7 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let pin = s.pin().unwrap();
     [left, right]
         .into_iter()
-        .map(|id| pin.produced::<Pocket, _>(id).unwrap().unwrap())
+        .map(|id| pin.produced::<Pocket>(id).unwrap().unwrap())
         .collect()
 }
 

@@ -66,7 +66,7 @@ impl super::ConfinedCore<'_> {
                     },
                 );
             }
-            self.snapshot.produced::<Pr, E>(subject)
+            self.snapshot.produced::<Pr>(subject.id(), None)
         })
     }
 }

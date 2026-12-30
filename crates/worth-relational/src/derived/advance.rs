@@ -226,6 +226,9 @@ pub(super) fn declare_for(schema: &Schema, entity: EntityId, declare: &mut Vec<T
     declare.extend(
         schema
             .derived_for_table(entity.table())
+            // Occupancy runs at the closed population boundary. Only the
+            // occupied child rows have producer nodes.
+            .filter(|(_, d)| d.occupancy.is_none())
             .map(|(decl, _)| Target::root(decl, entity)),
     );
 }

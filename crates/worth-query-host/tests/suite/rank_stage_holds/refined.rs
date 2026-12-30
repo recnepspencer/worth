@@ -303,10 +303,7 @@ fn separated_cuts(named: bool) {
     assert_eq!((report.dag_waves, report.dag_nodes_executed), (15, 72));
     let pin = s.pin().unwrap();
     for (rank, id) in (0..).zip(ids) {
-        assert_eq!(
-            pin.produced::<ProjectBoundary, _>(id).unwrap(),
-            Some(2 * rank)
-        );
+        assert_eq!(pin.produced::<ProjectBoundary>(id).unwrap(), Some(2 * rank));
     }
 }
 

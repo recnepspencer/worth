@@ -239,9 +239,9 @@ fn marker(track: EntityRef<Track>, position: u64, x: f64) -> Booking {
 fn answer(s: &Session<Timetable>) -> Vec<u64> {
     let pin = s.pin().unwrap();
     let id = pin.query(Markers).unwrap().rows()[0].id().unwrap();
-    let value = pin.produced::<Resolve, _>(id).unwrap().unwrap();
+    let value = pin.produced::<Resolve>(id).unwrap().unwrap();
     assert_eq!(
-        pin.produced::<Total, _>(id).unwrap(),
+        pin.produced::<Total>(id).unwrap(),
         Some(value.iter().skip(2).sum())
     );
     value
@@ -275,10 +275,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Check, _>(reader).unwrap(),
-        Some(2)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Check>(reader).unwrap(), Some(2));
     assert_eq!(*calls.lock().unwrap(), [20]);
     let mut results = vec![answer(&s)];
     assert_eq!(results[0], [7, 30, 3, 7]);

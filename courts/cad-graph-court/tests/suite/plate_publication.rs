@@ -266,10 +266,10 @@ fn relocate(s: &Session<Plate>, hole: Hole, to: SpatialBox<2>) -> DerivedReport 
 fn outcome(s: &Session<Plate>, part: EntityRef<Part>, holes: &[Hole]) -> (Vec<u64>, Vec<u64>) {
     let pin = s.pin().unwrap();
     let totals = [
-        pin.produced::<Tally, _>(part).unwrap(),
-        pin.produced::<Ledger, _>(part).unwrap(),
+        pin.produced::<Tally>(part).unwrap(),
+        pin.produced::<Ledger>(part).unwrap(),
     ];
-    let cut = |hole: &Hole| pin.produced::<Machine, _>(*hole).unwrap().unwrap();
+    let cut = |hole: &Hole| pin.produced::<Machine>(*hole).unwrap().unwrap();
     (
         totals.map(Option::unwrap).to_vec(),
         holes.iter().map(cut).collect(),
@@ -328,13 +328,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
             .unwrap()
     };
     let before = tally();
-    let total = || {
-        s.pin()
-            .unwrap()
-            .produced::<Tally, _>(part)
-            .unwrap()
-            .unwrap()
-    };
+    let total = || s.pin().unwrap().produced::<Tally>(part).unwrap().unwrap();
     assert_eq!(total(), 210); // The twenty labels are 1 through 20.
 
     // Moving the cavity changes the strips but preserves Trim's label.

@@ -23,6 +23,7 @@ mod verus_macros;
 mod admission;
 mod cascade;
 mod deadline;
+mod group_occupancy;
 mod idempotency;
 mod mint_order;
 mod name_batch;
@@ -34,6 +35,7 @@ mod split_lineage;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use deadline::deadline_meet;
+pub(crate) use group_occupancy::{group_move, group_ready, group_step};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
     admit_key, raised, reconcile, retires, retry_delay, KeyAdmission, Reconciled, Standing,

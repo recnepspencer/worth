@@ -112,7 +112,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
     assert_eq!(s.pin()?.commit(), pin.commit());
     drop(pin);
     let (id, _) = insert()?;
-    assert_eq!(s.pin()?.produced::<Pocket, _>(id)?, Some(1));
+    assert_eq!(s.pin()?.produced::<Pocket>(id)?, Some(1));
     Ok(())
 }
 

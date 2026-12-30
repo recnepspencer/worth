@@ -56,10 +56,10 @@ impl Solids {
 
     /// Asserts `pin` holds both solids bit for bit.
     fn held_by(&self, pin: &PinnedSnapshot<Parts>) {
-        let swept = pin.produced::<SweepSolver, _>(self.sweep).unwrap().unwrap();
+        let swept = pin.produced::<SweepSolver>(self.sweep).unwrap().unwrap();
         assert_eq!(swept.shell_bytes.as_bytes().len(), SWEEP);
         assert_eq!(swept, sweep_solid(3, self.revision));
-        let cut = pin.produced::<WrapCutSolver, _>(self.cut).unwrap().unwrap();
+        let cut = pin.produced::<WrapCutSolver>(self.cut).unwrap().unwrap();
         assert_eq!(cut.shell_bytes.as_bytes().len(), WRAP_CUT);
         assert_eq!(cut, wrap_cut_solid(34, self.revision));
     }

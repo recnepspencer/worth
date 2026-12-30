@@ -31,12 +31,12 @@ fn designers_world(recipe: u64) -> Vec<String> {
     let mut observe = |s: &Session<Fleet>| {
         let pin = s.pin().unwrap();
         for occurrence in [first, second] {
-            seen.push(format!("{:?}", pin.produced::<Place, _>(occurrence)));
+            seen.push(format!("{:?}", pin.produced::<Place>(occurrence)));
             let row = pin.view(occurrence).map(|v| (v.number, v.x, v.released));
             seen.push(format!("{row:?}"));
         }
         for part in [bolt, plate] {
-            seen.push(format!("{:?}", pin.produced::<Solve, _>(part)));
+            seen.push(format!("{:?}", pin.produced::<Solve>(part)));
             let row = pin.view(part).map(|v| (v.size, v.recipe));
             seen.push(format!("{row:?}"));
             let row = pin.view(state(part)).map(|v| (v.ready, v.derivation));

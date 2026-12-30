@@ -735,6 +735,28 @@ named exists or not. A revoked parent withdraws every grant delegated
 below it, and the posture lanes that follow delegation move the holders'
 live views at once.
 
+### Managed producer subjects
+
+`WorthSubject` binds ordinary producers to entity references or typed
+`GroupRef<G>` addresses. Each named `WorthGroup` installs one managed
+writer shared by its producers. Its inputs are the child population, the
+disclosure owner reference and the open key fields. The settlement frontier
+waits for upstream writers and unresolved donors, including withdrawals of
+emitted members. A reverse posting recovers the previous address after the
+old fields disappear. The writer batches removals and additions per touched
+address before deciding birth, continuity or retirement.
+
+The ordered row store holds an owner-partitioned directory point for each
+key, with the full encoded tuple checked against its digest, and a member
+range ordered by ID under the occupied incarnation. Each incarnation is an
+internal co-disclosed child with ordinary producer nodes, ownership and
+name settlement. An empty commit boundary retracts all descendants and
+ends the incarnation. Reads resolve the address in the selected head after
+checking its owner. Branch import resolves emitted references in the key
+before binding descendant slots to their local incarnation. Field reads
+inside a producer retain their ordinary dependencies, independently of
+membership maintenance.
+
 ### One read door: `Session::pin`
 
 - `session.pin()?` returns a `PinnedSnapshot`: one commit, disclosed to one

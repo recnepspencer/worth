@@ -47,11 +47,7 @@ fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
             assert_eq!(work.executions, 1);
             assert_eq!(work.probe_hits, expected);
             assert_eq!(
-                session
-                    .pin()
-                    .unwrap()
-                    .produced::<Count, _>(display)
-                    .unwrap(),
+                session.pin().unwrap().produced::<Count>(display).unwrap(),
                 Some(expected)
             );
             assert!((1..=8).contains(&work.probe_candidates));

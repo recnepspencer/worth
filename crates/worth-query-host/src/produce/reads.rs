@@ -39,6 +39,12 @@ pub struct ProducerReads<'p, 'r, 'g> {
     pub(super) inputs: &'p Inputs,
     pub(super) producer: &'static str,
     subject: EntityId,
+    pub(super) group: Option<(
+        &'static str,
+        EntityId,
+        Vec<worth_value::Value>,
+        Vec<EntityId>,
+    )>,
 }
 
 impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
@@ -52,7 +58,27 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             inputs,
             producer,
             subject,
+            group: None,
         }
+    }
+
+    /// The complete membership of the current group, ordered by member id.
+    pub fn members<G: worth_query_decl::WorthGroup>(
+        &self,
+        group: &worth_query_decl::GroupRef<G>,
+    ) -> Result<Vec<EntityRef<G::Row>>, Unproduced> {
+        use worth_query_decl::GroupKey;
+        if let Some((name, owner, key, ids)) = &self.group
+            && *name == G::NAME
+            && *owner == group.owner().id()
+            && *key == group.key().values().map_err(refusal)?
+            && self.inputs.subject == G::Row::ENTITY
+        {
+            return entities(ids.clone());
+        }
+        Err(Unproduced::refused(
+            "membership belongs to the current group",
+        ))
     }
 
     /// The layout of `id`'s entity, refused unless the producer's `reads`

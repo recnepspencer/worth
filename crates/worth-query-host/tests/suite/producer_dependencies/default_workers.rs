@@ -88,7 +88,7 @@ fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>
     let pin = session.pin().unwrap();
     let bodies = ids
         .into_iter()
-        .map(|id| pin.produced::<Body, _>(id).unwrap().unwrap())
+        .map(|id| pin.produced::<Body>(id).unwrap().unwrap())
         .collect();
     home.checkpoint().unwrap();
     (bodies, disk.contents("pages/slots.dat").unwrap())

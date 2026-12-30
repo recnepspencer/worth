@@ -13,6 +13,7 @@ mod backing;
 mod blobs;
 mod checkpoint;
 mod children;
+pub(crate) use children::ChildDiff;
 mod crossings;
 mod deferred;
 mod departing;

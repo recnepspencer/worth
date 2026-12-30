@@ -230,7 +230,7 @@ where
     let pin = s.pin().unwrap();
     let labels = items
         .into_iter()
-        .map(|id| pin.produced::<W, _>(id).unwrap().unwrap())
+        .map(|id| pin.produced::<W>(id).unwrap().unwrap())
         .collect();
     Outcome {
         labels,
@@ -356,7 +356,7 @@ fn delete_between(dag: bool, cold: bool) -> (Vec<u64>, usize) {
     let pin = s.pin().unwrap();
     let labels = [items[0], items[2]]
         .into_iter()
-        .map(|id| pin.produced::<Pocket, _>(id).unwrap().unwrap())
+        .map(|id| pin.produced::<Pocket>(id).unwrap().unwrap())
         .collect();
     (labels, receipt.derived().dag_waves)
 }

@@ -57,7 +57,7 @@ fn emitted_siblings_share_positions_but_equal_authored_root_ranks_are_rejected()
             .rows()
             .iter()
             .map(|row| {
-                pin.produced::<ReadPrefix, _>(row.id().unwrap())
+                pin.produced::<ReadPrefix>(row.id().unwrap())
                     .unwrap()
                     .unwrap()
             })

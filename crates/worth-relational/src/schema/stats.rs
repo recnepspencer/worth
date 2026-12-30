@@ -11,6 +11,7 @@ use worth_id::{EntityId, SchemaAspectId};
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct SettlementStats {
     pub executions: u64,
+    pub group_key_visits: u64,
     pub early_cutoffs: u64,
     pub footprint_skips: u64,
     pub probe_candidates: u64,

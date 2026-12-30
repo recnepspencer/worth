@@ -398,7 +398,7 @@ impl AssemblyRead {
     }
 
     pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Clearance, _>(seat)
+        self.at.produced::<Clearance>(seat)
     }
 }
 ```
@@ -1688,6 +1688,52 @@ therefore report two waves in total. Stage batches count separately.
 `max_in_flight` counts the largest batch of producer callbacks up to the worker limit. These counters
 describe this execution only and do not enter the commit or its digest.
 
+### Produce one result per occupied group
+
+Suppose `PickLine` declares `disclosed_with = Order`. Use a named group
+when each order needs a separate producer for every carrier and cutoff
+with at least one line. Declare the member row in the producer's reads.
+
+```rust,ignore
+#[derive(WorthGroup)]
+#[worth(group = "stock.pick_wave", groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
+pub struct Wave;
+
+#[derive(WorthProducer)]
+#[worth(producer = "stock.units", evaluation = fresh, required, reads(PickLine), output = u64)]
+pub struct Units;
+
+let builder = builder.produce::<Units, Wave>(|reads, wave| {
+    let mut units = 0;
+    for line in reads.members(&wave)? {
+        units += reads.field(line, PickLine::UNITS)?;
+    }
+    Ok(units)
+});
+
+let units = pin.produced::<Units>(&Wave::of(order, (carrier, cutoff)))?;
+```
+
+Declare `Units` among the program's producers. The group comes from the
+ordinary `produce` or `produce_rows` registration on a home or part.
+`GroupRef<Wave>` has an `owner()` and a typed tuple `key()`. A single
+field uses a one-element tuple such as `(carrier,)`. The callback can
+read the members of its own group in ascending entity ID order.
+
+Choose one to four open, ordered, required fields on the same child.
+Authored and emitted children both qualify. An ordered bound link to an
+emitted row can be a group field. Such a link remains ineligible for a
+`WorthKey`. The disclosure owner partitions every group, so two orders
+with the same carrier and cutoff have independent results.
+
+An empty address returns `None` for a visible owner. Removing the final
+member retires the group's outputs and name claims in that commit. Replacing
+all members in one commit preserves the group. Filling a previously
+committed empty address creates a fresh group. Use the producer's
+`settlement_stats` delta to inspect `group_key_visits` separately from
+callback executions. The [stockroom journey](../crates/worth-query-host/tests/suite/stockroom/waves.rs)
+also shows how to group an emitted row by a bound link.
+
 ### Give produced rows stable keys
 
 Declare a `WorthKey` and the exact owner field for each output. For an
@@ -1806,7 +1852,7 @@ publish that same settlement:
 let prepared = session.prepare_preview::<EditPart, _, _>(
     run, part.id(), None,
     |draft| { draft.expect_head(&reviewed)?; draft.set(part, Part::DEPTH, depth) },
-    |_, head| head.produced::<Mesh, _>(part),
+    |_, head| head.produced::<Mesh>(part),
 )?;
 let acted = match prepared {
     PreparedPreview::Settled(mesh, staged) => {

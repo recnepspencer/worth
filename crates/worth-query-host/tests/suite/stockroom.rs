@@ -1,5 +1,6 @@
 //! Structural storage through the consumer facades, including an imported child.
 mod pick_order;
+mod waves;
 
 use super::fixture::{config, principal, OWNER};
 use std::sync::{
@@ -190,8 +191,8 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
     let pin = s.pin().unwrap();
     assert_eq!(pin.row(first).unwrap().quantity, 2);
     assert!(pin.edge::<PicksFrom>(first, bin).unwrap());
-    assert_eq!(pin.produced::<Fits, _>(first).unwrap(), Some(true));
-    assert_eq!(pin.produced::<Display, _>(first).unwrap(), Some(true));
+    assert_eq!(pin.produced::<Fits>(first).unwrap(), Some(true));
+    assert_eq!(pin.produced::<Display>(first).unwrap(), Some(true));
     let page = pin.query(Lines).unwrap();
     let titles: Vec<_> = page
         .rows()
@@ -212,7 +213,7 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(
-        s.pin().unwrap().produced::<Fits, _>(first).unwrap(),
+        s.pin().unwrap().produced::<Fits>(first).unwrap(),
         Some(false)
     );
 }
@@ -247,7 +248,7 @@ fn ten_times_more_unrelated_lists_never_replay_their_producers() {
         .unwrap();
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         assert_eq!(
-            s.pin().unwrap().produced::<Fits, _>(first).unwrap(),
+            s.pin().unwrap().produced::<Fits>(first).unwrap(),
             Some(false)
         );
     }

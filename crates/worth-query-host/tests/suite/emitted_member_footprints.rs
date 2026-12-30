@@ -305,9 +305,7 @@ impl<P: Framed> World<P> {
 
     pub(super) fn output(&self, at: usize) -> u64 {
         let pin = self.s.pin().unwrap();
-        pin.produced::<Layout, _>(self.members[at])
-            .unwrap()
-            .unwrap()
+        pin.produced::<Layout>(self.members[at]).unwrap().unwrap()
     }
 
     pub(super) fn live(&self) -> Vec<EntityId> {

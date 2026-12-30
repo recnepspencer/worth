@@ -26,6 +26,7 @@ pub(super) fn output(
         derived = derived.linked_input(link);
     }
     ProducedOutput {
+        group: None,
         meter: Some(meter),
         producer,
         table,

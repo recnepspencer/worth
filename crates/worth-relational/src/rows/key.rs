@@ -225,6 +225,9 @@ system_clusters! {
     /// Last validated topological rule fingerprint per owner and ranked table.
     RankValidity = 41 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
+    /// Occupied addresses, reverse membership and member-id postings.
+    Groups = 42 =>
+        AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
 }
 
 impl SystemCluster {
