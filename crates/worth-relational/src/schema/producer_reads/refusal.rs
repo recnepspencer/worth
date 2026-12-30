@@ -142,8 +142,7 @@ pub(crate) enum Fault {
 }
 
 impl Fault {
-    /// The interruption, which says nothing about any row and so is told
-    /// whether or not the output it ended is disclosed.
+    /// The interruption, if this is one rather than an answer.
     pub(crate) fn stop(&self) -> Option<crate::Error> {
         match self {
             Self::Stopped(stop) => Some(crate::Error::Exec(*stop)),

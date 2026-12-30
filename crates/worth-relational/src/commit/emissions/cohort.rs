@@ -172,6 +172,19 @@ impl Cohort {
         }
     }
 
+    /// The stop that `failure` ends the attempt with. An execution stop is
+    /// the request's own and is told to anyone. A storage fault is of what
+    /// the author read, so a reader who does not see the author is told no
+    /// more than of any hidden refusal.
+    pub(in crate::commit) fn latched(
+        &self,
+        tx: &mut Tx,
+        failure: &ProducerFailure,
+    ) -> Result<Option<Error>, Error> {
+        let hidden = matches!(failure.fault, Fault::Store(_)) && !Self::sees(tx, failure.author)?;
+        Ok((!hidden).then(|| failure.fault.stop()).flatten())
+    }
+
     /// Whether the reader of this attempt sees what `author` writes: the
     /// previewer, or the actor of a commit. A program's own commit has none.
     fn sees(tx: &mut Tx, author: Author) -> Result<bool, Error> {

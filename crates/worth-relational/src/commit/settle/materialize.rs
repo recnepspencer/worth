@@ -61,7 +61,7 @@ pub(super) fn materialize(
                         subject: entity,
                         output: aspect,
                     };
-                    let latched = failure.fault.stop();
+                    let latched = names.cohort.latched(tx, failure)?;
                     names.cohort.fail(reader, failure.clone());
                     // The first latched stop ends the attempt.
                     if latched.is_some() {

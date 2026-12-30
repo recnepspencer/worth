@@ -52,6 +52,11 @@ Assumptions
   The caller supplies the first refusal in publication order and the
   visibility predicate for one pinned view. Each author stands for a
   producer and subject pair. Payloads remain opaque until Decode.
+  A held or observed fault is one the reader may be told: always a stop of
+  the request itself, and a storage fault only of an author it sees.
+  crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::latched
+  holds back the rest, which are then judged as hidden refusals.
+  crates/worth-home/tests/suite/refusal_authors.rs::a_hidden_storage_fault_is_not_told_apart_from_a_hidden_refusal
   Mutants invent a fault, replace the latch, relabel an upstream answer,
   authorize the reader instead, or accept undecided evidence.
   Callbacks are arbitrary deterministic continuations over what they were

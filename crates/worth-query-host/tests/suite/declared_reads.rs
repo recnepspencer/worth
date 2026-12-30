@@ -13,7 +13,9 @@ use std::sync::{
 use worth_query_decl::{
     worth_program, BranchAuthorization, FormulaField, RebacPolicy, WorthProducer,
 };
-use worth_query_host::{Acted, Home, IndexProbe, RamDisk, RamMedia, Run, Value};
+use worth_query_host::{
+    Acted, Error, Home, IndexProbe, ProducerDefect, RamDisk, RamMedia, Run, Value,
+};
 
 type Missing = Unlisted<Claims>;
 
@@ -86,11 +88,25 @@ fn a_lying_marker_is_refused_and_latched() {
         assert!(called.load(Ordering::SeqCst), "kind {kind}: {result:?}");
         let pin = session.pin().unwrap();
         assert_eq!(head == pin.commit(), result.is_err());
-        if let Ok((id, _)) = result {
-            assert_eq!(pin.produced::<Audit>(id).unwrap(), Some(7));
-            results.push(1)
-        } else {
-            results.push(0)
+        match result {
+            Ok((id, _)) => {
+                assert_eq!(pin.produced::<Audit>(id).unwrap(), Some(7));
+                results.push(1);
+            }
+            // A linked read crosses classes, so its refusal names nothing.
+            Err(Error::ReleaseUnavailable) if kind == 7 => results.push(0),
+            Err(error) => {
+                let undeclared = matches!(
+                    error,
+                    Error::ProducerDefect {
+                        producer: Audit::NAME,
+                        defect: ProducerDefect::Undeclared,
+                        ..
+                    }
+                );
+                assert!(undeclared && kind != 7, "kind {kind}: {error:?}");
+                results.push(0);
+            }
         }
     }
     assert_eq!(results, numbers(definition(lean, "declaredReadsVector")));

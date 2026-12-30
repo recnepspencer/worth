@@ -1,8 +1,9 @@
 //! Who a failed commit names. A reader of a refused output fails as that
 //! output did, under its author, whatever the reader then says itself. An
 //! actor that may not see the author is told only that nothing is released.
-//! The first stop ends the commit before any refusal is judged, and is told
-//! to everyone alike: it says nothing about a row.
+//! The first stop ends the commit before any refusal is judged. Failed
+//! storage is a fact of the rows an output read, so it too is told only to an
+//! actor that sees the output.
 
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
@@ -286,12 +287,26 @@ fn a_refused_commit_replays_the_proved_refusal_vector() {
             (Label::Reads, quote, Priced),
             (Label::Refuses, None, Priced),
             (Label::Meets(&[OVERRUN, STORAGE]), quote, Priced),
-            (Label::Meets(&[STORAGE, OVERRUN]), None, Plain),
-            (Label::Meets(&[STORAGE]), None, Plain),
+            (Label::Meets(&[STORAGE, OVERRUN]), quote, Priced),
+            (Label::Meets(&[STORAGE]), quote, Priced),
         ]
         .map(|(label, refuses, actor)| numbered(&mill.told(label, refuses, actor)));
         assert_eq!(told.to_vec(), lean_vector::<u32>(LEAN, "refusalVector"));
     }
+}
+
+/// An actor that does not see the label is told of its overrun request, but
+/// of the blob the label could not read no more than of any hidden refusal.
+#[test]
+fn a_hidden_storage_fault_is_not_told_apart_from_a_hidden_refusal() {
+    let mill = mill(&FAR.repeat(1 << 12));
+    let told = |label| mill.told(label, None, Actor::Plain);
+    for label in [Label::Refuses, Label::Meets(&[Stop::Storage])] {
+        let error = told(label);
+        assert!(matches!(error, Error::ReleaseUnavailable), "{error:?}");
+    }
+    let overrun = told(Label::Meets(&[OVERRUN]));
+    assert_eq!(overrun.interruption(), Some(OVERRUN));
 }
 
 /// The label that caught what stopped it and refused for itself is still
