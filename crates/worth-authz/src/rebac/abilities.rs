@@ -81,7 +81,7 @@ impl AbilityTable {
         rights.builtin = mask.builtin;
         for (slot, &id) in (0..DOMAIN_SLOTS).zip(self.0.domain()) {
             if holds_slot(mask, slot) {
-                rights = rights.with_domain(id);
+                rights.insert_domain(id);
             }
         }
         rights

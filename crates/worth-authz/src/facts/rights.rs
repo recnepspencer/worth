@@ -177,17 +177,16 @@ impl Rights {
         ))
     }
 
-    /// The set with domain ability `id` added, appending in place when `id`
-    /// follows every domain ability the set holds.
-    pub(crate) fn with_domain(mut self, id: AbilityId) -> Self {
+    /// Mask decoding visits ids in ascending order. Append without moving
+    /// the entire fixed-capacity set for each held slot.
+    pub(crate) fn insert_domain(&mut self, id: AbilityId) {
         let follows = self.domain().last().is_none_or(|last| last.0 < id.0);
         match self.domain.get_mut(self.len) {
             Some(slot) if follows => {
                 *slot = id;
                 self.len += 1;
-                self
             }
-            Some(_) | None => self.with(Ability::Custom(id)),
+            Some(_) | None => *self = self.with(Ability::Custom(id)),
         }
     }
 
