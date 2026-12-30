@@ -2994,6 +2994,48 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Read current state separately. Branch policy determines durability.
   A fresh action that wrote nothing returns `Stamp::ZERO`.
 
+### Define an ordered summary
+
+Use `worth_query_decl::WorthSummary` for a total, associative fold in key
+order. Provide an identity and 3 to 16 samples that cover extremes and ties.
+`validate_summary::<S>()` checks both identities, every sample triple and
+the declared payload bound of at most 1,024 bytes. `ExactSum<Unit>::of(i64)`
+counts members and accumulates in `i128`. Give each unit a distinct
+`WorthBinaryValue` fingerprint so stored sums cannot change units. Its `total()` returns `None` only
+when the count exceeds `u64::MAX`. In a `Reduced<S>` fold, an undisclosed
+operand withholds the entire answer.
+
+### Fold a value along an acyclic relation
+
+Use `worth_query_decl::FoldLaw` to describe a local contribution with
+`node(row)` and the effect of one line with `edge(line, child)`. The default
+edge passes the child's summary through. Both endpoints must have the same
+table. Lines combine in line ID order for identified relations and target ID
+order for plain relations.
+
+A bolt shared by two brackets is evaluated once. If the kit uses two of
+one bracket and three of the other, and they require five and seven bolts,
+the total is `2 × 5 + 3 × 7 = 31`. To count each distinct class once, use a
+bounded set such as a bitset with union. To interpret a weighted fold as
+an exploded parts list, the edge transform must preserve the identity and
+distribute over combine. Sticky overflow followed by a zero quantity can
+break that law.
+
+Implement `FoldDisclosure` on the same declaration. Its `MODE` selects
+one `FoldMode`.
+
+| Mode | What the reader can learn |
+|---|---|
+| `Default` | Hidden targets are absent. A withheld field on a visible node or line makes the answer `Reduced::Undisclosed` all the way up. |
+| `WithheldTargets { reason }` | A hidden target also withholds the answer. Only the presence of a hidden target enters the reader's evidence. |
+| `Releases { reason }` | Protected inputs contribute to a summary of at most eight payload bytes per authorized key. The result gives no list of keys or descendants. |
+
+The platform driver accepts projected inputs and prior node answers.
+When a node's answer stays equal, its parents can reuse their evidence.
+Recomputing a kit with 5,000 lines still combines all 5,000 contributions.
+The declaration laws are available now. Host registration and pinned
+reads belong to the installed-question integration.
+
 ### Read an account's pocket in cents
 
 For a bank program with an `Account` owner, put `Allocation` in the program's

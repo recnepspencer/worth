@@ -9,6 +9,11 @@ use worth_value::ValueKind;
 /// Every message names what failed and the change that fixes it.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// A declared reduction failed a summary law.
+    UnlawfulSummary {
+        reduction: &'static str,
+        law: &'static str,
+    },
     /// A value failed its codec or schema check.
     Value(worth_value::Error),
     /// A declaration name is not a lowercase dotted identifier.
@@ -92,6 +97,7 @@ impl From<worth_value::Error> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnlawfulSummary { reduction, law } => write!(f, "summary `{reduction}` violates {law}"),
             Self::Value(error) => error.fmt(f),
             Self::InvalidName { name } => write!(
                 f,

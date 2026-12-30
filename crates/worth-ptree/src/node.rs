@@ -198,15 +198,18 @@ impl<K: Ord, V, S, H> Node<K, V, S, H> {
 
 impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
     pub(crate) fn new(body: Body<K, V, S, H>) -> Self {
-        let mut node = Self {
+        Self::rebuilt(body, &[])
+    }
+
+    pub(crate) fn rebuilt(body: Body<K, V, S, H>, previous: &[S]) -> Self {
+        let (len, summary) = body.measure(previous);
+        Self {
             id: NodeId::next(),
-            len: 0,
-            summary: S::empty(),
+            len,
+            summary,
             published: OnceLock::new(),
             body,
-        };
-        node.refresh();
-        node
+        }
     }
 
     /// Recomputes the count and summary from the body; a branch reads only
@@ -215,16 +218,19 @@ impl<K, V, S: Summary<K, V>, H> Node<K, V, S, H> {
         // Arc::make_mut can also reuse a uniquely owned allocation.
         self.published.take();
         self.id = NodeId::next();
-        let (len, summary) = match &self.body {
-            Body::Leaf(entries) => (entries.len(), S::leaf(entries)),
-            Body::Branch(children) => children
-                .iter()
-                .fold((0, S::empty()), |(len, summary), child| {
-                    (len + child.len(), summary.combine(child.summary()))
-                }),
-        };
-        self.len = len;
-        self.summary = summary;
+        (self.len, self.summary) = self.body.measure(std::slice::from_ref(&self.summary));
+    }
+}
+
+impl<K, V, S: Summary<K, V>, H> Body<K, V, S, H> {
+    fn measure(&self, previous: &[S]) -> (usize, S) {
+        match self {
+            Self::Leaf(entries) => (entries.len(), S::rebuild_leaf(entries, previous)),
+            Self::Branch(children) => (
+                children.iter().map(Child::len).sum(),
+                S::rebuild_branch(children.iter().map(Child::summary), previous),
+            ),
+        }
     }
 }
 

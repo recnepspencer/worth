@@ -1,0 +1,24 @@
+error[E0080]: evaluation panicked: summary exceeds 1024 bytes
+  --> tests/suite/ui/summary_past_wire_bound.rs:21:21
+   |
+21 |     let _ = const { summary_wire_bound::<Latest>() };
+   |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `main::{constant#0}` failed inside this call
+   |
+note: inside `summary_wire_bound::<Latest>`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: $WORKSPACE/crates/worth-value/src/summary.rs
+   |
+   | /     assert!(
+   | |         S::MAX_WIRE_BYTES <= MAX_SUMMARY_BYTES,
+   | |         "summary exceeds 1024 bytes"
+   | |     );
+   | |_____- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/summary_past_wire_bound.rs:21:13
+   |
+21 |     let _ = const { summary_wire_bound::<Latest>() };
+   |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

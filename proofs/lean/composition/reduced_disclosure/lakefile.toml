@@ -1,0 +1,10 @@
+name = "reduced_disclosure"
+version = "0.1.0"
+defaultTargets = ["ReducedDisclosure"]
+
+[[lean_lib]]
+name = "ReducedDisclosure"
+
+[[lean_lib]]
+name = "Reduction"
+srcDir = "../../relational"

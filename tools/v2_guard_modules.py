@@ -25,6 +25,8 @@ DEAD_EXPORT_ALLOW = {
     "worth-relational": {
         **dict.fromkeys(("ProducerDefect", "RefusalReport", "report_refusal"),
             "typed producer failures and disclosure for the pending host materialization cutover"),
+        **dict.fromkeys(("FoldEvidence", "FoldLine", "FoldNode", "RelationFold"),
+            "GU Spec 3 Phase 5B installs the relation fold driver on the question engine"),
         **dict.fromkeys((
             "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),

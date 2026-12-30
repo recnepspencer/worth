@@ -184,7 +184,7 @@ Correctness is checked at four independent layers. See
 
 | Layer | What runs | Where |
 |---|---|---|
-| Inline Verus kernels + mutants | 9 production kernels proved in place (codec, ptree plan, exec, merge, signal, store, authz, relational, host); every body mutant must be refused | `tools/verus/kernel_suite.py` |
+| Inline Verus kernels + mutants | 10 production kernels proved in place (codec, exact sum, ptree plan, exec, merge, signal, store, authz, relational, host); every body mutant must be refused | `tools/verus/kernel_suite.py` |
 | Lean 4 theorems + mutants + Rust conformance vectors | authz, relational, store, signal, secret custody, host soundness, cross-crate composition; `sorry` and custom axioms refused | `proofs/lean/`, `tools/lean/run_lean.py` |
 | Quint models + mutants + Rust ITF traces | session lifecycle, store recovery, ReBAC, async/temporal, semantic git, workspace undo, whole-system lifecycle | `proofs/quint/`, `tools/quint/` |
 | Deterministic simulation + twin worlds | seeded, fault-injected matrices over the core's public APIs; `certify` judges fresh-view equivalence, zero-write reads and S8 non-interference | `courts/dst-court` |

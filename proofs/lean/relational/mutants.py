@@ -22,6 +22,14 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("fold: stale child", "RelationFold.lean", "old l.2 = next l.2", "old l.2 = old l.2"),
+    ("fold: drop a line", "RelationFold.lean", "r.lines.map fun l", "(r.lines.drop 1).map fun l"),
+    ("fold: ignore weight", "RelationFold.lean", "edge l.1 (values l.2)", "edge 1 (values l.2)"),
+    ("fold: zero clears overflow", "RelationFold.lean", "a.bind fun x => bounded (w*x)", "if w = 0 then some 0 else a.bind fun x => bounded (w*x)"),
+    ("reduction: combine right first", "Reduction.lean", "op l.summary r.summary", "op r.summary l.summary"),
+    ("reduction: ignore member tie", "Reduction.lean", "a.id < b.id", "False"),
+    ("reduction: retain moved key", "Reduction.lean", "| none => .join l r", "| none => t"),
+    ("reduction: absorb signed overflow", "Reduction.lean", "  some (x + y)", "  naiveAbsorbingAdd (some x) (some y)"),
     ("storage: skip option", "ReferenceAdmission.lean", ".optional x => accepts x", ".optional _ => true"),
     ("storage: skip record tail", "ReferenceAdmission.lean", ".record x y => accepts x && accepts y", ".record x _ => accepts x"),
     ("storage: skip imported child", "ReferenceAdmission.lean", "accepts fields && accepts children", "accepts fields"),
