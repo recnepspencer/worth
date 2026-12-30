@@ -32,7 +32,7 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 ///
 /// /// What the solver is told, and so all its blocks can depend on.
 /// #[derive(WorthProducer)]
-/// #[worth(producer = "mesh.solve", evaluation = fresh, reads(Model),
+/// #[worth(producer = "mesh.solve", evaluation = fresh, reads(Model::STEPS),
 ///         memo(Model::STEPS), output = u64)]
 /// pub struct Solve;
 ///
