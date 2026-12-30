@@ -14,7 +14,7 @@ mod split;
 mod write;
 pub(super) use write::materialize;
 pub(super) mod witnessed;
-pub(super) use boundary::Boundary;
+pub(super) use boundary::{Boundary, Writers};
 pub(super) use handoff::Pending;
 use handoff::{slot_key, Settled};
 
@@ -164,6 +164,7 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
             }
             for (local, child) in held {
                 names.depart(tx, key, local, child)?;
+                names.erasing.remove(&child);
                 names.unclaimed.insert(child, erase(tx, child)?);
                 deleted.push(child);
             }
@@ -190,9 +191,12 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
 pub(super) fn erase_unclaimed(tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
     names.return_loans(tx)?;
     let mut erased = Vec::new();
-    for (&child, stood) in names.unclaimed.iter_mut().filter(|(_, s)| s.is_empty()) {
-        *stood = erase(tx, child)?;
-        erased.push(child);
+    for child in std::mem::take(&mut names.erasing) {
+        names.visits += 1;
+        if let Some(stood) = names.unclaimed.get_mut(&child) {
+            *stood = erase(tx, child)?;
+            erased.push(child);
+        }
     }
     retract(tx, erased, names)
 }

@@ -5,31 +5,56 @@
 //! retires their names.
 
 use super::wakes::Wakes;
-use super::{Stages, Tx};
+use super::{OrderedReady, Stages, Tx};
 use crate::commit::emissions::{witnessed, Boundary, Pending};
 use crate::derived::wave::Visible;
 use crate::schema::Schema;
 use crate::Error;
 
 impl Stages<'_> {
-    /// Settles the names of the emitting stage just done, before any later
-    /// stage reads them.
+    /// Finish closed groups before selecting another wave. Provisional
+    /// names can wake donors, so ingest those changes before sweeping.
     pub(super) fn settle_boundary(
         &mut self,
         tx: &mut Tx,
         (schema, preview): (&Schema, Option<&Visible<'_>>),
         names: &mut Pending,
         wakes: &mut Wakes,
+        ready: &mut OrderedReady,
+        published: bool,
     ) -> Result<(), Error> {
-        let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
-        wakes.before(&self.state, names.settles(&boundary));
+        let Some(boundary) = names.boundary(
+            schema,
+            &self.state,
+            &self.materialized.1,
+            (&ready.busy, &ready.writers),
+            &mut ready.visits,
+        )?
+        else {
+            if !published {
+                wakes.before(false);
+                wakes.pass(false)?;
+            }
+            return Ok(());
+        };
+        wakes.before(names.settles(&boundary));
         self.advance(tx, |tx, _| names.settle(tx, &boundary.provisional()))?;
-        let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
-        // An imported link can precede a later terminal stage that places
-        // its endpoint. Only settle_last can decide it will never arrive.
-        self.advance(tx, |tx, _| names.sweep(tx, &boundary))?;
-        self.advance(tx, |tx, _| names.settle(tx, &boundary))?;
-        Ok(())
+        wakes.observe(self);
+        self.ingest_ready(ready, schema, preview)?;
+        if let Some(boundary) = names.boundary(
+            schema,
+            &self.state,
+            &self.materialized.1,
+            (&ready.busy, &ready.writers),
+            &mut ready.visits,
+        )? {
+            // An imported link can precede the group that places its endpoint.
+            self.advance(tx, |tx, _| names.sweep(tx, &boundary))?;
+            self.advance(tx, |tx, _| names.settle(tx, &boundary))?;
+            wakes.observe(self);
+            self.ingest_ready(ready, schema, preview)?;
+        }
+        wakes.pass(published)
     }
 
     /// Settles every name left once nothing is pending. Answers `None` once
@@ -47,7 +72,7 @@ impl Stages<'_> {
             return Ok(Some(false));
         }
         let last = Boundary::default();
-        wakes.before(&self.state, names.settles(&last));
+        wakes.before(names.settles(&last));
         self.advance(tx, |tx, _| {
             names.settle(tx, &Boundary::default().provisional())
         })?;

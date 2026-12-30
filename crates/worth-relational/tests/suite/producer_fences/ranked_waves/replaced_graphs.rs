@@ -38,7 +38,7 @@ fn schema(runs: Runs) -> Schema {
             count
                 .emits(ITEM)
                 .disclosed_emission(ITEM, PARENT)
-                .ranked_auto(RANK, OWNER, &[], &[])
+                .ranked(RANK, OWNER)
                 .reads_indexes(),
         )
         .build()

@@ -83,13 +83,13 @@ pub use rows::{EffectDisposition, EffectPosture, SchedulePosture};
 pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
-    ChangedRow, CheckReads, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection,
-    EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding, GateRefusal,
-    IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope,
-    InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw,
-    NamingScheme, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, RefMove, RelationDecl,
-    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
-    TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    ChangedRow, CheckReads, DependencyStep, DerivedDecl, DerivedOutput, DerivedReads,
+    EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding,
+    GateRefusal, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal,
+    InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides,
+    MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs,
+    PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
+    ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
@@ -116,8 +116,8 @@ pub use constraints::{
     approval_key, check_shape, class_grant, decode_approval_groups, each_grant, fork_plane,
     gate_scope, gate_verdict, grant_at, grant_cell, nonce_key, preview_sees, principal_key,
     program_nonce_key, protection_key, reconcile_by_law, require_gates, review_by_law, stands,
-    AuthorityLanes, Facts, FloorCheck, GateDisclosure, Genesis, Lane, MembershipClosure, Moved,
-    Observation, Observes, Reach,
+    AuthorityLanes, Facts, FloorCheck, GateDisclosure, Genesis, GrantReach, Lane,
+    MembershipClosure, Moved, Observation, Observes,
 };
 pub use derived::{put_heads, take_heads, BranchDerived, DerivedHeadWire, DerivedHeads};
 pub use effects::{cancel, deadline, effect_key, inherit, ledger_range, reinstate, report};

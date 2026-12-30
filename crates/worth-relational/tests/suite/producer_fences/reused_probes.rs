@@ -57,10 +57,14 @@ fn nearest(runs: &Arc<AtomicUsize>) -> Schema {
             field: 0,
         })
         .partition_index(PLACED, PIECE_TEAM)
-        .derived(place.ranked_auto(RANK, PIECE_OF, &[], &[]))
+        .derived(place.ranked(RANK, PIECE_OF))
         .derived(
             elect
-                .ranked_auto(RANK, OWNER, &[], &[PLACED])
+                .ranked(RANK, OWNER)
+                .observes(
+                    worth_relational::Observed::Aspect(PLACED),
+                    worth_relational::Reach::Settled,
+                )
                 .reads_indexes(),
         )
         .build()

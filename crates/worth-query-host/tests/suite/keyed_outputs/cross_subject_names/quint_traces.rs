@@ -24,17 +24,11 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
                 } else {
                     "a<w#1"
                 };
-                w.runs.lock().unwrap().clear();
-                let outcome = waves::crate_on(&w, shelf, &[(shelf, plan), (1 - shelf, next)]);
-                assert_eq!(w.runs.lock().unwrap().get(&w.shelves[shelf].id()), Some(&2));
-                outcome
+                waves::crate_on(&w, shelf, &[(shelf, plan), (1 - shelf, next)])
             }
             "rival_final" => w.plan(&[(0, plan), (1, "c<w#1")]).map(drop),
             "wave_drop_then_restore" | "wave_restore_then_drop" | "wave_restore_then_rename" => {
-                w.runs.lock().unwrap().clear();
-                let outcome = waves::crated(&w, &plans);
-                assert_eq!(w.runs.lock().unwrap().get(&w.shelves[shelf].id()), Some(&2));
-                outcome
+                waves::crated(&w, &plans)
             }
             _ => w.plan(&plans).map(drop),
         };
@@ -117,7 +111,7 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
         }
         assert!(slots.is_empty());
         // Resolve every known child independently of the forward row scan.
-        // A dropped child must resolve to retirement, even after a wave held it.
+        // A dropped child must resolve to retirement, even if the superseded plan included it.
         let mut live_two = 0;
         for (&(life, side), &(name, entity)) in &lives {
             if side == 0 {

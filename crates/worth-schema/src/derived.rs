@@ -19,6 +19,5 @@ pub enum Order {
     Ranked {
         field: SchemaAspectId,
         owner: SchemaAspectId,
-        stage: u16,
     },
 }

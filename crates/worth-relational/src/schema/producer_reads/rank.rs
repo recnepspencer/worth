@@ -7,7 +7,7 @@ use worth_value::Value;
 
 use super::{DerivedReads, ProbeRows, Unproduced};
 use crate::rows::{RowKey, Scope};
-use crate::schema::ranks::Phase;
+
 use crate::schema::{AspectDecl, DerivedDecl, DerivedOutput, IndexDecl, IndexQuery, Order};
 
 fn projection(field: SchemaAspectId) -> SchemaAspectId {
@@ -76,18 +76,9 @@ const OUT_OF_ORDER: &str = "a producer read outside its strict predecessor order
 const MIXED_GRID: &str = "a producer probed a grid in another box encoding";
 
 #[derive(Clone, Copy)]
-pub(super) enum Position {
-    Ranked { rank: u64, stage: u16 },
-    Terminal(u16),
-}
-
-impl Position {
-    fn phase(self) -> Phase {
-        match self {
-            Self::Ranked { stage, .. } => Phase::Ranked(stage),
-            Self::Terminal(stage) => Phase::Terminal(stage),
-        }
-    }
+pub(super) struct Position {
+    rank: u64,
+    level: u16,
 }
 
 fn authored_rank(cell: Option<&[Value]>) -> Result<u64, Unproduced> {
@@ -121,16 +112,17 @@ impl DerivedReads<'_, '_> {
                 None => Err(Unproduced::refused("missing child producer")),
             };
         }
-        if let Order::Ranked { field, stage, .. } = decl.order {
+        if let Order::Ranked { field, .. } = decl.order {
             let rank = self.subject_rank(field)?;
-            self.position = Some(Position::Ranked { rank, stage });
+            self.position = Some(Position {
+                rank,
+                level: decl.level,
+            });
             // Probes depend on the declared prerequisite too.
             if let Some((source, _)) = decl.footprint_binding() {
                 let root = self.reader_root()?;
                 self.produced(root, source)?;
             }
-        } else {
-            self.position = decl.terminal.map(Position::Terminal);
         }
         if decl.keyed() {
             // Propagate scope and rank moves even through constant writers.
@@ -142,7 +134,7 @@ impl DerivedReads<'_, '_> {
 
     /// The writer's authored position, inherited through emitted subjects.
     pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
-        if let Some(Position::Ranked { rank, .. }) = self.position {
+        if let Some(Position { rank, .. }) = self.position {
             return Ok(Some(rank));
         }
         if !self.schema.emitted(self.subject.table()) {
@@ -164,16 +156,19 @@ impl DerivedReads<'_, '_> {
     }
 
     pub(super) fn check_scan_order(&mut self, aspect: SchemaAspectId) -> Result<(), Unproduced> {
-        let Some(position) = self.position else {
-            return Ok(());
-        };
         let table = self
             .schema
             .aspect(aspect)
             .map_err(|_| Unproduced::refused("unknown aspect"))?
             .table();
         let derived = self.schema.produces(aspect);
-        if matches!(position, Position::Terminal(_)) {
+        if self.position.is_none()
+            || (self
+                .schema
+                .emitter(table)
+                .is_some_and(|w| self.schema.completed_before(w, self.output))
+                && (!derived || self.schema.completed_before(aspect, self.output)))
+        {
             self.check_range_writer(self.schema.emitter(table))?;
             return self.check_range_writer(derived.then_some(aspect));
         }
@@ -184,7 +179,8 @@ impl DerivedReads<'_, '_> {
         Ok(())
     }
 
-    fn out_of_order(&mut self) -> Unproduced {
+    /// Latch a refused host lookup even if a producer catches the error.
+    pub fn out_of_order(&mut self) -> Unproduced {
         self.refuse_standing(OUT_OF_ORDER)
     }
 
@@ -195,38 +191,44 @@ impl DerivedReads<'_, '_> {
     }
 
     fn check_range_writer(&mut self, writer: Option<SchemaAspectId>) -> Result<(), Unproduced> {
-        if let (Some(position), Some(output)) = (self.position, writer)
-            && self.point_phase(output)? >= position.phase()
+        if let Some(output) = writer
+            && !self.schema.completed_before(output, self.output)
         {
             return Err(self.out_of_order());
         }
         Ok(())
     }
 
-    /// The last rank of `writer` that a probe may show. Lower ranks of the
-    /// reader's own stage have settled. Its siblings may still be running.
     fn settled_ranks(
         &mut self,
         writer: SchemaAspectId,
         earlier: bool,
     ) -> Result<Option<u64>, Unproduced> {
-        match (self.position, self.schema.phase(writer)) {
-            (Some(Position::Ranked { rank, stage }), Some(Phase::Ranked(at)))
-                if earlier || at == stage =>
-            {
-                return Ok(rank.checked_sub(1));
-            }
-            (None, Some(Phase::Ranked(_))) => {}
-            // An unordered writer must not read an index that it, or a
-            // writer it cannot be ordered against, is still building.
-            (None, _) => {
-                let this = self.schema.producer(self.output);
-                if this.is_some_and(|(_, d)| !d.emits.is_empty()) {
-                    return Err(self.out_of_order());
-                }
-            }
-            (Some(_), _) => self.check_range_writer(Some(writer))?,
+        let Some(position) = self.position else {
+            self.check_range_writer(Some(writer))?;
+            return Ok(Some(u64::MAX));
+        };
+        if !self.schema.same_rank_root(writer, self.output)
+            && self.schema.completed_before(writer, self.output)
+        {
+            return Ok(Some(u64::MAX));
         }
+        if let Some(level) = self.schema.ranked_stage(writer) {
+            if earlier || level == position.level {
+                return Ok(position.rank.checked_sub(1));
+            }
+            if level < position.level
+                && (self.schema.completed_before(writer, self.output)
+                    || self
+                        .schema
+                        .producer(writer)
+                        .zip(self.schema.producer(self.output))
+                        .is_some_and(|((_, a), (_, b))| a.group == b.group))
+            {
+                return Ok(Some(position.rank));
+            }
+        }
+        self.check_range_writer(Some(writer))?;
         Ok(Some(u64::MAX))
     }
 
@@ -313,9 +315,18 @@ impl DerivedReads<'_, '_> {
             return Err(Unproduced::refused("probe requires its index"));
         }
         let mut limit = match self.position {
-            Some(Position::Ranked { rank, .. }) => rank.checked_sub(u64::from(earlier)),
-            None | Some(Position::Terminal(_)) if earlier => return Err(self.out_of_order()),
-            None | Some(Position::Terminal(_)) => Some(u64::MAX),
+            Some(Position { .. })
+                if !earlier
+                    && self.schema.emitter(table).is_some_and(|writer| {
+                        self.schema.completed_before(writer, self.output)
+                            && !self.schema.same_rank_root(writer, self.output)
+                    }) =>
+            {
+                Some(u64::MAX)
+            }
+            Some(Position { rank, .. }) => rank.checked_sub(u64::from(earlier)),
+            None if earlier => return Err(self.out_of_order()),
+            None => Some(u64::MAX),
         };
         // A physical key may itself be a settled scalar, or a fixed
         // projection over several such outputs. Each bounds the prefix.
@@ -334,11 +345,22 @@ impl DerivedReads<'_, '_> {
                     limit = limit.min(self.settled_ranks(input.output, earlier)?)
                 }
                 Order::Unranked if input.fixed.is_some() => {}
-                Order::Unranked | Order::Index(_) => return Err(self.out_of_order()),
+                Order::Unranked | Order::Index(_) => self.check_range_writer(Some(output))?,
             }
         }
         if let Some(writer) = self.schema.emitter(table) {
             limit = limit.min(self.settled_ranks(writer, earlier)?);
+        }
+        // Same-level probes are inherently strict. An ordinary probe over a
+        // lower level may include this rank and cannot use a strict declaration.
+        if let (Some(position), Some(last)) = (self.position, limit)
+            && last >= position.rank
+            && self
+                .schema
+                .producer(self.output)
+                .is_some_and(|(_, d)| d.strict(crate::Observed::Index(aspect)))
+        {
+            return Err(self.out_of_order());
         }
         let disclosed = self.subject_discloser()? == Some(owner);
         let probe = self

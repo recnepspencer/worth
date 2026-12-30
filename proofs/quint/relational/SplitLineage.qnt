@@ -52,6 +52,11 @@
 // Unmodeled Rust paths include import, merges, nested splits, consumed
 // descendants, renewable ordinal allocation, disclosure changes, persistence,
 // more than two claimants and other wave schedules. Reset in replay opens a new Home.
+// The ITF replay compares committed outcomes. In the Storage fixture,
+// Pack supplies Holds to Stow, so the inferred schedule runs Stow once
+// after Pack closes. The model also explores tentative plans before the
+// final plan. Those intermediate reservations are model states only in
+// these scenarios. The Rust replay checks the final identities and refusals.
 // ITF trace split_lineage.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/keyed_outputs/cross_subject_names/quint_traces.rs::split_lineage_matches_committed_lives

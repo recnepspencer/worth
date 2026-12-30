@@ -26,6 +26,7 @@ mod idempotency;
 mod mint_order;
 mod name_batch;
 mod posture;
+mod settlement;
 mod spill;
 mod split_lineage;
 
@@ -39,6 +40,7 @@ pub(crate) use idempotency::{
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
 pub(crate) use name_batch::admit_entity_batch;
 pub(crate) use posture::{reach_step, window, Window};
+pub(crate) use settlement::{population_ready, strict_input};
 pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
 };

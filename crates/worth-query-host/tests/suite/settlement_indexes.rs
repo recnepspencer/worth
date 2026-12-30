@@ -58,7 +58,7 @@ pub struct Starts;
 pub struct Areas;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.assign",evaluation=fresh,output=u64,reads(Booking,Span),required,
- emits(Span,Marker),rank=Booking::POSITION,owner=Booking::TRACK, after(Early))]
+ emits(Span,Marker),rank=Booking::POSITION,owner=Booking::TRACK, uses(Early))]
 pub struct Assign;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.early",evaluation=fresh,output=u64,reads(Booking), reads_earlier(Span),required,
@@ -72,7 +72,7 @@ pub struct Check;
 #[worth(producer="timetable.resolve",evaluation=fresh,output=Vec<u64>,reads(Marker,Span),required)]
 pub struct Resolve;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.total",evaluation=fresh,output=u64,reads(Marker),required)]
+#[worth(producer="timetable.total",evaluation=fresh,output=u64,reads(Marker),required,uses(Resolve))]
 pub struct Total;
 #[derive(WorthAction)]
 #[worth(action = "timetable.edit", writes(Booking, Track))]
@@ -98,6 +98,7 @@ mod linked_spans;
 mod ownership;
 mod post_terminal;
 mod scalar_cutoff;
+mod settlement_plan;
 mod sibling_stages;
 mod strict_prefix;
 mod subscriptions;
@@ -433,7 +434,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     assert_eq!(
         phases.iter().map(Vec::len).collect::<Vec<_>>(),
         // Base, two drags, adoption, undo/redo and cold reopen.
-        [9, 2, 3, 0, 0, 0],
+        [8, 2, 3, 0, 0, 0],
         "{phases:?}"
     );
 }

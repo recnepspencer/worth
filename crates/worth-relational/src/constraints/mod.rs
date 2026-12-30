@@ -41,7 +41,7 @@ pub use approvals::{approval_key, program_nonce_key};
 pub(crate) use authority::{author_link, membership_key, principal_cell, Resolved};
 pub use authority::{nonce_key, principal_key, Facts};
 pub(crate) use authority_lanes::Lanes;
-pub use authority_lanes::{AuthorityLanes, Lane, Reach};
+pub use authority_lanes::{AuthorityLanes, GrantReach, Lane};
 pub use branch_plane::ForkGrantCeiling;
 pub(crate) use branch_plane::{approval_groups_key, drop_plane, stored_protection};
 pub use branch_plane::{decode_approval_groups, fork_plane, protection_key};

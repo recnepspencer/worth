@@ -7,14 +7,6 @@ use std::collections::{btree_map::Entry, BTreeMap};
 use std::sync::Arc;
 use worth_id::{SchemaAspectId, TableId};
 
-/// When a producer's output settles. Every rank of every ranked stage
-/// settles before the first terminal stage.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub(super) enum Phase {
-    Ranked(u16),
-    Terminal(u16),
-}
-
 impl super::Schema {
     pub(crate) fn has_rank_parents(&self) -> bool {
         !self.0.rank_parents.is_empty()
@@ -52,13 +44,6 @@ fn local_orders(catalog: &mut Catalog) -> Result<BTreeMap<TableId, Vec<usize>>, 
         let output = aspect(&decl.output)?;
         let table = output.table();
         subjects.entry(table).or_default().push(n);
-        if decl.terminal.is_some()
-            && (!decl.keyed() || decl.fixed.is_some() || !matches!(decl.order, Order::Unranked))
-        {
-            return Err(Error::Schema(
-                "terminal rows require an unstaged keyed producer",
-            ));
-        }
         if let Order::Index(field) = decl.order {
             if catalog.classes.child(table).is_none()
                 || !stored(field, table)
@@ -119,10 +104,10 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
     let mut pending: Vec<_> = subjects
         .keys()
         .filter(|t| !catalog.emitted.contains_key(t))
-        .map(|&table| (table, Order::Unranked, None))
+        .map(|&table| (table, Order::Unranked))
         .collect();
     let mut projections = Vec::new();
-    while let Some((table, parent, terminal_parent)) = pending.pop() {
+    while let Some((table, parent)) = pending.pop() {
         let Some(outputs) = subjects.get(&table) else {
             continue;
         };
@@ -131,20 +116,6 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                 .derived
                 .get_mut(n)
                 .ok_or(Error::Schema("unknown writer"))?;
-            if decl.keyed() && terminal_parent.is_some() && decl.terminal <= terminal_parent {
-                return Err(Error::Schema(
-                    "a writer on a terminal row requires a later terminal stage",
-                ));
-            }
-            if decl.terminal.is_some()
-                && terminal_parent.is_none()
-                && catalog.emitted.contains_key(&table)
-                && !matches!(parent, Order::Ranked { .. })
-            {
-                return Err(Error::Schema(
-                    "terminal subjects require a ranked emitting writer",
-                ));
-            }
             let mut next = if catalog.emitted.contains_key(&table) {
                 inherit(decl, parent, catalog.ranks.get(&table).copied())?
             } else {
@@ -171,18 +142,13 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
                     .and_then(|c| c.reference)
                     .ok_or(Error::Schema("missing rank root disclosure owner"))?;
             }
-            if let Order::Ranked { field, stage, .. } = next {
-                catalog.phases.insert(decl.output, Phase::Ranked(stage));
-                if let Entry::Vacant(slot) = catalog.ranks.entry(table) {
-                    slot.insert(field);
-                    projections.push(DerivedDecl::inherited_index(table, field));
-                }
+            if let Order::Ranked { field, .. } = next
+                && let Entry::Vacant(slot) = catalog.ranks.entry(table)
+            {
+                slot.insert(field);
+                projections.push(DerivedDecl::inherited_index(table, field));
             }
-            if let Some(stage) = decl.terminal {
-                let phase = Phase::Terminal(stage);
-                catalog.phases.insert(decl.output, phase);
-            }
-            pending.extend(decl.emits.iter().map(|&child| (child, next, decl.terminal)));
+            pending.extend(decl.emits.iter().map(|&child| (child, next)));
         }
     }
     for (aspect, index) in projections {
@@ -197,8 +163,7 @@ pub(super) fn bind(catalog: &mut Catalog) -> Result<(), Error> {
     Ok(())
 }
 
-/// Only ordinary keyed writers inherit the next stage. Terminal readers
-/// keep the root provenance of their subjects without a rank ceiling.
+/// An explicitly ranked child must use its emitting root.
 fn inherit(
     decl: &mut DerivedDecl,
     parent: Order,
@@ -222,14 +187,10 @@ fn inherit(
                 return Err(Error::Schema("expected the rank of the emitting root"));
             }
         }
-        Order::Unranked if decl.keyed() && decl.terminal.is_none() => {}
+        Order::Unranked if decl.fixed.is_some() => {}
         Order::Unranked | Order::Index(_) => return Ok(decl.order),
     }
-    decl.order = Order::Ranked {
-        field,
-        owner,
-        stage: 0,
-    };
+    decl.order = Order::Ranked { field, owner };
     Ok(decl.order)
 }
 

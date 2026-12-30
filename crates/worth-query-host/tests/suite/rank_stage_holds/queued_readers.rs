@@ -136,16 +136,26 @@ fn schema(schedule: Schedule) -> Schema {
             field: 0,
         })
         .partition_index(MEASURE, OWNER)
-        .derived(measure.ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(measure.ranked(RANK, OWNER).observes(
+            worth_relational::Observed::Names(SHAVING),
+            worth_relational::Reach::EarlierRanks,
+        ))
         .derived(
             plane
                 .emits(SHAVING)
                 .disclosed_emission(SHAVING, PARENT)
                 .emits_link(CURL)
-                .ranked_auto(RANK, OWNER, &[], &[MEASURE])
+                .ranked(RANK, OWNER)
+                .observes(
+                    worth_relational::Observed::Index(MEASURE),
+                    worth_relational::Reach::Settled,
+                )
                 .reads_indexes(),
         )
-        .derived(inspect.ranked_auto(RANK, OWNER, &[], &[PLANE]))
+        .derived(inspect.ranked(RANK, OWNER).observes(
+            worth_relational::Observed::Names(SHAVING),
+            worth_relational::Reach::Settled,
+        ))
         .build()
         .unwrap()
 }
@@ -183,10 +193,9 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
         let report = prepared.take_details().0;
         assert!(report.dag_waves > 0);
         if schedule == Schedule::Authored && lsn == 2 {
-            // Measure and the woken Plane run as one root. A hold either
-            // cuts that wave short before Inspect or stops the next wave
-            // before Measure starts. Only the resumed reader adds a wave.
-            assert_eq!((report.dag_waves, report.dag_nodes_executed), (2, 2));
+            // Measure publishes its index, Plane retires the name, and only
+            // then can the queued reader consume the retirement.
+            assert_eq!((report.dag_waves, report.dag_nodes_executed), (3, 3));
         }
         Arc::new(next)
     };

@@ -458,6 +458,38 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
 }
 
 #[test]
+fn a_new_standing_waits_for_the_parcel_writer_to_finish_retiring_its_target() {
+    let home = open(&RamDisk::new(), &Arc::default());
+    let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+    let supplier = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+    let buyer = act(&s, |d| d.insert(Warehouse { revision: 1 }));
+    let rack = shelf(&s, supplier, "whole=first");
+    let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
+    let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
+    let (order, receipt) = s
+        .act::<Stock, _>(Run::Fresh, s.principal(), None, |d| {
+            let order = d.insert(
+                NewOrder {
+                    buyer,
+                    supplier,
+                    item,
+                }
+                .build()?,
+            )?;
+            d.set(rack, Shelf::PARCELS, text(""))?;
+            Ok(order)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        s.pin().unwrap().view(order).unwrap().state,
+        NameStanding::Retired
+    );
+    // Place once, then the standing once, without an opening-head evaluation.
+    assert_eq!(receipt.derived().evaluated, 2);
+}
+
+#[test]
 fn two_buyers_follow_the_destination_holder_after_independent_emission() {
     use worth_query_host::Picked;
     let home = open(&RamDisk::new(), &Arc::default());

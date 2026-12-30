@@ -164,6 +164,7 @@ pub(super) struct Pool {
 
 impl Pending {
     pub(super) fn plan(&mut self, (writer, rank): (RowKey, u64), owner: EntityId, set: Set) {
+        self.outputs.insert(writer.aspect());
         let pool = self.pools.entry((writer.aspect(), owner)).or_default();
         pool.plans.insert(writer.entity(), set);
         pool.ranks.insert(writer.entity(), rank);

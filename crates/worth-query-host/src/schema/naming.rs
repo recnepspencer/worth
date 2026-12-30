@@ -37,7 +37,7 @@ pub(super) fn lower_standings(
     mut builder: worth_relational::SchemaBuilder,
 ) -> Result<worth_relational::SchemaBuilder, Error> {
     use worth_query_decl::{FieldType, NameStanding};
-    use worth_relational::{DerivedDecl, DerivedOutput, ResolvedName, Unproduced};
+    use worth_relational::{DerivedDecl, DerivedOutput, Observed, Reach, ResolvedName, Unproduced};
     use worth_value::Value;
 
     for layout in layouts.values() {
@@ -61,14 +61,14 @@ pub(super) fn lower_standings(
                 })?;
             let input = layout.aspect_of(source)?;
             let aspect = layout.aspect_of(standing_slot)?;
+            let named = layouts
+                .values()
+                .find(|other| other.name == decl.entity())
+                .ok_or(Error::Undeclared {
+                    name: decl.entity(),
+                })?;
             let link = if let Some(at) = within {
-                let target = layouts
-                    .values()
-                    .find(|other| other.name == decl.entity())
-                    .ok_or(Error::Undeclared {
-                        name: decl.entity(),
-                    })?;
-                let released = target
+                let released = named
                     .fields
                     .iter()
                     .position(|f| f.is_public_projection() && !f.shape().is_optional())
@@ -77,7 +77,7 @@ pub(super) fn lower_standings(
                     })?;
                 let owner = layout.aspect_of(at)?;
                 builder = builder.pick_within(input, aspect, owner);
-                Some((owner, target.aspect_of(released)?))
+                Some((owner, named.aspect_of(released)?))
             } else {
                 None
             };
@@ -126,7 +126,7 @@ pub(super) fn lower_standings(
             if let Some(super::ClassSide::Child { via, .. }) = layout.class {
                 builder = builder.partition_index(aspect, layout.aspect_of(via)?);
             }
-            builder = builder.derived(DerivedDecl::tracked(aspect, move |reads, row| {
+            let standing = DerivedDecl::tracked(aspect, move |reads, row| {
                 let cell = reads.get(row, input)?;
                 let Some([Value::Name(name)]) = cell.as_deref() else {
                     if optional && cell.as_deref().is_none_or(<[_]>::is_empty) {
@@ -146,7 +146,11 @@ pub(super) fn lower_standings(
                     .to_value()
                     .map_err(|e| Unproduced::refused(e.to_string()))?;
                 Ok(DerivedOutput::Inline(vec![value]))
-            }));
+            });
+            // The name gate can change when its writer closes, including
+            // when the last holder leaves and there is no row left to read.
+            builder =
+                builder.derived(standing.observes(Observed::Names(named.table), Reach::Settled));
         }
     }
     Ok(builder)

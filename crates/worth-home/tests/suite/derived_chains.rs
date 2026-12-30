@@ -182,6 +182,25 @@ fn a_cycle_through_derived_outputs_is_refused_and_leaves_the_branch_untouched() 
     assert_eq!(total(&home, links[2]), 9);
 }
 
+#[test]
+fn an_independent_answer_cannot_hide_a_cycle_in_the_same_wave() {
+    let home = chain_home();
+    let head = home.branch(MAIN).unwrap().head();
+    let result = home.act(MAIN, |tx| {
+        let a = LINKED.create(tx, 0, SCOPE)?;
+        let b = LINKED.create(tx, 0, SCOPE)?;
+        let independent = LINKED.create(tx, 0, SCOPE)?;
+        tx.put(independent, VALUE, int(7))?;
+        tx.put(a, PREVIOUS, vec![Value::Entity(b)])?;
+        tx.put(b, PREVIOUS, vec![Value::Entity(a)])
+    });
+    assert!(
+        matches!(result, Err(Error::DerivedCycle { output: TOTAL, .. })),
+        "{result:?}"
+    );
+    assert_eq!(home.branch(MAIN).unwrap().head(), head);
+}
+
 const WIDE: TableId = TableId::new(31);
 /// How many plain field aspects the wide table declares, past any one
 /// graph-wide bit mask.

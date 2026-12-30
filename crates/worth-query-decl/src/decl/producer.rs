@@ -85,7 +85,9 @@ pub struct ProducerDecl {
     earlier: &'static [&'static str],
     global: Option<&'static str>,
     footprint: Option<&'static str>,
+    departing: bool,
     upstream: &'static [&'static str],
+    prefix_outputs: &'static [&'static str],
     coupled: &'static [&'static str],
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
@@ -112,7 +114,9 @@ impl ProducerDecl {
             footprint: None,
             earlier: &[],
             global: None,
+            departing: false,
             upstream: &[],
+            prefix_outputs: &[],
             coupled: &[],
             reproducibility: Reproducibility::Exact,
             fresh_occurrence: false,
@@ -212,12 +216,11 @@ impl ProducerDecl {
     /// must share a disclosure owner. Siblings sort by identity within
     /// a rank and `earlier()` excludes that entire rank.
     ///
-    /// An emitted subject can name its root's fields directly. Its stage
-    /// follows its writer and declared inputs automatically. Register
-    /// it with `HomeBuilder::produce_terminal_rows` to see all settled ranks
-    /// instead. An indexed probe sees earlier stages through the subject's
-    /// own rank, and its own stage only for strictly lower ranks.
-    pub const fn ranked_auto<E, C: WorthEntity, O, const R: u16, const P: u16>(
+    /// An emitted subject can name its root's fields directly. Leave it
+    /// unranked to see all settled ranks. A ranked probe sees earlier
+    /// levels through the subject's rank and a recursive input only at
+    /// strictly lower ranks.
+    pub const fn ranked<E, C: WorthEntity, O, const R: u16, const P: u16>(
         self,
         rank: FieldRef<E, u64, R>,
         owner: FieldRef<C, O, P>,
@@ -289,9 +292,31 @@ impl ProducerDecl {
         self.footprint
     }
 
-    /// Additional same-item dependencies on scalar producer outputs.
-    pub const fn after(self, upstream: &'static [&'static str]) -> Self {
+    pub const fn reads_departing(self) -> Self {
+        Self {
+            departing: true,
+            ..self
+        }
+    }
+    pub const fn observes_departures(&self) -> bool {
+        self.departing
+    }
+    /// Scalar producer inputs.
+    pub const fn uses(self, upstream: &'static [&'static str]) -> Self {
         Self { upstream, ..self }
+    }
+
+    /// Outputs consumed only from strictly earlier ranks on this root.
+    pub const fn uses_earlier(self, prefix_outputs: &'static [&'static str]) -> Self {
+        assert!(self.rank.is_some(), "earlier outputs require rank");
+        Self {
+            prefix_outputs,
+            ..self
+        }
+    }
+
+    pub const fn earlier_outputs(&self) -> &'static [&'static str] {
+        self.prefix_outputs
     }
 
     pub const fn upstream(&self) -> &'static [&'static str] {
