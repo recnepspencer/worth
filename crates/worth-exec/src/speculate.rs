@@ -17,7 +17,7 @@ use crate::work::{Attempt, Spawner, Work};
 pub(crate) fn speculate<T, R, E, F>(
     items: &[T],
     map: &F,
-    helpers: &Helpers<'_>,
+    helpers: Helpers<'_>,
     allowance: Allowance,
     spawner: &Spawner,
     policy: ExecutionRequestPolicy,
@@ -52,15 +52,8 @@ where
             ran.push((index, attempt));
         }
     };
-    let mut others: Vec<_> = (0..helpers.count()).map(|_| Vec::new()).collect();
-    let caller = helpers.scope(|scope| {
-        for slot in &mut others {
-            scope.execute(|| *slot = helpers.help(run));
-        }
-        run()
-    });
     let mut speculated: Vec<Option<Attempt<R, E>>> = (0..items.len()).map(|_| None).collect();
-    for (index, attempt) in caller.into_iter().chain(others.into_iter().flatten()) {
+    for (index, attempt) in helpers.run(run) {
         // Every run claimed `index` through `items.get`, so the slot exists.
         if let Some(slot) = speculated.get_mut(index) {
             *slot = Some(attempt);

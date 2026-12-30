@@ -1,7 +1,7 @@
 //! Paged reverse-edge store implementing [`worth_signal::EdgeStore`] over
 //! `worth-ptree` trees. Each branch head keeps one paged store for point and
 //! range readers, index-region readers, and produced-key owners.
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use worth_id::EntityId;
 use worth_ptree::{
@@ -254,8 +254,12 @@ impl PagedEdgeStore {
     fn apply_range_changes(&mut self, mut reads: Vec<RangeChange<'_>>) -> Result<(), Error> {
         reads.sort_unstable();
         let mut edits = Vec::new();
+        let mut next = Vec::new();
+        // Blocks are disjoint. Flushing earlier blocks cannot introduce
+        // siblings for a later one outside the original index bounds.
+        let bounds = self.reverse.tree().summary();
         for block in reads.chunk_by(|a, b| (a.0, a.1, a.2, a.3) == (b.0, b.1, b.2, b.3)) {
-            self.replace_block(block, &mut edits)?;
+            self.replace_block(block, &bounds, &mut next, &mut edits)?;
             if edits.len() >= 16 * 1024 {
                 self.reverse = self.reverse.edit_batch(edits.drain(..))?;
             }
@@ -271,6 +275,8 @@ impl PagedEdgeStore {
     fn replace_block(
         &self,
         block: &[RangeChange<'_>],
+        bounds: &IntervalSummary<RowKey>,
+        next: &mut Vec<(RowKey, u64)>,
         edits: &mut Vec<IntervalEdit<RowKey, Readers>>,
     ) -> Result<(), Error> {
         let Some(&(low, entity, child, base, _, _)) = block.first() else {
@@ -282,23 +288,34 @@ impl PagedEdgeStore {
             base,
             bits,
         };
-        let mut next = BTreeMap::new();
+        next.clear();
         let mut changed = 0;
         for &(_, _, _, _, bit, high) in block {
             changed |= bit;
             if let Some(high) = high {
-                *next.entry(*high).or_default() |= bit;
+                next.push((*high, bit));
             }
         }
-        self.reverse.tree().visit(
-            (*low, key(0))..=(*low, key(u64::MAX)),
-            |_| true,
-            |(_, readers), high| {
-                edits.push(IntervalEdit::Remove(*readers, *low));
-                *next.entry(*high).or_default() |= readers.bits & !changed;
-            },
-        )?;
-        for (high, bits) in next {
+        if bounds.lowest().is_some_and(|first| first <= low)
+            && bounds.highest().is_some_and(|last| last >= low)
+        {
+            self.reverse.tree().visit(
+                (*low, key(0))..=(*low, key(u64::MAX)),
+                |_| true,
+                |(_, readers), high| {
+                    edits.push(IntervalEdit::Remove(*readers, *low));
+                    next.push((*high, readers.bits & !changed));
+                },
+            )?;
+        }
+        // Usually a single point. Coalesce siblings with the same high
+        // endpoint in one scratch buffer shared by all blocks.
+        next.sort_unstable();
+        for group in next.chunk_by(|a, b| a.0 == b.0) {
+            let Some(&(high, _)) = group.first() else {
+                continue;
+            };
+            let bits = group.iter().fold(0, |set, (_, mask)| set | mask);
             if bits != 0 {
                 edits.push(IntervalEdit::Put(key(bits), Interval::new(*low, high)?));
             }

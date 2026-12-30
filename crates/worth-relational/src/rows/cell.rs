@@ -328,7 +328,7 @@ impl Atom {
     }
 
     /// Transfer the fields when a point reader has finished with the stamp.
-    pub(super) fn into_cell(self) -> StoredCell {
+    pub(crate) fn into_cell(self) -> StoredCell {
         self.cell
     }
 

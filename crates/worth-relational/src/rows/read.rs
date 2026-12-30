@@ -112,7 +112,7 @@ impl<'a> RowCursor<'a> {
     }
 
     /// Adjacent output writes tend to sit together on one leaf.
-    pub(super) fn atom(&mut self, key: &RowKey) -> Result<Option<Atom>, Error> {
+    pub(crate) fn atom(&mut self, key: &RowKey) -> Result<Option<Atom>, Error> {
         if super::grants::partition(key).is_some()
             || (key.bundled() && key.item() != super::NO_ITEM)
         {

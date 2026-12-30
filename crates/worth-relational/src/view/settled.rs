@@ -1,10 +1,10 @@
 //! The head a sealed commit would publish, read before (and instead of)
 //! publishing it: its delta applied in memory to the root it began on.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
-pub(crate) type PreviewDiffs = RwLock<BTreeMap<CommitId, Arc<BTreeSet<crate::RowKey>>>>;
+pub(crate) type PreviewDiffs = RwLock<BTreeMap<CommitId, Arc<Vec<crate::RowKey>>>>;
 
 use worth_authz::Audience;
 

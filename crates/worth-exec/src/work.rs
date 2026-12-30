@@ -469,8 +469,8 @@ pub(crate) struct Spawner {
 }
 
 impl Spawner {
-    /// Ordered callbacks already run on a request worker. Further maps
-    /// stay there even if the outer batch left spare helpers.
+    /// Ordered callbacks already occupy a slot. Their own batches can
+    /// borrow helpers without seeking admission a second time.
     pub(crate) fn ordered_child(mut self) -> Self {
         self.in_ordered_batch = true;
         self

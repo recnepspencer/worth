@@ -77,7 +77,7 @@ impl Preview {
         let bounded = if routes.len() < changed.len() {
             routes
                 .iter()
-                .all(|(key, reads)| !changed.contains(key) || add(reads))
+                .all(|(key, reads)| changed.binary_search(key).is_err() || add(reads))
         } else {
             changed
                 .iter()

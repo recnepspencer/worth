@@ -295,3 +295,82 @@ fn a_scopes_own_stop_is_the_producers_to_handle_and_a_defect_to_pass_on() {
     assert_eq!(world.state(), before);
     world.load(2, None).unwrap();
 }
+
+#[test]
+fn a_settlement_helper_can_share_its_producers_work() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::sync::{Barrier, Condvar};
+    use std::thread;
+    use std::time::Duration;
+
+    let caller = thread::current().id();
+    let pair = Barrier::new(2);
+    let claimed = AtomicBool::new(false);
+    let running = AtomicUsize::new(0);
+    let peak = Arc::new(AtomicUsize::new(0));
+    let high = peak.clone();
+    let ids = Arc::new(Mutex::new(Vec::new()));
+    let seen = ids.clone();
+    let joined = Condvar::new();
+    let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
+    let (home, _) =
+        Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+            .produce::<Weigh>(move |reads, lot| {
+                let crates = reads.field(lot, Lot::CRATES)?;
+                // Neither side can consume both ready lots. The wave may
+                // also include other nodes, so both lots can be on helpers.
+                // Only one helper gets to run the heavy calculation.
+                pair.wait();
+                if thread::current().id() == caller || claimed.swap(true, Ordering::SeqCst) {
+                    return Ok(crates * 3);
+                }
+                Ok(reads.with_work(|_, work| {
+                    let values = work.map_ordered(&[1, 2], |_, &factor| {
+                        let mut threads = seen.lock().unwrap();
+                        threads.push(thread::current().id());
+                        let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                        high.fetch_max(now, Ordering::SeqCst);
+                        joined.notify_all();
+                        // Only an escape for a serial implementation. The oracle
+                        // below checks overlap and thread identity, never latency.
+                        let _joined = joined
+                            .wait_timeout_while(threads, Duration::from_secs(10), |ids| {
+                                ids.len() < 2
+                            })
+                            .unwrap();
+                        running.fetch_sub(1, Ordering::SeqCst);
+                        Ok::<_, worth_query_host::ExecError>(crates * factor)
+                    })?;
+                    assert_eq!(values, [crates, crates * 2]);
+                    Ok(values.into_iter().sum())
+                })?)
+            })
+            .recipe::<Manifest>(|_, _| panic!("settlement never asks for a manifest"))
+            .open()
+            .unwrap();
+    let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
+    let (lots, _) = session
+        .act::<Move, _>(Run::Fresh, session.principal(), None, |draft| {
+            [1, 2]
+                .into_iter()
+                .map(|code| {
+                    draft.insert(Lot {
+                        code,
+                        crates: code,
+                        routes: BTreeSet::from([ROUTE]),
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = session.pin().unwrap();
+    for (lot, weight) in lots.into_iter().zip([3, 6]) {
+        assert_eq!(pin.produced::<Weigh>(lot).unwrap(), Some(weight));
+    }
+    let threads = ids.lock().unwrap();
+    assert_eq!(peak.load(Ordering::SeqCst), 2, "{threads:?}");
+    assert_eq!(threads.len(), 2);
+    assert!(!threads.contains(&caller));
+    assert_ne!(threads[0], threads[1]);
+}

@@ -315,51 +315,56 @@ impl RowSpace {
     ) -> Result<(Vec<RowDiffed>, usize), Error> {
         let mut found = Vec::new();
         let mut corrupt = None;
-        let entered =
-            self.0.diff(&after.0, |key, before, now| {
-                if !key.bundled() {
-                    match (as_cell(before), as_cell(now)) {
-                        (Ok(before), Ok(after)) => found.push(RowDiffed {
-                            key: *key,
-                            before,
-                            after,
-                        }),
-                        (Err(error), _) | (_, Err(error)) => {
-                            corrupt.get_or_insert(error);
-                        }
-                    }
-                    return;
-                }
-                match (as_bundle(before), as_bundle(now)) {
-                    (Ok(before), Ok(now)) => {
-                        let changed = bundle_diff(before.map(Arc::as_ref), now.map(Arc::as_ref));
-                        if include_bundle_stamps
-                            && changed.is_empty()
-                            && let (Some(old), Some(new)) = (before, now)
-                            && old.newest() != new.newest()
-                        {
-                            found.push(RowDiffed {
-                                key: *key,
-                                before: None,
-                                after: None,
-                            });
-                        }
-                        found.extend(changed.into_iter().map(|(aspect, before, after)| {
-                            RowDiffed {
-                                key: aspect_of(key, aspect),
-                                before,
-                                after,
-                            }
-                        }));
-                    }
+        let entered = self.0.diff(&after.0, |key, before, now| {
+            if !key.bundled() {
+                match (as_cell(before), as_cell(now)) {
+                    (Ok(before), Ok(after)) => found.push(RowDiffed {
+                        key: *key,
+                        before,
+                        after,
+                    }),
                     (Err(error), _) | (_, Err(error)) => {
                         corrupt.get_or_insert(error);
                     }
                 }
-            })?;
+                return;
+            }
+            match (as_bundle(before), as_bundle(now)) {
+                (Ok(before), Ok(now)) => {
+                    let start = found.len();
+                    bundle_diff(
+                        before.map(Arc::as_ref),
+                        now.map(Arc::as_ref),
+                        |aspect, before, after| {
+                            found.push(RowDiffed {
+                                key: aspect_of(key, aspect),
+                                before,
+                                after,
+                            });
+                        },
+                    );
+                    if include_bundle_stamps
+                        && found.len() == start
+                        && let (Some(old), Some(new)) = (before, now)
+                        && old.newest() != new.newest()
+                    {
+                        found.push(RowDiffed {
+                            key: *key,
+                            before: None,
+                            after: None,
+                        });
+                    }
+                }
+                (Err(error), _) | (_, Err(error)) => {
+                    corrupt.get_or_insert(error);
+                }
+            }
+        })?;
         for row in &mut found {
             for atom in [&mut row.before, &mut row.after].into_iter().flatten() {
-                *atom = Atom::read(&row.key, (atom.stamp(), atom.cell()), self.pages())?;
+                if atom.cell().cold() {
+                    *atom = Atom::read(&row.key, (atom.stamp(), atom.cell()), self.pages())?;
+                }
             }
         }
         corrupt.map_or(Ok((found, entered)), Err)
