@@ -1,9 +1,7 @@
 //! Feature authority follows a replacement only where it was inherited.
-use super::plugin_world::{
-    key, spec, OrderRef, Request, SyncOrder, Test, World, ERP, LEASE, SHIPPING,
-};
-use worth_jobs::{enqueue, Error, JobAuthority, JobOptions, PluginHost, PluginManifest};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, Run, MAIN};
+use super::plugin_world::{key, spec, SyncOrder, Test, World, ERP, SHIPPING};
+use worth_jobs::{Error, JobAuthority, PluginHost, PluginManifest};
+use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
 
 #[test]
 fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
@@ -37,17 +35,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
         let principal = erp.installed.principal();
         let (mut worker, leases, _) = w.workers(&erp, &ship)?;
         let mut dispatch = |order| -> Test<_> {
-            let options = JobOptions {
-                authority: JobAuthority::Workload(principal),
-                timeout: LEASE,
-                max_attempts: 3,
-            };
-            let job = owner
-                .try_act::<Request, _, Error>(Run::Fresh, w.owner, None, |d| {
-                    enqueue::<SyncOrder>(d, &OrderRef { order }, options)
-                })?
-                .executed()?
-                .0;
+            let job = w.ask::<SyncOrder>(&owner, JobAuthority::Workload(principal), order)?;
             worker.drain_due()?;
             let status = w.jobs.status(&w.home.session(w.owner)?, job)?;
             Ok(leases
@@ -56,7 +44,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
         };
         let order = 2 * round + 1;
         let lease = dispatch(order)?;
-        assert_eq!(w.complete::<SyncOrder>(&lease, order, 1)?.origin, feature);
+        assert_eq!(w.complete::<SyncOrder>(&lease, 1)?.origin, feature);
         if round > 0 {
             let held = w.home.govern_read(|tx| tx.grants_held_by(principal))?;
             assert!(held
@@ -96,7 +84,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
             .iter()
             .all(|g| g.target() != GrantTarget::Branch(feature)));
         assert!(matches!(
-            w.complete::<SyncOrder>(&stale, order + 1, 1),
+            w.complete::<SyncOrder>(&stale, 1),
             Err(Error::JobEnded)
         ));
     }

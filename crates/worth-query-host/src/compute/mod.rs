@@ -6,6 +6,7 @@ use worth_exec::{
     ExecutionRequestPolicy, Work, WorkLedger,
 };
 
+use crate::error::check_stop;
 use crate::home::Core;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
@@ -69,15 +70,6 @@ pub fn detached_compute<R>(
     let answer = run(&work);
     check_stop(&work)?;
     Ok((answer?, work.ledger()))
-}
-
-fn check_stop(work: &Work) -> Result<(), Error> {
-    // Every charge checkpoints first. A ceiling already reached
-    // therefore precedes any cancellation observed here.
-    if let Some(stop) = work.exceeded() {
-        return Err(stop.into());
-    }
-    Ok(work.checkpoint()?)
 }
 
 impl Core {
@@ -165,19 +157,5 @@ impl<P> JobContext<'_, P> {
         P: worth_query_decl::Declares<worth_query_decl::Producer, W>,
     {
         self.snapshot().ask_under::<W>(question, self.work())
-    }
-}
-
-impl<P: worth_query_decl::WorthProgram, A> crate::Draft<'_, P, A> {
-    /// Run structural admission under the home's managed job ceiling.
-    /// A swallowed stop still outranks the checker result.
-    pub fn check_admission<E: From<Error>>(
-        &self,
-        check: impl FnOnce(&crate::Work) -> Result<(), E>,
-    ) -> Result<(), E> {
-        let work = self.admission_work();
-        let answer = check(&work);
-        check_stop(&work)?;
-        answer
     }
 }

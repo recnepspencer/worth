@@ -1,30 +1,75 @@
 //! Enumerate actual mutations, including ticket writes, WAL appends and syncs.
 //! The oracle derives every expected coordinate and byte from the input count.
-use super::world::{config, enroll, Attach, Custody, Desk, People, Request, HOME, SCOPE};
+use super::world::{config, desk, enroll, Custody, Desk, Edit, People, Request, HOME, SCOPE};
+use dst_court::Rng;
 use std::{
     sync::{mpsc, Arc},
     time::Duration,
 };
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, FamilyJob, FamilyLimits, FamilyManifest, JobAuthority, JobHost,
-    JobLeaseToken, JobLimits, JobOptions, JobStatus, Parts, ReadPin, WorthJob,
+    dispatch, AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
+    JobOptions, JobStatus, Parts, ReadPin, WorthJob,
 };
-use worth_query_decl::{BlobField, EntityRef, WorthQuery, WorthSchema};
+use worth_query_decl::{
+    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, WorthProducer,
+    WorthQuery, WorthSchema,
+};
 use worth_query_host::{
-    ArchivePlan, BackupArchive, BackupRequest, CursorKey, Home, HomeConfig, HomeId, ManualClock,
-    PinnedSnapshot, PurposeId, RamDisk, RamMedia, ReclaimLimits, RecoveryLimits, Run, ScopeKey,
-    Timestamp,
+    AnswerQuestion, AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined,
+    CursorKey, HomeConfig, HomeId, ManualClock, PinnedSnapshot, PurposeId, RamDisk, RamMedia,
+    ReclaimLimits, RecoveryLimits, Run, Standing, Timestamp,
 };
 use worth_store::{FaultEffect, FaultPlan, StoreConfig};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+/// What a mesh is asked about: how many blocks it is to have.
 #[derive(WorthSchema)]
-#[worth(entity = "desk.mesh", family = Block)]
-pub struct Mesh {
-    pub manifest: FamilyManifest,
-    pub active: bool,
+#[worth(entity = "desk.model")]
+pub struct Model {
     pub count: u32,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+#[worth(namespace = "desk.mesh_refusal")]
+pub enum Miscounted {
+    #[worth(say = "{told} blocks were told, not the {asked} asked for")]
+    Blocks { asked: u32, told: u32 },
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "desk.grid", evaluation = fresh, reads(Model::COUNT), memo(Model::COUNT),
+        output = u32, refusal = Miscounted)]
+pub struct Grid;
+
+impl AnswerQuestion<Desk> for Grid {
+    type Subject = Model;
+
+    fn evaluate(
+        reads: &Confined<'_, Desk>,
+        model: EntityRef<Model>,
+    ) -> Result<u32, worth_query_host::Error> {
+        let count = reads.field(model, Model::COUNT)?.present();
+        count.ok_or(worth_query_host::Error::NotFound(model.id()))
+    }
+}
+
+/// The check of a mesh: its worker tells back the count it was asked for.
+pub fn solved(asked: u32, told: u32) -> Result<(), AnswerRejection<Miscounted>> {
+    if asked != told {
+        return Err(AnswerRejection::refused(Miscounted::Blocks { asked, told }));
+    }
+    Ok(())
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "desk.mesh", answers = Grid)]
+pub struct Mesh {
+    pub model: EntityRef<Model>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Grid>,
+    #[worth(answer = job)]
+    pub count: Option<u32>,
 }
 
 #[derive(WorthSchema)]
@@ -35,11 +80,21 @@ pub struct Block {
     pub region: u32,
     pub nodes: u64,
     #[worth(payload)]
-    pub field: BlobField<u64>,
+    pub field: Option<BlobField<u64>>,
+}
+
+impl FamilyAnswer for Mesh {
+    type Part = Block;
+
+    fn layout(count: &u32) -> Result<Vec<PartLayout<Block>>, worth_query_decl::Error> {
+        Ok((0..*count)
+            .map(|i| ((i / 8, i % 8), (u64::from(i) + 10,)))
+            .collect())
+    }
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.meshes", from = Mesh, ability = Read, order_by(count))]
+#[worth(query = "desk.meshes", from = Mesh, ability = Read, order_by(model))]
 pub struct Meshes;
 #[derive(WorthQuery)]
 #[worth(query = "desk.blocks", from = Block, ability = Read, order_by(step, region))]
@@ -51,9 +106,9 @@ impl WorthJob for Solve {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = PurposeId::new(7);
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    const MAX_BLOB_CHUNK_BYTES: usize = 65536;
     const LIMITS: JobLimits = JobLimits {
         max_staged_blobs: 40,
+        max_upload_bytes: 65536,
         family: Some(FamilyLimits {
             max_parts: 340,
             max_part_bytes: 16,
@@ -61,31 +116,7 @@ impl WorthJob for Solve {
         }),
         ..JobLimits::DEFAULT
     };
-    type Input = u32;
-    type Output = u32;
-    type Admit = Attach;
-}
-
-impl FamilyJob for Solve {
     type Answer = Mesh;
-    fn scope(_: &u32) -> ScopeKey {
-        SCOPE
-    }
-    fn layout(count: &u32) -> Result<Vec<((u32, u32), (u64,))>, Error> {
-        Ok((0..*count)
-            .map(|i| ((i / 8, i % 8), (u64::from(i) + 10,)))
-            .collect())
-    }
-    fn answer(input: &u32, count: &u32, manifest: FamilyManifest) -> Result<Mesh, Error> {
-        if input != count {
-            return Err(Error::PartsMismatch);
-        }
-        Ok(Mesh {
-            manifest,
-            active: true,
-            count: *count,
-        })
-    }
 }
 
 struct Case {
@@ -105,7 +136,7 @@ impl Case {
             clock.clone(),
             CursorKey::new([7; 32]),
         );
-        let (home, _) = Home::<Desk>::open(RamMedia::with_faults(&disk, plan), cfg)?;
+        let (home, _) = desk(RamMedia::with_faults(&disk, plan), cfg).open()?;
         let people = enroll(&home);
         let custody = Custody::new();
         let jobs = JobHost::open(home, custody.signer())?;
@@ -126,9 +157,17 @@ impl Case {
         };
         let home = self.jobs.home();
         let actor = self.people.clerk;
-        home.session(actor)?
-            .try_act::<Request, _, Error>(Run::Fresh, actor, None, |d| {
-                enqueue::<Solve>(d, &n, options)
+        let session = home.session(actor)?;
+        let model = session
+            .act::<Edit, _>(Run::Fresh, actor, None, |d| {
+                d.in_scope(SCOPE).insert(Model { count: n })
+            })?
+            .executed()?
+            .0;
+        session
+            .try_act::<Request, _, Error>(Run::Fresh, model.id(), None, |d| {
+                let asked = d.ask::<Mesh>(model)?;
+                dispatch::<Solve>(d, &asked, options)
             })?
             .executed()?;
         let (send, recv) = mpsc::channel();
@@ -165,7 +204,7 @@ impl Case {
     fn reopen(self) -> Test<Self> {
         drop(self.jobs);
         self.disk.crash();
-        let (home, _) = Home::<Desk>::open(RamMedia::new(&self.disk), config(HOME, &self.clock))?;
+        let (home, _) = desk(RamMedia::new(&self.disk), config(HOME, &self.clock)).open()?;
         let jobs = JobHost::open(home, self.custody.signer())?;
         Ok(Self { jobs, ..self })
     }
@@ -175,14 +214,26 @@ impl Case {
     }
 }
 
+/// The one mesh solved, whose question still stands, and its count.
+fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
+    let mut landed = Vec::new();
+    for row in pin.query_all(Meshes)? {
+        let row = row.id()?;
+        if let Some(Standing::Current(found)) = pin.standing(row)? {
+            landed.push((row, *found.value()));
+        }
+    }
+    assert!(landed.len() < 2, "one mesh was asked for");
+    Ok(landed.pop())
+}
+
 fn verify(pin: &PinnedSnapshot<Desk>, n: u32) -> Test {
-    let meshes = pin.query_all(Meshes)?;
-    assert_eq!(meshes.len(), usize::from(n != 0));
+    let landed = mesh(pin)?;
+    assert_eq!(landed.is_some(), n != 0);
     let blocks = pin.query_all(Blocks)?;
     assert_eq!(blocks.len(), n as usize);
-    if let Some(mesh) = meshes.first() {
-        let id = mesh.id()?;
-        assert_eq!(mesh.decode()?.count, n);
+    if let Some((id, count)) = landed {
+        assert_eq!(count, n);
         assert_eq!(pin.parts::<Block>(id, ..)?.len(), n as usize);
         for (i, block) in blocks.iter().enumerate() {
             let row = block.decode()?;
@@ -201,94 +252,108 @@ fn verify(pin: &PinnedSnapshot<Desk>, n: u32) -> Test {
 }
 
 #[test]
-fn every_upload_and_publication_cut_recovers_complete_or_empty_and_collects_orphans() -> Test {
-    for (n, per_pack, uploading) in [(3, 3, true), (40, 1, false), (257, 256, false)] {
-        let baseline = Case::new(FaultPlan::none())?;
-        let token = baseline.lease(n)?;
-        let start = baseline.mutations();
-        let parts = baseline.upload(&token, n, per_pack)?;
-        let staged = baseline.mutations();
-        baseline.jobs.complete_with::<Solve>(token, &n, parts)?;
-        let (before, after) = if uploading {
-            (start, staged)
-        } else {
-            (staged, baseline.mutations())
-        };
-        assert!(after > before);
-        drop(baseline);
-        let mut outcomes = [0; 2];
-        for cut in before + 1..=after {
-            for fault in [
-                FaultEffect::CrashBefore,
-                FaultEffect::CrashAfter,
-                FaultEffect::TornWrite { keep: 31 },
-            ] {
-                let case = Case::new(FaultPlan::crash_at_mutation(cut, fault))?;
-                let token = case.lease(n)?;
-                let job = token.job();
-                if uploading {
-                    assert_eq!(case.mutations(), before);
-                    drop(case.upload(&token, n, per_pack));
-                } else {
-                    let parts = case.upload(&token, n, per_pack)?;
-                    assert_eq!(case.mutations(), before);
-                    drop(case.jobs.complete_with::<Solve>(token, &n, parts));
-                }
-                assert_eq!(case.disk.crashes(), 1, "cut {cut}, {fault:?}");
-                let case = case.reopen()?;
-                let viewer = case.jobs.home().session(case.people.clerk)?;
-                let landed = matches!(case.jobs.status(&viewer, job)?, JobStatus::Completed { .. });
-                outcomes[usize::from(landed)] += 1;
-                let expected = if landed { n } else { 0 };
-                verify(&case.pin()?, expected)?;
-                case.clock.advance(Duration::from_secs(86401))?;
-                let storage = case.jobs.home().storage();
-                // Home expires custody in bounded batches. The ordinary effect
-                // probe then fences the expired attempt and clears its spilled
-                // upload directory, which is a live record until that fence.
-                for _ in 0..=n {
-                    if !storage
-                        .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
-                        .more_remaining
-                    {
-                        break;
-                    }
-                }
-                if !landed {
-                    case.jobs
-                        .serve::<Solve>(case.jobs.home().worker(), |_| Ok(()))?
-                        .build()?
-                        .drain_due()?;
-                    storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
-                }
-                let scrub = storage.scrub_step(512)?;
-                assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
-                assert_eq!(
-                    scrub.chunks_checked,
-                    u64::from(expected),
-                    "cut {cut}, {fault:?}"
-                );
-                if landed {
-                    let pin = case.pin()?;
-                    let id = pin.query_all(Meshes)?[0].id()?;
-                    let reads = storage.blob_reads();
-                    assert_eq!(
-                        pin.part::<Block>(id, ((n - 1) / 8, (n - 1) % 8))?,
-                        u64::from(n) + 99
-                    );
-                    assert_eq!(storage.blob_reads() - reads, 1);
+fn every_upload_cut_recovers_empty_and_collects_orphans() -> Test {
+    cuts(3, 3, true)
+}
+
+#[test]
+fn every_publication_cut_recovers_every_pack_or_none_and_collects_orphans() -> Test {
+    cuts(40, 1, false)
+}
+
+#[test]
+fn every_publication_cut_of_a_spilled_directory_recovers_complete_or_empty() -> Test {
+    cuts(257, 256, false)
+}
+
+/// Loses power at every storage mutation of the upload of `n` parts, or of
+/// their publication, before it, after it and halfway through it.
+fn cuts(n: u32, per_pack: usize, uploading: bool) -> Test {
+    let baseline = Case::new(FaultPlan::none())?;
+    let token = baseline.lease(n)?;
+    let start = baseline.mutations();
+    let parts = baseline.upload(&token, n, per_pack)?;
+    let staged = baseline.mutations();
+    baseline.jobs.complete_with::<Solve>(token, &n, parts)?;
+    let (before, after) = if uploading {
+        (start, staged)
+    } else {
+        (staged, baseline.mutations())
+    };
+    assert!(after > before);
+    drop(baseline);
+    let mut outcomes = [0; 2];
+    for cut in before + 1..=after {
+        for fault in [
+            FaultEffect::CrashBefore,
+            FaultEffect::CrashAfter,
+            FaultEffect::TornWrite { keep: 31 },
+        ] {
+            let case = Case::new(FaultPlan::crash_at_mutation(cut, fault))?;
+            let token = case.lease(n)?;
+            let job = token.job();
+            if uploading {
+                assert_eq!(case.mutations(), before);
+                drop(case.upload(&token, n, per_pack));
+            } else {
+                let parts = case.upload(&token, n, per_pack)?;
+                assert_eq!(case.mutations(), before);
+                drop(case.jobs.complete_with::<Solve>(token, &n, parts));
+            }
+            assert_eq!(case.disk.crashes(), 1, "cut {cut}, {fault:?}");
+            let case = case.reopen()?;
+            let viewer = case.jobs.home().session(case.people.clerk)?;
+            let landed = matches!(case.jobs.status(&viewer, job)?, JobStatus::Completed { .. });
+            outcomes[usize::from(landed)] += 1;
+            let expected = if landed { n } else { 0 };
+            verify(&case.pin()?, expected)?;
+            case.clock.advance(Duration::from_secs(86401))?;
+            let storage = case.jobs.home().storage();
+            // Home expires custody in bounded batches. The ordinary effect
+            // probe then fences the expired attempt and clears its spilled
+            // upload directory, which is a live record until that fence.
+            for _ in 0..=n {
+                if !storage
+                    .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
+                    .more_remaining
+                {
+                    break;
                 }
             }
+            if !landed {
+                case.jobs
+                    .serve::<Solve>(case.jobs.home().worker(), |_| Ok(()))?
+                    .build()?
+                    .drain_due()?;
+                storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+            }
+            let scrub = storage.scrub_step(512)?;
+            assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
+            assert_eq!(
+                scrub.chunks_checked,
+                u64::from(expected),
+                "cut {cut}, {fault:?}"
+            );
+            if landed {
+                let pin = case.pin()?;
+                let (id, _) = mesh(&pin)?.ok_or("no mesh landed")?;
+                let reads = storage.blob_reads();
+                assert_eq!(
+                    pin.part::<Block>(id, ((n - 1) / 8, (n - 1) % 8))?,
+                    u64::from(n) + 99
+                );
+                assert_eq!(storage.blob_reads() - reads, 1);
+            }
         }
-        eprintln!(
-            "{n} parts, {} mutations, empty {}, complete {}",
-            after - before,
-            outcomes[0],
-            outcomes[1]
-        );
-        assert!(outcomes[0] > 0);
-        assert_eq!(outcomes[1] == 0, uploading);
     }
+    eprintln!(
+        "{n} parts, {} mutations, empty {}, complete {}",
+        after - before,
+        outcomes[0],
+        outcomes[1]
+    );
+    assert!(outcomes[0] > 0);
+    assert_eq!(outcomes[1] == 0, uploading);
     Ok(())
 }
 
@@ -356,7 +421,7 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
         let disk = RamDisk::new();
         let child = HomeId::from_bytes([90 + i; 16]);
         let builder = || {
-            Home::<Desk>::builder(RamMedia::new(&disk), config(child, &case.clock))
+            desk(RamMedia::new(&disk), config(child, &case.clock))
                 .recovery_source(HOME, request.deployment)
         };
         let (restored, _) = if i == 2 {
@@ -379,5 +444,51 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
     drop(coverage);
     drop(archive);
     std::fs::remove_dir_all(dir)?;
+    Ok(())
+}
+
+#[test]
+fn abandoned_uploads_are_collectable_after_refusal_expiry_or_cancellation() -> Test {
+    for seed in 1..=18 {
+        let mut rng = Rng::new(seed);
+        let case = Case::new(FaultPlan::none())?;
+        let count = 1 + rng.below(6) as u32;
+        let lease = case.lease(count)?;
+        let job = lease.job();
+        let parts = case.upload(&lease, count, 1)?;
+        case.clock
+            .advance(Duration::from_micros(rng.below(1_000_000)))?;
+        let storage = case.jobs.home().storage();
+        storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+        assert_eq!(storage.scrub_step(10)?.chunks_checked, u64::from(count));
+        let mut worker = case
+            .jobs
+            .serve::<Solve>(case.jobs.home().worker(), |_| Ok(()))?
+            .build()?;
+        let ends = match seed % 3 {
+            0 => {
+                let g = case.jobs.home().governance();
+                g.deactivate_principal(case.people.robot)?;
+                Error::JobEnded
+            }
+            1 => {
+                case.clock
+                    .advance(Duration::from_secs(130 + rng.below(10)))?;
+                worker.wake();
+                worker.drain_due()?;
+                Error::LeaseExpired
+            }
+            _ => {
+                case.jobs.cancel(case.people.clerk, job)?;
+                Error::JobEnded
+            }
+        };
+        let refused = case.jobs.complete_with::<Solve>(lease, &count, parts);
+        let refused = refused.expect_err("an abandoned attempt landed");
+        assert_eq!(refused.to_string(), ends.to_string(), "seed {seed}");
+        storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+        assert_eq!(storage.scrub_step(10)?.chunks_checked, 0, "seed {seed}");
+        verify(&case.pin()?, 0)?;
+    }
     Ok(())
 }

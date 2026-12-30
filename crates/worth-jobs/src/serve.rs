@@ -8,7 +8,7 @@
 //! attempt it closed or ended can record any more.
 use std::sync::Arc;
 
-use worth_query_decl::{Declares, Effect};
+use worth_query_decl::{Declares, Effect, QuestionOf};
 use worth_query_host::{
     Dispatch, DriverOutcome, HomeWorkerBuilder, PrincipalId, Probe, ReconcileOutcome,
 };
@@ -23,16 +23,17 @@ use crate::{Error, JobDispatch, JobHost, JobProgram, SignedJobLease, WorthJob};
 pub struct LeasedJob<J: WorthJob> {
     /// What the worker presents with its result.
     pub lease: SignedJobLease,
-    pub input: J::Input,
-    /// In enqueue order. The handles expose neither size nor digest.
+    /// The question's output, exactly as it was asked.
+    pub question: QuestionOf<J::Answer>,
+    /// One handle for each blob the question holds, in its encoding order.
     pub blobs: Vec<crate::JobInput>,
 }
 
 impl<P: JobProgram> JobHost<P> {
     /// Serves jobs of kind `J` on `worker`: each claimed dispatch issues
-    /// an attempt and hands its lease and input to `deliver`, which must
-    /// not block on the work itself. Refused for a staged kind whose
-    /// policy is invalid. Each origin decides quorum at admission.
+    /// an attempt and hands its lease and question to `deliver`, which must
+    /// not block on the work itself. Refused for a kind whose limits or
+    /// staging policy are invalid. Each origin decides quorum at admission.
     pub fn serve<'a, J: WorthJob>(
         &self,
         worker: HomeWorkerBuilder<'a, P>,
@@ -85,7 +86,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let inputs = record.intent().payload.inputs();
     if !inner
         .run(job)?
-        .matches_dispatch::<J>(job, message.input())?
+        .matches_dispatch::<J>(job, message.asked())?
     {
         return Ok(DriverOutcome::Failed);
     }
@@ -120,7 +121,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     .sign(&inner.signer)?;
     deliver(LeasedJob {
         lease,
-        input: message.input().clone(),
+        question: message.question()?,
         blobs: (0..u64::try_from(inputs.len()).map_err(|_| Error::Corrupt)?)
             .map(|index| crate::JobInput {
                 job: job.to_bytes(),
@@ -139,7 +140,7 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     let (generation, job) = (probe.through_generation(), message.job());
     if !inner
         .run(job)?
-        .matches_dispatch::<J>(job, message.input())?
+        .matches_dispatch::<J>(job, message.asked())?
     {
         return Ok(ReconcileOutcome::ProvenNotExecuted);
     }

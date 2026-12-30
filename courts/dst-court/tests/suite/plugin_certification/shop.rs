@@ -1,5 +1,5 @@
-//! A shop's program: mirrored rows a plugin syncs by jobs and status
-//! events, and ledger rows in a vault no plugin is granted.
+//! A shop's program: items a plugin syncs by jobs, rows it mirrors from
+//! status events, and ledger rows in a vault no plugin is granted.
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,12 +9,12 @@ use worth_jobs::{
     WebhookReply, WebhookRouteSpec, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, EntityId, GrantTarget, HomeConfig, HomeId, KmsScope, LocalKmsProvider,
-    ManualClock, PurposeId, Rights, ScopeKey, MAIN,
+    Ability, AnswerQuestion, Confined, CursorKey, EntityId, GrantTarget, HomeConfig, HomeId,
+    KmsScope, LocalKmsProvider, ManualClock, PurposeId, Rights, ScopeKey, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding};
@@ -28,7 +28,7 @@ pub const SCOPE: ScopeKey = ScopeKey::__from_raw_storage(31);
 pub const VAULT: ScopeKey = ScopeKey::__from_raw_storage(32);
 pub const SYNC: PurposeId = PurposeId::new(41);
 pub const LEASE: Duration = Duration::from_secs(60);
-/// The mirrored row a job's result writes, and the one events write.
+/// The row jobs sync, and the one events write.
 pub const JOB_ROW: u64 = 1;
 pub const EVENT_ROW: u64 = 9;
 
@@ -37,6 +37,40 @@ pub const EVENT_ROW: u64 = 9;
 pub struct Mirror {
     pub key: u64,
     pub seq: u64,
+}
+
+/// A row the shop wants synced, as it last knew it.
+#[derive(WorthSchema)]
+#[worth(entity = "shop.item")]
+pub struct Item {
+    pub known: Row,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "shop.due", evaluation = fresh, reads(Item::KNOWN), memo(Item::KNOWN), output = Row)]
+pub struct Due;
+
+impl AnswerQuestion<Shop> for Due {
+    type Subject = Item;
+
+    fn evaluate(
+        reads: &Confined<'_, Shop>,
+        item: EntityRef<Item>,
+    ) -> Result<Row, worth_query_host::Error> {
+        let known = reads.field(item, Item::KNOWN)?.present();
+        known.ok_or(worth_query_host::Error::NotFound(item.id()))
+    }
+}
+
+/// What the upstream holds of an item, as only a sync job may tell.
+#[derive(WorthSchema)]
+#[worth(entity = "shop.synced", answers = Due)]
+pub struct Synced {
+    pub item: EntityRef<Item>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Due>,
+    #[worth(answer = job)]
+    pub row: Option<Row>,
 }
 
 #[derive(WorthSchema)]
@@ -50,20 +84,25 @@ pub struct Ledger {
 pub struct Mirrors;
 
 #[derive(WorthQuery)]
+#[worth(query = "shop.syncs", from = Synced, ability = Read, order_by(item))]
+pub struct Syncs;
+
+#[derive(WorthQuery)]
 #[worth(query = "shop.ledgers", from = Ledger, ability = Read, order_by(secret))]
 pub struct Ledgers;
 
 #[derive(WorthAction)]
-#[worth(action = "shop.request", writes(JobRun), effect = external)]
+#[worth(action = "shop.request", writes(Synced, JobRun), effect = external)]
 pub struct Request {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.sync", writes(Mirror, JobRun))]
-pub struct Synced {}
+#[worth(action = "shop.stock", writes(Item))]
+pub struct Stock {}
 
+/// Any session that may write the scope's rows may write a mirrored one.
 #[derive(WorthAction)]
-#[worth(action = "shop.sync_staged", basis = reviewed, writes(Mirror, JobRun))]
-pub struct StageSynced {}
+#[worth(action = "shop.write_mirror", writes(Mirror))]
+pub struct WriteMirror {}
 
 #[derive(WorthAction)]
 #[worth(
@@ -80,22 +119,23 @@ worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-    entities: [Mirror, Ledger],
+    entities: [Mirror, Item, Synced, Ledger],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Mirrors, Ledgers],
-    actions: [Request, Synced, StageSynced, Status, Book, AppendWebhook],
+    queries: [Mirrors, Syncs, Ledgers],
+    actions: [Request, Stock, WriteMirror, Status, Book, AppendWebhook],
+    producers: [Due],
     effects: [JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(Clone, Debug, WorthBinaryValue)]
+#[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(namespace = "shop.row")]
 pub struct Row {
     pub key: u64,
     pub seq: u64,
 }
 
-/// Syncs one mirrored row.
+/// Syncs one item.
 pub struct Sync;
 
 impl WorthJob for Sync {
@@ -103,9 +143,7 @@ impl WorthJob for Sync {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Input = Row;
-    type Output = Row;
-    type Admit = Synced;
+    type Answer = Synced;
 }
 
 pub const REVIEW: worth_jobs::StagingPolicy = worth_jobs::StagingPolicy {
@@ -121,9 +159,7 @@ impl WorthJob for ReviewedSync {
     const OPERATION: u64 = 2;
     const PURPOSE: PurposeId = SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(REVIEW);
-    type Input = Row;
-    type Output = Row;
-    type Admit = StageSynced;
+    type Answer = Synced;
 }
 
 /// The upstream's status events, which the plugin relays signed.

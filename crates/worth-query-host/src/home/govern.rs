@@ -10,6 +10,7 @@
 
 use std::marker::PhantomData;
 use std::num::NonZeroU8;
+use std::sync::Arc;
 
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_home::{CommitOutcome, HomeRecords, RecordKey, RecordPage};
@@ -39,7 +40,7 @@ pub struct ProtectedBranch {
 /// ignoring this attempt's writes unless a method says otherwise.
 pub struct GovernanceTx<'a, P, const WRITE: bool = true> {
     pub(crate) tx: &'a mut Tx,
-    pub(crate) core: &'a Core,
+    pub(crate) core: &'a Arc<Core>,
     program: PhantomData<fn() -> P>,
 }
 
@@ -93,7 +94,7 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
 
 /// [`Home::govern`]'s loop, shared with each single governance change.
 pub(super) fn transact<P, R, E: From<Error>>(
-    core: &Core,
+    core: &Arc<Core>,
     mut write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
 ) -> Result<(R, worth_home::Receipt), E> {
     for _ in 0..DEFAULT_RACE_RETRY_LIMIT {
@@ -119,14 +120,14 @@ pub(super) fn transact<P, R, E: From<Error>>(
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
-    /// Require this dispatch's complete question through governance publication.
+    /// Require the question answer row `row` asked, complete for both its
+    /// audiences, through governance publication.
     pub fn require_effect_question(
         &mut self,
         question: crate::EffectQuestion,
+        row: EntityId,
     ) -> Result<(), Error> {
-        let fence = self
-            .tx
-            .effect_fence(question, self.now()?, &self.core.admission_work())?;
+        let fence = self.core.effect_fence(self.tx, question, row)?;
         self.tx.require_effect_fence(fence);
         Ok(())
     }

@@ -1,45 +1,74 @@
+//! What a worker may do besides answering: renew its lease, report how far
+//! it got, upload parts, and stop when it is asked to.
 use super::http::{exchange, Nobody};
+use super::output_families::{solved, Body, Field, Tile};
 use super::staging_world::Staging;
 use super::world::{
-    attach, Attach, Desk, Render, RenderInput, RenderOutput, Test, World, LEASE, RENDER_PURPOSE,
-    SCOPE,
+    Briefing, Desk, Quote, Render, Sheet, Test, World, LEASE, RENDER_PURPOSE, SCOPE,
 };
-use std::io::Read;
 use std::time::Duration;
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_jobs::{
-    AdmissionMode, Error, Heartbeat, JobBlob, JobCompletion, JobHeartbeat, JobOptions, JobProgress,
-    JobStatus, SignedJobLease, WorthJob, COMPLETE_PATH, HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES,
-    UPLOAD_PATH,
+    AdmissionMode, Error, FamilyLimits, Heartbeat, JobBlob, JobCompletion, JobHeartbeat, JobLimits,
+    JobOptions, JobProgress, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob, COMPLETE_PATH,
+    HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES, UPLOAD_PATH,
 };
-use worth_query_decl::{BlobField, WorthSchema};
+use worth_query_decl::{BlobField, EntityRef, EvidenceRef, WorthSchema};
 use worth_query_host::{InlineBytes, PurposeId, ReclaimLimits};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
+/// A file a quote names.
 #[derive(WorthSchema)]
 #[worth(entity = "desk.artifact")]
 pub struct Artifact {
-    pub data: Option<BlobField<RenderOutput>>,
+    pub data: Option<BlobField<Sheet>>,
 }
 
+/// A kind bounded tightly enough to meet each of its limits in a test.
 pub struct Export;
 impl WorthJob for Export {
     const DESTINATION: u64 = Render::DESTINATION;
     const OPERATION: u64 = 81;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
-    const LIMITS: worth_jobs::JobLimits = worth_jobs::JobLimits {
-        max_completion_bytes: 64,
+    const LIMITS: JobLimits = JobLimits {
+        max_completion_bytes: 128,
         max_staged_blobs: 256,
         max_staged_bytes: 4 << 20,
+        max_upload_bytes: 4 << 20,
         max_runtime: Duration::from_secs(90),
-        ..worth_jobs::JobLimits::DEFAULT
+        family: Some(FamilyLimits {
+            max_parts: 256,
+            max_part_bytes: 4 << 20,
+            max_bytes: 4 << 20,
+        }),
+        ..JobLimits::DEFAULT
     };
-    type Input = RenderInput;
-    type Output = JobBlob;
-    type Admit = Attach;
+    type Answer = Field;
 }
+
+/// A scan of a quote, returned whole in the completion.
+#[derive(WorthSchema)]
+#[worth(entity = "desk.scan", answers = Briefing)]
+pub struct Scan {
+    pub quote: EntityRef<Quote>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<Briefing>,
+    #[worth(answer = job)]
+    pub image: Option<InlineBytes>,
+}
+
+/// A pack of one part at `key` that takes `bytes` on the wire.
+pub(super) fn pack_of(key: u64, fill: u8, bytes: usize) -> Test<Vec<u8>> {
+    let framing = worth_jobs::pack_v1(&[(key, &[fill])])?.len() - 1;
+    let body = vec![fill; bytes.checked_sub(framing).ok_or("a pack has a directory")?];
+    let pack = worth_jobs::pack_v1(&[(key, &body)])?;
+    assert_eq!(pack.len(), bytes);
+    Ok(pack)
+}
+
+/// The least a pack takes on the wire: its directory and one byte.
+pub(super) const SMALLEST: usize = 65;
 
 pub(super) fn post(
     server: &WorthHttpServer<Desk>,
@@ -52,24 +81,21 @@ pub(super) fn post(
 }
 
 #[test]
-fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
+fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     let s = Staging::new()?;
     let w = &s.w;
-    let leases = s.leases::<Export>(&[1, 2], w.workload())?;
+    let one_tile = |number| Quote {
+        wanted: vec![1].into(),
+        ..Quote::of(number)
+    };
+    let leases = s.attempted::<Export>([one_tile(1), one_tile(2)], w.workload(), 3)?;
     let [one, two] = leases.as_slice() else {
         return Err("two leases".into());
     };
     let mut router = WorthHttpRouter::new();
-    let saved = std::sync::Arc::new(std::sync::Mutex::new(None));
-    let target = saved.clone();
     w.jobs
         .completions()
-        .kind::<Export>(move |d, blob, tickets| {
-            let id = d.in_scope(SCOPE).insert(Artifact { data: None })?;
-            d.attach_blob(id, Artifact::DATA, tickets.resolve(*blob)?)?;
-            *target.lock().map_err(|_| Error::InvalidConfig)? = Some(id);
-            Ok(())
-        })?
+        .family::<Export>()?
         .mount(&mut router)?;
     let server = WorthHttpServer::new(
         w.home.clone(),
@@ -80,32 +106,36 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
             ..Default::default()
         },
     )?;
-    let data: Vec<u8> = (0..=250).cycle().take(4 << 20).collect();
+    let bytes: Vec<u8> = (0..=250).cycle().take((4 << 20) - 128).collect();
+    let tile = Body::new(bytes)?;
+    let data = Parts::<Field>::pack(&[(1, tile.clone())])?;
     let mut body = u16::try_from(one.as_bytes().len())?.to_be_bytes().to_vec();
     body.extend_from_slice(one.as_bytes());
+    let head = body.len();
     body.extend_from_slice(&data);
     assert_eq!(post(&server, UPLOAD_PATH, b"\0\x01xx")?.0, 401);
     let (status, reply) = post(&server, UPLOAD_PATH, &body)?;
     assert_eq!(status, 200);
     let blob = decode_admitted::<JobBlob>(&reply, DecodeBudget::STORED)?;
     let mut extra = body.clone();
-    extra.truncate(body.len() - data.len() + 1);
+    extra.truncate(head);
+    extra.extend(pack_of(2, 7, SMALLEST)?);
     assert_eq!(post(&server, UPLOAD_PATH, &extra)?.0, 413);
-    body.push(1);
+    body.resize(head + (4 << 20) + 1, 1);
     assert_eq!(post(&server, UPLOAD_PATH, &body)?.0, 413);
     let completion = |lease: &SignedJobLease| -> Test<Vec<u8>> {
         Ok(encode_column(&JobCompletion {
             lease: InlineBytes::try_new(lease.as_bytes().to_vec())?,
-            output: InlineBytes::try_new(encode_column(&blob)?.into_vec())?,
+            output: InlineBytes::try_new(Parts::<Field>::new(vec![blob]).encode(&true)?)?,
         })?
         .into_vec())
     };
-    assert_eq!(post(&server, COMPLETE_PATH, &completion(two)?)?.0, 401);
+    assert_eq!(post(&server, COMPLETE_PATH, &completion(two)?)?.0, 400);
     // A valid lease with an oversized descriptor is refused before
-    // interpreting it as a JobBlob, even though the envelope fits.
+    // interpreting it, even though the envelope fits.
     let oversized = encode_column(&JobCompletion {
         lease: InlineBytes::try_new(one.as_bytes())?,
-        output: InlineBytes::from_array(&[0; 65]),
+        output: InlineBytes::try_new(vec![0; 129])?,
     })?;
     assert_eq!(post(&server, COMPLETE_PATH, oversized.as_bytes())?.0, 413);
     assert_eq!(
@@ -163,17 +193,13 @@ fn remote_blob_spends_only_its_attempt_ticket_and_survives_reopen() -> Test {
     }
     assert_eq!(s.status(other)?, JobStatus::Cancelled { attempt: 1 });
     drop(server);
-    let id = saved.lock().map_err(|_| "id")?.ok_or("missing artifact")?;
     w.home.checkpoint()?;
     let s = s.reopen()?;
-    let mut actual = Vec::new();
-    s.session(s.w.people.reader)?
-        .blobs()
-        .open(id, Artifact::DATA)?
-        .ok_or("no data")?
-        .read_to_end(&mut actual)?;
-    assert_eq!(actual.len(), data.len());
-    assert!(actual == data);
+    let reader = s.session(s.w.people.reader)?;
+    let [field] = solved(&reader)?[..] else {
+        return Err("one solved field".into());
+    };
+    assert!(reader.pin()?.part::<Tile>(field, 1)? == tile);
     Ok(())
 }
 
@@ -182,10 +208,7 @@ fn live_heartbeats_outlast_the_probe_budget_without_releasing_the_claim() -> Tes
     let w = World::new()?;
     let (mut worker, rx) = w.worker()?;
     let job = w.request_with(
-        &RenderInput {
-            quote: 10,
-            template: 2,
-        },
+        10,
         JobOptions {
             authority: w.workload(),
             timeout: Duration::from_secs(900),
@@ -231,16 +254,24 @@ fn live_heartbeats_outlast_the_probe_budget_without_releasing_the_claim() -> Tes
         ));
     }
     assert!(rx.try_recv().is_err());
-    w.jobs
-        .complete_job::<Render>(token, &RenderOutput { pages: 4 }, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &4)?;
     assert_eq!(w.renderings()?, 1);
     Ok(())
 }
 
 #[test]
 fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
-    let w = World::new()?;
-    let pending = w.request(1, w.workload())?;
+    let s = Staging::new()?;
+    let w = &s.w;
+    let ask = |quote| -> Test<_> {
+        let options = JobOptions {
+            authority: w.workload(),
+            timeout: LEASE,
+            max_attempts: 3,
+        };
+        Ok(w.ask::<Export>(Quote::of(quote), options)?.1)
+    };
+    let pending = ask(1)?;
     assert!(matches!(
         w.jobs.cancel(w.people.reader, pending),
         Err(Error::UnknownJob)
@@ -249,15 +280,17 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
         w.jobs.cancel(w.people.ana, pending)?,
         JobStatus::Cancelled { attempt: 0 }
     );
-    let job = w.request(2, w.workload())?;
-    let (mut worker, rx) = w.worker()?;
+    let job = ask(2)?;
+    let (mut worker, rx) = s.worker::<Export>()?;
     worker.drain_due()?;
-    let lease = rx.try_recv()?.lease;
+    let lease = rx.try_recv()?;
     let token = w.jobs.verify(&lease)?;
     assert_eq!(token.job(), job);
     assert!(rx.try_recv().is_err());
     assert!(w.jobs.acknowledge_cancel(&token).is_err());
-    let (_, ledger) = w.jobs.upload::<Render>(&token, &vec![7; 65537])?;
+    let (blob, ledger) = w
+        .jobs
+        .upload::<Export>(&token, &worth_jobs::pack_v1(&[(1, &[7; 65537])])?)?;
     assert_eq!(
         (ledger.work_units(), ledger.charged_bytes().get()),
         (2, 65537)
@@ -278,15 +311,12 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
         Heartbeat::Cancelling
     ));
     assert!(matches!(
-        w.jobs.upload::<Render>(&token, b"x"),
+        w.jobs.upload::<Export>(&token, &pack_of(2, 7, SMALLEST)?),
         Err(Error::JobEnded)
     ));
     assert!(matches!(
-        w.jobs.complete_job::<Render>(
-            w.jobs.verify(&lease)?,
-            &RenderOutput { pages: 2 },
-            |d, o, _| attach(d, o)
-        ),
+        w.jobs
+            .complete_with::<Export>(w.jobs.verify(&lease)?, &true, Parts::new(vec![blob])),
         Err(Error::JobEnded)
     ));
     w.jobs.acknowledge_cancel(&token)?;
@@ -294,14 +324,15 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Cancelled { attempt: 1 }
     );
-    let abandoned = w.request(3, w.workload())?;
+    let abandoned = ask(3)?;
     worker.drain_due()?;
-    let third = rx.try_recv()?.lease;
+    let third = rx.try_recv()?;
     w.jobs.cancel(w.people.ana, abandoned)?;
     drop(worker);
-    let w = w.crash_and_reopen()?;
+    let s = s.reopen()?;
+    let w = &s.w;
     assert!(w.jobs.verify(&third).is_err());
-    let (mut worker, rx) = w.worker()?;
+    let (mut worker, rx) = s.worker::<Export>()?;
     w.pump(&mut worker, LEASE * 3)?;
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, abandoned)?,
@@ -316,14 +347,15 @@ fn runtime_cap_expiry_releases_orphans_and_progress_resets_on_reissue() -> Test 
     let s = Staging::new()?;
     let lease = s.leases::<Export>(&[1], s.w.workload())?.remove(0);
     let token = s.w.jobs.verify(&lease)?;
-    s.w.jobs.upload::<Export>(&token, b"orphan")?;
+    s.w.jobs
+        .upload::<Export>(&token, &pack_of(1, 1, SMALLEST)?)?;
     s.w.advance(Duration::from_secs(45))?;
     let progress = JobProgress { basis_points: 90 };
     let Heartbeat::Renewed(next) = s.w.jobs.heartbeat(&token, Some(progress))? else {
         return Err("cancelled".into());
     };
     assert!(matches!(
-        s.w.jobs.upload::<Export>(&token, b"old"),
+        s.w.jobs.upload::<Export>(&token, &pack_of(2, 1, SMALLEST)?),
         Err(Error::StaleAttempt)
     ));
     let current = s.w.jobs.verify(&next)?;
@@ -337,7 +369,8 @@ fn runtime_cap_expiry_releases_orphans_and_progress_resets_on_reissue() -> Test 
         Err(Error::LeaseExpired)
     ));
     assert!(matches!(
-        s.w.jobs.upload::<Export>(&current, b"late"),
+        s.w.jobs
+            .upload::<Export>(&current, &pack_of(2, 1, SMALLEST)?),
         Err(Error::LeaseExpired)
     ));
     let s = s.reopen()?;
@@ -372,18 +405,17 @@ fn runtime_cap_expiry_releases_orphans_and_progress_resets_on_reissue() -> Test 
 #[test]
 fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
     for delegated in [true, false] {
-        let w = World::new()?;
-        let (mut worker, rx) = w.worker()?;
-        w.request(
-            1,
-            if delegated {
-                w.delegated()
-            } else {
-                w.workload()
-            },
-        )?;
-        worker.drain_due()?;
-        let token = w.jobs.verify(&rx.try_recv()?.lease)?;
+        let s = Staging::new()?;
+        let w = &s.w;
+        let authority = if delegated {
+            w.delegated()
+        } else {
+            w.workload()
+        };
+        let lease = s.leases::<Export>(&[1], authority)?.remove(0);
+        let token = w.jobs.verify(&lease)?;
+        let pack = pack_of(1, 1, SMALLEST)?;
+        w.jobs.upload::<Export>(&token, &pack)?;
         let g = w.home.governance();
         if delegated {
             g.revoke(
@@ -394,7 +426,7 @@ fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
             g.deactivate_principal(w.people.robot)?;
         }
         assert!(matches!(
-            w.jobs.upload::<Render>(&token, b"forbidden"),
+            w.jobs.upload::<Export>(&token, &pack),
             Err(Error::JobEnded)
         ));
         assert!(matches!(
@@ -411,9 +443,7 @@ impl WorthJob for Archive {
     const OPERATION: u64 = 82;
     const PURPOSE: PurposeId = RENDER_PURPOSE;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Input = RenderInput;
-    type Output = InlineBytes;
-    type Admit = Attach;
+    type Answer = Scan;
 }
 
 #[test]
@@ -425,10 +455,7 @@ fn the_same_maximum_output_lands_locally_and_over_http() -> Test {
         return Err("two leases".into());
     };
     let mut router = WorthHttpRouter::new();
-    w.jobs
-        .completions()
-        .kind::<Archive>(|_, _, _| Ok(()))?
-        .mount(&mut router)?;
+    w.jobs.completions().kind::<Archive>()?.mount(&mut router)?;
     let largest = encode_column(&JobCompletion {
         lease: InlineBytes::try_new(vec![0; 8192])?,
         output: InlineBytes::try_new(vec![0; 1 << 20])?,
@@ -452,9 +479,7 @@ fn the_same_maximum_output_lands_locally_and_over_http() -> Test {
             output: InlineBytes::try_new(encoded)?,
         })?;
         assert!(body.as_bytes().len() > 1 << 20);
-        let result = w
-            .jobs
-            .complete_job::<Archive>(w.jobs.verify(local)?, &output, |_, _, _| Ok(()));
+        let result = w.jobs.complete::<Archive>(w.jobs.verify(local)?, &output);
         let status = post(&server, COMPLETE_PATH, body.as_bytes())?.0;
         if extra == 1 {
             assert!(matches!(result, Err(Error::BodyTooLarge)));
@@ -478,7 +503,7 @@ fn upload_framing_must_fit_the_server_at_startup() -> Test {
     let mut router = WorthHttpRouter::new();
     w.jobs
         .completions()
-        .kind::<Export>(|_, _, _| Ok(()))?
+        .family::<Export>()?
         .mount(&mut router)?;
     assert_eq!(router.required_body_bytes(), (4 << 20) + 8194);
     let limits = HttpLimits {

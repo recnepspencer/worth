@@ -8,8 +8,9 @@ use http::HeaderMap;
 use worth_jobs::{JobCompletionReceipt, JobStatus, COMPLETE_PATH};
 use worth_query_host::Timestamp;
 use worth_workshop::{
-    access_token, ErpAck, ErpConnector, Error, PriceEvent, ShipmentEvent, BUYER_ORDERS_PATH,
-    ERP_ORDERS_PATH, ERP_SYNCED, PRICES_PATH, SHIPMENTS_PATH, SHIPMENT_SHIPPED,
+    access_token, ErpAck, ErpConnector, Error, PriceEvent, ShipmentEvent, SyncPurchaseOrderToErp,
+    SyncRefused, BUYER_ORDERS_PATH, ERP_ORDERS_PATH, ERP_SUBMITTED, ERP_SYNCED, PRICES_PATH,
+    SHIPMENTS_PATH, SHIPMENT_SHIPPED,
 };
 
 use super::buyer::Browser;
@@ -111,5 +112,25 @@ fn an_order_submits_once_and_one_never_drafted_not_at_all() -> Test {
         matches!(&again, Err(Error::Jobs(e)) if matches!(**e, worth_jobs::Error::JobExists)),
         "{again:?}"
     );
+    Ok(())
+}
+
+#[test]
+fn an_acknowledgement_of_another_order_is_refused_and_the_buyer_told_why() -> Test {
+    let w = World::open()?;
+    let job = w.submit(ORDER)?;
+    let (mut worker, leases) = w.worker()?;
+    worker.drain_due()?;
+    let lease = leases.try_recv()?;
+    assert_eq!(w.complete(&lease, ORDER + 1, 7001)?.status, 422);
+    let order = w.order(ORDER)?;
+    assert_eq!((order.erp_status, order.erp_order), (ERP_SUBMITTED, 0));
+    let told = (w.desk.jobs()).refusal::<SyncPurchaseOrderToErp>(&w.buyer_session()?, job)?;
+    let expected = SyncRefused::AnotherOrder {
+        asked: ORDER,
+        acknowledged: ORDER + 1,
+    };
+    assert_eq!(told, Some(expected));
+    assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409, "it ended");
     Ok(())
 }

@@ -1,16 +1,17 @@
 //! Metered binary uploads under the current lease.
 use crate::family::Pack;
 use crate::record::uploads::Charge;
-use crate::uploads::Upload;
+use crate::uploads::{JobBlob, JobBlobs, Upload};
 use crate::JobLimits;
-use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
+use crate::{Error, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
 use worth_query_decl::{Declares, Effect, InlineBytes};
 use worth_query_host::{CancellationToken, ExecutionBudget, RefusalKind, WorkLedger};
 use worth_value::encode_column;
 
 impl<P: JobProgram> JobHost<P> {
-    /// Stage binary data outside the bounded completion descriptor. Charges
+    /// Stage a pack of the answer's parts outside the bounded completion
+    /// descriptor. Charges
     /// one unit per 64 KiB and the entire payload to the home's job budget.
     pub fn upload<J: WorthJob>(
         &self,
@@ -23,13 +24,7 @@ impl<P: JobProgram> JobHost<P> {
         if token.kind() != (J::DESTINATION, J::OPERATION) || token.purpose() != J::PURPOSE {
             return Err(Error::LeaseRefused);
         }
-        self.stage_bytes(
-            token,
-            bytes,
-            JobLimits::of::<J>()?,
-            J::MAX_BLOB_CHUNK_BYTES,
-            None,
-        )
+        self.stage_bytes(token, bytes, JobLimits::of::<P, J>()?, None)
     }
 
     pub(crate) fn stage_bytes(
@@ -37,24 +32,18 @@ impl<P: JobProgram> JobHost<P> {
         token: &JobLeaseToken,
         bytes: &[u8],
         limits: JobLimits,
-        chunk_limit: usize,
         stop: Option<&CancellationToken>,
     ) -> Result<(JobBlob, WorkLedger), Error> {
-        if bytes.is_empty() || bytes.len() > chunk_limit {
-            return Err(Error::BodyTooLarge);
-        }
         if token.family_limits() != limits.family {
             return Err(Error::LeaseRefused);
         }
-        let ceiling = u64::try_from(chunk_limit).map_err(|_| Error::InvalidConfig)?;
-        let pack = match limits.family {
-            Some(family) => Pack::parse(bytes, ceiling, family)?,
-            None => Pack {
-                parts: Vec::new(),
-                payloads: vec![bytes],
-                logical: 0,
-            },
-        };
+        // Nothing but a part of the answer is ever uploaded.
+        let family = limits.family.ok_or(Error::BodyTooLarge)?;
+        if bytes.is_empty() || bytes.len() > limits.max_upload_bytes {
+            return Err(Error::BodyTooLarge);
+        }
+        let ceiling = u64::try_from(limits.max_upload_bytes).map_err(|_| Error::InvalidConfig)?;
+        let pack = Pack::parse(bytes, ceiling, family)?;
         // Reserve through the same tracked record as admission. Two uploads
         // racing for the last slot cannot both start writing. A crash leaves
         // the reservation charged until the attempt is fenced.
@@ -142,7 +131,10 @@ impl<P: JobProgram> JobHost<P> {
     }
 }
 
-/// A slot in one job's ordered input manifest. Possession confers no rights.
+/// The most one download returns. A larger blob is read in ranges.
+pub const MAX_DOWNLOAD_BYTES: u64 = 1 << 20;
+
+/// One blob of a job's question, by its place there. Possession confers no rights.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.input_blob")]
@@ -205,8 +197,7 @@ impl<P: JobProgram> JobHost<P> {
                 })
         };
         let mut reader = open()?;
-        let limit = u64::try_from(J::MAX_DOWNLOAD_CHUNK_BYTES.min(crate::MAX_UPLOAD_BYTES))
-            .map_err(|_| Error::InvalidConfig)?;
+        let limit = MAX_DOWNLOAD_BYTES;
         if length == 0 || length > limit || offset > reader.len() {
             return Err(Error::BodyTooLarge);
         }

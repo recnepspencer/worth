@@ -52,7 +52,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 57),
     "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 2),
     "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 17),
-    "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 11),
+    "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 12),
     "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 5),
 }
 

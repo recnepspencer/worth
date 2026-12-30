@@ -1,10 +1,16 @@
 //! What a session reads of the desk: each order with its lines and total,
 //! as that session's grants and purpose disclose them. A field withheld
 //! from the reader reads as `None`, never as a guess.
-use worth_query_host::{PinnedSnapshot, Session};
+use std::collections::BTreeMap;
+
+use worth_query_decl::EntityRef;
+use worth_query_host::{PinnedSnapshot, Session, Standing};
 
 use crate::desk::PurchaseDesk;
-use crate::program::{order_ref, LineOf, PoLine, PurchaseOrderView, PurchaseOrders, Workshop};
+use crate::program::{
+    order_ref, ErpSyncs, LineOf, PoLine, PurchaseOrder, PurchaseOrderView, PurchaseOrders,
+    Workshop, ERP_SYNCED,
+};
 use crate::Error;
 
 /// One order as a reader sees it.
@@ -14,6 +20,7 @@ pub struct OrderView {
     pub number: u64,
     pub supplier: String,
     pub erp_status: u64,
+    /// The ERP's own number for it; 0 until its sync is acknowledged.
     pub erp_order: u64,
     pub shipment: u64,
     pub shipment_seq: u64,
@@ -50,7 +57,7 @@ impl PurchaseDesk {
     ) -> Result<Option<OrderView>, Error> {
         let pinned = reader.pin()?;
         match pinned.view(order_ref(number)) {
-            Ok(row) => Ok(Some(read_order(&pinned, row)?)),
+            Ok(row) => Ok(Some(read_order(&pinned, row, &acknowledged(&pinned)?)?)),
             Err(worth_query_host::Error::NotFound(_)) => Ok(None),
             Err(error) => Err(error.into()),
         }
@@ -59,16 +66,32 @@ impl PurchaseDesk {
 
 /// Every order disclosed on this snapshot in number order.
 pub fn read_orders(pinned: &PinnedSnapshot<Workshop>) -> Result<Vec<OrderView>, Error> {
+    let synced = acknowledged(pinned)?;
     pinned
         .query_all(PurchaseOrders)?
         .iter()
-        .map(|row| read_order(pinned, row.view()?))
+        .map(|row| read_order(pinned, row.view()?, &synced))
         .collect()
+}
+
+/// The ERP's number for every order whose acknowledged sync still stands.
+type Acknowledged = BTreeMap<EntityRef<PurchaseOrder>, u64>;
+
+fn acknowledged(pinned: &PinnedSnapshot<Workshop>) -> Result<Acknowledged, Error> {
+    let mut synced = Acknowledged::new();
+    for sync in pinned.query_all(ErpSyncs)? {
+        let sync = sync.id()?;
+        if let Some(Standing::Current(found)) = pinned.standing(sync)? {
+            synced.insert(pinned.view(sync)?, found.value().erp_order);
+        }
+    }
+    Ok(synced)
 }
 
 fn read_order(
     pinned: &PinnedSnapshot<Workshop>,
     row: PurchaseOrderView,
+    synced: &Acknowledged,
 ) -> Result<OrderView, Error> {
     let mut lines = Vec::new();
     let mut total = 0_i128;
@@ -88,11 +111,12 @@ fn read_order(
         });
     }
     lines.sort_by_key(|line| line.line);
+    let erp_order = synced.get(&order_ref(row.number)).copied();
     Ok(OrderView {
         number: row.number,
         supplier: row.supplier.as_str().to_owned(),
-        erp_status: row.erp_status,
-        erp_order: row.erp_order,
+        erp_status: erp_order.map_or(row.erp_status, |_| ERP_SYNCED),
+        erp_order: erp_order.unwrap_or(0),
         shipment: row.shipment,
         shipment_seq: row.shipment_seq,
         budget_cents: row.budget_cents.present(),

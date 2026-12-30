@@ -11,7 +11,7 @@ use crate::{
     schema::{ApprovalDecl, GateLanding, RefMove},
     Error,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::{
     Ability, AbilityId, ActionApprovalRequest, Audience, AuthorSet, Authorizer,
     BranchAuthorization, Bypass, FactReader, GateId, PublicationEdits, QuorumExpr, RebacPolicy,
@@ -37,11 +37,31 @@ pub(crate) struct CaseSeal {
     pub(crate) deadline: Option<worth_value::Timestamp>,
 }
 
+/// On whose right an asked row receives its value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SupplyRight {
+    /// The asker, who held Write on the subject, named this agent when it
+    /// dispatched the question. The agent needs only to read what was read.
+    Asked,
+    /// The writer's own Write on the subject.
+    Own,
+}
+
+/// A row this attempt supplies: an asked row, or a part of one.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Supplied {
+    /// The asked row whose value the attempt supplies.
+    pub(super) answer: EntityId,
+    pub(super) right: SupplyRight,
+}
+
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
     required: BTreeSet<(GateId, EntityId)>,
     pub(super) subject: Option<EntityId>,
+    /// The asked rows this attempt supplies a value for, with their parts.
+    pub(super) supplies: BTreeMap<EntityId, Supplied>,
     pub(super) reviewing: bool,
     pub(crate) signed: Option<worth_authz::SignedAction>,
     /// For a merge: the source head, every base it lands from and the

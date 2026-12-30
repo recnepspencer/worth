@@ -157,7 +157,7 @@ impl<P, const WRITE: bool> crate::GovernanceTx<'_, P, WRITE> {
         viewer: &crate::Session<P>,
         branch: crate::BranchId,
     ) -> Result<bool, Error> {
-        if !std::ptr::eq(self.core, viewer.inner.core.as_ref()) {
+        if !std::sync::Arc::ptr_eq(self.core, &viewer.inner.core) {
             return Ok(false);
         }
         let actor = viewer.reader().on(branch, self.now()?);

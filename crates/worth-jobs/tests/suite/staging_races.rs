@@ -3,41 +3,28 @@
 //! races its two commits: each is decided where the commits read it, so a
 //! revocation, a suspension, a racing result or a racing intake reruns
 //! them, and nothing leaks onto `MAIN` or leaves an intake behind.
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
-use worth_jobs::{Error, JobStatus, WorthJob};
+use worth_jobs::{Error, JobAdmission, JobStatus, WorthJob};
 use worth_query_decl::{Declares, Effect};
 use worth_query_host::{Ability, BranchProtection, GrantTarget, MAIN};
 
-use super::staging_world::{Extract, Import, Staging, BULK, QUORATE};
-use super::world::{attach, Desk, RenderOutput, StageAttach, Test, SCOPE};
+use super::staging_world::{request, Extract, Import, Staging, BULK, QUORATE};
+use super::world::{Desk, Render, Rendering, Test, SCOPE};
 
 /// Completes `lease` with `pages`, running `race` inside the first attempt
-/// of its intake commit; answers how often that commit ran, once the race
-/// ran and succeeded.
+/// of its intake commit, once the race ran and succeeded.
 fn racing<K>(
     s: &Staging,
     lease: &worth_jobs::SignedJobLease,
     pages: u32,
-    race: impl Fn() -> Test,
-) -> Test<(Result<worth_jobs::JobAdmission, Error>, u32)>
+    race: impl FnOnce() -> Test,
+) -> Test<Result<worth_jobs::JobAdmission, Error>>
 where
-    K: WorthJob<Output = RenderOutput, Admit = StageAttach>,
+    K: WorthJob<Answer = Rendering>,
     Desk: Declares<Effect, worth_jobs::JobDispatch<K>>,
 {
-    let (runs, raced) = (Cell::new(0), RefCell::new(None));
-    let answer = s.w.jobs.verify(lease).and_then(|token| {
-        s.w.jobs
-            .complete_job::<K>(token, &RenderOutput { pages }, |d, out, _| {
-                runs.set(runs.get() + 1);
-                if runs.get() == 1 {
-                    *raced.borrow_mut() = Some(race());
-                }
-                attach(d, out)
-            })
-    });
-    raced.into_inner().ok_or("the race ran")??;
-    Ok((answer, runs.get()))
+    s.w.hold.racing(|| s.complete::<K>(lease, pages), race)
 }
 
 #[test]
@@ -115,7 +102,7 @@ fn a_protected_target_only_receives_the_recorded_result_by_reviewed_merge() -> T
     let before = s.session(s.lead)?.durable_branch_head()?;
     let intake = s.complete::<Extract>(&lease, 4)?.intake.ok_or("staged")?;
     assert_eq!(s.pages_on(intake)?, [4]);
-    assert!(s.rendering(9).is_err());
+    assert!(request::<Render>(&s, MAIN, s.w.workload()).is_err());
     let s = s.reopen()?;
     assert_eq!(s.open(QUORATE)?, [intake]);
     assert_eq!(s.pages_on(intake)?, [4]);
@@ -150,11 +137,10 @@ fn a_delegation_revoked_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let authority = s.quarantined_bot()?;
     let lease = s.leases::<Import>(&[1], authority)?.remove(0);
     let g = s.w.home.governance();
-    let (answer, runs) = racing::<Import>(&s, &lease, 1, || {
+    let answer = racing::<Import>(&s, &lease, 1, || {
         Ok(g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?)
     })?;
     assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
-    assert_eq!(runs, 1, "the intake commit refused as it sealed");
     assert!(matches!(
         s.status(s.job(&lease)?)?,
         JobStatus::RefusedAuthority { .. }
@@ -169,15 +155,13 @@ fn a_grantor_suspended_mid_commit_refuses_the_job_and_retires_its_intake() -> Te
     let authority = s.quarantined_bot()?;
     let lease = s.leases::<Import>(&[1], authority)?.remove(0);
     let g = s.w.home.governance();
-    let (answer, runs) =
-        racing::<Import>(
-            &s,
-            &lease,
-            1,
-            || Ok(g.deactivate_principal(s.w.people.ana)?),
-        )?;
+    let answer = racing::<Import>(
+        &s,
+        &lease,
+        1,
+        || Ok(g.deactivate_principal(s.w.people.ana)?),
+    )?;
     assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
-    assert_eq!(runs, 1);
     assert_eq!(s.open(BULK)?, []);
     Ok(())
 }
@@ -187,7 +171,7 @@ fn an_agent_deactivated_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let s = Staging::new()?;
     let lease = s.imported::<Import>(&[1])?.remove(0);
     let g = s.w.home.governance();
-    let (answer, _) = racing::<Import>(&s, &lease, 1, || Ok(g.deactivate_principal(s.importer)?))?;
+    let answer = racing::<Import>(&s, &lease, 1, || Ok(g.deactivate_principal(s.importer)?))?;
     assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert_eq!(s.open(BULK)?, []);
     Ok(())
@@ -200,7 +184,7 @@ fn rights_on_main_granted_mid_commit_reach_only_the_intake_and_refuse_the_next()
         .imported::<Import>(&[1, 2])?
         .try_into()
         .map_err(|_| "two")?;
-    let (answer, _) = racing::<Import>(&s, &first, 1, || {
+    let answer = racing::<Import>(&s, &first, 1, || {
         s.grant_main(
             s.importer,
             "importer@main",
@@ -226,7 +210,7 @@ fn protection_dropped_mid_commit_never_lets_a_quorate_intake_land_unapproved() -
         .try_into()
         .map_err(|_| "two")?;
     let g = s.w.home.governance();
-    let (answer, _) = racing::<Extract>(&s, &first, 1, || {
+    let answer = racing::<Extract>(&s, &first, 1, || {
         Ok(g.protect(MAIN, BranchProtection::open())?)
     })?;
     let intake = answer?.intake.ok_or("staged")?;
@@ -252,7 +236,7 @@ fn two_results_racing_for_one_attempt_land_one_and_retire_the_other() -> Test {
     let s = Staging::new()?;
     let lease = s.imported::<Import>(&[1])?.remove(0);
     let won = Cell::new(None);
-    let (answer, _) = racing::<Import>(&s, &lease, 1, || {
+    let answer = racing::<Import>(&s, &lease, 1, || {
         won.set(s.complete::<Import>(&lease, 2).ok().and_then(|a| a.intake));
         Ok(())
     })?;
@@ -273,7 +257,7 @@ fn admissions_racing_one_below_the_cap_never_exceed_it() -> Test {
         s.complete::<Import>(lease, 1)?;
     }
     let raced = Cell::new(None);
-    let (answer, _) = racing::<Import>(&s, &eighth, 1, || {
+    let answer = racing::<Import>(&s, &eighth, 1, || {
         raced.set(Some(s.complete::<Import>(&last, 1).map(|a| a.intake)));
         Ok(())
     })?;
@@ -317,22 +301,24 @@ fn a_conflicting_result_stays_ended_after_the_importer_loses_access() -> Test {
 }
 
 #[test]
-fn a_concurrent_retry_leaves_the_owners_intake_open() -> Test {
+fn a_retry_that_lands_mid_commit_is_the_one_result_both_calls_answer() -> Test {
     let s = Staging::new()?;
     let lease = s.imported::<Import>(&[1])?.remove(0);
-    let (answer, runs) = racing::<Import>(&s, &lease, 7, || {
-        let retry = s.complete::<Import>(&lease, 7);
-        assert!(
-            matches!(
-                retry,
-                Err(Error::Home(worth_query_host::Error::Contended { .. }))
-            ),
-            "{retry:?}"
-        );
+    let mut first = None;
+    let raced = racing::<Import>(&s, &lease, 7, || {
+        first = Some(s.complete::<Import>(&lease, 7)?);
         Ok(())
-    })?;
-    let intake = answer?.intake.ok_or("staged")?;
-    assert_eq!(runs, 1);
+    })??;
+    let landed = first.ok_or("the retry ran")?;
+    assert!(landed.stamp.is_some());
+    assert_eq!(
+        raced,
+        JobAdmission {
+            stamp: None,
+            ..landed
+        }
+    );
+    let intake = landed.intake.ok_or("staged")?;
     assert_eq!(s.pages_on(intake)?, vec![7]);
     assert_eq!(s.complete::<Import>(&lease, 7)?.intake, Some(intake));
     Ok(())

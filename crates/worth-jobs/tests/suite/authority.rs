@@ -5,13 +5,13 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, JobId, JobStatus, LeasedJob};
-use worth_query_host::{Ability, Draft, EffectState, Grant, GrantTarget, HomeWorker, Rights};
+use worth_query_host::{Ability, EffectState, Grant, GrantTarget, HomeWorker, Rights};
 
-use super::world::{attach, Attach, Desk, Render, RenderOutput, Test, World, SCOPE};
+use super::world::{Desk, Render, Test, World, SCOPE};
 
 type Worker = HomeWorker<'static, Desk>;
 
-const OUT: RenderOutput = RenderOutput { pages: 3 };
+const OUT: u32 = 3;
 
 fn leased(w: &World, delegated: bool) -> Test<(Worker, JobId, LeasedJob<Render>)> {
     let (mut worker, leases) = w.worker()?;
@@ -43,9 +43,7 @@ fn check_refused(w: &World, job: JobId) -> Test {
 fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render>) -> Test {
     let token = w.jobs.verify(&leased.lease)?;
     let effect = token.effect();
-    let result = w
-        .jobs
-        .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o));
+    let result = w.jobs.complete::<Render>(token, &OUT);
     assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
     check_refused(w, job)?;
     assert_eq!(w.renderings()?, 0);
@@ -57,7 +55,7 @@ fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render
     // Presenting it again finds the job ended.
     let again = w
         .jobs
-        .complete_job::<Render>(w.jobs.verify(&leased.lease)?, &OUT, |d, o, _| attach(d, o));
+        .complete::<Render>(w.jobs.verify(&leased.lease)?, &OUT);
     assert!(matches!(again, Err(Error::JobEnded)), "{again:?}");
     Ok(())
 }
@@ -68,8 +66,7 @@ fn a_delegated_job_lands_while_its_delegation_stands() -> Test {
     let (_worker, job, leased) = leased(&w, true)?;
     let token = w.jobs.verify(&leased.lease)?;
     assert_eq!(token.agent(), w.people.bot);
-    w.jobs
-        .complete_job::<Render>(token, &OUT, |d, o, _| attach(d, o))?;
+    w.jobs.complete::<Render>(token, &OUT)?;
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
         JobStatus::Completed { attempt: 1 }
@@ -204,28 +201,10 @@ fn own_rights(w: &World) -> Test {
 
 /// Presents `leased`'s result, running `race` once while the admission is
 /// drafted, and requires it refused for authority with nothing on `MAIN`.
-fn refused_in_flight(w: &World, leased: &LeasedJob<Render>, race: impl Fn() -> Test) -> Test {
-    refused_writing(w, leased, race, attach)
-}
-
-/// As [`refused_in_flight`], for an admission writing as `write` does.
-fn refused_writing(
-    w: &World,
-    leased: &LeasedJob<Render>,
-    race: impl Fn() -> Test,
-    write: fn(&mut Draft<'_, Desk, Attach>, &RenderOutput) -> Result<(), Error>,
-) -> Test {
+fn refused_in_flight(w: &World, leased: &LeasedJob<Render>, race: impl FnOnce() -> Test) -> Test {
     let token = w.jobs.verify(&leased.lease)?;
     let job = token.job();
-    let mut raced = false;
-    let result = w.jobs.complete_job::<Render>(token, &OUT, |d, output, _| {
-        if !raced {
-            raced = true;
-            race().map_err(|_| Error::InvalidConfig)?;
-        }
-        write(d, output)
-    });
-    assert!(raced);
+    let result = (w.hold).racing(|| w.jobs.complete::<Render>(token, &OUT), race)?;
     assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
     check_refused(w, job)?;
     assert_eq!(w.renderings()?, 0);
@@ -279,53 +258,10 @@ fn a_delegation_lapsing_while_its_admission_is_drafted_lands_nothing() -> Test {
 }
 
 #[test]
-fn a_delegation_lapsing_under_an_admission_writing_nothing_on_its_target_lands_nothing() -> Test {
-    let w = World::new()?;
-    let g = w.home.governance();
-    let lapse = w
-        .home
-        .clock()?
-        .checked_add_whole_micros(Duration::from_secs(10))?;
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"bot<-ana"),
-            w.people.bot,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(SCOPE),
-        )
-        .delegated_from(g.grant_id(b"ana"))
-        .expiring_at(lapse),
-    )?;
-    let (_worker, _, leased) = leased(&w, true)?;
-    // No write of the admission's own reads the delegation's target: only
-    // the delegation's window, retained by the commit, refuses it.
-    let nothing = |_: &mut Draft<'_, Desk, Attach>, _: &RenderOutput| Ok(());
-    refused_writing(&w, &leased, || w.advance(Duration::from_secs(11)), nothing)?;
-    let job = w.jobs.status(
-        &w.home.session(w.people.ana)?,
-        w.jobs.verify(&leased.lease)?.job(),
-    )?;
-    assert_eq!(job, JobStatus::RefusedAuthority { attempt: 1 });
-    Ok(())
-}
-
-#[test]
 fn deactivating_a_workload_agent_while_its_admission_is_drafted_lands_nothing() -> Test {
     let w = World::new()?;
     let (_worker, _, leased) = leased(&w, false)?;
     refused_in_flight(&w, &leased, || {
         Ok(w.home.governance().deactivate_principal(w.people.robot)?)
     })
-}
-
-#[test]
-fn deactivating_a_workload_agent_under_an_admission_writing_only_its_record_lands_nothing() -> Test
-{
-    let w = World::new()?;
-    let (_worker, _, leased) = leased(&w, false)?;
-    // The admission writes nothing but the job's record: the action door,
-    // which fences its actor's standing whatever it writes, refuses it.
-    let nothing = |_: &mut Draft<'_, Desk, Attach>, _: &RenderOutput| Ok(());
-    let deactivate = || Ok(w.home.governance().deactivate_principal(w.people.robot)?);
-    refused_writing(&w, &leased, deactivate, nothing)
 }

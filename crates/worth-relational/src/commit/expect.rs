@@ -17,6 +17,9 @@ use worth_value::{encode_column, Value};
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum HeadFence {
     Unset,
+    /// This draft read an answer's line up to its own parent. It lands there
+    /// or not at all, and running the action again reads the line again.
+    Parent,
     Matched,
     Refused,
 }
@@ -56,13 +59,28 @@ impl Tx {
 
     /// Keep the opening reference fixed after keyed or history admission.
     pub(crate) fn fence_head(&mut self) {
-        if self.head_fence == HeadFence::Unset {
+        if self.head_fence != HeadFence::Refused {
             self.head_fence = HeadFence::Matched;
         }
     }
-    /// A fenced attempt may neither rebase nor retry on a different head.
+
+    /// Bind this draft, but not the action that wrote it, to its parent.
+    pub(crate) fn fence_parent(&mut self) {
+        if self.head_fence == HeadFence::Unset {
+            self.head_fence = HeadFence::Parent;
+        }
+    }
+
+    /// A fenced draft never rebases onto a different head.
     pub fn head_fenced(&self) -> bool {
-        self.head_fence != HeadFence::Unset || self.governed.action.is_some()
+        self.head_fence == HeadFence::Parent || self.names_head()
+    }
+
+    /// Whether the caller chose the head this action lands on. Losing a race
+    /// for it is final: a second run would land on a head nobody chose.
+    pub fn names_head(&self) -> bool {
+        matches!(self.head_fence, HeadFence::Matched | HeadFence::Refused)
+            || self.governed.action.is_some()
     }
     /// Commits only if `entity`'s newest row the writer observes on the head this action read is
     /// stamped `stamp` (`None`: the entity does not exist or is hidden), as

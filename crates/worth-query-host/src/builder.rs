@@ -103,7 +103,7 @@ struct Bindings {
     producers: ProducerRegistry,
     rules: RuleRegistry,
     schedules: ScheduleRegistry,
-    cases: crate::home::Cases,
+    installed: crate::home::Installed,
 }
 
 /// Registrations lent to a domain crate by [`HomeBuilder::part`]. The part
@@ -350,7 +350,7 @@ registrations! {
     where
         P: Declares<Action, A> + 'static,
     {
-        let cases = &mut self.bindings().cases;
+        let cases = &mut self.bindings().installed.cases;
         let name = A::ACTION.name();
         let Some((_, decl)) = A::ACTION
             .approval_case()
@@ -371,6 +371,36 @@ registrations! {
         if cases.producers.insert(name, (A::ACTION, run)).is_some() {
             cases.invalid = Some(name);
         }
+        self
+    }
+
+    /// Installs the one check of supplied answer `A`. It runs inside the
+    /// commit that would land a value, whether a person or a job supplies it,
+    /// and sees the question's own output, the value and the uploads bound to
+    /// it, never a row or a clock. [`AnswerRejection::refused`] lands nothing
+    /// and names the declared reason; charging `Work` lets a budget or a
+    /// cancellation stop it, which refuses nothing and leaves the question open.
+    /// Opening refuses a supplied answer with no check, or with two.
+    ///
+    /// [`AnswerRejection::refused`]: crate::AnswerRejection::refused
+    #[must_use]
+    pub fn admit_answer<A>(
+        mut self,
+        check: impl Fn(
+                &worth_query_decl::QuestionOf<A>,
+                &A::Value,
+                &crate::UploadedParts<'_, A>,
+                &crate::Work,
+            ) -> Result<(), crate::AnswerRejection<worth_query_decl::RefusalOf<A>>>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        A: worth_query_decl::WorthAnswer,
+        P: Declares<Entity, A>,
+    {
+        self.bindings().installed.answers.register::<A>(check);
         self
     }
 
@@ -411,7 +441,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             (&self.bindings.producers, &self.bindings.rules),
-            (self.bindings.schedules, self.bindings.cases),
+            (self.bindings.schedules, self.bindings.installed),
             self.owner?,
         )
     }

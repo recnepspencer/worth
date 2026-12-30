@@ -1,13 +1,14 @@
 //! A job's durable state: one keyed home record per job (never rewound by
-//! branch undo, checkout or fork), written by enqueue, service attempts and admission.
+//! branch undo, checkout or fork), written by dispatch, service attempts and admission.
 use std::time::Duration;
 
-use worth_query_decl::{InlineBytes, WorthRecord};
+use worth_query_decl::{InlineBytes, PlatformRecord, WorthRecord};
 use worth_query_host::{
-    BranchId, CommitId, Derivation, Domain, EntityId, GrantTarget, ScopeKey, Timestamp,
+    BranchId, CommitId, Derivation, Domain, EffectQuestion, EntityId, GrantTarget, PrincipalId,
+    PurposeId, ScopeKey, Timestamp,
 };
 
-use crate::{Error, JobAuthority, WorthJob};
+use crate::{Error, JobAnswered, JobAuthority, WorthJob};
 
 const PENDING: u64 = 0;
 const RUNNING: u64 = 1;
@@ -34,8 +35,7 @@ pub struct JobRun {
     ordinal: u64,
     requester: InlineBytes<16>,
     requested_for: Option<u32>,
-    answer_row: InlineBytes<32>,
-    basis: InlineBytes<32>,
+    answer_row: InlineBytes<16>,
     purpose: u32,
     runtime: u64,
     until: Timestamp,
@@ -47,8 +47,8 @@ pub struct JobRun {
     staged_payload: u64,
     destination: u64,
     operation: u64,
-    /// The digest of the encoded input.
-    input: InlineBytes<32>,
+    /// The digest of the question's column.
+    question: InlineBytes<32>,
     agent: InlineBytes<16>,
     grant: Option<InlineBytes<16>>,
     target: Option<InlineBytes<17>>,
@@ -64,6 +64,8 @@ pub struct JobRun {
     fenced: u64,
     /// The digest of the result that landed.
     result: Option<InlineBytes<32>>,
+    /// Why the answer's check refused the value, in the answer's own type.
+    refusal: Option<InlineBytes<65536>>,
     /// The intake branch a staged result landed on (retained across landing
     /// and rejection for idempotent worker retries).
     intake: Option<u64>,
@@ -73,33 +75,41 @@ pub struct JobRun {
     merge_commit: Option<InlineBytes<32>>,
 }
 
+/// The jobs crate alone writes it, in the commits that dispatch and end a job.
+impl PlatformRecord for JobRun {
+    type Permit = JobAnswered;
+}
+
 /// What one live attempt is checked against.
 pub(crate) struct Attempt {
     pub generation: u64,
     pub expires_at: Timestamp,
 }
 
-pub(crate) type Origin = (
-    BranchId,
-    u64,
-    EntityId,
-    [u8; 32],
-    Option<worth_query_host::PurposeId>,
-    CommitId,
-);
+/// Who asked, where, and the row the question lives in.
+pub(crate) struct Origin {
+    pub branch: BranchId,
+    pub ordinal: u64,
+    pub requester: PrincipalId,
+    pub requested_for: Option<PurposeId>,
+    pub row: EntityId,
+}
+
+fn question_digest(question: &[u8]) -> [u8; 32] {
+    Derivation::new(Domain::Effect)
+        .fixed(b"worth.jobs.question\0")
+        .fixed(question)
+        .finish()
+}
 
 impl JobRun {
     pub(crate) fn pending<J: WorthJob>(
         job: JobId,
-        (origin, ordinal, requester, row, requested_for, basis): Origin,
-        input: &[u8],
+        origin: Origin,
+        question: &[u8],
         authority: JobAuthority,
         (lease, runtime): (u64, u64),
     ) -> Result<Self, Error> {
-        let digest = Derivation::new(Domain::Effect)
-            .fixed(b"worth.jobs.input\0")
-            .fixed(input)
-            .finish();
         let (grant, target) = match authority {
             JobAuthority::Workload(_) => (None, None),
             JobAuthority::Delegated { grant, target, .. } => (
@@ -109,13 +119,12 @@ impl JobRun {
         };
         Ok(Self {
             job: InlineBytes::new(job.to_bytes())?,
-            origin: origin.get(),
-            ordinal,
-            requested_for: requested_for.map(|p| p.get()),
-            answer_row: InlineBytes::new(row)?,
-            basis: InlineBytes::new(basis.to_bytes())?,
+            origin: origin.branch.get(),
+            ordinal: origin.ordinal,
+            requested_for: origin.requested_for.map(|p| p.get()),
+            answer_row: InlineBytes::new(origin.row.to_le_bytes())?,
             purpose: J::PURPOSE.get(),
-            requester: InlineBytes::new(requester.to_le_bytes())?,
+            requester: InlineBytes::new(origin.requester.to_le_bytes())?,
             runtime,
             until: Timestamp::from_unix_micros(0),
             progress: 0,
@@ -126,7 +135,7 @@ impl JobRun {
             staged_payload: 0,
             destination: J::DESTINATION,
             operation: J::OPERATION,
-            input: InlineBytes::new(digest)?,
+            question: InlineBytes::new(question_digest(question))?,
             agent: InlineBytes::new(authority.agent().to_le_bytes())?,
             grant,
             target,
@@ -137,55 +146,47 @@ impl JobRun {
             expires_at: Timestamp::from_unix_micros(0),
             fenced: 0,
             result: None,
+            refusal: None,
             intake: None,
             intake_disposition: INTAKE_WAITING,
             merge_commit: None,
         })
     }
 
+    /// Whether this record is of the job of kind `J` that was asked
+    /// `question`, named `job` by its own answer row.
     pub(crate) fn matches_dispatch<J: WorthJob>(
         &self,
         job: JobId,
-        input: &J::Input,
+        question: &[u8],
     ) -> Result<bool, Error> {
-        let row = self
-            .answer_row
-            .as_bytes()
-            .try_into()
-            .map_err(|_| Error::Corrupt)?;
-        let encoded = worth_value::encode_column(input)?;
-        let digest = Derivation::new(Domain::Effect)
-            .fixed(b"worth.jobs.input\0")
-            .fixed(encoded.as_bytes())
-            .finish();
         let runtime =
             Timestamp::whole_micros(J::LIMITS.max_runtime).map_err(|_| Error::InvalidConfig)?;
         Ok(self.kind() == (J::DESTINATION, J::OPERATION)
             && self.runtime == runtime
             && self.job.as_bytes() == job.to_bytes()
             && self.purpose == J::PURPOSE.get()
-            && self.input.as_bytes() == digest
-            && job == JobId::for_row::<J>(self.origin(), row))
+            && self.question.as_bytes() == question_digest(question)
+            && job == JobId::for_row::<J>(self.origin(), self.answer_row()?))
     }
 
-    pub(crate) fn question(
+    /// The answer row the job was asked to supply.
+    pub(crate) fn answer_row(&self) -> Result<EntityId, Error> {
+        entity(self.answer_row.as_bytes())
+    }
+
+    /// What every publication of the job is fenced on, with its answer row.
+    pub(crate) fn asked(
         &self,
         effect: u64,
         landing: bool,
-    ) -> Result<worth_query_host::EffectQuestion, Error> {
-        use worth_query_host::PurposeId;
+    ) -> Result<(EffectQuestion, EntityId), Error> {
         let authority = self.authority()?;
         let delegation = match authority {
             JobAuthority::Delegated { target, grant, .. } => Some((target, grant)),
             JobAuthority::Workload(_) => None,
         };
-        Ok(worth_query_host::EffectQuestion {
-            basis: CommitId::from_bytes(
-                self.basis
-                    .as_bytes()
-                    .try_into()
-                    .map_err(|_| Error::Corrupt)?,
-            ),
+        let question = EffectQuestion {
             effect,
             origin: self.origin(),
             kind: self.kind(),
@@ -195,7 +196,8 @@ impl JobRun {
             requested_for: self.requested_for.map(PurposeId::new),
             delegation,
             transport_until: (!landing).then_some(self.expires_at.min(self.until)),
-        })
+        };
+        Ok((question, self.answer_row()?))
     }
 
     pub(crate) fn origin(&self) -> BranchId {
@@ -399,6 +401,19 @@ impl JobRun {
     pub(crate) fn refuse(&mut self) {
         self.state = REFUSED;
     }
+
+    /// Ends the job because its value was wrong, for the typed `reason`.
+    pub(crate) fn refuse_value(&mut self, reason: &[u8]) -> Result<(), Error> {
+        self.refusal = Some(InlineBytes::new(reason)?);
+        self.refuse();
+        Ok(())
+    }
+
+    /// The typed reason the job's value was refused for, as its column.
+    pub(crate) fn refusal(&self) -> Option<&[u8]> {
+        self.refusal.as_ref().map(InlineBytes::as_bytes)
+    }
+
     pub(crate) fn effect(&self) -> u64 {
         self.effect
     }
@@ -433,6 +448,9 @@ impl JobRun {
                 None => JobStatus::Completed {
                     attempt: self.attempt,
                 },
+            },
+            REFUSED if self.refusal.is_some() => JobStatus::AnswerRefused {
+                attempt: self.attempt,
             },
             REFUSED => JobStatus::RefusedAuthority {
                 attempt: self.attempt,

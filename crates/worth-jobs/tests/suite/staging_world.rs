@@ -4,20 +4,17 @@
 use std::sync::mpsc::{self, Receiver};
 
 use worth_jobs::{
-    enqueue, AdmissionMode, Error, JobAdmission, JobAuthority, JobDispatch, JobId, JobOptions,
+    AdmissionMode, Error, JobAdmission, JobAuthority, JobDispatch, JobId, JobOptions,
     SignedJobLease, StagingPolicy, WorthJob,
 };
-use worth_query_decl::{Declares, Effect, EntityRef};
+use worth_query_decl::{Declares, Effect};
 use worth_query_host::{
     Ability, Approval, BranchId, BranchProtection, EntityId, Grant, GrantTarget, HomeWorker,
-    PurposeId, Rights, Run, Session, MAIN,
+    PurposeId, Rights, Session, MAIN,
 };
 use worth_store::FaultPlan;
 
-use super::world::{
-    attach, Attach, Desk, RenderInput, RenderOutput, Rendering, Renderings, Request, StageAttach,
-    Test, World, LEASE, SCOPE,
-};
+use super::world::{quoted, rendered, Asks, Desk, Quote, Rendering, Test, World, LEASE, SCOPE};
 
 pub const INTAKE_PURPOSE: PurposeId = PurposeId::new(21);
 
@@ -47,15 +44,11 @@ macro_rules! staged_kind {
         pub struct $kind;
 
         impl WorthJob for $kind {
-            const MAX_INPUT_BLOBS: usize = 1;
-            const MAX_BLOB_CHUNK_BYTES: usize = 4 << 20;
             const DESTINATION: u64 = $destination;
             const OPERATION: u64 = 1;
             const PURPOSE: PurposeId = INTAKE_PURPOSE;
             const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch($policy);
-            type Input = RenderInput;
-            type Output = RenderOutput;
-            type Admit = StageAttach;
+            type Answer = Rendering;
         }
     };
 }
@@ -121,7 +114,7 @@ impl Staging {
         })
     }
 
-    fn on(w: World) -> Test<Self> {
+    pub fn on(w: World) -> Test<Self> {
         let (read, write) = (Ability::Read, Ability::Write);
         let importer = enroll(&w, "importer", &[Ability::Enter, read], &[read, write])?;
         let rev = enroll(
@@ -146,25 +139,26 @@ impl Staging {
         Ok(self.w.home.governance().protect(MAIN, protection)?)
     }
 
-    /// Ana enqueues one job of kind `K` per quote, on `authority`; a
-    /// worker serving `K` hands out their first leases.
+    /// Ana asks kind `K` about each quote, on `authority`; a worker
+    /// serving `K` hands out their first leases.
     pub fn leases<K>(&self, quotes: &[u64], authority: JobAuthority) -> Test<Vec<SignedJobLease>>
     where
-        K: WorthJob<Input = RenderInput>,
+        K: Asks,
         Desk: Declares<Effect, JobDispatch<K>>,
     {
-        self.attempted::<K>(quotes, authority, 3)
+        self.attempted::<K>(quotes.iter().copied().map(Quote::of), authority, 3)
     }
 
-    /// As [`Staging::leases`], each job given `max_attempts` attempts.
+    /// As [`Staging::leases`], for whole quotes, each job given
+    /// `max_attempts` attempts.
     pub fn attempted<K>(
         &self,
-        quotes: &[u64],
+        quotes: impl IntoIterator<Item = Quote>,
         authority: JobAuthority,
         max_attempts: u32,
     ) -> Test<Vec<SignedJobLease>>
     where
-        K: WorthJob<Input = RenderInput>,
+        K: Asks,
         Desk: Declares<Effect, JobDispatch<K>>,
     {
         let w = &self.w;
@@ -174,18 +168,15 @@ impl Staging {
             max_attempts,
         };
         let session = w.home.session(w.people.ana)?;
-        for &quote in quotes {
-            let input = RenderInput { quote, template: 1 };
-            session
-                .try_act::<Request, _, Error>(Run::Fresh, w.people.ana, None, |d| {
-                    enqueue::<K>(d, &input, options).map(drop)
-                })?
-                .executed()?;
+        let mut asked = 0;
+        for quote in quotes {
+            K::ask(&session, quoted(&session, quote)?, options)?;
+            asked += 1;
         }
         let (mut worker, received) = self.worker::<K>()?;
         worker.drain_due()?;
         let leases: Vec<_> = received.try_iter().collect();
-        if leases.len() != quotes.len() {
+        if leases.len() != asked {
             return Err("every job is leased".into());
         }
         Ok(leases)
@@ -239,24 +230,20 @@ impl Staging {
     /// The importer's leases of one `K` job per quote.
     pub fn imported<K>(&self, quotes: &[u64]) -> Test<Vec<SignedJobLease>>
     where
-        K: WorthJob<Input = RenderInput>,
+        K: Asks,
         Desk: Declares<Effect, JobDispatch<K>>,
     {
         self.leases::<K>(quotes, JobAuthority::Workload(self.importer))
     }
 
-    /// Presents `lease`'s result of `pages`, attached as a new rendering.
+    /// Presents `lease`'s rendering of `pages`.
     pub fn complete<K>(&self, lease: &SignedJobLease, pages: u32) -> Result<JobAdmission, Error>
     where
-        K: WorthJob<Output = RenderOutput>,
-        K::Admit:
-            worth_query_decl::Writes<Rendering> + worth_query_decl::Writes<worth_jobs::JobRun>,
-        Desk: Declares<Effect, JobDispatch<K>> + Declares<worth_query_decl::Action, K::Admit>,
+        K: WorthJob<Answer = Rendering>,
+        Desk: Declares<Effect, JobDispatch<K>>,
     {
         let token = self.w.jobs.verify(lease)?;
-        self.w
-            .jobs
-            .complete_job::<K>(token, &RenderOutput { pages }, |d, o, _| attach(d, o))
+        self.w.jobs.complete::<K>(token, &pages)
     }
 
     pub fn job(&self, lease: &SignedJobLease) -> Test<JobId> {
@@ -267,15 +254,12 @@ impl Staging {
         Ok(self.w.home.session(who)?)
     }
 
-    /// The pages of every rendering `branch` holds, as the reader sees them.
+    /// The pages of every rendering that came back to `branch`, as the reader
+    /// sees them.
     pub fn pages_on(&self, branch: BranchId) -> Test<Vec<u32>> {
         let session = self.session(self.w.people.reader)?;
         session.branches().switch(branch)?;
-        let rows = session.pin()?.query(Renderings)?;
-        let pages = rows.rows().iter().map(|row| Ok(row.decode()?.pages));
-        pages
-            .collect::<Result<_, worth_query_host::Error>>()
-            .map_err(Into::into)
+        rendered(&session)
     }
 
     pub fn open(&self, policy: StagingPolicy) -> Test<Vec<BranchId>> {
@@ -298,16 +282,6 @@ impl Staging {
         Ok(reaching.iter().filter(|g| g.target() == on).count())
     }
 
-    /// Ana's rendering on `MAIN`, written directly.
-    pub fn rendering(&self, pages: u32) -> Test<EntityRef<Rendering>> {
-        let ana = self.w.people.ana;
-        let session = self.session(ana)?;
-        let acted = session.try_act::<Attach, _, Error>(Run::Fresh, ana, None, |d| {
-            Ok(d.in_scope(SCOPE).insert(Rendering { pages })?)
-        })?;
-        Ok(acted.executed()?.0)
-    }
-
     pub fn status(&self, job: JobId) -> Test<worth_jobs::JobStatus> {
         Ok(self
             .w
@@ -326,14 +300,11 @@ pub(super) fn feature(s: &Staging) -> Test<BranchId> {
     Ok(s.w.home.fork_feature(&ana, "feature")?)
 }
 
-pub(super) fn request<J: WorthJob<Input = RenderInput>>(
+pub(super) fn request<J: Asks>(
     s: &Staging,
     branch: BranchId,
     authority: JobAuthority,
-) -> Result<JobId, Error>
-where
-    Desk: Declares<Effect, JobDispatch<J>>,
-{
+) -> Test<JobId> {
     let ana = s.w.home.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
     let options = JobOptions {
@@ -341,17 +312,5 @@ where
         timeout: LEASE,
         max_attempts: 3,
     };
-    Ok(ana
-        .try_act::<Request, _, Error>(Run::Fresh, ana.principal(), None, |d| {
-            enqueue::<J>(
-                d,
-                &RenderInput {
-                    quote: 1,
-                    template: 1,
-                },
-                options,
-            )
-        })?
-        .executed()?
-        .0)
+    Ok(J::ask(&ana, quoted(&ana, Quote::of(1))?, options)?.1)
 }

@@ -122,6 +122,8 @@ pub use worth_relational::{
     BrokenReference, DependencyStep, OrderProblem, ReferenceBreach, RelationalLimits,
 };
 
+pub use error::AnswerRefusal;
+pub use home::{AnswerRejection, UploadedParts};
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,
     FieldPatch, Foldable, Folded, Frame, GroupBy, GroupDelta, GroupFrame, Grouped, Live,
@@ -154,7 +156,7 @@ pub use worth_home::SharedOutputs;
 pub use worth_query_decl::{BlobSlot, Disclosed, FieldType, Seal, Sealed, WorthObservedChannel};
 pub use write::{
     action_intent, Acted, Asked, Committed, Draft, EditStage, EditView, EffectField,
-    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Transition,
+    PreparedPreview, Run, RunKey, SecretSlot, StagedPreview, Supplying, Transition,
 };
 
 pub use worth_authz::{

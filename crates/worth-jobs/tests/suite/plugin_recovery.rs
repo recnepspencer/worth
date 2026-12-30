@@ -54,13 +54,13 @@ fn a_suspension_cut_off_between_the_homes_converges_when_called_again() -> Test 
             w.token(&erp, 9).is_err(),
             "sync {k}: a token after suspension"
         );
-        let refused = w.complete::<SyncOrder>(&lease, 1, 1);
+        let refused = w.complete::<SyncOrder>(&lease, 1);
         assert!(
             matches!(refused, Err(Error::JobEnded)),
             "sync {k}: {refused:?}"
         );
         w.token(&ship, 9)?;
-        w.complete::<ShipOrder>(&shipping, 2, 1)?;
+        w.complete::<ShipOrder>(&shipping, 1)?;
         assert_eq!(w.orders()?, [(2, 1)], "sync {k}");
     }
 }

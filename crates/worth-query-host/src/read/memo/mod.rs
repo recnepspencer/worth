@@ -2,6 +2,7 @@
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
 mod answer;
+pub(crate) use answer::{column_of, inspect as inspect_answer, Asking};
 pub use answer::{AnswerQuestion, CurrentAnswer, RetiredAnswer, Standing};
 mod answer_line;
 mod approved_case;

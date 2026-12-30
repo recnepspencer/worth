@@ -4,7 +4,7 @@ use worth_devtools::AdmissionWorld;
 use worth_jobs::{Error, PluginHost, PluginManifest, PluginSection, SectionSchema};
 
 use super::super::shop::{manifest, Row, Sync, JOB_ROW};
-use super::{land, serve, Plugin, Shopfront};
+use super::{serve, Plugin, Shopfront};
 
 impl Shopfront {
     fn upgrade(&mut self, version: u64) {
@@ -81,10 +81,8 @@ impl Shopfront {
             seq: seed,
         };
         let complete = |lease: &worth_jobs::SignedJobLease| {
-            self.jobs.verify(lease).and_then(|token| {
-                self.jobs
-                    .complete_job::<Sync>(token, &row, |d, out, _| land(d, out))
-            })
+            let token = self.jobs.verify(lease)?;
+            self.jobs.complete::<Sync>(token, &row)
         };
         while !self.leases.is_empty() {
             let stale = self.leases.swap_remove(rng.index(self.leases.len()));

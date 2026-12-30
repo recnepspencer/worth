@@ -108,69 +108,15 @@ impl<P, A> Draft<'_, P, A> {
             .insert_class_child_keyed::<E>(owner, key, row.into_slots()?)
     }
 
-    /// Insert the immutable root inside packed admission.
+    /// Clears the payload of `owner`'s part at `key`, keeping the row. The
+    /// permit's holder decides that the answer is retired first.
     #[doc(hidden)]
-    pub fn insert_output_answer<R: worth_query_decl::FamilyRoot>(
+    pub fn release_output_part<C, T>(
         &mut self,
-        _: R::Permit,
-        row: R,
-    ) -> Result<EntityRef<R>, Error>
-    where
-        P: Declares<Entity, R>,
-        A: Writes<R>,
-    {
-        self.inner.insert(row)
-    }
-
-    /// Retire this family while retaining its directory and payloads.
-    pub fn retire_family<R: worth_query_decl::FamilyRoot>(
-        &mut self,
-        id: EntityRef<R>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, R>,
-        A: Writes<R>,
-    {
-        let layout = self.inner.core.lowered.layout(R::ENTITY.table())?;
-        self.inner.field_stage().set_slot(
-            layout,
-            (id.id(), R::ACTIVE_FIELD.index()),
-            bool::write_slot(false)?,
-        )
-    }
-
-    /// Bind an admitted packed ticket to its owner-relative occurrence.
-    /// The job host alone can construct a declared part's permit.
-    #[doc(hidden)]
-    pub fn insert_output_part<C: worth_query_decl::FamilyPart>(
-        &mut self,
-        _: C::Permit,
+        _: &C::Permit,
         owner: EntityRef<C::Owner>,
         key: C::Key,
-        metadata: C::Metadata,
-        ticket: crate::StagedBlobId,
-    ) -> Result<C, Error>
-    where
-        P: Declares<Entity, C>,
-        A: Writes<C>,
-    {
-        use worth_query_decl::PartKey;
-        let slots = C::metadata_slots(owner, key, metadata)?;
-        let id = self.inner.insert_class_child_keyed::<C>(
-            owner,
-            &key.coordinate().to_le_bytes(),
-            slots,
-        )?;
-        let attached = self.inner.attach_blob(id, C::PAYLOAD, ticket)?;
-        let blob = worth_store::BlobId::from_bytes(attached.chunk_root());
-        let bytes = self.inner.core.rel.blobs().read_all(blob)?;
-        worth_value::decode_admitted::<C::Payload>(&bytes, worth_value::DecodeBudget::STORED)?;
-        self.row(id)
-    }
-
-    /// Clear only a releasable part after the owner has retired.
-    #[doc(hidden)]
-    pub fn release_output_part<C, T>(&mut self, _: C::Permit, id: EntityRef<C>) -> Result<(), Error>
+    ) -> Result<(), Error>
     where
         C: worth_query_decl::FamilyPart<Slot = Option<worth_query_decl::BlobField<T>>, Payload = T>,
         T: FieldType + worth_query_decl::WorthBinaryValue,
@@ -178,9 +124,11 @@ impl<P, A> Draft<'_, P, A> {
         A: Writes<C>,
     {
         let layout = self.inner.core.lowered.layout(C::ENTITY.table())?;
+        let key = worth_query_decl::PartKey::coordinate(key).to_le_bytes();
+        let id = worth_relational::part_row(layout.table, owner.id(), &key);
         self.inner
             .field_stage()
-            .set_slot(layout, (id.id(), C::PAYLOAD.index()), None)
+            .set_slot(layout, (id, C::PAYLOAD.index()), None)
     }
 
     /// Places registered principal `principal` on the branch as `row` of
@@ -430,6 +378,19 @@ impl crate::write::DraftCore<'_> {
     ) -> Result<EntityRef<E>, Error> {
         let placement = Placement::Witnessed(key, witnesses);
         self.field_stage().place(row, placement)
+    }
+
+    pub(super) fn insert_part<C: worth_query_decl::FamilyPart>(
+        &mut self,
+        owner: EntityId,
+        key: u64,
+        slots: Vec<Option<Value>>,
+    ) -> Result<EntityRef<C>, Error> {
+        let layout = self.core.lowered.layout(C::ENTITY.table())?;
+        let key = key.to_le_bytes();
+        let placement = Placement::Part(owner, &key);
+        let id = self.field_stage().born(layout, slots, None, placement)?;
+        Ok(EntityRef::new(id)?)
     }
 
     pub(super) fn insert_class_child_keyed<E: worth_query_decl::ClassChild>(

@@ -93,6 +93,8 @@ every_variant! {
     Error::NoMergeContribution => Error::NoMergeContribution,
     Error::AccessDenied { .. } => Error::AccessDenied { record: "r" },
     Error::UnconfinedRead => Error::UnconfinedRead,
+    Error::AnswerClosed(_) => Error::AnswerClosed(SUBJECT),
+    Error::AnswerRefused(_) => super::supplied_answers::refusal(),
     Error::EffectHandler { .. } => Error::EffectHandler { reason: "r".into() },
 }
 

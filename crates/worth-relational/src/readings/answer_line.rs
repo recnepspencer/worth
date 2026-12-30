@@ -235,6 +235,34 @@ impl ReadView {
         ))
     }
 
+    /// Whether this view still holds `line`, already walked in full through
+    /// `from`: at that commit, or at the single commit after it whose writes
+    /// must leave everything the question read alone.
+    pub(crate) fn holds_onward(&self, line: &AnswerLine, from: CommitId) -> Result<bool, Error> {
+        let stamped = match self.visible_authored_field(line.evidence.0, line.evidence.1)? {
+            Some((_, cell)) => line.matches_stamp(&cell)?,
+            None => false,
+        };
+        let mut history = self.history();
+        if history.position() == Some(from) {
+            return Ok(stamped);
+        }
+        let Some(step) = history.step()? else {
+            return Ok(false);
+        };
+        let Some(before) = step.parent.as_ref().filter(|parent| parent.id == from) else {
+            return Ok(false);
+        };
+        // The commit was metered as it sealed; its writer waits on nothing.
+        let routes = Held::recording(&line.reads);
+        let crossed = step.crossed(self, before, &routes, |_| Ok(()))?;
+        let epoch = line_epoch(
+            before.relation_epoch != step.commit.relation_epoch,
+            line.whole_relation,
+        );
+        Ok(line_seals(stamped, crossed, epoch))
+    }
+
     fn walk_answer<E: From<Error>>(
         &self,
         line: &AnswerLine,
@@ -286,7 +314,7 @@ impl ReadView {
                     self,
                     &before,
                     routes.get_or_insert_with(|| Held::recording(&line.reads)),
-                    work,
+                    |rows| Ok(work.charge(rows, ChargedBytes::ZERO)?),
                 )?
             {
                 work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)
@@ -358,11 +386,11 @@ impl HistoryStep {
         view: &ReadView,
         before: &CommitNode,
         routes: &Held,
-        work: &Work,
+        charge: impl Fn(u64) -> Result<(), Error>,
     ) -> Result<bool, Error> {
         let rows = (&before.snapshot.rows, &self.commit.snapshot.rows);
         for page in self.writes.chunks(64) {
-            work.charge(usize_to_u64(page.len()), ChargedBytes::ZERO)?;
+            charge(usize_to_u64(page.len()))?;
             let mut changes = Vec::new();
             for w in page.iter().filter(|w| line_write(w.restamped)) {
                 changes.push(crate::RowChange {
@@ -394,7 +422,7 @@ impl crate::Tx {
     /// Bind an ask or a checked reliance to this attempt's exact parent.
     /// Even a later derived write must pass the final candidate check.
     pub fn require_answer_line(&mut self, line: AnswerLine) {
-        self.fence_head();
+        self.fence_parent();
         if let Some(end) = line.deadline {
             self.require_before(end);
         }

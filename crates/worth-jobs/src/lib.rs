@@ -1,10 +1,11 @@
-//! External jobs for WORTH programs. An action enqueues a typed job in its
-//! own commit; the home's effect ledger claims, retries, probes and
+//! External jobs for WORTH programs. An action asks a question and
+//! dispatches it to a typed job in the same commit; the home's effect ledger claims, retries, probes and
 //! dead-letters its dispatch; each attempt carries a lease signed by
 //! ML-DSA-65 and Ed25519 that binds the home, its recovery epoch, the
-//! attempt's claim generation and the job; and the result lands only
-//! through a fenced commit of the job's declared action, while its
-//! authority still stands on the home clock. A remote plugin enters only
+//! attempt's claim generation and the job; and the value it returns lands
+//! only as the answer to that question, in a fenced commit, while the
+//! question still stands at the head it lands on and the job's authority on
+//! the home clock. A worker writes nothing else. A remote plugin enters only
 //! through [`PluginHost`]: installed from a publisher-signed
 //! [`PluginManifest`] with least grants, served only its declared lanes
 //! and providers, and severed on every plane by one suspension.
@@ -63,21 +64,19 @@ mod plugin;
 mod record;
 mod serve;
 mod staging;
+mod supply;
 mod uploads;
 mod verify;
 mod webhook;
 mod wire;
 
 pub use admit::JobAdmission;
-pub use blobs::JobInput;
+pub use blobs::{JobInput, MAX_DOWNLOAD_BYTES};
 pub use control::Heartbeat;
-pub use dispatch::{enqueue, enqueue_with_inputs, EnqueuesJob, JobDispatch};
+pub use dispatch::{dispatch, DispatchesJob, JobDispatch};
 pub use error::Error;
 pub use family::{pack_v1, FamilyManifest};
-pub use family_custody::{
-    release_parts, require_family, FamilyAnswer, FamilyJob, HistoricalChunk, PackedPart, Parts,
-    ReadPin,
-};
+pub use family_custody::{release_parts, require_family, HistoricalChunk, Parts, ReadPin};
 pub use host::{JobHost, JobProgram};
 pub use http::{
     JobCompletion, JobCompletionReceipt, JobCompletions, JobDownload, JobHeartbeat, COMPLETE_PATH,
@@ -91,8 +90,8 @@ pub use ingress::{
     Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
 };
 pub use job::{
-    AdmissionMode, FamilyLimits, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy,
-    WorthJob, MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
+    AdmissionMode, FamilyLimits, JobAnswered, JobAuthority, JobLimits, JobOptions, JobProgress,
+    StagingPolicy, ValueOf, WorthJob, MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
 };
 pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
@@ -104,7 +103,7 @@ pub use plugin::{
 pub use record::{IntakeDisposition, JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;
-pub use uploads::{JobBlob, JobBlobs, PartIdentity};
+pub use uploads::{JobBlob, PartIdentity};
 pub use verify::{
     sign_webhook_request, Ed25519WebhookVerifier, HmacAlg, HmacVerifier, HybridWebhookVerifier,
     SealedSecret, WebhookVerifier,

@@ -1,19 +1,22 @@
-//! The ERP integration's contract: the sync job a submitted order enqueues,
-//! the ERP's shipment events, which land directly and monotonically on
-//! `MAIN`, and its price changes beyond tolerance, which land only on
-//! intake branches for the buyer's review. Each admission writes through
-//! the fenced draft the platform hands it, never a session of its own.
+//! The ERP integration's contract: the sync a submitted order asks of the
+//! ERP, answered by its acknowledgement and nothing else, the ERP's shipment
+//! events, which land directly and monotonically on `MAIN`, and its price
+//! changes beyond tolerance, which land only on intake branches for the
+//! buyer's review. Each event writes through the fenced draft the platform
+//! hands it, never a session of its own.
 use std::time::Duration;
 
 use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WorthJob, WorthWebhook,
 };
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{Draft, PurposeId};
+use worth_query_decl::{
+    EntityRef, EvidenceRef, ProducerRefusal, WorthBinaryValue, WorthProducer, WorthSchema,
+};
+use worth_query_host::{AnswerQuestion, AnswerRejection, Confined, Draft, PurposeId};
 
 use crate::program::{
-    line_ref, order_ref, ErpSynced, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,
-    ERP_PRICING, ERP_SYNC, ERP_SYNCED,
+    line_ref, order_ref, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,
+    ERP_PRICING, ERP_SYNC,
 };
 
 /// How long the ERP plugin holds one sync attempt.
@@ -30,7 +33,7 @@ pub const PRICE_INTAKES: StagingPolicy = StagingPolicy {
     require_quorum: true,
 };
 
-/// The order a sync job carries.
+/// The order a sync is about, and all its worker is told.
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
 #[worth(namespace = "workshop.po_ref")]
 pub struct PoRef {
@@ -43,6 +46,57 @@ pub struct PoRef {
 pub struct ErpAck {
     pub number: u64,
     pub erp_order: u64,
+}
+
+/// Why an acknowledgement is not the one a sync asked for.
+#[derive(Clone, Debug, PartialEq, Eq, ProducerRefusal)]
+#[worth(namespace = "workshop.sync_refusal")]
+pub enum SyncRefused {
+    #[worth(say = "order {acknowledged} was acknowledged, not order {asked}")]
+    AnotherOrder { asked: u64, acknowledged: u64 },
+}
+
+/// Tells the ERP which order to take up. It reads the order's number alone,
+/// so nothing that happens to the order meanwhile unsettles its sync.
+#[derive(WorthProducer)]
+#[worth(producer = "workshop.erp_handoff", evaluation = fresh, reads(PurchaseOrder::NUMBER),
+        memo(PurchaseOrder::NUMBER), output = PoRef, refusal = SyncRefused)]
+pub struct ErpHandoff;
+
+impl AnswerQuestion<Workshop> for ErpHandoff {
+    type Subject = PurchaseOrder;
+
+    fn evaluate(
+        reads: &Confined<'_, Workshop>,
+        order: EntityRef<PurchaseOrder>,
+    ) -> Result<PoRef, worth_query_host::Error> {
+        let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
+        let number = number.ok_or(worth_query_host::Error::NotFound(order.id()))?;
+        Ok(PoRef { number })
+    }
+}
+
+/// The sync of one submitted order: asked as it is submitted, and answered
+/// by the ERP's acknowledgement. An order is synced while one stands here.
+#[derive(WorthSchema)]
+#[worth(entity = "workshop.erp_sync", answers = ErpHandoff)]
+pub struct ErpSync {
+    pub po: EntityRef<PurchaseOrder>,
+    #[worth(evidence)]
+    pub asked: EvidenceRef<ErpHandoff>,
+    #[worth(answer = job)]
+    pub ack: Option<ErpAck>,
+}
+
+/// An acknowledgement answers for the order it was asked about alone.
+pub(crate) fn admit_ack(asked: &PoRef, ack: &ErpAck) -> Result<(), AnswerRejection<SyncRefused>> {
+    if ack.number != asked.number {
+        return Err(AnswerRejection::refused(SyncRefused::AnotherOrder {
+            asked: asked.number,
+            acknowledged: ack.number,
+        }));
+    }
+    Ok(())
 }
 
 /// The ERP's shipment state of an order, the `seq`th it reported.
@@ -72,9 +126,7 @@ impl WorthJob for SyncPurchaseOrderToErp {
     const OPERATION: u64 = 1;
     const PURPOSE: PurposeId = ERP_SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::Direct;
-    type Input = PoRef;
-    type Output = ErpAck;
-    type Admit = ErpSynced;
+    type Answer = ErpSync;
 }
 
 /// The ERP's shipment events, relayed signed by its sync plugin.
@@ -118,14 +170,6 @@ impl WorthWebhook for ErpPrices {
             seq: event.seq,
         }
     }
-}
-
-/// Lands a sync's acknowledgement on the order it names.
-pub fn land_sync(d: &mut Draft<'_, Workshop, ErpSynced>, ack: &ErpAck) -> Result<(), Error> {
-    let order = order_ref(ack.number);
-    d.set(order, PurchaseOrder::ERP_STATUS, ERP_SYNCED)?;
-    d.set(order, PurchaseOrder::ERP_ORDER, ack.erp_order)?;
-    Ok(())
 }
 
 /// Lands a shipment event on the order it names. Its cursor, not this
