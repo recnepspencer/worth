@@ -58,7 +58,7 @@ impl<P> PinnedSnapshot<P> {
         evidence.incomplete |= incomplete;
         // A still-suspended call unwound inside a caught child panic.
         evidence.incomplete |= call.suspended.get() || own.len() != 1;
-        evidence.computed(pinned, own);
+        evidence.computed(pinned, own)?;
         evidence.release(pinned)?;
         // A transient posture may still release a freshly computed answer
         // but must never be collapsed into a single cached authority.

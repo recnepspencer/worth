@@ -16,8 +16,11 @@ impl Accepted {
 
     /// A clamped reading preserves visibility but cannot prove a live
     /// deadline if the source has fallen behind a recorded transition.
-    pub(super) fn publication(self) -> Result<Timestamp, Error> {
-        if self.below_floor {
+    pub(super) fn publication(
+        self,
+        depends_on_time: impl FnOnce() -> Result<bool, Error>,
+    ) -> Result<Timestamp, Error> {
+        if self.below_floor && depends_on_time()? {
             Err(Error::TimeUnavailable)
         } else {
             Ok(self.at)

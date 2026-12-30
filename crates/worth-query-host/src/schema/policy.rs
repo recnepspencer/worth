@@ -91,6 +91,11 @@ fn lower_gate(
         },
     )
     .reasons(decl.reasons());
+    let lowered = if decl.is_current() {
+        lowered.current()
+    } else {
+        lowered
+    };
     let lowered = follows.into_iter().fold(lowered, GateDecl::follows);
     let lowered = match decl.bypass() {
         Some(ability) => lowered.bypassable_by(Bypass::By(ability)),

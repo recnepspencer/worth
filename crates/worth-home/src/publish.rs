@@ -150,16 +150,35 @@ impl Home {
     fn check_publication_time(
         &self,
         action: Option<&group::Submission>,
-        base: &DbRoot,
+        (base, next): (&DbRoot, &DbRoot),
         movement: &Validity,
         maintenance: bool,
         touches_home: bool,
     ) -> Result<i64, Error> {
+        // Every principal needs a sample, but only a decision relying on
+        // time needs a wall clock caught up to the covered floor.
+        let sample = || {
+            let at = self.shared.clock.sample()?;
+            let timed = movement.has_deadline()
+                || action.is_some_and(|a| a.lease_deadline.is_some() || a.prepared.has_deadline());
+            let gates = action
+                .and_then(|a| a.prepared.gate_fence())
+                .or(movement.gates.as_deref());
+            at.publication(|| {
+                if timed {
+                    return Ok(true);
+                }
+                match gates {
+                    Some(gate) => gate.depends_on_time(self.schema(), base, next),
+                    None => Ok(false),
+                }
+            })
+        };
         let Some(action) = action else {
-            return if maintenance {
+            return if maintenance && !movement.has_deadline() && movement.gates.is_none() {
                 Ok(self.shared.clock.maintenance_floor())
             } else {
-                let at = movement.check(self.shared.clock.sample()?.publication()?)?;
+                let at = movement.check(sample()?)?;
                 if let Some((actor, ability)) = movement.branch {
                     worth_relational::require_branch_right(
                         base,
@@ -176,13 +195,12 @@ impl Home {
             && !action.requires_time
             && action.lease_deadline.is_none()
             && prepared.unobserved()
+            && !movement.has_deadline()
+            && movement.gates.is_none()
         {
             return Ok(self.shared.clock.maintenance_floor());
         }
-        let at = prepared.check_fresh(
-            || self.shared.clock.sample()?.publication(),
-            action.lease_deadline,
-        )?;
+        let at = prepared.check_fresh(sample, action.lease_deadline)?;
         movement.check(at)?;
         Ok(at.unix_micros())
     }

@@ -37,8 +37,14 @@ pub struct Waiver {
     pub until: Timestamp,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "orders.note")]
+pub struct Note {
+    pub quantity: u64,
+}
+
 #[derive(WorthAction)]
-#[worth(action = "orders.edit", writes(Quote, Term, Waiver))]
+#[worth(action = "orders.edit", writes(Quote, Term, Waiver, Note))]
 pub struct Edit {}
 
 #[derive(WorthQuery)]
@@ -46,8 +52,16 @@ pub struct Edit {}
 pub struct Cheapest {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "orders.price", evaluation = fresh, output = u64, reads(Quote))]
+#[worth(producer = "orders.price", evaluation = fresh, output = u64, reads(Quote), memo(Quote::PRICE))]
 pub struct Price;
+
+#[derive(WorthProducer)]
+#[worth(producer = "orders.quantity", evaluation = fresh, output = u64, reads(Note))]
+pub struct Quantity;
+
+#[derive(WorthProducer)]
+#[worth(producer = "orders.total", evaluation = fresh, output = u64, reads(Note))]
+pub struct Total;
 
 const CURRENT: BranchGateDecl = BranchGateDecl::current::<Term>();
 pub struct Terms;
@@ -61,7 +75,7 @@ pub struct Main;
 
 worth_program! {
     pub struct Orders;
-    name: "orders", entities: [Quote, Term, Waiver], actions: [Edit], producers: [Price], queries: [Cheapest],
+    name: "orders", entities: [Quote, Term, Waiver, Note], actions: [Edit], producers: [Price, Quantity, Total], queries: [Cheapest],
     branches: [Main], policies: [Terms],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -283,18 +297,22 @@ fn latest_applicable_waiver_replaces_the_old_arm_and_alone_binds_publication() {
 
 #[test]
 fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
-    let (time, _home, s) = world();
-    let row = quote(&s, 8, Some(at(4)));
+    let (time, home, s) = world();
+    let row = quote(&s, 8, None);
+    let runs = std::cell::Cell::new(0);
     let price = |pin: &worth_query_host::PinnedSnapshot<Orders>| {
         pin.produce::<Price>(Reading::for_rows(b"", &[row.id()]), |r| {
-            Ok(r.row(row)?.price)
+            runs.set(runs.get() + 1);
+            Ok(r.field(row, Quote::PRICE)?.present().unwrap())
         })
         .unwrap()
     };
     assert_eq!(price(&s.pin().unwrap()), 8);
+    assert_eq!(runs.take(), 1);
+    let hits = home.memo_stats().unwrap().hits;
     let mut d = s.live_display().unwrap();
-    for end in [4, 2] {
-        if end == 2 {
+    for end in [0, 4, 2] {
+        if end != 0 {
             s.act::<Edit, _>(Run::Fresh, s.principal(), None, |draft| {
                 draft.set(row, Quote::UNTIL, Some(at(end)))
             })
@@ -303,8 +321,10 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
         let offer = offered(&mut d);
         assert_eq!(price(offer.shown().pin()), 8);
         assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
-        assert_eq!(d.next_wake().unwrap(), Some(at(end)));
+        assert_eq!(d.next_wake().unwrap(), (end != 0).then(|| at(end)));
     }
+    assert_eq!(runs.get(), 0);
+    assert_eq!(home.memo_stats().unwrap().hits, hits + 3);
     // This display has no prior arm that could mask a missing offer fence.
     let mut d = s.live_display().unwrap();
     let held = offered(&mut d);
@@ -316,6 +336,133 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     assert_eq!(d.accept(refreshed).unwrap(), Accepted::Shown);
     assert_eq!(d.next_wake().unwrap(), None);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
+    assert_eq!(runs.get(), 0);
+}
+
+#[test]
+fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
+    let disk = RamDisk::new();
+    let time = clock();
+    let open = || {
+        Home::<Orders>::open(RamMedia::new(&disk), config_at(time.clone()))
+            .unwrap()
+            .0
+    };
+    let home = open();
+    let who = principal(&home, "owner", OWNER);
+    let s = home.session(who).unwrap();
+    let early = quote(&s, 8, Some(at(1)));
+    let later = quote(&s, 8, Some(at(4)));
+    let note = insert_note(&s);
+    let ids = [note.id()];
+    let quantity = Reading::for_rows(b"note", &ids);
+    let total = Reading::for_rows(b"total", &[]);
+    {
+        let mut d = s.live_display().unwrap();
+        let offer = offered(&mut d);
+        let pin = offer.shown().pin();
+        assert_eq!(
+            home.produce_persisted::<Quantity>(pin, quantity, |r| Ok(r.row(note)?.quantity))
+                .unwrap(),
+            3
+        );
+        let computed = home
+            .produce_persisted::<Total>(pin, total, |parent| {
+                let mut sum = 0;
+                for row in [early, later] {
+                    sum += parent.produce::<Price, _, _>(
+                        Reading::for_rows(b"price", &[row.id()]),
+                        |child| Ok(child.field(row, Quote::PRICE)?.present().unwrap()),
+                    )?;
+                }
+                Ok(sum)
+            })
+            .unwrap();
+        assert_eq!(computed, 16);
+        assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
+        assert_eq!(d.next_wake().unwrap(), Some(at(1)));
+    }
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    time.advance(Duration::from_micros(1)).unwrap();
+    let home = open();
+    let s = home.session(who).unwrap();
+    let mut d = s.live_display().unwrap();
+    let offer = offered(&mut d);
+    let pin = offer.shown().pin();
+    for _ in 0..3 {
+        assert_eq!(
+            home.produce_persisted::<Quantity>(pin, quantity, |_| panic!("recomputed note"))
+                .unwrap(),
+            3
+        );
+    }
+    assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), None);
+    d.renew();
+    let offer = offered(&mut d);
+    assert_eq!(
+        offer
+            .shown()
+            .pin()
+            .produce::<Total>(total, |_| panic!("recomputed total"))
+            .unwrap(),
+        16
+    );
+    assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), Some(at(4)));
+    let stats = home.memo_stats().unwrap();
+    assert_eq!((stats.hits, stats.misses), (4, 0));
+}
+
+fn insert_note(s: &Session<Orders>) -> EntityRef<Note> {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        d.insert(Note { quantity: 3 })
+    })
+    .and_then(Acted::executed)
+    .unwrap()
+    .0
+}
+
+#[test]
+fn ordered_display_demands_share_a_single_unrelated_computation() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let (_, home, s) = world();
+    let note = insert_note(&s);
+    let ids = [note.id()];
+    let mut d = s.live_display().unwrap();
+    let offer = offered(&mut d);
+    let runs = AtomicU64::new(0);
+    let job = offer
+        .shown()
+        .pin()
+        .compute_job(
+            super::fixture::budget(100000, 1 << 24),
+            worth_query_host::CancellationSource::new().token(),
+        )
+        .unwrap();
+    let (answer, _) = job
+        .run(|ctx| {
+            ctx.snapshot()
+                .produce::<Total>(Reading::for_rows(b"batch", &[]), |parent| {
+                    let values = parent.produce_ordered::<Quantity, _>(
+                        ctx.work(),
+                        &[(); 8],
+                        |_| Reading::for_rows(b"same", &ids),
+                        |child, _, _| {
+                            runs.fetch_add(1, Ordering::SeqCst);
+                            Ok(child.row(note)?.quantity)
+                        },
+                    )?;
+                    Ok(values.iter().sum())
+                })
+        })
+        .unwrap();
+    assert_eq!((answer, runs.into_inner()), (24, 1));
+    assert_eq!(home.memo_stats().unwrap().hits, 7);
+    assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
+    assert_eq!(d.next_wake().unwrap(), None);
 }
 
 #[test]
@@ -483,6 +630,19 @@ fn rollback() -> bool {
     let who = principal(&home, "owner", OWNER);
     let s = home.session(who).unwrap();
     let row = quote(&s, 1, Some(at(2)));
+    let old = quote(&s, 2, Some(at(1)));
+    let note = insert_note(&s);
+    let target = GrantTarget::Scope(SCOPE);
+    let grant = home.governance().grant_id(b"revocable");
+    let reader = entrant(&home, "reader");
+    home.governance()
+        .grant(&Grant::allow(
+            grant,
+            reader,
+            rights_on(target, VIEWER),
+            target,
+        ))
+        .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
     rely(&s, row, || {}).unwrap();
     let head = s.expected_head().unwrap();
@@ -504,6 +664,27 @@ fn rollback() -> bool {
         "{refused:?}"
     );
     assert_eq!(s.expected_head().unwrap().head(), head.head());
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(note, Note::QUANTITY, 4))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(s.pin().unwrap().row(note).unwrap().quantity, 4);
+    assert_eq!(s.pin().unwrap().row(old).unwrap().until, Some(at(1)));
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(old, Quote::UNTIL, Some(at(6)))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert_eq!(s.pin().unwrap().row(old).unwrap().until, Some(at(6)));
+    assert!(home.governance().grant_stands(target, grant, None).unwrap());
+    home.governance().revoke(target, grant).unwrap();
+    assert!(!home.governance().grant_stands(target, grant, None).unwrap());
+    let gated = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.insert(Term { until: Some(at(5)) })
+    });
+    assert!(
+        matches!(&gated, Err(Error::Relational(e)) if matches!(**e, worth_relational::Error::TimeUnavailable)),
+        "{gated:?}"
+    );
     wall.advance(Duration::from_micros(1)).unwrap();
     rely(&s, row, || {}).unwrap();
     refused.is_ok()

@@ -127,7 +127,7 @@ impl Pinned {
         view: &Arc<ReadView>,
     ) -> Self {
         let own = match self.records() {
-            true => view.for_answer(),
+            true => view.for_producer(self.core.config.engine.memo_policy().max_reading_units()),
             false => view.clone(),
         };
         // A preview is released once, for all its producers read: even what

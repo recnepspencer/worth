@@ -186,6 +186,12 @@ impl BranchGateDecl {
             ..self
         }
     }
+    /// Only the built-in current gate ignores the landing clock when
+    /// its table has no standing deadline. Custom scopes can read now.
+    pub const fn is_current(&self) -> bool {
+        matches!(self.decide, Decide::Current)
+    }
+
     pub const fn name(&self) -> &'static str {
         self.name
     }

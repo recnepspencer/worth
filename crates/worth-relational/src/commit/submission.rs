@@ -28,6 +28,9 @@ impl Prepared {
     pub fn gate_fence(&self) -> Option<&super::GateFence> {
         self.observations.validity.gates.as_deref()
     }
+    pub fn has_deadline(&self) -> bool {
+        self.observations.has_deadline()
+    }
     pub fn unobserved(&self) -> bool {
         self.observations.is_empty()
     }

@@ -179,7 +179,7 @@ impl<'a, E, T> Cut<'a, E, T> {
             Decided::Nothing(movement) => {
                 match self.home.check_publication_time(
                     action,
-                    &self.batch.root,
+                    (&self.batch.root, &self.batch.root),
                     &movement,
                     self.batch.maintenance,
                     false,

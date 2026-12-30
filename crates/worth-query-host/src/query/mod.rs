@@ -140,8 +140,8 @@ pub(crate) fn run_reading<E>(
     again(|| {
         let mut matcher = Matcher::new(pinned, call.decl, &call.params)?;
         let view = matcher.view.clone();
-        if let Some(sample) = view.display_sample() {
-            matcher.view = view.for_display(sample).into();
+        if let Some(candidates) = view.for_candidates() {
+            matcher.view = candidates.into();
         }
         pinned.release_after(&view, || {
             let (page, read) = page(pinned, &call, &matcher)?;

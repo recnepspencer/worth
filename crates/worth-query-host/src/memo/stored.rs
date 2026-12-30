@@ -82,8 +82,8 @@ impl Demand {
     }
 }
 
-// The input posting chunks precede the optional published coordinate.
-const LAYOUT: u64 = 4;
+// Deadline-table identities precede the recorded reads.
+const LAYOUT: u64 = 5;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();
@@ -106,7 +106,7 @@ pub(crate) fn encode(
         (binding.as_bytes(), branch, at),
         (generation(program, decl, page_size), decl.name()),
         &cached.value,
-        (&cached.inputs, &cached.witnesses),
+        (&cached.inputs, &cached.witnesses, &cached.deadline_rows),
         (&cached.reads, cached.demands.any()),
         subject,
     )?)
@@ -149,6 +149,7 @@ pub(crate) fn decode(
         value: Arc::new(value.clone()),
         reads: Arc::new(meta.reads),
         witnesses: Arc::new(meta.witnesses),
+        deadline_rows: Arc::new(meta.deadline_rows),
         inputs: Arc::new(meta.inputs),
         demand,
         demands: Demands::unnamed_if(meta.demanded),

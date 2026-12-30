@@ -62,7 +62,7 @@ pub(crate) fn search<E>(
         limit
     };
     pinned.read(|view| {
-        let candidates = view.display_sample().map(|sample| view.for_display(sample));
+        let candidates = view.for_candidates();
         let source = candidates.as_ref().unwrap_or(view);
         let mut ranked = source.rank(aspect, &terms, window)?;
         if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {

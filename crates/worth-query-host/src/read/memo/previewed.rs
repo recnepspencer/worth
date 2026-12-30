@@ -87,7 +87,7 @@ impl<P> PinnedSnapshot<P> {
             if let Some(local) = pinned.kept(&key)
                 && let Some(view) = disclosure.relying(pinned, &local)?
             {
-                call.evidence.get_mut().hit(&local, view);
+                call.evidence.get_mut().hit(&local, view)?;
                 return Ok(Some(decode(&local)?));
             }
             let committed = match dependencies::preview(pinned, &disclosure, identity)? {
@@ -103,7 +103,7 @@ impl<P> PinnedSnapshot<P> {
                 && let Some(view) = disclosure.relying(pinned, &cached)?
             {
                 pinned.note_recall();
-                call.evidence.get_mut().hit(&cached, view);
+                call.evidence.get_mut().hit(&cached, view)?;
                 if let Some(answers) = earlier {
                     call.preview(pinned, answers);
                 }

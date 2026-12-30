@@ -221,11 +221,6 @@ impl<P> PinnedSnapshot<P> {
             let below = |cached: &_, from| {
                 nested::below(pinned, &disclosure, (slot.as_ref(), decl), cached, from)
             };
-            // A value memo carries no proof of which deadlines were disclosed.
-            // Re-evaluate the whole demand tree on an offer and keep it local.
-            if disclosure.view.display_sample().is_some() {
-                break (disclosure, None);
-            }
             let lookup = (due.is_none() && !decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;
@@ -319,9 +314,7 @@ impl<P> PinnedSnapshot<P> {
                         let released = std::mem::take(pending).released(&call.inherited.dues);
                         memo.lock().map_err(Error::from)?.record_staged(released);
                     }
-                    if call.inherited.stack.len() > 1 {
-                        call.evidence.get_mut().hit(&cached, view);
-                    }
+                    call.evidence.get_mut().hit(&cached, view)?;
                     call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;

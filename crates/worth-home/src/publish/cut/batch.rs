@@ -138,7 +138,7 @@ impl Batch {
         // The decision point. Release all revision locks before any I/O.
         let clock = home.check_publication_time(
             action,
-            &self.root,
+            (&self.root, &next),
             &prepared.validity,
             self.maintenance,
             prepared.staged.touches_home(),

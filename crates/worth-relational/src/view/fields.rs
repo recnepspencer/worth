@@ -4,8 +4,9 @@
 //! placement lookup and one bundle lookup; only the requested aspects are
 //! disclosed, and only those the audience observes are ever read.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use worth_authz::{DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_exec::{ChargedBytes, Work};
@@ -28,7 +29,14 @@ pub type DisclosedFields = (RowRef, Vec<DisclosedOptional<Arc<[Value]>>>);
 /// Shared only by the reads of one offer, including parallel and nested demands.
 pub(super) struct Deadlines {
     sample: Timestamp,
-    next: std::sync::Mutex<Option<i64>>,
+    next: Mutex<Option<i64>>,
+}
+
+/// Per producer, independent of the offer shared by the whole demand tree.
+/// One extra identity marks overflow and makes the answer ineligible for reuse.
+pub(super) struct DeadlineRows {
+    limit: usize,
+    rows: Mutex<BTreeSet<EntityId>>,
 }
 
 impl ReadView {
@@ -49,8 +57,43 @@ impl ReadView {
         self.deadlines.clone_from(&prior.deadlines);
     }
 
-    pub fn display_sample(&self) -> Option<Timestamp> {
-        self.deadlines.as_ref().map(|d| d.sample)
+    /// Give a producer its own bounded record of visible deadline-bearing rows,
+    /// including rows whose optional deadline is absent at this commit.
+    pub fn for_producer(self: &Arc<Self>, limit: usize) -> Arc<Self> {
+        if self.schema.deadlines().is_empty() {
+            return self.for_answer();
+        }
+        Arc::new(Self {
+            deadline_rows: Some(Arc::new(DeadlineRows {
+                limit,
+                rows: Mutex::default(),
+            })),
+            ..self.separate_answer()
+        })
+    }
+
+    /// Finish a confined producer after its last parallel read has joined.
+    pub fn take_deadline_rows(&self) -> Result<BTreeSet<EntityId>, Error> {
+        match &self.deadline_rows {
+            Some(record) => Ok(std::mem::take(
+                &mut *record.rows.lock().map_err(|_| Error::Poisoned)?,
+            )),
+            None => Ok(BTreeSet::new()),
+        }
+    }
+
+    pub(super) fn tracks_deadlines(&self) -> bool {
+        self.deadlines.is_some() || self.deadline_rows.is_some()
+    }
+
+    /// Candidate and validation reads share disclosure, but only the final
+    /// selection contributes to a display or to reusable producer evidence.
+    pub fn for_candidates(&self) -> Option<Self> {
+        self.tracks_deadlines().then(|| Self {
+            deadlines: None,
+            deadline_rows: None,
+            ..self.share()
+        })
     }
 
     pub fn next_deadline(&self) -> Result<Option<Timestamp>, Error> {
@@ -66,9 +109,11 @@ impl ReadView {
     /// A query can inspect many more rows than it returns. Bind only the
     /// rows in its final readout, under the same disclosure as the query.
     pub fn collect_selected(&self, rows: impl Iterator<Item = EntityId>) -> Result<(), Error> {
-        if self.deadlines.is_some() {
+        if self.tracks_deadlines() {
             for entity in rows {
-                self.exists(entity)?;
+                if self.schema.deadlines().contains_key(&entity.table()) {
+                    self.exists(entity)?;
+                }
             }
         }
         Ok(())
@@ -80,10 +125,19 @@ impl ReadView {
         row: RowRef,
         bundle: Option<&EntityBundle>,
     ) -> Result<(), Error> {
-        let Some(d) = &self.deadlines else {
+        if !self.tracks_deadlines() {
+            return Ok(());
+        }
+        let Some(&aspect) = self.schema.deadlines().get(&row.entity().table()) else {
             return Ok(());
         };
-        let Some(&aspect) = self.schema.deadlines().get(&row.entity().table()) else {
+        if let Some(record) = &self.deadline_rows {
+            let mut rows = record.rows.lock().map_err(|_| Error::Poisoned)?;
+            if rows.len() <= record.limit {
+                rows.insert(row.entity());
+            }
+        }
+        let Some(d) = &self.deadlines else {
             return Ok(());
         };
         // Inspect only a fully disclosed deadline, even for a partial projection.
