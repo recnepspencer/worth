@@ -40,7 +40,35 @@ pub(super) fn lower_policy(
         lowered = lowered.require_fresh_auth();
     }
     for gate in policy.gates() {
-        let layout = layouts.get(&gate.table()).ok_or(Error::unsupported(
+        let Some(subject) = gate.subject() else {
+            let fields = program
+                .reference_fields(gate.name())
+                .ok_or(Error::Undeclared { name: gate.name() })?;
+            let mut obligations = Vec::with_capacity(fields.len());
+            for &(table, index) in fields {
+                let layout = layouts
+                    .get(&table)
+                    .ok_or(Error::Undeclared { name: gate.name() })?;
+                let (slot, policy, _) = layout
+                    .fields
+                    .get(index)
+                    .and_then(|f| f.pick())
+                    .ok_or(Error::Undeclared { name: gate.name() })?;
+                obligations.push(worth_relational::StandingField {
+                    table,
+                    source: layout.aspect_of(index)?,
+                    standing: layout.aspect_of(slot)?,
+                    owner: match layout.class {
+                        Some(super::ClassSide::Child { owner, .. }) => Some(owner),
+                        _ => None,
+                    },
+                    clear: policy == worth_query_decl::OnBroken::Clear,
+                });
+            }
+            lowered = lowered.reference_gate(gate.id(), obligations);
+            continue;
+        };
+        let layout = layouts.get(&subject.table()).ok_or(Error::unsupported(
             gate.name(),
             "a gate is declared over a branch entity's rows",
         ))?;

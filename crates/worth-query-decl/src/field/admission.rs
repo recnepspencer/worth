@@ -100,24 +100,29 @@ kind!(Structural, Structural, Structural, true, true);
 kind!(__DerivedByte, Ordinary, Structural, true, true);
 kind!(__DerivedSlot, Ordinary, __DerivedSlot, true, false);
 
-/// The two facts a composite inherits from every component.
+/// Storage facts inherited from every component of a composite.
 #[doc(hidden)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 // v2-guard: plain-data
 pub struct __DerivedLayout {
     pub references: References,
+    // An unknown codec makes the overall classification unknown, but
+    // cannot erase a persistent name in a different component.
+    pub(crate) names: bool,
     pub labels: bool,
 }
 impl __DerivedLayout {
     pub const fn new(references: References) -> Self {
         Self {
             references,
+            names: matches!(references, References::Names | References::Both),
             labels: false,
         }
     }
     pub const fn combine(self, other: Self) -> Self {
         Self {
             references: self.references.combine(other.references),
+            names: self.names || other.names,
             labels: self.labels || other.labels,
         }
     }
@@ -168,8 +173,8 @@ impl __DerivedFieldMarker for PersistentNameId {
 impl<const N: usize> __DerivedFieldMarker for Label<N> {
     type Storage = Structural;
     const CONTENT: __DerivedLayout = __DerivedLayout {
-        references: References::None,
         labels: true,
+        ..__DerivedLayout::new(References::None)
     };
 }
 impl<const N: usize> __DerivedFieldMarker for BoundedString<N> {

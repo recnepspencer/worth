@@ -62,6 +62,7 @@ fn check_effects(effects: &[EffectDecl]) -> Result<(), Error> {
 pub(super) struct Expressions {
     pub(super) formulas: BTreeMap<(&'static str, usize), crate::Formula>,
     pub(super) conditions: BTreeMap<(&'static str, usize), crate::ManualCondition>,
+    pub(super) references: BTreeMap<&'static str, Vec<(worth_id::TableId, usize)>>,
     pub(super) gates: BTreeMap<(&'static str, &'static str), crate::LoweredGate>,
 }
 impl ProgramDecl {
@@ -81,6 +82,10 @@ impl ProgramDecl {
         index: usize,
     ) -> Option<&crate::ManualCondition> {
         self.expressions.conditions.get(&(entity, index))
+    }
+    /// Sorted source fields, including optional clears whose resolution can be withheld.
+    pub fn reference_fields(&self, name: &str) -> Option<&[(worth_id::TableId, usize)]> {
+        self.expressions.references.get(name).map(Vec::as_slice)
     }
     /// Gate names are local to their branch policy.
     pub fn gate(&self, policy: &'static str, name: &'static str) -> Option<&crate::LoweredGate> {

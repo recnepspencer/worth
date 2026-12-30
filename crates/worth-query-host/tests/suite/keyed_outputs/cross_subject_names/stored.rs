@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_decl::{NameStanding, PersistentNameId};
+use worth_query_decl::{NameStanding, NamedRef};
 use worth_query_host::{Grant, GrantTarget, InlineBytes, Reading, Rights};
 
 #[derive(WorthNamingScheme)]
@@ -16,13 +16,34 @@ pub struct ShelfNames;
 #[worth(entity = "storage.ticket", disclosed_with = Warehouse)]
 pub struct Ticket {
     pub warehouse: EntityRef<Warehouse>,
-    #[worth(named(standing = state))]
-    pub target: PersistentNameId,
+    #[worth(on_broken = ask, standing = state)]
+    pub target: Option<NamedRef<ParcelNames>>,
+    pub state: Option<NameStanding>,
+    #[worth(on_broken = ask, standing = shelf_state)]
+    pub shelf: Option<NamedRef<ShelfNames>>,
+    pub shelf_state: Option<NameStanding>,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "storage.order", disclosed_with = Warehouse, via = buyer)]
+pub struct Order {
+    pub buyer: EntityRef<Warehouse>,
+    #[worth(link = Supplies)]
+    pub supplier: EntityRef<Warehouse>,
+    #[worth(within = supplier, on_broken = ask, standing = state)]
+    pub item: NamedRef<ParcelNames>,
     pub state: NameStanding,
 }
 
+#[derive(WorthSchema)]
+#[worth(relation = "storage.supplies", from = Order, to = Warehouse, max_out = 1, on_delete = block, target_ability = Read)]
+pub struct Supplies;
+
 #[derive(WorthAction)]
-#[worth(action = "storage.stock", writes(Warehouse, Shelf, Ticket))]
+#[worth(
+    action = "storage.stock",
+    writes(Warehouse, Shelf, Ticket, Order, Supplies)
+)]
 pub struct Stock {}
 
 #[derive(WorthProducer)]
@@ -37,14 +58,26 @@ pub struct Follow;
 #[worth(producer = "storage.lookup", evaluation = fresh, output = InlineBytes, reads(Ticket, Parcel, Shelf))]
 pub struct Lookup;
 
+#[derive(worth_query_decl::WorthReferenceGate)]
+#[worth(gate = "plan.references")]
+pub struct ReferencesGate;
+pub struct Release;
+impl worth_query_decl::WorthBranchPolicy for Release {
+    const POLICY: worth_query_decl::BranchPolicyDecl = worth_query_decl::BranchPolicyDecl::new(
+        "plan.release",
+        &[worth_query_decl::BranchGateDecl::reference::<ReferencesGate>()],
+        &[],
+    );
+}
+
 worth_program! {
     pub struct Inventory;
     name: "storage.inventory",
-    entities: [Warehouse, Shelf, Ticket, Parcel],
+    entities: [Warehouse, Shelf, Ticket, Parcel, Order], relations: [Supplies],
     actions: [Stock],
     producers: [Place, Follow, Lookup],
     queries: [Parcels],
-    naming: [ParcelNames, ShelfNames],
+    naming: [ParcelNames, ShelfNames], policies: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -80,7 +113,12 @@ fn open(disk: &RamDisk, runs: &Arc<AtomicUsize>) -> Home<Inventory> {
         })
         .produce::<Follow, Ticket>(move |r, id| {
             runs.fetch_add(1, Ordering::Relaxed);
-            let key = r.field(id, Ticket::TARGET)?.to_bytes();
+            let key = r
+                .field(id, Ticket::TARGET)?
+                .map(NamedRef::id)
+                .or(r.field(id, Ticket::SHELF)?.map(NamedRef::id))
+                .unwrap()
+                .to_bytes();
             Ok(r.resolve_stored_name(key, NameSelection::AllDescendants)
                 .map_or_else(
                     |error| InlineBytes::try_new(format!("{error:?}").into_bytes()).unwrap(),
@@ -108,7 +146,13 @@ fn lookup(
             calls += 1;
             outer.produce::<Lookup, _, _>(child, |r| {
                 calls += 1;
-                let key = r.row(ticket)?.target.to_bytes();
+                let row = r.row(ticket)?;
+                let key = row
+                    .target
+                    .map(NamedRef::id)
+                    .or(row.shelf.map(NamedRef::id))
+                    .unwrap()
+                    .to_bytes();
                 match r.resolve_stored_name(key, NameSelection::AllDescendants) {
                     Ok(found) => Ok(answer(found)),
                     Err(Error::Relational(e)) => {
@@ -150,13 +194,15 @@ fn shelf(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, plan: &str) ->
 fn watch(
     s: &Session<Inventory>,
     warehouse: EntityRef<Warehouse>,
-    key: [u8; 32],
+    target: Option<NamedRef<ParcelNames>>,
+    shelf: Option<NamedRef<ShelfNames>>,
 ) -> EntityRef<Ticket> {
     act(s, |d| {
         d.insert(
             NewTicket {
                 warehouse,
-                target: PersistentNameId::from_bytes(key),
+                target,
+                shelf,
             }
             .build()?,
         )
@@ -187,12 +233,9 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
     let key = s
         .pin()
         .unwrap()
-        .name_of(whole)
-        .unwrap()
-        .unwrap()
-        .id()
-        .to_bytes();
-    let ticket = watch(&s, warehouse, key);
+        .named::<ParcelNames>(EntityRef::new(whole).unwrap())
+        .unwrap();
+    let ticket = watch(&s, warehouse, Some(key), None);
     let mut observed = Vec::new();
     for (plan, count) in [
         (None, 1),
@@ -210,12 +253,12 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
             1 => NameStanding::Live,
             _ => NameStanding::Choose,
         };
-        let stored = s.pin().unwrap().view(ticket).unwrap().state;
+        let stored = s.pin().unwrap().view(ticket).unwrap().state.unwrap();
         assert_eq!(stored, standing);
         observed.push(stored);
         if count == 2 {
             act(&s, |d| d.set(warehouse, Warehouse::REVISION, 1));
-            observed.push(s.pin().unwrap().view(ticket).unwrap().state);
+            observed.push(s.pin().unwrap().view(ticket).unwrap().state.unwrap());
         }
         let expected = holders(ids);
         assert_eq!(
@@ -300,7 +343,7 @@ fn hide(home: &Home<Inventory>, reader: &Session<Inventory>, private: EntityRef<
 }
 
 #[test]
-fn a_hidden_root_and_an_absent_root_have_equal_answers_and_runs_until_disclosed() {
+fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
     let runs = Arc::default();
     let home = open(&RamDisk::new(), &runs);
     let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
@@ -314,40 +357,32 @@ fn a_hidden_root_and_an_absent_root_have_equal_answers_and_runs_until_disclosed(
     admit_fork(&home, &reader, fork);
     s.branches().switch(fork).unwrap();
     let name = birth(&s, hidden);
-    let observe = |branch| {
+    let target = s.pin().unwrap().named::<ShelfNames>(hidden).unwrap();
+    let refuse = |branch| {
         s.branches().switch(branch).unwrap();
-        reader.branches().switch(branch).unwrap();
-        runs.store(0, Ordering::Relaxed);
-        let ticket = watch(&s, public, name.id().to_bytes());
-        (ticket, observe_ticket(&home, &reader, ticket, &runs))
+        s.act::<Stock, _>(Run::Fresh, s.principal(), None, |d| {
+            d.insert(
+                NewTicket {
+                    warehouse: public,
+                    target: None,
+                    shelf: Some(target),
+                }
+                .build()?,
+            )
+        })
+        .and_then(Acted::executed)
+        .unwrap_err()
+        .to_string()
     };
-    let (absent, baseline) = observe(MAIN);
-    assert!(!baseline.0.as_bytes().is_empty());
-    assert_eq!(
-        (baseline.1, &baseline.2, &baseline.3),
-        (1, &(missing(), 2), &(missing(), 0))
-    );
-    assert_eq!(birth(&s, shown), name);
-    assert_eq!(
-        lookup(&home, &reader, absent),
-        (holders(vec![shown.id()]), 2)
-    );
-    assert_eq!(
-        reader.pin().unwrap().produced::<Follow, _>(absent).unwrap(),
-        Some(holders(vec![shown.id()]))
-    );
-    let (ticket, withheld) = observe(fork);
-    assert_eq!(withheld, baseline);
+    assert_eq!(refuse(MAIN), refuse(fork));
+    assert_eq!(runs.load(Ordering::Relaxed), 0);
+    assert!(reader.pin().unwrap().named::<ShelfNames>(hidden).is_err());
+    let _ = (shown, name);
     let gov = home.governance();
     gov.revoke(GrantTarget::Entity(private.id()), gov.grant_id(b"private"))
         .unwrap();
-    assert_eq!(
-        lookup(&home, &reader, ticket),
-        (holders(vec![hidden.id()]), 2)
-    );
-    // An audience grant cannot change the producer's disclosure class.
-    assert_eq!(runs.load(Ordering::Relaxed), 1);
-    let private_ticket = watch(&s, private, name.id().to_bytes());
+    reader.branches().switch(fork).unwrap();
+    let private_ticket = watch(&s, private, None, Some(target));
     assert_eq!(
         reader
             .pin()
@@ -356,7 +391,7 @@ fn a_hidden_root_and_an_absent_root_have_equal_answers_and_runs_until_disclosed(
             .unwrap(),
         Some(holders(vec![hidden.id()]))
     );
-    assert_eq!(runs.load(Ordering::Relaxed), 2);
+    assert_eq!(runs.load(Ordering::Relaxed), 1);
 }
 
 #[test]
@@ -371,7 +406,12 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
     let [root, a, b] = std::array::from_fn(|_| shelf(&s, public, ""));
     let name = birth(&s, root);
     hide(&home, &reader, private);
-    let ticket = watch(&s, public, name.id().to_bytes());
+    let ticket = watch(
+        &s,
+        public,
+        None,
+        Some(s.pin().unwrap().named::<ShelfNames>(root).unwrap()),
+    );
     let fork = s.branches().create("third").unwrap();
     admit_fork(&home, &reader, fork);
     let observe = |third| {
@@ -415,4 +455,143 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
         Some(holders(vec![a.id(), b.id(), c.id(), d.id()]))
     );
     assert_eq!(runs.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn a_new_standing_waits_for_the_parcel_writer_to_finish_retiring_its_target() {
+    let home = open(&RamDisk::new(), &Arc::default());
+    let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+    let supplier = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+    let buyer = act(&s, |d| d.insert(Warehouse { revision: 1 }));
+    let rack = shelf(&s, supplier, "whole=first");
+    let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
+    let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
+    let (order, receipt) = s
+        .act::<Stock, _>(Run::Fresh, s.principal(), None, |d| {
+            let order = d.insert(
+                NewOrder {
+                    buyer,
+                    supplier,
+                    item,
+                }
+                .build()?,
+            )?;
+            d.set(rack, Shelf::PARCELS, text(""))?;
+            Ok(order)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(
+        s.pin().unwrap().view(order).unwrap().state,
+        NameStanding::Retired
+    );
+    // Place once, then the standing once, without an opening-head evaluation.
+    assert_eq!(receipt.derived().evaluated, 2);
+}
+
+#[test]
+fn two_buyers_follow_the_destination_holder_after_independent_emission() {
+    use worth_query_host::Picked;
+    let home = open(&RamDisk::new(), &Arc::default());
+    let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+    let supplier = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+    let rack = shelf(&s, supplier, "");
+    let fork = s.branches().create("independent").unwrap();
+    let buy = |branch| {
+        s.branches().switch(branch).unwrap();
+        act(&s, |d| d.set(rack, Shelf::PARCELS, text("whole=first")));
+        let holder = EntityRef::new(parcels_now(&s)[0]).unwrap();
+        let item = s.pin().unwrap().named::<ParcelNames>(holder).unwrap();
+        let order = act(&s, |d| {
+            let buyer = d.insert(Warehouse { revision: 1 })?;
+            d.insert(
+                NewOrder {
+                    buyer,
+                    supplier,
+                    item,
+                }
+                .build()?,
+            )
+        });
+        (order, holder)
+    };
+    let (imported, source) = buy(fork);
+    let (local, destination) = buy(MAIN);
+    assert_ne!(source, destination);
+    let review = s.branches().review(fork).unwrap();
+    assert!(!review.fast_forward());
+    assert!(review.conflicts().is_empty());
+    s.branches().merge_branch(fork, None, None).unwrap();
+    assert_eq!(parcels_now(&s), [destination.id()]);
+    let pin = s.pin().unwrap();
+    for order in [local, imported] {
+        assert_eq!(
+            pin.picked(order, Order::ITEM).unwrap(),
+            Picked::Holder(destination)
+        );
+        let buyer = pin.view(order).unwrap().buyer;
+        assert!(pin
+            .broken_references::<ReferencesGate, _>(buyer)
+            .unwrap()
+            .is_empty());
+    }
+}
+
+#[test]
+fn reused_parent_key_across_subjects_starts_a_fresh_split() {
+    use worth_query_host::Picked;
+    for keep_side in [false, true] {
+        for position in 0..3 {
+            let home = open(&RamDisk::new(), &Arc::default());
+            let s = home.session(principal(&home, "keeper", OWNER)).unwrap();
+            let warehouse = act(&s, |d| d.insert(Warehouse { revision: 0 }));
+            // Vary which allocated subject supplies the parent independently
+            // of the order in which the plans are submitted.
+            let mut racks =
+                [0, 1, 2].map(|i| shelf(&s, warehouse, if i == position { "w=first" } else { "" }));
+            racks.rotate_left(position);
+            let plan = |entries: [&str; 3]| {
+                act(&s, |d| {
+                    for (rack, entry) in racks.into_iter().zip(entries) {
+                        d.set(rack, Shelf::PARCELS, text(entry))?;
+                    }
+                    Ok(())
+                })
+            };
+            let picks = || {
+                parcels_now(&s)
+                    .into_iter()
+                    .map(|id| {
+                        let target = s
+                            .pin()
+                            .unwrap()
+                            .named::<ParcelNames>(EntityRef::new(id).unwrap())
+                            .unwrap();
+                        (target, watch(&s, warehouse, Some(target), None))
+                    })
+                    .collect::<Vec<_>>()
+            };
+            plan(["", "a<w#1", "b<w#2"]);
+            let old = picks();
+            assert_eq!(old.len(), 2);
+            plan(["w=second", "", ""]);
+            let second = picks()[0].1;
+            plan(if keep_side {
+                ["b<w#2", "a<w#1", ""]
+            } else {
+                ["", "a<w#1", "b<w#2"]
+            });
+            let pin = s.pin().unwrap();
+            let Picked::Choose(parts) = pin.picked(second, Ticket::TARGET).unwrap() else {
+                panic!("the replacement parent must split into its own two children")
+            };
+            assert_eq!(parts.len(), 2);
+            for (name, ticket) in old {
+                assert_eq!(pin.picked(ticket, Ticket::TARGET).unwrap(), Picked::Gone);
+                assert!(parts
+                    .iter()
+                    .all(|&row| pin.named::<ParcelNames>(row).unwrap() != name));
+            }
+        }
+    }
 }

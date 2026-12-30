@@ -201,6 +201,12 @@ pub fn worth_branch(input: TokenStream) -> TokenStream {
     emit(branch::derive(parse_macro_input!(input as DeriveInput)))
 }
 
+/// A full-destination reference gate compiled from the program's fields.
+#[proc_macro_derive(WorthReferenceGate, attributes(worth))]
+pub fn worth_reference_gate(input: TokenStream) -> TokenStream {
+    emit(scheme::gate(parse_macro_input!(input as DeriveInput)))
+}
+
 /// A persistent naming scheme over an entity, a relation's edges or the
 /// groups a relation connects.
 #[proc_macro_derive(WorthNamingScheme, attributes(worth))]

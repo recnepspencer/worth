@@ -1,5 +1,5 @@
-error: write `named(standing = field)`
- --> tests/suite/ui/named_without_standing.rs:6:13
+error: expected on_broken = ask | block(Gate) | clear, standing = field requires `standing`
+ --> tests/suite/ui/named_without_standing.rs:6:5
   |
-6 |     #[worth(named)]
-  |             ^^^^^
+6 |     #[worth(on_broken = ask)]
+  |     ^

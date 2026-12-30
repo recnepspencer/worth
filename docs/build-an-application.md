@@ -1929,42 +1929,58 @@ complete `encode_column` result, including its wire tag, must fit in 4096
 bytes. The returned names follow the input order. Reordering the pairs
 preserves the identity of each side.
 
-**Storing a pick.** Use a checked reference on a branch entity when the
-application needs to know whether a saved name still resolves. The entity
-must own a disclosure class or be a member of one. Here the datum and the
-parcels it follows share a disclosure owner.
+**Storing a pick.** Register the scheme in `naming`. A branch entity in a
+disclosure class can store a pick on another member of its class. Give
+each field its own standing and a policy for loss of the exact holder.
 
 ```rust
 #[derive(WorthSchema)]
 #[worth(entity = "lot.datum", disclosed_with = Plan)]
 pub struct Datum {
     pub plan: EntityRef<Plan>,
-    #[worth(named(standing = state))]
+    #[worth(on_broken = ask, standing = state)]
     pub target: NamedRef<Names>,
     pub state: NameStanding,
 }
 
-let datum = draft.insert(NewDatum {
-    plan,
-    target: NamedRef::new(parent.id()),
-}.build()?)?;
+#[derive(WorthReferenceGate)]
+#[worth(gate = "release.references")]
+pub struct ReleaseReferences;
+
+let target = draft.named::<Names>(parcel)?;
+let datum = draft.insert(NewDatum { plan, target }.build()?)?;
 ```
 
-Register the scheme in `naming`. A field accepting names from several
-schemes can use `PersistentNameId` with the same attribute. Keep historical
-ids with `#[worth(weak_ref = "original pick at import")]`. A bare id is a
-compile error, including an optional id.
+Put `BranchGateDecl::reference::<ReleaseReferences>()` in the release
+policy's gate list. Assembly requires at least one reference gate for
+`ask`. All registered entities contribute, including entities imported
+from other crates. Every reference gate checks `ask`. A field declared
+with `on_broken = block(StudyReferences)` blocks only that declared gate.
 
-Settlement writes `state` and tracks the target through `NamePlan` changes.
-Read it with `pin.view(datum)?.state`. One live holder gives `Live`, several
-give `Choose`, and a fully disclosed retirement gives `Retired`. A missing
-birth, a scheme mismatch or any withheld piece gives `Unresolved`. Deleting
-an authored child can remove its disclosure edge and withhold its name.
-An ordinary split commits even when a pick needs repair. On a branch whose
-entire table is released together, use a `WorthGate` with `Scope::table()`
-and check `row.get(Datum::STATE)?` for every existing row. Return
-`Violation::with_subject` with a declared reason and the failing row's id.
-To repair the pick, write `Datum::TARGET` with the chosen child's name.
+Use `pin.picked(datum, Datum::TARGET)?` to distinguish `Holder`, `Choose`,
+`Gone` and `Withheld`. To repair a split, mint the selected descendant
+with `draft.named::<Names>(chosen)?` and set `Datum::TARGET` to the result.
+A pin can also mint a pick with `pin.named::<Names>(chosen)?`. Assignment
+checks the live holder, scheme and disclosure owner again. A raw name id,
+a weak reference, an aggregate and a blob cannot store a pick.
+
+Pair `Option<NamedRef<Names>>` with `Option<NameStanding>`. On an optional
+authored field, `on_broken = clear` presents confirmed loss or ambiguity
+as `Picked::Cleared`. The saved pick survives, so undo can restore the
+holder. Missing or withheld evidence gives `Unresolved`, presents as
+`Withheld`, and still blocks release.
+
+For an assembly using a library part, declare a mandatory
+`#[worth(link = Uses)] part: EntityRef<Part>` on the same row and use
+`#[worth(within = part, on_broken = ask, standing = state)]` on the pick.
+Bind a directed `max_out = 1` relation with `on_delete = block` and
+`target_ability = Read` for a read-only library. The named child must
+declare a required open `public_projection`. The assembly owns repairs.
+List its visible failures with
+`pin.broken_references::<ReleaseReferences, _>(assembly)?`. Call
+`draft.require_unbroken::<ReleaseReferences, _>(assembly)?` for every
+owner included in a scoped release action. A protected branch checks
+its whole destination, even after an unrelated edit or a restart.
 
 On a pinned snapshot,
 `pin.resolve_side::<Names, _>(parent, Role::Side, &Ordinal { index: 2 })?`

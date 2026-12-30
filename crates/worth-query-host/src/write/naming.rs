@@ -26,6 +26,30 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.name_entity::<E>(id, scheme, occurrence)
     }
 
+    /// Mint a scheme-checked handle, including a name born in this draft.
+    #[inline]
+    pub fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
+        &mut self,
+        row: EntityRef<S::Target>,
+    ) -> Result<worth_query_decl::NamedRef<S>, Error>
+    where
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        self.inner.named::<S>(row)
+    }
+
+    /// A tracked, owner-scoped release prerequisite, checked again after settlement.
+    #[inline]
+    pub fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+        &mut self,
+        owner: EntityRef<O>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, O>,
+    {
+        self.inner.require_unbroken::<G, O>(owner)
+    }
+
     /// Retires a live parent and mints one name per distinct discriminator,
     /// in caller order. Each holder must be live, writable and unnamed.
     #[inline]
@@ -91,5 +115,30 @@ impl crate::write::DraftCore<'_> {
         batch: &NamingBatch<OfEntity>,
     ) -> Result<Vec<Vec<EntityName>>, Error> {
         Ok(self.tx.name(batch)?)
+    }
+
+    fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
+        &mut self,
+        row: EntityRef<S::Target>,
+    ) -> Result<worth_query_decl::NamedRef<S>, Error> {
+        use worth_query_decl::FieldType;
+        self.visible(row.id())?;
+        let scheme = self.core.lowered.typed_scheme::<S>()?;
+        let name = self.tx.named(row.id(), scheme)?;
+        Ok(worth_query_decl::NamedRef::from_value(
+            &worth_value::Value::name(name),
+        )?)
+    }
+
+    fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+        &mut self,
+        owner: EntityRef<O>,
+    ) -> Result<(), Error> {
+        self.visible(owner.id())?;
+        self.tx.require_unbroken(
+            worth_query_decl::BranchGateDecl::reference::<G>().id(),
+            owner.id(),
+        )?;
+        Ok(())
     }
 }

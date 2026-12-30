@@ -12,6 +12,8 @@ mod group;
 mod history;
 mod memo;
 mod pairs;
+mod picks;
+pub use picks::{BrokenPick, Picked};
 mod preview;
 mod settled;
 pub use coverage::Gap;

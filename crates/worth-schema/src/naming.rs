@@ -120,6 +120,11 @@ impl NamingScheme {
         }
     }
 
+    /// A scheme may bind a table for strict picks without declaring any split roles.
+    pub fn has_typed_splits(&self) -> bool {
+        matches!(&self.splits, Splits::Entity { rules, .. } if !rules.is_empty())
+    }
+
     /// Only finite rules admit numeric batch inputs.
     pub fn admits_split(&self, discriminator: u64) -> Result<(), Error> {
         match &self.splits {

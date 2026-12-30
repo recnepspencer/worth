@@ -1,6 +1,6 @@
 name = "reference_cohort"
 version = "0.1.0"
-defaultTargets = ["CohortNames", "CohortDisclosure"]
+defaultTargets = ["CohortNames", "CohortDisclosure", "StandingGate"]
 
 [[lean_lib]]
 name = "CohortNames"
@@ -11,3 +11,6 @@ name = "CohortDisclosure"
 [[lean_lib]]
 name = "ReferenceCohort"
 srcDir = "../../relational"
+
+[[lean_lib]]
+name = "StandingGate"

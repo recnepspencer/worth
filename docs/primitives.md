@@ -303,6 +303,8 @@ disclosure evidence. Signed status reads never reserve the ticket. Only
 | Generations | `worth-merge/src/history/merge_parents.rs::successor_generation` | A commit's generation: one past its newest parent. |
 | Conflict kinds | `worth-relational/src/git/conflict.rs::ConflictKind` | Every reason a key does not merge. |
 | Plan digests | `worth-merge/src/plan.rs::MergePlan` | Names a merge's decisions, independent of build order. |
+| Persistent picks | `worth-query-host/src/read/picks.rs`, `schema/naming.rs` | Mint from a visible holder of the declared scheme. Track the use, its effective owner, projection, lineage gates and successor lives. An incomplete answer is always withheld. Optional clear preserves the authored pick. |
+| Reference gates | `worth-query-decl/src/program/policy.rs`, `worth-relational/src/indexes/tracked.rs`, `constraints/gates.rs` | Compile obligations across registered entities. Probe non-live postings for the entire destination or the referencing owner's partition. Recheck scoped predicates after settlement. A disclosed failure carries the subject and `broken_reference`. |
 | Persistent name grammar | `worth-relational/src/naming/name.rs::Grammar::mint` | Binds the kind, scheme, occurrence, roles, parents and finite or typed discriminator to one 32-byte name. |
 | Typed split label | `worth-schema/src/naming.rs::NamingScheme::label` | Validates the declared role and type and frames the full fingerprint and bounded column for minting and selection. |
 | Split conflicts | `worth-relational/src/git/splits.rs::settle_splits` | Chooses a disputed subtree before holder reconciliation and checks that changed parent and child links agree. |

@@ -539,3 +539,90 @@ fn four_subjects_exchange_live_claims_in_seeded_wake_orders() {
         );
     }
 }
+
+#[test]
+fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
+    use worth_query_decl::{WorthNameRole, WorthNamingScheme};
+    use worth_query_host::NamePlan;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+    #[worth(namespace = "ledger.roles")]
+    #[repr(u16)]
+    pub enum Role {
+        Entry = 1,
+    }
+
+    #[derive(WorthNamingScheme)]
+    #[worth(scheme = "ledger.names", entity = Entry, role = Role)]
+    pub struct Names;
+
+    worth_program! {
+        pub struct NamedLedger;
+        name:"ledger.named",entities:[Book,Invoice,Payment,Entry,Settlement,Period],
+        relations:[SettledBy,Settles,InPeriod,Posted],producers:[PostInvoice,PostPayment],
+        actions:[Edit],queries:[Entries],naming:[Names],
+        authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+    let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
+        .produce_rows::<PostInvoice, Invoice>(|reads, invoice, rows| {
+            let number = reads.field(invoice, Invoice::NUMBER)?;
+            let payment = rows.target::<Settlement>(Number(1))?.into();
+            let entry = rows.put(Number(number), NewEntry { cents: 54, payment })?;
+            let plan = if number == 1 {
+                NamePlan::birth::<Names>(&Number(1))
+            } else {
+                NamePlan::merge_keeping(Number(1), &[])
+            };
+            rows.name(entry, plan)?;
+            Ok(number)
+        })
+        .produce_rows::<PostPayment, Payment>(|reads, payment, rows| {
+            let number = reads.field(payment, Payment::NUMBER)?;
+            let entry = rows.target::<Entry>(Number(number))?.into();
+            rows.put(Number(1), NewSettlement { entry })?;
+            Ok(number)
+        })
+        .open()
+        .unwrap();
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let ((invoice, payment), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            let invoice = d.insert(Invoice {
+                book,
+                number: 1,
+                cents: 54,
+            })?;
+            let payment = d.insert(Payment {
+                book,
+                number: 1,
+                active: true,
+            })?;
+            Ok((invoice, payment))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let before = s.pin().unwrap();
+    let id = before.query(Entries).unwrap().rows()[0].id().unwrap();
+    let name = before.name_of(id.id()).unwrap().unwrap();
+    let settlement = before.row(id).unwrap().payment;
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(invoice, Invoice::NUMBER, 2)?;
+        d.set(payment, Payment::NUMBER, 2)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let after = s.pin().unwrap();
+    assert_eq!(after.query(Entries).unwrap().rows()[0].id().unwrap(), id);
+    assert_eq!(after.name_of(id.id()).unwrap(), Some(name));
+    assert_eq!(after.row(settlement).unwrap().entry, id);
+    assert!(after.edge::<SettledBy>(id, settlement).unwrap());
+    let stale = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+        d.set(payment, Payment::NUMBER, 1)
+    });
+    assert!(
+        matches!(stale, Err(Error::BrokenReference(b)) if b.breach == ReferenceBreach::Missing)
+    );
+    assert_eq!(s.pin().unwrap().commit(), after.commit());
+}

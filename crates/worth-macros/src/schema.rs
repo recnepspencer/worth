@@ -22,7 +22,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let version = attrs.version()?;
         let name = entry.str()?;
         let indexes = field_index::take(&name, &mut fields, true)?;
-        pair_names(&mut fields)?;
+        pair_names(
+            &mut fields,
+            attrs.has("local_key") || attrs.has("emitted_key"),
+        )?;
         let (new, origin, key_decl) = if attrs.has("local_key") || attrs.has("emitted_key") {
             pending(ident, &input.vis, &fields, &mut attrs)?
         } else {
@@ -123,27 +126,66 @@ fn generated_name(ident: &Ident, attrs: &mut Attrs, key: &str, default: Ident) -
 }
 
 /// Resolve both ends before generating the authored input or write handles.
-fn pair_names(fields: &mut [Field]) -> Result<()> {
+fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
     for index in 0..fields.len() {
         let Some(field) = fields.get_mut(index) else {
             continue;
         };
-        let Some(entry) = field.attrs.take("named")? else {
+        let Some(entry) = field.attrs.take("on_broken")? else {
+            if field.attrs.has("standing") || field.attrs.has("within") || field.attrs.has("named")
+            {
+                return Err(Error::new(field.ident.span(), "a NamedRef requires on_broken = ask | block(Gate) | clear and standing = field"));
+            }
             continue;
         };
-        let syntax = "named(standing = field)";
-        let [standing] = entry.list(syntax)? else {
-            return Err(Error::new(entry.span(), syntax));
-        };
-        if standing.key() != "standing"
-            || field.standing_for.is_some()
-            || field.attrs.has("derived")
+        let syntax = "expected on_broken = ask | block(Gate) | clear, standing = field";
+        if field.standing_for.is_some() || field.attrs.has("derived") || field.attrs.has("weak_ref")
         {
             return Err(Error::new(
                 entry.span(),
-                "expected named(standing = field) on an authored name",
+                "a strict name cannot be weak or derived",
             ));
         }
+        let standing = field.attrs.required("standing", syntax)?;
+        let via = field.attrs.take("within")?;
+        let policy = match &entry.value {
+            Value::Path(path) if path.is_ident("ask") => quote!(::worth_query_decl::OnBroken::Ask),
+            Value::Path(path) if path.is_ident("clear") && !emitted => {
+                quote!(::worth_query_decl::OnBroken::Clear)
+            }
+            Value::List(_) => {
+                let gates = entry.names()?;
+                let [gate] = gates.as_slice() else {
+                    return Err(Error::new(entry.span(), syntax));
+                };
+                quote!(::worth_query_decl::OnBroken::Block(<#gate as ::worth_query_decl::WorthReferenceGate>::NAME))
+            }
+            Value::Flag
+            | Value::Str(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Path(_)
+            | Value::Paths(_)
+            | Value::Partitioned(..)
+            | Value::GlobalBarrier(_) => return Err(Error::new(entry.span(), syntax)),
+        };
+        let ty = field.ty.clone();
+        let within = if let Some(via) = via {
+            let pos = usize::from(position(fields, via.path()?)?);
+            let link = fields
+                .get(pos)
+                .filter(|f| f.attrs.has("link"))
+                .ok_or_else(|| {
+                    Error::new(
+                        via.span(),
+                        "within requires a mandatory bound owner link on this row",
+                    )
+                })?;
+            let owner = &link.ty;
+            quote_spanned!(via.span()=> Some(::worth_query_decl::FieldDecl::within::<#ty, #owner>(#pos)))
+        } else {
+            quote!(None)
+        };
         let target = usize::from(position(fields, standing.path()?)?);
         let slot = fields
             .get_mut(target)
@@ -158,9 +200,12 @@ fn pair_names(fields: &mut [Field]) -> Result<()> {
                 "each named field needs a distinct NameStanding field",
             ));
         }
+        let output = slot.ty.clone();
         slot.standing_for = Some(index);
         if let Some(field) = fields.get_mut(index) {
-            field.named = Some(target);
+            field.named = Some(
+                quote_spanned!(field.ident.span()=> .named::<#ty, #output>(#target, #policy, #within)),
+            );
         }
     }
     Ok(())

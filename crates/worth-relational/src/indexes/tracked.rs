@@ -108,3 +108,39 @@ impl IndexSet {
         Ok(hits)
     }
 }
+
+impl IndexSet {
+    /// The only posting keys are true (unresolved) and false (confirmed
+    /// break). Clear ignores confirmed breaks. Never enumerate live rows.
+    pub(crate) fn broken(
+        &self,
+        schema: &Schema,
+        fields: &[crate::StandingField],
+        owner: Option<EntityId>,
+        mut fence: Option<(&IndexSet, &mut Vec<IndexProbe>)>,
+    ) -> Result<Vec<(EntityId, crate::StandingField)>, Error> {
+        use worth_value::Value;
+        let mut failures = Vec::new();
+        for &field in fields {
+            if owner.is_some_and(|id| id.table() != field.owner.unwrap_or(field.table)) {
+                continue;
+            }
+            let lane = Lane::of(field.standing, owner.filter(|_| field.owner.is_some()));
+            let query = if field.clear {
+                IndexQuery::Exact(Value::Bool(true))
+            } else {
+                IndexQuery::Any(vec![Value::Bool(true), Value::Bool(false)])
+            };
+            let track = fence.as_mut().map(|(base, log)| (*base, &mut **log));
+            let hits = self.tracked(schema, lane, &query, track, None, |_| Ok(true))?;
+            failures.extend(
+                hits.into_iter()
+                    .filter(|id| field.owner.is_some() || owner.is_none_or(|o| o == *id))
+                    .map(|id| (id, field)),
+            );
+        }
+        // Stable sort preserves the compiled field order for ties.
+        failures.sort_by_key(|(id, field)| (field.table, *id));
+        Ok(failures)
+    }
+}

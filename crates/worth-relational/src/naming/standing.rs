@@ -54,6 +54,13 @@ pub(crate) fn held(
     rows: &mut impl NameRows,
     holder: NameHolder,
 ) -> Result<Option<PersistentNameId>, Error> {
+    Ok(held_record(rows, holder)?.map(|record| record.name))
+}
+
+pub(crate) fn held_record(
+    rows: &mut impl NameRows,
+    holder: NameHolder,
+) -> Result<Option<Record>, Error> {
     let Some(index) = holder_key(holder) else {
         return Ok(None);
     };
@@ -61,9 +68,11 @@ pub(crate) fn held(
         return Ok(None);
     };
     let name = NameHolderRow::decode(&cell)?.name;
-    Ok(lineage_record(rows, name)?
-        .filter(|record| record.state == NameState::Live { holder })
-        .map(|_| name))
+    let record = lineage_record(rows, name)?;
+    if record.as_ref().is_some_and(|r| r.name != name) {
+        return Err(Error::Corrupt("holder points to a different name"));
+    }
+    Ok(record.filter(|record| record.state == NameState::Live { holder }))
 }
 
 /// The live name `holder` holds on `rows`, by its index row.

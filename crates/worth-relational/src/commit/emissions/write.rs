@@ -76,7 +76,7 @@ pub(in crate::commit) fn materialize(
         }
     }
     set.renewals = renewals;
-    (names.lent).retain(|(from, local)| *from != writer || rows.rows.contains_key(local));
+    (names.lent).retain(|(from, local), _| *from != writer || rows.rows.contains_key(local));
     names.plan((writer, rank.map_or(0, |r| r.rank)), owner, set);
     Ok(())
 }
@@ -105,7 +105,6 @@ impl Context {
         let later = Emissions {
             rows: delayed,
             names: plans,
-
             ..Emissions::default()
         };
         (
@@ -126,6 +125,32 @@ impl Context {
         departures: Option<&Departing>,
     ) -> Result<(Set, Owned), Error> {
         let Self {
+            writer, owner, at, ..
+        } = self;
+        let plans = birth::bind(tx, (writer, owner), at.scope, rows)?;
+        let mut set = Set {
+            plans,
+            ..Set::default()
+        };
+        self.claim(tx, names, rows, &mut set, departures)?;
+        let mut old = slots(tx, writer, &mut names.settled)?;
+        for (local, fields) in rows.rows.iter() {
+            let child = self.write_row(tx, names, local, fields, old.remove(local))?;
+            set.rows.insert(local.clone(), child);
+        }
+
+        Ok((set, old))
+    }
+
+    fn write_row(
+        self,
+        tx: &mut Tx,
+        names: &mut Pending,
+        local: &super::Local,
+        fields: &crate::schema::Fields,
+        held: Option<EntityId>,
+    ) -> Result<EntityId, Error> {
+        let Self {
             writer,
             owner,
             at,
@@ -133,98 +158,88 @@ impl Context {
         } = self;
         let subject = writer.entity();
         let source = EmissionSource { subject, rank }.cell();
-        let plans = birth::bind(tx, (writer, owner), at.scope, rows)?;
-        let mut set = Set {
-            plans,
-            ..Set::default()
-        };
-        self.claim(tx, names, rows, &set, departures)?;
-        let mut old = slots(tx, writer, &mut names.settled)?;
-        for (local, fields) in rows.rows.iter() {
-            let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;
-            let child = match old.remove(local) {
-                Some(child) => {
-                    let before = require(&mut tx.rows, child)?;
-                    if before != place {
-                        relocate(tx, child, before, place)?;
-                    }
-                    if before.cluster == place.cluster {
-                        // The image replaces all writer fields. Outputs of
-                        // downstream producers still belong to their nodes.
-                        for (prior, before) in tx.rows.entity_rows(child, place)? {
-                            let aspect = prior.aspect();
-                            if aspect != PRESENCE
-                                && !fields.contains_key(&aspect.get())
-                                && !tx.schema.produces(aspect)
-                                && tx.schema.address(child.table()).and_then(|k| k.digest)
-                                    != Some(aspect)
-                                && !tx
-                                    .schema
-                                    .links(child.table())
-                                    .iter()
-                                    .any(|(_, field, _)| *field == aspect)
-                            {
-                                tx.note_endpoints(aspect);
-                                let pair = (Some(&before), None);
-                                sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
-                                tx.rows.delete(prior)?;
-                            }
+        let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;
+        let child = match held {
+            Some(child) => {
+                let before = require(&mut tx.rows, child)?;
+                if before != place {
+                    relocate(tx, child, before, place)?;
+                }
+                if before.cluster == place.cluster {
+                    // The image replaces all writer fields. Outputs of
+                    // downstream producers still belong to their nodes.
+                    for (prior, before) in tx.rows.entity_rows(child, place)? {
+                        let aspect = prior.aspect();
+                        if aspect != PRESENCE
+                            && !fields.contains_key(&aspect.get())
+                            && !tx.schema.produces(aspect)
+                            && tx.schema.address(child.table()).and_then(|k| k.digest)
+                                != Some(aspect)
+                            && !tx
+                                .schema
+                                .links(child.table())
+                                .iter()
+                                .any(|(_, field, _)| *field == aspect)
+                        {
+                            tx.note_endpoints(aspect);
+                            let pair = (Some(&before), None);
+                            sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
+                            tx.rows.delete(prior)?;
                         }
                     }
-                    child
                 }
-                None => {
-                    let table = TableId::new(local.0);
-                    let child = if rank.is_some() && tx.schema.rank_field(table).is_some() {
-                        tx.mint_ranked(table, subject, writer.aspect())
-                    } else {
-                        tx.mint(table, place.scope)
-                    };
-                    tx.rows.place(child, None, place)?;
-                    names.hold(tx, writer, local, child)?;
-                    child
-                }
-            };
-            links::disclose(tx, child, owner)?;
-            set.rows.insert(local.clone(), child);
-            if tx.schema.address(child.table()).is_some() {
-                let (aspect, value) =
-                    crate::constraints::address_value(&tx.schema, owner, child.table(), &local.1)?;
-                let projection = aspect_key(place, child, aspect);
-                let image = crate::rows::cell(vec![value]);
-                let prior = tx.rows.get(&projection)?;
-                if prior.as_ref() != Some(&image) {
-                    tx.rows.put(projection, image.clone())?;
-                    names
-                        .cohort
-                        .claims
-                        .insert(child, (writer, (child, place, aspect, Some(image))));
-                }
+                child
             }
-            let record = source_record(child);
-            let prior = tx.rows.get(&record)?;
-            if prior.as_ref() != Some(&source) {
-                tx.rows.put(record, source.clone())?;
-                if let (Some(root), Some(_)) = (rank, prior) {
-                    let outputs = writers(tx, child);
-                    move_descendants(tx, outputs, root)?;
-                }
+            None => {
+                let table = TableId::new(local.0);
+                let child = if rank.is_some() && tx.schema.rank_field(table).is_some() {
+                    tx.mint_ranked(table, subject, writer.aspect())
+                } else {
+                    tx.mint(table, place.scope)
+                };
+                tx.rows.place(child, None, place)?;
+                names.hold(tx, writer, local, child)?;
+                child
             }
-            for (aspect, fields) in fields.iter() {
-                let aspect = SchemaAspectId::new(*aspect);
-                let key = aspect_key(place, child, aspect);
-                let before = tx.rows.get(&key)?;
-                if before.as_ref() != Some(fields) {
-                    check_shape(&tx.schema, child, aspect, fields)?;
-                    tx.note_endpoints(aspect);
-                    let pair = (before.as_ref(), Some(fields));
-                    sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
-                    tx.rows.put(key, fields.clone())?;
-                }
+        };
+        links::disclose(tx, child, owner)?;
+
+        if tx.schema.address(child.table()).is_some() {
+            let (aspect, value) =
+                crate::constraints::address_value(&tx.schema, owner, child.table(), &local.1)?;
+            let projection = aspect_key(place, child, aspect);
+            let image = crate::rows::cell(vec![value]);
+            let prior = tx.rows.get(&projection)?;
+            if prior.as_ref() != Some(&image) {
+                tx.rows.put(projection, image.clone())?;
+                names
+                    .cohort
+                    .claims
+                    .insert(child, (writer, (child, place, aspect, Some(image))));
             }
         }
-
-        Ok((set, old))
+        let record = source_record(child);
+        let prior = tx.rows.get(&record)?;
+        if prior.as_ref() != Some(&source) {
+            tx.rows.put(record, source.clone())?;
+            if let (Some(root), Some(_)) = (rank, prior) {
+                let outputs = writers(tx, child);
+                move_descendants(tx, outputs, root)?;
+            }
+        }
+        for (aspect, fields) in fields.iter() {
+            let aspect = SchemaAspectId::new(*aspect);
+            let key = aspect_key(place, child, aspect);
+            let before = tx.rows.get(&key)?;
+            if before.as_ref() != Some(fields) {
+                check_shape(&tx.schema, child, aspect, fields)?;
+                tx.note_endpoints(aspect);
+                let pair = (before.as_ref(), Some(fields));
+                sync_isolated_refs(&tx.schema, &mut tx.rows, child, aspect, pair)?;
+                tx.rows.put(key, fields.clone())?;
+            }
+        }
+        Ok(child)
     }
 
     /// Claim all returning holders before allocating any new identities.
@@ -233,13 +248,17 @@ impl Context {
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
-        set: &Set,
+        set: &mut Set,
         departures: Option<&Departing>,
     ) -> Result<(), Error> {
         let Self {
             writer, owner, at, ..
         } = self;
-        let held = previous(tx, writer)?;
+        let mut held = previous(tx, writer)?;
+        if departures.is_none() {
+            names.withdraw_restored(tx, (writer, owner), &mut held)?;
+        }
+        let mut sides = names.returning_sides(tx, (writer, owner), &held, set, departures)?;
         let mut claimed = BTreeSet::new();
         for (local, fields) in rows.rows.iter() {
             let imported = tx.imported.slot(writer, local);
@@ -252,7 +271,30 @@ impl Context {
                 names.depart(tx, writer, local.clone(), child)?;
             }
             let plan = set.plans.get(local);
-            let child = match birth::restored(tx, plan)?.or(imported) {
+            let returning = sides.remove(local);
+            let keeper = match plan {
+                Some(PlannedName::MergeKeeping(key, absorbed)) if absorbed.is_empty() => {
+                    let prior = (local.0, key.clone());
+                    if set.plans.contains_key(&prior) || rows.rows.contains_key(&prior) {
+                        return Err(Error::Naming("a merged row is still in the set"));
+                    }
+                    // Cohort partition releases the old address before this
+                    // writer claims its set. A move can reclaim only this
+                    // subject's own departing keeper, never a sibling's.
+                    held.get(&prior).copied().or_else(|| {
+                        let pool = names.pools.get(&(writer.aspect(), owner))?;
+                        names.unclaimed_slot(pool.departing.get(&prior)?, writer.entity())
+                    })
+                }
+                _ => None,
+            };
+            let birth = birth::restored(tx, plan)?;
+            let child = match birth
+                .or(imported)
+                .or(keeper)
+                .or_else(|| returning.as_ref().map(|(id, _)| *id))
+            {
+                None if matches!(plan, Some(PlannedName::Split(..))) => None,
                 None => names.left(tx, (writer, owner), local, plan, departures)?,
                 child => child,
             };
@@ -264,7 +306,15 @@ impl Context {
                     return Err(Error::Schema("emitted identity already exists"));
                 }
                 let place = placement(tx, child.table(), fields, (owner, at))?;
-                names.claim(tx, writer, child, place)?;
+                // Borrow before adding this writer. A retired name can
+                // still have a placed row with no pending claimant.
+                names.claim(tx, (writer, owner), child, place)?;
+                let split = returning.and_then(|(_, record)| record);
+                if departures.is_none() && (split.is_some() || birth.is_some()) {
+                    let pool = names.pools.entry((writer.aspect(), owner)).or_default();
+                    pool.reservations.reserve(child, writer.entity(), split)?;
+                    set.image.get_or_insert_with(|| Box::new(rows.clone()));
+                }
                 names.hold(tx, writer, local, child)?;
             }
         }
@@ -293,6 +343,66 @@ impl Pool {
             self.plans.insert(subject, bound);
         }
         self.part(|id| !claimed.contains(id));
+        Ok(())
+    }
+}
+
+impl Pending {
+    /// A borrower can be the one that drops out. Restore the lender's
+    /// exact row image before unclaimed rows or their descendants are erased.
+    pub(super) fn return_loans(&mut self, tx: &mut Tx) -> Result<(), Error> {
+        let loans: Vec<_> = self
+            .lent
+            .iter()
+            .filter_map(|(key, &loan)| Some((key.clone(), loan?)))
+            .filter(|(_, id)| self.unclaimed.contains_key(id))
+            .collect();
+        let schema = tx.schema.clone();
+        for ((writer, local), child) in loans {
+            if !self.unclaimed.contains_key(&child) {
+                continue;
+            }
+            let subject = writer.entity();
+            let owner = super::boundary::owner_of(tx, subject)?;
+            let Some(pool) = self.pools.get(&(writer.aspect(), owner)) else {
+                continue;
+            };
+            if !pool.reservations.contains(child) {
+                continue;
+            }
+            let set = pool
+                .plans
+                .get(&subject)
+                .ok_or(Error::Corrupt("missing lender plan"))?;
+            let rows = set
+                .image
+                .clone()
+                .ok_or(Error::Corrupt("missing lender image"))?;
+            let fields = rows
+                .rows
+                .get(&local)
+                .ok_or(Error::Corrupt("missing lent row"))?;
+            let (_, decl) = schema
+                .producer(writer.aspect())
+                .ok_or(Error::Corrupt("missing emitted writer"))?;
+            let linked = !decl.links.is_empty() && set.renewals.is_none();
+            let at = require(&mut tx.rows, subject)?;
+            let rank = inherited(tx, subject, decl, at)?;
+            self.unclaimed.remove(&child);
+            self.lent.remove(&(writer, local.clone()));
+            self.hold(tx, writer, &local, child)?;
+            Context {
+                writer,
+                owner,
+                at,
+                rank,
+            }
+            .write_row(tx, self, &local, fields, Some(child))?;
+            if linked {
+                // Restore the lender's links with the other cohort requests.
+                self.cohort.links.insert(writer, (owner, *rows, false));
+            }
+        }
         Ok(())
     }
 }

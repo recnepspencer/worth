@@ -314,3 +314,19 @@ zero_sized_handle! {
     /// The declared relation `R`.
     RelationRef<R: WorthRelation> => RELATION;
 }
+
+impl crate::FieldDecl {
+    #[doc(hidden)]
+    pub const fn within<T: crate::NameField, Link: FieldType>(index: usize) -> usize
+    where
+        <T::Scheme as crate::WorthNamingScheme>::Target: crate::ClassChild,
+    {
+        type Owner<S> = <<S as crate::WorthNamingScheme>::Target as crate::ClassChild>::Owner;
+        assert!(
+            Link::IDENTITY.identity_tag()
+                == crate::EntityRef::<Owner<T::Scheme>>::IDENTITY.identity_tag(),
+            "within requires a mandatory EntityRef to the naming target's disclosure owner"
+        );
+        index
+    }
+}

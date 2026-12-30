@@ -277,8 +277,7 @@ impl ReadView {
                 work.charge(1, bytes)?;
             }
             let bundle = bundles.bundle(at.key(PRESENCE))?;
-            let pages = self.rows().pages();
-            rows.push(selection.read(pages, disclosure, at.row(), bundle.as_deref(), None)?);
+            rows.push(selection.read(self, disclosure, at.row(), bundle.as_deref(), None)?);
         }
         self.note_projected(count, rows.len());
         self.note_fields(rows.len(), aspects.len());
@@ -323,10 +322,13 @@ impl ReadView {
             let mut newest = None;
             for (aspect, atom) in bundle.atoms() {
                 if aspect == PRESENCE
-                    || self
-                        .schema
-                        .aspect(aspect)?
-                        .observed_by(disclosure, at.row())?
+                    || (self
+                        .schema()
+                        .pick_disclosed(self.rows(), disclosure, entity, aspect)?
+                        && self
+                            .schema
+                            .aspect(aspect)?
+                            .observed_by(disclosure, at.row())?)
                 {
                     newest = newest.max(Some(atom.stamp()));
                 }
@@ -416,14 +418,22 @@ impl Selection<'_> {
     /// A probe on a requested single-field aspect supplies its own verdict.
     pub(super) fn read(
         &self,
-        pages: &Pages,
+        view: &ReadView,
         disclosure: &Disclosure<'_>,
         row: RowRef,
         bundle: Option<&EntityBundle>,
         probed: Option<(SchemaAspectId, &DisclosedRow)>,
     ) -> Result<DisclosedFields, Error> {
+        let pages = view.rows().pages();
         let mut fields = Vec::with_capacity(self.0.len());
         for &(aspect, ref shape) in &self.0 {
+            if !view
+                .schema()
+                .pick_disclosed(view.rows(), disclosure, row.entity(), aspect)?
+            {
+                fields.push(DisclosedOptional::Withheld);
+                continue;
+            }
             let cell = || {
                 bundle
                     .and_then(|b| b.cell(aspect))

@@ -50,6 +50,7 @@ RANKED_DEFECTS = {
 }
 REFERENCES = HERE / "ReferenceCohort.qnt"
 OWNER = HERE / "InitialOwner.qnt"
+SPLIT = HERE / "SplitLineage.qnt"
 BINDING = HERE / "DeclarationBinding.qnt"
 BOUND = "6"
 SAMPLES, STEPS = "5000", "16"
@@ -159,9 +160,10 @@ DAG = HERE / "FootprintDag.qnt"
 DISCOVERY = HERE / "Discovery.qnt"
 TIME = HERE / "PublicationTime.qnt"
 COMPLETION = HERE / "CompletionFrontier.qnt"
-BOUNDS = {RANKED: "8", COMPLETION: "12", SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
+BOUNDS = {RANKED: "8", SPLIT: "8", COMPLETION: "12", SCOPED: "4", DISCOVERY: "4", REFINED: "4", DAG: "3", TIME: "4", BINDING: "10", GROUP_SUM: "10", GROUP_DRAFT: "7", GROUP_FLOOR: "10"}
 TRACES.extend([
     (COMPLETION, "CompletionTrace", HERE / "completion_frontier.itf.json"),
+    (SPLIT, "SplitTrace", HERE / "split_lineage.itf.json"),
     (REFINED, "RefinedTrace", HERE / "refined.itf.json"),
     (DISCOVERY, "DiscoveryTrace", HERE / "discovery.itf.json"),
     (DISCOVERY, "RefusalTrace", HERE / "refusal.itf.json"),
@@ -178,6 +180,9 @@ for model, clean, defects, scenarios in (
     (RANKED, "RankedClose", tuple(RANKED_DEFECTS), ("CrossRank", "SameRank", "Detach", "Contest", "MixedWave")),
     (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
      ("Cyclic", "Stopped")),
+    (SPLIT, "Restores", (),
+     ("Handback", "RemoteReturn", "Ambiguous", "Replacement", "WavePair", "WaveSingle", "WaveDrop", "WaveRename",
+      "RivalDrop", "Borrow", "FinalRivals")),
     (SIGNED, "SignedMerge",
      ("DropsActionClause", "OmitsSourceFence", "PublishesSignFirst", "MovesTagLater",
       "ForgetsReceipt", "DoubleSpendsSharedProof", "AnswersLatestHead"),
@@ -217,7 +222,7 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
-PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close")
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage")
 PART_MODELS = {
     "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES),
     "git-undo": (GIT, SIGNED, UNDO),
@@ -225,6 +230,7 @@ PART_MODELS = {
     "group-reads": (GROUP_PIN,),
     "publication-time": (COMPLETION, TIME, DAG, REFINED, DISCOVERY, SCOPED),
     "ranked-cohort-close": (RANKED,),
+    "split-lineage": (SPLIT,),
 }
 
 
@@ -257,6 +263,20 @@ def rows(groups_only: bool = False) -> list[Row]:
             prop = RANKED_DEFECTS[module] if spec == RANKED else "Safe"
             args = ["refute", str(spec), module, prop, "--verify", bound]
             table.append(("refute", module, prop, args, "refuted", f"Apalache {bound} steps"))
+    if not groups_only:
+        for mutant, prop in (("RemoteSiblingTieBreak", "NoIdentityTheft"),
+                             ("RemoteSiblingVeto", "ExactRestoration"),
+                             ("SkipReplacementGuard", "ReplacementStartsFresh"),
+                             ("IndependentSideResolve", "NoCrossParentMix"),
+                             ("ReuseLiveSide", "NoLiveAliasing"),
+                             ("IgnoreDepartingLocalSiblingMutant", "WaveInvariance"),
+                             ("IgnoreDepartingLocalSiblingMutant", "WavePairInvariance"),
+                             ("EagerWaveReviveMutant", "NoLiveNameOnErasedRow"),
+                             ("EagerWaveReviveMutant", "WaveRenameInvariance"),
+                             ("RefuseTentativeRival", "RivalDrop"),
+                             ("WipeOnUnrelatedBorrow", "BorrowPreservesSplit")):
+            args = ["refute", str(SPLIT), mutant, prop, "--verify", BOUNDS[SPLIT]]
+            table.append(("refute", mutant, prop, args, "refuted", f"Apalache {BOUNDS[SPLIT]} steps"))
     # Check both failure directions independently. A safety counterexample
     # alone cannot establish rejection of a lawful disjoint rebase.
     for mutant, prop in (("CompareCandidate", "PublishedReadsHold"),
@@ -270,7 +290,7 @@ def rows(groups_only: bool = False) -> list[Row]:
         samples, steps, bound = limits(spec, module)
         both = f"quint run {samples} samples x {steps} steps"
         # Rare ordered histories need deterministic reachability, independent of seed.
-        simulate = spec not in GROUP_MODELS or scenario in COMMON_GROUP_WITNESSES
+        simulate = spec != SPLIT and (spec not in GROUP_MODELS or scenario in COMMON_GROUP_WITNESSES)
         args = ["witness", str(spec), module, scenario, "--samples", samples if simulate else "0",
                 "--steps", steps, "--verify", bound]
         checker = f"Apalache {bound} steps"
@@ -334,6 +354,11 @@ def main(argv: list[str]) -> int:
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
         "RankedCloseTrace": [(1, "holders", "2"), (3, "position", "1"), (6, "bookmarks", "1")],
+        "SplitTrace": [(8, "refusal", "0"), (9, "c", "1"), (10, "a", "2"),
+                       (21, "b", "2"), (26, "a", "0"), (30, "a", "1"), (37, "c", "0"),
+                       (43, "liveTwo", "1"), (48, "x", "0"), (48, "y", "2"),
+                       (53, "c", "0"), (58, "o1", "0"), (63, "a", "0"),
+                       (68, "z0", "0"), (73, "refusal", "0")],
         "CompletionTrace": [(3, "seen", "1"), (2, "runs", "2")],
         "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
         "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],

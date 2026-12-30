@@ -48,7 +48,7 @@ fn open(disk: &RamDisk, probe: &Arc<Mutex<Probe>>) -> (Home, FailingReads) {
                 cancel.cancel();
             }
             probe.entered = true;
-            let mut resolve = || reads.resolve_complete(**name, Some(SCHEME));
+            let mut resolve = || reads.resolve_complete(**name, SCHEME, None);
             let answer = if probe.fault {
                 faults.during(resolve)
             } else {

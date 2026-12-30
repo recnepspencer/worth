@@ -323,7 +323,21 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             Value::Paths(paths.into_iter().collect())
         } else {
             let value: Path = input.parse()?;
-            if path.is_ident("footprint")
+            if path.is_ident("on_broken")
+                && value.is_ident("block")
+                && input.peek(syn::token::Paren)
+            {
+                let content;
+                parenthesized!(content in input);
+                let gate = content.parse()?;
+                if !content.is_empty() {
+                    return Err(content.error("expected block(Gate)"));
+                }
+                Value::List(vec![Entry {
+                    path: gate,
+                    value: Value::Flag,
+                }])
+            } else if path.is_ident("footprint")
                 && value.is_ident("global")
                 && input.peek(syn::token::Paren)
             {
@@ -342,6 +356,9 @@ fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
             }
         }
     } else if meta.input.peek(syn::token::Paren) {
+        if path.is_ident("on_broken") {
+            return Err(meta.error("expected on_broken = ask | block(Gate) | clear"));
+        }
         let probe = meta.input.fork();
         let content;
         parenthesized!(content in probe);

@@ -18,6 +18,7 @@ mod landings;
 mod lineage;
 mod nested;
 mod placements;
+mod quint_traces;
 mod ranked;
 mod rebirth;
 mod refusals;
@@ -54,6 +55,7 @@ pub struct Shelf {
 #[derive(WorthSchema)]
 #[worth(entity = "storage.parcel", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Parcel {
+    #[worth(public_projection)]
     pub shelf: u64,
     pub key: BoundedString<16>,
 

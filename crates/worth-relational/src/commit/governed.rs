@@ -32,6 +32,7 @@ pub(crate) struct ActionQuorum {
 /// The governance a commit carries beyond its rows.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Governed {
+    required: BTreeSet<(GateId, EntityId)>,
     pub(super) subject: Option<EntityId>,
     pub(super) reviewing: bool,
     pub(crate) signed: Option<worth_authz::SignedAction>,
@@ -85,6 +86,26 @@ impl Tx {
             edits: edits.admitted(self.governed.signed.clone()),
         }
     }
+    /// Track even an empty opening predicate. Recheck the settled destination
+    /// too, so a release action cannot break its own prerequisite.
+    pub fn require_unbroken(&mut self, gate: GateId, owner: EntityId) -> Result<(), Error> {
+        let fields = self.schema.references(gate)?;
+        let hits = self.indexes.broken(
+            &self.schema,
+            fields,
+            Some(owner),
+            Some((&self.indexes, self.probes.get_mut())),
+        )?;
+        require_clean_scope(self.branch, gate, &hits, |id, field| {
+            let shown = self
+                .field_reader()?
+                .disclosed_aspects(id, &[field.source, field.standing])?;
+            Ok(shown.is_some_and(|slots| slots.iter().all(|v| *v)))
+        })?;
+        self.governed.required.insert((gate, owner));
+        Ok(())
+    }
+
     /// Read protection and bypass rights through the tracked drafts.
     pub(super) fn check_policy(
         &mut self,
@@ -97,6 +118,18 @@ impl Tx {
         let (branch, sharing) = (self.branch, self.reference.sharing);
         let protection = self.with_facts(|facts| facts.protection(branch, sharing.protection()))?;
         let schema = self.schema.clone();
+        for &(gate, owner) in &self.governed.required {
+            let fields = schema.references(gate)?;
+            let hits = snapshot
+                .indexes
+                .broken(&schema, fields, Some(owner), None)?;
+            require_clean_scope(branch, gate, &hits, |id, field| match disclose {
+                Some(shown) => {
+                    crate::constraints::visible_pick(&schema, &snapshot.rows, shown, id, field)
+                }
+                None => Ok(false),
+            })?;
+        }
         let Some(policy) = schema.branch_policy(protection.policy())? else {
             return Ok(());
         };
@@ -110,7 +143,15 @@ impl Tx {
             work,
             fence: Some((&self.indexes, self.probes.get_mut())),
         };
-        let moved = Moved::of_draft(&self.rows)?;
+        let moved = if policy
+            .gates()
+            .iter()
+            .any(|gate| matches!(gate, crate::PolicyGate::Rows(_)))
+        {
+            Moved::of_draft(&self.rows)?
+        } else {
+            Moved::unchanged(self.rows.base())
+        };
         let refused = refused_gates(
             policy,
             &landing,
@@ -249,4 +290,26 @@ fn require_bypass(
         .into());
     }
     Ok(())
+}
+
+/// A private row earlier in the index must not mask a public refusal.
+fn require_clean_scope(
+    branch: worth_id::BranchId,
+    gate: GateId,
+    hits: &[(EntityId, crate::StandingField)],
+    mut visible: impl FnMut(EntityId, &crate::StandingField) -> Result<bool, Error>,
+) -> Result<(), Error> {
+    if hits.is_empty() {
+        return Ok(());
+    }
+    for &(id, field) in hits {
+        if visible(id, &field)? {
+            return Err(Error::GateRefused {
+                gate,
+                reason: Some("broken_reference"),
+                subject: Some(id),
+            });
+        }
+    }
+    Err(crate::constraints::unreadable(branch))
 }

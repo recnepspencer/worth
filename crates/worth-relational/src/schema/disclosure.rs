@@ -45,6 +45,50 @@ impl Schema {
     }
 }
 
+impl Schema {
+    /// Even an open pick or standing requires sight of its linked owner
+    /// at the same head. The released projection alone grants no such sight.
+    pub fn pick_disclosed(
+        &self,
+        rows: &crate::rows::RowSpace,
+        disclosure: &Disclosure<'_>,
+        id: worth_id::EntityId,
+        aspect: SchemaAspectId,
+    ) -> Result<bool, Error> {
+        let Some(link) = self.pick_link(aspect) else {
+            return Ok(true);
+        };
+        let Some(owner) = rows.pick_owner(id, link)? else {
+            return Ok(false);
+        };
+        let Some(place) = rows.placement(owner)? else {
+            return Ok(false);
+        };
+        Ok(disclosure
+            .row(
+                RowRef::new(owner, place.scope),
+                &worth_authz::RowShape::new([]),
+            )?
+            .is_visible())
+    }
+
+    pub(crate) fn all_picks_disclosed(
+        &self,
+        rows: &crate::rows::RowSpace,
+        disclosure: &Disclosure<'_>,
+        id: worth_id::EntityId,
+    ) -> Result<bool, Error> {
+        for &aspect in self.0.pick_links.keys() {
+            if self.aspect(aspect)?.table() == id.table()
+                && !self.pick_disclosed(rows, disclosure, id, aspect)?
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
 /// The host supplies its verified transition predicate with the typed
 /// column. Membership always comes from the installed class graph.
 pub(crate) struct Freeze {

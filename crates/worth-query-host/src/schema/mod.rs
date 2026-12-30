@@ -406,6 +406,14 @@ impl Lowered {
             .ok_or(Error::Undeclared { name })
     }
 
+    pub(crate) fn pick_scheme(&self, field: &worth_query_decl::FieldDecl) -> Result<u32, Error> {
+        field
+            .name_scheme()
+            .and_then(|s| self.schemes.get(s.name()))
+            .map(|(id, _)| *id)
+            .ok_or(Error::Undeclared { name: field.name() })
+    }
+
     pub(crate) fn typed_scheme<S: WorthNamingScheme>(&self) -> Result<u32, Error>
     where
         S::Target: WorthEntity,

@@ -155,7 +155,9 @@ impl DerivedReads<'_, '_> {
 /// Track the missing gate, never probe the private lineage behind it.
 struct Complete<'a, 'r, 'g> {
     source: Tracked<'a, 'r, 'g>,
-    scheme: Option<u32>,
+    scheme: u32,
+    scope: EntityId,
+    projection: Option<worth_id::SchemaAspectId>,
     withheld: bool,
 }
 
@@ -164,11 +166,28 @@ impl LineageSource for Complete<'_, '_, '_> {
 
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
         self.source.0.charge(1)?;
-        let found = self.source.record(name)?;
-        Ok(found.filter(|record| self.scheme.is_none_or(|id| record.scheme == id)))
+        let Some(gate) = self.source.0.tracked(&gate_key(self.scope, name))? else {
+            return Ok(None);
+        };
+        let table = gate_table(&gate).map_err(|_| Unproduced::refused("invalid name gate"))?;
+        let found = self.source.lineage(name)?;
+        Ok(found.filter(|record| record.scheme == self.scheme &&
+            matches!(record.state.holder(), NameHolder::Entity(id) if Some(id.table()) == table)))
     }
 
     fn visible(&mut self, record: &Record) -> Result<bool, Unproduced> {
+        if let (
+            Some(field),
+            NameState::Live {
+                holder: NameHolder::Entity(id),
+            },
+        ) = (self.projection, record.state)
+        {
+            let reads = &mut self.source.0;
+            let present = reads.projected_holder(id, self.scope, field)?;
+            self.withheld |= !present;
+            return Ok(present);
+        }
         self.source.visible(record)
     }
 
@@ -185,11 +204,17 @@ impl DerivedReads<'_, '_> {
     pub fn resolve_complete(
         &mut self,
         name: PersistentNameId,
-        scheme: Option<u32>,
+        scheme: u32,
+        link: Option<(worth_id::SchemaAspectId, worth_id::SchemaAspectId)>,
     ) -> Result<Option<ResolvedName<EntityId>>, Unproduced> {
+        let Some(scope) = self.name_scope(link.map(|(owner, _)| owner), scheme)? else {
+            return Ok(None);
+        };
         let mut source = Complete {
+            scope,
             source: Tracked(self, &any_table),
             scheme,
+            projection: link.map(|(_, field)| field),
             withheld: false,
         };
         let answer = resolve_raw(

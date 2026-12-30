@@ -15,13 +15,14 @@ Prints GitHub step outputs on stdout:
   quint=<JSON list of Quint jobs: each track, or `<track> <part>` for every
          part of a track QUINT_PARTS splits across parallel jobs>
 
-Proof selection follows proof inputs and the ranked settlement contract:
+Proof selection follows proof inputs and settlement contracts:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
   own directory, composition source directories and `tools/lean/`. Changes to
   the merge review or its replay also select the merge_candidate contract.
   Changes to memo selection recording or replay select HostSoundness;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
-  `tools/quint/`. Ranked cohort changes also select relational Quint and Verus;
+  `tools/quint/`. Ranked cohort and split restoration changes also select
+  their relational models and Verus kernel;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
   directory of its root plus the module closure `tools/verus/run_verus.py`
   computes from that root, and `tools/verus/`.
@@ -95,6 +96,25 @@ RANKED_COHORT_INPUTS = (
     "crates/worth-relational/src/kernel/cohort_close.rs",
     "proofs/quint/relational/RankedCohortClose.qnt",
 )
+SPLIT_INPUTS = (
+    "crates/worth-relational/src/commit/emissions/import.rs",
+    "crates/worth-relational/src/commit/emissions/landing.rs",
+    "crates/worth-relational/src/commit/emissions/birth.rs",
+    "crates/worth-relational/src/naming/gates.rs",
+    "crates/worth-relational/src/commit/tx_naming.rs",
+    "crates/worth-relational/src/commit/emissions.rs",
+    "crates/worth-relational/src/commit/emissions/reservations.rs",
+    "crates/worth-relational/src/commit/emissions/names.rs",
+    "crates/worth-relational/src/commit/emissions/boundary.rs",
+    "crates/worth-relational/src/commit/emissions/landing/frontier.rs",
+    "crates/worth-relational/src/naming/ops.rs",
+    "crates/worth-relational/src/commit/emissions/split.rs",
+    "crates/worth-relational/src/commit/emissions/handoff.rs",
+    "crates/worth-relational/src/commit/emissions/write.rs",
+    "crates/worth-relational/src/kernel/name_batch.rs",
+    "crates/worth-relational/src/kernel/split_lineage.rs",
+    "proofs/quint/relational/SplitLineage.qnt",
+)
 VERUS_INPUTS = ("tools/verus/",)
 QUINT_INPUTS = ("tools/quint/",)
 QUINT_ROOT = "proofs/quint/"
@@ -154,7 +174,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
-    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close"),
+    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage"),
     "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
@@ -261,9 +281,9 @@ def composition_sources(project: str) -> list[pathlib.Path]:
 def drift() -> list[str]:
     """Every way the tree has drifted from this selector's tables."""
     problems: list[str] = []
-    for path in RANKED_COHORT_INPUTS:
+    for path in RANKED_COHORT_INPUTS + SPLIT_INPUTS:
         if not (ROOT / path).is_file():
-            problems.append(f"Ranked cohort contract names missing `{path}`")
+            problems.append(f"Settlement contract names missing `{path}`")
     claimed: dict[pathlib.Path, list[str]] = {}
     for track, claims in QUINT_TRACKS.items():
         for claim in claims:
@@ -369,14 +389,17 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
                 lean.append(project)
     lean.sort()
     ranked = touches(changed, RANKED_COHORT_INPUTS)
+    split = touches(changed, SPLIT_INPUTS)
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
-             if every_kernel or touches(changed, read) or (ranked and name == "relational")]
+             if every_kernel or touches(changed, read) or ((ranked or split) and name == "relational")]
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items()
              if every_track or touches(changed, claims) or (ranked and track == "relational")]
+    if split and "relational" not in quint:
+        quint.append("relational split-lineage")
     return lean, verus, quint
 
 

@@ -1,5 +1,6 @@
 //! Deadlines are disclosed evidence. Only explicit reliance and the
 //! unconditional gate make their expiry a reason to refuse publication.
+use super::fixture::datums::{Datum, Face, Faces, Geometry, Model, NewDatum, Resolve};
 use super::fixture::{clock, config_at, entrant, principal, rights_on, OWNER, SCOPE, VIEWER};
 use super::live_frames::{offered, vector};
 use std::sync::Arc;
@@ -44,7 +45,10 @@ pub struct Note {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "orders.edit", writes(Quote, Term, Waiver, Note))]
+#[worth(
+    action = "orders.edit",
+    writes(Quote, Term, Waiver, Note, Model, Face, Datum)
+)]
 pub struct Edit {}
 
 #[derive(WorthQuery)]
@@ -63,10 +67,12 @@ pub struct Quantity;
 #[worth(producer = "orders.total", evaluation = fresh, output = u64, reads(Note))]
 pub struct Total;
 
+const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();
 const CURRENT: BranchGateDecl = BranchGateDecl::current::<Term>();
 pub struct Terms;
 impl WorthBranchPolicy for Terms {
-    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("orders.policy", &[CURRENT], &[]);
+    const POLICY: BranchPolicyDecl =
+        BranchPolicyDecl::new("orders.policy", &[REFERENCES, CURRENT], &[]);
 }
 
 #[derive(WorthBranch)]
@@ -80,7 +86,7 @@ worth_part! {
 
 worth_program! {
     pub struct Orders;
-    name: "orders", parts: [Quotes], entities: [Term, Waiver, Note], actions: [Edit], producers: [Price, Quantity, Total], queries: [Cheapest],
+    name: "orders", parts: [Quotes, Geometry], entities: [Term, Waiver, Note], actions: [Edit], producers: [Price, Quantity, Total], queries: [Cheapest],
     branches: [Main], policies: [Terms],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -478,6 +484,39 @@ fn ordered_display_demands_share_a_single_unrelated_computation() {
     assert_eq!(home.memo_stats().unwrap().hits, 7);
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
     assert_eq!(d.next_wake().unwrap(), None);
+}
+
+#[test]
+fn a_reference_gate_and_a_deadline_gate_each_guard_the_same_branch() {
+    let (time, _home, s) = world();
+    let (face, datum) = s
+        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+            let model = d.insert(Model { revision: 0 })?;
+            let face = d.insert(Face { model, area: 1 })?;
+            d.name_entity(face, "pick.faces", b"original")?;
+            let target = d.named::<Faces>(face)?;
+            let datum = d.insert(NewDatum { model, target }.build()?)?;
+            d.insert(Term { until: Some(at(1)) })?;
+            Ok((face, datum))
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0;
+    let before = s.expected_head().unwrap();
+    let broken = s
+        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(face))
+        .unwrap_err();
+    assert_eq!(broken.gate(), Some(REFERENCES.id()));
+    assert_eq!(broken.spec().gate_subject, Some(datum.id()));
+    time.advance(Duration::from_micros(1)).unwrap();
+    let expired = s
+        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+            d.set(face, Face::AREA, 2)
+        })
+        .unwrap_err();
+    assert_eq!(expired.gate(), Some(CURRENT.id()));
+    assert_eq!(expired.spec().gate_reason, Some("expired"));
+    assert_eq!(s.expected_head().unwrap(), before);
 }
 
 #[test]

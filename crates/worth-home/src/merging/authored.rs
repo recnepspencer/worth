@@ -4,7 +4,7 @@ use crate::Error;
 use std::collections::BTreeSet;
 use worth_id::SchemaAspectId;
 use worth_relational::{
-    directory_key, is_lineage_row, Record, RowKey, RowSpace, Schema, RESERVED_CLUSTERS,
+    directory_key, is_lineage_row, NameHolder, Record, RowKey, RowSpace, Schema, RESERVED_CLUSTERS,
 };
 
 pub(super) fn select(
@@ -20,7 +20,7 @@ pub(super) fn select(
         if schema.emitted_row(key) || output || !schema.merges_raw(key)? {
             continue;
         }
-        if is_lineage_row(key) && generated(key, heads)? {
+        if is_lineage_row(key) && generated(schema, key, heads)? {
             continue;
         }
         merged.insert(*key);
@@ -31,11 +31,16 @@ pub(super) fn select(
     Ok(merged)
 }
 
-fn generated(key: &RowKey, heads: [&RowSpace; 2]) -> Result<bool, Error> {
+fn generated(schema: &Schema, key: &RowKey, heads: [&RowSpace; 2]) -> Result<bool, Error> {
     let mut found = false;
     for head in heads {
         if let Some(row) = head.get(key)? {
-            if Record::decode(row.cell())?.owner().is_none() {
+            // Authored names also retain the disclosure owner after deletion.
+            // The holder table decides whether a producer recreates this record.
+            let record = Record::decode(row.cell())?;
+            if record.owner().is_none()
+                || !matches!(record.state.holder(),NameHolder::Entity(id) if schema.emitted(id.table()))
+            {
                 return Ok(false);
             }
             found = true;

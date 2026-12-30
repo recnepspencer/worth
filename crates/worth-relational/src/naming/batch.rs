@@ -76,6 +76,7 @@ enum Step {
     Split {
         name: Input,
         posture: SplitPosture,
+        origin: Option<super::SplitOrigin>,
         parts: Vec<(Discriminator, NameHolder)>,
     },
     Merge {
@@ -89,6 +90,33 @@ enum Step {
 }
 
 impl Step {
+    /// A declared entity may move between authored holders of its table.
+    /// Its disclosure owner alone does not make it a producer output.
+    fn admits_input(&self, naming: &Naming<'_>, record: &super::Record) -> Result<bool, Error> {
+        let scheme = naming.schema.scheme(record.scheme)?;
+        let Some(table) = scheme.entity_table() else {
+            return Ok(record.owner.is_none());
+        };
+        let NameHolder::Entity(source) = record.state.holder() else {
+            return Ok(false);
+        };
+        let destination = match self {
+            Self::Preserve { holder, .. } | Self::Merge { holder, .. } => *holder,
+            Self::Retire { .. } => record.state.holder(),
+            Self::Birth { .. } | Self::Split { .. } => return Ok(false),
+        };
+        let NameHolder::Entity(destination) = destination else {
+            return Ok(false);
+        };
+        Ok(crate::kernel::admit_entity_batch(
+            table.get(),
+            source.table().get(),
+            destination.table().get(),
+            scheme.has_typed_splits(),
+            naming.schema.emitted(table),
+        ))
+    }
+
     fn inputs(&self) -> Vec<Input> {
         match self {
             Self::Birth { .. } => Vec::new(),
@@ -154,6 +182,7 @@ impl<K: NameKind> NamingBatch<K> {
         self.push(Step::Split {
             name: name.into(),
             posture,
+            origin: None,
             parts: parts.collect(),
         })
     }
@@ -161,12 +190,14 @@ impl<K: NameKind> NamingBatch<K> {
     pub(crate) fn split_emitted(
         &mut self,
         name: NameInput<K>,
+        origin: super::SplitOrigin,
         parts: Vec<(worth_schema::SplitKey, K::Target)>,
     ) {
         let parts = (parts.into_iter()).map(|(d, h)| (Discriminator::Typed(d), K::holder(h)));
         self.push(Step::Split {
             name: name.into(),
             posture: SplitPosture::MintNew,
+            origin: Some(origin),
             parts: parts.collect(),
         });
     }
@@ -245,11 +276,7 @@ fn run(
             true => naming.record(name)?,
             false => naming.disclosed(name)?,
         };
-        match record.kind == kind
-            && (emitted
-                || (record.owner.is_none()
-                    && (naming.schema.scheme(record.scheme)?.entity_table()).is_none()))
-        {
+        match record.kind == kind && (emitted || step.admits_input(naming, &record)?) {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),
         }
@@ -289,6 +316,7 @@ fn run(
         Step::Split {
             name,
             posture,
+            origin,
             parts,
         } => {
             let name = check_kind(naming, resolve(name)?)?;
@@ -301,7 +329,7 @@ fn run(
                     Discriminator::Typed(_) => return Err(Error::Naming("wrong split scheme")),
                 }
             }
-            naming.split(parent, *posture, parts)?
+            naming.split(parent, *posture, parts, origin.as_ref())?
         }
         Step::Merge {
             names,

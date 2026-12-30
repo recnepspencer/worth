@@ -54,6 +54,32 @@ const LIVE: u32 = 2;
 const DISCLOSES: u32 = 3;
 /// The branch's one row: the classes its gates were placed under.
 const STAMP: u32 = 4;
+/// Unconsumed, retired sides of an emitted split, across the writer's pool.
+const SUPPRESSED: u32 = 5;
+
+fn side_key(owner: EntityId, origin: &super::SplitOrigin, side: &worth_schema::SplitKey) -> RowKey {
+    let stamp = worth_id::derive(
+        Domain::NameScope,
+        &[
+            &owner.to_le_bytes(),
+            &origin.output.get().to_le_bytes(),
+            origin.parent.as_bytes(),
+            &side.scheme.to_le_bytes(),
+            side.context.as_bytes(),
+            side.column.as_bytes(),
+        ],
+    );
+    keyed(SUPPRESSED, &[&stamp])
+}
+
+pub(crate) fn suppressed_sides(
+    rows: &mut Draft,
+    owner: EntityId,
+    origin: &super::SplitOrigin,
+    side: &worth_schema::SplitKey,
+) -> Result<BTreeSet<PersistentNameId>, Error> {
+    names_at(rows, side_key(owner, origin, side))
+}
 
 /// A row of the gate cluster, keyed by a digest of what it is about, so
 /// no key names an entity: the rows are maintenance, which no write
@@ -142,7 +168,11 @@ fn decode_names(cell: &StoredCell) -> Result<BTreeSet<PersistentNameId>, Error> 
 }
 
 fn disclosed_by(rows: &mut Draft, entity: EntityId) -> Result<BTreeSet<PersistentNameId>, Error> {
-    match rows.get(&discloses_key(entity))? {
+    names_at(rows, discloses_key(entity))
+}
+
+fn names_at(rows: &mut Draft, key: RowKey) -> Result<BTreeSet<PersistentNameId>, Error> {
+    match rows.get(&key)? {
         Some(cell) => decode_names(&cell),
         None => Ok(BTreeSet::new()),
     }
@@ -226,14 +256,23 @@ fn refresh(classes: &CoDisclosure, rows: &mut Draft, name: PersistentNameId) -> 
         BTreeSet::from_iter(&was.children),
         BTreeSet::from_iter(&now.children),
     );
-    for &&entity in before.symmetric_difference(&after) {
-        let mut names = disclosed_by(rows, entity)?;
-        match after.contains(&entity) {
+    let moved = before
+        .symmetric_difference(&after)
+        .map(|&&entity| (discloses_key(entity), after.contains(&entity)));
+    let sides = was
+        .side
+        .into_iter()
+        .chain(now.side)
+        .filter(|_| was.side != now.side)
+        .map(|key| (key, Some(key) == now.side));
+    for (key, add) in moved.chain(sides) {
+        let mut names = names_at(rows, key)?;
+        match add {
             true => names.insert(name),
             false => names.remove(&name),
         };
         let row = (!names.is_empty()).then(|| names_cell(&names));
-        put_or_clear(rows, discloses_key(entity), row)?;
+        put_or_clear(rows, key, row)?;
     }
     put_or_clear(rows, placed, (now != Placed::default()).then(|| now.cell()))
 }
@@ -288,7 +327,7 @@ fn rebuild_gates(schema: &Schema, rows: &mut Draft) -> Result<(), Error> {
         return Err(error);
     }
     let mut wanted = BTreeMap::from([(keyed(STAMP, &[]), stamp(classes))]);
-    let mut discloses: BTreeMap<EntityId, BTreeSet<PersistentNameId>> = BTreeMap::new();
+    let mut discloses: BTreeMap<RowKey, BTreeSet<PersistentNameId>> = BTreeMap::new();
     for record in &records {
         let placed = Placed::of(classes, rows, record)?;
         if let NameState::Live { .. } = record.state {
@@ -297,15 +336,21 @@ fn rebuild_gates(schema: &Schema, rows: &mut Draft) -> Result<(), Error> {
         if let Some(scope) = placed.scope {
             wanted.insert(gate_key(scope, record.name), gate_cell(record));
         }
-        for &entity in &placed.children {
-            discloses.entry(entity).or_default().insert(record.name);
+        for key in placed
+            .children
+            .iter()
+            .copied()
+            .map(discloses_key)
+            .chain(placed.side)
+        {
+            discloses.entry(key).or_default().insert(record.name);
         }
         if placed != Placed::default() {
             wanted.insert(by_name(record.name, PLACED), placed.cell());
         }
     }
-    for (entity, names) in &discloses {
-        wanted.insert(discloses_key(*entity), names_cell(names));
+    for (key, names) in &discloses {
+        wanted.insert(*key, names_cell(names));
     }
     let mut held = Vec::new();
     let all = RowKey::cluster_range(Scope::Branch, SystemCluster::NameScopes.id());
@@ -325,7 +370,7 @@ pub fn validate_name_scope(key: &RowKey, cell: &StoredCell) -> Result<(), Error>
         GATE => gate_table(cell).map(drop),
         LIVE if cell.fields()?.is_empty() => Ok(()),
         PLACED => Placed::decode(cell).map(drop),
-        DISCLOSES if !decode_names(cell)?.is_empty() => Ok(()),
+        DISCLOSES | SUPPRESSED if !decode_names(cell)?.is_empty() => Ok(()),
         STAMP if matches!(cell.fields()?, [Value::Bytes(digest)] if digest.len() == 32) => Ok(()),
         _ => Err(Error::Corrupt("name scope row")),
     }

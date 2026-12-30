@@ -73,8 +73,8 @@ fn a_twin_shares_the_table_and_fields_but_not_the_declaration() {
     assert_eq!(TwinBook::ENTITY.field_decls(), Book::ENTITY.field_decls());
     assert_ne!(TwinBook::ENTITY, Book::ENTITY);
     assert_eq!(
-        (TWIN_PAGED.entity(), TWIN_PAGED.table()),
-        (PAGED.entity(), PAGED.table())
+        TWIN_PAGED.subject().map(|e| (e.name(), e.table())),
+        PAGED.subject().map(|e| (e.name(), e.table()))
     );
 }
 

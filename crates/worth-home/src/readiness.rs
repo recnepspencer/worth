@@ -156,22 +156,43 @@ impl Home {
             bases: bases.clone(),
             edits: publication.edits.clone(),
         };
-        let moved = match &reviewed.draft {
-            Some((_, draft)) => Some(Moved::between(head, &landed(draft)?)?),
-            None => None,
-        };
+        let mut moved = None;
         let mut gates = Vec::new();
         for gate in policy.into_iter().flat_map(|p| p.gates()) {
-            let verdict = if signed.is_some() {
-                GateReadiness::Unknown
-            } else {
-                match (&mut reviewed.draft, &moved) {
-                    (Some((_, draft)), Some(moved)) => {
-                        let sides = (view, from_view, &reviewed.inputs.source);
-                        self.gate_readiness(gate, &landing, (draft, moved), sides, work)?
-                    }
-                    (None, _) | (_, None) => GateReadiness::Unknown,
+            let verdict = match (gate, &mut reviewed.draft, signed) {
+                (worth_relational::PolicyGate::Rows(rule), Some((_, draft)), None) => {
+                    let changes = match &moved {
+                        Some(known) => known,
+                        None => moved.insert(Moved::between(head, &landed(draft)?)?),
+                    };
+                    let sides = (view, from_view, &reviewed.inputs.source);
+                    self.gate_readiness(rule, &landing, (draft, changes), sides, work)?
                 }
+                (worth_relational::PolicyGate::References(_, fields), Some(_), None) => {
+                    match &reviewed.snapshot {
+                        Some(candidate) => {
+                            if candidate.has_visible_break(
+                                schema,
+                                fields,
+                                &|id, rows, aspect| {
+                                    crate::gate_disclosure::gate_visible(
+                                        root,
+                                        (view, Some(from_view)),
+                                        id,
+                                        rows,
+                                        aspect,
+                                    )
+                                },
+                            )? {
+                                GateReadiness::Fail
+                            } else {
+                                GateReadiness::Unknown
+                            }
+                        }
+                        None => GateReadiness::Unknown,
+                    }
+                }
+                (_, None, _) | (_, _, Some(_)) => GateReadiness::Unknown,
             };
             gates.push((gate.id(), verdict));
         }

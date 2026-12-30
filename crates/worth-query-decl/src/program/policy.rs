@@ -123,7 +123,28 @@ fn check_policy(
     };
     for gate in policy.gates() {
         claim(gate.name(), gate.id().get())?;
-        let entity = catalog.entity(gate.name(), gate.entity())?;
+        let Some(subject) = gate.subject() else {
+            if gate.bypass().is_some() {
+                return Err(Error::invalid(
+                    gate.name(),
+                    "reference gates cannot be bypassed",
+                ));
+            }
+            let mut fields = Vec::new();
+            for entity in catalog.parts.entities {
+                for (index, field) in entity.field_decls().iter().enumerate() {
+                    if let Some((_, policy, _)) = field.pick()
+                        && !matches!(policy, crate::OnBroken::Block(other) if other != gate.name())
+                    {
+                        fields.push((entity.table(), index));
+                    }
+                }
+            }
+            fields.sort_unstable();
+            expressions.references.insert(gate.name(), fields);
+            continue;
+        };
+        let entity = catalog.entity(gate.name(), subject.name())?;
         expressions
             .gates
             .insert((policy.name(), gate.name()), gate.lower(entity)?);

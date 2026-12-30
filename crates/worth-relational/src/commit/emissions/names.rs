@@ -99,6 +99,8 @@ pub(super) type Departing = BTreeMap<Local, BTreeMap<EntityId, EntityId>>;
 #[derive(Clone, Default)]
 pub(super) struct Set {
     pub(super) rows: Owned,
+    /// A lender can recover its emitted fields and links if the borrower drops out.
+    pub(super) image: Option<Box<super::Emissions>>,
     pub(super) plans: BTreeMap<Local, PlannedName<NameSpec>>,
     pub(super) renewals: Option<Box<super::write::Renewals>>,
 }
@@ -151,6 +153,7 @@ impl Set {
 /// The subjects of one writer that share a disclosure owner.
 #[derive(Clone, Default)]
 pub(super) struct Pool {
+    pub(super) reservations: super::reservations::Reservations,
     /// The departing row each subject held under a key.
     pub(super) departing: Departing,
     /// Each subject's rows and their names, as its last wave left them.
@@ -191,12 +194,12 @@ impl Pool {
         &self,
         tx: &mut Tx,
         (batch, used): (&mut NamingBatch<OfEntity>, &mut BTreeSet<EntityId>),
-        (subject, id): (EntityId, EntityId),
+        (subject, id, output): (EntityId, EntityId, SchemaAspectId),
         local: &Local,
         (keeper, absorbed): (&InlineBytes, &BTreeSet<InlineBytes>),
         settled: Option<&KeptMerge>,
     ) -> Result<KeptMerge, Error> {
-        if absorbed.is_empty() || absorbed.contains(keeper) {
+        if (absorbed.is_empty() && keeper == &local.1) || absorbed.contains(keeper) {
             return Err(Error::Naming("merge needs distinct inputs"));
         }
         let named = held(tx, id)?.is_some();
@@ -212,10 +215,22 @@ impl Pool {
                 return Ok(settled.clone());
             }
         }
-        if named && !in_place {
+        // A reclaimed life has already left the departing pool. Prove the
+        // transfer against this exact writer's committed slot instead.
+        let moved = named
+            && !in_place
+            && absorbed.is_empty()
+            && tx
+                .rows
+                .get_committed(&ownership(subject, output).with_item(id))?
+                .as_ref()
+                .map(OwnershipRow::decode)
+                .transpose()?
+                .is_some_and(|slot| slot.key == *keeper);
+        if named && !in_place && !moved {
             return Err(Error::Naming("merge needs a fresh holder"));
         }
-        let mut holders = vec![match in_place {
+        let mut holders = vec![match in_place || moved {
             true => id,
             false => self.prior(subject, &at(keeper))?,
         }];
@@ -224,8 +239,14 @@ impl Pool {
         }
         let names = joined(tx, used, holders)?;
         let (&kept, gone) = (names.split_first()).ok_or(Error::Naming("missing merge input"))?;
-        let inputs: Vec<_> = names.iter().copied().map(input).collect();
-        batch.merge(&inputs, MergePosture::KeepParent(input(kept)), id);
+        if gone.is_empty() {
+            if !moved {
+                batch.preserve(input(kept), id);
+            }
+        } else {
+            let inputs: Vec<_> = names.iter().copied().map(input).collect();
+            batch.merge(&inputs, MergePosture::KeepParent(input(kept)), id);
+        }
         Ok(KeptMerge {
             keeper: keeper.clone(),
             absorbed: absorbed.iter().cloned().zip(gone.iter().copied()).collect(),
@@ -241,9 +262,15 @@ impl Pool {
         landed: &Landed,
         settled: &Settled,
     ) -> Result<(), Error> {
+        for (&subject, set) in &self.plans {
+            for &child in set.rows.values() {
+                self.reservations.settle(tx, child, subject)?;
+            }
+        }
         let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
-        let mut splits: BTreeMap<EntityId, Vec<(SplitKey, EntityId)>> = BTreeMap::new();
+        let mut splits: BTreeMap<(EntityId, InlineBytes), Vec<(SplitKey, EntityId)>> =
+            BTreeMap::new();
         let mut used = BTreeSet::new();
         for (&subject, set) in &self.plans {
             let (rows, plans) = (&set.rows, &set.plans);
@@ -254,7 +281,7 @@ impl Pool {
                         let (plan, to) = ((keeper, absorbed), (&mut batch, &mut used));
                         Some(match landed.merges.get(&id) {
                             Some(merge) => merge.clone(),
-                            None => self.keep(tx, to, (subject, id), local, plan, stood)?,
+                            None => self.keep(tx, to, (subject, id, output), local, plan, stood)?,
                         })
                     }
                     _ => None,
@@ -294,7 +321,9 @@ impl Pool {
                     }
                     (PlannedName::Split(_, side), None) => {
                         for key in &parents {
-                            let parts = splits.entry(self.prior(subject, key)?).or_default();
+                            let parts = splits
+                                .entry((self.prior(subject, key)?, key.1.clone()))
+                                .or_default();
                             parts.push((side.clone(), id));
                         }
                     }
@@ -316,11 +345,15 @@ impl Pool {
                 }
             }
         }
-        for (prior, parts) in splits {
+        for ((prior, parent), parts) in splits {
             if !complete_split(parts.iter().map(|(side, _)| side)) {
                 return Err(Error::Naming("split requires distinct sides"));
             }
-            batch.split_emitted(input(consume(tx, &mut used, prior)?), parts);
+            batch.split_emitted(
+                input(consume(tx, &mut used, prior)?),
+                crate::naming::SplitOrigin { output, parent },
+                parts,
+            );
         }
         self.part(|id| !used.contains(id));
         // An explicit handoff needs its old holder released before the

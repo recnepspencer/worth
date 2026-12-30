@@ -72,12 +72,13 @@ impl Naming<'_> {
             record.scopes = scopes;
             if let NameHolder::Entity(id) = record.state.holder()
                 && let Some(class) = self.schema.classes().child(id.table())
-                && self.schema.emitted(id.table())
+                && (self.schema.emitted(id.table())
+                    || self.schema.scheme(record.scheme)?.entity_table().is_some())
             {
                 match crate::rows::targets(self.rows, id, class.via)?.as_slice() {
                     [owner] => record.owner = Some(*owner),
                     [] if record.owner.is_some() => {}
-                    _ => return Err(Error::Naming("missing emitted name owner")),
+                    _ => return Err(Error::Naming("missing name owner")),
                 }
             }
         }
@@ -281,6 +282,7 @@ impl Naming<'_> {
             anchor: None,
             scopes: Vec::new(),
             owner: None,
+            split_origin: None,
         }
     }
 

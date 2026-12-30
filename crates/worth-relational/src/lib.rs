@@ -90,8 +90,8 @@ pub use schema::{
     GateRefusal, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal,
     InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides,
     MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs,
-    Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow,
-    SplitLabel, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
+    ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};

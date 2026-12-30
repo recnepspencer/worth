@@ -239,11 +239,16 @@ impl Pending {
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
-        for (writer, local) in &self.lent {
+        for ((writer, local), loan) in &self.lent {
             if !boundary.includes(writer.aspect()) {
                 continue;
             }
             let key = (writer.aspect(), owner_of(tx, writer.entity())?);
+            // A tentative lender still has a claim. Its whole plan waits
+            // for the competing writers, then apply decides exclusivity.
+            if loan.is_some() {
+                continue;
+            }
             if !boundary.keeps(key) {
                 return Err(Error::Schema("emitted identity already exists"));
             }
@@ -287,10 +292,15 @@ impl Pending {
             let mut later = pool.defer(key.0, boundary);
             if running && drafted.contains(&key) {
                 later.plans.append(&mut pool.plans);
+                later.reservations = pool.reservations;
                 later.departing = pool.departing;
             } else {
                 // Newly born names must also wait for unconsumed departures.
                 let landed = pool.carry(tx, key, &self.settled)?;
+                // Even a deferred writer must retire a landed name if it drops the row.
+                for id in &landed.rows {
+                    self.fresh.remove(id);
+                }
                 if keep {
                     pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                 }
@@ -305,6 +315,7 @@ impl Pending {
                     }
                     pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
                 }
+                later.reservations = std::mem::take(&mut pool.reservations);
                 later.departing = pool.finish(tx, keep)?;
             }
             if !later.is_empty() {
@@ -383,6 +394,12 @@ impl Pool {
             let (rows, plans) = (&set.rows, &set.plans);
             for (local, plan) in plans {
                 let Some(&id) = rows.get(local) else { continue };
+                if self.reservations.contains(id) {
+                    if running || self.reservations.contested(id)? {
+                        waiting.push(subject);
+                    }
+                    continue;
+                }
                 if landed.rows.contains(&id) || landed.merges.contains_key(&id) {
                     continue;
                 }

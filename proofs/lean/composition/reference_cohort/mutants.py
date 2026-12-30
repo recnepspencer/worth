@@ -14,6 +14,10 @@ MUTANTS = [
     ("CohortDisclosure", "e.opening && e.candidate", "e.opening", "diagnostics"),
     ("CohortDisclosure", "least (failures es)", "(failures es).head?", "twin_worlds_agree"),
     ("CohortDisclosure", "(es.filter visible).length", "es.length", "twin_worlds_agree"),
+    ("StandingGate", "rows.filter posted", "rows.filter (fun p => posted p && p.changed)", "every_broken_pick_is_judged"),
+    ("StandingGate", "p.state != .live", "p.state != .live && p.state != .choose", "every_broken_pick_is_judged"),
+    ("StandingGate", "g == k", "true", "every_broken_pick_is_judged"),
+    ("StandingGate", "p.state == .unresolved", "false", "every_broken_pick_is_judged"),
 ]
 
 

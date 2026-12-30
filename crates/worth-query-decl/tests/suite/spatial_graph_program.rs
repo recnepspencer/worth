@@ -1,19 +1,18 @@
 //! A spatial graph: regions owning nodes placed in 3-D, a partitioned relation
 //! that closes every node into a cycle, a symmetric adjacency, interval
-//! spans, counters, persistent names and a per-region capacity rule.
+//! spans, counters, import labels and a per-region capacity rule.
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, CanonicalF64, ChangedKey, Counter, DeleteRule, GraphLaw,
-    IndexKind, MergeLaw, PersistentNameId, ProgramDecl, RebacPolicy, RowOrder, Scope, ScopeRows,
-    SortDirection, SpatialBox, Violation, WorthEntity, WorthIndex, WorthInvariant,
-    WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRelation, WorthRow, WorthSchema,
+    IndexKind, MergeLaw, ProgramDecl, RebacPolicy, RowOrder, Scope, ScopeRows, SortDirection,
+    SpatialBox, Violation, WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex,
+    WorthMultikeyIndex, WorthQuery, WorthRelation, WorthRow, WorthSchema,
 };
 
 #[derive(WorthSchema)]
 #[worth(entity = "graph.region")]
 pub struct Region {
-    #[worth(weak_ref = "original import identity")]
-    pub name: PersistentNameId,
+    pub name: u64,
     pub bounds: SpatialBox<3>,
     pub visits: Counter,
 }
@@ -24,8 +23,7 @@ pub struct Node {
     pub slot: u32,
     pub position: SpatialBox<3>,
     pub weight: CanonicalF64,
-    #[worth(weak_ref = "original graph label")]
-    pub label: Option<PersistentNameId>,
+    pub label: Option<u64>,
 }
 
 #[derive(WorthSchema)]

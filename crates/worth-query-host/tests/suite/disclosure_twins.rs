@@ -200,7 +200,7 @@ fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
         assert_eq!(state, worth_query_decl::NameStanding::Unresolved);
         let refusal = edit(&supplier, |d| d.set(drawing.model, Model::REVISION, 2)).unwrap_err();
         assert_eq!(refusal.spec().gate_subject, Some(drawing.datum.id()));
-        assert_eq!(refusal.spec().gate_reason, Some("repair"));
+        assert_eq!(refusal.spec().gate_reason, Some("broken_reference"));
         (
             state,
             format!("{refusal:?} | {refusal} | {:?}", refusal.spec()),
