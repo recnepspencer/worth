@@ -146,6 +146,11 @@ impl super::Schema {
         self.0.index_owners.get(&aspect).copied()
     }
 
+    /// Logical index definitions supplied by the program that owns these slots.
+    pub fn named_index_binding(&self) -> Option<[u8; 32]> {
+        self.0.named_index_binding
+    }
+
     pub fn indexes(&self) -> &[IndexDecl] {
         &self.0.indexes
     }
@@ -160,6 +165,12 @@ impl super::SchemaBuilder {
     /// Maintain owner partitions for this index using the row's ownership aspect.
     pub fn partition_index(mut self, aspect: SchemaAspectId, owner: SchemaAspectId) -> Self {
         self.0.index_owners.insert(aspect, owner);
+        self
+    }
+
+    /// Bind the program's named indexes, including those sharing a physical tree.
+    pub fn named_index_binding(mut self, binding: [u8; 32]) -> Self {
+        self.0.named_index_binding = Some(binding);
         self
     }
 

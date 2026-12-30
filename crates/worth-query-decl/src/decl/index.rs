@@ -62,18 +62,52 @@ impl IndexKind {
 /// The declaration of one index over the rows of an entity or record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IndexDecl {
-    name: &'static str,
+    name: IndexName,
     on: &'static str,
     kind: IndexKind,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum IndexName {
+    Declared(&'static str),
+    RequestingQuery(&'static str),
+}
+
 impl IndexDecl {
     pub const fn new(name: &'static str, on: &'static str, kind: IndexKind) -> Self {
-        Self { name, on, kind }
+        Self {
+            name: IndexName::Declared(name),
+            on,
+            kind,
+        }
     }
 
+    pub(crate) fn unique_probe(
+        query: &'static str,
+        on: &'static str,
+        fields: &'static [u16],
+    ) -> Self {
+        Self {
+            name: IndexName::RequestingQuery(query),
+            on,
+            kind: IndexKind::Ordered { fields },
+        }
+    }
+
+    /// Lookup label used by query plans, including the requesting query for a shared probe.
     pub const fn name(&self) -> &'static str {
-        self.name
+        match self.name {
+            IndexName::Declared(name) | IndexName::RequestingQuery(name) => name,
+        }
+    }
+
+    /// Persisted name of an explicit or field index. An implicit probe is
+    /// identified solely by its entity and ordered key fields.
+    pub const fn declared_name(&self) -> Option<&'static str> {
+        match self.name {
+            IndexName::Declared(name) => Some(name),
+            IndexName::RequestingQuery(_) => None,
+        }
     }
 
     /// The indexed entity or record.
@@ -103,7 +137,7 @@ impl IndexDecl {
     /// Checks every key field against the shape its index kind needs.
     pub(crate) fn validate(&self, entity: &crate::EntityDecl) -> Result<(), Error> {
         let fields = entity.field_decls();
-        let invalid = |reason| Error::invalid(self.name, reason);
+        let invalid = |reason| Error::invalid(self.name(), reason);
         let field = |index: u16| {
             fields
                 .get(usize::from(index))
@@ -255,7 +289,7 @@ impl IndexDecl {
         };
         if !content || shape.policy() == FieldPolicy::Secret {
             return Err(Error::invalid(
-                self.name,
+                self.name(),
                 format!(
                     "field `{}` cannot feed an extractor; extractors read BoundedString<N>, InlineBytes<N> or BlobField<T> fields that are not secret",
                     field.name()
@@ -273,7 +307,7 @@ impl IndexDecl {
             || shape.policy() == FieldPolicy::Secret
         {
             return Err(Error::invalid(
-                self.name,
+                self.name(),
                 format!(
                     "field `{}` cannot be an ordered key; keys are integers, dates, timestamps, names, entity references, BoundedString<N> or InlineBytes<N>",
                     field.name()
