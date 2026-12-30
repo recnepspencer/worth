@@ -4,8 +4,8 @@ mutant and replay every recorded trace.
 
 Usage: python3 proofs/quint/relational/check_models.py [--jobs N] [--groups-only | --part PART]
 
-CI runs one job per --part (QUINT_PARTS in tools/proof_scope.py). Each
-model's checks, mutants, witnesses and trace replays stay together.
+CI selects --part via QUINT_PARTS in tools/proof_scope.py, then distributes
+the selected rows across runners. Tampered replays follow their trace.
 Without either filter the full table runs in its original order.
 
 Each model as built is simulated (`quint run`) and then verified by Apalache
@@ -325,6 +325,7 @@ def main(argv: list[str]) -> int:
         table = [row for row in table if row[3][1] == str(GROUP_DRAFT)]
     elif options.groups_only:
         table = rows(groups_only=True)
+    table = run_batch.ci_shard(table, lambda row: row[3])
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]

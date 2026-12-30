@@ -108,14 +108,16 @@ a gap to close, not a style nit.
   Rust-only change runs neither. Rust conformance to them (ITF trace and
   vector replay) is Tier-1 `nextest` tests, which run on every change. A
   Verus kernel runs when its root's directory, a file in `run_verus.py`'s
-  module closure of that root, or `tools/verus/` changes. A change to the
-  selector or `v2-proofs.yml` runs everything. Pull requests and master pushes
+  module closure of that root, or `tools/verus/` changes. A change to selector logic or
+  `v2-proofs.yml` runs everything. Git diffs that only append Quint
+  registrations in the selector run the affected tracks plus all other
+  triggers. Pull requests and master pushes
   run their diff's selection; the nightly schedule and manual dispatch run
   everything, and `Proof gate` is the one required check. The selector's
   self-check (`--check`) fails unless every `.qnt` model and `.itf.json`
   trace joins exactly one track in `QUINT_TRACKS`, every `.lean` source sits
   in exactly one Lean project, and every kernel's `mod` declarations
-  resolve. Each Quint track is its own matrix job; its independent
+  resolve. Each Quint track gets one or more matrix jobs. Its independent
   `run_quint.py` calls run concurrently through
   `tools/quint/run_batch.py` (every `run_quint.py` call isolates its scratch
   directory and Apalache server port). Verus kernels and mutants run

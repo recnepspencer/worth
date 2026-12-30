@@ -270,6 +270,10 @@ def rows() -> list[Row]:
         if holds:
             args = ["check", str(MODELS), module, invariant, "--samples", SAMPLES, "--steps", STEPS,
                     "--verify", steps]
+            # Check every invariant after combining the enabled transitions
+            # at each depth, avoiding repeated queries per transition.
+            if module in ("Recovers", "Checkpoints"):
+                args.append("--invariants-after")
             table.append(("check", module, invariant, args, "holds", f"{simulated}; Apalache {steps} steps"))
         else:
             args = ["refute", str(MODELS), module, invariant, "--verify", steps]
@@ -358,11 +362,12 @@ def main(argv: list[str]) -> int:
         table = parts[options.part]
     elif options.replica:
         table = replica_rows()
+    table = run_batch.ci_shard(table, lambda row: row[3])
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]
     # The rejection replays the cluster trace, so it runs with the quorum part.
-    if options.part in (None, "quorum-directory"):
+    if any(row[1] == "ClusterTrace" for row in table):
         passed.append(rejects_early_publication())
     return 0 if all(passed) else 1
 

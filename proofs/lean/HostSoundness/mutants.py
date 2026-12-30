@@ -10,6 +10,7 @@ conformance vector must notice. The checkout is never edited.
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import os
 import pathlib
@@ -34,7 +35,10 @@ def kill(label: str, name: str, production: str, mutant: str) -> tuple[str, bool
         return f"| {label} | stale: production text occurs {source.count(production)} times |", False, 0
     with tempfile.TemporaryDirectory() as scratch:
         project = pathlib.Path(scratch) / "HostSoundness"
-        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake", "mutants.py", "__pycache__"))
+        shutil.copytree(HERE, project, ignore=shutil.ignore_patterns("mutants.py", "__pycache__"))
+        # Reuse the clean build for unrelated modules. Force Lake to rebuild
+        # the mutated module even if the copy preserved its timestamp.
+        (project / ".lake/build/lib/lean" / name).with_suffix(".olean").unlink()
         (project / name).write_text(source.replace(production, mutant), encoding="utf-8")
         result = build(project)
     errors = (result.stdout + result.stderr).count("error:")
@@ -43,15 +47,22 @@ def kill(label: str, name: str, production: str, mutant: str) -> tuple[str, bool
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--shard", type=int, default=1)
+    parser.add_argument("--shards", type=int, default=1)
+    options = parser.parse_args()
+    if not 1 <= options.shard <= options.shards <= len(MUTANTS):
+        parser.error("expected 1 <= shard <= shards <= mutant count")
+    selected = MUTANTS[options.shard - 1::options.shards]
     if build(HERE).returncode != 0:
         print("the unmutated project does not build", file=sys.stderr)
         return 1
     print("| Mutant | Result | Lean errors |\n|---|---|---|")
     jobs = max(1, min(4, os.cpu_count() or 1))
     with concurrent.futures.ThreadPoolExecutor(jobs) as pool:
-        results = list(pool.map(lambda m: kill(*m), MUTANTS))
+        results = list(pool.map(lambda m: kill(*m), selected))
     survivors = []
-    for (label, *_), (row, killed, _) in zip(MUTANTS, results):
+    for (label, *_), (row, killed, _) in zip(selected, results):
         print(row)
         if not killed:
             survivors.append(label)

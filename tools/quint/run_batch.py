@@ -54,6 +54,27 @@ def default_jobs() -> int:
     return min(4, os.cpu_count() or 2)
 
 
+def ci_shard(rows: list, arguments) -> list:
+    """Partition the original rows before reporting or running trace mutations."""
+    index = int(os.environ.get("QUINT_SHARD", "1"))
+    count = int(os.environ.get("QUINT_SHARDS", "1"))
+    solo = os.environ.get("QUINT_SOLO", "")
+    if not 1 <= index <= count:
+        raise ValueError("invalid Quint shard")
+    if solo:
+        checks = [row for row in rows if arguments(row)[0] == "check" and arguments(row)[2] == solo]
+        if len(checks) != 1 or count < 2:
+            raise ValueError(f"expected one isolated check for {solo}")
+        if index == count:
+            return checks
+        rows = [row for row in rows if row not in checks]
+        count -= 1
+    selected = rows[index - 1::count]
+    if not selected:
+        raise ValueError("empty Quint shard")
+    return selected
+
+
 def outcomes(calls: list[list[str]], jobs: int, fail_fast: bool = False) -> Iterator[Outcome]:
     """Runs every call, at most `jobs` at once, yielding outcomes in call order."""
     failed = threading.Event()
@@ -111,6 +132,7 @@ def main(argv: list[str]) -> int:
     if not calls:
         print("ERROR: no run_quint.py call on standard input", file=sys.stderr)
         return 2
+    calls = ci_shard(calls, lambda args: args)
     grouped = os.environ.get("GITHUB_ACTIONS") == "true"
     print(f"Running {len(calls)} run_quint.py call(s), {options.jobs} at a time", flush=True)
     finished = []
