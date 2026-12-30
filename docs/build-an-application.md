@@ -2439,8 +2439,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`
   returns a memoized producer output, confined to the producer's declared
-  read set and the rows the reading names. `Reading::whole_tables` reads
-  every row of those tables, and any change to one moves it.
+  read set and the rows the reading names. Each seed checks presence and disclosure,
+  as does `confined.exists(id)?`. Without a field list, `Reading::whole_tables`
+  subscribes to the producer's declared tables and relations.
   On a whole-table reading or with `.with_dynamic_reads()`, use
   `confined.resolve_name(held, NameSelection::Exact)?` or `resolve_side`
   to follow disclosed successors. Declare the holder entities in `reads(..)`
@@ -2461,8 +2462,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   callbacks returning domain errors. Match `ProduceError::Host` and
   `ProduceError::Callback` separately.
   Include variable bounds and parameters in the recipe inputs.
-  A producer declaring `memo(Account::BALANCE, ..)` reads only those
-  authored fields through `confined.field(id, Account::BALANCE)`.
+  A declaration such as `memo(Account::BALANCE, ..)` permits those authored
+  fields. The callback depends on the fields it uses through
+  `confined.field(id, Account::BALANCE)?`, `confined.project::<Balance>(id)?`
+  or `confined.project_many::<Balance>(&ids)?`, including discovered rows.
+  Declare all query filters, ordering and selected columns. For spatial
+  IDs alone use `confined.probe_ids::<Areas>(&IndexProbe::overlapping(bounds)?)?`
+  and permit the index's membership columns. An undeclared field or a full
+  row under a field list returns `Error::OutsideFootprint`.
   Use `confined.produce::<Child, _, _>(reading, callback)` for nested readings
   and `confined.produced::<Required, _>(id)?` for a settled output on an
   admitted subject. Both add dependencies to the parent [memo](memoization.md).

@@ -352,6 +352,11 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
     let home = open(&disk);
     let s = home.session(who).unwrap();
     assert_eq!(ask(&home), (0, false));
+    // The reopened memo observed the target's rank, not its other fields.
+    edit(&s, |w| w.set(v[2], PickTask::START, Some(v[0])));
+    assert_eq!(ask(&home), (0, false));
+    edit(&s, |w| w.set(v[2], PickTask::RANK, 5));
+    assert_eq!(ask(&home), (1, false));
     let before = home.diagnostics().rank_reads();
     edit(&s, |w| w.relate::<AuthoredBefore>(v[3], v[4]));
     assert_eq!(home.diagnostics().rank_reads() - before, 2);

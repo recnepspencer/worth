@@ -204,7 +204,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Index, I>,
     {
-        disclose::probe(self.pinned()?, I::INDEX.name(), probe)
+        disclose::probe(self.pinned()?, I::INDEX.name(), probe, None)
     }
 
     /// The persistent name `entity` holds, if it is visible and named.

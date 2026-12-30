@@ -4,7 +4,7 @@ mod names;
 mod page;
 
 use super::RecordedRead as Read;
-use crate::{Error, StoredCell};
+use crate::{Error, FieldSelection, StoredCell};
 use std::collections::BTreeSet;
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, TableId};
 use worth_value::{InlineBytes, Value};
@@ -14,6 +14,15 @@ type Columns = BTreeSet<SchemaAspectId>;
 fn columns(out: &mut Vec<Value>, fields: &Columns) {
     out.push(Value::UInt(usize_to_u64(fields.len())));
     out.extend(fields.iter().map(|a| Value::UInt(a.get().into())));
+}
+fn selection(out: &mut Vec<Value>, fields: &FieldSelection) {
+    match fields {
+        FieldSelection::Whole => out.push(Value::UInt(0)),
+        FieldSelection::Fields(ids) => {
+            out.push(Value::UInt(1));
+            columns(out, ids);
+        }
+    }
 }
 fn bytes(value: &[u8]) -> Result<Value, Error> {
     Ok(Value::Bytes(InlineBytes::try_new(value)?))
@@ -26,16 +35,21 @@ impl Read {
         match self {
             Read::HeldName(id) => out.extend([Text("held_name".into()), Entity(*id)]),
             Read::Resolution(name, selection) => {
-                out.push(Value::name(*name));
+                out.extend([Text("resolution".into()), Value::name(*name)]);
                 names::encode(selection, out)?;
             }
             Read::Row { row, aspects } => {
-                out.push(Entity(*row));
-                out.extend(aspects.iter().map(|a| UInt(a.get().into())));
+                out.extend([Text("row".into()), Entity(*row)]);
+                selection(out, aspects);
             }
-            Read::Table { table, aspects } => {
+            Read::Table {
+                table,
+                aspects,
+                outputs,
+            } => {
                 out.extend([Text("table".into()), UInt(table.get().into())]);
-                columns(out, aspects);
+                selection(out, aspects);
+                columns(out, outputs);
             }
             Read::Relation { relation } => {
                 out.extend([Text("relation".into()), UInt((*relation).into())])
@@ -69,7 +83,7 @@ impl Read {
                     UInt(usize_to_u64(sources.len())),
                 ]);
                 out.extend(sources.iter().copied().map(Entity));
-                columns(out, projected);
+                selection(out, projected);
             }
             Read::Output {
                 producer,
@@ -91,7 +105,7 @@ impl Read {
                     Text((*index).into()),
                     UInt(table.get().into()),
                 ]);
-                columns(out, projected);
+                selection(out, projected);
             }
             Read::Area {
                 aspect,
@@ -111,7 +125,7 @@ impl Read {
                     bytes(operands)?,
                 ]);
                 out.extend(lo.iter().chain(hi).copied().map(UInt));
-                columns(out, projected);
+                selection(out, projected);
             }
             Read::Query {
                 selector,
@@ -125,7 +139,7 @@ impl Read {
                     UInt(table.get().into()),
                     bytes(operands)?,
                 ]);
-                columns(out, projected);
+                selection(out, projected);
             }
             Read::Pairs {
                 producer,
@@ -217,11 +231,22 @@ impl<'a> StoredReads<'a> {
     }
     fn columns(&mut self) -> Option<Columns> {
         let count = self.len()?;
-        let columns = (0..count)
-            .map(|_| self.id().map(SchemaAspectId::new))
-            .collect::<Option<Columns>>()?;
-        // Duplicate fields would undercharge the encoded projection.
-        (columns.len() == count).then_some(columns)
+        let mut columns = Columns::new();
+        for _ in 0..count {
+            let id = SchemaAspectId::new(self.id()?);
+            if columns.last().is_some_and(|last| *last >= id) {
+                return None;
+            }
+            columns.insert(id);
+        }
+        Some(columns)
+    }
+    fn selection(&mut self) -> Option<FieldSelection> {
+        match self.uint()? {
+            0 => Some(FieldSelection::Whole),
+            1 => Some(FieldSelection::Fields(self.columns()?)),
+            _ => None,
+        }
     }
     fn corner(&mut self) -> Option<[u64; 3]> {
         Some([self.uint()?, self.uint()?, self.uint()?])
@@ -230,34 +255,26 @@ impl<'a> StoredReads<'a> {
     /// The next observation, or `None` where the fields are corrupt.
     /// `installed` answers the name a source is still declared by.
     pub fn read(&mut self, installed: &Installed<'_>) -> Option<DecodedRead> {
-        // No observation begins with an unsigned integer, so the
-        // projected aspects end exactly at the next observation.
-        if let [Value::Entity(row), rest @ ..] = self.0 {
-            self.0 = rest;
-            let mut aspects = Columns::new();
-            while matches!(self.0.first(), Some(Value::UInt(_))) {
-                if !aspects.insert(SchemaAspectId::new(self.id()?)) {
-                    return None;
-                }
-            }
-            return Some(DecodedRead::Installed(Read::Row { row: *row, aspects }));
-        }
-        if let [Value::Name(name), rest @ ..] = self.0 {
-            self.0 = rest;
-            return Some(DecodedRead::Installed(Read::Resolution(
-                **name,
-                names::decode(self)?,
-            )));
-        }
         let tag = self.text()?;
         if let Some(source) = ReadSource::of(tag) {
             return self.named(installed, source);
         }
         Some(DecodedRead::Installed(match tag {
+            "row" => Read::Row {
+                row: self.entity()?,
+                aspects: self.selection()?,
+            },
+            "resolution" => {
+                let Value::Name(name) = self.next()? else {
+                    return None;
+                };
+                Read::Resolution(**name, names::decode(self)?)
+            }
             "held_name" => Read::HeldName(self.entity()?),
             "table" => Read::Table {
                 table: TableId::new(self.id()?),
-                aspects: self.columns()?,
+                aspects: self.selection()?,
+                outputs: self.columns()?,
             },
             "relation" => Read::Relation {
                 relation: self.id()?,
@@ -276,7 +293,7 @@ impl<'a> StoredReads<'a> {
                 sources: (0..self.len()?)
                     .map(|_| self.entity())
                     .collect::<Option<_>>()?,
-                projected: self.columns()?,
+                projected: self.selection()?,
             },
             _ => return None,
         }))
@@ -296,7 +313,7 @@ impl<'a> StoredReads<'a> {
             }
             ReadSource::Index => {
                 let table = TableId::new(self.id()?);
-                let projected = self.columns()?;
+                let projected = self.selection()?;
                 name.map(|index| Read::Index {
                     index,
                     table,
@@ -309,7 +326,7 @@ impl<'a> StoredReads<'a> {
                 let partition = self.bytes()?;
                 let operands = self.bytes()?;
                 let corners = (self.corner()?, self.corner()?);
-                let projected = self.columns()?;
+                let projected = self.selection()?;
                 name.map(|index| Read::Area {
                     index,
                     table,
@@ -323,7 +340,7 @@ impl<'a> StoredReads<'a> {
             ReadSource::Query => {
                 let table = TableId::new(self.id()?);
                 let operands = self.bytes()?;
-                let projected = self.columns()?;
+                let projected = self.selection()?;
                 name.map(|selector| Read::Query {
                     selector,
                     table,
