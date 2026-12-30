@@ -263,7 +263,7 @@ impl Pool {
     ) -> Result<(), Error> {
         for (&subject, set) in &self.plans {
             for &child in set.rows.values() {
-                self.reservations.settle(tx, child, subject, landed)?;
+                self.reservations.settle(tx, child, subject)?;
             }
         }
         let mut transfers = BTreeSet::new();

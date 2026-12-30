@@ -122,39 +122,63 @@ fn a_birth_main_had_and_dropped_returns_on_mains_parcel() {
     }
 }
 
-/// The draft restores a suppressed side by adding a crate. Main changes
-/// only the slot key. Landing the crate must restore the original life once.
+/// The draft adds a crate. Main renames the suppressed side and may
+/// also arrange a handoff that defers settlement of the whole shelf.
 #[test]
 fn a_split_restored_under_a_new_slot_lands_once() {
-    for pick in [false, true] {
-        let w = setup(&RamDisk::new(), &["w=first"]);
-        w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
-        let original = (w.name(0, "a"), w.parcel(0, "a"));
-        w.plan(&[(0, "^c<w#1")]).unwrap();
-        assert!(w.names().is_empty());
+    compare_split_landing(false);
+}
 
-        let draft = w.fork();
-        waves::crated(&w, &[]).unwrap();
-        let selected = w.s.pin().unwrap().commit();
-        assert_eq!((w.name(0, "c"), w.parcel(0, "c")), original);
+#[test]
+fn a_cherry_picked_split_lands_once_across_settlement_waves() {
+    compare_split_landing(true);
+}
 
-        w.s.branches().switch(MAIN).unwrap();
-        w.plan(&[(0, "^a<w#1")]).unwrap();
-        assert!(w.names().is_empty());
-        let control = w.s.branches().create("control").unwrap();
-        w.s.branches().switch(control).unwrap();
-        waves::crated(&w, &[]).unwrap();
-        assert_eq!((w.name(0, "a"), w.parcel(0, "a")), original);
-        let names = w.names();
-        let lives = parcels(&w.s);
+fn compare_split_landing(pick: bool) {
+    // In the second case y needs the departing name at z. The whole
+    // shelf waits another settlement after the draft has named a.
+    for (start, split, suppressed, renamed) in [
+        ("w=first", "a<w#1 b<w#2", "^c<w#1", "^a<w#1"),
+        (
+            "w=first z=zed",
+            "a<w#1 b<w#2 z=zed",
+            "^c<w#1 z=zed",
+            "^a<w#1 ~z=zed ^y=zed",
+        ),
+    ] {
+        // Fresh holders (y) depend on the branch and clock. Repeat
+        // the same history on main in two independent worlds.
+        let replay = |land: bool| {
+            let w = setup(&RamDisk::new(), &[start]);
+            w.plan(&[(0, split)]).unwrap();
+            let original = (w.name(0, "a"), w.parcel(0, "a"));
+            w.plan(&[(0, suppressed)]).unwrap();
+            let remaining = w.names();
+            assert!(w.now(original.0).is_empty());
 
-        w.s.branches().switch(MAIN).unwrap();
-        if pick {
-            w.s.branches().cherry_pick(selected).unwrap();
-        } else {
-            w.land(draft);
-        }
-        assert_eq!(w.names(), names);
-        assert_eq!(parcels(&w.s), lives);
+            let draft = w.fork();
+            waves::crated(&w, &[]).unwrap();
+            let selected = w.s.pin().unwrap().commit();
+            assert_eq!((w.name(0, "c"), w.parcel(0, "c")), original);
+
+            w.s.branches().switch(MAIN).unwrap();
+            w.plan(&[(0, renamed)]).unwrap();
+            assert_eq!(w.names(), remaining);
+            if !land {
+                waves::crated(&w, &[]).unwrap();
+            } else if pick {
+                w.s.branches().cherry_pick(selected).unwrap();
+            } else {
+                w.land(draft);
+            }
+            assert_eq!((w.name(0, "a"), w.parcel(0, "a")), original);
+            let result = (w.names(), parcels(&w.s));
+            w.plan(&[(0, "")]).unwrap();
+            assert!(w.now(original.0).is_empty());
+            w.plan(&[(0, "a<w#1")]).unwrap();
+            assert_eq!((w.name(0, "a"), w.parcel(0, "a")), original);
+            result
+        };
+        assert_eq!(replay(true), replay(false));
     }
 }

@@ -171,6 +171,10 @@ impl Pending {
             } else {
                 // Newly born names must also wait for unconsumed departures.
                 let landed = pool.carry(tx, key, &self.settled)?;
+                // Even a deferred writer must retire a landed name if it drops the row.
+                for id in &landed.rows {
+                    self.fresh.remove(id);
+                }
                 if keep {
                     pool.defer_incomplete(tx, &mut later, &self.settled, running, &landed)?;
                 }

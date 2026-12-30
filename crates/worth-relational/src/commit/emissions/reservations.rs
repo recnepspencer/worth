@@ -1,7 +1,7 @@
 //! A pool holds each restored entity once. Lending changes its physical
 //! location, but the lender remains a claimant until its next plan.
 //! Restored births participate too, so a temporary loan can go either way.
-use super::landing::Landed;
+use super::names::held;
 use super::{Error, Tx};
 use crate::kernel::{split_handoff, split_revival, SplitAction};
 use crate::naming::{NameHolder, NameState, Record};
@@ -89,12 +89,16 @@ impl Reservations {
         tx: &mut Tx,
         child: EntityId,
         subject: EntityId,
-        landed: &Landed,
     ) -> Result<(), Error> {
         let Some(entry) = self.by_child.remove(&child) else {
             return Ok(());
         };
-        match self.decision(entry.slot, landed.rows.contains(&child))? {
+        // An earlier boundary may have landed this name before deferring the writer.
+        let already_landed = match &entry.split {
+            Some(record) => held(tx, child)? == Some(record.name),
+            None => false,
+        };
+        match self.decision(entry.slot, already_landed)? {
             SplitAction::KeepLanded(writer) if writer == subject.to_le_bytes() => Ok(()),
             SplitAction::Revive(writer) if writer == subject.to_le_bytes() => {
                 if let Some(mut record) = entry.split {
