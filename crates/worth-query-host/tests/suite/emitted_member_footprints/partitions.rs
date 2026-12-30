@@ -52,7 +52,7 @@ fn review(standing: bool) -> String {
         GrantTarget::Entity(hidden.id()),
     );
     gov.grant(&deny).unwrap();
-    let shown = branches.preview_merge(source, None);
+    let shown = branches.review(source);
     let shown = shown.unwrap();
     format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
 }
@@ -231,7 +231,7 @@ fn previewed(hidden_edit: bool) -> String {
         GrantTarget::Entity(hidden.id()),
     );
     gov.grant(&deny).unwrap();
-    let shown = branches.preview_merge(source, None);
+    let shown = branches.review(source);
     let shown = shown.unwrap();
     format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
 }

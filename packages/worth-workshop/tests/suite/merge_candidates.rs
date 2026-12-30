@@ -129,8 +129,8 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     let head = actor.pin()?.commit();
     let writes = home.media_counters().writes;
     let memo = home.memo_stats()?;
-    let review = branches.preview_merge(source, None)?;
-    let mut res = review.resolutions();
+    let review = branches.review(source)?;
+    let mut res = review.clone();
     let [conflict] = review.field_conflicts() else {
         return Err("one quantity conflict".into());
     };
@@ -138,9 +138,9 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     assert_eq!(conflict.is(PurchaseOrder::NUMBER), None);
     assert_eq!(conflict.is(PoLine::UNIT_PRICE_CENTS), None);
     assert_eq!(conflict.is(PoLine::QUANTITY), Some(line_ref(1, 1)));
-    assert!(review.with_candidate(&res, |_| Ok(())).is_err());
-    review.choose(&mut res, conflict, Side::Source)?;
-    let summary = review.with_candidate(&res, |preview| {
+    assert!(res.with_candidate(|_| Ok(())).is_err());
+    res.choose(conflict, Side::Source)?;
+    let summary = res.with_candidate(|preview| {
         let line = preview.row(line_ref(1, 1))?;
         Ok((
             line.quantity,
@@ -198,14 +198,14 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         if !fast {
             quantity(&actor, MAIN, 1, target)?;
         }
-        let review = branches.preview_merge(source, None)?;
+        let review = branches.review(source)?;
         assert_eq!(
             (review.fast_forward(), review.up_to_date()),
             (fast, current)
         );
-        let mut res = review.resolutions();
+        let mut res = review.clone();
         for c in review.field_conflicts() {
-            review.choose(&mut res, c, Side::Source)?;
+            res.choose(c, Side::Source)?;
         }
         macro_rules! disclosed_rows {
             ($snapshot:expr) => {{
@@ -242,11 +242,11 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
                 (order, lines)
             }};
         }
-        let candidate = review.with_candidate(&res, |p| Ok(disclosed_rows!(p)))?;
+        let candidate = res.with_candidate(|p| Ok(disclosed_rows!(p)))?;
         let first = candidate.1.first().ok_or("missing first line")?;
         assert_eq!((first.4, first.7), (expected, expected * 10));
         observed.extend([first.4, first.7]);
-        branches.merge_branch(source, Some(&res), None, None)?;
+        branches.ref_transaction()?.land(res.clone(), None)?;
         let pin = actor.pin()?;
         assert_eq!(candidate, disclosed_rows!(pin));
     }
@@ -274,10 +274,10 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     }
     quantity(&owner, MAIN, 2, if hidden_conflict { 20 } else { 10 })?;
     let branches = viewer.branches();
-    let review = branches.preview_merge(source, None)?;
+    let review = branches.review(source)?;
     assert!(review.conflicts().is_empty());
-    let choices = review.resolutions();
-    let result = review.with_candidate(&choices, |p| {
+    let choices = review.clone();
+    let result = choices.with_candidate(|p| {
         let row = p.row(line_ref(1, 1))?;
         Ok((
             row.quantity,
@@ -287,16 +287,10 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
         ))
     })?;
     if hidden_conflict {
-        assert_eq!(
-            owner
-                .branches()
-                .preview_merge(source, None)?
-                .conflicts()
-                .len(),
-            1
-        );
+        assert_eq!(owner.branches().review(source)?.conflicts().len(), 1);
         assert!(branches
-            .merge_branch(source, Some(&choices), None, None)
+            .ref_transaction()?
+            .land(choices.clone(), None)
             .is_err());
         assert_eq!(owner.pin()?.row(hidden)?.quantity, 20);
     }
@@ -328,41 +322,31 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     let source = b.create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     quantity(&actor, MAIN, 1, 4)?;
-    let review = b.preview_merge(source, None)?;
-    let mut res = review.resolutions();
+    let review = b.review(source)?;
+    let mut res = review.clone();
     let [field] = review.field_conflicts() else {
         return Err("one conflict".into());
     };
-    stale(review.choose_edge(
-        &mut res,
-        review.conflicts().first().ok_or("missing")?,
-        Side::Target,
-    ));
-    review.choose(&mut res, field, Side::Source)?;
-    let digest = b.preview_merge(source, Some(&res))?.digest();
-    let other = b.preview_merge(source, None)?;
-    stale(other.with_candidate(&res, |_| Ok(())));
-    stale(other.choose(&mut res, field, Side::Target));
+    stale(res.choose_edge(review.conflicts().first().ok_or("missing")?, Side::Target));
+    res.choose(field, Side::Source)?;
+    let digest = res.clone().refresh()?.0.digest();
+    let mut other = b.review(source)?;
+    stale(other.choose(field, Side::Target));
     let foreign = peer.branches();
-    stale(foreign.preview_merge(source, Some(&res)));
-    stale(foreign.save_merge_review_choices(source, &res, digest));
-    stale(foreign.merge_branch(source, Some(&res), None, None));
+    stale(foreign.save_merge_review_choices(&res));
+    stale(foreign.ref_transaction()?.land(res.clone(), None));
     let tagged = b
         .ref_transaction()?
         .tag(1, None, worth_query_host::RefOrigin::LandedCommit);
-    stale(tagged.preview_merge(source, Some(&res)));
-    stale(tagged.merge(source, Some(&res), None, None));
-    let saved = b.save_merge_review_choices(source, &res, digest)?;
-    stale(saved.chosen(&res, field));
+    stale(tagged.land(res.clone(), None));
+    let saved = b.save_merge_review_choices(&res)?;
+    stale(saved.chosen(field));
     let resumed = b.resume_merge_review(source)?.ok_or("missing draft")?;
     for current in [&saved, &resumed] {
         let [question] = current.field_conflicts() else {
             return Err("one saved question".into());
         };
-        assert_eq!(
-            current.chosen(&current.resolutions(), question)?,
-            Some(Side::Source)
-        );
+        assert_eq!(current.chosen(question)?, Some(Side::Source));
         assert_eq!(current.digest(), digest);
     }
     assert!(foreign.resume_merge_review(source)?.is_none());
@@ -375,11 +359,10 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     );
     stale(changed.resume_merge_review(source));
     quantity(&actor, MAIN, 2, 5)?;
-    stale(review.with_candidate(&res, |_| Ok(())));
-    stale(b.preview_merge(source, Some(&res)));
-    stale(b.save_merge_review_choices(source, &res, digest));
+    stale(res.with_candidate(|_| Ok(())));
+    stale(b.save_merge_review_choices(&res));
     stale(b.resume_merge_review(source));
-    stale(b.merge_branch(source, Some(&res), None, None));
+    stale(b.ref_transaction()?.land(res.clone(), None));
     Ok(())
 }
 
@@ -390,9 +373,9 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
     draft(&actor)?;
     let source = actor.branches().create("supplier")?;
     quantity(&actor, source, 1, 7)?;
-    let review = actor.branches().preview_merge(source, None)?;
+    let review = actor.branches().review(source)?;
     let g = home.governance();
-    let result = review.with_candidate(&review.resolutions(), |p| {
+    let result = review.with_candidate(|p| {
         let line = p.row(line_ref(1, 1))?;
         g.grant(&Grant::deny(
             g.grant_id(b"withdraw"),
@@ -403,5 +386,63 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
         Ok(line.quantity)
     });
     assert!(matches!(result, Err(Error::ReleaseUnavailable)));
+    Ok(())
+}
+
+#[test]
+fn price_review_with_moving_target() -> Test {
+    use worth_query_host::LandingOutcome;
+    for reverse in [false, true] {
+        let (home, _) = open(&RamDisk::new())?;
+        let reviewer = buyer(&home, "buyer")?;
+        draft(&reviewer)?;
+        let branches = reviewer.branches();
+        let fork = branches.create("proposal")?;
+        let (target, proposal) = if reverse { (fork, MAIN) } else { (MAIN, fork) };
+        let line = line_ref(1, 1);
+        let price = |branch, cents| -> Test {
+            branches.switch(branch)?;
+            reviewer
+                .act::<DraftOrder, _>(Run::Fresh, line.id(), None, |d| {
+                    d.set(line, PoLine::UNIT_PRICE_CENTS, cents)?;
+                    d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, cents)
+                })
+                .and_then(Acted::executed)?;
+            Ok(())
+        };
+        price(proposal, 12)?;
+        price(target, 14)?;
+        let mut review = branches.review(proposal)?;
+        let conflicts = review.field_conflicts().to_vec();
+        assert_eq!(conflicts.len(), 2);
+        for conflict in conflicts {
+            review.choose(&conflict, Side::Target)?;
+        }
+        assert_eq!(
+            review.with_candidate(|p| Ok(p.row(line)?.unit_price_cents))?,
+            14
+        );
+        price(target, 15)?;
+        let moved = reviewer.pin()?.commit();
+        let LandingOutcome::NotReady {
+            review: mut next,
+            reopened,
+        } = branches.land(review, None)?
+        else {
+            return Err("a stale review moved the target".into());
+        };
+        assert_eq!(reviewer.pin()?.commit(), moved);
+        assert_eq!(reopened.fields.len(), 2);
+        for conflict in reopened.fields {
+            assert_eq!(next.chosen(&conflict)?, None);
+            next.choose(&conflict, Side::Source)?;
+        }
+        assert!(matches!(
+            branches.land(next, None)?,
+            LandingOutcome::Landed { .. }
+        ));
+        let row = reviewer.pin()?.row(line)?;
+        assert_eq!((row.unit_price_cents, row.line_total_cents), (12, 12));
+    }
     Ok(())
 }

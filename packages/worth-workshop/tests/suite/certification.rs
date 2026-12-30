@@ -271,17 +271,25 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
     let intake_has_result = staged.pin()?.get(parcel)?.is_some();
     let staging_moved_main = lead.durable_expected_head()? != before;
     let quorum_refused = matches!(
-        jobs.intakes()
-            .land(PRICE_INTAKES, &lead, (intake, None), None),
+        jobs.intakes().land(
+            PRICE_INTAKES,
+            &lead,
+            jobs.intakes().preview_land(&lead, intake)?,
+            None
+        ),
         Err(worth_jobs::Error::QuorumRequired)
     );
     let refusal_moved_main = lead.durable_expected_head()? != before;
     let mut reviewed_result_on_main = false;
     if quorum_refused && !refusal_moved_main {
-        let review = jobs.intakes().preview_land(&buyer, intake, None)?;
+        let review = jobs.intakes().preview_land(&buyer, intake)?;
         let approval = buyer.branches().approve(review.proposal())?;
-        jobs.intakes()
-            .land(PRICE_INTAKES, &lead, (intake, None), Some(&approval))?;
+        jobs.intakes().land(
+            PRICE_INTAKES,
+            &lead,
+            jobs.intakes().preview_land(&lead, intake)?,
+            Some(&approval),
+        )?;
         reviewed_result_on_main = lead.pin()?.get(parcel)?.is_some()
             && jobs.intakes().open_intakes(PRICE_INTAKES)?.is_empty();
     }

@@ -48,7 +48,7 @@ fn conserve(seed: u64, trace: &mut Trace) {
         total(&main, &on_main, &on_feature),
     );
     let combined = ours.iter().sum::<i64>() + theirs.iter().sum::<i64>();
-    let merged = (main.branches()).merge_branch(feature, None, None, None);
+    let merged = (main.branches()).merge_branch(feature, None, None);
     trace.note(format!(
         "combined {combined}: {:?}",
         merged.as_ref().map(drop).map_err(|error| error.spec().code)

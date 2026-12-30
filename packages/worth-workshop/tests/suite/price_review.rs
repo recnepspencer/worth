@@ -89,14 +89,21 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     let review = w.desk.review(&buyer, intake)?;
     assert!(review.conflicts().is_empty() && review.field_conflicts().is_empty());
     // No quorum: the lead alone lands nothing.
-    assert!(w.desk.land(&lead, intake, None).is_err());
+    assert!(w
+        .desk
+        .land(&lead, w.desk.review(&lead, intake)?, None)
+        .is_err());
     // The buyer approves the merge but never stood behind the price: the
     // gate on MAIN refuses it.
     let approval = w.desk.approve(&buyer, &review)?;
-    let refused = w.desk.land(&lead, intake, Some(&approval));
+    let refused = w
+        .desk
+        .land(&lead, w.desk.review(&lead, intake)?, Some(&approval));
     assert!(refused_by_gate(refused), "the unapproved price is gated");
     assert!(
-        w.desk.land(&buyer, intake, Some(&approval)).is_err(),
+        w.desk
+            .land(&buyer, w.desk.review(&buyer, intake)?, Some(&approval))
+            .is_err(),
         "nor lands its own"
     );
     // Standing behind it takes a step-up, which is spent once.
@@ -114,7 +121,8 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     // MAIN moved, so the buyer reviews and approves again.
     let review = w.desk.review(&buyer, intake)?;
     let approval = w.desk.approve(&buyer, &review)?;
-    w.desk.land(&lead, intake, Some(&approval))?;
+    w.desk
+        .land(&lead, w.desk.review(&lead, intake)?, Some(&approval))?;
     assert_eq!(bolt(&w)?, (QUOTED, QUOTED));
     assert_eq!(w.order(ORDER)?.total_cents, 100 * QUOTED + 100 * 40);
     assert!(

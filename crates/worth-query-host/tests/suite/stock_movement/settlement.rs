@@ -55,17 +55,21 @@ fn route(ascending: bool) -> Result<(Session<Routes>, [Point; 3]), Error> {
 
 fn land(s: &Session<Routes>, fork: worth_query_host::BranchId, source: Point, keep: Side) -> Test {
     let branches = s.branches();
-    let review = branches.preview_merge(fork, None)?;
+    let mut review = branches.review(fork)?;
     assert_eq!(review.edge_conflicts().count(), 0);
     let [conflict] = review.field_conflicts() else {
         return Err("expected exactly one disputed link".into());
     };
     assert_eq!(conflict.is(Stop::NEXT), Some(source));
-    let mut choices = review.resolutions();
-    review.choose(&mut choices, conflict, keep)?;
-    let ready = branches.preview_merge(fork, Some(&choices))?;
+    let conflict = conflict.clone();
+    review.choose(&conflict, keep)?;
+    let (ready, _) = review.refresh()?;
     assert!(ready.conflicts().is_empty(), "{:?}", ready.conflicts());
-    branches.merge_branch(fork, Some(&choices), Some(ready.digest()), None)?;
+    let expected = ready.digest();
+    let LandingOutcome::Landed { review: landed, .. } = branches.land(ready, None)? else {
+        return Err("resolved link did not land".into());
+    };
+    assert_eq!(landed.digest(), expected);
     Ok(())
 }
 
@@ -153,21 +157,24 @@ fn keeping_an_edited_stop_does_not_revive_its_deleted_transfer_destination() -> 
     s.act::<Route, _>(Run::Fresh, who, None, |d| d.set(b, Stop::NUMBER, 42))?
         .executed()?;
 
-    let review = branches.preview_merge(fork, None)?;
+    let mut review = branches.review(fork)?;
     let [conflict] = review.lifecycle_conflicts() else {
         return Err("expected one edit against deletion".into());
     };
     assert_eq!(conflict.entity(), b.id());
     assert_eq!(review.edge_conflicts().count(), 0);
-    let mut choices = review.resolutions();
-    review.choose_lifecycle(&mut choices, conflict, Side::Target)?;
-    review.with_candidate(&choices, |pin| {
+    let conflict = conflict.clone();
+    review.choose_lifecycle(&conflict, Side::Target)?;
+    review.with_candidate(|pin| {
         assert_eq!(pin.row(b)?.number, 42);
         assert!(!pin.exists(c)?);
         assert!(!pin.edge::<Transfer>(b, c)?);
         Ok(())
     })?;
-    branches.merge_branch(fork, Some(&choices), None, None)?;
+    assert!(matches!(
+        branches.land(review, None)?,
+        LandingOutcome::Landed { .. }
+    ));
     let pin = s.pin()?;
     assert_eq!(pin.row(b)?.number, 42);
     assert!(!pin.exists(c)?);

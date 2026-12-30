@@ -160,11 +160,10 @@ fn a_read_of_the_writers_own_stage_refuses_a_merge_the_target_slots_would_allow(
     b.switch(MAIN).unwrap();
     w.price(3);
     let (before, held) = (w.s.pin().unwrap().commit(), current(&w.s));
-    let shown = b.preview_merge(source, None).and_then(|review| {
-        let choices = review.resolutions();
-        review.with_candidate(&choices, |v| histories(v))
-    });
-    let landed = b.merge_branch(source, None, None, None);
+    let shown = b
+        .review(source)
+        .and_then(|review| review.with_candidate(|v| histories(v)));
+    let landed = b.merge_branch(source, None, None);
     for refused in [shown.map(drop), landed.map(drop)] {
         let refusal = refused.unwrap_err().to_string();
         assert!(refusal.contains("strict predecessor order"), "{refusal}");

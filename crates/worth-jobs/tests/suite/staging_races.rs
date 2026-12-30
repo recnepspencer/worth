@@ -119,19 +119,27 @@ fn a_protected_target_only_receives_the_recorded_result_by_reviewed_merge() -> T
     let s = s.reopen()?;
     assert_eq!(s.open(QUORATE)?, [intake]);
     assert_eq!(s.pages_on(intake)?, [4]);
-    let (lead, none) = (s.session(s.lead)?, None);
+    let lead = s.session(s.lead)?;
     assert!(s
         .w
         .jobs
         .intakes()
-        .land(QUORATE, &lead, (intake, none), None)
+        .land(
+            QUORATE,
+            &lead,
+            s.w.jobs.intakes().preview_land(&lead, intake)?,
+            None
+        )
         .is_err());
     assert_eq!(lead.durable_expected_head()?, before);
     assert!(s.pages_on(MAIN)?.is_empty());
-    let approval = s.approve(intake, none)?;
-    s.w.jobs
-        .intakes()
-        .land(QUORATE, &lead, (intake, none), Some(&approval))?;
+    let approval = s.approve(intake)?;
+    s.w.jobs.intakes().land(
+        QUORATE,
+        &lead,
+        s.w.jobs.intakes().preview_land(&lead, intake)?,
+        Some(&approval),
+    )?;
     assert_eq!(s.pages_on(MAIN)?, [4]);
     Ok(())
 }
@@ -222,11 +230,13 @@ fn protection_dropped_mid_commit_never_lets_a_quorate_intake_land_unapproved() -
         Ok(g.protect(MAIN, BranchProtection::open())?)
     })?;
     let intake = answer?.intake.ok_or("staged")?;
-    let (lead, none) = (s.session(s.lead)?, None);
-    let unapproved =
-        s.w.jobs
-            .intakes()
-            .land(QUORATE, &lead, (intake, none), None);
+    let lead = s.session(s.lead)?;
+    let unapproved = s.w.jobs.intakes().land(
+        QUORATE,
+        &lead,
+        s.w.jobs.intakes().preview_land(&lead, intake)?,
+        None,
+    );
     assert!(
         matches!(unapproved, Err(Error::QuorumRequired)),
         "{unapproved:?}"

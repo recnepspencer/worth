@@ -5,8 +5,8 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, Disclosed, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, Side,
-    MAIN,
+    Ability, Acted, Disclosed, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run,
+    Session, Side, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -104,15 +104,18 @@ fn destination_changes_once() -> Test {
     branches.switch(MAIN)?;
     change(Some(bins[2]))?;
     check(&s, item, bins, Some(bins[2]))?;
-    let review = branches.preview_merge(fork, None)?;
+    let mut review = branches.review(fork)?;
     assert_eq!(review.edge_conflicts().count(), 0);
     let [conflict] = review.field_conflicts() else {
         return Err("expected a single field conflict".into());
     };
     assert_eq!(conflict.is(Movement::BIN), Some(item));
-    let mut choices = review.resolutions();
-    review.choose(&mut choices, conflict, Side::Source)?;
-    branches.merge_branch(fork, Some(&choices), None, None)?;
+    let conflict = conflict.clone();
+    review.choose(&conflict, Side::Source)?;
+    assert!(matches!(
+        branches.land(review, None)?,
+        LandingOutcome::Landed { .. }
+    ));
     check(&s, item, bins, Some(bins[1]))?;
 
     let clerk = home.governance().register_principal(b"clerk")?;
@@ -242,7 +245,7 @@ impl Stock {
             .executed()?;
         branches.switch(MAIN)?;
         self.unrelated()?;
-        branches.merge_branch(fork, None, None, None)?;
+        branches.merge_branch(fork, None, None)?;
         assert_eq!(self.s.pin()?.row(self.bins[2])?.aisle, 99);
         Ok(())
     }
@@ -302,7 +305,7 @@ fn clearing_a_link_and_deleting_its_target_land_together() -> Test {
         .executed()?;
     branches.switch(MAIN)?;
     stock.unrelated()?;
-    branches.merge_branch(fork, None, None, None)?;
+    branches.merge_branch(fork, None, None)?;
     let pin = stock.s.pin()?;
     assert!(pin.get(stock.bins[0])?.is_none());
     assert_eq!(pin.row(stock.item)?.bin, None);
@@ -331,15 +334,18 @@ fn a_concurrent_target_delete_is_reviewed_once_on_the_source_field() -> Test {
                 })?
                 .executed()?;
             }
-            let review = branches.preview_merge(fork, None)?;
+            let mut review = branches.review(fork)?;
             assert_eq!(review.edge_conflicts().count(), 0);
             let [conflict] = review.field_conflicts() else {
                 return Err("expected a reference conflict".into());
             };
             assert_eq!(conflict.is(Movement::BIN), Some(item));
-            let mut choices = review.resolutions();
-            review.choose(&mut choices, conflict, keep)?;
-            branches.merge_branch(fork, Some(&choices), None, None)?;
+            let conflict = conflict.clone();
+            review.choose(&conflict, keep)?;
+            assert!(matches!(
+                branches.land(review, None)?,
+                LandingOutcome::Landed { .. }
+            ));
             if keep == linking {
                 check(&s, item, bins, Some(bins[0]))?;
                 assert_eq!(s.pin()?.row(bins[0])?.aisle, 1);

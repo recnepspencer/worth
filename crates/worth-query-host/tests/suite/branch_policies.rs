@@ -18,8 +18,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
-    GrantTarget, Home, HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind,
-    Run, ScopeKey, Session, Side, Value, MAIN,
+    GrantTarget, Home, HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, ScopeKey,
+    Session, Side, Value, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -170,16 +170,6 @@ fn feature(session: &Session<Shop>, write: impl FnOnce(&Session<Shop>)) -> Branc
     feature
 }
 
-fn landing(
-    source: BranchId,
-    resolutions: Option<worth_query_host::MergeResolutions<Shop>>,
-) -> LandingRequest<Shop> {
-    LandingRequest {
-        source,
-        resolutions,
-    }
-}
-
 fn newest_approvers(session: &Session<Shop>) -> Vec<DisclosedField> {
     let log = session.commit_log(None, 1).unwrap();
     log.records()[0].approvers().to_vec()
@@ -202,8 +192,9 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     // A raise is no cut: the manual price merges itself.
     let source = feature(&alice, |alice| reprice(alice, bolt, 7));
-    let request = landing(source, None);
-    let LandingOutcome::NotReady(review) = alice.branches().try_land(&request).unwrap() else {
+    let request = alice.branches().review(source).unwrap();
+    let LandingOutcome::NotReady { review, .. } = alice.branches().land(request, None).unwrap()
+    else {
         panic!("no approval was recorded yet");
     };
     let readiness = review.readiness();
@@ -217,7 +208,7 @@ fn a_merge_lands_once_its_approval_rule_and_gate_are_satisfied() {
     };
     assert_eq!(readiness.approvals, vec![(REVIEWED.id(), waiting)]);
     bob.branches().approve(review.proposal()).unwrap();
-    let outcome = alice.branches().try_land(&request).unwrap();
+    let outcome = alice.branches().land(review, None).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
@@ -266,45 +257,34 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let carol = member(&home, "carol", &pricing, STOCKER);
     let bolt = seeded(&home, || stock(&alice, "bolt", 5)).unwrap();
     let source = feature(&alice, |alice| reprice(alice, bolt, 3));
-    let review = alice.branches().preview_merge(source, None).unwrap();
+    let review = alice.branches().review(source).unwrap();
     assert_eq!(review.conflicts().len(), 1, "the cut escalates");
-    let mut resolutions = review.resolutions();
+    let mut resolutions = review.clone();
     assert!(matches!(
-        review.choose(&mut resolutions, &review.field_conflicts()[0], Side::Source),
+        resolutions.choose(&review.field_conflicts()[0], Side::Source),
         Err(Error::Authz(_))
     ));
     assert_eq!(
-        alice
-            .branches()
-            .preview_merge(source, Some(&resolutions))
-            .unwrap()
-            .digest(),
+        resolutions.clone().refresh().unwrap().0.digest(),
         review.digest()
     );
-    let authorized = carol.branches().preview_merge(source, None).unwrap();
-    let mut resolutions = authorized.resolutions();
-    assert!(authorized
-        .choose(&mut resolutions, &review.field_conflicts()[0], Side::Source)
+    let authorized = carol.branches().review(source).unwrap();
+    let mut resolutions = authorized.clone();
+    assert!(resolutions
+        .choose(&review.field_conflicts()[0], Side::Source)
         .is_err());
-    authorized
-        .choose(
-            &mut resolutions,
-            &authorized.field_conflicts()[0],
-            Side::Source,
-        )
+    resolutions
+        .choose(&authorized.field_conflicts()[0], Side::Source)
         .unwrap();
-    let resolved = carol
-        .branches()
-        .preview_merge(source, Some(&resolutions))
-        .unwrap();
+    let resolved = resolutions.clone().refresh().unwrap().0;
     bob.branches().approve(resolved.proposal()).unwrap();
-    let request = landing(source, Some(resolutions));
-    let refused = alice.branches().try_land(&request);
+    let request = resolved;
+    let refused = alice.branches().land(request.clone(), None);
     assert_eq!(
         refused.unwrap_err().kind(),
         worth_query_host::RefusalKind::Stale
     );
-    let outcome = carol.branches().try_land(&request).unwrap();
+    let outcome = carol.branches().land(request, None).unwrap();
     assert!(
         matches!(outcome, LandingOutcome::Landed { .. }),
         "{outcome:?}"
@@ -326,8 +306,9 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
             .and_then(Acted::executed)
             .unwrap();
     });
-    let request = landing(source, None);
-    let LandingOutcome::NotReady(review) = alice.branches().try_land(&request).unwrap() else {
+    let request = alice.branches().review(source).unwrap();
+    let LandingOutcome::NotReady { review, .. } = alice.branches().land(request, None).unwrap()
+    else {
         panic!("no approval was recorded yet");
     };
     let rules: Vec<_> = (review.readiness().approvals.iter())

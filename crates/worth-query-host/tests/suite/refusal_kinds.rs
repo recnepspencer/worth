@@ -94,17 +94,11 @@ fn a_stale_merge_plan_and_a_taken_name_are_stale_and_conflict() {
     editor.branches().switch(feature).unwrap();
     edit(&editor, |w| w.insert(part_named("first"))).unwrap();
     editor.branches().switch(MAIN).unwrap();
-    let planned = editor
-        .branches()
-        .preview_merge(feature, None)
-        .unwrap()
-        .digest();
+    let planned = editor.branches().review(feature).unwrap().digest();
     editor.branches().switch(feature).unwrap();
     edit(&editor, |w| w.insert(part_named("second"))).unwrap();
     editor.branches().switch(MAIN).unwrap();
-    let merged = editor
-        .branches()
-        .merge_branch(feature, None, Some(planned), None);
+    let merged = editor.branches().merge_branch(feature, Some(planned), None);
     assert_eq!(kind(merged), RefusalKind::Stale);
     assert_eq!(
         kind(editor.branches().create("feature")),

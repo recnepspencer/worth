@@ -213,7 +213,10 @@ fn crash_at_every_sync_of_intake_landing_leaves_zero_stranded_open_intakes() -> 
         let Ok(lead) = s.session(s.lead) else {
             continue;
         };
-        let landed = s.w.jobs.intakes().land(BULK, &lead, (branch, None), None);
+        let intakes = s.w.jobs.intakes();
+        let landed = intakes
+            .preview_land(&lead, branch)
+            .and_then(|review| intakes.land(BULK, &lead, review, None));
         if landed.is_ok() {
             let status = s.status(job)?;
             assert!(
@@ -261,11 +264,12 @@ fn crash_at_every_sync_of_intake_landing_leaves_zero_stranded_open_intakes() -> 
                 "crash at sync {k}: unlanded job must remain Quarantined"
             );
             let lead = reopened.session(reopened.lead)?;
-            reopened
-                .w
-                .jobs
-                .intakes()
-                .land(BULK, &lead, (branch, None), None)?;
+            reopened.w.jobs.intakes().land(
+                BULK,
+                &lead,
+                reopened.w.jobs.intakes().preview_land(&lead, branch)?,
+                None,
+            )?;
             assert_eq!(reopened.pages_on(MAIN)?, vec![42]);
             assert!(reopened.open(BULK)?.is_empty());
             assert!(matches!(

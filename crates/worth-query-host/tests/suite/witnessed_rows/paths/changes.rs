@@ -123,7 +123,7 @@ fn equal_pose_stops_and_two_changed_ancestors_reach_the_leaf_once() {
     assert_eq!(moved.len(), 1);
     s.branches().switch(MAIN).unwrap();
     edit(&s, |d| d.set(first, Step::OFFSET, 12));
-    s.branches().merge_branch(fork, None, None, None).unwrap();
+    s.branches().merge_branch(fork, None, None).unwrap();
     assert_eq!(poses(&s, root, 46), [(moved[0].0, 46)]);
     assert!(poses(&s, root, 44).is_empty());
     let fresh = open(&RamDisk::new(), Arc::default());

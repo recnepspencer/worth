@@ -110,7 +110,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
     }
     drop(pin);
     branches.switch(MAIN).unwrap();
-    let digest = branches.preview_merge(fork, None).unwrap().digest();
+    let digest = branches.review(fork).unwrap().digest();
     (digest, ids)
 }
 

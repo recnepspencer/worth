@@ -1,1 +1,4 @@
-{"ratchets": []}
+{
+  "landing_doors": ["src/price_landing.rs"],
+  "ratchets": []
+}

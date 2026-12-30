@@ -241,15 +241,11 @@ fn reviewed_split_and_reunion_use_the_target_parent_despite_concurrent_edits() {
         let b = w.s.branches();
         b.switch(MAIN).unwrap();
         w.price(72);
-        let review = b.preview_merge(source, None).unwrap();
+        let review = b.review(source).unwrap();
         assert!(!review.fast_forward());
-        let choices = review.resolutions();
-        let shown = review
-            .with_candidate(&choices, |view| histories(view))
-            .unwrap();
+        let shown = review.with_candidate(|view| histories(view)).unwrap();
         assert_eq!(shown, source_rows);
-        b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-            .unwrap();
+        b.ref_transaction().unwrap().land(review, None).unwrap();
         assert_eq!(current(&w.s), shown);
         assert_eq!(w.s.pin().unwrap().row(shown[0].entity).unwrap().price, 72);
     }
@@ -361,14 +357,10 @@ fn a_merge_carries_consumed_births_before_a_new_root() {
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
     w.price(72);
-    let review = b.preview_merge(source, None).unwrap();
-    let choices = review.resolutions();
-    let shown = review
-        .with_candidate(&choices, |view| histories(view))
-        .unwrap();
+    let review = b.review(source).unwrap();
+    let shown = review.with_candidate(|view| histories(view)).unwrap();
     assert_eq!(shown, expected);
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     assert_eq!(current(&w.s), expected);
     assert!(matches!(
         w.s.pin()

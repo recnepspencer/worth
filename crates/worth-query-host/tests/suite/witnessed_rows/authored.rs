@@ -213,7 +213,7 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
         governance
             .revoke(target, governance.grant_id(label.as_bytes()))
             .unwrap();
-        let review = branches.preview_merge(source, None).unwrap();
+        let review = branches.review(source).unwrap();
         assert_eq!(
             review.landed_of::<Chunk>().unwrap().is_empty(),
             scope != OWNERS[2]
@@ -226,17 +226,16 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
         ));
         grant(&w.home, (&label, who), VIEWER, target);
     }
-    let review = branches.preview_merge(source, None).unwrap();
+    let review = branches.review(source).unwrap();
     assert_eq!(review.landed_of::<Chunk>().unwrap().len(), 1);
     let digest = Some(review.digest());
     assert!(matches!(
-        main.merge_branch(source, None, digest, None),
+        main.merge_branch(source, digest, None),
         Err(Error::Authz(e)) if matches!(*e, worth_authz::Error::ApproverRequired { .. })
     ));
     assert_eq!(reviewer.pin().unwrap().commit(), before);
     let approval = branches.approve(review.proposal()).unwrap();
-    main.merge_branch(source, None, digest, Some(&approval))
-        .unwrap();
+    main.merge_branch(source, digest, Some(&approval)).unwrap();
     let pin = reviewer.pin().unwrap();
     assert_eq!(bytes(&pin, row).unwrap(), 7u64.to_le_bytes());
     assert_eq!(pin.get(w.parts[2]).unwrap().unwrap().gap, 21);
@@ -259,7 +258,7 @@ fn landing_and_cold_reopen_preserve_the_joint_blob_or_drop_it_with_a_lost_witnes
         }
         w.author
             .branches()
-            .merge_branch(source, None, None, None)
+            .merge_branch(source, None, None)
             .unwrap();
         assert_eq!(w.pin().exists(id).unwrap(), !lost);
         w.home.checkpoint().unwrap();

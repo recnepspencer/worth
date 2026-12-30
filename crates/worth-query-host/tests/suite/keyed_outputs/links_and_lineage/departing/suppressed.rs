@@ -63,12 +63,10 @@ fn holding() -> World {
 
 pub(super) fn merged(w: &World, source: worth_query_host::BranchId) -> Vec<History> {
     let b = w.s.branches();
-    let review = b.preview_merge(source, None).unwrap();
+    let review = b.review(source).unwrap();
     assert!(!review.fast_forward());
-    let choices = review.resolutions();
-    let shown = review.with_candidate(&choices, |v| histories(v)).unwrap();
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    let shown = review.with_candidate(|v| histories(v)).unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     assert_eq!(current(&w.s), shown);
     shown
 }

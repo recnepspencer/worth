@@ -106,16 +106,14 @@ fn a_merge_is_judged_on_the_summary_it_settles() {
     let (unready, ready) = (w.fork("unready", Some(1)), w.fork("ready", Some(6)));
     // Neither side alone breaks the gate: main releases, the fork shrinks.
     w.release(true).unwrap();
-    let review = w.s.branches().preview_merge(unready, None).unwrap();
+    let review = w.s.branches().review(unready).unwrap();
     // A preview reads for its reader alone, so it decides no other owner's.
     assert_eq!(
         review.readiness().gates,
         [(READY.id(), GateReadiness::Unknown)]
     );
-    w.refuses(|s| s.branches().merge_branch(unready, None, None, None));
-    w.s.branches()
-        .merge_branch(ready, None, None, None)
-        .unwrap();
+    w.refuses(|s| s.branches().merge_branch(unready, None, None));
+    w.s.branches().merge_branch(ready, None, None).unwrap();
     assert_eq!(meeting(&w.s, 105.0, 0.5), [1]);
 }
 
@@ -124,12 +122,10 @@ fn a_fast_forward_is_judged_on_the_summary_it_lands() {
     let w = world();
     w.release(true).unwrap();
     let (unready, ready) = (w.fork("unready", Some(1)), w.fork("ready", Some(6)));
-    let review = w.s.branches().preview_merge(unready, None).unwrap();
+    let review = w.s.branches().review(unready).unwrap();
     assert!(review.fast_forward());
-    w.refuses(|s| s.branches().merge_branch(unready, None, None, None));
-    w.s.branches()
-        .merge_branch(ready, None, None, None)
-        .unwrap();
+    w.refuses(|s| s.branches().merge_branch(unready, None, None));
+    w.s.branches().merge_branch(ready, None, None).unwrap();
     assert_eq!(meeting(&w.s, 105.0, 0.5), [1]);
 }
 

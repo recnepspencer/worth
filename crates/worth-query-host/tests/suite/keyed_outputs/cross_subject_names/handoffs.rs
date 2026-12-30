@@ -274,9 +274,9 @@ impl<P: Depot> Site<P> {
         steps.iter().for_each(|&step| self.take(step));
         self.s.branches().switch(MAIN).unwrap();
         main.iter().for_each(|&step| self.take(step));
-        let preview = self.s.branches().preview_merge(draft, None)?;
+        let preview = self.s.branches().review(draft)?;
         let landed = self.s.branches();
-        let landed = landed.merge_branch(draft, None, None, None).map(drop);
+        let landed = landed.merge_branch(draft, None, None).map(drop);
         assert_eq!(preview.conflicts().is_empty(), landed.is_ok(), "{landed:?}");
         landed
     }

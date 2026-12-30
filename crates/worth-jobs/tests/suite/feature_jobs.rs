@@ -195,21 +195,28 @@ fn an_intake_can_land_only_on_its_recorded_feature_under_current_protection() ->
         let lead = s.session(s.lead)?;
         let intakes = s.w.jobs.intakes();
         assert!(matches!(
-            intakes.land(BULK, &lead, (intake, None), None),
+            intakes.land(BULK, &lead, intakes.preview_land(&lead, intake)?, None),
             Err(Error::UnknownIntake)
         ));
         lead.branches().switch(branch)?;
         let approval = if protected {
-            assert!(intakes.land(BULK, &lead, (intake, None), None).is_err());
+            assert!(intakes
+                .land(BULK, &lead, intakes.preview_land(&lead, intake)?, None)
+                .is_err());
             assert!(s.pages_on(branch)?.is_empty());
             let rev = s.session(s.rev)?;
             rev.branches().switch(branch)?;
-            let review = intakes.preview_land(&rev, intake, None)?;
+            let review = intakes.preview_land(&rev, intake)?;
             Some(rev.branches().approve(review.proposal())?)
         } else {
             None
         };
-        intakes.land(BULK, &lead, (intake, None), approval.as_ref())?;
+        intakes.land(
+            BULK,
+            &lead,
+            intakes.preview_land(&lead, intake)?,
+            approval.as_ref(),
+        )?;
         assert_eq!(s.pages_on(branch)?, [9]);
         assert!(s.pages_on(MAIN)?.is_empty());
         assert!(s.open(BULK)?.is_empty());
@@ -309,20 +316,18 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
     let intake = s.complete::<Import>(&lease, 12)?.intake.ok_or("intake")?;
     let lead = s.session(s.lead)?;
     lead.branches().switch(branch)?;
-    s.w.jobs.intakes().land(BULK, &lead, (intake, None), None)?;
+    let intakes = s.w.jobs.intakes();
+    intakes.land(BULK, &lead, intakes.preview_land(&lead, intake)?, None)?;
     assert_eq!(s.pages_on(branch)?, [12]);
     lead.branches().switch(MAIN)?;
-    assert!(lead
-        .branches()
-        .merge_branch(branch, None, None, None)
-        .is_err());
+    assert!(lead.branches().merge_branch(branch, None, None).is_err());
     assert_eq!(ana.durable_expected_head()?, before);
     assert!(s.pages_on(MAIN)?.is_empty());
     let rev = s.session(s.rev)?;
-    let review = rev.branches().preview_merge(branch, None)?;
+    let review = rev.branches().review(branch)?;
     let approval = rev.branches().approve(review.proposal())?;
     lead.branches()
-        .merge_branch(branch, None, Some(approval.digest()), Some(&approval))?;
+        .merge_branch(branch, Some(approval.digest()), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [12]);
     Ok(())
 }

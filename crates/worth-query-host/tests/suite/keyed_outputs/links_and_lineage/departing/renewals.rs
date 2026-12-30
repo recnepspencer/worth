@@ -37,11 +37,10 @@ fn a_merge_preserves_the_renewed_holder_and_its_authored_links() {
         let b = w.s.branches();
         b.switch(MAIN).unwrap();
         w.price(72);
-        let review = b.preview_merge(source, None).unwrap();
+        let review = b.review(source).unwrap();
         assert!(!review.fast_forward());
-        let choices = review.resolutions();
         let shown = review
-            .with_candidate(&choices, |v| {
+            .with_candidate(|v| {
                 Ok((
                     histories(v)?,
                     v.edge::<Note>(w.manifest, id)?,
@@ -50,8 +49,7 @@ fn a_merge_preserves_the_renewed_holder_and_its_authored_links() {
             })
             .unwrap();
         assert_eq!(shown, (vec![renewed], true, strict));
-        b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-            .unwrap();
+        b.ref_transaction().unwrap().land(review, None).unwrap();
         let landed = w.s.pin().unwrap();
         assert_eq!(histories(&landed).unwrap(), shown.0);
         assert!(landed.edge::<Note>(w.manifest, id).unwrap());
@@ -93,8 +91,8 @@ fn a_source_cannot_reuse_the_holder_of_a_root_consumed_on_the_target() {
     b.switch(MAIN).unwrap();
     consume(&w);
     let before = w.s.pin().unwrap().commit();
-    let preview = b.preview_merge(source, None).map(drop);
-    let merge = b.merge_branch(source, None, None, None).map(drop);
+    let preview = b.review(source).map(drop);
+    let merge = b.merge_branch(source, None, None).map(drop);
     for result in [preview, merge] {
         assert!(
             matches!(
@@ -154,13 +152,11 @@ fn held_whole() -> World {
 
 fn merge_held(w: &World, source: worth_query_host::BranchId, expected: &[History]) {
     let b = w.s.branches();
-    let review = b.preview_merge(source, None).unwrap();
+    let review = b.review(source).unwrap();
     assert!(!review.fast_forward());
-    let choices = review.resolutions();
-    let shown = review.with_candidate(&choices, |v| histories(v)).unwrap();
+    let shown = review.with_candidate(|v| histories(v)).unwrap();
     assert_eq!(shown, expected);
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     assert_eq!(current(&w.s), shown);
 }
 
@@ -228,10 +224,9 @@ fn links_join_an_ordinary_row_to_the_root_chosen_after_landing() {
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
     w.price(90);
-    let review = b.preview_merge(source, None).unwrap();
-    let choices = review.resolutions();
+    let review = b.review(source).unwrap();
     let shown = review
-        .with_candidate(&choices, |view| {
+        .with_candidate(|view| {
             let pair = histories(view)?;
             assert_eq!(pair.len(), 2);
             assert_eq!(pair[0], original);
@@ -239,8 +234,7 @@ fn links_join_an_ordinary_row_to_the_root_chosen_after_landing() {
             Ok(pair)
         })
         .unwrap();
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     let landed = w.s.pin().unwrap();
     let pair = histories(&landed).unwrap();
     assert_eq!(pair[0], original);
@@ -338,18 +332,16 @@ fn merge_beside_successors(join: bool) {
     })
     .and_then(Acted::executed)
     .unwrap();
-    let review = b.preview_merge(source, None).unwrap();
+    let review = b.review(source).unwrap();
     assert!(!review.fast_forward());
-    let choices = review.resolutions();
     let shown = review
-        .with_candidate(&choices, |v| {
+        .with_candidate(|v| {
             assert!(v.edge::<Note>(w.manifest, renewed.entity)?);
             histories(v)
         })
         .unwrap();
     assert_eq!(shown, expected);
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     assert_eq!(current(&w.s), expected);
     assert!(w
         .s

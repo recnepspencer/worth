@@ -180,7 +180,7 @@ fn a_task_done_apart_from_its_project_archived_refuses_to_merge() {
     owner.branches().switch(MAIN).unwrap();
     edit(&owner, |w| w.set(plan.project, Project::ARCHIVED, true)).unwrap();
     let head = owner.pin().unwrap().commit();
-    let merged = owner.branches().merge_branch(feature, None, None, None);
+    let merged = owner.branches().merge_branch(feature, None, None);
     refused(merged);
     assert_eq!(
         owner.pin().unwrap().commit(),

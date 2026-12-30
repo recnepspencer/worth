@@ -369,13 +369,13 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
     })?;
     s.branches().switch(MAIN)?;
     edit(&s, |d| d.set(a, Bundle::MANIFEST, 13))?;
-    let review = s.branches().preview_merge(fork, None)?;
+    let review = s.branches().review(fork)?;
     assert_eq!(
-        review.with_candidate(&review.resolutions(), |p| p.produced::<Geometry, _>(id))?,
+        review.with_candidate(|p| p.produced::<Geometry, _>(id))?,
         Some(13)
     );
     assert_eq!(output(&s)?, Some(11));
-    s.branches().merge_branch(fork, None, None, None)?;
+    s.branches().merge_branch(fork, None, None)?;
     assert_eq!(output(&s)?, Some(13));
     home.checkpoint()?;
     drop((s, home));

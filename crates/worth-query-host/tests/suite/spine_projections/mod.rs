@@ -137,11 +137,11 @@ pub fn on<R>(session: &Session<Slate>, branch: BranchId, then: impl FnOnce() -> 
 /// Previews merging `source` into the session's branch, then merges it
 /// as previewed: the preview's conflicts and the merge's outcome.
 pub fn merge(session: &Session<Slate>, source: BranchId) -> (Vec<ConflictKind>, Result<(), Error>) {
-    let review = session.branches().preview_merge(source, None).unwrap();
+    let review = session.branches().review(source).unwrap();
     let conflicts = review.conflicts().iter().map(|c| c.kind()).collect();
     let merged = session
         .branches()
-        .merge_branch(source, None, Some(review.digest()), None)
+        .merge_branch(source, Some(review.digest()), None)
         .map(drop);
     (conflicts, merged)
 }

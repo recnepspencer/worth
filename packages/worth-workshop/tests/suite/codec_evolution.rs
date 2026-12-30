@@ -260,9 +260,9 @@ fn a_branch_holding_the_earlier_layout_diffs_and_merges_against_the_current_one(
     };
     assert_eq!(change.entity, bay.id());
     assert!(matches!(&change.kind, ChangeKind::Updated { fields } if fields.len() == 2));
-    let preview = session.branches().preview_merge(review, None)?;
+    let preview = session.branches().review(review)?;
     assert!(preview.conflicts().is_empty() && preview.field_conflicts().is_empty());
-    session.branches().merge_branch(review, None, None, None)?;
+    session.branches().merge_branch(review, None, None)?;
     let merged = session.pin()?.view(bay)?;
     assert_eq!(merged.label.as_str(), "bay 4 east");
     assert_eq!(merged.inspection, signed);

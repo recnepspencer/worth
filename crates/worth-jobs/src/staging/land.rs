@@ -1,7 +1,7 @@
 //! Reviewing, atomically landing (merge + close in one WAL frame), and
 //! rejecting open intake branches.
 use worth_query_decl::WorthProgram;
-use worth_query_host::{Approval, BranchId, MergeResolutions, MergeReview, Receipt, Session};
+use worth_query_host::{Approval, BranchId, MergeReview, Receipt, Session};
 
 use super::Intakes;
 use crate::{Error, StagingPolicy};
@@ -25,17 +25,16 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         reviewer: &Session<P>,
         branch: BranchId,
-        resolutions: Option<&MergeResolutions<P>>,
     ) -> Result<MergeReview<P>, Error> {
         Ok(reviewer
             .branches()
             .ref_transaction()?
             .close_merged_source(branch)
-            .preview_merge(branch, resolutions)?)
+            .review(branch)?)
     }
 
     /// Merges intake `branch` of `policy` into the target, where `lander`'s
-    /// session stands, by `resolutions` and the plan `approval` approved,
+    /// session stands, by `review` and the plan `approval` approved,
     /// closing `branch` and recording the terminal intake disposition
     /// atomically in the same WAL frame. Refused with [`Error::UnknownIntake`]
     /// unless `lander` belongs to this home and its job's or delivery's record
@@ -44,9 +43,10 @@ impl<P: WorthProgram> Intakes<P> {
         &self,
         policy: StagingPolicy,
         lander: &Session<P>,
-        (branch, resolutions): (BranchId, Option<&MergeResolutions<P>>),
+        review: MergeReview<P>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
+        let branch = review.source()?;
         let name = self.name_of(policy, branch)?;
         let recorded = self.recorded;
         let publication = lander
@@ -64,8 +64,7 @@ impl<P: WorthProgram> Intakes<P> {
             return Err(Error::QuorumRequired);
         }
         let publication = (self.on_land)(&self.home, publication, policy, &name, branch)?;
-        let digest = approval.map(Approval::digest);
-        Ok(publication.merge(branch, resolutions, digest, approval)?)
+        Ok(publication.land(review, approval)?)
     }
 
     /// Rejects intake `branch` of `policy`: `reviewer` (which must belong to

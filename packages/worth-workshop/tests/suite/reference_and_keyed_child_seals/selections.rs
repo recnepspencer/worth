@@ -1,6 +1,6 @@
 //! Two optional relations with the same endpoints cannot stand in for one another.
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_host::{LandingOutcome, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "parts.selection")]
@@ -60,19 +60,22 @@ fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test
     assert!(s.pin()?.edge::<Selected>(id, a)?);
     assert!(!s.pin()?.edge::<Selected>(id, b)?);
     branches.switch(MAIN)?;
-    let review = branches.preview_merge(fork, None)?;
+    let mut review = branches.review(fork)?;
     let [conflict] = review.field_conflicts() else {
         return Err("expected one pointer conflict".into());
     };
     assert_eq!(conflict.is(Selection::SELECTED), Some(id));
-    let mut choices = review.resolutions();
-    review.choose(&mut choices, conflict, Side::Source)?;
-    review.with_candidate(&choices, |p| {
+    let conflict = conflict.clone();
+    review.choose(&conflict, Side::Source)?;
+    review.with_candidate(|p| {
         assert_eq!(p.row(id)?.selected, None);
         assert!(!p.edge::<Selected>(id, b)?);
         Ok(())
     })?;
-    branches.merge_branch(fork, Some(&choices), None, None)?;
+    assert!(matches!(
+        branches.land(review, None)?,
+        LandingOutcome::Landed { .. }
+    ));
     assert_eq!(s.pin()?.row(id)?.selected, None);
     assert!(!s.pin()?.edge::<Selected>(id, a)?);
     assert!(!s.pin()?.edge::<Selected>(id, b)?);

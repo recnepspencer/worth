@@ -269,10 +269,10 @@ fn merge_and_revert(change: BranchEdit, merged: [u64; 2], reverted: [u64; 2]) {
     let commit = s.pin().unwrap().commit();
     branches.switch(MAIN).unwrap();
     edit(&s, |w| w.set(features[1], Feature::BINDING, text("half")));
-    let plan = branches.preview_merge(fork, None).unwrap();
+    let plan = branches.review(fork).unwrap();
     assert!(plan.conflicts().is_empty(), "{:?}", plan.conflicts());
     branches
-        .merge_branch(fork, None, Some(plan.digest()), None)
+        .merge_branch(fork, Some(plan.digest()), None)
         .unwrap();
     assert_eq!(values(&s, features), merged);
     drop(plan);

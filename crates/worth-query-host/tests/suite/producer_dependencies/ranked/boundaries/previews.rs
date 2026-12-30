@@ -79,18 +79,18 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
         .session(reader)
         .unwrap()
         .branches()
-        .preview_merge(source, None)
+        .review(source)
         .unwrap();
     if tie {
         assert!(matches!(
-            branches.preview_merge(source, None),
+            branches.review(source),
             Err(Error::Invariant {
                 rule: "distinct_subject_ranks",
                 ..
             })
         ));
         assert!(matches!(
-            branches.merge_branch(source, None, Some(review.digest()), None),
+            branches.merge_branch(source, Some(review.digest()), None),
             Err(Error::Invariant {
                 rule: "distinct_subject_ranks",
                 ..

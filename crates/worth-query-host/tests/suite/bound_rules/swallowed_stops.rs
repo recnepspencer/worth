@@ -95,15 +95,13 @@ fn world() -> World {
 
 impl World {
     fn preview(&self) -> Result<Vec<ConflictKind>, Error> {
-        let review = self.session.branches().preview_merge(self.feature, None)?;
+        let review = self.session.branches().review(self.feature)?;
         Ok(review.conflicts().iter().map(|c| c.kind()).collect())
     }
 
     fn merge(&self) -> Result<(), Error> {
         let branches = self.session.branches();
-        branches
-            .merge_branch(self.feature, None, None, None)
-            .map(drop)
+        branches.merge_branch(self.feature, None, None).map(drop)
     }
 }
 
