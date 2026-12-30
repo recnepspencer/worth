@@ -24,11 +24,16 @@ pub fn memo_row(
     (binding, branch, at): (&[u8; 32], BranchId, CommitId),
     (generation, name): ([u8; 32], &str),
     value: &Value,
-    (inputs, witnesses): (&BTreeSet<MemoInput>, &BTreeSet<MemoWitness>),
+    (inputs, witnesses, deadline_rows): (
+        &BTreeSet<MemoInput>,
+        &BTreeSet<MemoWitness>,
+        &BTreeSet<EntityId>,
+    ),
     (reads, demanded): (&RecordedReads, bool),
     subject: Option<([u8; 32], (EntityId, usize))>,
 ) -> Result<Vec<Value>, Error> {
     let units = reads.units()
+        + deadline_rows.len()
         + MemoInput::units(inputs.len())
         + witnesses.iter().map(MemoWitness::units).sum::<usize>();
     if units > crate::MAX_READING_UNITS {
@@ -82,6 +87,9 @@ pub fn memo_row(
         ]);
         row.extend(w.needed.1.iter().copied().map(UInt));
     }
+    for &id in deadline_rows {
+        row.extend([Text("deadline".into()), Value::Entity(id)]);
+    }
     for read in reads.reads() {
         read.encode(&mut row)?;
     }
@@ -96,6 +104,7 @@ fn corrupt() -> Error {
 pub struct MemoMetadata {
     pub reads: RecordedReads,
     pub witnesses: BTreeSet<MemoWitness>,
+    pub deadline_rows: BTreeSet<EntityId>,
     pub inputs: BTreeSet<MemoInput>,
     /// Whether it demanded others, which were saved with it.
     pub demanded: bool,
@@ -138,6 +147,15 @@ pub fn memo_metadata(
         witnesses.insert(witness);
     }
 
+    let mut deadline_rows = BTreeSet::new();
+    while fields.tagged("deadline") {
+        units += 1;
+        if units > crate::MAX_READING_UNITS
+            || !deadline_rows.insert(fields.entity().ok_or_else(corrupt)?)
+        {
+            return Err(corrupt());
+        }
+    }
     // Charge encoded observations before streaming union can deduplicate or coarsen them.
     while !fields.is_empty() {
         let DecodedRead::Installed(read) = fields.read(names).ok_or_else(corrupt)? else {
@@ -153,6 +171,7 @@ pub fn memo_metadata(
         inputs,
         demanded,
         witnesses,
+        deadline_rows,
         reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,
     }))
 }

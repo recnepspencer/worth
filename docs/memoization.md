@@ -129,9 +129,12 @@ is the union of the original observations. Whole authored rows stay whole
 and each explicitly read output stays attached to its subject. If the
 evidence still cannot fit, the host skips retention.
 
-Stored layout 5 tags each observation and distinguishes whole rows from
-empty field selections. Earlier generations are skipped. The first new
-persisted demand computes and saves the answer under the current generation.
+Stored layout 6 records selected deadline row identities before the tagged
+observations introduced in layout 5. Whole rows remain distinct from empty
+field selections. On a display hit, the host checks the selected rows for
+disclosed deadlines at the new sample. Earlier generations are skipped before
+decoding. The first new persisted demand computes and saves the answer under
+the current generation.
 
 The Home release fence covers the full answer. Only answers disclosed through
 one stable posture can be cached. A hit requires that exact posture again.

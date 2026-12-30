@@ -4,13 +4,14 @@
 //! placement lookup and one bundle lookup; only the requested aspects are
 //! disclosed, and only those the audience observes are ever read.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use worth_authz::{DisclosedOptional, DisclosedRow, Disclosure, FieldAccess, RowRef, RowShape};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId, Stamp, TableId};
-use worth_value::Value;
+use worth_value::{Timestamp, Value};
 
 use super::lookup::DisclosedLookup;
 use super::ReadView;
@@ -25,7 +26,136 @@ use crate::Error;
 /// request order.
 pub type DisclosedFields = (RowRef, Vec<DisclosedOptional<Arc<[Value]>>>);
 
+/// Shared only by the reads of one offer, including parallel and nested demands.
+pub(super) struct Deadlines {
+    sample: Timestamp,
+    next: Mutex<Option<i64>>,
+}
+
+/// Per producer, independent of the offer shared by the whole demand tree.
+/// One extra identity marks overflow and makes the answer ineligible for reuse.
+pub(super) struct DeadlineRows {
+    limit: usize,
+    rows: Mutex<BTreeSet<EntityId>>,
+}
+
 impl ReadView {
+    /// Start a separate reduction at the same pinned root.
+    pub fn for_display(&self, sample: Timestamp) -> Self {
+        let mut view = self.share();
+        view.deadlines = (!self.schema.deadlines().is_empty()).then(|| {
+            Arc::new(Deadlines {
+                sample,
+                next: Default::default(),
+            })
+        });
+        view
+    }
+
+    /// A disclosure refresh of the same pin remains part of the original offer.
+    pub fn inherit_deadlines(&mut self, prior: &Self) {
+        self.deadlines.clone_from(&prior.deadlines);
+    }
+
+    /// Give a producer its own bounded record of visible deadline-bearing rows,
+    /// including rows whose optional deadline is absent at this commit.
+    pub fn for_producer(self: &Arc<Self>, limit: usize) -> Arc<Self> {
+        if self.schema.deadlines().is_empty() {
+            return self.for_answer();
+        }
+        Arc::new(Self {
+            deadline_rows: Some(Arc::new(DeadlineRows {
+                limit,
+                rows: Mutex::default(),
+            })),
+            ..self.separate_answer()
+        })
+    }
+
+    /// Finish a confined producer after its last parallel read has joined.
+    pub fn take_deadline_rows(&self) -> Result<BTreeSet<EntityId>, Error> {
+        match &self.deadline_rows {
+            Some(record) => Ok(std::mem::take(
+                &mut *record.rows.lock().map_err(|_| Error::Poisoned)?,
+            )),
+            None => Ok(BTreeSet::new()),
+        }
+    }
+
+    pub(super) fn tracks_deadlines(&self) -> bool {
+        self.deadlines.is_some() || self.deadline_rows.is_some()
+    }
+
+    /// Candidate and validation reads share disclosure, but only the final
+    /// selection contributes to a display or to reusable producer evidence.
+    pub fn for_candidates(&self) -> Option<Self> {
+        self.tracks_deadlines().then(|| Self {
+            deadlines: None,
+            deadline_rows: None,
+            ..self.share()
+        })
+    }
+
+    pub fn next_deadline(&self) -> Result<Option<Timestamp>, Error> {
+        let Some(d) = &self.deadlines else {
+            return Ok(None);
+        };
+        Ok(d.next
+            .lock()
+            .map_err(|_| Error::Poisoned)?
+            .map(Timestamp::from_unix_micros))
+    }
+
+    /// A query can inspect many more rows than it returns. Bind only the
+    /// rows in its final readout, under the same disclosure as the query.
+    pub fn collect_selected(&self, rows: impl Iterator<Item = EntityId>) -> Result<(), Error> {
+        if self.tracks_deadlines() {
+            for entity in rows {
+                if self.schema.deadlines().contains_key(&entity.table()) {
+                    self.exists(entity)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn collect_deadline(
+        &self,
+        disclosure: &Disclosure<'_>,
+        row: RowRef,
+        bundle: Option<&EntityBundle>,
+    ) -> Result<(), Error> {
+        if !self.tracks_deadlines() {
+            return Ok(());
+        }
+        let Some(&aspect) = self.schema.deadlines().get(&row.entity().table()) else {
+            return Ok(());
+        };
+        if let Some(record) = &self.deadline_rows {
+            let mut rows = record.rows.lock().map_err(|_| Error::Poisoned)?;
+            if rows.len() <= record.limit {
+                rows.insert(row.entity());
+            }
+        }
+        let Some(d) = &self.deadlines else {
+            return Ok(());
+        };
+        // Inspect only a fully disclosed deadline, even for a partial projection.
+        let access = disclosure.row(row, &self.shape(aspect)?)?;
+        if let DisclosedOptional::Present(cell) =
+            access.optional(0, || bundle.and_then(|b| b.cell(aspect)))
+            && let [Value::Timestamp(end)] = cell.fields()?
+        {
+            let mut next = d.next.lock().map_err(|_| Error::Poisoned)?;
+            *next = crate::kernel::deadline_meet(
+                *next,
+                end.unix_micros(),
+                Some(d.sample.unix_micros()),
+            );
+        }
+        Ok(())
+    }
+
     /// The single-field aspects `aspects` of `entity` with the row they
     /// are disclosed on: each cell present (a cleared field reads as
     /// absent), absent or withheld; `None` when the entity is absent or
@@ -154,12 +284,12 @@ impl ReadView {
         Ok(rows)
     }
 
-    pub(super) fn selection(&self, aspects: &[SchemaAspectId]) -> Result<Selection, Error> {
+    pub(super) fn selection(&self, aspects: &[SchemaAspectId]) -> Result<Selection<'_>, Error> {
         let fields = aspects
             .iter()
             .map(|&aspect| Ok((aspect, self.shape(aspect)?)))
             .collect::<Result<_, Error>>()?;
-        Ok(Selection(fields))
+        Ok(Selection(fields, self))
     }
 
     pub(super) fn note_fields(&self, rows: usize, aspects: usize) {
@@ -188,6 +318,7 @@ impl ReadView {
             let Some(bundle) = self.rows().bundle(&at.key(PRESENCE))? else {
                 return Ok(None);
             };
+            self.collect_deadline(disclosure, at.row(), Some(&bundle))?;
             let mut newest = None;
             for (aspect, atom) in bundle.atoms() {
                 if aspect == PRESENCE
@@ -270,7 +401,7 @@ pub fn disclosable(
     Ok(values.into())
 }
 
-pub(super) struct Selection(Vec<(SchemaAspectId, RowShape)>);
+pub(super) struct Selection<'a>(Vec<(SchemaAspectId, RowShape)>, &'a ReadView);
 
 /// A disclosed cell's values, each spilled field read from its blob.
 fn loaded(
@@ -283,7 +414,7 @@ fn loaded(
     })
 }
 
-impl Selection {
+impl Selection<'_> {
     /// A probe on a requested single-field aspect supplies its own verdict.
     pub(super) fn read(
         &self,
@@ -339,6 +470,7 @@ impl Selection {
                 });
             }
         }
+        self.1.collect_deadline(disclosure, row, bundle)?;
         Ok((row, fields))
     }
 }

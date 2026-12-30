@@ -109,7 +109,7 @@ impl Home {
         same_head: bool,
         basis: impl Fn(&Arc<DbRoot>) -> Result<Option<Arc<DbRoot>>, Error>,
     ) -> Result<bool, Error> {
-        let now = self.judge_release(|authority, root| {
+        let now = self.judge_release(until.is_some(), |authority, root| {
             let Some(snapshot) = basis(root)? else {
                 return Ok(false);
             };
@@ -120,6 +120,7 @@ impl Home {
     /// Check the pinned root and any replacement against one clock sample.
     fn judge_release(
         &self,
+        timed: bool,
         mut judge: impl FnMut(&Self, &Arc<DbRoot>) -> Result<bool, Error>,
     ) -> Result<Option<Timestamp>, Error> {
         self.check_health()?;
@@ -128,7 +129,8 @@ impl Home {
         if !judge(self, &root)? {
             return Ok(None);
         }
-        let now = self.shared.clock.sample()?.timestamp();
+        let sample = self.shared.clock.sample()?;
+        let now = sample.publication(|_| Ok(timed))?;
         // The directory writer publishes independently of this process.
         // Judge the same views on its latest durable root, including any
         // revocations or later clock latch, without moving the pinned data.
@@ -204,7 +206,7 @@ impl crate::Home {
             }
         }
         let now = self
-            .judge_release(|authority, root| {
+            .judge_release(false, |authority, root| {
                 for (_, named, visible, until) in &mut names {
                     *visible = *visible && authority.matches(root, &[named], &[], until, false)?;
                 }

@@ -82,8 +82,9 @@ impl Demand {
     }
 }
 
-// Tagged observations distinguish whole rows from presence-only selections.
-const LAYOUT: u64 = 5;
+// Deadline row identities precede the tagged observations from layout 5.
+// Earlier layouts cannot replay the selected rows on a display hit.
+const LAYOUT: u64 = 6;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();
@@ -106,7 +107,7 @@ pub(crate) fn encode(
         (binding.as_bytes(), branch, at),
         (generation(program, decl, page_size), decl.name()),
         &cached.value,
-        (&cached.inputs, &cached.witnesses),
+        (&cached.inputs, &cached.witnesses, &cached.deadline_rows),
         (&cached.reads, cached.demands.any()),
         subject,
     )?)
@@ -149,6 +150,7 @@ pub(crate) fn decode(
         value: Arc::new(value.clone()),
         reads: Arc::new(meta.reads),
         witnesses: Arc::new(meta.witnesses),
+        deadline_rows: Arc::new(meta.deadline_rows),
         inputs: Arc::new(meta.inputs),
         demand,
         demands: Demands::unnamed_if(meta.demanded),

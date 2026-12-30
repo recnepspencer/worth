@@ -1,0 +1,5 @@
+error: valid_until belongs to a branch entity and cannot be combined with RecordExpiry
+ --> tests/suite/ui/valid_until_record.rs:6:5
+  |
+6 |     end: Timestamp,
+  |     ^^^

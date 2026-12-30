@@ -79,6 +79,30 @@
     {
       "name": "ShownSnapshot.hidden_offer_witness",
       "type": "open ShownSnapshot LiveFootprint.Delivery StoppedAttempt in poll {} [⟨{raw := privateEdit, commit := 1},false,false⟩] 0 none = .quiet ∧ accept {} {raw := privateEdit, commit := 1} 0 none = true ∧ inputs privateEdit = inputs {}"
+    },
+    {
+      "name": "ShownSnapshot.hidden_deadline_is_quiet",
+      "type": "open ShownSnapshot in ∀ (now t : Nat) (xs : List (Bool × Nat)), collect now ((false, t) :: xs) = collect now xs"
+    },
+    {
+      "name": "ShownSnapshot.wake_is_after_now",
+      "type": "open ShownSnapshot in ∀ (now : Nat) (xs : List (Bool × Nat)), ∀ t ∈ collect now xs, now < t"
+    },
+    {
+      "name": "ShownSnapshot.deadlineMin",
+      "type": "open ShownSnapshot in ∀ (now bound : Nat) (xs : List (Bool × Nat)), (collect now xs).any (· ≤ bound) = true ↔ ∃ t, (true, t) ∈ xs ∧ now < t ∧ t ≤ bound"
+    },
+    {
+      "name": "ShownSnapshot.clockFloor",
+      "type": "open ShownSnapshot in ∀ (draft wall floor authority deadline : Nat) (rolledBack : wall < floor), lands draft wall floor authority deadline = false"
+    },
+    {
+      "name": "ShownSnapshot.relied_deadline_binds_the_seal",
+      "type": "open ShownSnapshot in ∀ (draft wall floor authority deadline : Nat) (ok : lands draft wall floor authority deadline = true), floor ≤ wall ∧ max draft wall < min authority deadline"
+    },
+    {
+      "name": "ShownSnapshot.deadlines_conform",
+      "type": "open ShownSnapshot in deadlineTrace = deadlineVector"
     }
   ],
   "allowed_axioms": []

@@ -158,6 +158,7 @@ pub struct EntityDecl {
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
+    deadline: Option<(u16, &'static str)>,
     structural: bool,
     witnessed: bool,
     isolated: bool,
@@ -208,6 +209,7 @@ impl EntityDecl {
             one_of: &[],
             owner: None,
             indexes: &[],
+            deadline: None,
             structural: false,
             witnessed: false,
             isolated: false,
@@ -216,6 +218,16 @@ impl EntityDecl {
             principal: false,
             key: None,
         }
+    }
+
+    /// The exclusive validity boundary and its ordered index.
+    pub const fn valid_until(mut self, field: u16, index: &'static str) -> Self {
+        self.deadline = Some((field, index));
+        self
+    }
+
+    pub const fn deadline(&self) -> Option<(u16, &'static str)> {
+        self.deadline
     }
 
     pub const fn emitted(mut self, key: crate::KeyDecl, owner_wide: bool) -> Self {

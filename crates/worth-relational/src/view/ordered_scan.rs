@@ -115,7 +115,7 @@ impl ReadView {
 struct Page<'p, 'd> {
     view: &'p ReadView,
     disclosure: &'p Disclosure<'d>,
-    selection: &'p Selection,
+    selection: &'p Selection<'p>,
     scan: &'p OrderedScan<'p>,
     work: &'p Work,
     bundles: RowCursor<'p>,

@@ -366,9 +366,7 @@ impl PinnedCore {
                         let released = std::mem::take(pending).released(&call.inherited.dues);
                         memo.lock().map_err(Error::from)?.record_staged(released);
                     }
-                    if call.inherited.stack.len() > 1 {
-                        call.evidence.get_mut().hit(&cached, view);
-                    }
+                    call.evidence.get_mut().hit(&cached, view)?;
                     call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;

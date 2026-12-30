@@ -114,14 +114,16 @@ enum Prepare {
     },
 }
 
+type GateCheck =
+    fn(&Landing, InvariantScope, &[StoredRow], super::CheckReads<'_>) -> Result<(), Violation>;
+
 #[derive(Clone, Copy, Debug)]
 enum Decide {
-    Typed(
-        fn(&Landing, InvariantScope, &[StoredRow], super::CheckReads<'_>) -> Result<(), Violation>,
-    ),
+    Typed(GateCheck),
     /// Every row of the scope standing after the movement satisfies the
     /// boolean expression over the entity's fields.
     Expression(&'static str),
+    Current,
 }
 
 /// A declared gate with its steps behind plain function pointers, as a branch policy lists it.
@@ -137,6 +139,21 @@ pub struct BranchGateDecl {
 }
 
 impl BranchGateDecl {
+    /// Require every standing deadline of E to be strictly in the future.
+    pub const fn current<E: WorthEntity>() -> Self {
+        Self {
+            name: E::ROW_NAME,
+            rule: Some((
+                E::ENTITY,
+                Prepare::Typed(|_| Ok(InvariantScope::Changed)),
+                Decide::Current,
+            )),
+            follows: Vec::new,
+            reasons: &["expired"],
+            bypass: None,
+        }
+    }
+
     pub const fn of<G: WorthGate>() -> Self {
         Self {
             name: G::NAME,
@@ -190,6 +207,12 @@ impl BranchGateDecl {
             ..self
         }
     }
+    /// Only the built-in current gate ignores the landing clock when
+    /// its table has no standing deadline. Custom scopes can read now.
+    pub const fn is_current(&self) -> bool {
+        matches!(self.rule, Some((_, _, Decide::Current)))
+    }
+
     pub const fn name(&self) -> &'static str {
         self.name
     }
@@ -226,24 +249,34 @@ impl BranchGateDecl {
                 "the gate reads an entity declared otherwise than the program declares it",
             ));
         }
-        let filter = match decide {
-            Decide::Typed(_) => None,
-            Decide::Expression(source) => Some(entity.admit_expression(self.name, source)?),
+        let decide = match decide {
+            Decide::Typed(check) => LoweredDecision::Typed(check),
+            Decide::Current => {
+                let (_, index) = entity.deadline().ok_or_else(|| {
+                    Error::invalid(self.name, "current requires a valid_until field")
+                })?;
+                LoweredDecision::Current(index)
+            }
+            Decide::Expression(source) => {
+                LoweredDecision::Expression(entity.admit_expression(self.name, source)?)
+            }
         };
-        Ok(LoweredGate {
-            prepare,
-            decide,
-            filter,
-        })
+        Ok(LoweredGate { prepare, decide })
     }
+}
+
+#[derive(Clone, Debug)]
+enum LoweredDecision {
+    Typed(GateCheck),
+    Current(&'static str),
+    Expression(ExpressionFilter),
 }
 
 /// A gate ready to decide movements.
 #[derive(Clone, Debug)]
 pub struct LoweredGate {
     prepare: Prepare,
-    decide: Decide,
-    filter: Option<ExpressionFilter>,
+    decide: LoweredDecision,
 }
 
 impl LoweredGate {
@@ -262,9 +295,24 @@ impl LoweredGate {
         rows: &[StoredRow],
         reads: super::CheckReads<'_>,
     ) -> Result<(), Violation> {
-        match (self.decide, &self.filter) {
-            (Decide::Typed(check), _) => check(landing, scope, rows, reads),
-            (Decide::Expression(_), Some(filter)) => {
+        match &self.decide {
+            LoweredDecision::Current(index) => {
+                let lookup = reads
+                    .lookups
+                    .ok_or_else(|| Violation::new("missing deadline index"))?;
+                let expired = crate::IndexProbe::Successor {
+                    key: vec![crate::Value::Timestamp(crate::Timestamp::MIN)],
+                    inclusive: true,
+                    upper: Some(vec![crate::Value::Timestamp(landing.now)]),
+                };
+                if (lookup.probe)(index, None, &expired)?.is_empty() {
+                    Ok(())
+                } else {
+                    Err(Violation::new("gate refused").with_reason("expired"))
+                }
+            }
+            LoweredDecision::Typed(check) => check(landing, scope, rows, reads),
+            LoweredDecision::Expression(filter) => {
                 // A row the movement deleted stands nowhere to hold it.
                 for row in rows.iter().filter(|row| !row.is_deleted()) {
                     if !filter.matches(row.values())? {
@@ -275,9 +323,6 @@ impl LoweredGate {
                 }
                 Ok(())
             }
-            (Decide::Expression(_), None) => Err(Violation::new(
-                "an expression gate decides only once lowered",
-            )),
         }
     }
 }

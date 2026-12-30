@@ -7,6 +7,5 @@ mod clock;
 
 fn main() {
     let wall = Timestamp::from_unix_micros(10);
-    let _ = clock::Accepted(wall);
     let _: clock::Accepted = wall.into();
 }

@@ -494,7 +494,7 @@ fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
                 assert!(held.shown().pin().view(row).is_err());
                 assert!(d.withdrawn().unwrap());
             } else {
-                assert_eq!(d.accept(held, None).unwrap(), Accepted::Withdrawn);
+                assert_eq!(d.accept(held).unwrap(), Accepted::Withdrawn);
             }
             assert!(d.shown().is_none());
         }
