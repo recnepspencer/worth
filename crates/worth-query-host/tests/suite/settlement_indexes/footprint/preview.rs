@@ -37,9 +37,8 @@ fn disclosed(case: Case) -> String {
             }
         }
         rows.put(
-            b"slot",
-            Span {
-                track,
+            Ordinal(0),
+            NewSpan {
                 area,
                 start: 0,
                 end: 2,

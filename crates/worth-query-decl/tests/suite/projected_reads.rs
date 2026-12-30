@@ -20,11 +20,13 @@ pub struct Part {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "stock.quote")]
+#[worth(entity = "stock.quote", disclosed_with=Part, via=part, local_key=Ordinal)]
 pub struct Quote {
     #[worth(public_projection)]
     pub price: u64,
     pub cost: u64,
+
+    pub part: worth_query_decl::EntityRef<Part>,
 }
 
 #[derive(WorthSchema)]
@@ -260,7 +262,10 @@ fn counting(count: u64) -> StoredRow {
 /// stood as `prior` before the movement; a refusal says whether a read failed.
 fn decide(gate: BranchGateDecl, prior: Prior) -> Result<(), bool> {
     // The platform hands a gate no value its owner kept.
-    let quote = stored(Quote::ENTITY.table(), vec![Some(Value::UInt(4)), None]);
+    let quote = stored(
+        Quote::ENTITY.table(),
+        vec![Some(Value::UInt(4)), None, None],
+    );
     let line = counting(1)
         .with_neighbors(vec![vec![quote]])
         .with_prior(prior);
@@ -295,3 +300,7 @@ fn a_prior_image_refuses_followed_rows_whether_or_not_its_own_row_changed() {
     let stood = Prior::Stood(Box::new(counting(2)));
     assert_eq!(decide(gate(), stood), Ok(()));
 }
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key="fixture.ordinal",version=1,life=owner)]
+pub struct Ordinal(pub i64);

@@ -4,10 +4,12 @@ use super::*;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 
 #[derive(WorthSchema)]
-#[worth(entity = "shipping.invoice")]
+#[worth(entity = "shipping.invoice", disclosed_with=Account, via=account, local_key=PlanKey)]
 pub struct InvoiceCopy {
     #[worth(weak_ref = "invoice supplier at issue")]
     pub supplier: EntityRef<Supplier>,
+
+    pub account: worth_query_decl::EntityRef<Account>,
 }
 
 #[derive(WorthProducer)]

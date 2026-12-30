@@ -10,16 +10,35 @@ use worth_value::DeleteRule;
 
 const OTHER: ScopeKey = ScopeKey::__from_raw_storage(7);
 fn shipments() -> (Home, EntityId, EntityId) {
+    const OWNER: SchemaAspectId = SchemaAspectId::new(41);
+    const VIA: u32 = 41;
     let producer = DerivedDecl::tracked(OUTPUT, |r, id| {
         if let Some(value) = r.get(id, SECOND)? {
-            r.emit(LINE, InlineBytes::default(), vec![(FIELD, value.to_vec())])?;
+            r.emit(
+                LINE,
+                InlineBytes::default(),
+                vec![(FIELD, value.to_vec()), (OWNER, vec![Value::Entity(id)])],
+            )?;
         }
         Ok(DerivedOutput::Inline(vec![Value::UInt(0)]))
     })
     .emits(LINE)
-    .disclose_emissions();
+    .disclosed_emission(LINE, OWNER);
     let weak = GraphLaw::OnDelete(DeleteRule::Detach);
     let schema = builder()
+        .aspect(AspectDecl::field(OWNER, LINE, FieldPolicy::Open))
+        .relation(RelationDecl::new(VIA, LINE, ORDER).laws(&[
+            GraphLaw::Cardinality {
+                max_out: Some(1),
+                max_in: None,
+            },
+            GraphLaw::SamePartition,
+            GraphLaw::OnDelete(DeleteRule::Cascade),
+        ]))
+        .policy(
+            worth_authz::RebacPolicy::new().inherit_through(worth_authz::RelationKind::new(VIA)),
+        )
+        .disclosed_with(LINE, ORDER, VIA)
         .derived(producer)
         .relation(RelationDecl::new(1, RECEIPT, LINE).law(GraphLaw::CrossContext))
         .relation(RelationDecl::new(2, LINE, RECEIPT).laws(&[GraphLaw::CrossContext, weak]))

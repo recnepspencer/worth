@@ -28,6 +28,7 @@ mod world;
 
 use super::super::fixture::{OWNER, VIEWER};
 use super::*;
+use crate::suite::fixture::PlanKey;
 use world::*;
 use worth_id::EntityId;
 use worth_query_decl::{
@@ -51,16 +52,20 @@ pub struct Shelf {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "storage.parcel")]
+#[worth(entity = "storage.parcel", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Parcel {
     pub shelf: u64,
     pub key: BoundedString<16>,
+
+    pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "storage.crate")]
+#[worth(entity = "storage.crate", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Crate {
     pub key: BoundedString<16>,
+
+    pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
 #[derive(WorthSchema)]

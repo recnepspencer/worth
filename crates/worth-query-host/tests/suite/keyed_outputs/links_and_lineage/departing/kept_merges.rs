@@ -11,18 +11,21 @@ fn setup_merge() -> World {
         .produce_terminal_rows::<Pack, Order>(0, |r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
-            let right = rows.put(b"right", Package { part: mode, price })?;
+            let right = rows.put(PlanKey::word("right"), NewPackage { part: mode, price })?;
             if mode == SEPARATE {
-                rows.name(right, NamePlan::birth::<Names>(b"right"))?;
+                rows.name(right, NamePlan::birth::<Names>(&PlanKey::word("right")))?;
             } else {
                 // A gesture can explicitly release the plan before reopening
                 // the slot. Adoption sees only the parent's settled keeper.
-                let released = r
-                    .departing::<Package>()?
-                    .iter()
-                    .any(|p| p.key() == b"right" && matches!(p.field(Package::PART), Ok(RELEASE)));
+                let released = r.departing::<Package>()?.iter().any(|p| {
+                    *p.key() == PlanKey::word("right")
+                        && matches!(p.field(Package::PART), Ok(RELEASE))
+                });
                 if mode != RELEASE && !released {
-                    rows.name(right, NamePlan::merge_keeping(b"right", &[b"whole"]))?;
+                    rows.name(
+                        right,
+                        NamePlan::merge_keeping(PlanKey::word("right"), &[PlanKey::word("whole")]),
+                    )?;
                 }
             }
             // The independent price edit lets a merge combine a source
@@ -33,8 +36,11 @@ fn setup_merge() -> World {
                 _ => mode == REOPEN,
             };
             if whole {
-                let slot = rows.put(b"whole", Package { part: 0, price })?;
-                rows.name(slot, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+                let slot = rows.put(PlanKey::word("whole"), NewPackage { part: 0, price })?;
+                rows.name(
+                    slot,
+                    NamePlan::renewable_birth::<Names>(&PlanKey::word("shipment")),
+                )?;
             }
             Ok(mode)
         })

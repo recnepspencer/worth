@@ -25,28 +25,28 @@ pub struct Contribution {
 pub struct Cut {}
 
 #[derive(WorthSchema)]
-#[worth(entity = "cut.feature_row", disclosed_with = Frame)]
+#[worth(entity = "cut.feature_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct FeatureRow {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "cut.discovery", disclosed_with = Frame)]
+#[worth(entity = "cut.discovery", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Discovery {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "cut.part", disclosed_with = Frame)]
+#[worth(entity = "cut.part", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Part {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "cut.result_row", disclosed_with = Frame)]
+#[worth(entity = "cut.result_row", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct ResultRow {
     pub frame: EntityRef<Frame>,
     pub position: u64,
@@ -201,34 +201,34 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
                     return Err(Unproduced::refused("missing stock discovery"));
                 }
             }
-            let frame = r.field(id, Contribution::FRAME)?;
-            rows.put(b"feature", FeatureRow { frame, position })?;
+
+            rows.put(PlanKey::word("feature"), NewFeatureRow { position })?;
             Ok(position)
         })
         .produce_rows::<Discover, Contribution>(|r, id, rows| {
             let position = r.produced::<Feature, _>(id)?.unwrap();
-            let frame = r.field(id, Contribution::FRAME)?;
-            rows.put(b"discovery", Discovery { frame, position })?;
+
+            rows.put(PlanKey::word("discovery"), NewDiscovery { position })?;
             Ok(position)
         })
         .produce::<Influence, Contribution>(|r, id| Ok(r.produced::<Discover, _>(id)?.unwrap()))
         .produce_rows::<Instance, Contribution>(move |r, id, rows| {
             let position = r.produced::<Influence, _>(id)?.unwrap();
-            let frame = r.field(id, Contribution::FRAME)?;
+
             if position != 0 {
                 probe.meet();
             }
-            let slot = rows.put(b"part", Part { frame, position })?;
+            let slot = rows.put(PlanKey::word("part"), NewPart { position })?;
             rows.link::<PartOf>(id.into(), slot.clone().into())?;
             if named {
-                rows.name(slot, NamePlan::birth::<Parts>(&position.to_le_bytes()))?;
+                rows.name(slot, NamePlan::birth::<Parts>(&PlanKey::number(position)))?;
             }
             Ok(position)
         })
         .produce_rows::<EvaluateMember, Part>(move |r, id, rows| {
             let position = checked(r, id, named)?;
-            let frame = r.field(id, Part::FRAME)?;
-            rows.put(b"result", ResultRow { frame, position })?;
+
+            rows.put(PlanKey::word("result"), NewResultRow { position })?;
             Ok(position)
         })
         .produce::<MemberSummary, Contribution>(move |r, id| {
@@ -243,40 +243,37 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             let part = r.neighbors::<PartOf>(id)?[0];
             Ok(checked(r, part, named)? + r.produced::<MemberSummary, _>(id)?.unwrap())
         })
-        .produce_terminal_rows::<Partition, Frame>(0, |_, frame, rows| {
+        .produce_terminal_rows::<Partition, Frame>(0, |_, _, rows| {
             let slot = rows.put(
-                b"one",
-                Stud {
-                    frame,
+                PlanKey::word("one"),
+                NewStud {
                     key: text("one"),
                     length: 1,
                 },
             )?;
-            rows.name(slot, NamePlan::birth::<StudNames>(b"one"))?;
+            rows.name(slot, NamePlan::birth::<StudNames>(&PlanKey::word("one")))?;
             Ok(1)
         })
-        .produce_terminal_rows::<Publish, Frame>(2, |_, frame, rows| {
+        .produce_terminal_rows::<Publish, Frame>(2, |_, _, rows| {
             let slot = rows.put(
-                b"one",
-                Peg {
-                    frame,
+                PlanKey::word("one"),
+                NewPeg {
                     key: text("one"),
                     length: 1,
                 },
             )?;
-            rows.name(slot, NamePlan::birth::<PegNames>(b"one"))?;
+            rows.name(slot, NamePlan::birth::<PegNames>(&PlanKey::word("one")))?;
             Ok(1)
         })
-        .produce_terminal_rows::<NameCell, Frame>(3, |_, frame, rows| {
+        .produce_terminal_rows::<NameCell, Frame>(3, |_, _, rows| {
             let slot = rows.put(
-                b"one",
-                Tag {
-                    frame,
+                PlanKey::word("one"),
+                NewTag {
                     key: text("one"),
                     length: 1,
                 },
             )?;
-            rows.name(slot, NamePlan::birth::<TagNames>(b"one"))?;
+            rows.name(slot, NamePlan::birth::<TagNames>(&PlanKey::word("one")))?;
             Ok(1)
         })
         .open()

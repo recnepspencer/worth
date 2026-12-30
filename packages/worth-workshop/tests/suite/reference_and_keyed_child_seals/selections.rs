@@ -1,6 +1,6 @@
 //! Two optional relations with the same endpoints cannot stand in for one another.
 use super::*;
-use worth_query_host::SnapshotRead;
+use worth_query_host::{LandingOutcome, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "parts.selection")]
@@ -38,42 +38,19 @@ fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test
             d.insert(bundle(2))?,
         ))
     })?;
-    assert!(edit(&s, |d| {
-        d.set(id, Selection::SELECTED, Some(a))?;
-        d.relate::<Fallback>(id, a)
-    })
-    .is_err());
-    edit(&s, |d| {
-        d.set(id, Selection::SELECTED, Some(a))?;
-        d.relate::<Selected>(id, a)
-    })?;
+    edit(&s, |d| d.set(id, Selection::SELECTED, Some(a)))?;
+    assert!(s.pin()?.edge::<Selected>(id, a)?);
+    assert!(!s.pin()?.edge::<Fallback>(id, a)?);
     let birth = s.pin()?.commit();
     let branches = s.branches();
     let fork = branches.create("cleared")?;
     branches.switch(fork)?;
-    edit(&s, |d| {
-        d.set(id, Selection::SELECTED, None)?;
-        d.unrelate::<Selected>(id, a)
-    })?;
+    edit(&s, |d| d.set(id, Selection::SELECTED, None))?;
     branches.switch(MAIN)?;
-    edit(&s, |d| {
-        d.set(id, Selection::SELECTED, Some(b))?;
-        d.unrelate::<Selected>(id, a)?;
-        d.relate::<Selected>(id, b)
-    })?;
+    edit(&s, |d| d.set(id, Selection::SELECTED, Some(b)))?;
     let replacement = s.pin()?.commit();
-    let review = branches.review(fork)?;
-    let [conflict] = review.field_conflicts() else {
-        return Err("expected one pointer conflict".into());
-    };
-    assert_eq!(conflict.is(Selection::SELECTED), Some(id));
-    let mut choices = review.clone();
-    choices.choose(conflict, Side::Source)?;
-    assert!(choices.with_candidate(|p| p.row(id)).is_err());
-    assert!(branches
-        .ref_transaction()?
-        .land(choices.clone(), None)
-        .is_err());
+    let undo = branches.create("reverts")?;
+    branches.switch(undo)?;
     assert!(branches.revert_commit(birth).is_err());
     assert_eq!(s.pin()?.commit(), replacement);
     assert_eq!(s.pin()?.row(id)?.selected, Some(b));
@@ -81,6 +58,26 @@ fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test
     branches.revert_commit(replacement)?;
     assert_eq!(s.pin()?.row(id)?.selected, Some(a));
     assert!(s.pin()?.edge::<Selected>(id, a)?);
+    assert!(!s.pin()?.edge::<Selected>(id, b)?);
+    branches.switch(MAIN)?;
+    let mut review = branches.review(fork)?;
+    let [conflict] = review.field_conflicts() else {
+        return Err("expected one pointer conflict".into());
+    };
+    assert_eq!(conflict.is(Selection::SELECTED), Some(id));
+    let conflict = conflict.clone();
+    review.choose(&conflict, Side::Source)?;
+    review.with_candidate(|p| {
+        assert_eq!(p.row(id)?.selected, None);
+        assert!(!p.edge::<Selected>(id, b)?);
+        Ok(())
+    })?;
+    assert!(matches!(
+        branches.land(review, None)?,
+        LandingOutcome::Landed { .. }
+    ));
+    assert_eq!(s.pin()?.row(id)?.selected, None);
+    assert!(!s.pin()?.edge::<Selected>(id, a)?);
     assert!(!s.pin()?.edge::<Selected>(id, b)?);
     Ok(())
 }

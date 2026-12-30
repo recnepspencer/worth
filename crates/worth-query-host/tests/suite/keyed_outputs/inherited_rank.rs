@@ -15,6 +15,29 @@ pub struct Order {
     pub position: u64,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity="ordered.line", disclosed_with=Customer, via=customer, local_key=Ordinal)]
+pub struct Line {
+    pub number: u64,
+    pub code: u64,
+    pub price: u64,
+    pub customer: worth_query_decl::EntityRef<Customer>,
+}
+#[derive(WorthSchema)]
+#[worth(entity="ordered.charge", disclosed_with=Customer, via=customer, local_key=Ordinal)]
+pub struct Charge {
+    pub total: u64,
+    pub customer: worth_query_decl::EntityRef<Customer>,
+}
+#[derive(WorthProducer)]
+#[worth(producer="ordered.bill",evaluation=fresh,output=u64,reads(Line),required,emits(Charge))]
+pub struct Bill;
+#[derive(WorthProducer)]
+#[worth(producer="ordered.tax",evaluation=fresh,output=u64,reads(Charge),required)]
+pub struct Tax;
+#[derive(WorthQuery)]
+#[worth(query="ordered.charges",from=Charge,public,order_by(total))]
+pub struct Charges;
 #[derive(WorthProducer)]
 #[worth(producer = "ordered.itemize", evaluation = fresh, output = u64, reads(Order), required,
         emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
@@ -26,7 +49,7 @@ worth_program! {
     entities: [Customer, Order, Line, Charge],
     actions: [Place],
     producers: [Ranked, Bill, Tax],
-    queries: [Lines, Charges],
+    queries: [Charges],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -42,8 +65,8 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
         })
         .produce_rows::<Ranked, Order>(|_, _, rows| {
             rows.put(
-                b"x",
-                Line {
+                Ordinal(0),
+                NewLine {
                     number: 1,
                     code: 1,
                     price: 3,
@@ -52,7 +75,7 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
             Ok(1)
         })
         .produce_rows::<Bill, Line>(|_, _, rows| {
-            rows.put(b"x", Charge { total: 6 })?;
+            rows.put(Ordinal(0), NewCharge { total: 6 })?;
             Ok(6)
         })
         .produce::<Tax, Charge>(|r, _| {

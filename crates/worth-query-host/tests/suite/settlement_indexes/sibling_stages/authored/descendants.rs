@@ -33,26 +33,13 @@ pub(super) fn pipeline(
         .produce_rows::<Price, Task>(move |r, id, rows| {
             let value = r.field(id, Task::VALUE)?;
             prices.lock().unwrap().push(value);
-            rows.put(
-                b"slot",
-                Marker {
-                    track: r.field(id, Task::TRACK)?,
-                    time: value as i64,
-                },
-            )?;
+            rows.put(Ordinal(0), NewMarker { time: value as i64 })?;
             Ok(vec![r.rank()?.unwrap()])
         })
         .produce_rows::<Expand, Marker>(move |r, id, rows| {
             let start = r.field(id, Marker::TIME)?;
             expansions.lock().unwrap().push(start as u64);
-            rows.put(
-                b"span",
-                Segment {
-                    track: r.field(id, Marker::TRACK)?,
-                    start,
-                    end: 101,
-                },
-            )?;
+            rows.put(Ordinal(0), NewSegment { start, end: 101 })?;
             Ok(r.rank()?.unwrap())
         })
         .produce::<Compare, Segment>(move |r, id| {

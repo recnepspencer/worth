@@ -16,6 +16,7 @@ mod reopen;
 mod transitions;
 
 use super::fixture::{config, principal, OWNER};
+use crate::suite::fixture::PlanKey;
 use worth_id::EntityId;
 use worth_query_decl::{
     worth_program, Action, BoundedString, BranchAuthorization, Declares, Emits, Entity, EntityRef,
@@ -23,7 +24,7 @@ use worth_query_decl::{
     WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Committed, Emit, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, RamDisk,
+    Acted, Committed, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, RamDisk,
     RamMedia, RowSet, Run, Session, Unproduced,
 };
 
@@ -49,7 +50,7 @@ pub struct Member {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "framing.stud", disclosed_with = Frame)]
+#[worth(entity = "framing.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Stud {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
@@ -133,11 +134,7 @@ pub(super) fn text<const N: usize>(value: &str) -> BoundedString<N> {
 }
 
 /// Emit `plan` for a member of `frame`.
-pub(super) fn lay<W>(
-    rows: &mut RowSet<W>,
-    frame: EntityRef<Frame>,
-    plan: &str,
-) -> Result<(), Unproduced>
+pub(super) fn lay<W>(rows: &mut RowSet<W>, plan: &str) -> Result<(), Unproduced>
 where
     W: WorthProducer + Emits<Stud>,
 {
@@ -145,26 +142,25 @@ where
         let at = entry.find(['=', '<', '!']).unwrap_or(entry.len());
         let (stud, origin) = entry.split_at(at);
         let (key, length) = stud.split_once(':').unwrap();
-        let row = Stud {
-            frame,
+        let row = NewStud {
             key: text(key),
             length: length.parse().unwrap(),
         };
-        let slot = rows.put(key.as_bytes(), row)?;
+        let slot = rows.put(PlanKey::word(key), row)?;
         let name = if let Some(occurrence) = origin.strip_prefix('=') {
-            NamePlan::birth::<StudNames>(occurrence.as_bytes())
+            NamePlan::birth::<StudNames>(&PlanKey::word(occurrence))
         } else if let Some(parents) = origin.strip_prefix("<<") {
             let (keeper, absorbed) = parents.split_once('+').unwrap();
-            NamePlan::merge_keeping(keeper.as_bytes(), &[absorbed.as_bytes()])
+            NamePlan::merge_keeping(PlanKey::word(keeper), &[PlanKey::word(absorbed)])
         } else if let Some((parent, side)) =
             origin.strip_prefix('<').and_then(|o| o.split_once('#'))
         {
             let side = Side {
                 index: side.parse().unwrap(),
             };
-            NamePlan::split::<StudNames, _>(parent.as_bytes(), Role::Side, side)
+            NamePlan::split::<StudNames, _>(PlanKey::word(parent), Role::Side, side)
         } else if let Some(parents) = origin.strip_prefix('<') {
-            let parents: Vec<_> = parents.split('+').map(str::as_bytes).collect();
+            let parents: Vec<_> = parents.split('+').map(PlanKey::word).collect();
             NamePlan::merge(&parents)
         } else if origin == "!" {
             NamePlan::retire()
@@ -186,8 +182,7 @@ pub(super) fn layout<W>(
 where
     W: WorthProducer + Emits<Stud>,
 {
-    let frame = r.field(id, Member::FRAME)?;
-    lay(rows, frame, r.field(id, Member::PLAN)?.as_str())?;
+    lay(rows, r.field(id, Member::PLAN)?.as_str())?;
     let mut total = r.field(id, Member::BIAS)?;
     if let Some(host) = r.field(id, Member::HOST)?
         && !r.field(id, Member::BLIND)?

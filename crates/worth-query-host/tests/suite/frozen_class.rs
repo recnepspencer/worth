@@ -623,10 +623,11 @@ mod recovery {
 
 mod projection {
     use super::*;
+    use crate::suite::fixture::Ordinal;
     use worth_query_decl::WorthProducer;
 
     #[derive(WorthSchema)]
-    #[worth(entity = "catalog.label", disclosed_with = Item)]
+    #[worth(entity = "catalog.label", disclosed_with = Item, via = item, local_key = Ordinal)]
     pub struct Label {
         pub item: EntityRef<Item>,
         pub text: u32,

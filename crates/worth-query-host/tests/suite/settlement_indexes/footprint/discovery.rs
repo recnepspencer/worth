@@ -73,9 +73,8 @@ fn open_document(
             }
             let start = r.field(id, Booking::START)?;
             rows.put(
-                b"line",
-                Span {
-                    track,
+                Ordinal(0),
+                NewSpan {
                     start,
                     end: start + 1,
                     label: value,
@@ -285,9 +284,8 @@ fn an_empty_probe_cannot_turn_a_caught_forward_read_into_a_retry() -> Result<(),
                 }
             } else if rank == 1 {
                 rows.put(
-                    b"first",
-                    Span {
-                        track,
+                    Ordinal(1),
+                    NewSpan {
                         start: 10,
                         end: 11,
                         label: 1,

@@ -28,9 +28,8 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
         .produce_rows::<Assign, Booking>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
-                b"span",
-                Span {
-                    track: r.field(id, Booking::TRACK)?,
+                Ordinal(0),
+                NewSpan {
                     start: 1,
                     end,
                     label: 1,

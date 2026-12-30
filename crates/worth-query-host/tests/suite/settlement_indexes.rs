@@ -1,14 +1,15 @@
 //! A timetable partitions proposals by calendar and track. Each marker
 //! resolves just the adjacent starts and the intervals covering its time.
 use super::fixture::{config, principal, EDITOR};
+use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
     WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Emit, Error, ExecutionRequestPolicy, Home, IndexProbe, RamDisk, RamMedia, Run, Session,
-    Value, MAIN,
+    Acted, Error, ExecutionRequestPolicy, Home, IndexProbe, RamDisk, RamMedia, Run, Session, Value,
+    MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -30,7 +31,7 @@ pub struct Booking {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity="timetable.span",disclosed_with=Track)]
+#[worth(entity="timetable.span",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Span {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -40,7 +41,7 @@ pub struct Span {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity="timetable.marker",disclosed_with=Track)]
+#[worth(entity="timetable.marker",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Marker {
     pub track: EntityRef<Track>,
     pub time: i64,
@@ -154,16 +155,15 @@ fn timetable(
         })
         .produce_rows::<Assign, Booking>(move |reads, id, rows| {
             runs_assign.lock().unwrap().push(1);
-            let track = reads.field(id, Booking::TRACK)?;
+
             let position = reads.field(id, Booking::POSITION)?;
             let start = reads.field(id, Booking::START)?;
             if reads.field(id, Booking::MARKER)? {
-                rows.put(&start.to_le_bytes(), Marker { track, time: start })?;
+                rows.put(Ordinal(start), NewMarker { time: start })?;
             } else {
                 rows.put(
-                    b"span",
-                    Span {
-                        track,
+                    Ordinal(0),
+                    NewSpan {
                         start,
                         end: reads.field(id, Booking::END)?,
                         label: position,
