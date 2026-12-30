@@ -60,7 +60,9 @@ pub(crate) fn disclose_scan(
     decode(selection, rows)
 }
 
-fn aspects((layout, reads): (&EntityLayout, &[usize])) -> Result<Vec<SchemaAspectId>, Error> {
+pub(super) fn aspects(
+    (layout, reads): (&EntityLayout, &[usize]),
+) -> Result<Vec<SchemaAspectId>, Error> {
     reads.iter().map(|field| layout.aspect_of(*field)).collect()
 }
 

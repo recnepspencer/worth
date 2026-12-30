@@ -112,7 +112,7 @@ impl RowRegion {
         };
         let visible = |id| Ok(in_scope(position(schema, rows, id)?, limit, predecessor).is_some());
         let region = |extent| Self {
-            projected: Default::default(),
+            projected: crate::FieldSelection::Fields(Default::default()),
             lane,
             limit,
             predecessor: predecessor.map(Box::new),
