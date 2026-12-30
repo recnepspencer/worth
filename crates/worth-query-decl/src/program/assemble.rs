@@ -180,6 +180,17 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
             RecordPlacement::Aspect { of } => catalog.entity(record.name(), of)?.scope(),
             RecordPlacement::Keyed { scope, key } => {
                 let key = key.iter().map(|&index| usize::from(index));
+                if key.clone().any(|i| {
+                    record
+                        .field_decls()
+                        .get(i)
+                        .is_some_and(FieldDecl::contains_label)
+                }) {
+                    return Err(Error::invalid(
+                        record.name(),
+                        "a display label cannot address a record",
+                    ));
+                }
                 check_key(record.name(), record.field_decls(), key, "a record key")?;
                 scope
             }

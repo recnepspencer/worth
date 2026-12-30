@@ -30,7 +30,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let detail = attrs.optional_names("detail_reads")?;
     let linked = attrs.linked(false)?;
     attrs.finish(
-        "pairs, version, left = Index, right = Index, row, pad, reads(..), labels(..), detail_reads(..), labels(..), linked(..)",
+        "pairs, version, left = Index, right = Index, row, pad, reads(..), labels(..), detail_reads(..), linked(..)",
     )?;
     Ok(quote! {
         impl ::worth_query_decl::WorthPairProducer for #ident {

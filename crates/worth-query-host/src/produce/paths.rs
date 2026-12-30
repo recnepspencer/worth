@@ -234,6 +234,14 @@ impl<W: WorthPathProducer> PathReads<'_, W> {
         {
             return self.denied();
         }
+        let Some(layout) = self.inputs.layouts.get(&index.table) else {
+            return self.denied();
+        };
+        if !decl.labels_declared(layout.fields, self.inputs.path.labels) {
+            return Err(Unproduced::refused(
+                "declare labels(Entity::FIELD) for a label index probe",
+            ));
+        }
         let (aspect, query) = match (index.plan, probe) {
             (IndexPlan::Ordered { aspect, .. }, IndexProbe::Exact(v)) => (aspect, exact(v)?),
             _ => {

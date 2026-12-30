@@ -418,3 +418,144 @@ fn a_structural_link_cannot_read_a_private_projection() {
         "{error}"
     );
 }
+
+mod payloads {
+    use super::*;
+    use worth_query_decl::{BoundedString, InlineBytes, WorthRelation};
+
+    // The target is deliberately ordinary. Only the outgoing payload
+    // inherits the line's disclosure profile.
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.vendor")]
+    pub struct Vendor {
+        pub name: BoundedString<32>,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "stock.text", from = PickLine, to = Vendor, identifiable)]
+    pub struct TextNote {
+        pub note: BoundedString<32>,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "stock.bytes", from = PickLine, to = Vendor, identifiable)]
+    pub struct ByteNote {
+        pub note: InlineBytes<32>,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "stock.history", from = PickLine, to = Vendor, identifiable)]
+    pub struct History {
+        #[worth(weak_ref = "retired vendor")]
+        pub previous: EntityRef<Vendor>,
+    }
+
+    #[test]
+    fn structural_children_reject_text_bytes_and_weak_references_on_outgoing_edges() {
+        let parts = ProgramParts::new().entities(&[
+            PickList::ENTITY,
+            PickLine::ENTITY,
+            Bin::ENTITY,
+            Vendor::ENTITY,
+        ]);
+        for (relations, name, field) in [
+            (
+                &[PicksFrom::RELATION, TextNote::RELATION],
+                "stock.text",
+                "note",
+            ),
+            (
+                &[PicksFrom::RELATION, ByteNote::RELATION],
+                "stock.bytes",
+                "note",
+            ),
+            (
+                &[PicksFrom::RELATION, History::RELATION],
+                "stock.history",
+                "previous",
+            ),
+        ] {
+            let error = ProgramDecl::assemble("stock", 1, &parts.relations(relations))
+                .unwrap_err()
+                .to_string();
+            assert!(
+                error.contains(&format!("stock.pick_list -> stock.pick_line -> {name}"))
+                    && error.contains(field),
+                "{error}"
+            );
+        }
+    }
+
+    macro_rules! orders {
+        ($module:ident, $bound:literal) => {
+            mod $module {
+                use super::*;
+                #[derive(WorthSchema)]
+                #[worth(relation = "stock.order", from = PickList, to = Vendor, identifiable)]
+                pub struct Order {
+                    pub title: Label<$bound>,
+                }
+                #[derive(WorthAction)]
+                #[worth(action = "stock.order_from", writes(PickList, Vendor, Order))]
+                pub struct OrderFrom {}
+                worth_program! {
+                    pub struct Orders;
+                    name: "stock.orders", entities: [PickList, Vendor], relations: [Order],
+                    actions: [OrderFrom], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+                }
+            }
+        };
+    }
+    orders!(wide, 32);
+    orders!(narrow, 4);
+
+    #[test]
+    fn a_structural_edge_to_an_ordinary_target_binds_the_payload_label_bound_on_reopen() {
+        let disk = RamDisk::new();
+        let (order, vendor) = {
+            let home = Home::<wide::Orders>::open(RamMedia::new(&disk), config())
+                .unwrap()
+                .0;
+            let who = principal(&home, "buyer", OWNER);
+            let s = home.session(who).unwrap();
+            let (ends, _) = s
+                .act::<wide::OrderFrom, _>(Run::Fresh, who, None, |draft| {
+                    let order = draft.insert(list())?;
+                    let vendor = draft.insert(Vendor {
+                        name: BoundedString::new("Acme")?,
+                    })?;
+                    draft.relate_identified(
+                        order,
+                        vendor,
+                        wide::Order {
+                            title: Label::new("Blue crate")?,
+                        },
+                    )?;
+                    Ok((order, vendor))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            ends
+        };
+        let error = Home::<narrow::Orders>::open(RamMedia::new(&disk), config())
+            .err()
+            .unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("incompatible index or derived declarations"),
+            "{error}"
+        );
+        let home = Home::<wide::Orders>::open(RamMedia::new(&disk), config())
+            .unwrap()
+            .0;
+        let who = principal(&home, "buyer", OWNER);
+        assert!(home
+            .session(who)
+            .unwrap()
+            .pin()
+            .unwrap()
+            .edge::<wide::Order>(order, vendor)
+            .unwrap());
+    }
+}

@@ -18,9 +18,13 @@ struct Closure {
 }
 
 impl Closure {
+    fn include(&mut self, source: Name, member: Name) {
+        self.edges.entry(source).or_default().insert(member);
+    }
+
     fn join(&mut self, a: Name, b: Name) {
-        self.edges.entry(a).or_default().insert(b);
-        self.edges.entry(b).or_default().insert(a);
+        self.include(a, b);
+        self.include(b, a);
     }
 
     fn fields(&mut self, row: Name, fields: &[FieldDecl]) {
@@ -125,6 +129,13 @@ pub(super) fn check(
     for record in parts.records {
         if let RecordPlacement::Aspect { of } = record.placement() {
             graph.join(of, record.name());
+        }
+    }
+    // An edge carries its source's profile only as far as the payload.
+    // The target keeps its own disclosure class.
+    for relation in parts.relations {
+        if !relation.field_decls().is_empty() {
+            graph.include(relation.from(), relation.name());
         }
     }
     for (&name, fields) in &catalog.rows {

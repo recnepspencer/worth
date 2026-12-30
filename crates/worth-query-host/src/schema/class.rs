@@ -91,12 +91,17 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
         .records
         .iter()
         .map(|r| (r.name(), (false, r.field_decls())));
-    let rows: BTreeMap<_, _> = entities
-        .chain(records)
-        .filter(|(_, (structural, fields))| {
-            *structural || fields.iter().any(|f| f.contains_label())
-        })
-        .collect();
+    let mut rows: BTreeMap<_, _> = entities.chain(records).collect();
+    for relation in parts.relations {
+        let fields = relation.field_decls();
+        if !fields.is_empty() {
+            let structural = rows
+                .get(relation.from())
+                .is_some_and(|(profile, _)| *profile);
+            rows.insert(relation.name(), (structural, fields));
+        }
+    }
+    rows.retain(|_, (structural, fields)| *structural || fields.iter().any(|f| f.contains_label()));
     if rows.is_empty() {
         return None;
     }
