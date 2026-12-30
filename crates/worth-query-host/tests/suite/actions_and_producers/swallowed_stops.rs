@@ -108,7 +108,7 @@ fn world() -> World {
 impl World {
     fn preview(&self) -> Result<(), Error> {
         let branches = self.session.branches();
-        branches.preview_merge(self.feature, None).map(drop)
+        branches.review(self.feature).map(drop)
     }
 
     fn count(&self) -> Result<Option<u64>, Error> {
@@ -140,8 +140,6 @@ fn a_producer_that_hides_its_overcharge_ends_the_preview_and_keeps_nothing() {
     world.preview().unwrap();
     assert!(world.script.runs.load(Ordering::SeqCst) > before);
     let branches = world.session.branches();
-    branches
-        .merge_branch(world.feature, None, None, None)
-        .unwrap();
+    branches.merge_branch(world.feature, None, None).unwrap();
     assert_eq!(world.count().unwrap(), Some(7));
 }

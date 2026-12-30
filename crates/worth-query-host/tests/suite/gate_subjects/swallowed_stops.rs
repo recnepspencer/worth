@@ -87,7 +87,7 @@ fn previewed(units: u64, sound: bool) -> Result<GateReadiness, Error> {
         .and_then(Acted::executed)
         .unwrap();
     session.branches().switch(MAIN).unwrap();
-    let review = session.branches().preview_merge(draft, None);
+    let review = session.branches().review(draft);
     assert_eq!(head(&session), before);
     review.map(|review| review.readiness().gates[0].1)
 }

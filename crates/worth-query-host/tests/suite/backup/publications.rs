@@ -59,7 +59,7 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
         .unwrap();
     branches.switch(MAIN).unwrap();
     let target = insert("target", fork_head);
-    let merge = branches.merge_branch(feature, None, None, None).unwrap();
+    let merge = branches.merge_branch(feature, None, None).unwrap();
     let log = session.commit_log(None, 1).unwrap();
     assert_eq!(merge.commit(), Some(log.records()[0].commit()));
     assert_eq!(

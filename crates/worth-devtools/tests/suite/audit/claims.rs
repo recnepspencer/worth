@@ -86,12 +86,9 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
         hex(ancestor)
     );
     write(&note, 1);
-    let digest = branches
-        .preview_merge(source, None)
-        .expect("preview")
-        .digest();
+    let digest = branches.review(source).expect("preview").digest();
     branches
-        .merge_branch(source, None, Some(digest), None)
+        .merge_branch(source, Some(digest), None)
         .expect("land");
     write("waived", -1);
     let tip = storage

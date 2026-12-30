@@ -39,7 +39,7 @@ fn hand_down(from: usize, gesture: bool) -> Result<u64, Error> {
         }
         assert_eq!(w.output(1), 7);
         branches.switch(MAIN).unwrap();
-        branches.merge_branch(source, None, None, None)?;
+        branches.merge_branch(source, None, None)?;
     }
     // The stud keeps its id from the first publisher to the last.
     assert_eq!(w.stud("a"), a);

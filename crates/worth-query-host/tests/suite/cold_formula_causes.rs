@@ -154,7 +154,7 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
             let preview = w
                 .clerk
                 .branches()
-                .preview_merge(source, None)
+                .review(source)
                 .map(|review| review.conflicts().is_empty());
             (commit, preview)
         };
@@ -172,7 +172,7 @@ fn hidden_formula_disclosure_survives_a_blob_outage_in_commit_and_preview() {
         assert!(w
             .clerk
             .branches()
-            .preview_merge(source, None)
+            .review(source)
             .unwrap()
             .conflicts()
             .is_empty());

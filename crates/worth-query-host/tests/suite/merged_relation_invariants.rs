@@ -44,7 +44,7 @@ fn merge_after(
     let head = owner.pin().unwrap().commit();
     let merged = owner
         .branches()
-        .merge_branch(feature, None, None, None)
+        .merge_branch(feature, None, None)
         .map(|_| ());
     (merged, owner.pin().unwrap().commit() == head)
 }

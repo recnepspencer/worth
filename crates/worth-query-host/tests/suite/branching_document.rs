@@ -317,11 +317,11 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     branches.switch(fork).unwrap();
     move_span(&s, a, -1);
     branches.switch(MAIN).unwrap();
-    let review = branches.preview_merge(fork, None).unwrap();
+    let review = branches.review(fork).unwrap();
     assert!(review.conflicts().is_empty());
     assert_eq!(result(&s, join), 6);
     branches
-        .merge_branch(fork, None, Some(review.digest()), None)
+        .merge_branch(fork, Some(review.digest()), None)
         .unwrap();
     assert_eq!(result(&s, last), 1);
     home.checkpoint().unwrap();

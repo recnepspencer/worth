@@ -81,10 +81,7 @@ fn preview(hiding: bool) -> (usize, String) {
     }
     let reader = home.session(reader).expect("a session opens");
     assert!(reader.pin().expect("pins").exists(public).expect("reads"));
-    let review = reader
-        .branches()
-        .preview_merge(review, None)
-        .expect("previews");
+    let review = reader.branches().review(review).expect("previews");
     let landed = (
         review.landed(),
         review.landed_values(),

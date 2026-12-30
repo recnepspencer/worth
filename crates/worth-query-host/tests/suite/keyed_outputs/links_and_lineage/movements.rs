@@ -26,7 +26,7 @@ impl World {
             .unwrap();
     }
     fn land(&self, b: BranchId) {
-        self.s.branches().merge_branch(b, None, None, None).unwrap();
+        self.s.branches().merge_branch(b, None, None).unwrap();
     }
 }
 
@@ -85,7 +85,7 @@ fn a_revived_birth_redirects_branch_references_to_the_retired_holder() {
     let local = packages(&w.s)[0];
     assert_ne!(local, source);
     w.mode(0).unwrap();
-    let review = w.s.branches().preview_merge(b, None).unwrap();
+    let review = w.s.branches().review(b).unwrap();
     let item = review
         .landed_values()
         .unwrap()
@@ -132,16 +132,18 @@ fn restoring_a_modified_manifest_rewrites_its_reference_and_edge() {
     w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| d.delete(w.manifest))
         .and_then(Acted::executed)
         .unwrap();
-    let preview = w.s.branches().preview_merge(b, None).unwrap();
-    let mut choices = preview.resolutions();
+    let preview = w.s.branches().review(b).unwrap();
+    let mut choices = preview.clone();
     assert!(!preview.conflicts().is_empty());
     for c in preview.lifecycle_conflicts() {
-        preview
-            .choose_lifecycle(&mut choices, c, worth_query_host::Side::Source)
+        choices
+            .choose_lifecycle(c, worth_query_host::Side::Source)
             .unwrap();
     }
     w.s.branches()
-        .merge_branch(b, Some(&choices), None, None)
+        .ref_transaction()
+        .unwrap()
+        .land(choices.clone(), None)
         .unwrap();
     let now = w.s.pin().unwrap();
     assert_eq!(now.row(w.manifest).unwrap().item, Some(local));
@@ -295,20 +297,22 @@ fn restoring_the_manifest_keeps_its_edge_until_the_package_returns() {
         .unwrap();
     w.mode(0).unwrap();
     assert!(packages(&w.s).is_empty());
-    let preview = w.s.branches().preview_merge(b, None).unwrap();
-    let mut choices = preview.resolutions();
+    let preview = w.s.branches().review(b).unwrap();
+    let mut choices = preview.clone();
     assert!(!preview.conflicts().is_empty());
     assert!(preview
         .conflicts()
         .iter()
         .all(|c| c.kind() == worth_query_host::ConflictKind::ModifyDelete));
     for c in preview.lifecycle_conflicts() {
-        preview
-            .choose_lifecycle(&mut choices, c, worth_query_host::Side::Source)
+        choices
+            .choose_lifecycle(c, worth_query_host::Side::Source)
             .unwrap();
     }
     w.s.branches()
-        .merge_branch(b, Some(&choices), None, None)
+        .ref_transaction()
+        .unwrap()
+        .land(choices.clone(), None)
         .unwrap();
     let now = w.s.pin().unwrap();
     assert_eq!(now.row(w.manifest).unwrap().revision, 1);

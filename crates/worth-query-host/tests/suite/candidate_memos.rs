@@ -110,9 +110,9 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
     let head = merger.pin().unwrap().commit();
     let stats = home.memo_stats().unwrap();
     let before = home.diagnostics().reading_stats();
-    let review = merger.branches().preview_merge(feature, None).unwrap();
+    let review = merger.branches().review(feature).unwrap();
     let seen = review
-        .with_candidate(&review.resolutions(), |candidate| {
+        .with_candidate(|candidate| {
             let writes = home.media_counters().writes;
             let first = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
             assert_eq!(ran.take(), [0, 5], "only what moved since its memo");
@@ -154,7 +154,7 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
     assert_eq!(ran.persist(&home, &pin, &parts), [0, 1, 2, 3, 4, 50]);
     assert_eq!(ran.take(), Vec::<usize>::new());
     let branches = merger.branches();
-    branches.merge_branch(feature, None, None, None).unwrap();
+    branches.merge_branch(feature, None, None).unwrap();
     let landed = merger.pin().unwrap();
     assert_eq!(ran.persist(&home, &landed, &parts), seen);
     assert_eq!(ran.take(), Vec::<usize>::new(), "the preview computed it");
@@ -172,8 +172,8 @@ fn a_candidate_recomputes_every_reading_its_changes_reach() {
     assert_eq!(count.unwrap(), 6);
     ran.take();
     let preview = || {
-        let review = merger.branches().preview_merge(feature, None).unwrap();
-        let seen = review.with_candidate(&review.resolutions(), |candidate| {
+        let review = merger.branches().review(feature).unwrap();
+        let seen = review.with_candidate(|candidate| {
             let rows = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
             let count = candidate.produce::<PartCount>(table, |r| ran.count(r))?;
             Ok((rows, count))
@@ -207,10 +207,9 @@ fn a_candidate_reruns_a_predicate_only_when_a_merged_row_enters_or_leaves_it() {
     assert_eq!((saved.unwrap(), runs.take()), (1, 1));
     for (moved, to, seen) in [(0, 9, (1, 0)), (1, 3, (2, 1)), (3, 8, (1, 1))] {
         edit(&merger, feature, |w| w.set(parts[moved], Part::X, to));
-        let review = merger.branches().preview_merge(feature, None).unwrap();
-        let count = review.with_candidate(&review.resolutions(), |candidate| {
-            candidate.produce::<PartCount>(reading, at_three)
-        });
+        let review = merger.branches().review(feature).unwrap();
+        let count =
+            review.with_candidate(|candidate| candidate.produce::<PartCount>(reading, at_three));
         assert_eq!((count.unwrap(), runs.take()), seen, "part {moved} to {to}");
     }
 }
@@ -263,8 +262,8 @@ fn another_principals_memo_neither_answers_nor_changes_what_a_previewer_sees() {
         );
         governance.grant(&withheld).unwrap();
         let supplier = home.session(supplier).unwrap();
-        let review = supplier.branches().preview_merge(feature, None).unwrap();
-        let seen = review.with_candidate(&review.resolutions(), |candidate| {
+        let review = supplier.branches().review(feature).unwrap();
+        let seen = review.with_candidate(|candidate| {
             ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))
         });
         (seen.unwrap(), ran.take())
@@ -314,10 +313,8 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
     let saved = home.produce_persisted::<SeenSize>(&pin, reading, size);
     assert_eq!((saved.unwrap(), runs.take()), (7, 1));
     let preview = |source| {
-        let review = reader.branches().preview_merge(source, None).unwrap();
-        let seen = review.with_candidate(&review.resolutions(), |candidate| {
-            candidate.produce::<SeenSize>(reading, size)
-        });
+        let review = reader.branches().review(source).unwrap();
+        let seen = review.with_candidate(|candidate| candidate.produce::<SeenSize>(reading, size));
         (seen.unwrap(), runs.take())
     };
     assert_eq!(preview(kept), (7, 0));

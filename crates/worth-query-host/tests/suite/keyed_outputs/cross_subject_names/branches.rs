@@ -25,13 +25,10 @@ impl World {
     /// preview lists authored rows only.
     pub(super) fn land(&self, source: BranchId) {
         let before = self.s.pin().unwrap();
-        let preview = self.s.branches().preview_merge(source, None).unwrap();
+        let preview = self.s.branches().review(source).unwrap();
         assert!(!preview.fast_forward());
         assert!(preview.conflicts().is_empty());
-        self.s
-            .branches()
-            .merge_branch(source, None, None, None)
-            .unwrap();
+        self.s.branches().merge_branch(source, None, None).unwrap();
         let mut landed = self.s.pin().unwrap().diff_from(&before).unwrap();
         let emitted = [
             <Parcel as WorthRow>::ROW_NAME,
@@ -118,8 +115,8 @@ fn a_parcel_split_differently_on_each_branch_refuses_preview_and_merge() {
     w.s.branches().switch(MAIN).unwrap();
     w.plan(&[(0, ""), (2, "c<w#3 d<w#4")]).unwrap();
     let before = w.s.pin().unwrap().commit();
-    let preview = w.s.branches().preview_merge(source, None).map(drop);
-    let merged = w.s.branches().merge_branch(source, None, None, None);
+    let preview = w.s.branches().review(source).map(drop);
+    let merged = w.s.branches().merge_branch(source, None, None);
     for refused in [preview, merged.map(drop)] {
         assert_eq!(refusal(refused), "divergent emitted lineage");
     }
@@ -140,21 +137,24 @@ fn a_parcel_its_shelf_still_holds_is_never_landed_on_another() {
         w.s.branches().switch(MAIN).unwrap();
         w.plan(&[(from, "here=thing more=other")]).unwrap();
         let held = w.names();
-        let review = w.s.branches().preview_merge(source, None).unwrap();
-        let mut choices = review.resolutions();
+        let review = w.s.branches().review(source).unwrap();
+        let mut choices = review.clone();
         let conflict = review
             .field_conflicts()
             .iter()
             .find(|c| c.is(Shelf::PARCELS) == Some(w.shelves[from]))
             .unwrap();
-        review.choose(&mut choices, conflict, Keep::Target).unwrap();
-        let preview =
-            w.s.branches()
-                .preview_merge(source, Some(&choices))
-                .map(drop);
+        choices.choose(conflict, Keep::Target).unwrap();
+        let preview = choices
+            .clone()
+            .refresh()
+            .map(|(review, _)| review)
+            .map(drop);
         let merged =
             w.s.branches()
-                .merge_branch(source, Some(&choices), None, None);
+                .ref_transaction()
+                .unwrap()
+                .land(choices.clone(), None);
         for refused in [preview, merged.map(drop)] {
             let refused = format!("{:?}", refused.unwrap_err());
             assert!(

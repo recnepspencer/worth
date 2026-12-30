@@ -70,12 +70,17 @@ impl Quarantine {
                 )
             }
             Staged::Approve(b) => {
-                self.approvals.push((b, d.approve(BranchId::new(b), None)?));
+                self.approvals.push((b, d.approve(BranchId::new(b))?));
                 ("approve", usize::try_from(b)?, "ok")
             }
             Staged::Land(b) => {
                 let approval = self.approvals.iter().find(|(a, _)| *a == b).map(|(_, a)| a);
-                let landed = intakes.land(QUORATE, &lead, (BranchId::new(b), None), approval);
+                let landed = intakes.land(
+                    QUORATE,
+                    &lead,
+                    intakes.preview_land(&lead, BranchId::new(b))?,
+                    approval,
+                );
                 let done = match landed {
                     Ok(_) => "ok",
                     Err(Error::QuorumRequired) => "quorum",

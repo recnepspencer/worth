@@ -174,7 +174,7 @@ fn a_merge_preview_lands_a_reparent_as_the_old_owner_edge_removed_and_the_new_on
     let on_feature = home.session(owner).unwrap();
     on_feature.branches().switch(feature).unwrap();
     reparent(&on_feature, moved, right).unwrap();
-    let review = (main.branches()).preview_merge(feature, None).unwrap();
+    let review = (main.branches()).review(feature).unwrap();
     let edges = review.landed_edges().unwrap();
     let mut ends: Vec<_> = (edges.iter())
         .map(|edge| (edge.added, edge.from, edge.to))

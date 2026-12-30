@@ -1,8 +1,8 @@
 //! One publication on the branch captured when the builder opens.
 use super::{Approval, SessionBranches};
 use crate::{
-    Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeResolutions,
-    Receipt, RefOrigin, Sharing, Stamp,
+    Ability, ApprovalDigest, BranchId, BranchProtection, CommitId, Error, MergeReview, Receipt,
+    RefOrigin, Sharing, Stamp,
 };
 use worth_exec::Work;
 use worth_id::BranchMergePair;
@@ -130,82 +130,133 @@ impl<P> RefTransaction<'_, P> {
 }
 
 impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
-    pub(super) fn validate(
+    pub(super) fn check_binding(
         &self,
-        source: BranchId,
-        choices: &MergeResolutions<P>,
-        work: &Work,
+        review: &MergeReview<P>,
     ) -> Result<(CommitId, CommitId), Error> {
-        let heads = choices.check(
+        review.check(
             self.door.core().rel.home_id(),
             self.door.session.reader(),
             BranchMergePair {
                 target: self.target,
-                source,
+                source: review.source()?,
             },
-        )?;
-        let proposal = &choices.binding.proposal;
-        (self.refs).check_review(proposal, &self.door.intent, heads, work)?;
+        )
+    }
+
+    pub(super) fn validate(
+        &self,
+        review: &MergeReview<P>,
+        work: &Work,
+    ) -> Result<(CommitId, CommitId), Error> {
+        let heads = self.check_binding(review)?;
+        self.refs
+            .check_review(review.proposal(), &self.door.intent, heads, work)?;
         Ok(heads)
     }
+
     /// Review the exact edits this builder will submit, on one disclosed root.
-    pub fn preview_merge(
-        &self,
-        source: BranchId,
-        choices: Option<&MergeResolutions<P>>,
-    ) -> Result<crate::MergeReview<P>, Error> {
-        self.review_for(source, choices, self.door.session.principal())
-    }
-    pub(super) fn review_for(
-        &self,
-        source: BranchId,
-        choices: Option<&MergeResolutions<P>>,
-        lander: crate::EntityId,
-    ) -> Result<crate::MergeReview<P>, Error> {
+    pub fn review(&self, source: BranchId) -> Result<MergeReview<P>, Error> {
         self.door.require_review(self.target, source)?;
         self.enter()?;
-        let work = self.door.core().review_work();
-        let heads = choices
-            .map(|c| self.validate(source, c, &work))
-            .transpose()?;
-        let empty = Default::default();
-        let submitted = choices.map_or(&empty, |c| &c.choices);
-        let reviewed =
-            self.refs
-                .review_merge(source, submitted, lander, &self.door.intent, &work)?;
-        if let Some((into, from)) = heads
-            && (reviewed.0.target_head != into
-                || !matches!(reviewed.0.preview.proposal.subject(),
-                crate::ApprovalSubject::BranchSource {source_head, ..} if source_head == from))
-        {
-            return Err(worth_relational::Error::MergePlanChanged.into());
-        }
+        let reader = self.door.session.reader();
+        let choices = Default::default();
+        let reviewed = self.refs.review_merge(
+            source,
+            &choices,
+            reader.principal(),
+            &self.door.intent,
+            &self.door.core().review_work(),
+        )?;
         super::review::review(
             &self.door.session.core,
-            self.door.session.reader(),
-            submitted,
-            choices
-                .map(MergeResolutions::prerequisites)
-                .unwrap_or_default(),
+            reader,
+            &choices,
+            Default::default(),
             reviewed,
         )
     }
-    /// Land the merge and all requested edits in the same WAL frame.
+
+    /// Recheck the review and apply pending choices on its exact heads.
+    pub(super) fn evaluate(
+        &self,
+        review: &MergeReview<P>,
+        lander: crate::EntityId,
+    ) -> Result<MergeReview<P>, Error> {
+        let source = review.source()?;
+        self.door.require_review(self.target, source)?;
+        self.enter()?;
+        let work = self.door.core().review_work();
+        let heads = self.validate(review, &work)?;
+        let reviewed =
+            self.refs
+                .review_merge(source, &review.choices, lander, &self.door.intent, &work)?;
+        let next = super::review::review(
+            &self.door.session.core,
+            self.door.session.reader(),
+            &review.choices,
+            review.prerequisites(),
+            reviewed,
+        )?;
+        if next.heads()? != heads {
+            return Err(worth_relational::Error::MergePlanChanged.into());
+        }
+        Ok(next)
+    }
+
+    /// Publish a reviewed merge and all edits atomically. A stale plan
+    /// refuses the entire transaction, including any governance writes.
+    pub fn land(
+        self,
+        review: MergeReview<P>,
+        approval: Option<&Approval>,
+    ) -> Result<Receipt, Error> {
+        let plan = self.evaluate(&review, self.door.session.principal())?;
+        self.submit(&plan, approval)
+    }
+
+    pub(super) fn submit(
+        self,
+        review: &MergeReview<P>,
+        approval: Option<&Approval>,
+    ) -> Result<Receipt, Error> {
+        self.publish_merge(
+            review.source()?,
+            super::merges::Plan {
+                resolutions: review.choices.clone(),
+                reviewed_heads: Some(review.heads()?),
+                expected: Some(review.digest()),
+                approval,
+            },
+        )
+    }
+
+    /// Publish without manual decisions, optionally requiring an approved digest.
     pub fn merge(
         self,
         source: BranchId,
-        resolutions: Option<&MergeResolutions<P>>,
         expected: Option<ApprovalDigest>,
         approval: Option<&Approval>,
+    ) -> Result<Receipt, Error> {
+        self.publish_merge(
+            source,
+            super::merges::Plan {
+                resolutions: Default::default(),
+                reviewed_heads: None,
+                expected,
+                approval,
+            },
+        )
+    }
+
+    fn publish_merge(
+        self,
+        source: BranchId,
+        plan: super::merges::Plan<'_>,
     ) -> Result<Receipt, Error> {
         self.door.require(self.target, Ability::Merge)?;
         self.door.require(source, Ability::Enter)?;
         self.enter()?;
-        let work = self.door.core().review_work();
-        let heads = resolutions
-            .map(|c| self.validate(source, c, &work))
-            .transpose()?;
-        let choices = resolutions.map(|r| r.choices.clone()).unwrap_or_default();
         super::merges::land(
             self.refs,
             self.door.core(),
@@ -215,12 +266,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
                 source,
             },
             (self.door.intent.clone(), self.door.proof),
-            super::merges::Plan {
-                resolutions: choices,
-                reviewed_heads: heads,
-                expected,
-                approval,
-            },
+            plan,
         )
     }
 }

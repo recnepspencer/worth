@@ -91,9 +91,7 @@ fn land(
         .expect_stamp(row, stamp);
     match door {
         Door::Publish => refs.publish(None),
-        Door::FastForward | Door::MergeCommit | Door::UpToDate => {
-            refs.merge(source, None, None, None)
-        }
+        Door::FastForward | Door::MergeCommit | Door::UpToDate => refs.merge(source, None, None),
     }
 }
 
@@ -205,10 +203,10 @@ fn a_merge_with_nothing_else_to_publish_still_rests_on_its_record() {
             let refs = s.branches().ref_transaction().unwrap();
             refs.expect_stamp(waiver, expected)
         };
-        refused_over(bare(checked).merge(from, None, None, None), waiver);
+        refused_over(bare(checked).merge(from, None, None), waiver);
         assert_eq!(s.pin().unwrap().commit(), head, "{door:?}");
         let current = stamp(&s, waiver);
-        bare(current).merge(from, None, None, None).unwrap();
+        bare(current).merge(from, None, None).unwrap();
         let moved = s.pin().unwrap().commit() != head;
         assert_eq!(moved, door != Door::UpToDate);
     }
@@ -256,9 +254,9 @@ fn an_approved_digest_binds_the_records_the_landing_rests_on() {
         refs.pin(PIN, LandedCommit)
     };
     let resting = || refs().expect_stamp(waiver, checked);
-    let digest = resting().preview_merge(from, None).unwrap().digest();
+    let digest = resting().review(from).unwrap().digest();
     for changed in [refs(), refs().expect_stamp(waiver, None)] {
-        let refused = changed.merge(from, None, Some(digest), None).unwrap_err();
+        let refused = changed.merge(from, Some(digest), None).unwrap_err();
         assert!(
             matches!(&refused, Error::Relational(e)
                 if **e == worth_relational::Error::MergePlanChanged),
@@ -266,7 +264,7 @@ fn an_approved_digest_binds_the_records_the_landing_rests_on() {
         );
         assert!(s.branches().lookup(PIN).is_err());
     }
-    resting().merge(from, None, Some(digest), None).unwrap();
+    resting().merge(from, Some(digest), None).unwrap();
 }
 
 #[test]

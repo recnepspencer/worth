@@ -24,12 +24,10 @@ fn a_merge_answers_a_restamped_input_from_the_rows_the_target_holds() {
     assert_eq!(prices(&w, &w.s.pin().unwrap()).unwrap(), (7, Some(1)));
 
     let b = w.s.branches();
-    let review = b.preview_merge(source, None).unwrap();
+    let review = b.review(source).unwrap();
     assert!(!review.fast_forward());
-    let choices = review.resolutions();
-    let shown = review.with_candidate(&choices, |v| prices(&w, v)).unwrap();
-    b.merge_branch(source, Some(&choices), Some(review.digest()), None)
-        .unwrap();
+    let shown = review.with_candidate(|v| prices(&w, v)).unwrap();
+    b.ref_transaction().unwrap().land(review, None).unwrap();
     let landed = prices(&w, &w.s.pin().unwrap()).unwrap();
     assert_eq!((shown, landed), ((7, Some(7)), (7, Some(7))));
 }

@@ -14,8 +14,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, BranchId, CursorKey, Error, GrantTarget, Home,
-    HomeConfig, LandingOutcome, LandingRequest, RamDisk, RamMedia, RefusalKind, Run, ScopeKey,
-    Session, MAIN,
+    HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, ScopeKey, Session, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -136,7 +135,7 @@ pub(super) fn feature(session: &Session<Desk>, name: &str, titles: &[&str]) -> B
 }
 
 fn reasons(session: &Session<Desk>, source: BranchId) -> Vec<ApprovalDiscard> {
-    let review = session.branches().preview_merge(source, None).unwrap();
+    let review = session.branches().review(source).unwrap();
     let (_, progress) = &review.readiness().approvals[0];
     progress.discarded.iter().map(|(_, why)| *why).collect()
 }
@@ -148,18 +147,17 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
     desks.alice.branches().switch(source).unwrap();
     file(&desks.alice, PRIVATE, "salary review");
     desks.alice.branches().switch(MAIN).unwrap();
-    let landing = desks.alice.branches().preview_merge(source, None).unwrap();
-    let approving = desks.bob.branches().preview_merge(source, None).unwrap();
+    let landing = desks.alice.branches().review(source).unwrap();
+    let approving = desks.bob.branches().review(source).unwrap();
+    let (approving, open) = approving.refresh().unwrap();
+    assert!(open.fields.is_empty());
     assert_eq!(approving.digest(), landing.digest());
     // Each sees only what it may read: the private ticket is Alice's alone.
     assert_eq!(landing.landed_of::<Ticket>().unwrap().len(), 2);
     assert_eq!(approving.landed_of::<Ticket>().unwrap().len(), 1);
-    let reading = desks.carol.branches().preview_merge(source, None);
+    let reading = desks.carol.branches().review(source);
     assert_eq!(reading.unwrap_err().kind(), RefusalKind::Authz);
-    let refused = desks
-        .carol
-        .branches()
-        .merge_branch(source, None, None, None);
+    let refused = desks.carol.branches().merge_branch(source, None, None);
     assert_eq!(refused.unwrap_err().kind(), RefusalKind::Authz);
 }
 
@@ -167,7 +165,7 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
 fn readiness_names_each_discarded_approval_with_its_reason() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let digest = desks.alice.branches().preview_merge(source, None);
+    let digest = desks.alice.branches().review(source);
     let plan = digest.unwrap();
     let digest = plan.digest();
     desks.alice.branches().approve(plan.proposal()).unwrap();
@@ -194,15 +192,16 @@ fn readiness_names_each_discarded_approval_with_its_reason() {
 fn readiness_for_another_lander_discards_that_landers_own_approval() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam"]);
-    let plan = desks.alice.branches().preview_merge(source, None).unwrap();
+    let plan = desks.alice.branches().review(source).unwrap();
     desks.bob.branches().approve(plan.proposal()).unwrap();
     let auditing = desks.auditor.branches();
+    let audit = auditing.review(source).unwrap();
     let for_alice = auditing
-        .readiness_for(source, None, desks.alice.principal())
+        .readiness_for(&audit, desks.alice.principal())
         .unwrap();
     assert!(for_alice.approvals[0].1.met(), "{for_alice:?}");
     let for_bob = auditing
-        .readiness_for(source, None, desks.bob.principal())
+        .readiness_for(&audit, desks.bob.principal())
         .unwrap();
     let (_, progress) = &for_bob.approvals[0];
     assert!(
@@ -214,12 +213,12 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
     let probing = desks
         .alice
         .branches()
-        .readiness_for(source, None, desks.bob.principal());
+        .readiness_for(&plan, desks.bob.principal());
     assert_eq!(probing.unwrap_err().kind(), RefusalKind::Authz);
     let own = desks
         .alice
         .branches()
-        .readiness_for(source, None, desks.alice.principal());
+        .readiness_for(&plan, desks.alice.principal());
     assert_eq!(
         own.unwrap().approvals[0].1.verdict,
         worth_query_host::GateReadiness::Unknown
@@ -230,13 +229,10 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
 fn a_landing_answers_its_receipt_with_the_plan_it_landed() {
     let desks = desks();
     let source = feature(&desks.alice, "feature", &["printer jam", "toner low"]);
-    let plan = desks.alice.branches().preview_merge(source, None).unwrap();
+    let plan = desks.alice.branches().review(source).unwrap();
     desks.bob.branches().approve(plan.proposal()).unwrap();
-    let request = LandingRequest {
-        source,
-        resolutions: None,
-    };
-    let outcome = desks.alice.branches().try_land(&request).unwrap();
+
+    let outcome = desks.alice.branches().land(plan.clone(), None).unwrap();
     let LandingOutcome::Landed { receipt, review } = outcome else {
         panic!("the approved merge lands: {outcome:?}");
     };
@@ -298,35 +294,31 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
     for [cost, own, pending, emitted] in carry_cases("twinCases") {
         let (home, actor, source, bolt) = diverged(&RamDisk::new(), cost);
         let branches = actor.branches();
-        let old = branches.preview_merge(source, None).unwrap();
-        let mut choices = old.resolutions();
+        let old = branches.review(source).unwrap();
+        let mut choices = old.clone();
         let hidden = old
             .field_conflicts()
             .iter()
             .find(|c| c.is(Part::COST) == Some(bolt));
         assert_eq!(hidden.is_some(), cost != 1);
         let saved = hidden.map(|field| {
-            old.choose(&mut choices, field, Side::Source).unwrap();
-            let digest = branches
-                .preview_merge(source, Some(&choices))
-                .unwrap()
-                .digest();
-            branches
-                .save_merge_review_choices(source, &choices, digest)
-                .unwrap()
+            choices.choose(field, Side::Source).unwrap();
+
+            branches.save_merge_review_choices(&choices).unwrap()
         });
-        let later = (own == 1).then(|| branches.preview_merge(source, Some(&choices)).unwrap());
+        let later = (own == 1).then(|| choices.clone().refresh().unwrap().0);
         branches.switch(source).unwrap();
         let draft = branches.create("draft").unwrap();
         branches.switch(MAIN).unwrap();
-        let fork = branches.preview_merge(draft, None).unwrap();
+        let mut fork = branches.review(draft).unwrap();
+        let mut only_x = fork.clone();
         let mut settled = choices.clone();
         let x = old
             .field_conflicts()
             .iter()
             .find(|c| c.is(Part::X) == Some(bolt))
             .unwrap();
-        old.choose(&mut settled, x, Side::Target).unwrap();
+        settled.choose(x, Side::Target).unwrap();
         let gov = home.governance();
         gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
             .unwrap();
@@ -338,30 +330,26 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
         );
         // The fork preview may still hold the revoked handle. Only x can
         // carry, exactly as in the world without a cost dispute.
-        let carried = fork.carry(&old, &settled).unwrap();
-        assert!(carried.reopened.fields.is_empty());
+        let carried = fork.carry(&settled).unwrap();
+        assert!(carried.fields.is_empty());
         let current_x = fork
             .field_conflicts()
             .iter()
             .find(|c| c.is(Part::X) == Some(bolt))
             .unwrap();
-        let mut only_x = fork.resolutions();
-        fork.choose(&mut only_x, current_x, Side::Target).unwrap();
-        let digest = |choices| {
-            branches
-                .preview_merge(draft, Some(choices))
-                .unwrap()
-                .digest()
-        };
-        assert_eq!(digest(&carried.choices), digest(&only_x));
-        let now = branches.preview_merge(source, None).unwrap();
+        only_x.choose(current_x, Side::Target).unwrap();
+        assert_eq!(
+            fork.refresh().unwrap().0.digest(),
+            only_x.refresh().unwrap().0.digest()
+        );
+        let now = branches.review(source).unwrap();
         for receiver in [&old, &now]
             .into_iter()
             .chain(saved.iter())
             .chain(later.iter())
         {
-            let carried = receiver.carry(&old, &choices).unwrap();
-            let open = carried.reopened;
+            let mut receiver = receiver.clone();
+            let open = receiver.carry(&choices).unwrap();
             assert_eq!(
                 vec![
                     open.fields.len(),
@@ -374,17 +362,11 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
             let selected = receiver
                 .field_conflicts()
                 .iter()
-                .filter(|field| receiver.chosen(&carried.choices, field).unwrap().is_some())
+                .filter(|field| receiver.chosen(field).unwrap().is_some())
                 .count();
             assert_eq!(selected, usize::try_from(emitted).unwrap());
             assert_eq!(open.fields[0].is(Part::X), Some(bolt));
-            assert_eq!(
-                branches
-                    .preview_merge(source, Some(&carried.choices))
-                    .unwrap()
-                    .digest(),
-                now.digest()
-            );
+            assert_eq!(receiver.refresh().unwrap().0.digest(), now.digest());
         }
     }
 }

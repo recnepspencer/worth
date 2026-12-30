@@ -233,11 +233,8 @@ fn a_name_only_change_is_checked_in_previews_and_at_landing() {
             state(&s, &rows, ItemState::Released);
         }
         let before = s.pin().unwrap().commit();
-        frozen(branches.preview_merge(feature, None), rows.item.id());
-        frozen(
-            branches.merge_branch(feature, None, None, None),
-            rows.item.id(),
-        );
+        frozen(branches.review(feature), rows.item.id());
+        frozen(branches.merge_branch(feature, None, None), rows.item.id());
         assert_eq!(s.pin().unwrap().commit(), before);
         assert_eq!(s.pin().unwrap().name_of(rows.note.id()).unwrap(), None);
     }
@@ -424,7 +421,7 @@ fn movement(path: &str, outgoing: bool, released: bool) -> bool {
     }
     let before = head();
     if matches!(path, ".forward" | ".merge") {
-        let preview = branches.preview_merge(feature, None);
+        let preview = branches.review(feature);
         if released {
             frozen(preview, a.item.id());
         } else {
@@ -434,7 +431,7 @@ fn movement(path: &str, outgoing: bool, released: bool) -> bool {
     }
     let result = match path {
         ".action" => change(),
-        ".forward" | ".merge" => branches.merge_branch(feature, None, None, None).map(drop),
+        ".forward" | ".merge" => branches.merge_branch(feature, None, None).map(drop),
         ".pick" => branches.cherry_pick(picked).map(drop),
         ".revert" => branches.revert_commit(selected).map(drop),
         _ => panic!("unknown write kind {path}"),

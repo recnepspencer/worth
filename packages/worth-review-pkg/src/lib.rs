@@ -23,7 +23,7 @@ use worth_query_decl::WorthProgram;
 
 use worth_query_host::{
     Approval, ApprovalDigest, BranchId, ConflictKind, DerivedChoice, DerivedConflict, EntityId,
-    MergeResolutions, MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
+    MergeReview, PrincipalId, Receipt, RefusalKind, Session, Side,
 };
 
 /// Why a review step refused.
@@ -86,9 +86,8 @@ pub struct ReviewCandidate<P: WorthProgram> {
     target: BranchId,
     source: BranchId,
     author: PrincipalId,
-    choices: MergeResolutions<P>,
     conflicts: Vec<ConflictRow>,
-    sealed: Option<worth_query_host::ApprovalProposal>,
+    sealed: Option<MergeReview<P>>,
     approval: Option<Approval>,
 }
 
@@ -106,7 +105,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         };
         let review = match draft {
             Some(saved) => saved,
-            None => branches.preview_merge(source, None)?,
+            None => branches.review(source)?,
         };
         Self::from_review(reviewer, author.principal(), source, review)
     }
@@ -117,7 +116,6 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         source: BranchId,
         review: MergeReview<P>,
     ) -> Result<Self, Error> {
-        let choices = review.resolutions();
         let program = reviewer.program();
         let mut conflicts = Vec::new();
         let mut show = |entity: EntityId, kind, resolution| {
@@ -135,21 +133,17 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             });
         };
         for field in review.field_conflicts() {
-            show(field.entity, field.kind, review.chosen(&choices, field)?);
+            show(field.entity, field.kind, review.chosen(field)?);
         }
         for life in review.lifecycle_conflicts() {
             show(
                 life.entity(),
                 ConflictKind::ModifyDelete,
-                review.chosen_lifecycle(&choices, life)?,
+                review.chosen_lifecycle(life)?,
             );
         }
         for edge in review.edge_conflicts() {
-            show(
-                edge.entity(),
-                edge.kind(),
-                review.chosen_edge(&choices, edge)?,
-            );
+            show(edge.entity(), edge.kind(), review.chosen_edge(edge)?);
         }
         for law in review
             .conflicts()
@@ -160,7 +154,6 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         }
         Ok(Self {
             review,
-            choices,
             conflicts,
             target: reviewer.branch()?,
             source,
@@ -173,9 +166,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     /// Replace the draft and continue with the newly issued handles.
     pub fn save(&mut self, reviewer: &Session<P>) -> Result<(), Error> {
         let branches = reviewer.branches();
-        let preview = branches.preview_merge(self.source, Some(&self.choices))?;
-        let saved =
-            branches.save_merge_review_choices(self.source, &self.choices, preview.digest())?;
+        let saved = branches.save_merge_review_choices(&self.review)?;
         *self = Self::from_review(reviewer, self.author, self.source, saved)?;
         Ok(())
     }
@@ -200,7 +191,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         self.review
             .derived_conflicts()
             .iter()
-            .map(|d| Ok((d, self.review.chosen_derived(&self.choices, d)?)))
+            .map(|d| Ok((d, self.review.chosen_derived(d)?)))
             .collect()
     }
 
@@ -210,8 +201,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         dispute: &DerivedConflict,
         choice: DerivedChoice,
     ) -> Result<(), Error> {
-        self.review
-            .choose_derived(&mut self.choices, dispute, choice)?;
+        self.review.choose_derived(dispute, choice)?;
         (self.sealed, self.approval) = (None, None);
         Ok(())
     }
@@ -219,7 +209,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     /// Keep one side for every disputed row or branch direction on this entity. A failed
     /// choice leaves the previous plan intact.
     pub fn resolve(&mut self, entity: EntityId, side: Side) -> Result<(), Error> {
-        let mut choices = self.choices.clone();
+        let mut updated = self.review.clone();
         let mut found = false;
         for field in self
             .review
@@ -227,7 +217,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             .iter()
             .filter(|c| c.entity == entity)
         {
-            self.review.choose(&mut choices, field, side)?;
+            updated.choose(field, side)?;
             found = true;
         }
         for life in self
@@ -236,7 +226,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             .iter()
             .filter(|c| c.entity() == entity)
         {
-            self.review.choose_lifecycle(&mut choices, life, side)?;
+            updated.choose_lifecycle(life, side)?;
             found = true;
         }
         for edge in self
@@ -244,7 +234,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             .edge_conflicts()
             .filter(|c| c.entity() == entity)
         {
-            self.review.choose_edge(&mut choices, edge, side)?;
+            updated.choose_edge(edge, side)?;
             found = true;
         }
         for dispute in self
@@ -253,7 +243,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
             .iter()
             .filter(|c| c.subject() == entity && c.directions().contains(&side.into()))
         {
-            self.review.choose_derived(&mut choices, dispute, side)?;
+            updated.choose_derived(dispute, side)?;
             found = true;
         }
         if !found {
@@ -264,27 +254,26 @@ impl<P: WorthProgram> ReviewCandidate<P> {
                 row.resolution = Some(side);
             }
         }
-        self.choices = choices;
+        self.review = updated;
         (self.sealed, self.approval) = (None, None);
         Ok(())
     }
 
     /// Seals the plan every resolution makes: the digest the merge must
     /// still have when it lands.
-    pub fn seal(&mut self, reviewer: &Session<P>) -> Result<ApprovalDigest, Error> {
-        let preview = reviewer
-            .branches()
-            .preview_merge(self.source, Some(&self.choices))?;
+    pub fn seal(&mut self) -> Result<ApprovalDigest, Error> {
+        let (preview, _) = self.review.clone().refresh()?;
         let remaining = preview.conflicts().len() + preview.derived_conflicts().len();
         if remaining > 0 {
             return Err(Error::Unresolved { remaining });
         }
-        (self.sealed, self.approval) = (Some(preview.proposal().clone()), None);
-        Ok(preview.digest())
+        let digest = preview.digest();
+        (self.sealed, self.approval) = (Some(preview), None);
+        Ok(digest)
     }
 
     pub fn sealed(&self) -> Option<ApprovalDigest> {
-        self.sealed.as_ref().map(|plan| plan.digest())
+        self.sealed.as_ref().map(MergeReview::digest)
     }
 
     pub fn author(&self) -> PrincipalId {
@@ -299,7 +288,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         if approver.principal() == self.author {
             return Err(Error::SelfApproval);
         }
-        let approval = approver.branches().approve(plan)?;
+        let approval = approver.branches().approve(plan.proposal())?;
         self.approval = Some(approval);
         Ok(())
     }
@@ -309,13 +298,11 @@ impl<P: WorthProgram> ReviewCandidate<P> {
     /// same principal on the target branch. Landing also checks the sealed
     /// digest and the approver's right to approve.
     pub fn merge(&self, merger: &Session<P>) -> Result<Receipt, Error> {
-        let digest = self.sealed().ok_or(Error::NotSealed)?;
+        let plan = self.sealed.as_ref().ok_or(Error::NotSealed)?;
         let approval = self.approval.as_ref().ok_or(Error::NotApproved)?;
-        Ok(merger.branches().merge_branch(
-            self.source,
-            Some(&self.choices),
-            Some(digest),
-            Some(approval),
-        )?)
+        Ok(merger
+            .branches()
+            .ref_transaction()?
+            .land(plan.clone(), Some(approval))?)
     }
 }

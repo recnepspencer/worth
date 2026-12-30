@@ -57,7 +57,7 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     let feature = on_feature.branch().unwrap();
     let head = main.pin().unwrap().commit();
     let branches = main.branches().list("").unwrap().len();
-    let review = main.branches().preview_merge(feature, None).unwrap();
+    let review = main.branches().review(feature).unwrap();
     assert!(review.fast_forward());
     let landed = review.landed_of::<Part>().unwrap();
     let kinds: Vec<_> = landed.iter().map(|change| change.kind.clone()).collect();
@@ -101,7 +101,7 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
     );
     governance.grant(&denied).unwrap();
     let blind = home.session(blind).unwrap();
-    let review = blind.branches().preview_merge(feature, None).unwrap();
+    let review = blind.branches().review(feature).unwrap();
     assert_eq!(
         review.landed(),
         Some(&[][..]),
@@ -123,7 +123,7 @@ fn a_three_way_preview_of_a_target_that_forbids_branching_writes_nothing() {
     };
     let lsn = insert("main only");
     let media = home.media_counters();
-    let review = main.branches().preview_merge(feature, None).unwrap();
+    let review = main.branches().review(feature).unwrap();
     assert!(!review.fast_forward() && !review.up_to_date());
     let landed = review.landed_of::<Part>().unwrap();
     assert_eq!(landed.len(), 2, "the update and the insert: {landed:?}");
@@ -142,7 +142,7 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
     main.act::<Edit, _>(Run::Fresh, kept.id(), None, |w| w.set(kept, Part::Y, 4))
         .and_then(Acted::executed)
         .unwrap();
-    let review = main.branches().preview_merge(feature, None).unwrap();
+    let review = main.branches().review(feature).unwrap();
     let values = review.landed_values().unwrap();
     let row = values
         .iter()
@@ -166,7 +166,7 @@ fn a_preview_shows_each_landed_field_before_at_the_source_and_merged() {
 #[test]
 fn an_up_to_date_preview_lands_no_rows() {
     let (_home, main, _) = feature();
-    let review = main.branches().preview_merge(MAIN, None).unwrap();
+    let review = main.branches().review(MAIN).unwrap();
     assert!(review.up_to_date());
     assert_eq!(review.landed(), Some(&[][..]));
 }
@@ -235,10 +235,10 @@ fn a_picked_counter_change_lands_once_in_the_preview_and_the_merge() {
     branches.cherry_pick(change.commit().unwrap()).unwrap();
     let total = || session.pin().unwrap().view(item).unwrap().revisions.total();
     assert_eq!(total(), 5);
-    let preview = branches.preview_merge(source, None).unwrap();
+    let preview = branches.review(source).unwrap();
     assert!(preview.landed_values().unwrap().is_empty());
     branches
-        .merge_branch(source, None, Some(preview.digest()), None)
+        .merge_branch(source, Some(preview.digest()), None)
         .unwrap();
     assert_eq!(total(), 5);
     let decision = session
@@ -302,7 +302,7 @@ fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing
         branches.cherry_pick(event).unwrap();
         add(&session, 1);
         let total = || session.pin().unwrap().view(item).unwrap().revisions.total();
-        let preview = branches.preview_merge(source, None).unwrap();
+        let preview = branches.review(source).unwrap();
         let change = preview
             .landed_values()
             .unwrap()
@@ -312,7 +312,7 @@ fn a_reverted_and_repicked_increment_agrees_in_the_disclosed_preview_and_landing
         assert_eq!(change.after.as_ref().unwrap().value(), Some(&Value::Int(8)));
         assert_eq!(total(), 6);
         branches
-            .merge_branch(source, None, Some(preview.digest()), None)
+            .merge_branch(source, Some(preview.digest()), None)
             .unwrap();
         assert_eq!(total(), 8, "{recovery}");
 

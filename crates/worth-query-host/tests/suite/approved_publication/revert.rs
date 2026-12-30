@@ -34,9 +34,8 @@ fn approval_protection_routes_revert_through_an_approved_branch() {
     assert!(b.land_revert(staged().0).unwrap().changed());
     b.switch(MAIN).unwrap();
     assert_eq!(w.actor.pin().unwrap().view(w.rows[2]).unwrap().amount, 7);
-    let merge = b.preview_merge(work, None).unwrap();
+    let merge = b.review(work).unwrap();
     w.reviewer.branches().approve(merge.proposal()).unwrap();
-    b.merge_branch(work, None, Some(merge.digest()), None)
-        .unwrap();
+    b.merge_branch(work, Some(merge.digest()), None).unwrap();
     assert_eq!(w.actor.pin().unwrap().view(w.rows[2]).unwrap().amount, 0);
 }

@@ -252,10 +252,7 @@ fn a_field_merge_revoked_at_release_is_decided_again_under_the_new_authority() {
         merger.branches().switch(MAIN).unwrap();
         // An edit on each side, so the merge lands as a merge commit.
         set(0, 6);
-        merger
-            .branches()
-            .merge_branch(feature, None, None, None)
-            .unwrap();
+        merger.branches().merge_branch(feature, None, None).unwrap();
         let pin = merger.pin().unwrap();
         (home, pin, bolt)
     };

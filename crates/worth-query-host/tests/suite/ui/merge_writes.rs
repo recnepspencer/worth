@@ -6,7 +6,7 @@ where
     P: WorthProgram + Declares<Producer, W>,
     W: WorthProducer<Output = i64>,
 {
-    let _ = r.with_candidate(&r.resolutions(), |preview| {
+    let _ = r.with_candidate(|preview| {
         preview.write();
         preview.commit();
         preview.lease();

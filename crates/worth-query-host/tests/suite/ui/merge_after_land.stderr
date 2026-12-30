@@ -1,0 +1,14 @@
+error[E0382]: borrow of moved value: `review`
+ --> tests/suite/ui/merge_after_land.rs:6:13
+  |
+4 | fn reused<P: WorthProgram>(s: &Session<P>, review: MergeReview<P>) {
+  |                                            ------ move occurs because `review` has type `MergeReview<P>`, which does not implement the `Copy` trait
+5 |     let _ = s.branches().land(review, None);
+  |                               ------ value moved here
+6 |     let _ = review.digest();
+  |             ^^^^^^ value borrowed here after move
+  |
+help: consider cloning the value if the performance cost is acceptable
+  |
+5 |     let _ = s.branches().land(review.clone(), None);
+  |                                     ++++++++

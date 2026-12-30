@@ -382,18 +382,24 @@ pub fn diverge(
     act::<Teller, _>(teller, theirs).unwrap();
     teller.branches().switch(MAIN).unwrap();
     act::<Teller, _>(teller, ours).unwrap();
-    let review = teller.branches().preview_merge(fork, None);
+    let review = teller.branches().review(fork);
     (fork, review.unwrap())
 }
 
-/// Merges `fork` into the session's branch under `resolutions`, sealed by
-/// the plan it previews now.
+/// Land the reviewed plan on the teller's branch.
 pub fn merge(
     teller: &Session<Bank>,
     fork: BranchId,
-    resolutions: Option<&worth_query_host::MergeResolutions<Bank>>,
+    review: Option<&worth_query_host::MergeReview<Bank>>,
 ) {
     let branches = teller.branches();
-    let digest = branches.preview_merge(fork, resolutions).unwrap().digest();
-    (branches.merge_branch(fork, resolutions, Some(digest), None)).unwrap();
+    let review = review
+        .cloned()
+        .unwrap_or_else(|| branches.review(fork).unwrap());
+    assert_eq!(review.source().unwrap(), fork);
+    branches
+        .ref_transaction()
+        .unwrap()
+        .land(review, None)
+        .unwrap();
 }

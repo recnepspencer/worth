@@ -225,7 +225,7 @@ fn both_merge_paths_select_the_same_disclosed_subject() {
         }
         let error = session
             .branches()
-            .merge_branch(draft, None, None, None)
+            .merge_branch(draft, None, None)
             .unwrap_err();
         assert_eq!(error.spec().gate_subject, Some(visible().id()), "{error:?}");
         assert_eq!(error.spec().gate_reason, Some("incomplete"));
