@@ -220,22 +220,23 @@ verus_items! {
 }
 
 verus_fn! {
-    /// A reapplied merge retains its original source. A pick or revert uses
-    /// the selected commit. A gesture supplies its fenced head independently
-    /// of the single parent that will be published.
+    /// Replay starts at the selected commit, including for a revert of its
+    /// first-parent delta. A reapplied merge imports its own snapshot. Its
+    /// second parent supplies publication ancestry and the clock only.
+    /// Ordinary merges and gestures use their respective source heads.
     pub(crate) fn import_source<C: Copy>(merge: Option<C>, selected: Option<C>,
                                          gesture: Option<C>) -> (head: Option<C>);
     ensures {
-        merge is Some ==> head == merge,
-        merge is None && selected is Some ==> head == selected,
+        selected is Some ==> head == selected,
+        selected is None && merge is Some ==> head == merge,
         merge is None && selected is None ==> head == gesture,
         head is None <==> merge is None && selected is None && gesture is None,
     }
     body {
-        match merge {
-            Some(_) => merge,
-            None => match selected {
-                Some(_) => selected,
+        match selected {
+            Some(_) => selected,
+            None => match merge {
+                Some(_) => merge,
                 None => gesture,
             },
         }
