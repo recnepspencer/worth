@@ -51,7 +51,7 @@ fn a_corrupt_intake_disposition_is_refused_and_keeps_its_intake() -> Test {
             ..s
         };
 
-        let status = s.w.jobs.status(job);
+        let status = s.w.jobs.status(&s.w.home.session(s.w.people.ana)?, job);
         assert!(matches!(status, Err(Error::Corrupt)), "{code}: {status:?}");
         let lead = s.session(s.lead)?;
         let rejected = s.w.jobs.intakes().reject(BULK, &lead, branch);

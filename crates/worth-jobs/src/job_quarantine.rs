@@ -134,6 +134,7 @@ impl<P: JobProgram> Inner<P> {
                 return Ok::<_, Error>(false);
             }
             run.require_live(attempt)?;
+            d.require_effect_question(run.question(token.effect(), false)?)?;
             token.require_generation(d.require_current_effect(
                 token.effect(),
                 run.origin(),

@@ -2,6 +2,7 @@
 
 mod suite {
     mod admission_trace;
+    mod answers;
     mod attempt_custody;
     mod authority;
     mod corrupt_intakes;

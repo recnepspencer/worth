@@ -179,7 +179,7 @@ impl Tx {
         self.require_branch_access(Audience::new(principal, branch, at), branch, ability)
     }
 
-    pub(crate) fn require_branch_access(
+    pub fn require_branch_access(
         &mut self,
         audience: Audience,
         branch: BranchId,

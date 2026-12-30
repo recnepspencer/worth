@@ -70,7 +70,7 @@ pub(crate) use governed::ActionQuorum;
 pub use logged::{LoggedDelta, PreparedLog};
 pub use movement::{sharing_fields, sharing_of, Move};
 pub(crate) use observations::Observations;
-pub use observations::{GateFence, ObservationRevision, Validity};
+pub use observations::{EffectFence, EffectQuestion, GateFence, ObservationRevision, Validity};
 pub use pins::{SnapshotPin, SnapshotPins};
 pub use record::{Advance, DeclarationBinding, RefOp, RootDelta};
 pub use rehearsal::Rehearsal;

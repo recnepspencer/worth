@@ -215,7 +215,7 @@ fn live_heartbeats_outlast_the_probe_budget_without_releasing_the_claim() -> Tes
             900_000_000
         );
         assert_eq!(
-            w.jobs.status(job)?,
+            w.jobs.status(&w.home.session(w.people.ana)?, job)?,
             JobStatus::Running {
                 attempt: 1,
                 progress
@@ -290,7 +290,10 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
         Err(Error::JobEnded)
     ));
     w.jobs.acknowledge_cancel(&token)?;
-    assert_eq!(w.jobs.status(job)?, JobStatus::Cancelled { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Cancelled { attempt: 1 }
+    );
     let abandoned = w.request(3, w.workload())?;
     worker.drain_due()?;
     let third = rx.try_recv()?.lease;
@@ -301,7 +304,7 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
     let (mut worker, rx) = w.worker()?;
     w.pump(&mut worker, LEASE * 3)?;
     assert_eq!(
-        w.jobs.status(abandoned)?,
+        w.jobs.status(&w.home.session(w.people.ana)?, abandoned)?,
         JobStatus::Cancelled { attempt: 1 }
     );
     assert!(rx.try_recv().is_err());
@@ -392,11 +395,11 @@ fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
         }
         assert!(matches!(
             w.jobs.upload::<Render>(&token, b"forbidden"),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
         assert!(matches!(
             w.jobs.heartbeat(&token, None),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
     }
     Ok(())
@@ -460,7 +463,8 @@ fn the_same_maximum_output_lands_locally_and_over_http() -> Test {
             assert!(result?.stamp.is_some());
             assert_eq!(status, 200);
             assert_eq!(
-                w.jobs.status(w.jobs.verify(remote)?.job())?,
+                w.jobs
+                    .status(&w.home.session(w.people.ana)?, w.jobs.verify(remote)?.job())?,
                 JobStatus::Completed { attempt: 1 }
             );
         }

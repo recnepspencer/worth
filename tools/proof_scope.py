@@ -402,6 +402,15 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
     if touches(changed, ANSWER_LINE_INPUTS) and "relational" not in verus:
         verus.append("relational")
+    if touches(changed, ("crates/worth-jobs/src/", "crates/worth-relational/src/view/effect_line.rs",
+                         "crates/worth-relational/src/kernel/job_admission.rs")):
+        if "job_admission" not in verus:
+            verus.append("job_admission")
+        if "AdmissionSoundness" not in lean:
+            lean.append("AdmissionSoundness")
+            lean.sort()
+        if "jobs-external-admission" not in quint:
+            quint.append("jobs-external-admission")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")

@@ -323,3 +323,21 @@ fn live_and_cancelled_results_stay_on_the_signed_branch_as_in_lean() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn answer_fences_match_at_completion_and_on_the_merge_result() -> Test {
+    use super::answers::{direct, staged, Landing};
+    let observed = [
+        direct(false)?,
+        direct(true)?,
+        staged(Landing::Clean)?,
+        staged(Landing::OriginChanged)?,
+        staged(Landing::CandidateChanged)?,
+        staged(Landing::Revoked)?,
+    ];
+    assert_eq!(
+        observed.map(u8::from).as_slice(),
+        lean_vector(FENCED, "answerVector")?
+    );
+    Ok(())
+}

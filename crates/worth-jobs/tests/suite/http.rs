@@ -141,7 +141,10 @@ fn a_remote_completion_lands_once_and_each_refusal_answers_its_status() -> Test 
         (receipt.job, receipt.attempt, receipt.replayed),
         (job.to_bytes(), 1, false)
     );
-    assert_eq!(w.jobs.status(job)?, JobStatus::Completed { attempt: 1 });
+    assert_eq!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job)?,
+        JobStatus::Completed { attempt: 1 }
+    );
     assert_eq!(w.renderings()?, 1);
 
     let (status, body) = post(&server, &completion(lease, &output)?)?;
@@ -167,11 +170,11 @@ fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
     let leased = leases.try_recv()?;
     w.home.governance().deactivate_principal(w.people.ana)?;
     let body = completion(leased.lease.as_bytes(), &RenderOutput { pages: 1 })?;
-    assert_eq!(post(&server, &body)?.0, 403);
-    assert_eq!(
-        w.jobs.status(job)?,
-        JobStatus::RefusedAuthority { attempt: 1 }
-    );
+    assert_eq!(post(&server, &body)?.0, 409);
+    assert!(matches!(
+        w.jobs.status(&w.home.session(w.people.ana)?, job),
+        Err(worth_jobs::Error::UnknownJob)
+    ));
     assert_eq!(w.renderings()?, 0);
     Ok(())
 }

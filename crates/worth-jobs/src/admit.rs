@@ -58,7 +58,7 @@ impl<P: JobProgram> JobHost<P> {
     /// until the commit seals: its agent active and, for a delegation, the
     /// grant standing for the agent and `J::PURPOSE` whatever other right
     /// the agent holds. An authority that no longer stands ends the job
-    /// [`RefusedAuthority`](Error::RefusedAuthority) and lands nothing.
+    /// [`JobEnded`](Error::JobEnded) and lands nothing.
     ///
     /// A job of a [staged](crate::AdmissionMode::StagingBranch) kind lands
     /// on the intake branch its job, attempt and result name, under every
@@ -97,9 +97,24 @@ impl<P: JobProgram> JobHost<P> {
                 return Ok(answer(&token, &attempt, None, intake));
             }
         };
+        let effect = self.home().effects().effect(token.effect())?;
+        use worth_query_host::EffectPayload;
+        let (EffectPayload::Inline(bytes) | EffectPayload::WithInputs(bytes, _)) =
+            &effect.intent().payload
+        else {
+            return Err(Error::Corrupt);
+        };
+        let message: JobDispatch<J> =
+            worth_value::decode_admitted(bytes.as_bytes(), worth_value::DecodeBudget::STORED)?;
         let fence = (&token, (&attempt, authority), digest);
         let mut admit = |d: &mut Draft<'_, P, J::Admit>, run: &JobRun| {
             let tickets = crate::JobBlobs::read(run)?;
+            if message.job() != token.job()
+                || !run.matches_dispatch::<J>(message.job(), message.input())?
+            {
+                return Err(Error::JobEnded);
+            }
+            d.check_admission(|work| J::admit_answer(message.input(), output, &tickets, work))?;
             admit(d, output, &tickets)?;
             Ok(d.settle_uploads(&tickets.0)?)
         };
@@ -164,6 +179,7 @@ pub(crate) fn opened<P: JobProgram, A: WorthAction + Writes<JobRun>>(
         return Ok(None);
     }
     run.require_live(attempt)?;
+    d.require_effect_question(run.question(token.effect(), false)?)?;
     token.require_generation(d.require_current_effect(token.effect(), run.origin())?)?;
     if let JobAuthority::Delegated { grant, target, .. } = authority {
         d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
@@ -227,14 +243,10 @@ impl<P: JobProgram> Inner<P> {
             return Err(Error::LeaseRefused);
         }
         if run.replays(&attempt, digest) {
-            let agent = self
-                .home
-                .session(token.agent())?
-                .with_purpose(Some(purpose));
-            agent
-                .branches()
-                .switch(token.origin())
-                .map_err(|_| Error::RefusedAuthority)?;
+            let question = run.question(token.effect(), false)?;
+            self.home
+                .govern_read(|g| g.require_effect_question(question))
+                .map_err(|error| Error::from(error).worker_refusal())?;
             return Ok(Gate::Landed(attempt, run.intake()));
         }
         run.require_live(&attempt)?;
@@ -254,7 +266,7 @@ impl<P: JobProgram> Inner<P> {
         let access = self.home.govern_read(|g| {
             g.require_current_effect(token.effect(), run.origin(), token.agent(), token.purpose())
         });
-        match access.map_err(|refused| Error::from(refused).of_standing()) {
+        match access.map_err(Error::from) {
             Ok(_) => Ok(Gate::Open(attempt, authority)),
             Err(refused) => self.refused(token.job(), &attempt, refused),
         }
@@ -273,7 +285,9 @@ impl<P: JobProgram> Inner<P> {
         acted: Result<Option<Stamp>, Error>,
         intake: Option<BranchId>,
     ) -> Result<JobAdmission, Error> {
-        match acted.map_err(Error::of_standing) {
+        // A question withdrawn at seal has the same terminal disposition
+        // as one withdrawn at open. Settlement checks the attempt again.
+        match acted {
             Ok(stamp) => Ok(answer(token, attempt, stamp, intake)),
             Err(refused) => self.refused(token.job(), attempt, refused),
         }
@@ -291,9 +305,9 @@ impl<P: JobProgram> Inner<P> {
     /// Answers `refused`, first ending the job when its authority no longer
     /// stands.
     fn refused<R>(&self, job: JobId, attempt: &Attempt, refused: Error) -> Result<R, Error> {
-        if matches!(refused, Error::RefusedAuthority) {
+        if refused.withdrawn() {
             self.refuse(job, attempt)?;
         }
-        Err(refused)
+        Err(refused.worker_refusal())
     }
 }

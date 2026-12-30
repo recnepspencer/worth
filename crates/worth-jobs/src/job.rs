@@ -4,9 +4,44 @@
 use std::time::Duration;
 
 use worth_query_decl::{WorthAction, WorthBinaryValue};
-use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
+use worth_query_host::{
+    Derivation, Domain, EntityId, GrantTarget, PrincipalId, PurposeId, StagedBlobId, Timestamp,
+};
+use worth_value::encode_column;
 
 use crate::Error;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
+#[worth(namespace = "worth.jobs.blob")]
+pub struct JobBlob {
+    handle: [u8; 32],
+}
+
+impl JobBlob {
+    pub(crate) fn of(ticket: StagedBlobId) -> Result<Self, Error> {
+        Ok(Self {
+            handle: Derivation::new(Domain::Effect)
+                .fixed(b"worth.jobs.upload\0")
+                .fixed(encode_column(&ticket)?.as_bytes())
+                .finish(),
+        })
+    }
+}
+
+/// Only the tickets registered by this attempt, read by the admitting draft.
+pub struct JobBlobs(pub(crate) Vec<StagedBlobId>);
+
+impl JobBlobs {
+    /// Resolve a worker descriptor for this draft's `attach_blob`.
+    pub fn resolve(&self, blob: JobBlob) -> Result<StagedBlobId, Error> {
+        for &ticket in &self.0 {
+            if JobBlob::of(ticket)? == blob {
+                return Ok(ticket);
+            }
+        }
+        Err(Error::LeaseRefused)
+    }
+}
 
 /// Fraction of the current attempt completed, in hundredths of a percent.
 // v2-guard: plain-data
@@ -46,13 +81,23 @@ pub trait WorthJob: 'static {
     const MAX_DOWNLOAD_CHUNK_BYTES: usize = 1 << 20;
     /// Per-upload limit. Zero disables uploads.
     const MAX_BLOB_CHUNK_BYTES: usize = 0;
-    /// What the worker is given. It identifies the job: two jobs of one
-    /// kind on one branch with equal inputs and attachment versions are the same job.
+    /// What the worker is given. Equal questions may be asked independently.
     type Input: WorthBinaryValue + Clone + Send + 'static;
     /// What the worker returns.
     type Output: WorthBinaryValue + Send + 'static;
     /// The declared action that admits a result.
     type Admit: WorthAction;
+
+    /// Pure structural validation under the attempt's budget. Inspect only
+    /// the dispatched question, proposed value and this attempt's custody.
+    fn admit_answer(
+        _question: &Self::Input,
+        _value: &Self::Output,
+        _parts: &crate::JobBlobs,
+        _work: &worth_query_host::Work,
+    ) -> Result<(), Error> {
+        Ok(())
+    }
 }
 
 /// Attempt budgets including in-flight uploads and lease renewals.

@@ -29,6 +29,7 @@ pub(crate) struct Edits {
     pub(crate) reader: Reader,
     pub(crate) edits: Vec<PublicationEdit>,
     pub(crate) expected: Vec<(EntityId, Option<Stamp>)>,
+    pub(crate) effects: Vec<worth_relational::EffectFence>,
     pub(crate) commit_writes: Vec<PublicationWrite>,
 }
 #[derive(Clone, Debug)]

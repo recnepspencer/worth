@@ -307,7 +307,10 @@ impl Staging {
     }
 
     pub fn status(&self, job: JobId) -> Test<worth_jobs::JobStatus> {
-        Ok(self.w.jobs.status(job)?)
+        Ok(self
+            .w
+            .jobs
+            .status(&self.w.home.session(self.w.people.ana)?, job)?)
     }
 }
 

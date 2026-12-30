@@ -51,6 +51,42 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
         self.inner.settle_uploads(tickets)
     }
 
+    pub(crate) fn admission_work(&self) -> crate::Work {
+        self.inner.core.admission_work()
+    }
+
+    /// The asking row for the next dispatch. Distinct action births and
+    /// separate ordinals in the same action are independent of input bytes.
+    pub fn effect_row(&self) -> ([u8; 32], Option<PurposeId>, crate::CommitId) {
+        let (_, ordinal) = self.effect_origin();
+        let row = worth_id::Derivation::new(worth_id::Domain::Effect)
+            .fixed(b"worth.effect.row\0")
+            .fixed(&self.inner.tx.distinction())
+            .u64(u64::from(self.inner.core.rel.epoch().get()))
+            .u64(ordinal)
+            .finish();
+        (
+            row,
+            self.inner.view.audience().purpose(),
+            self.inner.tx.base_head(),
+        )
+    }
+
+    /// Judge the question inside this attempt, retaining its origin for
+    /// retry and its audience for the final publication fence.
+    pub fn require_effect_question(
+        &mut self,
+        question: crate::EffectQuestion,
+    ) -> Result<(), Error> {
+        let core = self.inner.core;
+        let fence = self
+            .inner
+            .tx
+            .effect_fence(question, core.now()?, &core.admission_work())?;
+        self.inner.tx.require_effect_fence(fence);
+        Ok(())
+    }
+
     /// Branch and zero-based position of the next dispatch in this commit.
     #[inline]
     pub fn effect_origin(&self) -> (BranchId, u64) {

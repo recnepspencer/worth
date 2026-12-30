@@ -59,7 +59,7 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
     deny(&s, branch)?;
     assert!(matches!(
         s.complete::<Render>(&second, 7),
-        Err(Error::RefusedAuthority)
+        Err(Error::JobEnded)
     ));
     Ok(())
 }
@@ -136,14 +136,14 @@ fn lost_access_and_deletion_refuse_identically_even_after_name_reuse() -> Test {
         let token = s.w.jobs.verify(&signed)?;
         assert!(matches!(
             s.w.jobs.heartbeat(&token, None),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
         assert!(matches!(
             s.w.jobs.upload::<Render>(&token, b"lost"),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
         let result = s.complete::<Render>(&signed, 8);
-        assert!(matches!(result, Err(Error::RefusedAuthority)), "{result:?}");
+        assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
         assert!(s.pages_on(current)?.is_empty());
         assert!(s.pages_on(MAIN)?.is_empty());
     }
@@ -246,11 +246,11 @@ fn deleted_job(issued: bool) -> Test {
     if let Some(token) = active {
         assert!(matches!(
             s.w.jobs.heartbeat(&token, None),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
         assert!(matches!(
             s.w.jobs.upload::<Render>(&token, b"withdrawn"),
-            Err(Error::RefusedAuthority)
+            Err(Error::JobEnded)
         ));
     }
     s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
@@ -259,11 +259,10 @@ fn deleted_job(issued: bool) -> Test {
         s.w.home.effects().effect(id)?.state(),
         worth_query_host::EffectState::Cancelled
     );
-    let status = s.status(job)?;
-    assert!(
-        matches!(status, JobStatus::RefusedAuthority { .. }),
-        "{status:?}"
-    );
+    assert!(matches!(
+        s.w.jobs.status(&s.session(s.w.people.ana)?, job),
+        Err(Error::UnknownJob)
+    ));
     Ok(())
 }
 

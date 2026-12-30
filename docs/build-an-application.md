@@ -3836,8 +3836,11 @@ The Home owner calls `home.fork_feature(&session, "design")?` and
 `session.branches().switch(branch)?` before the normal enqueue action.
 The source must permit the fork and already support dispatch. Give this
 authority only to a branch trusted with external effects and shared keyed
-records. Ordinary forks remain previews. Job identity is per branch,
-kind and input. Use `JobId::of::<J>(branch, &input)?` for lookup.
+records. Ordinary forks remain previews. Job identity binds the branch, kind and asking row.
+Keep the ID returned by enqueue. Asking again creates a fresh ID even for
+equal input. Use `jobs.status(&viewer, job)?` and `jobs.watch(job, &viewer,
+wake)?` as the requester with current read and entry rights on the origin.
+Other viewers receive `UnknownJob` for either operation.
 
 The worker's agent needs `Enter` and `Read` on that branch for the job's
 purpose. The signed lease exposes `origin()`. Direct admission writes
@@ -3864,12 +3867,12 @@ let source = worth_query_host::EffectField::new(document, Document::DATA);
 let job = worth_jobs::enqueue_with_inputs::<Solve>(draft, &input, options, &[source])?;
 ```
 
-Keep the returned job ID. It commits to the ordered fields and their content
-digests. Replacing an attachment changes the ID for a new request. Retries
-of the original job keep the original bytes. Enqueue requires the requester
-and the agent acting for the job's purpose to see the source. Clearing the
-field leaves the original bytes available to the job. Deleting the source
-row or withdrawing access stops subsequent reads.
+The requester and the agent acting for the job's purpose must both see
+the source. Changing or clearing a bound field retires the request even
+if you restore its original bytes. Workers receive `JobEnded` on a
+withdrawn question. Direct admission checks the origin through publication.
+Landing a staged result checks both origin history and the resolved merge
+under current authority, even after the worker lease expires.
 
 The worker receives `LeasedJob::blobs` in declaration order. Pass one handle
 to `jobs.download::<Solve>(&token, handle, offset, length)?` for bytes and

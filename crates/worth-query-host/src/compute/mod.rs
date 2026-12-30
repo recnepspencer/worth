@@ -81,6 +81,17 @@ fn check_stop(work: &Work) -> Result<(), Error> {
 }
 
 impl Core {
+    pub(crate) fn admission_work(&self) -> Work {
+        self.config
+            .engine
+            .worker_pool()
+            .issue_root_work(
+                self.config.execution.managed_jobs,
+                CancellationSource::new().token(),
+            )
+            .reporting(&self.lowered.settlement.helpers)
+    }
+
     /// The work of one merge review. No caller holds a job to charge it to,
     /// so the home's merge review ceiling bounds it.
     pub(crate) fn review_work(&self) -> Work {
@@ -142,5 +153,19 @@ impl<P> JobContext<'_, P> {
     /// Charges `units` of work and `bytes` of memory to the job's budget.
     pub fn charge(&self, units: u64, bytes: u64) -> Result<(), Error> {
         Ok(self.work.charge(units, ChargedBytes::new(bytes))?)
+    }
+}
+
+impl<P: worth_query_decl::WorthProgram, A> crate::Draft<'_, P, A> {
+    /// Run structural admission under the home's managed job ceiling.
+    /// A swallowed stop still outranks the checker result.
+    pub fn check_admission<E: From<Error>>(
+        &self,
+        check: impl FnOnce(&crate::Work) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let work = self.admission_work();
+        let answer = check(&work);
+        check_stop(&work)?;
+        answer
     }
 }

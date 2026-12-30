@@ -56,7 +56,7 @@ fn a_suspension_cut_off_between_the_homes_converges_when_called_again() -> Test 
         );
         let refused = w.complete::<SyncOrder>(&lease, 1, 1);
         assert!(
-            matches!(refused, Err(Error::RefusedAuthority)),
+            matches!(refused, Err(Error::JobEnded)),
             "sync {k}: {refused:?}"
         );
         w.token(&ship, 9)?;

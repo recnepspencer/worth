@@ -53,6 +53,7 @@ mod ingress;
 mod intake_records;
 mod job;
 mod job_quarantine;
+
 mod lease;
 mod outbound;
 mod plugin;
@@ -84,6 +85,7 @@ pub use job::{
     AdmissionMode, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy, WorthJob,
     MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
 };
+pub use job::{JobBlob, JobBlobs};
 pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
 pub use plugin::{
@@ -91,7 +93,6 @@ pub use plugin::{
     PluginManifestSpec, PluginProgram, PluginRecord, PluginSection, PluginSession, PluginState,
     SectionSchema, VerifiedPluginManifest, WebhookRouteSpec,
 };
-pub use record::uploads::{JobBlob, JobBlobs};
 pub use record::{IntakeDisposition, JobId, JobRun, JobStatus};
 pub use serve::LeasedJob;
 pub use staging::Intakes;

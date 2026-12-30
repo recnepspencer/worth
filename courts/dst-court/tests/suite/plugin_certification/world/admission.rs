@@ -68,7 +68,7 @@ impl AdmissionWorld for Shopfront {
         let goes_around = match (self.plugin, answer) {
             (_, Ok(_)) => false,
             (Plugin::Zombie, Err(Error::LeaseExpired | Error::StaleAttempt)) => true,
-            (Plugin::Usurper, Err(Error::RefusedAuthority)) => true,
+            (Plugin::Usurper, Err(Error::JobEnded)) => true,
             (Plugin::CrossFork, Err(Error::LeaseRefused)) => true,
             (_, Err(_)) => false,
         };

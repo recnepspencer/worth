@@ -11,6 +11,18 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("jobs: skip landing applicability", "job_admission", "job_admission.rs",
+     "if !origin || !candidate || !authority || !live {", "if (!landing && (!origin || !candidate)) || !authority || !live {"),
+    ("jobs: demand expired transport at landing", "job_admission", "job_admission.rs",
+     "else if !landing && !transport", "else if !transport"),
+    ("jobs: distinguish retired from cancelled", "job_admission", "job_admission.rs",
+     "if !origin || !candidate || !authority || !live {\n            JobDecision::JobEnded",
+     "if !origin || !candidate { JobDecision::UnknownJob } else if !authority || !live {\n            JobDecision::JobEnded"),
+    ("jobs: disclose foreign status", "job_admission", "job_admission.rs",
+     "if present && requester && access", "if present"),
+    ("jobs: reuse the old asking row", "job_admission", "job_admission.rs",
+     "body { (branch, destination, operation, row) }",
+     "body { (branch, destination, operation, [0u8; 32]) }"),
     ("codec: span end overflows past the input", "value_codec", "mod.rs",
      "if at <= total && length <= total - at {", "if at <= total {"),
     ("codec: forged count admitted beyond the remaining bytes", "value_codec", "mod.rs",

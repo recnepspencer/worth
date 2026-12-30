@@ -81,6 +81,7 @@ impl Edits {
         let RootDelta::Transaction { ops, writes, .. } = delta else {
             return Err(Error::Corrupt("incarnation in ref transaction"));
         };
+        limits.effects.extend_from_slice(&self.effects);
         self.enter(home, root, target, limits)?;
         self.expected_stand(home, root, target, limits)?;
         let principal = self.reader.principal();

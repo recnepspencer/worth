@@ -29,6 +29,12 @@ M = "MonotonicIngress.lean"
 Q = "StagingQuarantine.lean"
 F = "FencedAdmission.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("leave intake unsettled", F, "then (true, true, true)", "then (true, true, false)"),
+    ("ignore intermediate retirement", F, "f.history.all id &&", "true &&"),
+    ("judge the intake", F, "&& f.candidate &&", "&& f.intake &&"),
+    ("drop authority", F, "&& f.authority", "&& true"),
+    ("require expired transport", F, "waiting && approved", "_transport && waiting && approved"),
+    ("omit merge check", F, "approved && applicable f", "approved && true"),
     ("extensions unsigned", S8, ":= (body, extension)", ":= (body, ([] : List UInt8))"),
     ("cross-branch admission", F, " && lease.origin == lease.target_branch", ""),
     ("completion after cancellation", F, "  run.running && run.attempt", "  true && run.attempt"),

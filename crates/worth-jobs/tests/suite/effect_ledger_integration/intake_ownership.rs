@@ -183,7 +183,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
         })?;
         Ok(())
     })?;
-    let JobStatus::Quarantined { branch, .. } = jobs.status(job)? else {
+    let JobStatus::Quarantined { branch, .. } = jobs.status(&req, job)? else {
         return Err("expected Quarantined job".into());
     };
 
@@ -213,10 +213,15 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
     let err = job_intakes.reject(SHARED_POLICY, &rev, branch_id);
     assert!(matches!(err, Err(Error::UnknownIntake)), "{err:?}");
     assert_eq!(job_intakes.open_intakes(SHARED_POLICY)?.len(), 2);
-    assert!(matches!(jobs.status(job)?, JobStatus::Quarantined { branch: b, .. } if b == branch));
+    assert!(
+        matches!(jobs.status(&req, job)?, JobStatus::Quarantined { branch: b, .. } if b == branch)
+    );
 
     job_intakes.reject(SHARED_POLICY, &rev, branch)?;
-    assert!(matches!(jobs.status(job)?, JobStatus::IntakeSettled { .. }));
+    assert!(matches!(
+        jobs.status(&req, job)?,
+        JobStatus::IntakeSettled { .. }
+    ));
     hook_intakes.reject(SHARED_POLICY, &rev, branch_id)?;
     assert!(job_intakes.open_intakes(SHARED_POLICY)?.is_empty());
     Ok(())

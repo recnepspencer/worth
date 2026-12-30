@@ -28,28 +28,35 @@ impl Quarantine {
         let Some(job) = self.active_job else {
             return Ok("none");
         };
-        Ok(match self.desk.w.jobs.status(job)? {
-            JobStatus::Quarantined { .. } => "waiting",
-            JobStatus::IntakeSettled {
-                disposition: IntakeDisposition::Landed { .. },
-                ..
-            } => "landed",
-            JobStatus::IntakeSettled {
-                disposition: IntakeDisposition::Rejected { .. },
-                ..
-            } => "rejected",
-            JobStatus::Pending
-            | JobStatus::Running { .. }
-            | JobStatus::Cancelling { .. }
-            | JobStatus::Cancelled { .. }
-            | JobStatus::Completed { .. }
-            | JobStatus::IntakeSettled {
-                disposition: IntakeDisposition::Waiting,
-                ..
-            }
-            | JobStatus::RefusedAuthority { .. }
-            | JobStatus::DeadLettered { .. } => "none",
-        })
+        Ok(
+            match self
+                .desk
+                .w
+                .jobs
+                .status(&self.desk.w.home.session(self.desk.w.people.ana)?, job)?
+            {
+                JobStatus::Quarantined { .. } => "waiting",
+                JobStatus::IntakeSettled {
+                    disposition: IntakeDisposition::Landed { .. },
+                    ..
+                } => "landed",
+                JobStatus::IntakeSettled {
+                    disposition: IntakeDisposition::Rejected { .. },
+                    ..
+                } => "rejected",
+                JobStatus::Pending
+                | JobStatus::Running { .. }
+                | JobStatus::Cancelling { .. }
+                | JobStatus::Cancelled { .. }
+                | JobStatus::Completed { .. }
+                | JobStatus::IntakeSettled {
+                    disposition: IntakeDisposition::Waiting,
+                    ..
+                }
+                | JobStatus::RefusedAuthority { .. }
+                | JobStatus::DeadLettered { .. } => "none",
+            },
+        )
     }
 
     pub(super) fn call(&mut self, call: Staged) -> Test<(&'static str, usize, &'static str)> {

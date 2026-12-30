@@ -83,7 +83,10 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let job = message.job();
     let record = inner.home.effects().effect(effect)?;
     let inputs = record.intent().payload.inputs();
-    if job != crate::JobId::of::<J>(send.origin(), message.input())?.bind(inputs) {
+    if !inner
+        .run(job)?
+        .matches_dispatch::<J>(job, message.input())?
+    {
         return Ok(DriverOutcome::Failed);
     }
     let issued = inner.issue(
@@ -133,9 +136,9 @@ fn reconcile<P: JobProgram, J: WorthJob>(
     message: &JobDispatch<J>,
 ) -> Result<ReconcileOutcome, Error> {
     let (generation, job) = (probe.through_generation(), message.job());
-    if job
-        != crate::JobId::of::<J>(probe.origin(), message.input())?
-            .bind(probe.intent().payload.inputs())
+    if !inner
+        .run(job)?
+        .matches_dispatch::<J>(job, message.input())?
     {
         return Ok(ReconcileOutcome::ProvenNotExecuted);
     }

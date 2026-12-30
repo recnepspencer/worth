@@ -12,6 +12,7 @@ mod class_owner;
 mod commit_meta;
 mod diff;
 mod diff_scope;
+mod effect_line;
 mod fields;
 mod footprint;
 mod selected;
