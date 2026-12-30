@@ -8,7 +8,16 @@ use worth_authz::Audience;
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
-type Inspect = dyn Fn(ReadView, EntityId, &Work) -> Result<StandingVerdict, Error> + Send + Sync;
+/// Evidence disclosed by the answer walk on the settled destination.
+// v2-guard: plain-data
+pub struct FamilyOwner {
+    pub standing: StandingVerdict,
+    pub supplied: bool,
+    pub directory_empty: bool,
+}
+
+type Inspect =
+    dyn Fn(ReadView, EntityId, &Work) -> Result<Option<FamilyOwner>, Error> + Send + Sync;
 
 /// The part tables' owner and payload aspects and the installed answer walk.
 pub struct FamilyCustody {
@@ -19,7 +28,7 @@ pub struct FamilyCustody {
 impl FamilyCustody {
     pub fn new(
         parts: BTreeMap<TableId, (SchemaAspectId, SchemaAspectId)>,
-        inspect: impl Fn(ReadView, EntityId, &Work) -> Result<StandingVerdict, Error>
+        inspect: impl Fn(ReadView, EntityId, &Work) -> Result<Option<FamilyOwner>, Error>
             + Send
             + Sync
             + 'static,
@@ -87,8 +96,10 @@ impl FamilyCustody {
         let actor = actor.ok_or(Error::ReleaseUnavailable)?;
         let view = tx.family_view(snapshot, actor)?;
         for owner in owners {
-            let standing = (self.inspect)(view.with_deadlines(None), owner, work)?;
-            if !crate::kernel::release_family(standing) {
+            let found = (self.inspect)(view.with_deadlines(None), owner, work)?
+                .ok_or(Error::AskedThenChanged)?;
+            if !crate::kernel::release_family(found.standing, found.supplied, found.directory_empty)
+            {
                 return Err(Error::AskedThenChanged);
             }
         }

@@ -170,10 +170,20 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// Only positive evidence of retirement or expiry permits removal.
-    pub(crate) fn release_family(standing: StandingVerdict) -> (ok: bool);
-    ensures { ok == (standing == StandingVerdict::Retired || standing == StandingVerdict::Expired), }
-    body { matches!(standing, StandingVerdict::Retired | StandingVerdict::Expired) }
+    /// A published family keeps its tiles until retirement or expiry.
+    /// Reverting publication can instead restore the empty open question.
+    pub(crate) fn release_family(standing: StandingVerdict, supplied: bool, directory_empty: bool) -> (ok: bool);
+    ensures {
+        ok == ((supplied && (standing == StandingVerdict::Retired || standing == StandingVerdict::Expired))
+            || (!supplied && directory_empty && standing == StandingVerdict::Current)),
+    }
+    body {
+        if supplied {
+            matches!(standing, StandingVerdict::Retired | StandingVerdict::Expired)
+        } else {
+            directory_empty && matches!(standing, StandingVerdict::Current)
+        }
+    }
 }
 
 verus_fn! {

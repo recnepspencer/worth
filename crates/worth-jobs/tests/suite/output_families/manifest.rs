@@ -298,3 +298,25 @@ fn a_merge_can_retire_an_answer_and_release_its_tile_together() -> Test {
     assert!(pin.row(pin.part_ref::<Tile>(id, 2)?)?.data.is_some());
     Ok(())
 }
+
+#[test]
+fn reverting_publication_restores_the_open_question_without_its_tiles() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let published = writer.branch_head()?.head();
+    let before = writer.pin()?;
+    require_family(&before, id)?;
+    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    writer.branches().revert_commit(published)?;
+    let reverted = writer.pin()?;
+    assert!(matches!(
+        reverted.standing(id)?,
+        Some(worth_query_host::Standing::Open)
+    ));
+    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
+    require_family(&before, id)?;
+    Ok(())
+}

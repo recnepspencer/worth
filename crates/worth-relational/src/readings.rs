@@ -4,7 +4,7 @@
 mod answer_line;
 mod family;
 pub use answer_line::{AnswerLine, CheckedPrefix, LineKey, LineSettled, LineStep};
-pub use family::FamilyCustody;
+pub use family::{FamilyCustody, FamilyOwner};
 mod branch;
 mod effect_line;
 pub use effect_line::EffectEvidence;

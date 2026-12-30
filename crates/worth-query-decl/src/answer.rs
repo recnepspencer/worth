@@ -5,8 +5,7 @@ use crate::{
     EntityRef, ProducerRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthRecipe,
 };
 use std::marker::PhantomData;
-use worth_id::EntityId;
-use worth_value::{ColumnReader, ColumnWriter, TypeFingerprint, Value};
+use worth_value::{TypeFingerprint, Value};
 
 /// Evidence is issued only by the asking transaction. It has no public
 /// constructor, field codec, or writable field handle.
@@ -140,26 +139,15 @@ where
 
 /// A typed citation in an approval case. Its codec carries only the row
 /// identity. Every evaluation resolves it under the reader's disclosure,
-/// including citations decoded from storage.
+/// including citations decoded from storage. Keep citations in named
+/// fields, each required or optional. There is deliberately no binary
+/// codec that could hide one inside an opaque collection or composite.
 pub struct AnswerRef<A: WorthAnswer>(EntityRef<A>);
 
 impl<A: WorthAnswer> Copy for AnswerRef<A> {}
 impl<A: WorthAnswer> Clone for AnswerRef<A> {
     fn clone(&self) -> Self {
         *self
-    }
-}
-
-impl<A: WorthAnswer> WorthBinaryValue for AnswerRef<A> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.answer_ref", 1)
-        .__derived_field("answer", EntityRef::<A>::FINGERPRINT);
-    const MIN_WIRE_BYTES: usize = EntityId::MIN_WIRE_BYTES;
-
-    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
-        out.write(&self.0)
-    }
-    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
-        Ok(Self(input.read()?))
     }
 }
 
@@ -172,7 +160,8 @@ impl<A: WorthAnswer> FieldType for AnswerRef<A> {
     const ANSWER_REF: bool = true;
     const REFERENCE_TARGET: Option<std::any::TypeId> = EntityRef::<A>::REFERENCE_TARGET;
     const SHAPE: FieldShape = EntityRef::<A>::SHAPE;
-    const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
+    const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.answer_ref", 1)
+        .__derived_field("answer", EntityRef::<A>::FINGERPRINT);
 
     fn to_value(self) -> Result<Value, Error> {
         self.0.to_value()

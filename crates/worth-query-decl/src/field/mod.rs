@@ -325,7 +325,13 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
 }
 
 impl<T: FieldType> FieldType for Option<T> {
-    const ANSWER_REF: bool = T::ANSWER_REF;
+    const ANSWER_REF: bool = {
+        assert!(
+            !T::ANSWER_REF || !T::SHAPE.is_optional(),
+            "a citation field must be AnswerRef<A> or Option<AnswerRef<A>>"
+        );
+        T::ANSWER_REF
+    };
     const REFERENCE_TARGET: Option<std::any::TypeId> = if T::SHAPE.is_optional() {
         None
     } else {

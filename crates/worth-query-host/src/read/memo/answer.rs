@@ -412,9 +412,11 @@ impl crate::home::Core {
                         work.first_stop()
                             .map_or(worth_relational::Error::ReleaseUnavailable, Into::into)
                     })?;
-                    Ok(found
-                        .filter(|answer| answer.asking.value.is_some())
-                        .map_or(StandingVerdict::ForeignLine, |answer| answer.verdict))
+                    Ok(found.map(|answer| worth_relational::FamilyOwner {
+                        standing: answer.verdict,
+                        supplied: answer.asking.value.is_some(),
+                        directory_empty: answer.asking.family.as_bytes().is_empty(),
+                    }))
                 },
             ))?;
         Ok(())
