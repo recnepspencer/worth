@@ -4,6 +4,7 @@ use super::{Catalog, DerivedDecl, DerivedOutput, IndexDecl, Schema, SchemaBuilde
 use crate::schema::ProducerDefect;
 use crate::Error;
 use std::sync::Arc;
+use worth_authz::{Disclosure, FieldAccess, RowRef};
 use worth_id::{usize_to_u64, Derivation, SchemaAspectId, TableId};
 use worth_value::Value;
 
@@ -27,15 +28,21 @@ impl Schema {
             .ok_or(Error::Schema("missing reduction binding"))
     }
 
-    pub(crate) fn signed_sources(
+    /// Every reduction source is a scalar on a co-disclosed child.
+    /// Check its policy at the owner before even probing an empty bucket.
+    pub(crate) fn observes_sources(
         &self,
-        aspect: SchemaAspectId,
-    ) -> Result<[SchemaAspectId; 3], Error> {
-        let sources = self.reduction(aspect)?.signed_sources()?;
-        if self.aspect(aspect)?.policies() != [worth_authz::FieldPolicy::Open; 3] {
-            return Err(Error::Schema("a staged reduction must be open"));
+        rights: &Disclosure<'_>,
+        owner: RowRef,
+        sources: &[SchemaAspectId],
+    ) -> Result<bool, Error> {
+        for &source in sources {
+            let access = rights.row(owner, &self.aspect(source)?.shape())?;
+            if access.field_access(0) != FieldAccess::Observed {
+                return Ok(false);
+            }
         }
-        Ok(sources)
+        Ok(true)
     }
 }
 

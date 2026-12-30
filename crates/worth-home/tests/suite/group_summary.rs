@@ -25,13 +25,17 @@ const MEMO: SchemaAspectId = SchemaAspectId::new(13);
 pub(super) const SUM: SchemaAspectId = SchemaAspectId::new(14);
 
 pub(super) fn builder() -> SchemaBuilder {
+    priced(FieldPolicy::Open)
+}
+
+fn priced(policy: FieldPolicy) -> SchemaBuilder {
     let mut b = CELLS
         .declare(Schema::builder().table(SHEET).table(CELL))
         .policy(CELLS.inherited(RebacPolicy::new()));
-    for field in [OWNER, BUCKET, PRICE, MEMO] {
+    for field in [OWNER, BUCKET, MEMO] {
         b = b.aspect(AspectDecl::field(field, CELL, FieldPolicy::Open));
     }
-    b
+    b.aspect(AspectDecl::field(PRICE, CELL, policy))
 }
 
 pub(super) struct Amount;

@@ -85,3 +85,54 @@ fn private_terminals_and_children_change_neither_pages_nor_confined_work() {
     assert_eq!(public.1, 1);
     assert_eq!(world(true), public);
 }
+
+#[test]
+fn absent_and_hidden_substituted_terminals_have_identical_pages() {
+    let world = |exists: bool| {
+        let home = open(&RamDisk::new(), &Arc::default());
+        let who = principal(&home, "writer", EDITOR);
+        grant(&home, ("supplier", who), EDITOR, GrantTarget::Scope(DENIED));
+        let writer = home.session(who).unwrap();
+        let reader = home
+            .session(principal(&home, "reader", &[Ability::Read]))
+            .unwrap();
+        let target = edit(&writer, |d| {
+            d.in_scope(DENIED).insert(Container { size: 2 })
+        });
+        if !exists {
+            edit(&writer, |d| d.delete(target));
+        }
+        let view = edit(&writer, |d| {
+            let container = d.insert(Container { size: 1 })?;
+            let root = d.insert(Root {
+                container,
+                substitute: Some(target),
+            })?;
+            d.insert(Step {
+                container,
+                offset: 5,
+                cost: 0,
+            })?;
+            d.insert(View { root })
+        });
+        let page = |s: &Session<Tree>| {
+            s.pin()
+                .unwrap()
+                .pairs_of::<Show>(view)
+                .unwrap()
+                .complete()
+                .map(|hits| {
+                    hits.into_iter()
+                        .flat_map(|hit| hit.decode().unwrap().offset.to_le_bytes())
+                        .collect::<Vec<_>>()
+                })
+        };
+        if exists {
+            assert_eq!(page(&writer).unwrap(), 5_i64.to_le_bytes());
+        }
+        page(&reader).unwrap()
+    };
+    let hidden = world(true);
+    assert!(hidden.is_empty());
+    assert_eq!(world(false), hidden);
+}

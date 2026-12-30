@@ -4,7 +4,7 @@ error[E0080]: evaluation panicked: component relations require same_partition
 15 | #[derive(WorthComponents)]
    |          ^^^^^^^^^^^^^^^ evaluation of `<Zone as worth_query_decl::WorthSubject>::GROUP` failed inside this call
    |
-note: inside `ComponentJoin::relation::<Bin, Lane>`
+note: inside `worth_query_decl::group::<impl ComponentJoin>::relation::<Bin, Lane>`
   --> $RUST/core/src/panic.rs
    |
    = note: the failure occurred here

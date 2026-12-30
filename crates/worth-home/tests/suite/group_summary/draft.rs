@@ -181,6 +181,37 @@ fn class_and_destination_must_be_disclosed_by_committed_facts() {
 }
 
 #[test]
+fn a_move_requires_access_to_the_leaf_at_both_placements() {
+    let schema = super::priced(worth_authz::FieldPolicy::Sensitive)
+        .reduction(super::measure("bank.cent"))
+        .build()
+        .unwrap();
+    let home = super::open(&RamDisk::new(), schema, &super::clock());
+    let owner = home
+        .act(MAIN, |tx| {
+            let owner = tx.create_owner(SHEET, SCOPE)?;
+            insert(tx, owner, 7, -12)?;
+            Ok(owner)
+        })
+        .unwrap()
+        .0;
+    let who = principal(2);
+    let row: &[Ability] = &[Ability::Read, Ability::Write];
+    let field: &[Ability] = &[Ability::Read, Ability::Write, Ability::ReadSensitive];
+    for (before, after, expected) in [
+        (row, field, Err(Error::ReductionWithheld)),
+        (field, row, Err(Error::ReductionWithheld)),
+        (field, field, Ok((1, -12))),
+    ] {
+        admit(&home, who, SCOPE, before);
+        admit(&home, who, HIDDEN, after);
+        let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
+        tx.move_scope(owner, HIDDEN).unwrap();
+        assert_eq!(tx.group_total(SUM, owner, 7), expected);
+    }
+}
+
+#[test]
 fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     let (home, owner) = setup(&RamDisk::new());
     let hidden = home

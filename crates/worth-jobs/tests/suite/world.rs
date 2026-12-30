@@ -182,6 +182,7 @@ worth_program! {
     records: [JobRun],
     queries: [Renderings,Fields,Tiles],
     actions: [Request, Edit],
+    policies: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed],
     producers: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,

@@ -64,9 +64,10 @@ mod filter;
 mod fold;
 pub use fold::{FoldDecl, FoldRegistry, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 mod group;
+pub use decl::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use group::{
-    ComponentDecl, ComponentEnd, ComponentJoin, ComponentRef, GroupDecl, GroupField, GroupKey,
-    GroupRef, MemberAddress, WorthComponents, WorthGroup, WorthSubject,
+    ComponentEnd, ComponentRef, GroupField, GroupKey, GroupRef, MemberAddress, WorthComponents,
+    WorthGroup,
 };
 mod handles;
 mod invariant;

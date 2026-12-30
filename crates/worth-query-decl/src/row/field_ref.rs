@@ -51,10 +51,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     pub const fn group_position(self) -> u16 {
         if let Some(field) = declared_field::<R>(self.index) {
             let shape = field.shape();
-            assert!(
-                matches!(shape.policy(), crate::FieldPolicy::Open),
-                "a group key must be open"
-            );
+            assert!(shape.policy().is_open(), "a group key must be open");
             assert!(!shape.is_optional(), "a group key must be non-optional");
             assert!(
                 shape.is_key() && shape.kind().is_ordered(),

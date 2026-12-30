@@ -15,6 +15,12 @@ use worth_query_host::{
 pub struct Warehouse {
     pub reorder: i64,
 }
+#[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
+#[worth(abilities = "stock.permissions")]
+pub enum StockRights {
+    Audit,
+}
+
 #[derive(WorthSchema)]
 #[worth(entity="stock.movement",disclosed_with=Warehouse,via=warehouse)]
 pub struct Movement {
@@ -26,6 +32,8 @@ pub struct Movement {
     pub until: Option<worth_query_decl::Timestamp>,
     #[worth(sensitive)]
     pub unit_cost_cents: i64,
+    #[worth(capability = StockRights::Audit)]
+    pub adjustment: i64,
 }
 
 #[derive(WorthGroup)]
@@ -43,6 +51,10 @@ pub struct OnHand;
 #[derive(WorthReduction)]
 #[worth(reduction="stock.value",group=ByBin,leaf(Movement::UNIT_COST_CENTS),summary=ExactSum<i64>)]
 pub struct StockValue;
+
+#[derive(WorthReduction)]
+#[worth(reduction="stock.adjustments",group=ByBin,leaf(Movement::ADJUSTMENT),summary=ExactSum<i64>)]
+pub struct Adjustments;
 
 // A noncommutative summary exposes both levels of the ordering contract.
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -107,7 +119,7 @@ pub struct Post {}
 
 worth_query_decl::worth_part! {
     pub struct Totals;
-    reductions:[OnHand,StockValue,Last,ReceiptCost],
+    reductions:[OnHand,StockValue,Last,ReceiptCost,Adjustments],
 }
 worth_program! {
     pub struct Inventory;
@@ -115,6 +127,7 @@ worth_program! {
     entities:[Warehouse,Movement],
     actions:[Post],
     parts:[Totals],
+    abilities:[StockRights],
     producers:[BelowReorder,OrderNeeded,ReorderBadge,Expensive,CostReading],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -167,6 +180,7 @@ fn insert(
             delta,
             until: None,
             unit_cost_cents: 50,
+            adjustment: -3,
         })
     })?
     .executed()?
@@ -320,6 +334,7 @@ pub struct Unlawful;
 worth_program! {
     pub struct Invalid;
     name:"stock.invalid",
+    abilities:[StockRights],
     entities:[Warehouse,Movement],
     reductions:[Unlawful],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
@@ -412,6 +427,7 @@ fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) ->
             delta: 1,
             until: Some(worth_query_host::Timestamp::from_unix_micros(end)),
             unit_cost_cents: 50,
+            adjustment: -3,
         })
     })?
     .executed()?;
@@ -460,4 +476,57 @@ fn chained_output_inherits_member_deadline_without_a_direct_reduction() -> Resul
         Some(Timestamp::from_unix_micros(1_000_002))
     );
     Ok(())
+}
+
+#[test]
+fn draft_hides_restricted_sums_even_for_an_empty_bucket() -> Result<(), Error> {
+    use worth_query_host::Ability;
+    let home = open(&RamDisk::new(), 2)?;
+    let (owner, warehouse) = setup(&home)?;
+    let clerk = home.session(principal(&home, "clerk", &[Ability::Read, Ability::Commit]))?;
+    let auditor = home.session(principal(
+        &home,
+        "auditor",
+        &[Ability::Read, Ability::Commit, StockRights::Audit.ability()],
+    ))?;
+    let read = |actor: &Session<Inventory>, adjustment: bool| {
+        actor
+            .act::<Post, _>(Run::Fresh, actor.principal(), None, |draft| {
+                let at = ByBin::of(warehouse, (7,));
+                if adjustment {
+                    draft.reduced::<Adjustments>(&at)
+                } else {
+                    draft.reduced::<StockValue>(&at)
+                }
+            })?
+            .executed()
+            .map(|(total, _)| total)
+    };
+    let check = |count, cost, adjustment| -> Result<(), Error> {
+        for observed in [
+            read(&clerk, false),
+            read(&clerk, true),
+            read(&owner, true),
+            read(&auditor, false),
+        ] {
+            assert!(
+                matches!(observed, Err(Error::Withheld { .. })),
+                "{observed:?}"
+            );
+        }
+        assert_eq!(read(&owner, false)?, (count, cost));
+        assert_eq!(read(&auditor, true)?, (count, adjustment));
+        Ok(())
+    };
+    check(0, 0, 0)?;
+    let entry = insert(&owner, warehouse, 1, 1)?;
+    check(1, 50, -3)?;
+    // Reverse both signs without changing any field the clerk can see.
+    owner
+        .act::<Post, _>(Run::Fresh, owner.principal(), None, |draft| {
+            draft.set(entry, Movement::UNIT_COST_CENTS, -50)?;
+            draft.set(entry, Movement::ADJUSTMENT, 3)
+        })?
+        .executed()?;
+    check(1, -50, 3)
 }

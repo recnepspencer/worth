@@ -129,7 +129,7 @@ fn existing(
         .get(slot)
         .ok_or(Error::Schema("missing reduction"))?
         .aspect();
-    let sources = schema.signed_sources(aspect)?;
+    let sources = schema.reduction(aspect)?.signed_sources()?;
     let class = schema
         .classes()
         .child(rule.table)

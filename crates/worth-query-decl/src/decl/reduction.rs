@@ -54,9 +54,7 @@ impl ReductionDecl {
                 || s.kind() == crate::ValueKind::Secret
                 || s.merge() == crate::MergeLaw::DeltaSum
                 || (self.keys.contains(&i) || self.order.contains(&i))
-                    && (!s.kind().is_ordered()
-                        || !s.is_key()
-                        || s.policy() != crate::FieldPolicy::Open)
+                    && (!s.kind().is_ordered() || !s.is_key() || !s.policy().is_open())
             {
                 return Err(invalid());
             }

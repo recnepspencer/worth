@@ -81,6 +81,18 @@ impl QuorumExpr {
         }
     }
 
+    /// Whether every way to meet the quorum requires a counted voter.
+    /// A merge never counts its lander. Empty conjunctions need no vote,
+    /// and an empty alternative provides no approval requirement.
+    pub fn requires_voter(self) -> bool {
+        match self {
+            Self::AtLeast { .. } | Self::Group { .. } | Self::BranchGroups { .. } => true,
+            Self::AllDistinct(clauses) => !clauses.is_empty(),
+            Self::All(clauses) => clauses.iter().any(|q| q.requires_voter()),
+            Self::Any(clauses) => !clauses.is_empty() && clauses.iter().all(|q| q.requires_voter()),
+        }
+    }
+
     /// Whether this rule needs the subject's commit authors.
     pub fn separates_authors(self) -> bool {
         match self {

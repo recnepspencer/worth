@@ -45,7 +45,7 @@ impl Tx {
         if owner.table() != plan.owner {
             return Err(Error::Schema("wrong group owner"));
         }
-        self.admit_group_owner(owner)?;
+        self.admit_group_owner(owner, &plan.sources)?;
         let group = (owner, bucket);
         let changes = plan.changes(self, Some(group))?;
         let probes = self.probes.get_mut();
@@ -198,22 +198,15 @@ impl Tx {
         result?
     }
 
-    fn admit_group_owner(&mut self, owner: EntityId) -> Result<(), Error> {
+    fn admit_group_owner(
+        &mut self,
+        owner: EntityId,
+        sources: &[SchemaAspectId],
+    ) -> Result<(), Error> {
         let actor = self.group_audience()?;
         let old = self.committed_placement(owner)?;
         let at = locate(&mut self.rows, owner)?.ok_or(Error::UnknownEntity(owner))?;
-        let destination = RowRef::new(owner, at.scope);
-        if let Some(original) = old {
-            let rows = [RowRef::new(owner, original.scope), destination];
-            if !self
-                .field_reader()?
-                .decide_rows(&rows)?
-                .into_iter()
-                .all(|visible| visible)
-            {
-                return Err(Error::UnknownEntity(owner));
-            }
-        } else {
+        if old.is_none() {
             // A negative base lookup alone conveys no authority. Require a
             // real placement and the same scope write proof as creation.
             admit_scope_write(self, actor, at.scope)?;
@@ -221,14 +214,32 @@ impl Tx {
         if !self.rows.contains(&presence_key(at, owner))? {
             return Err(Error::UnknownEntity(owner));
         }
-        Ok(())
+        let schema = self.schema.clone();
+        self.with_auth_facts(|facts| {
+            let rights =
+                Disclosure::at_head(Authorizer::new(facts, schema.policy()).access(actor)?);
+            for placement in old
+                .filter(|prior| prior.scope != at.scope)
+                .into_iter()
+                .chain([at])
+            {
+                let row = RowRef::new(owner, placement.scope);
+                if !rights.row(row, &RowShape::new([]))?.is_visible() {
+                    return Err(Error::UnknownEntity(owner));
+                }
+                if !schema.observes_sources(&rights, row, sources)? {
+                    return Err(Error::ReductionWithheld);
+                }
+            }
+            Ok(())
+        })?
     }
 }
 
 impl Projection {
     fn installed(schema: &Schema, aspect: SchemaAspectId) -> Result<(usize, Self), Error> {
         let slot = schema.group_slot(aspect)?;
-        let sources = schema.signed_sources(aspect)?;
+        let sources = schema.reduction(aspect)?.signed_sources()?;
         let table = schema.aspect(aspect)?.table();
         let class = schema
             .classes()

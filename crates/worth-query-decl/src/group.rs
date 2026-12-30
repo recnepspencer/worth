@@ -1,17 +1,10 @@
 //! Typed addresses for ordinary and managed producer subjects.
-use crate::{ClassChild, EntityDecl, EntityId, EntityRef, Error, FieldType, Value, WorthEntity};
+use crate::{
+    ClassChild, ComponentJoin, EntityId, EntityRef, Error, FieldType, GroupDecl, Value,
+    WorthEntity, WorthSubject,
+};
 use std::any::TypeId;
 use std::cmp::Ordering;
-
-/// A producer ranges over a row type or its occupied groups.
-// v2-guard: law-trait
-pub trait WorthSubject: 'static {
-    type Ref: Clone + Ord + Send + Sync + 'static;
-    type Input: WorthEntity;
-    const GROUP: Option<GroupDecl>;
-    #[doc(hidden)]
-    fn bind(owner: EntityId, key: &[Value]) -> Result<Self::Ref, Error>;
-}
 
 impl<E: WorthEntity> WorthSubject for E {
     type Ref = EntityRef<E>;
@@ -20,16 +13,6 @@ impl<E: WorthEntity> WorthSubject for E {
     fn bind(id: EntityId, _: &[Value]) -> Result<Self::Ref, Error> {
         EntityRef::new(id)
     }
-}
-
-/// One schema identity, shared by every producer over this group.
-// v2-guard: plain-data
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct GroupDecl {
-    pub name: &'static str,
-    pub owner: EntityDecl,
-    pub fields: &'static [u16],
-    pub components: Option<ComponentDecl>,
 }
 
 /// The typed address excludes incarnation. A pin resolves it in its own head.
@@ -219,25 +202,6 @@ impl<C: WorthComponents> MemberAddress for ComponentRef<C> {
             vec![Value::Entity(self.label.id())],
         ))
     }
-}
-
-/// Connectivity is independent of the payload of a member or link.
-// v2-guard: plain-data
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ComponentDecl {
-    pub prescribed: Option<u16>,
-    pub joins: &'static [ComponentJoin],
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ComponentJoin {
-    Relation(crate::RelationDecl),
-    Link {
-        row: EntityDecl,
-        from: u16,
-        to: u16,
-        participates: Option<u16>,
-    },
 }
 
 #[doc(hidden)]
