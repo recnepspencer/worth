@@ -9,8 +9,8 @@
 //
 // Assumptions & Code-Path Map
 //
-// latest_answer_matches_current_key composes crates/worth-signal/src/edge/pool/latest.rs
-// LatestJob::want, finish and standing with crates/worth-signal/src/edge/pool.rs
+// latest_answer_matches_current_key composes crates/worth-query-host/src/read/memo/display.rs
+// DisplayQuestion::want, finish and standing with crates/worth-signal/src/edge/pool.rs
 // ObligationPool::ask and complete. Dispatch issues each attempt on a reused
 // lane. MatchByKey substitutes the current ticket on a repeated key. witnessABA
 // reaches the late first answer. Two keys, three launches, arbitrary reply
@@ -18,8 +18,8 @@
 // outside this model.
 // ITF trace latest_job.itf.json
 // Rust witnesses:
-// crates/worth-signal/tests/suite/quint_traces.rs::latest_job_rejects_the_first_a_after_reuse
-// crates/worth-signal/tests/suite/edge_obligations.rs::launch_failure_leaves_nothing_running
+// crates/worth-query-host/tests/suite/display_question.rs::a_late_reply_cannot_land_after_subject_reuse
+// crates/worth-query-host/tests/suite/display_question.rs::launch_failure_leaves_nothing_running
 //
 // Joint safety: combinedSafe checks the tracked branch, gate, deadline,
 // demand and retry together. crates/worth-signal/src/graph/evaluate.rs

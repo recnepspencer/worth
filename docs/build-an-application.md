@@ -1083,7 +1083,10 @@ let retry = session.act_reviewed::<ApproveCost, _>(
 The token authenticates the revision originally shown. Sampling a newer
 revision changes the request and can lead to `Acted::Conflict`. A matching
 receipt replays even after the original write moved the head. WORTH checks
-current permissions again before releasing the receipt.
+current permissions again before releasing the receipt. An altered token,
+a different reader or purpose, or a token from another branch or Home
+returns `Error::ForeignView`. An action requiring a single-use step-up
+needs a fresh proof on retry if the original was spent.
 
 **Pre-execution approvals.** Declare the quorum on the action and include
 the action and its ability set in the program. Here two of three principals
@@ -1324,9 +1327,38 @@ draft.edit_ordered(
 )?;
 ```
 
-For work on a displayed commit, use `shown.compute_job(budget, stop)?` on
-its held pin. Use `session.compute_job(budget, stop)?` for the current head.
-Pass the token from `LatestJob::want` so replacing the question stops its work.
+**Keep a worker with its screen.** Implement `DisplayProducer` on a registered
+fresh `WorthProducer`. Set `Program` and `Subject` to the screen's program and
+entity type. Implement `read` using its `Confined` reader and typed subject.
+Its `Output` must contain every input the worker needs. Set `Answer` to the
+type the worker returns. Keep one `DisplayQuestion` for each independent
+question on the screen.
+
+```rust
+let mut question = DisplayQuestion::<ScreenCost>::new();
+// On every offer, before accepting it
+question.want(offer.shown(), task, |ticket, input, stop| {
+    workers.start(ticket, input, stop)
+})?;
+// When the worker replies
+question.finish(ticket, JobEnd::Answered(cost))?;
+if let Some(shown) = display.shown() {
+    if let Some(JobStanding::Answered(cost)) = question.standing(shown)? {
+        show_cost(*cost)?;
+    }
+}
+```
+
+WORTH carries the running worker or finished answer across unrelated edits.
+Changing a field the producer read, adding the first match to an empty
+query, or reaching a selected deadline starts a new attempt. The old token
+is cancelled. Late replies cannot replace the new result. A ticket is
+single-use and specific to its producer. A different pin of the same type
+has no standing until you call `want` on it. Call `withdraw()` on display
+withdrawal, or before explicitly retrying a failed launch.
+
+For bounded work on a held pin, use `shown.pin().compute_job(budget, stop)?`.
+Use `session.compute_job(budget, stop)?` for the current head.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
 narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
@@ -4938,23 +4970,38 @@ by the supplier, and nothing is relayed. `MAIN` declares a branch policy
 whose gate lands a line only in `LINES` and only at
 `approved_unit_price_cents`. A line inserted in any other scope, such as
 the `ORDERS` scope the sync plugin writes, is refused with `wrong_scope`.
-The desk exposes the approval through two calls alone. `draft` sets it as
-the buyer drafts the line. `accept_price` moves it afterwards through
-`AcceptPrice`, which declares `fresh_auth(max_age_secs = 300, single_use)`.
+The desk sets the initial approval when the buyer drafts the line.
+To change it, the buyer submits `AcceptPrice`, which declares
+`basis = reviewed` and
+`fresh_auth(max_age_secs = 300, single_use)`.
 `DraftOrder` writes a line only for a holder of a `LINES` write grant,
 which the sync plugin never has. `RevisePrice` moves the price alone, so
 even the buyer's own revision on `MAIN` is refused by the gate until the
 buyer has stepped up to accept that price. A merge of an
-unaccepted price is refused by the gate even with an approval. Landing it
-takes four steps:
+unaccepted price is refused by the gate even with an approval. Show the
+buyer the order on the pinned revision and save the review token, operation
+ID, line and price before submission. Bind the price to the key with `AcceptPrice::request`.
 
 ```rust
+let shown = buyer.durable_shown()?;
+show_order(shown.pin(), BOLTS)?;
+save_request(shown.review_token()?, operation_id, BOLTS, quoted)?;
 let proof = buyer.step_up(&buyer_door, desk.issuer(), BOLTS)?; // WebAuthn, user-verified
-desk.accept_price(&buyer, BOLTS, quoted, Some(&proof))?;
+let line = line_ref(BOLTS.0, BOLTS.1);
+let acceptance = AcceptPrice { price: quoted };
+let key = RunKey::unbounded(operation_id).with_request(acceptance.request());
+buyer.act_reviewed::<AcceptPrice, _>(shown.head(), key, line.id(), Some(&proof), |draft| {
+    draft.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, acceptance.price)
+})?.executed()?;
 let review = desk.review(&lead, intake)?;
 let approval = desk.approve(&buyer, &review)?;
 desk.land(&lead, review, Some(&approval))?;           // a distinct lander
 ```
+
+On a lost reply, use `buyer.decode_reviewed_head(&token)?` and the same
+operation ID, line and price with fresh authorization. Match
+`Acted::Replayed` as success. A different price conflicts. A new acceptance
+on a moved head requires a new review.
 
 The intake is deleted when it lands. A stepped-up buyer revision on `MAIN`
 meanwhile shows up as a conflict in the review. To require a distinct approver,

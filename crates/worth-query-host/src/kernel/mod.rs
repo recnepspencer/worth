@@ -17,6 +17,8 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod display;
+pub(crate) use display::{can_carry, can_serve, same_question};
 mod frozen;
 mod pacer_kernel;
 mod review;

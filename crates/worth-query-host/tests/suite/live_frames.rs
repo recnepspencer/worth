@@ -23,7 +23,7 @@ fn insert(session: &Session<Cad>, name: &str, x: i64, y: i64) -> EntityRef<Part>
         .0
 }
 
-fn edit<const F: u16>(
+pub(super) fn edit<const F: u16>(
     session: &Session<Cad>,
     row: EntityRef<Part>,
     field: worth_query_decl::FieldRef<Part, i64, F>,
@@ -268,7 +268,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     assert!(!d.withdrawn().unwrap());
     assert_eq!(schedule(d.shown().unwrap(), row), 17);
     let retry = offered(&mut d);
-    assert_eq!(retry.shown().view(), next.view());
+    assert_eq!(retry.shown().head(), next.head());
     assert_eq!(retry.shown().as_of(), next.as_of());
     assert_eq!(retry.shown().pin().view(row).unwrap().x, 2);
     assert_eq!(d.accept(retry).unwrap(), Accepted::Shown);
@@ -338,47 +338,6 @@ fn an_offer_cannot_cross_displays() {
 }
 
 #[test]
-fn current_job_replays_the_display_trace() {
-    use super::fixture::budget;
-    use worth_query_host::{JobEnd, JobStanding, LatestJob, SignalError, Tick};
-    let (_home, s) = editor_home();
-    let mut d = s.live_display().unwrap();
-    let mut jobs = LatestJob::new();
-    let mut replies = Vec::new();
-    let now = Tick::new(0);
-    for x in [1, 7] {
-        let row = insert(&s, &format!("job{x}"), x, 0);
-        install(&mut d);
-        let shown = d.shown().unwrap();
-        jobs.want(now, (shown.view().clone(), 4), |ticket, stop| {
-            let job = shown
-                .pin()
-                .compute_job(budget(1000, 1 << 20), stop)
-                .unwrap();
-            let answer = job
-                .run(|ctx| Ok(ctx.snapshot().view(row)?.x as u64))
-                .unwrap()
-                .0;
-            replies.push((ticket, answer));
-            Ok::<_, SignalError>(())
-        })
-        .unwrap();
-    }
-    let mut observed = Vec::new();
-    for (ticket, value) in replies {
-        jobs.finish(now, ticket, JobEnd::Answered(value)).unwrap();
-        let ((view, question), standing) = jobs.standing().unwrap().unwrap();
-        assert_eq!((view, *question), (d.shown().unwrap().view(), 4));
-        observed.push(match standing {
-            JobStanding::Running => 0,
-            JobStanding::Answered(n) => *n,
-            JobStanding::Failed | JobStanding::Stopped(_) => panic!("job refused"),
-        });
-    }
-    assert_eq!(observed, vector("jobVector"));
-}
-
-#[test]
 fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
     let twin = |write| {
         let (home, editor) = editor_home();
@@ -388,7 +347,6 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         let mut display = supplier.live_display().unwrap();
         let offer = offered(&mut display);
         assert!(matches!(offer.change(), DisplayChange::Reset));
-        let key = offer.shown().view().clone();
         let head = *offer.shown().head();
         assert!(offer
             .shown()
@@ -401,7 +359,6 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         }
         assert_eq!(display.accept(offer).unwrap(), Accepted::Shown);
         let shown = display.shown().unwrap();
-        assert_eq!(shown.view(), &key);
         assert_eq!(shown.head(), &head);
         assert!(shown.pin().query_all(PartsByName).unwrap().is_empty());
         assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));

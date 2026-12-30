@@ -33,7 +33,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 129] = [
+const CHECK_ONLY_UI_FILES: [&str; 130] = [
     "summary_without_eq.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
@@ -84,6 +84,7 @@ const CHECK_ONLY_UI_FILES: [&str; 129] = [
     "loan_escape.rs",
     "meter_fields.rs",
     "job_ticket_clone.rs",
+    "display_binding.rs",
     "job_without_stop.rs",
     "entry_without_lease.rs",
     "lease_cloned.rs",

@@ -24,8 +24,13 @@ token without changing any observations. A rights identity includes branch,
 reader and visible authority. Crossing it ends the accepted interval.
 The iff concerns ordinary polls of an accepted display, excluding explicit
 renewal and initial/reset offers. The offer collects the earliest future disclosed deadline. The caller
-installs only after successful acceptance and keys jobs by the exact view.
-The job projection composes StoppedAttempt with LatestJob's ticket contract.
+installs only after successful acceptance and asks DisplayQuestion::want for each offer.
+crates/worth-query-host/src/read/memo/display.rs Question::carry uses
+dependencies::unmoved in crates/worth-query-host/src/read/memo/dependencies.rs. A projection models the
+declared observations, including empty predicates. Equal projections assume
+a complete recorder. The model abstracts the comparison algorithm. Dropping
+the comparison changes carryVector even with unchanged rights and subject.
+The job projection composes StoppedAttempt with DisplayQuestion's ticket contract.
 Unmodeled Rust paths: scheduling between polls, callback honesty, memo storage,
 and release races. Window overflow forces Reset and is outside this trace.
 The cursor rejects superseded offers before the disclosure/deadline fence.
@@ -53,11 +58,11 @@ Rust witnesses:
   crates/worth-query-host/tests/suite/live_frames.rs::edge_only_commit_changes_the_neighbor_producer
   crates/worth-query-host/tests/suite/live_presence_wakes.rs::empty_query_and_coverage_producer_gain_the_first_match
   crates/worth-query-host/tests/suite/typed_splits/confined.rs::live_frames_name_birth_wakes_a_cached_absence
-  crates/worth-query-host/tests/suite/live_frames.rs::current_job_replays_the_display_trace
+  crates/worth-query-host/tests/suite/display_question.rs::edit_while_screening
 -/
 import LiveFootprint
 import StoppedAttempt
-import LatestJob
+import DisplayQuestion
 
 namespace ShownSnapshot
 open LiveFootprint.Delivery
@@ -358,7 +363,7 @@ structure Run where
   work : Work
   program : Nat → Nat → Inputs → Call
   budget : Work
-  reply : LatestJob.Claim State
+  reply : DisplayQuestion.Claim State
   atInstall : State
   installed : Nat
 
@@ -377,7 +382,7 @@ def completed (r : Run) : Option Nat :=
 def current (a : State) (es : List Event) (now : Nat) (deadline : Option Nat)
     (question launch : Nat) (r : Run) :=
   if accept a r.atInstall r.installed deadline = true ∧ poll a es now deadline = .quiet then
-    LatestJob.standing ⟨a, question, launch⟩ r.reply (completed r)
+    DisplayQuestion.standing ⟨a, question, launch⟩ r.reply (completed r)
   else none
 
 theorem current_is_complete (a : State) (es : List Event) (now : Nat)
@@ -395,7 +400,7 @@ theorem current_is_complete (a : State) (es : List Event) (now : Nat)
   next admitted =>
     obtain ⟨installed, quiet⟩ := admitted
     obtain ⟨auth, _⟩ := acceptance_fence _ _ _ _ installed
-    obtain ⟨key, done⟩ := LatestJob.current_key _ _ _ _ shown
+    obtain ⟨key, done⟩ := DisplayQuestion.current_key _ _ _ _ shown
     obtain ⟨same, path, live⟩ := (quiet_display_preserves_answers a es now deadline).mp quiet
     obtain ⟨inputs, rights, _⟩ := stable_inputs a es path
     unfold completed at done
@@ -405,7 +410,7 @@ theorem current_is_complete (a : State) (es : List Event) (now : Nat)
     next landed =>
       have answer : (job r.body r.budget).1 = .ok (.yes v) := by
         split at done <;> simp_all
-      refine ⟨landed.1, landed.2.trans (congrArg LatestJob.Claim.view key), ?_, ?_, answer,
+      refine ⟨landed.1, landed.2.trans (congrArg DisplayQuestion.Claim.view key), ?_, ?_, answer,
         key, ?_, auth, (reader_baseline a es).1, rights, inputs, same, live⟩
       · cases met : interruption r.request r.work with
         | none => simp
@@ -475,6 +480,48 @@ theorem disclosure_witness :
     wakes lots {lots with names := [some ⟨7,.retired ⟨[3],false,none⟩⟩]} = true ∧
     wakes lots {lots with names := [some ⟨7,.group [(false,⟨[3],true,none⟩),(true,⟨[8],true,none⟩)]⟩]} = false ∧
     wakes lots {lots with names := [some ⟨7,.group [(true,⟨[3],true,none⟩)]⟩]} = true := by decide
+
+
+/-- Each view has a unique offer key. Only the declared projection matters
+when transferring a launch, including its subject and disclosure scope. -/
+def transfer (observe : Inputs → Nat → List Nat) (old next : State)
+    (subject requested launch : Nat) (timely : Bool) : DisplayQuestion.Claim State :=
+  if subject = requested ∧ old.rights = next.rights ∧ timely ∧
+      observe old.inputs subject = observe next.inputs requested then
+    ⟨next, requested, launch⟩
+  else ⟨next, requested, launch + 1⟩
+
+theorem carried_question_is_unchanged (observe : Inputs → Nat → List Nat)
+    (old next : State) (s q k : Nat) (timely : Bool)
+    (kept : (transfer observe old next s q k timely).launch = k) :
+    s = q ∧ old.rights = next.rights ∧ timely ∧
+    observe old.inputs s = observe next.inputs q := by
+  unfold transfer at kept
+  split at kept
+  · assumption
+  · simp at kept
+
+theorem shown_answer_belongs_to_shown_view (observe : Inputs → Nat → List Nat)
+    (old next : State) (s q k v : Nat) (timely : Bool) (work : List Nat → Nat)
+    (served : DisplayQuestion.standing (transfer observe old next s q k timely)
+      ⟨next, q, k⟩ (some (work (observe old.inputs s))) = some v) :
+    s = q ∧ old.rights = next.rights ∧ timely ∧ work (observe next.inputs q) = v := by
+  obtain ⟨key, value⟩ := DisplayQuestion.current_key _ _ _ _ served
+  have kept := congrArg DisplayQuestion.Claim.launch key.symm
+  obtain ⟨subject, scope, valid, inputsEq⟩ :=
+    carried_question_is_unchanged observe old next s q k timely kept
+  exact ⟨subject, scope, valid, by rw [← inputsEq]; exact Option.some.inj value⟩
+
+def carryVector : List Nat := [1,1,2]
+def carryTrace : List Nat :=
+  let observe := fun i q => [field i q]
+  let a : State := {raw := parts 1}
+  let b : State := {raw := {rows := [row 1 1, row 2 5]}, key := 1}
+  let c : State := {raw := parts 7, key := 2}
+  let first := transfer observe a b 1 1 1 true
+  [1, first.launch, (transfer observe b c 1 1 first.launch true).launch]
+
+theorem carry_conforms : carryTrace = carryVector := by decide
 
 def jobVector : List Nat := [0,7]
 /-- The replay installs one settled value and reads it back from the claimed row. -/

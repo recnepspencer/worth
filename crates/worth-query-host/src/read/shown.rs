@@ -6,17 +6,6 @@ use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 use worth_relational::{BranchHead, Reader, HEAD_WIRE_BYTES};
 use worth_value::Timestamp;
 
-/// An opaque identity for one offered state. Clone it into a job's question.
-#[derive(Clone, Debug)]
-pub struct ViewKey(Arc<()>);
-
-impl PartialEq for ViewKey {
-    fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
-    }
-}
-impl Eq for ViewKey {}
-
 // Canonical HeadWire text, a fixed-size reader binding, then a tag over both.
 // The position includes the home, branch, commit and movement generation.
 const REVIEW_DOMAIN: &[u8] = b"reviewed-head/v1";
@@ -84,7 +73,7 @@ pub struct Shown<P> {
     head: ReviewedHead,
     pin: PinnedSnapshot<P>,
     as_of: Timestamp,
-    view: ViewKey,
+    view: Arc<()>,
 }
 
 impl<P> Shown<P> {
@@ -100,7 +89,7 @@ impl<P> Shown<P> {
             head: ReviewedHead { position, reader },
             pin: PinnedSnapshot::from_view(core, view, reader),
             as_of,
-            view: ViewKey(Arc::new(())),
+            view: Arc::new(()),
         }
     }
 
@@ -166,7 +155,7 @@ impl<P> Shown<P> {
         ))
     }
 
-    pub fn view(&self) -> &ViewKey {
-        &self.view
+    pub(crate) fn same_offer(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.view, &other.view)
     }
 }

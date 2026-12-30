@@ -187,7 +187,7 @@ impl<P> LiveDisplay<P> {
         if !self
             .offered
             .as_ref()
-            .is_some_and(|s| s.view() == offer.shown.view())
+            .is_some_and(|s| s.same_offer(&offer.shown))
         {
             return Ok(Accepted::Superseded);
         }

@@ -6,8 +6,10 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 DISPLAY = "ShownSnapshot.lean"
-JOB = "LatestJob.lean"
+JOB = "DisplayQuestion.lean"
 MUTANTS = [
+    ("carry across a changed read", DISPLAY,
+     "observe old.inputs subject = observe next.inputs requested then", "True then"),
     ("compare head before replay", DISPLAY, "match receipt with",
      "if reviewed != live then .moved else match receipt with"),
     ("ignore changed request", DISPLAY, "if saved = request then .replayed else .conflict\n  | none",

@@ -481,7 +481,7 @@ previously published bytes on retry.
 | Co-disclosure ownership | `worth-relational/src/view/class_owner.rs::disclosed_owner` | The one resolver of a row’s class owner under one disclosure, over a view’s rows (`ReadView::class_owners`) or a merge’s proposed rows (`Landing::owners`). A root names itself; a visible child names its owner, or `Undisclosed` when its owner is not shown, as on a historical pin fenced by the head’s rights where a child deleted since stays visible after its owner inherited a denial; a visible row outside a class gives `Unclassed`. A missing or hidden row has no owner. `RowChange::before_owner` and `after_owner` hold each side’s disclosed projection for snapshot, live and merge-preview changes alike: `None` where the row is absent or hidden on that side, so a row that only became visible never tells it existed. `PinnedSnapshot::class_owner` answers `Undisclosed` for a missing or hidden row. Merge edge changes remain in `LandedEdge`. |
 | Managed job work | `worth-query-host/src/compute/mod.rs::PinnedSnapshot::compute_job` | A held pin fixes the commit. `Session::compute_job` pins the head first. Both use the asker's token and narrow the budget to `HomeConfig::max_job_budget`. Cancellation or a request overrun ends the run even when caught. |
 | Foreign arithmetic | `worth-exec/src/work.rs::Work::lend` | The meter adapter borrows the current balance and reports spend and peak cumulative demand, including denied reservations. Settlement charges spend once, even on error, then checks demand against the original balance, nested scope first. Ordered work retries a speculative piece if its demand no longer fits. The host exports the meter's `Reading` as `MeterReading`. |
-| Current question | `worth-signal/src/edge/pool/latest.rs::LatestJob` | Replacing or withdrawing a question drops its obligation and cancels its token. The pool accepts only the current attempt's ticket, even when a key returns. Launch failure ends the key, `again` retries it, and a stopped job retains its reason. |
+| Current question | `worth-query-host/src/read/memo/display.rs::DisplayQuestion<Q>` | The host binds one declared producer and subject to the shown pin. Recorded fields, predicates, witnesses and disclosed deadlines govern carry. `ObligationPool` owns cancellation and single-use attempt identity. A failed launch stays failed until withdrawal or replacement. |
 | Detached work | `worth-query-host/src/compute/mod.rs::detached_compute` | The caller supplies a worker policy, budget and token. The callback borrows bounded work and receives no data authority. A successful run returns its answer and ledger. |
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Settled snapshot differences | `PreviewSnapshot::diff_from`, `edge_diff_from` | Compare the settled pin to a published pin of the same home, principal and purpose. The candidate fences target history as landing would. A merge borrows the target's commit ID, so its relation epoch cannot certify unchanged disclosure. Other branches retain their own fences through release. |
@@ -670,14 +670,16 @@ Poll immediately after changing branch or purpose.
    On `Offered(offer)`, a gesture can defer the update by dropping the offer.
    The next step still starts from the last accepted pin.
 3. Read every query and producer through `offer.shown().pin()`. The same
-   `Shown` supplies the matching head token, the clock sample `as_of()`,
-   and an opaque `view()` for the question passed to `LatestJob`.
+   `Shown` supplies the matching `ReviewedHead` and clock sample `as_of()`.
+   Pass it and the typed subject to `DisplayQuestion::want` before accepting
+   each offer. Only `standing(shown)` for that exact pin can serve a reply.
+   On withdrawal call `withdraw()` to cancel the worker.
    `DisplayChange::Reset` requires a full read. A `DisplayChange::Step`
    carries a `DisplayStep` with the previous pin, rows and edges. Both
    lists can be empty after an undo and redo or a name-only change.
 4. If a sibling fails, call `withdrawn()?` and clear on withdrawal.
    Otherwise leave the old bundle intact and retry. The same outstanding
-   offer keeps its key and time. Once all reads succeed, consume the
+   offer keeps its revision and time. Rebind questions on its fresh pin. Once all reads succeed, consume the
    `Offer` with `display.accept(offer)?`. Swap the whole bundle
    only on `Accepted::Shown`. Clear on `Withdrawn` and retry on `Superseded`.
 

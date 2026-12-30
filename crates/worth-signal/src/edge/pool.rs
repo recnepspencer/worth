@@ -3,9 +3,6 @@
 //! withdrawal and answer. Lanes are reused, so the graph stops growing
 //! once it holds as many lanes as requests ever waited together.
 
-mod latest;
-pub use latest::{JobEnd, JobStanding, JobTicket, LatestJob};
-
 use worth_exec::{CancellationSource, CancellationToken};
 
 use super::EdgeGraph;

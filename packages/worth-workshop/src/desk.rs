@@ -10,8 +10,8 @@ use worth_jobs::{
 };
 use worth_query_decl::{BoundedString, Principal};
 use worth_query_host::{
-    Ability, EntityId, FreshAuthIssuer, FreshAuthProof, Grant, GrantTarget, Home, HomeConfig,
-    Media, RefusalKind, Rights, Run, Session, MAIN,
+    Ability, EntityId, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, Media, RefusalKind,
+    Rights, Run, Session, MAIN,
 };
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
@@ -314,26 +314,9 @@ impl PurchaseDesk {
         Ok(acted.executed()?.0)
     }
 
-    /// `buyer` stands behind `price` for line `line` of order `number`,
-    /// spending `proof`, a step-up for exactly this acceptance.
-    pub fn accept_price(
-        &self,
-        buyer: &Session<Workshop>,
-        (number, line): (u64, u64),
-        price: i64,
-        proof: Option<&FreshAuthProof>,
-    ) -> Result<(), Error> {
-        let line = line_ref(number, line);
-        let acted = buyer.act::<AcceptPrice, _>(Run::Fresh, line.id(), proof, |d| {
-            d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, price)
-        })?;
-        acted.executed()?;
-        Ok(())
-    }
-
     /// `buyer` renegotiates line `line` of order `number` to `price`
     /// directly, on its session's branch. On `MAIN` it lands only at a
-    /// price [`accept_price`](Self::accept_price) approved first.
+    /// price [`AcceptPrice`] approved first.
     pub fn revise_price(
         &self,
         buyer: &Session<Workshop>,
