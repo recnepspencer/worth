@@ -1,5 +1,7 @@
 //! A layout can provisionally omit a stud until an earlier rank's peg
 //! changes. Its identity and authored link must survive the boundary.
+mod landing;
+
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;

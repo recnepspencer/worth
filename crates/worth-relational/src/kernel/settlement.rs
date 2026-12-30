@@ -23,15 +23,15 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// Committed rows can return without a name. A name landed during this
-    /// settlement also needs a prior, even if its slot was absent at open.
-    pub(crate) fn record_departure(has_live_name: bool, was_committed: bool) -> (keep: bool);
+    /// A live name, an opening slot or a completed wave supplies a prior.
+    /// A tentative placement alone cannot supply one.
+    pub(crate) fn record_departure(
+        has_live_name: bool, was_committed: bool, settled_earlier: bool,
+    ) -> (keep: bool);
     ensures {
-        was_committed ==> keep,
-        has_live_name ==> keep,
-        keep ==> was_committed || has_live_name,
+        keep <==> was_committed || settled_earlier || has_live_name,
     }
     body {
-        has_live_name || was_committed
+        has_live_name || was_committed || settled_earlier
     }
 }

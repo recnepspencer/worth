@@ -170,7 +170,11 @@ impl Pending {
     pub(super) fn cancel_loans(&mut self, writer: RowKey) -> Result<(), Error> {
         for (_, loan) in self.lent.extract_if(.., |(from, _), _| *from == writer) {
             let Some(id) = loan else { continue };
-            for pool in self.pools.values_mut() {
+            for (&(output, _), pool) in &mut self.pools {
+                if output == writer.aspect() {
+                    // Retraction also cancels slots still physically on loan.
+                    pool.plans.remove(&writer.entity());
+                }
                 pool.reservations.release(id, writer.entity())?;
             }
         }
@@ -267,26 +271,30 @@ impl Pending {
         let rank = source(tx, child)?
             .and_then(|s| s.rank)
             .map_or(0, |r| r.rank);
-        // A reservation writes draft ownership before its name settles.
-        // Only the opening slot or a live name can supply a prior.
         let at = writer.with_item(child);
         let has_live_name = held(tx, child)?.is_some();
-        let was_committed = tx.rows.get_committed(&at)?.is_some();
+        // A source commit can supply the slot and its authored links
+        // before the target's first plan for this writer has settled.
+        let was_committed = tx.rows.get_committed(&at)?.is_some()
+            || tx.imported.slot(writer, &local) == Some(child);
         self.outputs.insert(writer.aspect());
         let pool = self.pools.entry(key).or_default();
         pool.reservations.release(child, subject)?;
-        // An unrelated loan must not erase a lender's remaining images.
-        // A complete rewrite replaces this set, and retraction cancels it.
-        if self.lent.contains_key(&(writer, local.clone())) {
-            if let Some(set) = pool.plans.get_mut(&subject) {
-                set.rows.remove(&local);
-                set.plans.remove(&local);
+        // A completed wave consumed its plan, even for an unnamed row.
+        // Take only this slot so sibling withdrawals still see their plans.
+        let pending = if let Some(set) = pool.plans.get_mut(&subject) {
+            set.plans.remove(&local);
+            let pending = set.rows.remove(&local);
+            if set.rows.is_empty() && !self.lent.contains_key(&(writer, local.clone())) {
+                pool.plans.remove(&subject);
             }
+            pending
         } else {
-            pool.plans.remove(&subject);
-        }
+            None
+        };
+        let settled_earlier = pending != Some(child);
         pool.ranks.insert(subject, rank);
-        if record_departure(has_live_name, was_committed) {
+        if record_departure(has_live_name, was_committed, settled_earlier) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
         self.erasing.insert(child);
