@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http::{Method, Response, StatusCode};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::{Action, Declares, Effect, WorthBinaryValue, WorthProgram, Writes};
+use worth_query_decl::{Action, Declares, Effect, Entity, WorthBinaryValue, WorthProgram, Writes};
 use worth_query_host::{CancellationToken, Draft};
 use worth_value::{decode_admitted, DecodeBudget, InlineBytes};
 
@@ -118,7 +118,7 @@ impl<P: JobProgram> JobCompletions<P> {
     /// mounted twice or whose staging policy is invalid. The signed origin
     /// determines which protection applies when the result arrives.
     pub fn kind<J: WorthJob>(
-        mut self,
+        self,
         admit: impl Fn(&mut Draft<'_, P, J::Admit>, &J::Output, &crate::JobBlobs) -> Result<(), Error>
             + Send
             + Sync
@@ -133,13 +133,39 @@ impl<P: JobProgram> JobCompletions<P> {
             let output = decode_admitted::<J::Output>(output, DecodeBudget::STORED)?;
             host.complete_job::<J>(token, &output, |d, o, b| admit(d, o, b))
         };
+        self.register::<J>(false, Box::new(completer))
+    }
+
+    /// Serve typed packed results through the same lease and admission as local workers.
+    pub fn family<J: crate::FamilyJob>(self) -> Result<Self, Error>
+    where
+        P: Declares<Action, J::Admit>
+            + Declares<Effect, JobDispatch<J>>
+            + Declares<Entity, J::Answer>
+            + Declares<Entity, <J::Answer as crate::FamilyAnswer>::Part>,
+        J::Admit:
+            Writes<JobRun> + Writes<J::Answer> + Writes<<J::Answer as crate::FamilyAnswer>::Part>,
+    {
+        self.host.require_admissible::<J>()?;
+        self.register::<J>(true, Box::new(JobHost::complete_packed::<J>))
+    }
+
+    fn register<J: WorthJob>(
+        mut self,
+        packed: bool,
+        completer: Box<Completer<P>>,
+    ) -> Result<Self, Error> {
+        let limits = crate::JobLimits::of::<J>()?;
+        if !crate::kernel::completion_mode(true, limits.family.is_some(), packed) {
+            return Err(Error::InvalidConfig);
+        }
         let kind = (J::DESTINATION, J::OPERATION);
         if self
             .kinds
             .insert(
                 kind,
                 Lane {
-                    complete: Box::new(completer),
+                    complete: completer,
                     download: |host, token, request, stop| {
                         let (bytes, _) = host.download_range::<J>(
                             token,
@@ -150,7 +176,7 @@ impl<P: JobProgram> JobCompletions<P> {
                         )?;
                         Ok(Bytes::from(bytes))
                     },
-                    limits: crate::JobLimits::of::<J>()?,
+                    limits,
                     chunk: J::MAX_BLOB_CHUNK_BYTES,
                 },
             )

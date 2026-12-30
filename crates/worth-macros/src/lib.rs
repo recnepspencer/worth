@@ -91,6 +91,7 @@ mod record;
 pub fn worth_reach(input: TokenStream) -> TokenStream {
     emit(reach::derive(parse_macro_input!(input as DeriveInput)))
 }
+mod parts;
 mod schema;
 mod scheme;
 mod settled_row;

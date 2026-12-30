@@ -27,9 +27,9 @@ use super::super::coverage::Coverage;
 
 mod program;
 pub use program::{
-    attach, Custody, Desk, Job, Kind, Leased, Live, People, Render, RenderInput, RenderOutput,
-    Renderings, Request, Staged, State, Who, FORK, HOME, INTAKE, LEASE, MAX_ATTEMPTS, MOST_JOBS,
-    RETRY_CAP, SCOPE,
+    attach, Attach, Custody, Desk, Job, Kind, Leased, Live, People, Render, RenderInput,
+    RenderOutput, Renderings, Request, Staged, State, Who, FORK, HOME, INTAKE, LEASE, MAX_ATTEMPTS,
+    MOST_JOBS, RETRY_CAP, SCOPE,
 };
 
 pub struct World {
@@ -273,7 +273,7 @@ impl World {
     }
 }
 
-fn enroll(home: &Home<Desk>) -> People {
+pub(super) fn enroll(home: &Home<Desk>) -> People {
     let g = home.governance();
     let branch = Rights::of(&[
         Ability::Enter,

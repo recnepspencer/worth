@@ -8,7 +8,7 @@ fn quote(
     body: EntityRef<Body>,
     expected: Disclosed<i64>,
 ) -> Result<Vec<u8>, Error> {
-    let assembly = AssemblyRead::new(composed.pin()?.part::<AssemblyPart>());
+    let assembly = AssemblyRead::new(composed.pin()?.program_part::<AssemblyPart>());
     assert_eq!(assembly.model().body(body)?.cost, expected);
     let direct = assembly.quote(body)?;
     assert_eq!(direct, assembly.memoized_quote(body)?);

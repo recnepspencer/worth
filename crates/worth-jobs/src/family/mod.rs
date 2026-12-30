@@ -1,21 +1,11 @@
 //! One manifest on the owner and one independently attached blob per class child.
-use crate::{kernel, Error};
+use crate::{kernel, Error, PartIdentity};
 use worth_query_decl::WorthBinaryValue;
 use worth_query_host::{Derivation, Domain};
 
 mod pack;
 pub use pack::pack_v1;
-pub(crate) use pack::{content, Pack};
-
-/// Immutable metadata retained even when an attachment is released.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.part_identity")]
-pub struct PartIdentity {
-    pub key: u64,
-    pub digest: [u8; 32],
-    pub bytes: u64,
-}
+pub(crate) use pack::{content, encode_pack, Pack};
 
 /// The canonical directory on an answer. Pack ordering and ticket ids
 /// never enter its commitment.

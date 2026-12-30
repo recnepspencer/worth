@@ -58,7 +58,7 @@ impl AssemblyRead {
     }
 
     pub fn model(&self) -> ModelRead {
-        ModelRead::new(self.at.part::<ModelPart>())
+        ModelRead::new(self.at.program_part::<ModelPart>())
     }
 
     pub fn seat(&self, id: EntityRef<Seat>) -> Result<SeatView, Error> {

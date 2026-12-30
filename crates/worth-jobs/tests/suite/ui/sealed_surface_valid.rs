@@ -11,14 +11,14 @@ use worth_query_decl::{
 use worth_query_host::{Draft, PurposeId};
 
 #[derive(WorthAction)]
-#[worth(action = "ui.attach", writes(JobRun, Artifact))]
+#[worth(action = "ui.attach", writes(JobRun, Artifact, Answer, Page))]
 pub struct Attach {}
 
 worth_program! {
     pub struct Desk;
     name: "ui.desk",
     version: 1,
-    entities: [Artifact],
+    entities: [Artifact, Answer, Page],
     records: [JobRun],
     actions: [Attach],
     effects: [JobDispatch<Render>],
@@ -74,4 +74,26 @@ fn verified(manifest: &worth_jobs::VerifiedPluginManifest) {
 fn leased(d: &mut Draft<'_, Desk, Attach>, id: worth_query_decl::EntityRef<Artifact>,
           tickets: &worth_jobs::JobBlobs, blob: worth_jobs::JobBlob) -> Result<(), Error> {
     Ok(d.attach_blob(id, Artifact::DATA, tickets.resolve(blob)?)?)
+}
+
+#[derive(worth_query_decl::WorthSchema)]
+#[worth(entity = "ui.answer", family = Page)]
+pub struct Answer {
+    pub manifest: worth_jobs::FamilyManifest,
+    pub active: bool,
+}
+
+#[derive(worth_query_decl::WorthSchema)]
+#[worth(entity = "ui.page", part_of = Answer, key(section, page))]
+pub struct Page {
+    pub owner: worth_query_decl::EntityRef<Answer>,
+    pub section: u32,
+    pub page: u32,
+    #[worth(payload)]
+    pub body: worth_query_decl::BlobField<u64>,
+}
+
+fn payload(pin: &worth_query_host::PinnedSnapshot<Desk>, answer: worth_query_decl::EntityRef<Answer>) -> Result<u64, Error> {
+    use worth_jobs::ReadPin;
+    pin.part::<Page>(answer, (0, 1))
 }

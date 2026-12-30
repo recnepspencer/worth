@@ -410,7 +410,7 @@ impl AssemblyRead {
     }
 
     pub fn model(&self) -> ModelRead {
-        ModelRead::new(self.at.part::<ModelPart>())
+        ModelRead::new(self.at.program_part::<ModelPart>())
     }
 
     pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
@@ -438,7 +438,7 @@ let (home, _) = Home::<ComposedCadApp>::builder(media, config)
     .part::<ModelPart>(install_model)
     .open()?;
 let session = home.session(actor)?;
-let assembly = AssemblyRead::new(session.pin()?.part::<AssemblyPart>());
+let assembly = AssemblyRead::new(session.pin()?.program_part::<AssemblyPart>());
 let gap = assembly.clearance(seat)?;
 let diameter = assembly.model().diameter(body)?;
 ```
@@ -4172,24 +4172,58 @@ For a packed output family, set `JobLimits::family` to
 The lease signs these logical ceilings. Allow for framing separately in
 `max_staged_bytes`. For example, with 64 MiB uploads, 18 slots and
 `(1 << 30) + 65536` wire bytes fit 256 full 4 MiB parts in groups of 15.
-One pack takes one upload slot. Use `worth_jobs::pack_v1` with strictly
-increasing `u64` keys and send the resulting bytes through the usual
-`upload` call or blob route. Return each pack's `JobBlob` exactly once.
+One pack takes one upload slot. Count the encoded column, including its
+type framing, against the logical limit.
 
-Store a `FamilyManifest` on the owner and implement `FamilyPart` on its
-`disclosed_with` class child with an optional typed blob slot. In the
-admission callback call `tickets.publish_family::<Tile, 2, _, _>(draft,
-&output.packs, &expected_keys, make_owner)?`, where 2 is the payload
-field index. Derive the ordered expected keys from the trusted question.
-The owner supplies the only standing decision. Read its manifest entries
-for metadata, call `worth_jobs::open_part::<Tile, 2, _>(&pin, owner, key)?`
-for a single payload, and use `require_family` before relying on the
-entire result. These checks concern the selected snapshot. The schema
-owns domain decoding and validity. After retirement, `release_parts`
-clears selected slots and preserves their identities. Existing history
-and reader pins continue to retain the corresponding bytes.
+Declare a class root and its typed parts with `WorthSchema`.
 
-Mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
+```rust,ignore
+#[derive(WorthSchema)]
+#[worth(entity = "solver.field", family = Tile)]
+pub struct Field {
+    pub manifest: FamilyManifest,
+    pub active: bool,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "solver.tile", part_of = Field, key(step, region))]
+pub struct Tile {
+    pub owner: EntityRef<Field>,
+    pub step: u32,
+    pub region: u32,
+    pub nodes: u64,
+    #[worth(payload)]
+    pub data: Option<BlobField<StressField>>,
+}
+```
+
+Implement `worth_jobs::FamilyJob` for the job with `type Answer = Field`.
+The admission action declares writes to `JobRun`, `Field` and `Tile`.
+Derive `scope` and the sorted `layout` of `((step, region), (nodes,))` entries
+from the dispatched input. The `answer` function receives that input,
+the worker's output and the sealed manifest. Return the active owner with
+that manifest. A scalar key can be a `u32` or `u64`. A pair uses two `u32`
+fields in declaration order within `key(...)`.
+
+Workers call `Parts::<Field>::pack(&[((step, region), payload)])?` for
+each sorted group of up to 256 entries. Upload through the ordinary job
+blob route and include every returned handle once. Finish locally with
+`jobs.complete_with::<Solve>(token, &output, Parts::new(handles))?`.
+For remote workers use `Parts::<Field>::new(handles).encode::<Solve>(&output)?`
+as the completion output and mount
+`jobs.completions().family::<Solve>()?.mount(&mut router)?`.
+
+Import `worth_jobs::ReadPin` on a pin or shown review. Use
+`pin.parts::<Tile>(owner, (step, 0)..=(step, u32::MAX))?` for metadata
+and `pin.part::<Tile>(owner, (step, region))?` to decode one payload.
+Call `require_family(&pin, owner)?` before relying on the entire result.
+Use `draft.retire_family(owner)?` to retire the owner and its parts together.
+Keep selected payloads for `historical_part::<Tile>` inspection. Optional
+slots allow `release_parts(draft, owner, &keys)?` in sorted key order.
+The directory retains their identities. Earlier pins and retained history
+continue to hold the corresponding bytes.
+
+For ordinary jobs mount `jobs.completions().kind::<Solve>(admit)?.mount(&mut router)?`.
 Before starting the server, set `HttpLimits::max_body_bytes` to at least
 `router.required_body_bytes()`. Startup rejects smaller budgets. This
 includes 8194 bytes of framing for the largest upload and a separate

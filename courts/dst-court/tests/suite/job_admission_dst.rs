@@ -27,6 +27,7 @@
 //! them, and a landing nobody else approved refused.
 
 mod isolation;
+mod output_families;
 mod world;
 
 use dst_court::{Matrix, Rng, Trace};

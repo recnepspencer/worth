@@ -175,6 +175,11 @@ impl Attrs {
         }
     }
 
+    pub(crate) fn disclose_with(&mut self, mut part: Entry) {
+        part.path = syn::Ident::new("disclosed_with", part.span()).into();
+        self.entries.push(part);
+    }
+
     pub(crate) fn span(&self) -> Span {
         self.span
     }
