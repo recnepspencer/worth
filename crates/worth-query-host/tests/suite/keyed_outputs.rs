@@ -2,10 +2,12 @@
 
 mod causes;
 mod cross_subject_names;
+mod cyclic_references;
 mod inherited_rank;
 mod links_and_lineage;
 mod ownership;
 mod previews;
+mod reference_cancellation;
 mod reference_keys;
 
 use super::fixture::{config, principal, EDITOR};

@@ -3,6 +3,7 @@
 
 mod birth;
 mod boundary;
+mod cohort;
 mod handoff;
 mod import;
 pub use import::Remap;
@@ -155,7 +156,8 @@ fn retract(tx: &mut Tx, mut deleted: Vec<EntityId>, names: &mut Pending) -> Resu
                 }
                 continue;
             }
-            links::replace(tx, writer, subject, &Owned::new(), &Emissions::default())?;
+            names.cohort.cancel(key);
+            links::clear(tx, writer, subject)?;
             let held = slots(tx, key, &mut names.settled)?;
             if held.is_empty() && !names.pools.is_empty() {
                 cancelled.insert(key);

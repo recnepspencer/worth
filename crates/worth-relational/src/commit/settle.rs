@@ -30,6 +30,7 @@ use crate::rows::{phase_stamp, RowChange, RowSpace, AUTHORED, OUTPUTS};
 use crate::schema::{Incoming, Schema};
 use crate::Error;
 use materialize::materialize;
+pub(super) use materialize::{observes_output, publish_outputs};
 
 /// Settled head graph, work report and targets of one transaction.
 pub(super) struct Settlement {
@@ -115,6 +116,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         roots.advance_stage(&schema, &authored, changes.iter())?;
     }
     let mut stages = Stages {
+        work,
         entered: None,
         ready_entered: Vec::new(),
         moved: Vec::new(),
@@ -262,6 +264,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
 
 /// The settling graph and the rows every finished stage has shown it.
 struct Stages<'a> {
+    work: &'a Work,
     entered: Option<Vec<NodeId>>,
     ready_entered: Vec<NodeId>,
     /// Emitted rows whose rank may have changed with their provenance.

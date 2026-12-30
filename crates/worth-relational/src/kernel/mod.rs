@@ -24,6 +24,8 @@ mod cascade;
 mod idempotency;
 mod mint_order;
 mod posture;
+mod reference;
+pub(crate) use reference::{admit_references, ReferenceAdmission};
 mod spill;
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};

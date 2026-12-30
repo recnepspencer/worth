@@ -3,11 +3,13 @@
 //! makes two concurrent claims of one value a read-set conflict at the
 //! writer fence (the MVCC phantom guard).
 
+mod bucket;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_value::{encode_column, Value};
+use worth_value::{encode_column, InlineBytes, Value};
 
 use crate::rows::{
     directory_key, locate, DirectoryRow, Draft, RowKey, Scope, StoredCell, StoredValue,
@@ -126,6 +128,18 @@ fn claim(
                     holders.push(claim.item());
                 }
             })?;
+            // An emitted digest is a bucket. Only exact addresses compete,
+            // including when replay reconstructs claims from the row tree.
+            if !holders.is_empty()
+                && schema
+                    .address(entity.table())
+                    .is_some_and(|k| k.digest == Some(aspect))
+            {
+                let (owner, key) = exact_address(schema, draft, entity)?;
+                bucket::retain(&mut holders, entity.table(), owner, &key, |other| {
+                    exact_address(schema, draft, other)
+                })?;
+            }
             // Every holder counts: a preview's unobserved holder never
             // hides an observed one behind it.
             let told = match observes {
@@ -298,4 +312,99 @@ pub fn reclaim_merged(
     }
     move_claims(schema, draft, (&released, &taken), observes)?;
     super::rules::move_isolated_refs(schema, draft, (&released, &taken))
+}
+
+/// A private projected aspect, never a second table of addresses.
+pub(crate) fn address_value(
+    schema: &Schema,
+    owner: EntityId,
+    table: TableId,
+    key: &InlineBytes,
+) -> Result<(SchemaAspectId, Value), Error> {
+    let decl = schema
+        .address(table)
+        .ok_or(Error::Schema("not an owner-keyed output"))?;
+    let fp = decl.fingerprint;
+    let digest = Derivation::new(Domain::UniqueClaim)
+        .framed(b"emitted-key-v1")
+        .fixed(&owner.to_le_bytes())
+        .fixed(&table.get().to_le_bytes())
+        .framed(fp.namespace().as_bytes())
+        .fixed(&fp.version().to_le_bytes())
+        .u64(fp.schema_digest())
+        .framed(key.as_bytes())
+        .finish();
+    Ok((
+        decl.digest.ok_or(Error::Schema("missing address aspect"))?,
+        Value::Bytes(InlineBytes::try_new(digest.to_vec())?),
+    ))
+}
+
+fn exact_address(
+    schema: &Schema,
+    draft: &mut Draft,
+    holder: EntityId,
+) -> Result<(EntityId, InlineBytes), Error> {
+    use crate::rows::{ownership, source_record, targets, EmissionSource, OwnershipRow};
+    let invalid = Error::Corrupt("incomplete emitted key claim");
+    let table = holder.table();
+    let via = schema
+        .classes()
+        .child(table)
+        .ok_or_else(|| invalid.clone())?
+        .via;
+    let owners = targets(draft, holder, via)?;
+    let [owner] = owners.as_slice() else {
+        return Err(invalid);
+    };
+    let output = schema.emitter(table).ok_or_else(|| invalid.clone())?;
+    let source = draft
+        .get(&source_record(holder))?
+        .ok_or_else(|| invalid.clone())?;
+    let subject = EmissionSource::decode(&source)?.subject;
+    let slot = draft
+        .get(&ownership(subject, output).with_item(holder))?
+        .ok_or(invalid)?;
+    Ok((*owner, OwnershipRow::decode(&slot)?.key))
+}
+
+/// The range read fences a miss as well as a hit. Never identify a row
+/// from a digest alone, even if only one candidate occupies its bucket.
+pub(crate) fn address_holder(
+    schema: &Schema,
+    draft: &mut Draft,
+    placement: DirectoryRow,
+    owner: EntityId,
+    table: TableId,
+    key: &InlineBytes,
+) -> Result<Option<EntityId>, Error> {
+    let (aspect, value) = address_value(schema, owner, table, key)?;
+    let (rule, decl) = schema
+        .unique()
+        .iter()
+        .enumerate()
+        .find(|(_, d)| d.aspect == aspect)
+        .ok_or(Error::Schema("missing emitted unique constraint"))?;
+    let scope = claim_scope(decl, placement);
+    let bucket = claim_key(rule, decl, scope, &value)?;
+    let mut candidates = Vec::new();
+    draft.scan_while(&bucket.items_range(), false, |claim, cell| {
+        let held = UniqueClaimRow::decode(cell).ok_or(Error::Corrupt("invalid emitted claim"))?;
+        if held
+            == (UniqueClaimRow {
+                scope,
+                value: &value,
+            })
+        {
+            candidates.push(claim.item());
+        }
+        Ok(true)
+    })?;
+    bucket::retain(&mut candidates, table, owner, key, |holder| {
+        exact_address(schema, draft, holder)
+    })?;
+    if candidates.len() > 1 {
+        return Err(Error::Corrupt("duplicate emitted holder"));
+    }
+    Ok(candidates.pop())
 }

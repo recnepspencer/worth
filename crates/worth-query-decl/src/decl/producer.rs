@@ -79,6 +79,7 @@ pub struct ProducerDecl {
     pub(super) linked: &'static [LinkedInput],
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
+    targets: &'static [crate::EntityDecl],
     emission: Option<Emission>,
     memo: Option<MemoFootprint>,
     required: bool,
@@ -107,6 +108,7 @@ impl ProducerDecl {
             reads: &[],
             linked: &[],
             emission: None,
+            targets: &[],
             memo: None,
             required: false,
             rank: None,
@@ -167,6 +169,14 @@ impl ProducerDecl {
             }),
             ..*self
         }
+    }
+
+    pub const fn targets(self, targets: &'static [crate::EntityDecl]) -> Self {
+        Self { targets, ..self }
+    }
+
+    pub const fn target_set(&self) -> &'static [crate::EntityDecl] {
+        self.targets
     }
 
     /// Names of all emitted entities and relations.

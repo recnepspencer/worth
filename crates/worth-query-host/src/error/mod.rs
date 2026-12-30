@@ -18,6 +18,11 @@ pub use kind::CursorRefusal;
 /// Why a front-door operation refused.
 #[derive(Clone, Debug)]
 pub enum Error {
+    BrokenReference(crate::BrokenReference),
+    ContestedKey {
+        row: &'static str,
+        subject: EntityId,
+    },
     /// A disclosed group exceeds the exact measure representation.
     AggregateOverflow {
         index: &'static str,
@@ -229,6 +234,8 @@ impl fmt::Display for Error {
             Self::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
             Self::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
             Self::Schema {producer, root} => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
+            Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
+            Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
             Self::ProducerStageCycle => f.write_str("cyclic ranked producer stages"),
             Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),

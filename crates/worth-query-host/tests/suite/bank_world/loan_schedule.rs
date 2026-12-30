@@ -116,7 +116,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
 
 #[test]
 fn keyed_outputs_resolve_shuffled_rings() {
-    for months in [1, 2, 1000] {
+    for months in [1, 2, 3, 1000] {
         assert_eq!(ring(months, false), ring(months, true));
     }
 }
@@ -160,10 +160,17 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
         .and_then(Acted::executed)
         .err()
         .unwrap();
-    let reason = format!("{error:?}");
-    for detail in ["bank.schedule", "bank.instalment", "next"] {
-        assert!(reason.contains(detail), "{reason}");
-    }
+    let worth_query_host::Error::BrokenReference(b) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(
+        (b.row, b.field, b.breach),
+        (
+            "bank.instalment",
+            "next",
+            worth_query_host::ReferenceBreach::Missing
+        )
+    );
     assert_eq!(session.pin().unwrap().commit(), before);
 }
 

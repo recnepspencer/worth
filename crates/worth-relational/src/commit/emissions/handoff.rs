@@ -15,6 +15,7 @@ use worth_value::InlineBytes;
 
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
+    pub(in crate::commit) cohort: super::cohort::Cohort,
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     /// Rows not named yet. One that departs again was never a prior.
     pub(super) fresh: BTreeSet<EntityId>,
@@ -56,9 +57,11 @@ impl Pending {
     pub(in crate::commit) fn unnamed(
         &self,
     ) -> impl Iterator<Item = (SchemaAspectId, EntityId, u64)> {
-        self.pools.iter().flat_map(|(&(output, _), pool)| {
-            pool.ranks.iter().map(move |(&id, &r)| (output, id, r))
-        })
+        self.cohort
+            .waiting()
+            .chain(self.pools.iter().flat_map(|(&(output, _), pool)| {
+                pool.ranks.iter().map(move |(&id, &r)| (output, id, r))
+            }))
     }
 
     /// Gives `child` the slot `local` of `writer`; its name is yet to settle.
@@ -94,7 +97,16 @@ impl Pending {
                 .get(&(writer.aspect(), owner))
                 .map(|p| &p.departing)
         });
-        let left = departures.and_then(|rows| rows.get(local)?.get(&writer.entity()));
+        let left = departures.and_then(|rows| {
+            let prior = rows.get(local)?;
+            prior.get(&writer.entity()).or_else(|| {
+                if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
+                    prior.values().find(|id| self.unclaimed.contains_key(id))
+                } else {
+                    None
+                }
+            })
+        });
         let Some(&child) = left.filter(|id| self.unclaimed.contains_key(id)) else {
             return Ok(None);
         };
@@ -183,6 +195,21 @@ impl Pending {
         pool.ranks.insert(subject, rank);
         if !self.fresh.remove(&child) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
+        }
+        if let Some(aspect) = tx.schema.address(child.table()).and_then(|k| k.digest)
+            && let Some(at) = locate(&mut tx.rows, child)?
+        {
+            let key = crate::rows::aspect_key(at, child, aspect);
+            let before = tx.rows.get(&key)?;
+            crate::constraints::reclaim(
+                &tx.schema,
+                &mut tx.rows,
+                child,
+                at,
+                aspect,
+                (before.as_ref(), None),
+            )?;
+            tx.rows.delete(key)?;
         }
         self.unclaimed.insert(child, Vec::new());
         tx.rows.delete(writer.with_item(child))

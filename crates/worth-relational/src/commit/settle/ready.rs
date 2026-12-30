@@ -173,7 +173,7 @@ impl OrderedReady {
         unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
     ) -> Result<bool, Error> {
         state.release_hold();
-        if !schema.names_emissions() {
+        if !schema.defers_emissions() {
             return Ok(false);
         }
         let mut levels = Vec::new();

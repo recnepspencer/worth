@@ -1,4 +1,4 @@
-use super::{Catalog, Order};
+use super::{Catalog, DerivedDecl, Order};
 use crate::Error;
 use std::sync::Arc;
 use worth_id::SchemaAspectId;
@@ -79,7 +79,7 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
                     "emitted rows require exclusive producer ownership",
                 ));
             }
-            if decl.keys.iter().any(|(keyed, ..)| *keyed == table) {
+            if decl.keys.iter().any(|key| key.table == table) {
                 let owner = class
                     .ok_or(Error::Schema(
                         "typed emission requires an explicit disclosure owner",
@@ -123,6 +123,71 @@ pub(super) fn bind_emissions(catalog: &mut Catalog) -> Result<(), Error> {
         return Err(Error::Schema(
             "emitted tables require an explicit disclosure owner",
         ));
+    }
+    Ok(())
+}
+
+/// A complete set owns the address. A witnessed row has no common
+/// disclosure owner, and a dynamic child cannot promise a complete set.
+pub(super) fn check_references(catalog: &Catalog) -> Result<(), Error> {
+    // Ranks (including inherited ranks) precede terminal stages. Only
+    // ordinary writers follow them, with linked readers settling last.
+    let later = |writer: &DerivedDecl, reader: &DerivedDecl| match (
+        catalog.phases.get(&writer.output),
+        catalog.phases.get(&reader.output),
+    ) {
+        (Some(a), Some(b)) => a > b,
+        (None, Some(_)) => true,
+        (Some(_), None) => false,
+        (None, None) => writer.follows_emissions() && !reader.follows_emissions(),
+    };
+    for decl in &catalog.derived {
+        for key in &decl.keys {
+            if let Some(aspect) = key.digest
+                && (decl.witnessed
+                    || decl.has_children()
+                    || catalog.emitted.get(&key.table) != Some(&decl.output)
+                    || catalog
+                        .aspects
+                        .get(&aspect)
+                        .is_none_or(|a| a.table() != key.table)
+                    || !catalog
+                        .unique
+                        .iter()
+                        .any(|u| u.aspect == aspect && u.field == 0 && !u.global))
+            {
+                return Err(Error::Schema(
+                    "an emitted key requires a scoped unique aspect on a complete set",
+                ));
+            }
+        }
+        for table in &decl.targets {
+            let writer = catalog
+                .derived
+                .iter()
+                .find(|d| {
+                    d.keys
+                        .iter()
+                        .any(|k| k.table == *table && k.digest.is_some())
+                })
+                .ok_or(Error::Schema(
+                    "targets requires an owner-keyed complete set",
+                ))?;
+            if decl.witnessed
+                || decl.has_children()
+                || matches!(
+                    catalog.phases.get(&decl.output),
+                    Some(super::ranks::Phase::Ranked(_))
+                )
+            {
+                return Err(Error::Schema(
+                    "targets requires an unranked complete-set writer",
+                ));
+            }
+            if later(writer, decl) {
+                return Err(Error::Schema("identity edge targets a later stage"));
+            }
+        }
     }
     Ok(())
 }

@@ -55,8 +55,11 @@ pub(in crate::commit) fn materialize(
     };
     let (ready, renewals) = context.partition(rows);
     let (mut set, old) = context.write(tx, names, &ready, None)?;
-    if renewals.is_none() {
-        links::replace(tx, decl, subject, &set.rows, rows)?;
+    if !decl.links.is_empty() {
+        names
+            .cohort
+            .links
+            .insert(writer, (owner, rows.clone(), renewals.is_some()));
     }
     for (local, child) in old {
         // A delayed birth may retain its slot. A superseded holder must
@@ -97,11 +100,12 @@ impl Context {
             children: rows.children.clone(),
             links: None,
             disputes: None,
+            bound: Default::default(),
         };
         let later = Emissions {
             rows: delayed,
             names: plans,
-            links: rows.links.clone(),
+
             ..Emissions::default()
         };
         (
@@ -152,6 +156,8 @@ impl Context {
                             if aspect != PRESENCE
                                 && !fields.contains_key(&aspect.get())
                                 && !tx.schema.produces(aspect)
+                                && tx.schema.address(child.table()).and_then(|k| k.digest)
+                                    != Some(aspect)
                                 && !tx
                                     .schema
                                     .links(child.table())
@@ -181,6 +187,20 @@ impl Context {
             };
             links::disclose(tx, child, owner)?;
             set.rows.insert(local.clone(), child);
+            if tx.schema.address(child.table()).is_some() {
+                let (aspect, value) =
+                    crate::constraints::address_value(&tx.schema, owner, child.table(), &local.1)?;
+                let projection = aspect_key(place, child, aspect);
+                let image = crate::rows::cell(vec![value]);
+                let prior = tx.rows.get(&projection)?;
+                if prior.as_ref() != Some(&image) {
+                    tx.rows.put(projection, image.clone())?;
+                    names
+                        .cohort
+                        .claims
+                        .push((child, place, aspect, Some(image)));
+                }
+            }
             let record = source_record(child);
             let prior = tx.rows.get(&record)?;
             if prior.as_ref() != Some(&source) {
@@ -256,9 +276,8 @@ impl Pool {
     /// After carry and the live split and merge plans have settled, bind
     /// roots from that history. Only these new plans remain to be applied.
     pub(super) fn bind_renewals(&mut self, tx: &mut Tx, names: &mut Pending) -> Result<(), Error> {
-        let schema = tx.schema.clone();
         let mut claimed = BTreeSet::new();
-        for (subject, mut set) in std::mem::take(&mut self.plans) {
+        for (subject, set) in std::mem::take(&mut self.plans) {
             let Some(waiting) = set.renewals else {
                 continue;
             };
@@ -268,12 +287,8 @@ impl Pool {
             if !self.departing.is_empty() {
                 claimed.extend(bound.rows.values().copied());
             }
-            let (_, decl) = schema
-                .producer(writer.aspect())
-                .ok_or(Error::Corrupt("missing emitted writer"))?;
-            if !decl.links.is_empty() {
-                set.rows.extend(bound.rows.clone());
-                links::replace(tx, decl, subject, &set.rows, &rows)?;
+            if let Some((_, _, waiting)) = names.cohort.links.get_mut(&writer) {
+                *waiting = false;
             }
             self.plans.insert(subject, bound);
         }

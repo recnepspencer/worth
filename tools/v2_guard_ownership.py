@@ -125,7 +125,12 @@ def each_entry(u):
             continue
         prev = tokens[i - 1][1] if i else None
         owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
-        if name == "Keyed" and (owner == "RecordPlacement" or qual.endswith("::RecordPlacement")):
+        # These wire variants are unrelated to the Keyed subscription.
+        if name == "Keyed" and (
+            owner in {"RecordPlacement", "EmittedEndpoint"} or qual.endswith("::RecordPlacement")
+            or qual.endswith("::EmittedEndpoint")
+            or (owner == "Self" and "::EmittedEndpoint::" in qual)
+        ):
             continue
         if (owner, name) in {("CommitOutcome", "Committed"), ("Committed", "new")}:
             name = owner + "::" + name

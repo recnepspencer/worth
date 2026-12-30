@@ -115,8 +115,8 @@ pub use home::{
 pub use worth_home::{
     DeliveryPolicy, HomeRecord, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy,
 };
-pub use worth_relational::RelationalLimits;
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
+pub use worth_relational::{BrokenReference, ReferenceBreach, RelationalLimits};
 
 pub use live::{
     Accepted, Aggregate, Changes, CommitWatch, DisplayChange, DisplayFrame, DisplayStep,

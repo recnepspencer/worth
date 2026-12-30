@@ -1507,11 +1507,25 @@ may also be fixed integers, booleans, fieldless binary enums, options
 or fixed arrays of supported parts. Text and emitted references cannot
 supply a key.
 
-Choose `emitted_key = K` for an owner-wide address. In a callback,
-`rows.target::<Instalment>(key)?` can refer to a later row of the same
-batch, including a cycle. Use `.into()` on a target, a returned slot,
-or a live reference to supply the pending row's bound endpoint.
-`NewInstalment` omits the owner, derived fields and standing fields.
+Choose `emitted_key = K` for an address shared by the subjects of one
+disclosure owner. Declare `targets(Settlement)` on the producer that
+writes an invoice entry. Its callback can set
+`payment: rows.target::<Settlement>(Number(n))?.into()` before the
+payment writer runs. The payment writer can declare `targets(Entry)`
+and point back. A writer may also target its own emitted table directly.
+Use `.into()` on a target, a returned slot, or a live reference to supply
+a pending endpoint. `NewInstalment` omits the owner, derived fields and
+standing fields.
+
+A target needs one required fresh writer of a complete set. A ranked
+writer may supply targets, but cannot request them. Keep value reads,
+linked inputs and `after` dependencies out of a cycle of targets. Have a
+separate producer inspect the bound rows, as in the cyclic rim example in
+`crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs`.
+An unavailable address yields `BrokenReference` with the requesting
+subject and field. Two subjects claiming the same address yield
+`ContestedKey`. Repair the inputs and retry the action. Neither refusal
+advances the head.
 
 On an authored row a bound field takes an ordinary reference. With
 `#[worth(link = Destination)]` on `bin: Option<EntityRef<Bin>>`,

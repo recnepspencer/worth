@@ -24,6 +24,8 @@ MODEL = "StoppedAttempt.lean"
 
 # (label, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str]] = [
+    ("early reference publication", "if candidate.published && bound", "if bound"),
+    ("seal a broken reference", "if candidate.published && bound", "if candidate.published"),
     ("consult the callback before the remembered fault",
      "  | some stop, _ => .error stop\n",
      "  | some _, .no reason => .ok (.no reason)\n  | some stop, _ => .error stop\n"),

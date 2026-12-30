@@ -23,12 +23,12 @@ impl Stages<'_> {
     ) -> Result<(), Error> {
         let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
         wakes.before(&self.state, names.settles(&boundary));
-        self.advance(tx, |tx, _| names.settle(tx, &boundary.provisional()))?;
+        self.advance(tx, |tx, s| names.close(tx, &boundary.provisional(), s.work))?;
         let boundary = names.boundary(tx, schema, &self.state, (&self.materialized.1, preview))?;
         // An imported link can precede a later terminal stage that places
         // its endpoint. Only settle_last can decide it will never arrive.
         self.advance(tx, |tx, _| names.sweep(tx, &boundary))?;
-        self.advance(tx, |tx, _| names.settle(tx, &boundary))?;
+        self.advance(tx, |tx, s| names.close(tx, &boundary, s.work))?;
         Ok(())
     }
 
@@ -48,8 +48,8 @@ impl Stages<'_> {
         }
         let last = Boundary::default();
         wakes.before(&self.state, names.settles(&last));
-        self.advance(tx, |tx, _| {
-            names.settle(tx, &Boundary::default().provisional())
+        self.advance(tx, |tx, s| {
+            names.close(tx, &Boundary::default().provisional(), s.work)
         })?;
         if self.pending(tx)? {
             return Ok(Some(true));
@@ -61,7 +61,7 @@ impl Stages<'_> {
         if self.pending(tx)? {
             return Ok(Some(false));
         }
-        self.advance(tx, |tx, _| names.settle(tx, &last))?;
+        self.advance(tx, |tx, s| names.close(tx, &last, s.work))?;
         Ok(self.pending(tx)?.then_some(true))
     }
 

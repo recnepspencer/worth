@@ -1,0 +1,13 @@
+name = "reference_cohort"
+version = "0.1.0"
+defaultTargets = ["CohortNames", "CohortDisclosure"]
+
+[[lean_lib]]
+name = "CohortNames"
+
+[[lean_lib]]
+name = "CohortDisclosure"
+
+[[lean_lib]]
+name = "ReferenceCohort"
+srcDir = "../../relational"

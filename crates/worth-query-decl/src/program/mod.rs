@@ -6,6 +6,7 @@ mod assemble;
 mod assembled;
 mod bounds;
 mod classes;
+mod cohorts;
 mod detail;
 mod face;
 mod follows;

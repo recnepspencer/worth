@@ -22,6 +22,14 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("cohort: leave peers separate", "ReferenceCohort.lean", "if back then 0 else x", "x"),
+    ("cohort: forbid cycles", "ReferenceCohort.lean","!(back && value)", "!back"),
+    ("cohort: permit a value cycle", "ReferenceCohort.lean","!(back && value)", "true"),
+    ("cohort: omit owner", "ReferenceCohort.lean","(a.owner, a.table", "(0, a.table"),
+    ("cohort: omit version", "ReferenceCohort.lean",", a.version, a.key)", ", 0, a.key)"),
+    ("cohort: remint live", "ReferenceCohort.lean", "(old a).getD mint", "mint"),
+    ("cohort: first holder wins", "ReferenceCohort.lean", "| [id] => some id", "| id :: _ => some id"),
+    ("cohort: publish a prefix", "ReferenceCohort.lean", "requests.all", "requests.any"),
     ("keys: wrong length", "ReferenceAdmission.lean", "256*b", "255*b"),
     ("keys: wrong version", "ReferenceAdmission.lean", "v % 256,", "v % 255,"),
     ("keys: ignore header", "ReferenceAdmission.lean",
@@ -420,6 +428,16 @@ def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: 
     try:
         if name == "ReferenceAdmission.lean":
             return reference_kill(target, label)
+        if name == "ReferenceCohort.lean":
+            result = subprocess.run([str(LAKE.with_name("lean")), name], cwd=project,
+                                    capture_output=True, text=True)
+            proof = re.findall(r"ReferenceCohort.lean:(\d+):\d+: error: (.*)", result.stdout + result.stderr)
+            lines = target.read_text().splitlines()
+            owners = [next((s for s in reversed(lines[:int(n)]) if s.startswith(("theorem ", "def "))), "")
+                      for n, _ in proof]
+            killed = bool(result.returncode and owners and all(s.startswith("theorem ") for s in owners))
+            print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {len(owners)} |")
+            return killed
         result = build(project)
     finally:
         shutil.copyfile(HERE / name, target)
@@ -434,7 +452,7 @@ def main() -> int:
     references = sys.argv[1:] == ["--references"]
     if sys.argv[1:] and not references:
         raise SystemExit("usage: mutants.py [--references]")
-    selected = [m for m in MUTANTS if not references or m[1] == "ReferenceAdmission.lean"]
+    selected = [m for m in MUTANTS if not references or m[1] in ("ReferenceAdmission.lean", "ReferenceCohort.lean")]
     built = (subprocess.run([str(LAKE.with_name("lean")), "ReferenceAdmission.lean"], cwd=HERE)
              if references else build(HERE))
     if built.returncode != 0:

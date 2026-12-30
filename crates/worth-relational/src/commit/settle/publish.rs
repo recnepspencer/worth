@@ -121,7 +121,7 @@ impl Publication<'_> {
                     }
                 }
             }
-            materialize(tx, &mut s.state, &touched, self.names, canonical)
+            materialize(tx, &mut s.state, &touched, self.names, canonical, s.work)
         })?;
         // A reader this wave woke, or declared, waits for the names it planned.
         stages

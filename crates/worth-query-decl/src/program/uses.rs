@@ -29,6 +29,22 @@ pub(super) fn check_uses(
     let parts = catalog.parts;
     let mut emitted = std::collections::BTreeSet::new();
     for producer in parts.producers {
+        for target in producer.target_set() {
+            let name = target.name();
+            if catalog.entity(producer.name(), name)? != target
+                || !matches!(target.emission_key(), Some((_, true)))
+                || producer.rank().is_some()
+                || producer.emitted().next().is_none()
+                || !parts.producers.iter().any(|writer| {
+                    writer.is_required()
+                        && writer.evaluation() == crate::Evaluation::Fresh
+                        && writer.emitted().any(|e| e == name)
+                })
+            {
+                return Err(Error::invalid(producer.name(),
+                    format!("targets({name}) requires an unranked requester and a fresh required owner-keyed emitter")));
+            }
+        }
         for (name, fields, version) in producer.emitted_rows() {
             if catalog.row(producer.name(), name)? != fields {
                 return Err(Error::invalid(

@@ -321,6 +321,7 @@ impl SchemaBuilder {
         ranks::bind_topological(&mut catalog, self.1)?;
         stages::bind(&mut catalog)?;
         linked::bind(&mut catalog)?;
+        emissions::check_references(&catalog)?;
         validate(&catalog)?;
         // `constraints::laws` refuses an edge that leaves any other table.
         catalog.policy = std::mem::take(&mut catalog.policy)

@@ -3,6 +3,7 @@
     "StoppedAttempt"
   ],
   "theorems": [
+    {"name":"StoppedAttempt.reference_stop","type":"open StoppedAttempt in ∀ (old proposed : Nat) (request : Request) (w : Work) (bound : Bool), ((∃ stop, interruption request w = some stop) ∨ bound = false) → referenceSeal old proposed (attempt request w) bound = (old, [])"},
     {
       "name": "StoppedAttempt.decide_follows_work",
       "type": "open StoppedAttempt in ∀ (rules : List (Bool × Call)) (w : Work) (stop : Stop), decideAll rules w = some (.stopped stop) ↔ ruling rules w = some stop"

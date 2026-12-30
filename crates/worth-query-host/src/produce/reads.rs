@@ -28,6 +28,8 @@ pub(super) struct Inputs {
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
     pub(super) relations: &'static [RelationDecl],
+    pub(super) peers: std::collections::BTreeSet<&'static str>,
+    pub(super) peer_rows: std::collections::BTreeSet<TableId>,
     pub(super) outputs: BTreeMap<&'static str, EntityDecl>,
 }
 
@@ -37,6 +39,7 @@ pub struct ProducerReads<'p, 'r, 'g> {
     pub(super) inputs: &'p Inputs,
     pub(super) producer: &'static str,
     subject: EntityId,
+    peer_read: std::cell::Cell<bool>,
 }
 
 impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
@@ -50,12 +53,28 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             inputs,
             producer,
             subject,
+            peer_read: std::cell::Cell::new(false),
         }
+    }
+
+    pub(super) fn check_cohort(&self) -> Result<(), Unproduced> {
+        if self.peer_read.get() {
+            return Err(Unproduced::refused("value read inside an identity cohort"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_table(&self, table: TableId) -> Result<(), Unproduced> {
+        if self.inputs.peer_rows.contains(&table) {
+            self.peer_read.set(true);
+        }
+        self.check_cohort()
     }
 
     /// The layout of `id`'s entity, refused unless the producer's `reads`
     /// declares it and `id` is the subject or its entity is in a class.
     fn layout<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
+        self.check_table(E::ENTITY.table())?;
         let layout = self.inputs.layouts.get(&E::ENTITY.table()).ok_or_else(|| {
             Unproduced::refused(format!(
                 "producer `{}` read `{}`, which its `reads` does not declare",
@@ -220,6 +239,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         &self,
         probe: &IndexProbe,
     ) -> Result<crate::schema::Predicate, Unproduced> {
+        self.check_table(I::On::ENTITY.table())?;
         let name = I::INDEX.name();
         let (_, index) = (self.inputs.indexes.get(name))
             .filter(|(decl, index)| {
@@ -313,6 +333,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         exact: bool,
         key: Option<&[u8]>,
     ) -> Result<Option<T>, Unproduced> {
+        self.check_table(TableId::derive(input.end()))?;
         let declared = (self.inputs.linked.iter()).find(|(declared, _)| *declared == input);
         let Some((_, lowered)) = declared.filter(|_| {
             exact
@@ -366,6 +387,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         id: EntityId,
         direction: EdgeDirection,
     ) -> Result<Vec<EntityRef<E>>, Unproduced> {
+        self.check_table(E::ENTITY.table())?;
         let relation = R::RELATION;
         if !self.inputs.relations.contains(&relation) || relation.is_identifiable() {
             return Err(Unproduced::refused(
@@ -392,6 +414,10 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         id: EntityRef<E>,
     ) -> Result<Option<W::Output>, Unproduced> {
         self.layout(id)?;
+        if self.inputs.peers.contains(W::NAME) {
+            self.peer_read.set(true);
+            self.check_cohort()?;
+        }
         if self.inputs.outputs.get(W::NAME) != Some(&E::ENTITY) {
             return Err(Unproduced::refused(
                 "no such required output on this entity",

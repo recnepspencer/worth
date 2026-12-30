@@ -35,9 +35,11 @@ pub trait EmittedEntity: WorthEntity<Origin = Emitted> + ClassChild {
 }
 pub type New<E> = <E as EmittedEntity>::New;
 
+#[diagnostic::on_unimplemented(
+    message = "declare targets({E}) on producer {Self} to request this emitted key"
+)]
 // v2-guard: law-trait
-pub trait Targets<E: EmittedEntity>: WorthProducer {}
-impl<W: crate::Emits<E>, E: EmittedEntity> Targets<E> for W {}
+pub trait Targets<E>: WorthProducer {}
 
 // A relation's source already lists every bound field. Resolve the marker
 // at compile time even when the two derives live in separate modules.
@@ -124,13 +126,20 @@ impl<E: WorthEntity> Endpoint<E> {
 }
 impl<E: EmittedEntity> From<Slot<E>> for Endpoint<E> {
     fn from(slot: Slot<E>) -> Self {
-        slot.address.into()
+        Self {
+            value: PendingValue::Local(LocalAddress {
+                key: slot.address.key,
+                batch: slot.address.batch,
+                table: E::ENTITY.table(),
+            }),
+            entity: PhantomData,
+        }
     }
 }
 impl<E: EmittedEntity> From<Target<E>> for Endpoint<E> {
     fn from(target: Target<E>) -> Self {
         Self {
-            value: PendingValue::Local(LocalAddress {
+            value: PendingValue::Requested(LocalAddress {
                 key: target.key,
                 batch: target.batch,
                 table: E::ENTITY.table(),
@@ -151,6 +160,7 @@ impl<E: WorthEntity> From<EntityRef<E>> for Endpoint<E> {
 pub enum PendingValue {
     Field(Option<Value>),
     Local(LocalAddress),
+    Requested(LocalAddress),
     Live(&'static str, EntityId),
 }
 #[doc(hidden)]

@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), memo(..), required, rank, owner, footprint, reads_earlier(..), after(..), coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), targets(..), memo(..), required, rank, owner, footprint, reads_earlier(..), after(..), coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -180,6 +180,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .transpose()?
         .unwrap_or_default();
     decl.extend(quote!(#(.emits::<#emits>())*));
+    let targets = attrs
+        .take("targets")?
+        .map(|e| e.names())
+        .transpose()?
+        .unwrap_or_default();
+    decl.extend(quote!(.targets(&[#(<#targets as ::worth_query_decl::WorthEntity>::ENTITY),*])));
+    let mut permissions = std::collections::BTreeMap::new();
+    for path in emits.iter().chain(&targets) {
+        permissions.insert(quote!(#path).to_string(), path);
+    }
+    let permissions = permissions.values();
     attrs.finish(KEYS)?;
     let binding = footprint.map(|source| {
         decl.extend(quote!(.footprint_from::<#source>()));
@@ -191,6 +202,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     });
     Ok(quote! {
         #binding
+        #(impl ::worth_query_decl::Targets<#permissions> for #ident {})*
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*
         impl ::worth_query_decl::WorthProducer for #ident {
             const NAME: &'static str = #name;

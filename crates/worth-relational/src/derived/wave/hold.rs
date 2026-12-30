@@ -166,7 +166,7 @@ impl DerivedState {
         schema: &Schema,
         unnamed: impl IntoIterator<Item = (SchemaAspectId, EntityId, u64)>,
     ) -> Result<(), Error> {
-        if !schema.names_emissions() {
+        if !schema.defers_emissions() {
             return Ok(());
         }
         for (output, subject, rank) in unnamed {

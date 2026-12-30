@@ -275,7 +275,20 @@ impl ProducerRegistry {
             return Err(Error::ReleaseUnavailable);
         }
         let linked = fetch::links(layouts, inputs)?;
+        let peers: std::collections::BTreeSet<_> = self
+            .registered
+            .keys()
+            .copied()
+            .filter(|p| {
+                program
+                    .cohort(name)
+                    .is_some_and(|group| program.cohort(p) == Some(group))
+            })
+            .collect();
+        let peer_rows = parts_of_peers(program, &peers);
         let read = reads::Inputs {
+            peers,
+            peer_rows,
             subject: *subject,
             linked: linked.clone(),
             declared,
@@ -329,7 +342,9 @@ impl ProducerRegistry {
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let tracked = std::cell::RefCell::new(reads);
             let mut reads = ProducerReads::new(&tracked, &read, (name, entity));
-            settlement.confine(refusal, || run(&mut reads, entity))
+            let result = settlement.confine(refusal, || run(&mut reads, entity));
+            reads.check_cohort()?;
+            result
         })
         .with_version(decl.version());
         for (_, input) in linked {
@@ -343,15 +358,18 @@ impl ProducerRegistry {
         } else if authored_index {
             derived = derived.reads_authored_indexes();
         }
+        for target in decl.target_set() {
+            derived = derived.targets(target.table());
+        }
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
                 let (key, wide) = entity
                     .emission_key()
                     .ok_or(Error::unsupported(name, "missing emission key"))?;
                 derived = derived.emits(entity.table()).emission_key(
-                    entity.table(),
+                    (entity.table(), entity.name()),
                     key.fingerprint,
-                    wide,
+                    wide.then(|| aspect_id(entity.name(), "emitted-key", 0)),
                     key.life == worth_query_decl::KeyLife::Owner,
                 );
                 for field in entity.field_decls() {
@@ -362,7 +380,9 @@ impl ProducerRegistry {
                             .iter()
                             .find(|r| r.name() == bound)
                             .ok_or(Error::Undeclared { name: bound })?;
-                        derived = derived.emits_link(link.kind().get());
+                        derived = derived
+                            .emits_link(link.kind().get())
+                            .reference_field(link.kind().get(), field.name());
                     }
                 }
                 if let Some(class) = entity.disclosure_owner() {
@@ -378,7 +398,9 @@ impl ProducerRegistry {
                 .iter()
                 .find(|r| r.name() == target)
             {
-                derived = derived.emits_link(link.kind().get());
+                derived = derived
+                    .emits_link(link.kind().get())
+                    .reference_field(link.kind().get(), link.name());
             }
         }
         Ok(ProducedOutput {
@@ -389,6 +411,20 @@ impl ProducerRegistry {
             derived,
         })
     }
+}
+
+fn parts_of_peers(
+    program: &ProgramDecl,
+    peers: &std::collections::BTreeSet<&str>,
+) -> std::collections::BTreeSet<TableId> {
+    program
+        .parts()
+        .producers
+        .iter()
+        .filter(|p| peers.contains(p.name()))
+        .flat_map(|p| p.emitted())
+        .filter_map(|name| program.entity(name).map(|e| e.table()))
+        .collect()
 }
 
 fn refusal(error: impl std::fmt::Display) -> Unproduced {

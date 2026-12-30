@@ -118,11 +118,12 @@ impl Pending {
 
     /// Does this boundary settle a writer's plans or a final departure?
     pub(in crate::commit) fn settles(&self, boundary: &Boundary) -> bool {
-        (self.pools.iter()).any(|(&key, pool)| {
-            let mut writers = pool.ranks.keys();
-            writers.any(|&subject| !boundary.waiting.contains(&ownership(subject, key.0)))
-                || !boundary.runs(key) && !pool.departing.is_empty()
-        })
+        self.cohort.waiting().next().is_some()
+            || (self.pools.iter()).any(|(&key, pool)| {
+                let mut writers = pool.ranks.keys();
+                writers.any(|&subject| !boundary.waiting.contains(&ownership(subject, key.0)))
+                    || !boundary.runs(key) && !pool.departing.is_empty()
+            })
     }
 
     /// Settles every name `boundary` no longer holds back.

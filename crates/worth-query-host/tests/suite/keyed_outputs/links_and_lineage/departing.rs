@@ -393,3 +393,26 @@ fn publishing_a_preview_keeps_the_departing_image_and_runs_nothing() {
     assert_eq!(current(&w.s), shown);
     assert_eq!(calls.load(Ordering::Relaxed), before);
 }
+
+#[test]
+fn a_renewable_root_preserves_only_the_unconsumed_holder() {
+    use crate::suite::lean_vectors::{definition, numbers};
+    let w = start_with(terminal(&RamDisk::new()), 1);
+    let original = current(&w.s)[0].entity;
+    let mut ids = vec![original];
+    w.price(72);
+    ids.push(current(&w.s)[0].entity);
+    for steps in [&[0, 1][..], &[2, 0, 1][..]] {
+        for &step in steps {
+            w.mode(step).unwrap();
+        }
+        ids.push(current(&w.s)[0].entity);
+    }
+    let model =
+        include_str!("../../../../../../proofs/lean/composition/reference_cohort/CohortNames.lean");
+    let trace = ids
+        .into_iter()
+        .map(|id| u64::from(id != original))
+        .collect::<Vec<_>>();
+    assert_eq!(trace, numbers(definition(model, "lineageVector")));
+}

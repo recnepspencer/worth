@@ -1,0 +1,22 @@
+error[E0277]: declare targets(addresses::Page) on producer OnlyNotes to request this emitted key
+  --> tests/suite/ui/undeclared_target.rs:11:18
+   |
+11 |     let _ = rows.target::<Page>(number);
+   |                  ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `Targets<addresses::Page>` is not implemented for `OnlyNotes`
+      but trait `Targets<addresses::Note>` is implemented for it
+  --> tests/suite/ui/undeclared_target.rs:6:10
+   |
+ 6 | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^
+   = help: for that trait implementation, expected `addresses::Note`, found `addresses::Page`
+note: required by a bound in `RowSet::<'a, W>::target`
+  --> src/produce/rows.rs
+   |
+   |     pub fn target<T: EmittedEntity<Reach = OwnerKeyed>>(
+   |            ------ required by a bound in this associated function
+...
+   |         W: Targets<T>,
+   |            ^^^^^^^^^^ required by this bound in `RowSet::<'a, W>::target`
+   = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

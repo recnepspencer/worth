@@ -1,6 +1,12 @@
 /- Assumptions & Code-Path Map
 
 System guarantee
+  reference_stop: crates/worth-relational/src/commit/emissions/cohort.rs Pending::close and
+  crates/worth-relational/src/commit/settle.rs settle_unsealed never release a stopped or refused
+  candidate. The seal is the environment boundary. The early-publication
+  mutant drops its acceptance check.
+  crates/worth-query-host/tests/suite/keyed_outputs/reference_cancellation.rs::reference_stop_discards_private_claims_and_renewed_work_retries
+  crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::a_caught_peer_read_remains_fatal
   stop_is_absorbing: if a callback of a commit or preview was refused by the
   request's work, or could not read a row, the attempt answers that. No rule
   passes, no output is stored and nothing is published, for every way the
@@ -753,5 +759,15 @@ stop under enclosing demands. -/
 theorem a_hidden_child_stop_is_reachable :
     (trace (quoted false (hides 6 false)) bounded).work.met = some .budget := by
   decide
+
+def referenceSeal (old proposed : Nat) (candidate : Effects) (bound : Bool) : Nat × List (Nat × Nat) :=
+  if candidate.published && bound then (proposed, candidate.stored) else (old, [])
+
+theorem reference_stop (old proposed : Nat) (request : Request) (w : Work) (bound : Bool)
+    (halt : (∃ stop, interruption request w = some stop) ∨ bound = false) :
+    referenceSeal old proposed (attempt request w) bound = (old, []) := by
+  rcases halt with ⟨stop, met⟩ | refused
+  · simp [referenceSeal, (stop_is_absorbing request w stop met).2.2.2]
+  · simp [referenceSeal, refused]
 
 end StoppedAttempt

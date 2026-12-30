@@ -38,6 +38,7 @@ SIGNED = HERE / "SignedMerge.qnt"
 GIT = HERE / "SemanticGitVerify.qnt"
 EFFECTS = HERE / "Effects.qnt"
 UNDO = HERE / "WorkspaceUndo.qnt"
+REFERENCES = HERE / "ReferenceCohort.qnt"
 OWNER = HERE / "InitialOwner.qnt"
 BINDING = HERE / "DeclarationBinding.qnt"
 BOUND = "6"
@@ -119,6 +120,7 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
+    (REFERENCES, "ReferenceTrace", HERE / "reference_cohort.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
     (GIT, "ScopeMoveTrace", HERE / "scope_move.itf.json"),
     (SIGNED, "SignedMergeTrace", HERE / "signed_merge.itf.json"),
@@ -160,6 +162,8 @@ TRACES.extend([
 ])
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
+    (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
+     ("Cyclic", "Stopped")),
     (SIGNED, "SignedMerge",
      ("DropsActionClause", "OmitsSourceFence", "PublishesSignFirst", "MovesTagLater",
       "ForgetsReceipt", "DoubleSpendsSharedProof", "AnswersLatestHead"),
@@ -200,7 +204,7 @@ for model, clean, defects, scenarios in (
 
 PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time")
 PART_MODELS = {
-    "owner-binding": (OWNER, BINDING, EFFECTS),
+    "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES),
     "git-undo": (GIT, SIGNED, UNDO),
     "group-publication": (GROUP_SUM, GROUP_DRAFT, GROUP_FLOOR),
     "group-reads": (GROUP_PIN,),
@@ -218,6 +222,8 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 def rows(groups_only: bool = False) -> list[Row]:
     def limits(spec, module):
+        if spec == REFERENCES:
+            return "5000", "32", "12"
         if spec == SIGNED or module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
             return "10000", "24", "12"
         return SAMPLES, STEPS, BOUNDS.get(spec, BOUND)

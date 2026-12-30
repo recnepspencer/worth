@@ -25,7 +25,8 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 86] = [
+const CHECK_ONLY_UI_FILES: [&str; 87] = [
+    "undeclared_target.rs",
     "key_without_life.rs",
     "emitted_ref_in_key.rs",
     "emit_without_key.rs",

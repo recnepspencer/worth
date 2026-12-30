@@ -64,7 +64,7 @@ pub(crate) use references::check_unreferenced;
 pub use rules::check_shape;
 pub(crate) use rules::sync_isolated_refs;
 pub(crate) use scoped::standing_work;
-pub(crate) use unique::{move_claims, reclaim, Held};
+pub(crate) use unique::{address_holder, address_value, move_claims, reclaim, Held};
 pub use unique::{preview_sees, reclaim_merged, Observation, Observes};
 
 use worth_id::EntityId;

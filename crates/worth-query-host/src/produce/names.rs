@@ -15,6 +15,7 @@ impl ProducerReads<'_, '_, '_> {
     /// The live persistent name `entity` holds, if it is a row of an
     /// entity the producer reads, disclosed with the subject and named.
     pub fn name_of(&mut self, entity: EntityId) -> Result<Option<EntityName>, Unproduced> {
+        self.check_table(entity.table())?;
         let declared = self.inputs.declared.contains_key(&entity.table());
         admitted(declared, self.producer)?;
         self.reads.borrow_mut().name_of(entity)
@@ -42,7 +43,10 @@ impl ProducerReads<'_, '_, '_> {
     ) -> Result<ResolvedName<EntityId>, Unproduced> {
         let name = worth_value::PersistentNameId::from_bytes(bytes);
         let (declared, producer) = (&self.inputs.declared, self.producer);
-        let admit = |table: TableId| admitted(declared.contains_key(&table), producer);
+        let admit = |table: TableId| {
+            self.check_table(table)?;
+            admitted(declared.contains_key(&table), producer)
+        };
         self.reads
             .borrow_mut()
             .resolve_admitting::<worth_relational::OfEntity>(name, selection, &admit)
@@ -62,6 +66,7 @@ impl ProducerReads<'_, '_, '_> {
         S::Target: WorthEntity,
         D: WorthNameDiscriminator<Role = S::Role>,
     {
+        self.check_table(S::Target::ENTITY.table())?;
         let scheme = crate::schema::admit_scheme::<S>(&self.inputs.schemes)
             .ok()
             .filter(|_| self.declares::<S::Target>())
