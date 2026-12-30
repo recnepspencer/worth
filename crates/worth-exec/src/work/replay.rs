@@ -1,7 +1,7 @@
 //! A cost tree in preorder. End markers close scopes, ordered levels and
 //! their individual children. One flat allocation bounds the entire record,
 //! including empty children. Only serially accepted attempts enter it.
-use super::{Allowance, ChargedBytes, Error, ExecutionBudget, Work, WorkLedger};
+use super::{Allowance, ChargedBytes, Error, ExecutionBudget, Usage, Work, WorkLedger};
 use crate::kernel;
 use std::{cell::RefCell, sync::Arc};
 
@@ -9,7 +9,7 @@ use std::{cell::RefCell, sync::Arc};
 pub(crate) enum Event {
     Debit(u64, ChargedBytes),
     Checkpoint,
-    Loan(WorkLedger, WorkLedger),
+    Loan(MeasuredCost),
     Scope(ExecutionBudget),
     Ordered,
     Child,
@@ -139,7 +139,7 @@ impl Work {
     pub fn replay_cost(&self, cost: &CostRecord) -> Result<bool, Error> {
         self.observe_stop()?;
         let left = self.remaining();
-        let mut prefix = Prefix::default();
+        let mut prefix = MeasuredCost::default();
         if !prefix.walk(&mut cost.events.iter(), left.balance(), self)? || !prefix.holds_under(left)
         {
             return Ok(false);
@@ -153,13 +153,39 @@ impl Work {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Prefix {
+/// The complete cost of an accepted piece. The ledger is charged once,
+/// while its peak demand must fit the balance before that charge.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct MeasuredCost {
     pub(super) spent: WorkLedger,
     pub(super) peak: WorkLedger,
 }
 
-impl Prefix {
+impl MeasuredCost {
+    /// Restore a measured cost, rejecting impossible spans or peak demands.
+    pub fn from_recorded(spent: Usage, span: u64, peak: Usage) -> Result<Self, Error> {
+        if spent.units > peak.units || spent.bytes > peak.bytes {
+            return Err(Error::InvalidReading);
+        }
+        Ok(Self {
+            spent: WorkLedger::recorded(spent.units, span, spent.bytes)?,
+            peak: WorkLedger::default().plus(peak.units, peak.bytes),
+        })
+    }
+
+    /// Units, parallel span and charged bytes.
+    pub fn spent(self) -> WorkLedger {
+        self.spent
+    }
+
+    /// Peak cumulative units and bytes required for admission.
+    pub fn peak(self) -> Usage {
+        Usage {
+            units: self.peak.work_units(),
+            bytes: self.peak.charged_bytes(),
+        }
+    }
+
     pub(super) fn holds_under(&self, allowance: Allowance) -> bool {
         allowance.admits(self.peak)
     }
@@ -201,7 +227,7 @@ impl Prefix {
                     piece.spent = piece.spent.plus(units, bytes);
                     piece.peak = piece.spent;
                 }
-                Event::Loan(spent, peak) => piece = Self { spent, peak },
+                Event::Loan(cost) => piece = cost,
                 Event::Scope(_) | Event::Ordered | Event::Child => {
                     let mut left = budget.after(self.spent);
                     if let Event::Scope(limit) = event {

@@ -386,7 +386,9 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
 }
 
 use super::fixture::budget;
-use worth_query_host::{CancellationSource, ExecutionRequestPolicy, ExecutionStop, Stop};
+use worth_query_host::{
+    CancellationSource, ExecutionRequestPolicy, ExecutionStop, MeterReading, Stop, Usage,
+};
 
 #[derive(WorthProducer)]
 #[worth(producer="balance.price", subject=Step, output=u64, shares(Closed),
@@ -400,18 +402,39 @@ worth_program! {
 }
 
 const COST: u64 = 10_000;
-fn pricing(disk: &RamDisk, policy: ExecutionRequestPolicy) -> Home<Pricing> {
+type Calculation = fn(&Closed, &Work) -> Result<Option<u64>, ProducerStop>;
+
+fn price(q: &Closed, work: &Work) -> Result<Option<u64>, ProducerStop> {
+    if q.basis <= 2 {
+        work.charge(COST, ChargedBytes::new(200))?;
+    } else {
+        work.map_ordered(&[4_000, 6_000], |piece, &units| {
+            piece.charge(units, ChargedBytes::new(100))
+        })?;
+    }
+    Ok(Some(q.basis))
+}
+
+fn metered(q: &Closed, work: &Work) -> Result<Option<u64>, ProducerStop> {
+    let spent = Usage {
+        units: 6_000,
+        bytes: ChargedBytes::new(120),
+    };
+    let asked = Usage {
+        units: COST,
+        bytes: ChargedBytes::new(200),
+    };
+    work.lend(|_| (MeterReading::of_meter(spent, asked).unwrap(), ()))?;
+    Ok(Some(q.basis))
+}
+
+fn pricing(
+    disk: &RamDisk,
+    policy: ExecutionRequestPolicy,
+    calculate: Calculation,
+) -> Home<Pricing> {
     Home::<Pricing>::builder(RamMedia::new(disk), config().workers(policy))
-        .shared_eval::<Closed>(|q, work| {
-            if q.basis <= 2 {
-                work.charge(COST, ChargedBytes::new(200))?;
-            } else {
-                work.map_ordered(&[4_000, 6_000], |piece, &units| {
-                    piece.charge(units, ChargedBytes::new(100))
-                })?;
-            }
-            Ok(Some(q.basis))
-        })
+        .shared_eval::<Closed>(calculate)
         .produce::<Price>(|r, step| {
             let position = r.field(step, Step::POSITION)?;
             let basis = r.field(step, Step::AMOUNT)?;
@@ -426,6 +449,8 @@ fn pricing(disk: &RamDisk, policy: ExecutionRequestPolicy) -> Home<Pricing> {
             // exactly as a rehearsal adopting just this node would do.
             let expected = if position == 1 {
                 (0, 0, 0)
+            } else if position == 3 {
+                (6_000, 6_000, 120)
             } else {
                 (COST, 6_000, 200)
             };
@@ -434,7 +459,30 @@ fn pricing(disk: &RamDisk, policy: ExecutionRequestPolicy) -> Home<Pricing> {
                 let (answer, record) = work.record_cost(|| reads.shared(&input));
                 let after = work.ledger();
                 assert_eq!(delta(before, after), expected);
-                assert!(work.replay_cost(&record.unwrap())?);
+                let record = record.unwrap();
+                if position == 3 {
+                    for (units, bytes, fits) in [
+                        (9_999, 200, false),
+                        (10_000, 199, false),
+                        (10_000, 200, true),
+                    ] {
+                        work.nested(budget(units, bytes), |slot| {
+                            let start = slot.ledger();
+                            assert_eq!(
+                                slot.replay_cost(&record)?,
+                                fits,
+                                "units {units}, bytes {bytes}"
+                            );
+                            assert_eq!(
+                                delta(start, slot.ledger()),
+                                if fits { expected } else { (0, 0, 0) }
+                            );
+                            Ok::<_, ProducerStop>(())
+                        })?;
+                    }
+                } else {
+                    assert!(work.replay_cost(&record)?);
+                }
                 assert_eq!(delta(after, work.ledger()), expected);
                 answer
             })?
@@ -454,8 +502,17 @@ fn policies() -> [ExecutionRequestPolicy; 2] {
 
 #[test]
 fn a_discarded_speculative_answer_cannot_fund_its_retry() {
+    assert_retry_refuses(price);
+}
+
+#[test]
+fn a_discarded_meter_reading_cannot_lower_peak_demand_on_retry() {
+    assert_retry_refuses(metered);
+}
+
+fn assert_retry_refuses(calculate: Calculation) {
     for policy in policies() {
-        let home = pricing(&RamDisk::new(), policy);
+        let home = pricing(&RamDisk::new(), policy, calculate);
         let who = principal(&home, "writer", OWNER);
         let s = home.session(who).unwrap();
         let head = s.pin().unwrap().commit();
@@ -502,10 +559,19 @@ fn delta(
 
 #[test]
 fn only_the_opening_holder_has_paid_whichever_caller_runs_first() {
+    assert_reopened_hit(price, 2);
+}
+
+#[test]
+fn a_reopened_metered_hit_records_both_peaks_for_rehearsal() {
+    assert_reopened_hit(metered, 3);
+}
+
+fn assert_reopened_hit(calculate: Calculation, new_position: u64) {
     for policy in policies() {
         for holder in [0, 1] {
             let disk = RamDisk::new();
-            let home = pricing(&disk, policy);
+            let home = pricing(&disk, policy, calculate);
             let who = principal(&home, "writer", OWNER);
             let s = home.session(who).unwrap();
             let (pair, _) = s
@@ -529,13 +595,13 @@ fn only_the_opening_holder_has_paid_whichever_caller_runs_first() {
             home.checkpoint().unwrap();
             drop(home);
             disk.crash();
-            let home = pricing(&disk, policy);
+            let home = pricing(&disk, policy, calculate);
             let s = home.session(who).unwrap();
             let other = 1 - holder;
             let basis = [3, 4][holder];
             s.act::<Edit, _>(Run::Fresh, who, None, |d| {
                 d.set(pair[holder], Step::POSITION, 1)?;
-                d.set(pair[other], Step::POSITION, 2)?;
+                d.set(pair[other], Step::POSITION, new_position)?;
                 d.set(pair[other], Step::AMOUNT, basis)
             })
             .and_then(Acted::executed)

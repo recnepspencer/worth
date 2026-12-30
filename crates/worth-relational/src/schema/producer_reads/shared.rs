@@ -4,7 +4,7 @@ use super::{DerivedReads, Emissions, ProducerStop};
 use crate::schema::ProducerDefect;
 use std::collections::BTreeMap;
 use std::sync::{Mutex, PoisonError};
-use worth_exec::{ChargedBytes, Work};
+use worth_exec::{ChargedBytes, MeasuredCost, Usage, Work};
 use worth_id::EntityId;
 use worth_signal::{Joined, OnceFlightTable, OnceFlightTicket};
 use worth_value::{
@@ -17,35 +17,41 @@ type Prior<'a> = dyn Fn(u32, EntityId) -> Result<Option<Emissions>, crate::Error
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Answer {
     value: InlineBytes,
-    units: u64,
-    span: u64,
-    bytes: u64,
+    cost: MeasuredCost,
 }
 
 impl WorthBinaryValue for Answer {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.shared_answer", 1);
-    const MIN_WIRE_BYTES: usize = InlineBytes::MIN_WIRE_BYTES + 24;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.shared_answer", 2);
+    const MIN_WIRE_BYTES: usize = InlineBytes::MIN_WIRE_BYTES + 40;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+        let spent = self.cost.spent();
+        let peak = self.cost.peak();
         out.write(&self.value)?;
-        out.write(&self.units)?;
-        out.write(&self.span)?;
-        out.write(&self.bytes)
+        out.write(&spent.work_units())?;
+        out.write(&spent.span_units())?;
+        out.write(&spent.charged_bytes().get())?;
+        out.write(&peak.units)?;
+        out.write(&peak.bytes.get())
     }
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
-        let answer = Self {
-            value: input.read()?,
-            units: input.read()?,
-            span: input.read()?,
-            bytes: input.read()?,
+        let value = input.read()?;
+        let units = input.read()?;
+        let span = input.read()?;
+        let spent = Usage {
+            units,
+            bytes: ChargedBytes::new(input.read()?),
         };
-        if answer.span > answer.units {
-            return Err(Error::NonCanonical {
-                reason: "shared span exceeds total work",
-            });
-        }
-        Ok(answer)
+        let peak = Usage {
+            units: input.read()?,
+            bytes: ChargedBytes::new(input.read()?),
+        };
+        let cost =
+            MeasuredCost::from_recorded(spent, span, peak).map_err(|_| Error::NonCanonical {
+                reason: "invalid shared work span or peak demand",
+            })?;
+        Ok(Self { value, cost })
     }
 }
 
@@ -155,25 +161,14 @@ impl DerivedReads<'_, '_> {
                 // A fallback after a handled scope refusal is local to this caller.
                 return Ok(value);
             };
-            let answer = Answer {
-                value,
-                units: cost.work_units(),
-                span: cost.span_units(),
-                bytes: cost.charged_bytes().get(),
-            };
+            let answer = Answer { value, cost };
             if let Some((shared, ticket)) = lead {
                 shared.complete(ticket, &answer);
             }
             answer
         };
         if crate::kernel::shared_eval_charge(own, ran_here) {
-            self.with_work(|_, work| {
-                Ok(work.charge_recorded(
-                    answer.units,
-                    answer.span,
-                    ChargedBytes::new(answer.bytes),
-                )?)
-            })?;
+            self.with_work(|_, work| Ok(work.charge_recorded(answer.cost)?))?;
         }
         self.enter_work()?;
         let value = answer.value.clone();

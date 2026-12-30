@@ -2033,8 +2033,9 @@ the same calculation share one completed answer across waves. Each writer
 retains just its current calls with its published graph entry, including
 after reopening. Each caller pays the calculation's work and bytes unless
 its own opening entry already holds that exact call. Reusing a peer's answer
-preserves the parallel span and records the debit for rehearsal. A discarded
-attempt cannot pay for its retry. Dropping an entry drops its credit.
+preserves the parallel span and records the debit for rehearsal. The peak
+demand for work and bytes must fit, even when a meter spent less than it
+requested. A discarded attempt cannot pay for its retry. Dropping an entry drops its credit.
 
 Return a domain refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
 through the caller and leaves no answer. `home.diagnostics().shared_attempts::<Closed>()`
