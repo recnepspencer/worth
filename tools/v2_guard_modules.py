@@ -23,6 +23,8 @@ DEAD_EXPORT_ALLOW = {
         "MergePreview": _SIGNATURE,
     },
     "worth-relational": {
+        **dict.fromkeys(("FoldEvidence", "FoldLine", "FoldNode", "RelationFold"),
+            "GU Spec 3 Phase 5B installs the relation fold driver on the question engine"),
         **dict.fromkeys((
             "ExtractInput",
             "PageCodec", "PagedTreeStore"), _H2B),

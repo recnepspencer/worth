@@ -67,6 +67,14 @@ CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
+FOLD_INPUTS = (
+    "crates/worth-value/src/summary/fold.rs",
+    "crates/worth-relational/src/relation_fold.rs",
+    "crates/worth-relational/src/kernel/relation_fold.rs",
+    "crates/worth-relational/tests/suite/relation_fold.rs",
+    "crates/worth-relational/tests/suite/relation_fold/",
+)
+
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
@@ -385,9 +393,15 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
                        for source in composition_sources(project)]
             if touches(changed, sources):
                 lean.append(project)
+    if touches(changed, FOLD_INPUTS):
+        for project in ("relational", "composition/reduced_disclosure"):
+            if project not in lean:
+                lean.append(project)
     lean.sort()
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items() if every_kernel or touches(changed, read)]
+    if "relational" not in verus and touches(changed, FOLD_INPUTS):
+        verus.append("relational")
     if "exact_sum" not in verus and "crates/worth-value/src/summary.rs" in changed:
         verus.append("exact_sum")
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}

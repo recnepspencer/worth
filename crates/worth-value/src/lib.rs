@@ -77,5 +77,8 @@ pub use secrets::{
     KmsScope, LocalKmsProvider, MasterKey, PreparedSeal, RevealedSecret, SecretBinding,
     SecretDigest, SecretEnvelope, SecretField, SecretInput, SecretSummary,
 };
-pub use summary::{summary_wire_bound, ExactSum, Reduced, WorthSummary, MAX_SUMMARY_BYTES};
+pub use summary::{
+    summary_wire_bound, ExactSum, FoldDisclosure, FoldLaw, FoldMode, Reduced, WorthSummary,
+    MAX_SUMMARY_BYTES,
+};
 pub use value::{Value, ValueKind};

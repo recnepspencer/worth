@@ -1,6 +1,11 @@
 {
   "imports": ["ReducedDisclosure"],
   "theorems": [
+    {"name": "ReducedDisclosure.withheld_absorbs", "type": "open ReducedDisclosure in ∀ (p c : Option Nat) (line : Bool), combineLine none line c = none ∧ combineLine p false c = none ∧ combineLine p line none = none"},
+    {"name": "ReducedDisclosure.hidden_target_is_absent", "type": "open ReducedDisclosure in ∀ (base : Nat) (xs : Hidden) (old : Option Nat), viewFold true .reader base xs old = viewFold true .reader base [] old"},
+    {"name": "ReducedDisclosure.withheld_target_reveals_one_bit", "type": "open ReducedDisclosure in ∀ (base : Nat) (xs ys : Hidden) (old : Option Nat), viewFold true .withheld base xs old = viewFold true .withheld base ys old ↔ xs.isEmpty = ys.isEmpty"},
+    {"name": "ReducedDisclosure.release_reveals_only_summary", "type": "open ReducedDisclosure in ∀ (a b : Nat) (xs ys : Hidden) (old : Option Nat), viewFold false .released a xs old = none ∧ (viewFold true .released a xs old = viewFold true .released b ys old ↔ full a xs = full b ys)"},
+    {"name": "ReducedDisclosure.fold_vectors", "type": "open ReducedDisclosure in twins .reader ++ twins .withheld ++ twins .released = fold_disclosure_vector"},
     {"name": "ReducedDisclosure.undisclosed_is_rights_only", "type": "open ReducedDisclosure Reduction in ∀ {S : Type} [Lawful S] (w v : World S), w.rights = v.rights → (release w).1.isNone = (release v).1.isNone"},
     {"name": "ReducedDisclosure.hidden_operands_noninterference", "type": "open ReducedDisclosure Reduction in ∀ {S : Type} [Lawful S] (w v : World S), agreeOnDisclosed w v → (release w).1 = (release v).1 ∧ (release w).2 = (release v).2"},
     {"name": "ReducedDisclosure.vectors", "type": "open ReducedDisclosure in observe true true false [] ++ observe true true false [7] ++ observe true true false [2,4,5] ++ observe true true false [99] ++ observe false true true [7] ++ observe true false true [7] ++ observe true true true [] ++ observe true true true [2,4,5] = undisclosed_vector"}

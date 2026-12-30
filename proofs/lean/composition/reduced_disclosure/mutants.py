@@ -8,6 +8,12 @@ import tempfile
 HERE = pathlib.Path(__file__).resolve().parent
 MODEL = "ReducedDisclosure.lean"
 MUTANTS = [
+    ("fold: skip withheld line", "a + b else none", "a + b else parent"),
+    ("fold: count withheld child as zero", "child.map fun b => a + b", "some (a + child.getD 0)"),
+    ("fold: expose default hidden presence", ".reader => some base", ".reader => if xs.isEmpty then some base else none"),
+    ("fold: leak a hidden count in a wake", "value != prior", "(value != prior) != (xs.length == 1)"),
+    ("fold: release a hidden key", "some (full base xs)", "some (full base xs + (xs.head?.map Prod.fst).getD 0)"),
+    ("fold: bypass protected word", "if authorized then", "if true then"),
     ("count before deciding", "if allowed w.rights then",
      "if allowed w.rights || w.members.entries.isEmpty then"),
     ("charge for hidden operands", "else (none, 0)", "else (none, w.members.entries.length)"),

@@ -1,11 +1,13 @@
 //! Statically dispatched, ordered reduction laws.
 
 mod exact_sum;
+mod fold;
 mod reduced;
 
 use std::marker::PhantomData;
 
 use crate::{ColumnReader, ColumnWriter, Error, TypeFingerprint, WorthBinaryValue};
+pub use fold::{FoldDisclosure, FoldLaw, FoldMode};
 pub use reduced::Reduced;
 
 /// An ordered monoid. Combining adjacent runs must be total and associative,

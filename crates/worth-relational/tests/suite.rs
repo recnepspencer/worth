@@ -21,6 +21,7 @@ mod suite {
     mod readings;
     mod reduced_disclosure;
     mod refusal_specs;
+    mod relation_fold;
     mod signed_receipt;
     mod storage_fingerprints;
     mod stored_cell_depth;

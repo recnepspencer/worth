@@ -37,6 +37,8 @@ mod naming;
 mod pages;
 mod reader;
 mod readings;
+mod relation_fold;
+pub use relation_fold::{FoldEvidence, FoldLine, FoldNode, RelationFold};
 mod selection;
 pub use selection::FieldSelection;
 mod regions;
