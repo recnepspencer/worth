@@ -10,7 +10,7 @@ use super::root::DbRoot;
 use super::splice::splice;
 use super::stage::prepare;
 use crate::git::Snapshot;
-use crate::rows::{LoggedWrite, RowChange, RowSpace};
+use crate::rows::{Atom, LoggedWrite, RowChange, RowCursor, RowSpace};
 use crate::schema::Schema;
 use crate::Error;
 
@@ -25,12 +25,13 @@ pub struct LogPosition {
 
 /// The changes `writes` make to `rows`, each with the version it replaces.
 pub(crate) fn changes_of(rows: &RowSpace, writes: &[LoggedWrite]) -> Result<Vec<RowChange>, Error> {
+    let mut cursor = RowCursor::new(rows);
     writes
         .iter()
         .map(|write| {
             Ok(RowChange {
                 key: write.key,
-                before: rows.get(&write.key)?,
+                before: cursor.atom(&write.key)?,
                 after: write.after.clone(),
                 phase: write.phase,
             })
@@ -67,7 +68,7 @@ pub fn diff_rows(before: &RowSpace, after: &RowSpace) -> Result<Vec<RowChange>, 
         })
         .map(|row| RowChange {
             key: row.key,
-            after: row.after.map(|row| row.cell().clone()),
+            after: row.after.map(Atom::into_cell),
             before: row.before,
             phase: crate::rows::AUTHORED,
         })

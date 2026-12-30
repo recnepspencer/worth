@@ -56,14 +56,15 @@ pub(super) fn deltas_for_replacements(
             }
         }
     }
+    let (mut prior, mut next) = (Vec::new(), Vec::new());
     for (target, (before, after)) in changes {
         let (old, new) = if forward {
             (before, after)
         } else {
             (after, before)
         };
-        let prior = intervals(old)?;
-        let next = intervals(new)?;
+        intervals(old, &mut prior)?;
+        intervals(new, &mut next)?;
         for &(low, high) in &prior {
             if next.binary_search_by_key(&low, |pair| pair.0).is_err() {
                 deltas.push(EdgeDelta::RemoveRange {
@@ -73,7 +74,7 @@ pub(super) fn deltas_for_replacements(
                 });
             }
         }
-        for (low, high) in next {
+        for &(low, high) in &next {
             if prior.binary_search(&(low, high)).is_err() {
                 deltas.push(EdgeDelta::PutRange {
                     reader: *target,
@@ -86,19 +87,19 @@ pub(super) fn deltas_for_replacements(
     Ok(deltas)
 }
 
-fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
+fn intervals<'a>(
+    entry: &'a Option<Entry>,
+    bounds: &mut Vec<(&'a RowKey, &'a RowKey)>,
+) -> Result<(), Error> {
+    bounds.clear();
     let Some((_, settled)) = entry else {
-        return Ok(Vec::new());
+        return Ok(());
     };
-    let mut bounds: Vec<_> = settled
-        .reads
-        .iter()
-        .filter_map(|read| match read {
-            Read::Row { key, .. } | Read::Output { row: key, .. } => Some((key, key)),
-            Read::Range(scan) => Some((&scan.keys.low, &scan.keys.high)),
-            Read::Region { .. } => None,
-        })
-        .collect();
+    bounds.extend(settled.reads.iter().filter_map(|read| match read {
+        Read::Row { key, .. } | Read::Output { row: key, .. } => Some((key, key)),
+        Read::Range(scan) => Some((&scan.keys.low, &scan.keys.high)),
+        Read::Region { .. } => None,
+    }));
     if bounds.iter().any(|(low, high)| low > high) {
         return Err(worth_ptree::Error::InvertedInterval.into());
     }
@@ -110,5 +111,5 @@ fn intervals(entry: &Option<Entry>) -> Result<Vec<(&RowKey, &RowKey)>, Error> {
         earlier.1 = later.1;
         true
     });
-    Ok(bounds)
+    Ok(())
 }
