@@ -92,20 +92,20 @@ worth_program! {
 
 fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(disk), config())
-        .produce::<Fits, PickLine>(move |reads, line| {
+        .produce::<Fits>(move |reads, line| {
             calls.fetch_add(1, Ordering::Relaxed);
             let quantity = reads.field(line, PickLine::QUANTITY)?;
             if quantity == 0 {
                 // An attempted undeclared display read must refuse this edit.
                 reads.field(line, PickLine::TITLE)?;
             } else if quantity == 1 {
-                reads.produced::<Display, _>(line)?;
+                reads.output::<Display>(line)?;
             }
             Ok(reads
                 .linked_field::<PicksFrom, _, _>(line, Bin::CAPACITY)?
                 .is_some_and(|n| quantity <= n))
         })
-        .produce::<Display, PickLine>(|reads, line| {
+        .produce::<Display>(|reads, line| {
             Ok(reads
                 .field(line, PickLine::TITLE)?
                 .as_str()

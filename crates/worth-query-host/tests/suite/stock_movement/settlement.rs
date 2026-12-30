@@ -299,7 +299,7 @@ struct Shipment {
 
 fn shipment() -> Result<Shipment, Error> {
     let (home, _) = Home::<Orders>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Print, Order>(|reads, order, rows| {
+        .produce_rows::<Print>(|reads, order, rows| {
             let rack = reads.field(order, Order::RACK)?;
             rows.put(Ordinal(0), NewTicket { rack: rack.into() })?;
             Ok(1)

@@ -56,7 +56,7 @@ fn shop() -> Home<Shop> {
     Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
         // Overlapping footprints force distinct rank waves.
         .footprint(Order::POSITION, |_| Footprint::Keys(vec![0]))
-        .produce_rows::<Print, Order>(|r, id, rows| {
+        .produce_rows::<Print>(|r, id, rows| {
             let position = r.field(id, Order::POSITION)?;
             let mut number = r.field(id, Order::NUMBER)?;
             if r.linked_field::<Uses, _, _>(id, Policy::COMBINE)?

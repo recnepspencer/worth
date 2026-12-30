@@ -9,9 +9,14 @@ help: the trait `WorthReadSet` is not implemented for `Account`
    |
  5 | pub struct Account {
    | ^^^^^^^^^^^^^^^^^^
-help: the trait `WorthReadSet` is implemented for `Balance`
+help: the following other types implement trait `WorthReadSet`
   --> tests/suite/ui/producer_includes.rs:10:10
    |
 10 | #[derive(WorthProducer)]
-   |          ^^^^^^^^^^^^^
+   |          ^^^^^^^^^^^^^ `Balance`
+   |
+  ::: src/program/capabilities.rs
+   |
+   | impl WorthReadSet for () {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ `()`
    = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

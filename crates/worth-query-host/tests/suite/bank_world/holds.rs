@@ -32,7 +32,11 @@ worth_program! {
 #[test]
 fn a_hold_settles_available_credit_beside_a_sealed_pin() {
     let home = Home::<Holds>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Remaining, Account>(|reads, id| reads.field(id, Account::AVAILABLE_CREDIT))
+        .produce::<Remaining>(|reads, id| {
+            reads
+                .scoped::<Credit>()
+                .field(id, Account::AVAILABLE_CREDIT)
+        })
         .open()
         .unwrap()
         .0;

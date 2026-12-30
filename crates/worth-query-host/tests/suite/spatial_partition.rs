@@ -92,12 +92,12 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Map> {
 
 fn open_at(disk: &RamDisk, calls: Calls, area: SpatialBox<3>) -> Home<Map> {
     Home::<Map>::builder(RamMedia::new(disk), config())
-        .produce::<Count, Display>(move |r, id| {
+        .produce::<Count>(move |r, id| {
             let building = r.field(id, Display::BUILDING)?;
             let floor = r.field(id, Display::FLOOR)?;
             calls.lock().unwrap().push(floor);
             let query = IndexProbe::overlapping_in(floor, area).unwrap();
-            Ok(r.probe_owned::<Rooms>(building, &query)?.len() as u64)
+            Ok(r.probe::<Rooms>(building, &query)?.len() as u64)
         })
         .open()
         .unwrap()

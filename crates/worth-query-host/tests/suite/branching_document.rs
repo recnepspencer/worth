@@ -73,7 +73,7 @@ pub enum Role {
 #[worth(scheme="document.names",entity=Span,role=Role)]
 pub struct Names;
 #[derive(WorthProducer)]
-#[worth(producer="document.transform", subject = Edit, output=u64, emits(Span), rank=Edit::POSITION, owner=Edit::DOCUMENT, footprint=global("arbitrary predecessor edges can span the entire document"), reads(Edit::{INPUT, OCCURRENCE, POSITION, SELECTED, START, WEIGHT}, Span::WEIGHT), outgoing(DependsOn), predecessor(DependsOn), probes(Tags, Areas, WeightedAreas, Starts, Windows))]
+#[worth(names(Names), producer="document.transform", subject = Edit, output=u64, emits(Span), rank=Edit::POSITION, owner=Edit::DOCUMENT, footprint=global("arbitrary predecessor edges can span the entire document"), reads(Edit::{INPUT, OCCURRENCE, POSITION, SELECTED, START, WEIGHT}, Span::WEIGHT), outgoing(DependsOn), predecessor(DependsOn), probes(Tags, Areas, WeightedAreas, Starts, Windows))]
 pub struct Transform;
 #[derive(WorthAction)]
 #[worth(action = "document.change", writes(Edit, Document, DependsOn))]
@@ -98,7 +98,7 @@ fn area(start: i64) -> SpatialBox<2> {
     SpatialBox::new([x, 0.0], [x + 2.0, 1.0]).unwrap()
 }
 fn read_weight(
-    r: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+    r: &mut worth_query_host::ProducerReads<'_, Transform>,
     id: Step,
     input: u64,
 ) -> Result<u64, worth_query_host::Unproduced> {
@@ -106,7 +106,7 @@ fn read_weight(
     let parents = if input == 0 {
         Vec::new()
     } else {
-        r.neighbors::<DependsOn>(id)?
+        r.outgoing::<DependsOn>(id)?
     };
     for &parent in &parents {
         if r.field(parent, Edit::POSITION)? != input {
@@ -114,26 +114,20 @@ fn read_weight(
         }
         let at = if input == 1 { 21 } else { 5 };
         let hits =
-            r.probe_predecessor::<DependsOn, Windows>(parent, &IndexProbe::Stab(Value::Int(at)))?;
+            r.predecessor::<DependsOn, Windows>(parent, &IndexProbe::Stab(Value::Int(at)))?;
         let spatial = IndexProbe::overlapping(area(at)).unwrap();
-        assert_eq!(
-            hits,
-            r.probe_predecessor::<DependsOn, Areas>(parent, &spatial)?
-        );
+        assert_eq!(hits, r.predecessor::<DependsOn, Areas>(parent, &spatial)?);
         let tags = IndexProbe::Exact(Value::UInt(at as u64));
         let range = IndexProbe::Range(Value::UInt(at as u64), Value::UInt(at as u64 + 1));
-        assert_eq!(hits, r.probe_predecessor::<DependsOn, Tags>(parent, &tags)?);
-        assert_eq!(
-            hits,
-            r.probe_predecessor::<DependsOn, Tags>(parent, &range)?
-        );
+        assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, &tags)?);
+        assert_eq!(hits, r.predecessor::<DependsOn, Tags>(parent, &range)?);
         let seek = IndexProbe::pred([Value::Int(at)]);
-        let before = r.probe_predecessor::<DependsOn, Starts>(parent, &seek)?;
+        let before = r.predecessor::<DependsOn, Starts>(parent, &seek)?;
         if !hits.is_empty() {
             assert_eq!(hits, before);
         }
         for span in hits {
-            let name = r.name_of(span.id())?;
+            let name = r.name_of::<Names>(span.id())?;
             if input == 3 {
                 assert!(name.is_some());
             }
@@ -156,33 +150,33 @@ fn read_weight(
 
 fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
     Home::<Documents>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Transform, Edit>(move |r, id, rows| {
+        .produce_rows::<Transform>(move |r, id, rows| {
             let position = r.field(id, Edit::POSITION)?;
             calls.lock().unwrap().push(position);
             let input = r.field(id, Edit::INPUT)?;
             if let Some(parent) = r.field(id, Edit::SELECTED)? {
                 let hits = match input {
-                    2 => r.probe_predecessor::<DependsOn, Tags>(
+                    2 => r.predecessor::<DependsOn, Tags>(
                         parent,
                         &IndexProbe::Exact(Value::UInt(5)),
                     )?,
-                    3 => r.probe_predecessor::<DependsOn, Tags>(
+                    3 => r.predecessor::<DependsOn, Tags>(
                         parent,
                         &IndexProbe::Range(Value::UInt(5), Value::UInt(6)),
                     )?,
-                    4 => r.probe_predecessor::<DependsOn, Areas>(
+                    4 => r.predecessor::<DependsOn, Areas>(
                         parent,
                         &IndexProbe::overlapping(area(5)).unwrap(),
                     )?,
-                    5 => r.probe_predecessor::<DependsOn, WeightedAreas>(
+                    5 => r.predecessor::<DependsOn, WeightedAreas>(
                         parent,
                         &IndexProbe::overlapping_in(1_u64, area(5)).unwrap(),
                     )?,
-                    6 => r.probe_predecessor::<DependsOn, Starts>(
+                    6 => r.predecessor::<DependsOn, Starts>(
                         parent,
                         &IndexProbe::pred([Value::Int(5)]),
                     )?,
-                    _ => r.probe_predecessor::<DependsOn, Windows>(
+                    _ => r.predecessor::<DependsOn, Windows>(
                         parent,
                         &IndexProbe::Stab(Value::Int(5)),
                     )?,

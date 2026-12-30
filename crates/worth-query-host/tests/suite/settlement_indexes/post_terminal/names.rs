@@ -15,25 +15,25 @@ fn answer(found: Result<bool, Unproduced>) {
     ANSWERS.lock().unwrap().push(found);
 }
 
-fn name_of_cap(r: &mut ProducerReads<'_, '_, '_>, _: EntityRef<Track>) {
+fn name_of_cap(r: &mut ProducerReads<'_, AttemptReads>, _: EntityRef<Track>) {
     let armed = *ARMED.lock().unwrap();
     if let Some((cap, name)) = armed {
-        answer(r.name_of(cap).map(|found| found == Some(name)));
+        answer(r.name_of::<Names>(cap).map(|found| found == Some(name)));
     }
 }
 
-fn resolve_cap(r: &mut ProducerReads<'_, '_, '_>, _: EntityRef<Track>) {
+fn resolve_cap(r: &mut ProducerReads<'_, AttemptReads>, _: EntityRef<Track>) {
     let armed = *ARMED.lock().unwrap();
     if let Some((cap, name)) = armed {
-        let found = r.resolve_name(name, NameSelection::AllDescendants);
+        let found = r.resolve_name::<Names>(name, NameSelection::AllDescendants);
         answer(found.map(|held| held == ResolvedName::Exact(cap)));
     }
 }
 
-fn resolve_retired_cap(r: &mut ProducerReads<'_, '_, '_>, _: EntityRef<Track>) {
+fn resolve_retired_cap(r: &mut ProducerReads<'_, AttemptReads>, _: EntityRef<Track>) {
     let armed = *ARMED.lock().unwrap();
     if let Some((_, name)) = armed {
-        let found = r.resolve_name(name, NameSelection::AllDescendants);
+        let found = r.resolve_name::<Names>(name, NameSelection::AllDescendants);
         answer(found.map(|held| matches!(held, ResolvedName::Retired { .. })));
     }
 }

@@ -28,27 +28,27 @@ pub(super) fn pipeline(
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Price, Task>(move |r, id, rows| {
+        .produce_rows::<Price>(move |r, id, rows| {
             let value = r.field(id, Task::VALUE)?;
             prices.lock().unwrap().push(value);
             rows.put(Ordinal(0), NewMarker { time: value as i64 })?;
             Ok(vec![r.rank()?.unwrap()])
         })
-        .produce_rows::<Expand, Marker>(move |r, id, rows| {
+        .produce_rows::<Expand>(move |r, id, rows| {
             let start = r.field(id, Marker::TIME)?;
             expansions.lock().unwrap().push(start as u64);
             rows.put(Ordinal(0), NewSegment { start, end: 101 })?;
             Ok(r.rank()?.unwrap())
         })
-        .produce::<Compare, Segment>(move |r, id| {
+        .produce::<Compare>(move |r, id| {
             let start = r.field(id, Segment::START)?;
             comparisons.lock().unwrap().push(start as u64);
             let mut result = vec![r.rank()?.unwrap()];
             if start == 50 {
                 let track = r.field(id, Segment::TRACK)?;
                 let probe = IndexProbe::Stab(Value::Int(100));
-                let hits = r.probe_earlier::<Cover>(track, &probe)?;
-                let earlier = r.earlier::<Segment>()?;
+                let hits = r.earlier().probe::<Cover>(track, &probe)?;
+                let earlier = r.earlier().subjects()?;
                 assert_eq!(hits, earlier);
                 for other in hits {
                     result.push(r.field(other, Segment::START)? as u64);

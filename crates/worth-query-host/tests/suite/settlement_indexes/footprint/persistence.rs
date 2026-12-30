@@ -5,8 +5,8 @@ fn mixed(disk: &RamDisk) -> Home<SharedRank> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     Home::<SharedRank>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce::<Amount, Booking>(|r, id| Ok(r.field(id, Booking::END)? as u64))
-        .produce::<CopyAmount, Reader>(|_, _| Ok(0))
+        .produce::<Amount>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+        .produce::<CopyAmount>(|_, _| Ok(0))
         .open()
         .unwrap()
         .0
@@ -115,7 +115,7 @@ fn intervals(disk: &RamDisk) -> Home<Model> {
             low: x,
             high: if x > 10 { 10 } else { x + 1 },
         })
-        .produce_rows::<Pocket, Booking>(|r, id, _| Ok(r.field(id, Booking::END)? as u64))
+        .produce_rows::<Pocket>(|r, id, _| Ok(r.field(id, Booking::END)? as u64))
         .open()
         .unwrap()
         .0

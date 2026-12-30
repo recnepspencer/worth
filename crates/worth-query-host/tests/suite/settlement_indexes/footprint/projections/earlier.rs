@@ -4,7 +4,7 @@ use worth_query_decl::{Action, Declares, Entity, WorthProgram};
 use worth_query_host::{ProducerReads, RowSet, Unproduced};
 
 fn emit(
-    r: &mut ProducerReads<'_, '_, '_>,
+    r: &mut ProducerReads<'_, Place>,
     id: EntityRef<Booking>,
     rows: &mut RowSet<Place>,
 ) -> Result<u64, Unproduced> {
@@ -64,10 +64,10 @@ macro_rules! earlier_probe {
             }
             let home = Home::<$program>::builder(RamMedia::new(&RamDisk::new()), config())
                 .footprint(Booking::POSITION, |r| Footprint::Keys(vec![r]))
-                .produce_rows::<Place, Booking>(emit)
-                .produce::<Count, Booking>(|r, id| {
+                .produce_rows::<Place>(emit)
+                .produce::<Count>(|r, id| {
                     let owner = r.field(id, Booking::TRACK)?;
-                    Ok(r.probe_earlier::<$index>(owner, &IndexProbe::succ([Value::Int($after)]))?.len() as u64)
+                    Ok(r.earlier().probe::<$index>(owner, &IndexProbe::succ([Value::Int($after)]))?.len() as u64)
                 })
                 .open()?.0;
             let (s, ids) = seed(&home)?;
@@ -107,12 +107,12 @@ worth_program! {
 fn earlier_outputs_on_pieces_with_an_unrelated_derived_bound() -> Result<(), Error> {
     let home = Home::<ByOutput>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |r| Footprint::Keys(vec![r]))
-        .produce_rows::<Place, Booking>(emit)
-        .produce::<Unit, Piece>(|_, _| Ok(1))
-        .produce::<Total, Piece>(|r, _| {
+        .produce_rows::<Place>(emit)
+        .produce::<Unit>(|_, _| Ok(1))
+        .produce::<Total>(|r, _| {
             let mut count = 0;
-            for piece in r.earlier::<Piece>()? {
-                count += r.produced::<Unit, _>(piece)?.unwrap();
+            for piece in r.earlier().subjects()? {
+                count += r.earlier().output::<Unit>(piece)?.unwrap();
             }
             Ok(vec![r.rank()?.unwrap(), count])
         })

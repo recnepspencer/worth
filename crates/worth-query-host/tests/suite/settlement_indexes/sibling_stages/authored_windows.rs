@@ -51,19 +51,21 @@ worth_program! {
 fn an_authored_interval_settles_before_counting_earlier_tasks_and_their_outputs(
 ) -> Result<(), Error> {
     let home = Home::<Calendar>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Units, Task>(|_, _| Ok(1))
-        .produce::<Hits, Booking>(|r, id| {
+        .produce::<Units>(|_, _| Ok(1))
+        .produce::<Hits>(|r, id| {
             let owner = r.field(id, Booking::TRACK)?;
-            Ok(
-                r.probe_earlier::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
-                    .len() as u64,
-            )
+            Ok(r.earlier()
+                .probe::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
+                .len() as u64)
         })
-        .produce::<TotalUnits, Booking>(|r, id| {
+        .produce::<TotalUnits>(|r, id| {
             let owner = r.field(id, Booking::TRACK)?;
             let mut units = 0;
-            for task in r.probe_earlier::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))? {
-                units += r.produced::<Units, _>(task)?.unwrap();
+            for task in r
+                .earlier()
+                .probe::<TaskWindows>(owner, &IndexProbe::Stab(Value::Int(5)))?
+            {
+                units += r.earlier().output::<Units>(task)?.unwrap();
             }
             Ok(units)
         })

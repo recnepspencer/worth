@@ -67,9 +67,9 @@ fn open(policy: ExecutionRequestPolicy, guided: bool) -> Home<Planing> {
         false => builder.footprint(Plank::POSITION, |at| Footprint::Keys(vec![at])),
     };
     builder
-        .produce::<Measure, Plank>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))
-        .produce_rows::<Plane, Plank>(|r, id, rows| {
-            let measure = r.produced::<Measure, _>(id)?;
+        .produce::<Measure>(|r, id| Ok(r.field(id, Plank::WIDTH)? * 10))
+        .produce_rows::<Plane>(|r, id, rows| {
+            let measure = r.output::<Measure>(id)?;
             let measure = measure.ok_or_else(|| Unproduced::refused("unmeasured plank"))?;
             let position = r.field(id, Plank::POSITION)?;
             let curl = PlanKey::number(position);

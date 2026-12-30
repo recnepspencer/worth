@@ -90,8 +90,8 @@ fn names_that_wake_each_other_forever_refuse_the_commit_at_once() {
     // The feedback is visible at declaration time. No callback may run,
     // even if its first execution would skip the conditional name read.
     let opened = Home::<Seesaw>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Lift, Board>(|_, _, _| unreachable!())
-        .produce_rows::<Follow, Board>(|_, _, _| unreachable!())
+        .produce_rows::<Lift>(|_, _, _| unreachable!())
+        .produce_rows::<Follow>(|_, _, _| unreachable!())
         .open();
     let Err(Error::ProducerOrder {
         problem: worth_relational::OrderProblem::Cycle,
@@ -127,13 +127,13 @@ worth_program! {
 #[test]
 fn a_writer_held_for_its_names_still_reads_the_scalar_it_waits_on() {
     let home = Home::<Stand>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Raise, Board>(|r, board, rows| {
-            let height = r.produced::<Height, _>(board)?.unwrap();
+        .produce_rows::<Raise>(|r, board, rows| {
+            let height = r.output::<Height>(board)?.unwrap();
             let peg = rows.put(Ordinal(0), NewLeftPeg { height })?;
             rows.name(peg, NamePlan::birth::<LeftNames>(&Ordinal(0)))?;
             Ok(height)
         })
-        .produce::<Height, Board>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
+        .produce::<Height>(|r, board| Ok(2 + u64::from(r.field(board, Board::TILTED)?)))
         .open()
         .unwrap()
         .0;

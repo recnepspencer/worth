@@ -38,7 +38,7 @@ fn open_tasks(disk: &RamDisk, runs: Runs) -> Home<Tasks> {
         RamMedia::new(disk),
         config().workers(ExecutionRequestPolicy::Automatic(1.try_into().unwrap())),
     )
-    .produce_rows::<Price, Task>(move |r, id, rows| {
+    .produce_rows::<Price>(move |r, id, rows| {
         runs.lock().unwrap().push(id);
         let value = r.field(id, Task::VALUE)?;
         rows.put(Ordinal(0), NewMarker { time: value as i64 })?;
@@ -48,14 +48,14 @@ fn open_tasks(disk: &RamDisk, runs: Runs) -> Home<Tasks> {
             result.push(r.field(parent, Booking::START)? as u64);
         }
         if value == 0 {
-            for earlier in r.earlier::<Task>()? {
+            for earlier in r.earlier().subjects()? {
                 result.push(r.field(earlier, Task::VALUE)?);
             }
         }
         if value == u64::MAX {
             let track = r.field(id, Task::TRACK)?;
             let probe = IndexProbe::pred([Value::UInt(100)]);
-            for earlier in r.probe_earlier::<Values>(track, &probe)? {
+            for earlier in r.earlier().probe::<Values>(track, &probe)? {
                 result.push(r.field(earlier, Task::VALUE)?);
             }
         }
@@ -356,8 +356,8 @@ fn child_projects_the_earlier_output_of_its_ranked_parent() -> Result<(), Error>
             observed.lock().unwrap().push(at);
             Footprint::Keys(vec![at]).into()
         })
-        .produce::<Bounds, Booking>(|r, id| Ok(r.field(id, Booking::END)? as u64))
-        .produce::<Charge, Task>(move |r, id| {
+        .produce::<Bounds>(|r, id| Ok(r.field(id, Booking::END)? as u64))
+        .produce::<Charge>(move |r, id| {
             charged.lock().unwrap().push(id);
             r.field(id, Task::VALUE)
         })

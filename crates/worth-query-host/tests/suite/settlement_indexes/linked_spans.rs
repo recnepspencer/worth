@@ -29,7 +29,7 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Split, Booking>(|r, id, rows| {
+        .produce_rows::<Split>(|r, id, rows| {
             let start = r.field(id, Booking::START)?;
             let label = start as u64;
             let span = rows.put(
@@ -44,9 +44,9 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
             rows.link::<HasSpan>(id.into(), span.into())?;
             Ok(label)
         })
-        .produce::<Check, Booking>(|r, id| {
+        .produce::<Check>(|r, id| {
             let mut total = 0;
-            for span in r.neighbors::<HasSpan>(id)? {
+            for span in r.outgoing::<HasSpan>(id)? {
                 total += r.field(span, Span::LABEL)?;
             }
             Ok(total)
@@ -110,19 +110,19 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Count, Booking>(|r, id| {
+        .produce::<Count>(|r, id| {
             if r.field(id, Booking::MARKER)? {
-                return Ok(r.neighbors::<HasSpan>(id)?.len() as u64);
+                return Ok(r.outgoing::<HasSpan>(id)?.len() as u64);
             }
             let mut count = 0;
-            for earlier in r.earlier::<Booking>()? {
-                if let Some(span) = r.produced::<LatestSpan, _>(earlier)?.flatten() {
-                    count += r.neighbors::<AssignedTo>(span)?.len() as u64;
+            for earlier in r.earlier().subjects()? {
+                if let Some(span) = r.earlier().output::<LatestSpan>(earlier)?.flatten() {
+                    count += r.outgoing::<AssignedTo>(span)?.len() as u64;
                 }
             }
             Ok(count)
         })
-        .produce_rows::<Allocate, Booking>(|r, id, rows| {
+        .produce_rows::<Allocate>(|r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let label = r.field(id, Booking::POSITION)?;
             let span = rows.put(
@@ -138,7 +138,7 @@ fn only_earlier_bookings_supply_assignments_through_unindexed_spans() {
             rows.link::<AssignedTo>(span.into(), track.into())?;
             Ok(label)
         })
-        .produce::<LatestSpan, Booking>(|r, id| Ok(r.neighbors::<HasSpan>(id)?.pop()))
+        .produce::<LatestSpan>(|r, id| Ok(r.outgoing::<HasSpan>(id)?.pop()))
         .open()
         .unwrap()
         .0;

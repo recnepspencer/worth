@@ -60,7 +60,7 @@ worth_program! {
 fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), Error> {
     let home = Home::<Drawing>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Request::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<PickFace, Request>(|r, id, rows| {
+        .produce_rows::<PickFace>(|r, id, rows| {
             rows.put(
                 Ordinal(0),
                 NewPick {
@@ -70,11 +70,11 @@ fn earlier_emitted_standings_follow_the_named_faces_retirement() -> Result<(), E
             )?;
             Ok(())
         })
-        .produce::<Prior, Pick>(|r, _| {
+        .produce::<Prior>(|r, _| {
             let mut live = 0;
             let mut retired = 0;
-            for pick in r.earlier::<Pick>()? {
-                match r.field(pick, Pick::STATE)? {
+            for pick in r.earlier().subjects()? {
+                match r.earlier().field(pick, Pick::STATE)? {
                     NameStanding::Live => live += 1,
                     NameStanding::Retired => retired += 1,
                     NameStanding::Choose | NameStanding::Unresolved => {}

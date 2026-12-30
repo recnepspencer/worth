@@ -25,7 +25,7 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
     Ok(Home::<Calendar>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Available, Booking>(|r, id, rows| {
+        .produce_rows::<Available>(|r, id, rows| {
             let active = if r.field(id, Booking::MARKER)? {
                 r.field(id, Booking::END)?
             } else {
@@ -49,12 +49,10 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
             }
             Ok(active)
         })
-        .produce::<Warning, Booking>(|r, id| {
-            Ok(!r.produced::<Available, _>(id)?.unwrap_or_default())
-        })
-        .produce::<Labels, Track>(|r, id| {
+        .produce::<Warning>(|r, id| Ok(!r.output::<Available>(id)?.unwrap_or_default()))
+        .produce::<Labels>(|r, id| {
             let mut labels = Vec::new();
-            for span in r.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
+            for span in r.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(2)))? {
                 labels.push(r.field(span, Span::LABEL)?);
             }
             labels.sort_unstable();

@@ -55,7 +55,7 @@ pub struct Authored;
 
 #[derive(WorthReach)]
 #[worth(reach = "stock.unlisted", over = PickTask, along(AuthoredBefore), rows = 2, edges = 1)]
-struct Unlisted;
+pub struct Unlisted;
 
 #[derive(WorthAction)]
 #[worth(
@@ -63,8 +63,13 @@ struct Unlisted;
     writes(Wave, PickTask, Member, AuthoredBefore, AisleBefore)
 )]
 pub struct Edit {}
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reaches(Unlisted, Short))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer="stock.ready", subject = PickTask, output=bool, rank=PickTask::RANK, owner=PickTask::WAVE, reads(PickTask::START), reaches(PickOrder, One))]
+#[worth(includes(Attempt), producer="stock.ready", subject = PickTask, output=bool, rank=PickTask::RANK, owner=PickTask::WAVE, reads(PickTask::START), reaches(PickOrder, One))]
 pub struct Ready;
 #[derive(WorthProducer)]
 #[worth(producer="stock.order_answer", evaluation=fresh, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore))]
@@ -84,7 +89,7 @@ type Writer<'a> = Draft<'a, Stockroom, Edit>;
 fn open(disk: &RamDisk) -> Home<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(disk), config())
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
-        .produce::<Ready, PickTask>(|reads, id| {
+        .produce::<Ready>(|reads, id| {
             let Some(start) = reads.field(id, PickTask::START)? else {
                 return Ok(false);
             };
@@ -173,8 +178,8 @@ fn exact_row_edge_and_depth_bounds_distinguish_closed_from_unfinished() {
 fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
     let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
-        .produce::<Ready, PickTask>(|reads, id| {
-            let answer = reads.reaches::<Unlisted>(id, id);
+        .produce::<Ready>(|reads, id| {
+            let answer = reads.scoped::<Attempt>().reaches::<Unlisted>(id, id);
             assert!(matches!(answer, Err(Error::Undeclared { .. })));
             Ok(answer.unwrap_or(false))
         })
@@ -186,7 +191,7 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
         .and_then(Acted::executed);
     assert!(
-        matches!(result, Err(Error::ProducerRefused { reason }) if reason.contains("undeclared reach"))
+        matches!(result, Err(Error::ProducerRefused { reason }) if &*reason == "undeclared producer input")
     );
 }
 
@@ -194,7 +199,7 @@ fn catching_an_undeclared_reach_cannot_publish_a_required_output() {
 fn required_producer_cannot_publish_a_caught_refusal_at_the_ranked_cut() {
     let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
-        .produce::<Ready, PickTask>(|reads, id| {
+        .produce::<Ready>(|reads, id| {
             let Some(start) = reads.field(id, PickTask::START)? else {
                 return Ok(false);
             };
@@ -497,7 +502,12 @@ fn seeded_link_and_unlink_sequence_agrees_with_transitive_closure() {
 fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
     let home = Home::<Stockroom>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(PickTask::RANK, |rank| Footprint::Keys(vec![rank]))
-        .produce::<Ready, PickTask>(|reads, id| Ok(reads.reaches::<Short>(id, id).unwrap_or(false)))
+        .produce::<Ready>(|reads, id| {
+            Ok(reads
+                .scoped::<Attempt>()
+                .reaches::<Short>(id, id)
+                .unwrap_or(false))
+        })
         .open()
         .unwrap()
         .0;
@@ -507,7 +517,7 @@ fn a_reach_installed_for_other_callers_is_not_a_producer_input() {
         .act::<Edit, _>(Run::Fresh, s.principal(), None, |w| tasks(w, 1))
         .and_then(Acted::executed);
     assert!(
-        matches!(result, Err(Error::ProducerRefused { reason }) if reason.contains("undeclared reach"))
+        matches!(result, Err(Error::ProducerRefused { reason }) if &*reason == "undeclared producer input")
     );
     assert_eq!(before, s.pin().unwrap().commit());
 }

@@ -29,15 +29,15 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Split, Booking>(split)
-        .produce::<Count, Inspection>(|r, _| {
+        .produce_rows::<Split>(split)
+        .produce::<Count>(|r, _| {
             let mut count = 0;
-            for earlier in r.earlier::<Inspection>()? {
-                count += r.neighbors::<AssignedTo>(earlier)?.len() as u64;
+            for earlier in r.earlier().subjects()? {
+                count += r.outgoing::<AssignedTo>(earlier)?.len() as u64;
             }
             Ok(count)
         })
-        .produce_rows::<Allocate, Inspection>(|r, id, rows| {
+        .produce_rows::<Allocate>(|r, id, rows| {
             let track = r.field(id, Inspection::TRACK)?;
             rows.link::<AssignedTo>(id.into(), track.into())?;
             Ok(1)
@@ -83,27 +83,27 @@ fn refused_assignment(dependency: Dependency) {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Split, Booking>(split)
-        .produce::<Count, Inspection>(move |r, id| {
+        .produce_rows::<Split>(split)
+        .produce::<Count>(move |r, id| {
             if r.field(id, Inspection::TIME)? >= 0 {
                 return Ok(0);
             }
             let assigned = match dependency {
-                Dependency::Direct => r.neighbors::<AssignedTo>(id)?,
-                Dependency::Feedback => r.neighbors::<AssignedTo>(id).unwrap_or_default(),
+                Dependency::Direct => r.outgoing::<AssignedTo>(id)?,
+                Dependency::Feedback => r.outgoing::<AssignedTo>(id).unwrap_or_default(),
                 Dependency::SameStage => return Ok(0),
             };
             Ok(assigned.len() as u64)
         })
-        .produce_rows::<Allocate, Inspection>(move |r, id, rows| {
+        .produce_rows::<Allocate>(move |r, id, rows| {
             let track = r.field(id, Inspection::TRACK)?;
             let assign = match dependency {
                 Dependency::Direct => true,
                 // An empty range would justify its own continued absence.
-                Dependency::Feedback => r.produced::<Count, _>(id)? != Some(0),
+                Dependency::Feedback => r.output::<Count>(id)? != Some(0),
                 Dependency::SameStage => {
                     if r.field(id, Inspection::TIME)? < 0 {
-                        let _caught = r.neighbors_in::<AssignedTo>(track);
+                        let _caught = r.incoming::<AssignedTo>(track);
                     }
                     false
                 }

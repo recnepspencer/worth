@@ -86,7 +86,7 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
                 }
             }
         })
-        .produce_rows::<Pocket, Booking>(move |r, id, rows| {
+        .produce_rows::<Pocket>(move |r, id, rows| {
             let track = r.field(id, Booking::TRACK)?;
             let rank = r.rank()?.unwrap();
             let area = r.field(id, Booking::AREA)?;
@@ -99,7 +99,7 @@ fn model(disk: &RamDisk, workers: usize, mode: Mode, counts: Arc<Counts>) -> Hom
             let mut answer = rank;
             if rank == 7 {
                 let probe = IndexProbe::overlapping(area).unwrap();
-                for hit in r.probe_earlier::<Areas>(track, &probe)? {
+                for hit in r.earlier().probe::<Areas>(track, &probe)? {
                     answer += r.field(hit, Span::LABEL)?;
                 }
             }

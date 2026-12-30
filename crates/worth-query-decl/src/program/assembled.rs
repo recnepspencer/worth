@@ -44,7 +44,6 @@ pub struct ProgramDecl {
     relations: Vec<RelationDecl>,
     indexes: Vec<IndexDecl>,
     abilities: Rights,
-    cohorts: BTreeMap<&'static str, &'static str>,
     produced: BTreeMap<&'static str, FieldPolicy>,
 }
 
@@ -66,11 +65,6 @@ pub(super) struct Expressions {
     pub(super) gates: BTreeMap<(&'static str, &'static str), crate::LoweredGate>,
 }
 impl ProgramDecl {
-    /// The representative of an identity cycle. Absent for ordinary producers.
-    pub fn cohort(&self, producer: &str) -> Option<&'static str> {
-        self.cohorts.get(producer).copied()
-    }
-
     /// The compiled derivation of an entity field.
     pub fn derivation(&self, entity: &'static str, index: usize) -> Option<&crate::Formula> {
         self.expressions.formulas.get(&(entity, index))
@@ -103,7 +97,7 @@ impl ProgramDecl {
         check_classes(&catalog)?;
         super::assemble::check_topological_ranks(&catalog)?;
         super::references::check(&catalog)?;
-        let cohorts = super::cohorts::contract(&catalog)?;
+        super::cohorts::check(&catalog)?;
         let mut expressions = Expressions::default();
         check_formulas(&catalog, &mut expressions)?;
         let mut indexes = parts
@@ -179,7 +173,6 @@ impl ProgramDecl {
             indexes,
             abilities,
             produced,
-            cohorts,
         })
     }
 

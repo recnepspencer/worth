@@ -105,15 +105,16 @@ pub use pending::{
 };
 pub use program::{
     Action, Behind, Contains, Declares, Departures, DetailField, DetailOf, DetailPayload, Detailed,
-    Direction, Disputes, Effect, EndRef, Entity, EvaluatesField, FaceOf, Includes, Index,
-    IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming, NoDetail, Observed,
-    OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place, Probes, ProbesEarlier,
-    Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess, QueryAccessPlan,
-    QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt, ReadSlot, ReadsDeparting,
-    ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing,
-    ReadsPredecessor, Record, Relation, RowWriter, Rule, Scalar, ScopeKind, Settled, SettledDecl,
-    SettledKey, SettledProducer, SettledRef, Targets, Uses, UsesEarlier, ValueRange,
-    WorthPairProducer, WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
+    Direction, Disputes, EarlierPresence, Effect, EndRef, Entity, EvaluatesField, FaceOf, Includes,
+    Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming, NoDetail,
+    Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place, Probes,
+    ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt, ReadSlot,
+    ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames,
+    ReadsOutgoing, ReadsPredecessor, ReadsPresence, Record, Relation, RowWriter, Rule, Scalar,
+    ScopeKind, Settled, SettledDecl, SettledKey, SettledProducer, SettledRef, Targets, Uses,
+    UsesEarlier, ValueRange, WorthPairProducer, WorthPart, WorthPathProducer, WorthProgram,
+    WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,

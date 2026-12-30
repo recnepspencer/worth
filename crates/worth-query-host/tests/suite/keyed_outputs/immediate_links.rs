@@ -65,7 +65,7 @@ fn immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen() {
 
 pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
     let (home, _) = Home::<Shop>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Itemize, Order>(|_, order, rows| {
+        .produce_rows::<Itemize>(|_, order, rows| {
             rows.put(
                 Ordinal(1),
                 NewLine {
@@ -74,13 +74,13 @@ pub(in crate::suite) fn issue_receipt() -> (bool, bool) {
             )?;
             Ok(1)
         })
-        .produce_rows::<Issue, Line>(|r, line, rows| {
+        .produce_rows::<Issue>(|r, line, rows| {
             let source = r.field(line, Line::SOURCE)?;
             let verified = source == r.field(line, Line::ORDER)?;
             rows.put(Ordinal(1), NewReceipt { verified })?;
             Ok(u64::from(verified))
         })
-        .produce_rows::<Total, Order>(|r, order, rows| {
+        .produce_rows::<Total>(|r, order, rows| {
             let number = r.field(order, Order::NUMBER)?;
             rows.put(Number(number), NewSummary { number })?;
             Ok(number)

@@ -1,6 +1,9 @@
 {
   "imports": ["OrderedSettlement"],
   "theorems": [
+    {"name": "OrderedSettlement.latched_reads_are_declared", "type": "open OrderedSettlement in ∀ (allowed xs : List Nat) (failed : Bool), latched allowed failed xs = false → failed = false ∧ ∀ x ∈ xs, x ∈ allowed"},
+    {"name": "OrderedSettlement.admitted_observation_subset", "type": "open OrderedSettlement in ∀ (direct included xs : List Nat), latched (direct ++ included) false xs = false → ∀ x ∈ xs, x ∈ direct ∨ x ∈ included"},
+    {"name": "OrderedSettlement.declared_reads_vector", "type": "OrderedSettlement.observedReads = OrderedSettlement.declaredReadsVector"},
     {"name": "OrderedSettlement.released_policy_dominates", "type": "open OrderedSettlement in ∀ (direct included : List Nat) (emits : Bool) (out : Nat), release direct included emits = some out → out < 2 ∧ (emits = true → out = 0) ∧ ∀ x ∈ direct ++ included, x ≤ out"},
     {"name": "OrderedSettlement.release_vector", "type": "OrderedSettlement.releases = OrderedSettlement.releaseVector"},
     {"name": "OrderedSettlement.route_read", "type": "∀ (c : SettlementPlan.Component), SettlementPlan.accepts c = true → (¬ ∀ v ∈ c.members, c.formula v = true) → ∀ (e : SettlementPlan.Edge), e ∈ c.edges → ∀ (w r stride : Nat), (if e.earlier then w < r else w ≤ r) → c.level e.writer < stride → ∀ (inputs : RouteWriteSets.Inputs) (memos : RouteWriteSets.Memos), RouteWriteSets.envAt inputs memos (r * stride + c.level e.reader) (.node (w * stride + c.level e.writer)) = (memos (w * stride + c.level e.writer)).value"},

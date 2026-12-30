@@ -33,7 +33,7 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
         config().workers(ExecutionRequestPolicy::Automatic(8.try_into().unwrap())),
     )
     .footprint(Booking::POSITION, |r| Footprint::Keys(vec![r]))
-    .produce_rows::<Place, Booking>(|r, id, rows| {
+    .produce_rows::<Place>(|r, id, rows| {
         rows.put(
             Ordinal(0),
             NewPiece {

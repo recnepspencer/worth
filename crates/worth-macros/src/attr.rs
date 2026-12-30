@@ -5,8 +5,7 @@
 //! `key = Path`, `key = [A, B]` or `key(entry, ...)`. Each derive takes the
 //! keys it knows; any key left over is refused with the keys it accepts.
 
-use proc_macro2::{Span, TokenStream};
-use quote::quote;
+use proc_macro2::Span;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
 use syn::{
@@ -261,30 +260,6 @@ impl Attrs {
     pub(crate) fn optional_names(&mut self, key: &str) -> Result<Vec<Path>> {
         let names = self.take(key)?.map(|entry| entry.names()).transpose()?;
         Ok(names.unwrap_or_default())
-    }
-
-    /// Every `linked(Relation, Target::FIELD)` as its declared input.
-    pub(crate) fn linked(&mut self, through: bool) -> Result<Vec<TokenStream>> {
-        let mut linked = Vec::new();
-        for entry in self.take_all("linked") {
-            let args = entry.names()?;
-            linked.push(match args.as_slice() {
-            [relation, field] => {
-                quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field))
-            }
-            [out, back, field] if through => {
-                quote!(::worth_query_decl::ProducerDecl::linked_through::<#out, #back, _, _>(#field))
-            }
-            _ if !through=>return Err(Error::new(entry.span(),"write linked(Relation, Target::FIELD)")),
-            _ => {
-                return Err(Error::new(
-                    entry.span(),
-                    "write linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)",
-                ))
-            }
-        });
-        }
-        Ok(linked)
     }
 
     pub(crate) fn version(&mut self) -> Result<u16> {

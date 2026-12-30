@@ -19,22 +19,22 @@ worth_program! {
 
 /// Covering count, overlapping count, nearest start before, nearest after.
 fn neighbors(
-    r: &mut ProducerReads<'_, '_, '_>,
+    r: &mut ProducerReads<'_, Allot>,
     track: EntityRef<Track>,
     (start, area): (i64, SpatialBox<2>),
 ) -> Result<Vec<u64>, Unproduced> {
-    let covering = r.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(start)))?;
+    let covering = r.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(start)))?;
     let overlap = IndexProbe::overlapping(area).unwrap();
     let mut result = vec![
         covering.len() as u64,
-        r.probe_owned::<Areas>(track, &overlap)?.len() as u64,
+        r.probe::<Areas>(track, &overlap)?.len() as u64,
     ];
     for probe in [
         IndexProbe::pred([Value::Int(start), Value::UInt(0)]),
         IndexProbe::succ([Value::Int(start), Value::UInt(u64::MAX)]),
     ] {
-        let first = r.probe_owned_first::<Starts>(track, &probe)?;
-        let all = r.probe_owned::<Starts>(track, &probe)?;
+        let first = r.probe_first::<Starts>(track, &probe)?;
+        let all = r.probe::<Starts>(track, &probe)?;
         assert_eq!(first.map(|id| id.id()), all.first().map(|id| id.id()));
         result.push(match first {
             Some(span) => r.field(span, Span::START)? as u64,
@@ -45,7 +45,7 @@ fn neighbors(
 }
 
 fn allot(
-    r: &mut ProducerReads<'_, '_, '_>,
+    r: &mut ProducerReads<'_, Allot>,
     id: EntityRef<Booking>,
     rows: &mut RowSet<Allot>,
 ) -> Result<Vec<u64>, Unproduced> {
@@ -69,7 +69,7 @@ fn open_with(
     disk: &RamDisk,
     workers: usize,
     allot: impl Fn(
-            &mut ProducerReads<'_, '_, '_>,
+            &mut ProducerReads<'_, Allot>,
             EntityRef<Booking>,
             &mut RowSet<Allot>,
         ) -> Result<Vec<u64>, Unproduced>
@@ -79,7 +79,7 @@ fn open_with(
 ) -> Home<Allotment> {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
     Home::<Allotment>::builder(RamMedia::new(disk), config().workers(policy))
-        .produce_rows::<Allot, Booking>(allot)
+        .produce_rows::<Allot>(allot)
         .open()
         .unwrap()
         .0
@@ -350,7 +350,7 @@ fn settled_spans_and_spatial_postings_reopen_only_for_the_installed_producer_ver
     // The revised implementation emits no spans. Its version is the only
     // declaration change, so the old postings cannot be accepted as settled.
     let revised = Home::<RevisedAllotment>::builder(RamMedia::new(&disk), config())
-        .produce_rows::<RevisedAllot, Booking>(|_, _, _| Ok(Vec::new()))
+        .produce_rows::<RevisedAllot>(|_, _, _| Ok(Vec::new()))
         .open();
     assert!(matches!(revised, Err(Error::Relational(inner))
         if matches!(*inner, worth_relational::Error::Schema("incompatible index or derived declarations"))));

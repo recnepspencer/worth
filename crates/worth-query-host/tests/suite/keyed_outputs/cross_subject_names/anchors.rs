@@ -32,7 +32,7 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
         ("w=first", false),
     ] {
         let (home, _) = Home::<Anchors>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_rows::<Settle, Shelf>(|r, id, rows| {
+            .produce_rows::<Settle>(|r, id, rows| {
                 let warehouse = r.field(id, Shelf::WAREHOUSE)?;
                 rows.link::<RestsIn>(id.into(), warehouse.into())?;
                 stow(rows, 0, r.field(id, Shelf::PARCELS)?.as_str(), false)

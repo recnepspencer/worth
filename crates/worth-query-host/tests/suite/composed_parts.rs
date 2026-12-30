@@ -38,7 +38,7 @@ worth_part! {
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
-    builder.produce::<Width, Body>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
+    builder.produce::<Width>(|reads, id| Ok(reads.field(id, Body::LENGTH)? * 2))
 }
 
 #[derive(WorthProducer)]
@@ -59,7 +59,7 @@ worth_part! {
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {
-    builder.produce::<Height, Body>(|reads, id| reads.field(id, Body::HEIGHT))
+    builder.produce::<Height>(|reads, id| reads.field(id, Body::HEIGHT))
 }
 
 worth_program! {

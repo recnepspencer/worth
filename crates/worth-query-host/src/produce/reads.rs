@@ -5,16 +5,19 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, ClassChild, EntityDecl, EntityRef, FieldRef, FieldType, IndexDecl, IndexProbe,
-    LinkedInput, ProducerDecl, Read, RelationDecl, WorthEntity, WorthIndex, WorthProducer,
-    WorthRelation,
+    decode_atomic, EntityDecl, EntityRef, FieldType, IndexDecl, IndexProbe, LinkedInput, Read,
+    RelationDecl, WorthEntity, WorthIndex, WorthProducer, WorthRelation,
 };
 use worth_relational::{DerivedReads, EdgeDirection, Unproduced};
 
 use super::refusal;
 use crate::schema::EntityLayout;
 
+/// A same-named twin of a declared row is not that row.
+pub(super) const OTHER_DECLARATION: &str = "producer read a different row declaration";
+
 pub(super) struct Inputs {
+    pub(super) manifest: super::dispatch::Manifest,
     pub(super) fields: std::collections::BTreeSet<worth_query_decl::FieldId>,
     pub(super) labels: &'static [worth_query_decl::FieldId],
     /// The exact declaration of the producer's subject entity.
@@ -34,21 +37,18 @@ pub(super) struct Inputs {
     pub(super) relations: Vec<Read>,
     /// Resolving emitted links grants no observation of existing edges.
     pub(super) emission_relations: &'static [RelationDecl],
-    pub(super) peers: std::collections::BTreeSet<&'static str>,
-    pub(super) peer_rows: std::collections::BTreeSet<TableId>,
     pub(super) outputs: BTreeMap<&'static str, (EntityDecl, std::any::TypeId)>,
 }
 
 /// The tracked reads of one producer evaluation.
-pub struct ProducerReads<'p, 'r, 'g> {
+pub(super) struct Evaluation<'p, 'r, 'g> {
     pub(super) reads: &'p std::cell::RefCell<&'p mut DerivedReads<'r, 'g>>,
     pub(super) inputs: &'p Inputs,
     pub(super) producer: &'static str,
-    subject: EntityId,
-    peer_read: std::cell::Cell<bool>,
+    pub(super) subject: EntityId,
 }
 
-impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
+impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     pub(super) fn new(
         reads: &'p std::cell::RefCell<&'p mut DerivedReads<'r, 'g>>,
         inputs: &'p Inputs,
@@ -59,37 +59,22 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             inputs,
             producer,
             subject,
-            peer_read: std::cell::Cell::new(false),
         }
-    }
-
-    pub(super) fn check_cohort(&self) -> Result<(), Unproduced> {
-        if self.peer_read.get() {
-            return Err(Unproduced::refused("value read inside an identity cohort"));
-        }
-        Ok(())
-    }
-
-    pub(super) fn check_table(&self, table: TableId) -> Result<(), Unproduced> {
-        if self.inputs.peer_rows.contains(&table) {
-            self.peer_read.set(true);
-        }
-        self.check_cohort()
     }
 
     /// The layout of `id`'s entity, refused unless the producer's `reads`
     /// declares it and `id` is the subject or its entity is in a class.
-    fn layout<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<&'p EntityLayout, Unproduced> {
-        self.check_table(E::ENTITY.table())?;
+    pub(super) fn layout<E: WorthEntity>(
+        &self,
+        id: EntityRef<E>,
+    ) -> Result<&'p EntityLayout, Unproduced> {
         let layout = self
             .inputs
             .layouts
             .get(&E::ENTITY.table())
             .ok_or_else(|| self.reads.borrow_mut().out_of_order())?;
         if !self.declares::<E>() {
-            return Err(Unproduced::refused(
-                "producer read a different row declaration",
-            ));
+            return Err(self.reads.borrow_mut().refuse_standing(OTHER_DECLARATION));
         }
         if id.id() != self.subject && !self.reads.borrow_mut().shares_class(id.id().table()) {
             return Err(Unproduced::refused(format!(
@@ -127,22 +112,15 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.inputs.declared.get(&E::ENTITY.table()) == Some(&E::ENTITY)
     }
 
-    /// Charges `units` of work to the commit or preview settling this
-    /// output. A refusal ends that request with its own stop, whatever the
-    /// producer answers. Zero units only ask whether it was stopped.
-    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
-        self.reads.borrow_mut().charge(units)
-    }
-
     /// Whether row `id` exists on the branch: the subject, or a row
     /// disclosed with the subject's owner.
-    pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {
+    pub(super) fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, Unproduced> {
         self.layout(id)?;
         self.reads.borrow_mut().exists(id.id())
     }
 
     /// The authored rank of this subject or its emitting root, if ranked.
-    pub fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
+    pub(super) fn rank(&mut self) -> Result<Option<u64>, Unproduced> {
         self.reads.borrow_mut().rank()
     }
 
@@ -152,7 +130,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// rank then id. Ties at the nearest key sort by id.
     /// For `spatial(partition; area)`, use `IndexProbe::overlapping_in` to
     /// select a key within this owner. Even misses track that key and extent.
-    pub fn probe_owned<I: WorthIndex<On: WorthEntity>>(
+    pub(super) fn probe<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
@@ -166,9 +144,9 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// Probe all stages of strictly earlier ranks in this partition.
-    /// Footprints predict dependencies. Use `probe_predecessor` to
+    /// Footprints predict dependencies. Use `predecessor` to
     /// restrict results to a single directly linked subject.
-    pub fn probe_earlier<I: WorthIndex<On: WorthEntity>>(
+    pub(super) fn prefix<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
@@ -183,7 +161,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
 
     /// Read the settled emissions of a direct, strictly earlier input.
     /// The authored acyclic relation points from dependent to predecessor.
-    pub fn probe_predecessor<R: WorthRelation, I: WorthIndex<On: WorthEntity>>(
+    pub(super) fn predecessor<R: WorthRelation, I: WorthIndex<On: WorthEntity>>(
         &mut self,
         predecessor: EntityRef<R::To>,
         probe: &IndexProbe,
@@ -199,7 +177,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// The current holder of an exact name among that predecessor's emissions.
-    pub fn predecessor_named<R: WorthRelation, E: WorthEntity>(
+    pub(super) fn predecessor_named<R: WorthRelation, E: WorthEntity>(
         &mut self,
         predecessor: EntityRef<R::To>,
         name: worth_relational::EntityName,
@@ -233,7 +211,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     }
 
     /// Lowest id at the nearest visible ordered key. Tracks empty gaps.
-    pub fn probe_owned_first<I: WorthIndex<On: WorthEntity>>(
+    pub(super) fn probe_first<I: WorthIndex<On: WorthEntity>>(
         &mut self,
         owner: EntityRef<impl WorthEntity>,
         probe: &IndexProbe,
@@ -250,7 +228,6 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         &mut self,
         probe: &IndexProbe,
     ) -> Result<crate::schema::Predicate, Unproduced> {
-        self.check_table(I::On::ENTITY.table())?;
         let name = I::INDEX.name();
         let index = self
             .inputs
@@ -276,84 +253,20 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
 
     /// Subjects of this producer strictly before its authored rank, in
     /// rank order within this owner. Even an empty prefix is tracked.
-    pub fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, Unproduced> {
+    pub(super) fn earlier<E: WorthEntity>(&mut self) -> Result<Vec<EntityRef<E>>, Unproduced> {
         if E::ENTITY != self.inputs.subject {
-            return Err(Unproduced::refused(
-                "earlier requires the producer's subject type",
-            ));
+            return Err(self.reads.borrow_mut().refuse_standing(OTHER_DECLARATION));
         }
         entities(self.reads.borrow_mut().earlier()?)
     }
 
-    /// An explicitly declared projection of the subject's sole outgoing
-    /// target. An absent edge or cleared optional field returns `None`.
-    pub fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
-        &mut self,
-        from: EntityRef<R::From>,
-        field: FieldRef<R::To, T, I>,
-    ) -> Result<Option<T>, Unproduced> {
-        let input = ProducerDecl::linked_field::<R, T, I>(field);
-        self.linked::<R, T>(from, input, true, None)
-    }
-
-    /// Read the sole S source sharing the subject's sole R target after
-    /// its writer settles. Tracks both edges, the row and the field,
-    /// returning None if any is absent.
-    pub fn linked_through<R, S, T, const I: u16>(
-        &mut self,
-        from: EntityRef<R::From>,
-        field: FieldRef<S::From, T, I>,
-    ) -> Result<Option<T>, Unproduced>
-    where
-        R: WorthRelation,
-        S: WorthRelation<To = R::To>,
-        T: FieldType,
-    {
-        let input = ProducerDecl::linked_through::<R, S, T, I>(field);
-        self.linked::<R, T>(from, input, S::RELATION.matches_endpoints::<S>(), None)
-    }
-
-    /// Read one declared public projection by the same key used with
-    /// [`crate::Draft::insert_class_child_keyed`]. The subject's sole `R`
-    /// target must own the child in the subject's scope. Missing links,
-    /// withheld or missing children and cleared fields return `None`.
-    ///
-    /// ```
-    /// use worth_query_decl::{EntityRef, WorthSchema, WorthProducer};
-    /// use worth_query_host::{ProducerReads, Unproduced};
-    /// #[derive(WorthSchema)] #[worth(entity = "shop.catalog")] pub struct Catalog { pub number: u64 }
-    /// #[derive(WorthSchema)] #[worth(entity = "shop.line")] pub struct Line { pub count: u64 }
-    /// #[derive(WorthSchema)] #[worth(entity = "shop.item", disclosed_with = Catalog)]
-    /// pub struct Item { pub catalog: EntityRef<Catalog>, #[worth(public_projection)] pub price: u64 }
-    /// #[derive(WorthSchema)] #[worth(relation = "shop.uses", from = Line, to = Catalog, max_out = 1)] pub struct Uses;
-    /// #[derive(WorthProducer)] #[worth(producer = "shop.price", subject = Line, output = u64, linked_keyed(Uses, Item::PRICE))] pub struct Price;
-    /// fn price(r: &mut ProducerReads<'_, '_, '_>, line: EntityRef<Line>) -> Result<u64, Unproduced> {
-    ///     Ok(r.linked_keyed::<Uses, _, _, _>(line, b"bolt", Item::PRICE)?.unwrap_or(0))
-    /// }
-    /// ```
-    pub fn linked_keyed<
-        R: WorthRelation,
-        E: ClassChild<Owner = R::To>,
-        T: FieldType,
-        const I: u16,
-    >(
-        &mut self,
-        from: EntityRef<R::From>,
-        key: &[u8],
-        field: FieldRef<E, T, I>,
-    ) -> Result<Option<T>, Unproduced> {
-        let input = ProducerDecl::linked_keyed::<R, E, T, I>(field);
-        self.linked::<R, T>(from, input, true, Some(key))
-    }
-
-    fn linked<R: WorthRelation, T: FieldType>(
+    pub(super) fn linked<R: WorthRelation, T: FieldType>(
         &mut self,
         from: EntityRef<R::From>,
         input: LinkedInput,
         exact: bool,
         key: Option<&[u8]>,
     ) -> Result<Option<T>, Unproduced> {
-        self.check_table(TableId::derive(input.end()))?;
         let declared = (self.inputs.linked.iter()).find(|(declared, _)| *declared == input);
         let Some((_, lowered)) = declared.filter(|_| {
             exact
@@ -371,7 +284,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// rows. New disputes use branch order when an exclusive row fixes it
     /// and canonical entity order when both rows are shared. The relation
     /// must be directed, authored and keyed by these endpoints alone.
-    pub fn dispute_precedence<R: WorthRelation>(
+    pub(super) fn dispute_precedence<R: WorthRelation>(
         &mut self,
         a: EntityRef<R::From>,
         b: EntityRef<R::To>,
@@ -387,7 +300,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// Any identifiable relation in the union refuses the output, even
     /// when the callback catches the error.
     #[must_use = "an incomplete traversal cannot establish absence"]
-    pub fn reaches<R: worth_query_decl::WorthReach>(
+    pub(super) fn reaches<R: worth_query_decl::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
@@ -411,7 +324,7 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
 
     /// Direct targets in entity order. Declare `outgoing(R)` so a writer
     /// settles before an unranked reader, including for an empty range.
-    pub fn neighbors<R: WorthRelation>(
+    pub(super) fn outgoing<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
     ) -> Result<Vec<EntityRef<R::To>>, Unproduced> {
@@ -420,8 +333,8 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         self.adjacent::<R, R::To>(from.id(), EdgeDirection::Out)
     }
 
-    /// Direct sources, with the same disclosure as [`Self::neighbors`].
-    pub fn neighbors_in<R: WorthRelation>(
+    /// Direct sources, with the same disclosure as [`Self::outgoing`].
+    pub(super) fn incoming<R: WorthRelation>(
         &mut self,
         to: EntityRef<R::To>,
     ) -> Result<Vec<EntityRef<R::From>>, Unproduced> {
@@ -435,7 +348,6 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         id: EntityId,
         direction: EdgeDirection,
     ) -> Result<Vec<EntityRef<E>>, Unproduced> {
-        self.check_table(E::ENTITY.table())?;
         let relation = R::RELATION;
         if relation.is_identifiable() {
             return Err(Unproduced::refused(
@@ -455,15 +367,11 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
     /// Reads another required output from its producing node, even
     /// before its row is written. The same owner and field policies apply
     /// as for a field read. Propagate a pending read with `?`.
-    pub fn produced<W: WorthProducer, E: WorthEntity>(
+    pub(super) fn output<W: WorthProducer, E: WorthEntity>(
         &mut self,
         id: EntityRef<E>,
     ) -> Result<Option<W::Output>, Unproduced> {
         self.layout(id)?;
-        if self.inputs.peers.contains(W::NAME) {
-            self.peer_read.set(true);
-            self.check_cohort()?;
-        }
         if self.inputs.outputs.get(W::NAME) != Some(&(E::ENTITY, std::any::TypeId::of::<W>())) {
             return Err(self.reads.borrow_mut().out_of_order());
         }
@@ -489,39 +397,6 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             Some([value]) => decode_atomic(value).map(Some).map_err(refusal),
             Some(_) => Err(Unproduced::refused("invalid required output")),
         }
-    }
-
-    /// Field `field` of row `id`: one tracked read of that field's aspect
-    /// alone, so an edit of any other field never re-evaluates the output.
-    /// A row that does not exist reads as absent, which a required field
-    /// refuses.
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
-    ) -> Result<T, Unproduced> {
-        let layout = self.layout(id)?;
-        if !self.inputs.fields.contains(&field.id()) {
-            return Err(self
-                .reads
-                .borrow_mut()
-                .refuse_standing("undeclared producer field"));
-        }
-        if T::CONTENT.labels && !self.inputs.labels.contains(&field.id()) {
-            return Err(Unproduced::refused(format!(
-                "declare labels for {}.{}",
-                E::ROW_NAME,
-                field.name()
-            )));
-        }
-        let slot = layout.slots.get(field.index()).ok_or_else(|| {
-            Unproduced::refused(format!("`{}` has no field {}", E::ROW_NAME, field.name()))
-        })?;
-        let cell = self.reads.borrow_mut().get(id.id(), slot.aspect)?;
-        let value = slot
-            .value(cell.as_deref().unwrap_or_default())
-            .map_err(refusal)?;
-        T::read_slot(value.as_ref(), field.name()).map_err(refusal)
     }
 }
 

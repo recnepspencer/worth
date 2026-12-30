@@ -102,7 +102,7 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
         .footprint(Feature::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Project, Feature>(move |r, id, rows| {
+        .produce_rows::<Project>(move |r, id, rows| {
             let settings = r.field(id, Feature::SETTINGS)?;
             let (width, travel) = (
                 r.field(settings, Settings::WIDTH)?,
@@ -118,12 +118,12 @@ fn open(disk: &RamDisk, workers: usize, ran: &Ran) -> Home<Drives> {
             rows.put(Ordinal(0), NewDimension { value })?;
             Ok(value)
         })
-        .produce::<Shape, Feature>(move |r, id| {
-            let value = r.produced::<Project, _>(id)?.unwrap_or_default();
+        .produce::<Shape>(move |r, id| {
+            let value = r.output::<Project>(id)?.unwrap_or_default();
             shape.note("shape", value);
             Ok(value * 2)
         })
-        .produce::<Annotate, Dimension>(move |r, id| {
+        .produce::<Annotate>(move |r, id| {
             let value = r.field(id, Dimension::VALUE)?;
             annotate.note("annotate", value);
             Ok(value + 1)

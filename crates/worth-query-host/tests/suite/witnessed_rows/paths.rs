@@ -70,7 +70,7 @@ pub struct ProjectedAreas;
 #[derive(WorthPathProducer)]
 #[worth(
     paths = "assembly.place", root = Root, start = Root::CONTAINER,
-    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, reads(Step::OFFSET,Override::SUBSTITUTE),linked(Supply,Step::OFFSET)
+    inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Overrides),reads(Step::OFFSET,Override::SUBSTITUTE),linked(Supply,Step::OFFSET)
 )]
 pub struct PlacePaths;
 
@@ -132,10 +132,7 @@ pub(in crate::suite) fn open_with(
             let below = if offset == 0 {
                 Below::Stop
             } else if let Some(&change) = reads
-                .class_rows::<Overrides, _>(
-                    at.root,
-                    &IndexProbe::Exact(Value::Entity(at.step.id())),
-                )?
+                .probe::<Overrides>(at.root, &IndexProbe::Exact(Value::Entity(at.step.id())))?
                 .first()
             {
                 let Some(substitute) = reads.field(change, Override::SUBSTITUTE)? else {

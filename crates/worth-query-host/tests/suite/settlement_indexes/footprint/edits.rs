@@ -37,8 +37,16 @@ fn spatial(b: SpatialBox<2>) -> Footprint {
     }
 }
 
-pub(super) fn reserve<W: WorthProducer + Emits<Span>>(
-    r: &mut ProducerReads<'_, '_, '_>,
+pub(super) fn reserve<
+    W: WorthProducer
+        + Emits<Span>
+        + worth_query_decl::ReadsField<Booking, { Booking::END.position() }>
+        + worth_query_decl::ReadsField<Booking, { Booking::TRACK.position() }>
+        + worth_query_decl::ReadsField<Span, { Span::LABEL.position() }>
+        + worth_query_decl::Ranked
+        + worth_query_decl::ProbesEarlier<Areas>,
+>(
+    r: &mut ProducerReads<'_, W>,
     id: EntityRef<Booking>,
     rows: &mut RowSet<W>,
     area: SpatialBox<2>,
@@ -48,7 +56,10 @@ pub(super) fn reserve<W: WorthProducer + Emits<Span>>(
     let mut label = r.field(id, Booking::END)? as u64;
     let rank = r.rank()?.unwrap();
     calls.lock().unwrap().push((rank, area.min()[0] as i64));
-    for hit in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area).unwrap())? {
+    for hit in r
+        .earlier()
+        .probe::<Areas>(track, &IndexProbe::overlapping(area).unwrap())?
+    {
         label += r.field(hit, Span::LABEL)?;
     }
     rows.put(
@@ -68,10 +79,10 @@ fn staged(disk: &RamDisk, workers: usize, calls: Visits) -> Home<Schedule> {
     let builder = Home::<Schedule>::builder(RamMedia::new(disk), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         .stage_footprint::<Reserve>(1, |b| spatial(b).into())
-        .produce::<ResolveArea, Booking>(|r, id| r.field(id, Booking::AREA));
+        .produce::<ResolveArea>(|r, id| r.field(id, Booking::AREA));
     builder
-        .produce_rows::<Reserve, Booking>(move |r, id, rows| {
-            let area = r.produced::<ResolveArea, _>(id)?.unwrap();
+        .produce_rows::<Reserve>(move |r, id, rows| {
+            let area = r.output::<ResolveArea>(id)?.unwrap();
             reserve(r, id, rows, area, &calls)
         })
         .open()
@@ -93,7 +104,7 @@ pub(super) fn opening(disk: &RamDisk, dag: bool, calls: Visits) -> Home<Model> {
         builder.footprint(Booking::POSITION, |_| Footprint::All)
     };
     builder
-        .produce_rows::<Pocket, Booking>(move |r, id, rows| {
+        .produce_rows::<Pocket>(move |r, id, rows| {
             let area = r.field(id, Booking::AREA)?;
             reserve(r, id, rows, area, &calls)
         })

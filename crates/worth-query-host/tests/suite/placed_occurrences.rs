@@ -200,7 +200,7 @@ fn cube(x: f64, size: f64) -> SpatialBox<3> {
 
 fn open(disk: &RamDisk) -> Home<Fleet> {
     Home::<Fleet>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Solve, Definition>(|reads, id, rows| {
+        .produce_rows::<Solve>(|reads, id, rows| {
             let recipe = reads.field(id, Definition::RECIPE)?;
             let Some(size) = reads.field(id, Definition::SIZE)? else {
                 return Ok(false);
@@ -219,7 +219,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             rows.link::<StateOf>(state.into(), id.into())?;
             Ok(true)
         })
-        .produce_rows::<Place, Occurrence>(|reads, id, rows| {
+        .produce_rows::<Place>(|reads, id, rows| {
             let bounds =
                 reads.linked_through::<Instantiates, StateOf, _, _>(id, SolidState::BOUNDS)?;
             let ready =
@@ -239,7 +239,7 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
             rows.link::<PlacementOf>(placed.into(), id.into())?;
             Ok(true)
         })
-        .produce_rows::<Draw, Sheet>(|reads, id, rows| {
+        .produce_rows::<Draw>(|reads, id, rows| {
             let ready = reads.linked_through::<Shows, PlacementOf, _, _>(id, Placed::READY)?;
             let stated = reads.field(id, Sheet::READY)?;
             if ready != Some(stated) {

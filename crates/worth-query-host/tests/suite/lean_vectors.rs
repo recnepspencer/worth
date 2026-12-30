@@ -11,7 +11,7 @@ use worth_query_host::{
 
 use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{
-    builder, complete, principal, Edit as SheetEdit, Locked, Locker, Lockers, Panel, UnitPrice,
+    builder, complete, principal, Edit as SheetEdit, Locked, Lockers, Panel, UnitPrice,
 };
 
 const EXPOSURE: &str = include_str!("../../../../proofs/lean/HostSoundness/Tier1Exposure.lean");
@@ -102,13 +102,19 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
     if fields.contains(&2) {
         let media = RamMedia::new(&RamDisk::new());
         let refused = (Home::<Lockers>::builder(media, config()))
-            .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.exists(id)?)))
+            .produce::<Locked>(|reads, id| {
+                Ok(i64::from(
+                    reads
+                        .scoped::<super::tier_one_producers::LockerCode>()
+                        .exists(id)?,
+                ))
+            })
             .open();
         assert!(matches!(refused, Err(Error::Declaration(_))));
         return (false, Some(2));
     }
     if reads.iter().any(|&(row, _)| row != subject) {
-        let neighbour = builder().produce::<UnitPrice, Panel>(|reads, id| {
+        let neighbour = builder().produce::<UnitPrice>(|reads, id| {
             let id = id.id();
             let other = EntityId::new(id.table(), id.slot() ^ 1, 0);
             let other =

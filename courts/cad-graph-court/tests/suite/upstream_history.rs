@@ -20,12 +20,13 @@ pub struct Plan {
 #[worth(entity = "history.step", disclosed_with = Plan)]
 pub struct Step {
     pub plan: EntityRef<Plan>,
+    pub position: u64,
     #[worth(weak_ref = "a removed step leaves the later ones standing")]
     pub after: Option<EntityRef<Step>>,
     pub size: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer = "history.total", subject = Step, output = u64, reads(Step::{AFTER, SIZE}))]
+#[worth(producer = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
 pub struct Total;
 #[derive(WorthAction)]
 #[worth(action = "history.edit", writes(Plan, Step))]
@@ -48,9 +49,12 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
     )
     .workers(ExecutionRequestPolicy::Automatic(1.try_into().unwrap()));
     let home = Home::<Steps>::builder(RamMedia::new(&RamDisk::new()), config)
-        .produce::<Total, Step>(|r, id| {
+        .footprint(Step::PLAN, |plan: EntityRef<Plan>| {
+            Footprint::Keys(vec![plan.id().slot()])
+        })
+        .produce::<Total>(|r, id| {
             let before = match r.field(id, Step::AFTER)? {
-                Some(before) => r.produced::<Total, _>(before)?.unwrap_or(0),
+                Some(before) => r.earlier().output::<Total>(before)?.unwrap_or(0),
                 None => 0,
             };
             Ok(before + r.field(id, Step::SIZE)?)
@@ -74,9 +78,10 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         .act::<Edit, _>(Run::Fresh, who, None, |d| {
             let plan = d.insert(Plan { number: 1 })?;
             let mut after = None;
-            for _ in 0..steps {
+            for position in 0..steps {
                 after = Some(d.insert(Step {
                     plan,
+                    position,
                     after,
                     size: 1,
                 })?);

@@ -97,7 +97,7 @@ fn with_workers(disk: &RamDisk, workers: usize) -> Home<Ledger> {
         ExecutionRequestPolicy::Automatic,
     );
     Home::<Ledger>::builder(RamMedia::new(disk), config().workers(policy))
-        .produce_rows::<PostInvoice, Invoice>(|reads, invoice, rows| {
+        .produce_rows::<PostInvoice>(|reads, invoice, rows| {
             let n = reads.field(invoice, Invoice::NUMBER)?;
             let cents = reads.field(invoice, Invoice::CENTS)?;
             let closed = reads
@@ -111,7 +111,7 @@ fn with_workers(disk: &RamDisk, workers: usize) -> Home<Ledger> {
             rows.link::<Posted>(entry.into(), posted.into())?;
             Ok(cents)
         })
-        .produce_rows::<PostPayment, Payment>(|reads, payment, rows| {
+        .produce_rows::<PostPayment>(|reads, payment, rows| {
             let n = reads.field(payment, Payment::NUMBER)?;
             if reads.field(payment, Payment::ACTIVE)? {
                 let entry = rows.target::<Entry>(Number(n))?.into();
@@ -564,7 +564,7 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
         authorization:BranchAuthorization::all_from(RebacPolicy::new()),
     }
     let (home, _) = Home::<NamedLedger>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<PostInvoice, Invoice>(|reads, invoice, rows| {
+        .produce_rows::<PostInvoice>(|reads, invoice, rows| {
             let number = reads.field(invoice, Invoice::NUMBER)?;
             let payment = rows.target::<Settlement>(Number(1))?.into();
             let entry = rows.put(Number(number), NewEntry { cents: 54, payment })?;
@@ -576,7 +576,7 @@ fn a_keeper_moves_between_keys_without_moving_its_cyclic_references() {
             rows.name(entry, plan)?;
             Ok(number)
         })
-        .produce_rows::<PostPayment, Payment>(|reads, payment, rows| {
+        .produce_rows::<PostPayment>(|reads, payment, rows| {
             let number = reads.field(payment, Payment::NUMBER)?;
             let entry = rows.target::<Entry>(Number(number))?.into();
             rows.put(Number(1), NewSettlement { entry })?;

@@ -14,7 +14,7 @@ pub use worth_query_decl::{Endpoint, Slot, Target};
 use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
 use worth_value::InlineBytes;
 
-use super::{refusal, ProducerReads};
+use super::{refusal, Evaluation};
 
 type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced>>;
 
@@ -313,10 +313,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         }
     }
 
-    pub(super) fn finish(
-        mut self,
-        reads: &mut ProducerReads<'_, '_, '_>,
-    ) -> Result<(), Unproduced> {
+    pub(super) fn finish(mut self, reads: &mut Evaluation<'_, '_, '_>) -> Result<(), Unproduced> {
         if self.failed.get() {
             return Err(Unproduced::refused("invalid emitted row set"));
         }

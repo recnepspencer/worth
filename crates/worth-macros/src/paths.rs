@@ -23,16 +23,26 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let depth = required("max_depth")?.int::<u16>()?;
     let reads = attrs.optional_names("reads")?;
     let labels = attrs.optional_names("labels")?;
-    let linked = attrs.linked(false)?;
+    let probes = attrs.optional_names("probes")?;
+    let mut access = crate::reads::Permissions::default();
+    for field in &reads {
+        access.field(field, 0);
+    }
+    let linked = access.linked_fields(&mut attrs)?;
+    for index in &probes {
+        access.push(quote!(#index,5),quote!(::worth_query_decl::Read::Probes(&<#index as ::worth_query_decl::WorthIndex>::INDEX)));
+    }
+    let grants = access.emit(ident)?;
     attrs.finish(
-        "paths, version, root, start, steps, inward, row, max_depth, reads(..), labels(..), linked(..)",
+        "paths, version, root, start, steps, inward, row, max_depth, reads(..), probes(..), labels(..), linked(..)",
     )?;
     Ok(quote! {
+        #grants
         impl ::worth_query_decl::WorthPathProducer for #ident {
             const NAME: &'static str = #name;
             const PATHS: ::worth_query_decl::PathDecl = ::worth_query_decl::PathDecl::new::<Self,#inward,_>(#start,#depth)
                 .with_version(#version).reads(&[#(#reads.id()),*])
-                .labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);
+                .probes(&[#(<#probes as ::worth_query_decl::WorthIndex>::INDEX),*]).labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);
             type Root = #root;
             type Step = <#inward as ::worth_query_decl::WorthRelation>::From;
             type Container = <#inward as ::worth_query_decl::WorthRelation>::To;

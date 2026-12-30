@@ -17,7 +17,7 @@ enum Read {
 fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, EntityRef<Booking>) {
     let prior = Arc::new(std::sync::OnceLock::<(EntityRef<Segment>, EntityRef<Marker>)>::new());
     let retained = prior.clone();
-    let attempt = move |r: &mut worth_query_host::ProducerReads<'_, '_, '_>, id| {
+    let attempt = move |r: &mut worth_query_host::ProducerReads<'_, Attempt>, id| {
         let track = r.field(id, Marker::TRACK)?;
         if matches!(r.field(id, Marker::TIME)?, -2 | 30) {
             match read {
@@ -28,30 +28,29 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
                     let _caught = r.exists(retained.get().unwrap().0);
                 }
                 Read::Incoming => {
-                    let _caught = r.neighbors_in::<Gap>(retained.get().unwrap().0);
+                    let _caught = r.incoming::<Gap>(retained.get().unwrap().0);
                 }
                 Read::PriorLink => {
-                    let _caught = r.neighbors::<Gap>(retained.get().unwrap().1);
+                    let _caught = r.outgoing::<Gap>(retained.get().unwrap().1);
                 }
                 Read::PriorOutput => {
-                    let _caught = r.produced::<Partition, _>(retained.get().unwrap().1);
+                    let _caught = r.output::<Partition>(retained.get().unwrap().1);
                 }
                 Read::Index => {
-                    let _caught =
-                        r.probe_owned::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
+                    let _caught = r.probe::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
                 }
                 Read::FirstNeighbor => {
                     let _caught =
-                        r.probe_owned_first::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
+                        r.probe_first::<Times>(track, &IndexProbe::succ([Value::Int(-5)]));
                 }
                 Read::Link => {
-                    let _caught = r.neighbors::<Gap>(id);
+                    let _caught = r.outgoing::<Gap>(id);
                 }
                 Read::Output => {
-                    let _caught = r.produced::<Partition, _>(id);
+                    let _caught = r.output::<Partition>(id);
                 }
                 Read::Reduction => {
-                    let _caught = r.produced::<Coverage, _>(id);
+                    let _caught = r.output::<Coverage>(id);
                 }
             }
         }
@@ -59,15 +58,15 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
     };
     let ranked_attempt = attempt.clone();
     let home = builder(&RamDisk::new(), 1)
-        .produce::<Label, Marker>(move |r, id| {
+        .produce::<Label>(move |r, id| {
             if !terminal {
-                ranked_attempt(r, id)?;
+                ranked_attempt(&mut r.scoped(), id)?;
             }
             Ok(0)
         })
-        .produce_rows::<Partition, Marker>(move |r, id, rows| {
+        .produce_rows::<Partition>(move |r, id, rows| {
             if terminal {
-                attempt(r, id)?;
+                attempt(&mut r.scoped(), id)?;
             }
 
             let start = r.field(id, Marker::TIME)?;
@@ -103,6 +102,17 @@ fn seed(terminal: bool, read: Read) -> (Session<Calendar>, EntityRef<Track>, Ent
     (s, track, booking)
 }
 
+/// The partition declares fields of the segments it emits, so its own order
+/// refuses them. Every other attempt here is outside the declared inputs.
+fn refusal(terminal: bool, read: Read) -> &'static str {
+    match (terminal, read) {
+        (true, Read::Field | Read::Existence) => {
+            "a producer read outside its strict predecessor order"
+        }
+        _ => "undeclared producer input",
+    }
+}
+
 fn caught_read(terminal: bool, read: Read) {
     let (s, _, booking) = seed(terminal, read);
     let who = s.principal();
@@ -117,7 +127,7 @@ fn caught_read(terminal: bool, read: Read) {
             }
         });
         assert!(
-            matches!(&result, Err(Error::ProducerRefused {reason}) if reason.contains("strict predecessor order")),
+            matches!(&result, Err(Error::ProducerRefused {reason}) if &**reason == refusal(terminal, read)),
             "{read:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -153,7 +163,7 @@ fn retained_read(read: Read) {
                 Ok(())
             });
             assert!(
-                matches!(&result, Err(Error::ProducerRefused {reason}) if reason.contains("strict predecessor order")),
+                matches!(&result, Err(Error::ProducerRefused {reason}) if &**reason == refusal(terminal, read)),
                 "{read:?} terminal={terminal} retracted={retracted}: {result:?}"
             );
             assert_eq!(s.pin().unwrap().commit(), before);

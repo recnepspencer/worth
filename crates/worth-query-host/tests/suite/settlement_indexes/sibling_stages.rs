@@ -53,7 +53,7 @@ worth_program! {
 }
 
 fn split(
-    r: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+    r: &mut worth_query_host::ProducerReads<'_, Split>,
     id: EntityRef<Booking>,
     rows: &mut worth_query_host::RowSet<Split>,
 ) -> Result<u64, worth_query_host::Unproduced> {
@@ -89,23 +89,23 @@ fn schedule(
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Split, Booking>(split)
-        .produce_rows::<Inspect, Inspection>(move |r, id, rows| {
+        .produce_rows::<Split>(split)
+        .produce_rows::<Inspect>(move |r, id, rows| {
             let track = r.field(id, Inspection::TRACK)?;
             let time = r.field(id, Inspection::TIME)?;
             checks.lock().unwrap().push(time as u64);
             if time >= 50 {
-                return Ok(r.earlier::<Inspection>()?.len() as u64);
+                return Ok(r.earlier().subjects()?.len() as u64);
             }
             if time < 0 {
                 // One long segment each, so siblings would overlap if seen.
-                let hits = r.probe_owned::<Cover>(track, &IndexProbe::Stab(Value::Int(time)))?;
+                let hits = r.probe::<Cover>(track, &IndexProbe::Stab(Value::Int(time)))?;
                 let (start, end) = (-100, 0);
                 rows.put(Ordinal(0), NewSegment { start, end })?;
                 return Ok(hits.len() as u64);
             }
             let count = r
-                .probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?
+                .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?
                 .len() as u64;
             rows.put(
                 Ordinal(0),
@@ -116,7 +116,7 @@ fn schedule(
             )?;
             Ok(count)
         })
-        .produce_rows::<Event, Segment>(move |r, id, rows| {
+        .produce_rows::<Event>(move |r, id, rows| {
             if !resolve {
                 return Ok(Vec::new());
             }
@@ -128,13 +128,13 @@ fn schedule(
                 IndexProbe::pred([Value::Int(time)]),
                 IndexProbe::succ([Value::Int(time)]),
             ] {
-                let hits = r.probe_owned::<Times>(track, &query)?;
+                let hits = r.probe::<Times>(track, &query)?;
                 result.push(match hits.first() {
                     Some(row) => r.field(*row, Segment::START)? as u64,
                     None => 0,
                 });
             }
-            let hits = r.probe_owned::<Cover>(track, &IndexProbe::Stab(Value::Int(time + 1)))?;
+            let hits = r.probe::<Cover>(track, &IndexProbe::Stab(Value::Int(time + 1)))?;
             result.push(hits.len() as u64);
             rows.put(Ordinal(0), NewMarker { time })?;
             Ok(result)

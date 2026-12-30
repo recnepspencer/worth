@@ -138,7 +138,7 @@ fn within(rows: ScopeRows<'_, Sheet>) -> Result<(), Violation> {
 /// `builder` with the rendering producer and both rules bound.
 pub fn bound(builder: HomeBuilder<Sheets>) -> HomeBuilder<Sheets> {
     builder
-        .produce::<Render, Sheet>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
+        .produce::<Render>(|r, id| Ok(rendering(r.field(id, Sheet::SIZE)?)))
         .bind_changes::<Kinds>(drawn)
         .bind_invariant::<Budget>(|_, rows| within(rows))
 }

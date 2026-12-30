@@ -57,23 +57,21 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Home<Mail> {
     Home::<Mail>::builder(RamMedia::new(disk), config())
-        .produce::<Body, Message>(|r, id| {
+        .produce::<Body>(|r, id| {
             let size = r.field(id, Message::SIZE)?;
             Ok(vec![42; usize::try_from(size).unwrap()])
         })
-        .produce::<Total, Message>(|r, id| {
+        .produce::<Total>(|r, id| {
             let mut total = 0;
-            for target in r.neighbors::<Link>(id)? {
+            for target in r.outgoing::<Link>(id)? {
                 let body = r
-                    .produced::<Body, _>(target)?
+                    .output::<Body>(target)?
                     .ok_or_else(|| Unproduced::refused("missing message"))?;
                 total += u64::try_from(body.len()).unwrap();
             }
             Ok(total)
         })
-        .produce::<References, Message>(|r, id| {
-            Ok(u64::try_from(r.neighbors_in::<Link>(id)?.len()).unwrap())
-        })
+        .produce::<References>(|r, id| Ok(u64::try_from(r.incoming::<Link>(id)?.len()).unwrap()))
         .open()
         .unwrap()
         .0

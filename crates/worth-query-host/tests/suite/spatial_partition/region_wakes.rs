@@ -64,16 +64,16 @@ type Ran = Arc<Mutex<(Vec<u64>, Vec<u64>)>>;
 fn yard(disk: &RamDisk, ran: &Ran) -> Home<Yard> {
     let (counted, painted) = (ran.clone(), ran.clone());
     Home::<Yard>::builder(RamMedia::new(disk), config())
-        .produce::<Held, Window>(move |r, id| {
+        .produce::<Held>(move |r, id| {
             let start = r.field(id, Window::START)?;
             counted.lock().unwrap().0.push(start);
             let site = r.field(id, Window::SITE)?;
             let query = IndexProbe::overlapping_in(1_u64, crate_at(start as f64)).unwrap();
-            Ok(r.probe_owned::<Crates>(site, &query)?.len() as u64)
+            Ok(r.probe::<Crates>(site, &query)?.len() as u64)
         })
-        .produce::<Sign, Window>(move |r, id| {
+        .produce::<Sign>(move |r, id| {
             painted.lock().unwrap().1.push(r.field(id, Window::START)?);
-            Ok(r.produced::<Held, _>(id)?.unwrap_or_default() * 2)
+            Ok(r.output::<Held>(id)?.unwrap_or_default() * 2)
         })
         .open()
         .unwrap()

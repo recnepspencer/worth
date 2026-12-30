@@ -5,6 +5,14 @@ import SignalEquiv
 import PostCheckpointEquivalence
 
 /- Assumptions & Code-Path Map
+The reader in crates/worth-query-host/src/produce/dispatch.rs lowers
+direct and included operations once, then checks each attempted operation.
+The trace includes failed calls even if the callback catches their errors.
+An ordered probe also observes its source. The test
+crates/worth-query-host/tests/suite/declared_reads.rs::a_lying_marker_is_refused_and_latched
+checks the operation tags, refusal, unchanged head and a lawful included
+observation.
+
 System guarantee: released_policy_dominates bounds every declared input of
 an admitted producer, including reusable read sets. The declaration fold in
 crates/worth-query-decl/src/program/storage.rs (fed) supplies the policies
@@ -276,5 +284,39 @@ def releases : List Nat :=
    release [] [2] false, release [] [1] true].map (fun x => x.getD 3)
 
 theorem release_vector : releases = releaseVector := by decide
+
+/-- The trace contains attempts, including calls whose errors were caught. -/
+def latched (allowed : List Nat) : Bool → List Nat → Bool
+  | failed, [] => failed
+  | failed, x :: xs => latched allowed (failed || !(allowed.contains x)) xs
+
+theorem latched_reads_are_declared (allowed xs : List Nat) (failed : Bool)
+    (ok : latched allowed failed xs = false) :
+    failed = false ∧ ∀ x ∈ xs, x ∈ allowed := by
+  induction xs generalizing failed with
+  | nil => exact ⟨ok, by simp⟩
+  | cons x xs ih =>
+    obtain ⟨step, tail⟩ := ih _ ok
+    simp at step
+    exact ⟨step.1, fun a ha => (List.mem_cons.mp ha).elim
+      (fun eq => eq.symm ▸ step.2) (tail a)⟩
+
+theorem admitted_observation_subset (direct included xs : List Nat)
+    (ok : latched (direct ++ included) false xs = false) :
+    ∀ x ∈ xs, x ∈ direct ∨ x ∈ included := by
+  exact fun x hx => List.mem_append.mp ((latched_reads_are_declared _ _ _ ok).2 x hx)
+
+/-- 0..14 follow the declaration slots. 15 is the index's source. -/
+def attempt (direct included : List Nat) (op : Nat) : Nat :=
+  let key := if op == 3 then 3 else op
+  let trace := if key == 5 then [key, 15] else [key]
+  if latched (direct ++ included) false trace then 0 else 1
+
+def declaredReadsVector : List Nat := [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1]
+def observedReads : List Nat :=
+  (List.range 15).map (attempt [] []) ++
+  [attempt [5] [] 5, attempt [2] [] 3, attempt [] [0] 0]
+
+theorem declared_reads_vector : observedReads = declaredReadsVector := by decide
 
 end OrderedSettlement

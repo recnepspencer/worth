@@ -25,7 +25,7 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
         .footprint(Entry::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Priority, Entry>(|r, _| Ok(r.earlier::<Entry>()?.len() as u64))
+        .produce::<Priority>(|r, _| Ok(r.earlier().subjects()?.len() as u64))
         .open()
         .unwrap()
         .0;

@@ -106,8 +106,13 @@ impl GroupIndex for TwinWeightSum {
     type Owner = TwinDrawer;
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(probes(TwinByWeight, ProxyByWeight), reads(TwinCard::WEIGHT))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer = "desk.heaviest", subject = Drawer, output = i64, reads(Drawer::LABEL, Card::WEIGHT), probes(ByWeight))]
+#[worth(includes(Attempt), producer = "desk.heaviest", subject = Drawer, output = i64, reads(Drawer::LABEL, Card::WEIGHT), probes(ByWeight))]
 pub struct Heaviest;
 
 #[derive(WorthProducer)]
@@ -158,7 +163,7 @@ enum Twin {
     Emit,
 }
 
-type Reads<'a, 'b, 'c, 'd> = &'a mut ProducerReads<'b, 'c, 'd>;
+type Reads<'a, 'b> = &'a mut ProducerReads<'b, Heaviest>;
 
 /// The drawer's heaviest card, read through the declared types or a twin.
 fn heaviest(
@@ -167,20 +172,25 @@ fn heaviest(
     move |r, drawer| {
         let probe = IndexProbe::pred([Value::Int(i64::MAX)]);
         let hit = if twin == Twin::Probe {
-            r.probe_owned_first::<TwinByWeight>(drawer, &probe)?
+            r.scoped::<Attempt>()
+                .probe_first::<TwinByWeight>(drawer, &probe)?
                 .map(EntityRef::id)
         } else if twin == Twin::Proxy {
-            r.probe_owned_first::<ProxyByWeight>(drawer, &probe)?
+            r.scoped::<Attempt>()
+                .probe_first::<ProxyByWeight>(drawer, &probe)?
                 .map(EntityRef::id)
         } else {
-            r.probe_owned_first::<ByWeight>(drawer, &probe)?
+            r.probe_first::<ByWeight>(drawer, &probe)?
                 .map(EntityRef::id)
         };
         let Some(card) = hit else { return Ok(0) };
         let refused = |e: worth_query_decl::Error| Unproduced::refused(e.to_string());
         if twin == Twin::Read {
             let card = EntityRef::<TwinCard>::new(card).map_err(refused)?;
-            r.field(card, TwinCard::WEIGHT)
+            // Catching the refusal must not publish a default.
+            Ok(r.scoped::<Attempt>()
+                .field(card, TwinCard::WEIGHT)
+                .unwrap_or_default())
         } else {
             r.field(EntityRef::<Card>::new(card).map_err(refused)?, Card::WEIGHT)
         }
@@ -189,8 +199,8 @@ fn heaviest(
 
 fn open(twin: Twin) -> Home<Desk> {
     Home::<Desk>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Heaviest, Drawer>(heaviest(twin))
-        .produce_rows::<Tags, Drawer>(move |r, drawer, rows| {
+        .produce::<Heaviest>(heaviest(twin))
+        .produce_rows::<Tags>(move |r, drawer, rows| {
             let weight = r.field(drawer, Drawer::LABEL)?;
             if twin == Twin::Emit {
                 rows.put(Ordinal(0), NewTwinTag { weight })?;
@@ -269,9 +279,9 @@ fn a_twin_read_probe_or_emission_refuses_the_commit() {
 #[test]
 fn a_producer_registered_twice_refuses_the_open() {
     let opened = Home::<Desk>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Heaviest, Drawer>(heaviest(Twin::None))
-        .produce::<Heaviest, Drawer>(|_, _| Ok(0))
-        .produce_rows::<Tags, Drawer>(|_, _, _| Ok(0))
+        .produce::<Heaviest>(heaviest(Twin::None))
+        .produce::<Heaviest>(|_, _| Ok(0))
+        .produce_rows::<Tags>(|_, _, _| Ok(0))
         .open();
     assert!(matches!(
         opened,

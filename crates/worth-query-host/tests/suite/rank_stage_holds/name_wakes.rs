@@ -89,7 +89,7 @@ fn a_lending_raise_woken_by_retirement_can_omit_the_borrowed_peg() {
     let q = rig.peg("q");
     let name = rig.name_of(q);
     *rig.shared.watch.lock().unwrap() = Watch {
-        raise: Some(rig.name_of(rig.peg("p"))),
+        raise: Some(Watched::Peg(rig.name_of(rig.peg("p")))),
         relay: Some(""),
         ..Watch::default()
     };

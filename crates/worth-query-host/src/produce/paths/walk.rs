@@ -99,24 +99,27 @@ pub(super) fn settle_step<W: WorthPathProducer>(
             trail: &trail_refs,
         };
         let evaluated = {
-            let mut forward = |op| direct_path(reads, op);
-            let mut access = PathReads {
-                inputs,
-                visible: row.witnesses.clone(),
-                references: BTreeSet::new(),
-                read: &mut forward,
-                producer: PhantomData,
-            };
-            match decide(&mut access, at) {
+            let mut references = BTreeSet::new();
+            let result = dispatch::evaluate(
+                &inputs.manifest,
+                Source::Path {
+                    inputs,
+                    reads,
+                    visible: row.witnesses.clone(),
+                    references: &mut references,
+                },
+                |access| decide(access, at),
+            );
+            match result {
                 Ok(None) => Ok(None),
                 Ok(Some(reached)) => {
                     let below = match reached.below {
                         Below::Declared => Ok(None),
                         Below::Stop => Ok(Some(None)),
-                        Below::Substituted(id) if access.references.contains(&id.id()) => {
+                        Below::Substituted(id) if references.contains(&id.id()) => {
                             Ok(Some(Some(id.id())))
                         }
-                        Below::Substituted(_) => access.denied(),
+                        Below::Substituted(_) => Err(reads.undisclosed_link()),
                     };
                     below.map(|b| Some((reached.row, b)))
                 }

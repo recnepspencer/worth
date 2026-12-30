@@ -34,8 +34,8 @@ fn open(disk: &RamDisk) -> Result<Home<Calendar>, Error> {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<CountEarlier, Booking>(|_, _| Ok(0))
-        .produce_rows::<AssignCount, Booking>(|r, id, rows| {
+        .produce::<CountEarlier>(|_, _| Ok(0))
+        .produce_rows::<AssignCount>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
                 Ordinal(0),
@@ -135,15 +135,14 @@ fn count_only_earlier_probe_does_not_cycle_with_its_downstream_writer() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<CountEarlier, Booking>(|r, id| {
+        .produce::<CountEarlier>(|r, id| {
             let track = r.field(id, Booking::TRACK)?;
-            Ok(
-                r.probe_earlier::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?
-                    .len() as u64,
-            )
+            Ok(r.earlier()
+                .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?
+                .len() as u64)
         })
-        .produce_rows::<AssignCount, Booking>(|r, id, rows| {
-            let count = r.produced::<CountEarlier, _>(id)?.unwrap();
+        .produce_rows::<AssignCount>(|r, id, rows| {
+            let count = r.output::<CountEarlier>(id)?.unwrap();
             rows.put(
                 Ordinal(0),
                 NewSpan {

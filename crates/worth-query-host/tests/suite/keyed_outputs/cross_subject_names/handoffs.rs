@@ -109,7 +109,7 @@ trait Depot:
 impl Depot for Waves {
     fn open() -> Home<Self> {
         Home::<Self>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_rows::<Lift, Bay>(|r, id, rows| {
+            .produce_rows::<Lift>(|r, id, rows| {
                 let key = r.field(id, Bay::CRATES)?;
                 if !key.as_str().is_empty() {
                     let slot = rows.put(PlanKey::word("crate"), NewCrate { key })?;
@@ -117,8 +117,8 @@ impl Depot for Waves {
                 }
                 Ok(0)
             })
-            .produce_rows::<Shelve, Bay>(|r, id, rows| {
-                let crated = !r.neighbors::<Stands>(id)?.is_empty();
+            .produce_rows::<Shelve>(|r, id, rows| {
+                let crated = !r.outgoing::<Stands>(id)?.is_empty();
                 let plan = r.field(id, Bay::PARCELS)?;
                 stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), crated)
             })
@@ -134,7 +134,7 @@ impl Depot for Heights {
             .footprint(Bay::HEIGHT, |rank| {
                 worth_query_decl::Footprint::Keys(vec![rank])
             })
-            .produce_rows::<Climb, Bay>(|r, id, rows| {
+            .produce_rows::<Climb>(|r, id, rows| {
                 let plan = r.field(id, Bay::PARCELS)?;
                 stow(rows, r.field(id, Bay::HEIGHT)?, plan.as_str(), false)
             })

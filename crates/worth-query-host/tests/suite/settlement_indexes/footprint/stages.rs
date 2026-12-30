@@ -5,11 +5,14 @@ use worth_query_host::Unproduced;
 #[worth(producer="layers.cells", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
 pub struct Cells;
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Booking::{AREA, TRACK}),probes(Areas))]
+pub struct Sibling;
 #[derive(WorthProducer)]
-#[worth(producer="layers.mesh", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, TRACK}), probes(Areas))]
+#[worth(producer="layers.mesh", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, includes(Sibling))]
 pub struct Mesh;
 #[derive(WorthProducer)]
-#[worth(producer="layers.mass", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, TRACK}), probes(Areas))]
+#[worth(producer="layers.mass", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, includes(Sibling))]
 pub struct MassProperties;
 #[derive(WorthProducer)]
 #[worth(producer="layers.join", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Mesh,MassProperties))]
@@ -43,11 +46,12 @@ fn disjoint_ranked_pipelines_share_one_frontier() {
 
 fn run_layers(count: u64) -> u64 {
     let gate = Arc::<Gate>::default();
+    let mesh = gate.clone();
     let sibling = |gate: Arc<Gate>, extra: u64| {
-        move |r: &mut worth_query_host::ProducerReads<'_, '_, '_>, id: EntityRef<Booking>| {
+        move |r: &mut worth_query_host::ProducerReads<'_, Sibling>, id: EntityRef<Booking>| {
             let track = r.field(id, Booking::TRACK)?;
             let probe = IndexProbe::overlapping(r.field(id, Booking::AREA)?).unwrap();
-            let hits = r.probe_owned::<Areas>(track, &probe)?;
+            let hits = r.probe::<Areas>(track, &probe)?;
             gate.rendezvous(2);
             Ok::<_, Unproduced>(extra + hits.len() as u64)
         }
@@ -58,13 +62,13 @@ fn run_layers(count: u64) -> u64 {
             low: x as i64,
             high: x as i64,
         })
-        .produce::<Finish, Booking>(|r, id| Ok(2 * r.produced::<Join, _>(id)?.unwrap()))
-        .produce::<Join, Booking>(|r, id| {
-            Ok(r.produced::<Mesh, _>(id)?.unwrap() + r.produced::<MassProperties, _>(id)?.unwrap())
+        .produce::<Finish>(|r, id| Ok(2 * r.output::<Join>(id)?.unwrap()))
+        .produce::<Join>(|r, id| {
+            Ok(r.output::<Mesh>(id)?.unwrap() + r.output::<MassProperties>(id)?.unwrap())
         })
-        .produce::<Mesh, Booking>(sibling(gate.clone(), 3))
-        .produce::<MassProperties, Booking>(sibling(gate, 4))
-        .produce_rows::<Cells, Booking>(|r, id, rows| {
+        .produce::<Mesh>(move |r, id| sibling(mesh.clone(), 3)(&mut r.scoped(), id))
+        .produce::<MassProperties>(move |r, id| sibling(gate.clone(), 4)(&mut r.scoped(), id))
+        .produce_rows::<Cells>(|r, id, rows| {
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -120,8 +124,8 @@ fn same_item_cycle_refuses_open_before_evaluation() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Left, Booking>(|_, _| unreachable!())
-        .produce::<Right, Booking>(|_, _| unreachable!())
+        .produce::<Left>(|_, _| unreachable!())
+        .produce::<Right>(|_, _| unreachable!())
         .open();
     assert!(matches!(
         opened,
@@ -177,7 +181,7 @@ worth_program! {
 fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<PeerIndex>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce_rows::<ProjectSpan, Booking>(|r, id, rows| {
+        .produce_rows::<ProjectSpan>(|r, id, rows| {
             let end = r.field(id, Booking::END)?;
             rows.put(
                 Ordinal(0),
@@ -190,16 +194,16 @@ fn read_peer(indexed: bool, position: u64) -> Result<u64, Error> {
             )?;
             Ok(end as u64)
         })
-        .produce::<ReadPeer, Reader>(move |r, id| {
+        .produce::<ReadPeer>(move |r, id| {
             if indexed {
                 let track = r.field(id, Reader::TRACK)?;
                 // Consume the count alone, without any point read that
                 // could independently refuse an unordered hit.
                 let probe = IndexProbe::Stab(Value::Int(10));
-                return Ok(r.probe_owned::<Windows>(track, &probe)?.len() as u64);
+                return Ok(r.probe::<Windows>(track, &probe)?.len() as u64);
             }
             let source = r.field(id, Reader::SOURCE)?;
-            Ok(r.produced::<ProjectSpan, _>(source)?.unwrap())
+            Ok(r.output::<ProjectSpan>(source)?.unwrap())
         })
         .open()
         .unwrap()
@@ -249,7 +253,7 @@ fn explicit_global_barrier_serializes_the_partition() -> Result<(), Error> {
     let observed = runs.clone();
     let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     let home = Home::<Audits>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-        .produce::<Audit, Booking>(move |r, id| {
+        .produce::<Audit>(move |r, id| {
             let rank = r.field(id, Booking::POSITION)?;
             observed.lock().unwrap().push(rank);
             Ok(rank)
@@ -292,8 +296,8 @@ worth_program! {
 fn earlier_reads_cannot_hide_a_same_item_input() {
     let opened = Home::<FalsePrefix>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Booking::POSITION, |p| Footprint::Keys(vec![p]))
-        .produce::<Hidden, Booking>(|_, _| unreachable!())
-        .produce_rows::<Cells, Booking>(|_, _, _| unreachable!())
+        .produce::<Hidden>(|_, _| unreachable!())
+        .produce_rows::<Cells>(|_, _, _| unreachable!())
         .open();
     assert!(
         matches!(opened,Err(Error::Unsupported{item:"layers.hidden",why}) if why.contains("reads_earlier"))

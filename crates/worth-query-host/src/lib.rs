@@ -128,8 +128,8 @@ pub use live::{
 };
 pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
 pub use produce::{
-    Below, Departing, DetailReads, Endpoint, NamePlan, PairReads, PathReads, PathStep,
-    ProducerReads, Reached, RowSet, Slot, Target,
+    Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, Reached, RowSet,
+    Slot, Target,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{

@@ -54,7 +54,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
     let raises = trace.clone();
     let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Layout, Member>(move |r, id, rows| {
+        .produce_rows::<Layout>(move |r, id, rows| {
             let position = r.field(id, Member::POSITION)?;
             let claims = if position == 0 {
                 r.field(id, Member::BIAS)? != 3
@@ -68,7 +68,7 @@ pub(super) fn move_peg(length: u64) -> Observation {
             }
             Ok(position)
         })
-        .produce_rows::<Raise, Member>(move |r, id, rows| {
+        .produce_rows::<Raise>(move |r, id, rows| {
             if r.field(id, Member::POSITION)? == 0 {
                 let length = r.field(id, Member::BIAS)?;
                 raises.lock().unwrap().push(("raise", length));

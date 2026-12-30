@@ -71,7 +71,7 @@ fn open_with(
     calls: Arc<AtomicUsize>,
 ) -> Result<Home<PreviewCad>, Error> {
     let (home, _) = Home::builder(media, config)
-        .produce::<PreviewMesh, _>(move |reads, part| {
+        .produce::<PreviewMesh>(move |reads, part| {
             calls.fetch_add(1, Ordering::SeqCst);
             let tag = reads.field(part, PreviewPart::TAG)?;
             let byte = u8::try_from(tag.rem_euclid(251)).unwrap();
@@ -219,7 +219,7 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     let dir = scratch_dir("wal-durable-host");
     let config = host_config().tail_fence(TailFence::WalDurable);
     let (home, _) = Home::<PreviewCad>::directory(&dir, DirectoryMode::CreateOnly, config.clone())
-        .produce::<PreviewMesh, _>(|reads, part| {
+        .produce::<PreviewMesh>(|reads, part| {
             let tag = reads.field(part, PreviewPart::TAG)?;
             Ok(vec![u8::try_from(tag).unwrap(); 64])
         })
@@ -240,7 +240,7 @@ fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     assert!(fenced >= 1);
 
     let ro = Home::<PreviewCad>::directory(&dir, DirectoryMode::ExistingOnly, config)
-        .produce::<PreviewMesh, _>(|reads, part| {
+        .produce::<PreviewMesh>(|reads, part| {
             let tag = reads.field(part, PreviewPart::TAG)?;
             Ok(vec![u8::try_from(tag).unwrap(); 64])
         })

@@ -88,12 +88,12 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Home<Policies> {
     Home::<Policies>::builder(RamMedia::new(disk), config())
-        .produce::<EffectivePolicy, Key>(|reads, key| {
+        .produce::<EffectivePolicy>(|reads, key| {
             reads.field(key, Key::NAME)?;
             let mut maximal = Vec::new();
             let mut answer = None;
-            for rule in reads.neighbors_in::<Applies>(key)? {
-                if !reads.neighbors_in::<Precedes>(rule)?.is_empty() {
+            for rule in reads.incoming::<Applies>(key)? {
+                if !reads.incoming::<Precedes>(rule)?.is_empty() {
                     continue;
                 }
                 let action = reads.field(rule, Rule::ACTION)?;

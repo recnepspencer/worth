@@ -70,8 +70,8 @@ mod suite {
                 .part::<ModelPart>(install_model)
                 .open()?;
             let (flat, _) = flat
-                .produce::<Diameter, Body>(diameter)
-                .produce::<Clearance, Seat>(clearance)
+                .produce::<Diameter>(diameter)
+                .produce::<Clearance>(clearance)
                 .open()?;
             Ok(Self { composed, flat })
         }

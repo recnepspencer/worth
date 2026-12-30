@@ -59,8 +59,13 @@ pub struct Areas;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
 pub struct Assign;
+#[derive(worth_query_decl::WorthReads)]
+#[worth(probes(Starts, Windows))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
+#[worth(includes(Attempt), producer="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Early;
 #[derive(WorthProducer)]
 #[worth(producer="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, MARKER, TRACK}, Span::LABEL), probes(Areas))]
@@ -122,15 +127,15 @@ fn timetable(
     first: bool,
     runs: Calls,
 ) -> Home<Timetable> {
-    let later_probe = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>, track| {
+    let later_probe = move |reads: &mut worth_query_host::ProducerReads<'_, Attempt>, track| {
         let start = 0;
         if first {
-            let _caught = reads.probe_owned_first::<Starts>(
+            let _caught = reads.probe_first::<Starts>(
                 track,
                 &IndexProbe::pred([Value::Int(start), Value::UInt(0)]),
             );
         } else {
-            let _caught = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(start)));
+            let _caught = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(start)));
         }
     };
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
@@ -143,15 +148,15 @@ fn timetable(
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Early, Booking>(move |reads, id| {
+        .produce::<Early>(move |reads, id| {
             runs_early.lock().unwrap().push(0);
             if matches!(reads.rank()?, Some(0 | u64::MAX)) {
                 let track = reads.field(id, Booking::TRACK)?;
-                later_probe(reads, track);
+                later_probe(&mut reads.scoped(), track);
             }
             Ok(0)
         })
-        .produce_rows::<Assign, Booking>(move |reads, id, rows| {
+        .produce_rows::<Assign>(move |reads, id, rows| {
             runs_assign.lock().unwrap().push(1);
 
             let position = reads.field(id, Booking::POSITION)?;
@@ -171,7 +176,7 @@ fn timetable(
             }
             Ok(position)
         })
-        .produce::<Check, Booking>(move |reads, id| {
+        .produce::<Check>(move |reads, id| {
             runs_check.lock().unwrap().push(2);
             if !reads.field(id, Booking::MARKER)? {
                 return Ok(0);
@@ -179,16 +184,16 @@ fn timetable(
             let track = reads.field(id, Booking::TRACK)?;
             let query = IndexProbe::overlapping(reads.field(id, Booking::AREA)?).unwrap();
             calls.lock().unwrap().push(reads.rank()?.unwrap());
-            assert!(reads.probe_owned_first::<Areas>(track, &query).is_err());
-            let hits = reads.probe_owned::<Areas>(track, &query)?;
+            assert!(reads.probe_first::<Areas>(track, &query).is_err());
+            let hits = reads.probe::<Areas>(track, &query)?;
             Ok(hits.len() as u64)
         })
-        .produce::<Total, Marker>(move |reads, id| {
+        .produce::<Total>(move |reads, id| {
             runs_total.lock().unwrap().push(3);
-            let hits = reads.produced::<Resolve, _>(id)?.unwrap_or_default();
+            let hits = reads.output::<Resolve>(id)?.unwrap_or_default();
             Ok(hits.into_iter().skip(2).sum())
         })
-        .produce::<Resolve, Marker>(move |reads, id| {
+        .produce::<Resolve>(move |reads, id| {
             runs_resolve.lock().unwrap().push(4);
             let track = reads.field(id, Marker::TRACK)?;
             let time = reads.field(id, Marker::TIME)?;
@@ -198,13 +203,13 @@ fn timetable(
                 IndexProbe::pred([Value::Int(time), Value::UInt(0)]),
                 IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]),
             ] {
-                let adjacent = reads.probe_owned::<Starts>(track, &probe)?;
+                let adjacent = reads.probe::<Starts>(track, &probe)?;
                 result.push(match adjacent.first() {
                     Some(row) => reads.field(*row, Span::LABEL)?,
                     None => 0,
                 });
             }
-            for row in reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))? {
+            for row in reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))? {
                 result.push(reads.field(row, Span::LABEL)?);
             }
             Ok(result)
@@ -340,7 +345,7 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
             d.insert(booking(track, rank, 0, 10, 0.0))
         });
         assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason }) if reason.contains("strict predecessor order")),
+            matches!(&result, Err(Error::ProducerRefused { reason }) if &**reason == "undeclared producer input"),
             "{result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);

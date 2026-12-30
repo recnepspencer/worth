@@ -152,7 +152,7 @@ pub(super) fn configured(
     config: HomeConfig,
 ) -> HomeBuilder<Vault> {
     Home::<Vault>::builder(media, config)
-        .produce::<Weight, Doc>(|reads, id| {
+        .produce::<Weight>(|reads, id| {
             Ok(weight(
                 reads.field(id, Doc::SIZE)?,
                 reads.field(id, Doc::COST)?,

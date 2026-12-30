@@ -52,7 +52,7 @@ worth_program! {
 
 fn open(disk: &RamDisk, shuffled: bool) -> Home<Lending> {
     Home::<Lending>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Schedule, Loan>(move |reads, loan, rows| {
+        .produce_rows::<Schedule>(move |reads, loan, rows| {
             let months = reads.field(loan, Loan::MONTHS)?;
             let mut order: Vec<_> = (0..months).collect();
             if shuffled {
@@ -139,7 +139,7 @@ fn a_recyclable_loan_cannot_supply_the_life_of_a_target() {
 #[test]
 fn unresolved_forward_target_refuses_the_whole_batch() {
     let (home, _) = Home::<Lending>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Schedule, Loan>(|_, loan, rows| {
+        .produce_rows::<Schedule>(|_, loan, rows| {
             let next = rows.target::<Instalment>(InstalmentKey { loan, month: 2 })?;
             rows.put(
                 InstalmentKey { loan, month: 1 },
@@ -180,7 +180,7 @@ fn put_and_target_reject_another_live_loans_key_even_if_caught() {
         let origin = std::sync::Arc::new(std::sync::OnceLock::new());
         let remembered = origin.clone();
         let (home, _) = Home::<Lending>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_rows::<Schedule, Loan>(move |_, loan, rows| {
+            .produce_rows::<Schedule>(move |_, loan, rows| {
                 let key = InstalmentKey { loan, month: 0 };
                 let next = rows.target::<Instalment>(key)?;
                 if let Some(&other) = remembered.get() {

@@ -52,7 +52,7 @@ worth_part! {
 }
 
 pub fn diameter(
-    reads: &mut ProducerReads<'_, '_, '_>,
+    reads: &mut ProducerReads<'_, Diameter>,
     body: EntityRef<Body>,
 ) -> Result<i64, Unproduced> {
     reads
@@ -62,7 +62,7 @@ pub fn diameter(
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter, Body>(diameter)
+    builder.produce::<Diameter>(diameter)
 }
 
 pub struct ModelRead {

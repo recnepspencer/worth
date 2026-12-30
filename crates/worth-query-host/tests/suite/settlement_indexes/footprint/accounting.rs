@@ -76,7 +76,7 @@ fn registered_producer_refuses_outer_pin_and_recovers() -> Result<(), Error> {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Pocket, Booking>(move |reads, id, _| {
+        .produce_rows::<Pocket>(move |reads, id, _| {
             let track = reads.field(id, Booking::TRACK)?;
             if let Some(pin) = outer.get().and_then(Weak::upgrade) {
                 let _ = pin.view(track);
@@ -122,7 +122,7 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
     let policy = ExecutionRequestPolicy::Automatic(4.try_into().unwrap());
     let home = Home::<Model>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Pocket, Booking>(move |r, id, rows| {
+        .produce_rows::<Pocket>(move |r, id, rows| {
             let area = r.field(id, Booking::AREA)?;
             edits::reserve(r, id, rows, area, &calls)
         })

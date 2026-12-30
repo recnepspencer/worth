@@ -43,16 +43,6 @@ fn overlapping_writers_action_writes_and_owned_placement_are_rejected() {
     }
 }
 
-#[test]
-fn a_writer_cannot_be_registered_with_a_scalar_callback() {
-    let result = Home::<Billing>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Itemize, Invoice>(|_, _| Ok(0))
-        .produce_rows::<Bill, Line>(|_, _, _| Ok(0))
-        .produce::<Tax, Charge>(|_, _| Ok(0))
-        .open();
-    assert!(result.err().unwrap().to_string().contains("produce_rows"));
-}
-
 // Hand-written marker implementations must not confer ownership.
 impl worth_query_decl::Reads<Line> for Edit {}
 impl worth_query_decl::Writes<Line> for Edit {}

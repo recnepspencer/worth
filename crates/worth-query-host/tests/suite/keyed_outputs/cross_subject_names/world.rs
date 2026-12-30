@@ -80,7 +80,7 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
     let runs = Runs::default();
     let counts = runs.clone();
     let home = Home::<Storage>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Pack, Shelf>(|r, id, rows| {
+        .produce_rows::<Pack>(|r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
                 let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
@@ -95,9 +95,9 @@ pub(super) fn open_storage(disk: &RamDisk) -> (Home<Storage>, Runs) {
             }
             Ok(0)
         })
-        .produce_rows::<Stow, Shelf>(move |r, id, rows| {
+        .produce_rows::<Stow>(move |r, id, rows| {
             *counts.lock().unwrap().entry(id.id()).or_default() += 1;
-            let crated = r.neighbors::<Holds>(id)?.into_iter().next().is_some();
+            let crated = r.outgoing::<Holds>(id)?.into_iter().next().is_some();
             let plan = r.field(id, Shelf::PARCELS)?;
             stow(rows, r.field(id, Shelf::NUMBER)?, plan.as_str(), crated)
         })

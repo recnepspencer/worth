@@ -53,8 +53,8 @@ fn layout(
         }
         .into()
     })
-    .produce::<ResolveOffset, Booking>(|r, id| {
-        let Some(&origin) = r.earlier::<Booking>()?.first() else {
+    .produce::<ResolveOffset>(|r, id| {
+        let Some(&origin) = r.earlier().subjects()?.first() else {
             return Ok(-10);
         };
         let spacing = r.field(origin, Booking::START)?;
@@ -64,21 +64,22 @@ fn layout(
         let y = r.field(id, Booking::END)?;
         Ok(if rotated { -y } else { x })
     })
-    .produce::<Occupy, Booking>(move |r, id| {
+    .produce::<Occupy>(move |r, id| {
         let rank = r.rank()?.unwrap();
         counts.calls.lock().unwrap().push(rank);
         if workers == 8 && n >= 4 && rank > 0 {
             counts.gate.rendezvous(4);
         }
-        let at = r.produced::<ResolveOffset, _>(id)?.unwrap();
+        let at = r.output::<ResolveOffset>(id)?.unwrap();
         // A label edit can wake the endpoints without moving the
         // intervening source image.
         let mut result = rank + u64::from(r.field(id, Booking::AREA)?.min()[0] > 10.);
-        if let Some(&previous) = r.earlier::<Booking>()?.last() {
-            let prior = r.produced::<ResolveOffset, _>(previous)?.unwrap();
+        if let Some(&previous) = r.earlier().subjects()?.last() {
+            let prior = r.output::<ResolveOffset>(previous)?.unwrap();
             if !r.field(id, Booking::MARKER)? && at.abs_diff(prior) <= 1 {
                 result += r
-                    .produced::<Occupy, _>(previous)?
+                    .earlier()
+                    .output::<Occupy>(previous)?
                     .ok_or_else(|| Unproduced::refused("missing predecessor"))?;
             }
         }
@@ -199,8 +200,8 @@ fn underreported_intersection_waits_for_the_upstream_edit() {
 fn a_stage_projection_tracks_the_source_and_requires_registration() {
     let make = || {
         Home::<Layout>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<ResolveOffset, Booking>(|r, id| r.field(id, Booking::START))
-            .produce::<Occupy, Booking>(|_, _| Ok(0))
+            .produce::<ResolveOffset>(|r, id| r.field(id, Booking::START))
+            .produce::<Occupy>(|_, _| Ok(0))
     };
     assert!(make().open().is_err());
     let home = make()

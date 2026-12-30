@@ -38,19 +38,19 @@ fn read_clean(mode: Read, covered: bool) -> Result<(), Error> {
         })
         // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Link>(1, |_| Footprint::All.into())
-        .produce::<Place, Booking>(move |r, _| {
+        .produce::<Place>(move |r, _| {
             if r.rank()? == Some(1) {
                 let &(stock, span) = input.get().unwrap();
                 match mode {
-                    Read::Exists => assert!(r.exists(span)?),
-                    Read::Out => assert_eq!(r.neighbors::<HasSpan>(stock)?, [span]),
-                    Read::In => assert_eq!(r.neighbors_in::<HasSpan>(span)?, [stock]),
-                    Read::Empty => assert!(r.neighbors::<HasSpan>(stock)?.is_empty()),
+                    Read::Exists => assert!(r.earlier().exists(span)?),
+                    Read::Out => assert_eq!(r.outgoing::<HasSpan>(stock)?, [span]),
+                    Read::In => assert_eq!(r.incoming::<HasSpan>(span)?, [stock]),
+                    Read::Empty => assert!(r.outgoing::<HasSpan>(stock)?.is_empty()),
                 }
             }
             Ok(area(1.))
         })
-        .produce_rows::<Link, Booking>(move |r, id, rows| {
+        .produce_rows::<Link>(move |r, id, rows| {
             if r.rank()? == Some(0) {
                 let span = rows.put(
                     Ordinal(0),
@@ -106,13 +106,14 @@ fn a_new_uncovered_hit_restarts_placement() {
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Machine>(1, |_| Footprint::All.into())
-        .produce::<super::Place, Booking>(|r, id| {
+        .produce::<super::Place>(|r, id| {
             let track = r.field(id, Booking::TRACK)?;
-            let hits =
-                r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area(10.)).unwrap())?;
+            let hits = r
+                .earlier()
+                .probe::<Areas>(track, &IndexProbe::overlapping(area(10.)).unwrap())?;
             Ok(area(hits.len() as f64))
         })
-        .produce_rows::<Machine, Booking>(|r, _, rows| {
+        .produce_rows::<Machine>(|r, _, rows| {
             if r.rank()? == Some(0) {
                 rows.put(
                     Ordinal(0),
@@ -166,11 +167,12 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
         .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
         // v2-guard: global-footprint isolate root discovery with full downstream coverage
         .stage_footprint::<Link>(1, |_| Footprint::All.into())
-        .produce::<Place, Booking>(move |r, id| {
-            let seen = r.field(id, Booking::MARKER)? && r.exists(*input.get().unwrap())?;
+        .produce::<Place>(move |r, id| {
+            let seen =
+                r.field(id, Booking::MARKER)? && r.earlier().exists(*input.get().unwrap())?;
             Ok(area(if seen { 2. } else { 1. }))
         })
-        .produce_rows::<Link, Booking>(move |r, id, rows| {
+        .produce_rows::<Link>(move |r, id, rows| {
             if r.field(id, Booking::MARKER)? {
                 return Ok(1 + u64::from(r.exists(*linked.get().unwrap())?));
             }

@@ -317,7 +317,7 @@ worth_program! {
 #[test]
 fn action_writes_to_producer_rows_are_refused_before_open() {
     let result = Home::<Overlap>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Emit, Part>(|_, _, _| Ok(0))
+        .produce_rows::<Emit>(|_, _, _| Ok(0))
         .open();
     let err = result.err().unwrap();
     assert!(

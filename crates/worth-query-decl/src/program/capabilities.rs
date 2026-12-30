@@ -8,6 +8,8 @@ use std::marker::PhantomData;
 pub trait WorthReadSet: 'static {
     #[doc(hidden)]
     type Permissions;
+    #[doc(hidden)]
+    const FIELDS: &'static [crate::FieldId] = &[];
     const READS: &'static [Read];
 }
 
@@ -140,3 +142,20 @@ impl<C: HasRead<ReadSlot<E, 17>>, E> Targets<E> for C {}
 // v2-guard: law-trait
 pub trait Departures<E>: HasRead<ReadSlot<E, 18>> {}
 impl<C: HasRead<ReadSlot<E, 18>>, E> Departures<E> for C {}
+
+impl WorthReadSet for () {
+    type Permissions = ();
+    const READS: &'static [Read] = &[];
+}
+
+#[diagnostic::on_unimplemented(message = "declare reads({E}::FIELD) on {Self} for presence")]
+// v2-guard: law-trait
+pub trait ReadsPresence<E>: HasRead<ReadSlot<E, 19>> {}
+impl<C: HasRead<ReadSlot<E, 19>>, E> ReadsPresence<E> for C {}
+
+#[diagnostic::on_unimplemented(
+    message = "declare reads_earlier({E}::FIELD) on {Self} for presence"
+)]
+// v2-guard: law-trait
+pub trait EarlierPresence<E>: HasRead<ReadSlot<E, 20>> {}
+impl<C: HasRead<ReadSlot<E, 20>>, E> EarlierPresence<E> for C {}

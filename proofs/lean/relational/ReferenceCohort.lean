@@ -1,8 +1,8 @@
 /- Assumptions & Code-Path Map
 System guarantee: quotient_acyclic_iff_schedule, claims_injective, one_holder,
 live_key_keeps_id, binding_ignores_order, published_is_bound.
-crates/worth-query-decl/src/program/cohorts.rs::contract supplies representatives
-of mutual identity reachability. Strict edges include subject creation. The
+crates/worth-query-decl/src/program/cohorts.rs::check contracts mutual
+identity reachability. Strict edges include subject creation. The
 proof is parametric in the finite vertex list and its quotient edge relation.
 crates/worth-relational/src/constraints/unique.rs::address_holder uses full
 owner, table, version and framed key, even on a digest collision.

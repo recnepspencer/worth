@@ -4,10 +4,10 @@
 mod access;
 mod capabilities;
 pub use capabilities::{
-    Departures, Disputes, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked, Reaches, ReadAt,
-    ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked,
-    ReadsNames, ReadsOutgoing, ReadsPredecessor, RowWriter, Scalar, SettledProducer, Targets, Uses,
-    UsesEarlier, WorthReadSet,
+    Departures, Disputes, EarlierPresence, EvaluatesField, Includes, Probes, ProbesEarlier, Ranked,
+    Reaches, ReadAt, ReadSlot, ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming,
+    ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor, ReadsPresence, RowWriter, Scalar,
+    SettledProducer, Targets, Uses, UsesEarlier, WorthReadSet,
 };
 mod assemble;
 mod assembled;

@@ -569,7 +569,7 @@ mod bank {
     #[test]
     fn closed_statement_preserves_lines_and_recomputes_at_the_current_rate() {
         let home = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<Converted, Statement>(|reads, id| {
+            .produce::<Converted>(|reads, id| {
                 let price = reads
                     .linked_field::<Quote, _, _>(id, Rate::PRICE)?
                     .unwrap_or_default();

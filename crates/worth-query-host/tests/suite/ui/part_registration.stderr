@@ -1,7 +1,7 @@
 error[E0277]: `Model` does not declare `Cost` as `Producer`
   --> tests/suite/ui/part_registration.rs:32:10
    |
-32 |         .produce::<Cost, Body>(|_, _| Ok(0))
+32 |         .produce::<Cost>(|_, _| Ok(0))
    |          ^^^^^^^ not declared as `Producer` by this program
    |
 help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
@@ -39,17 +39,17 @@ note: required for `Cost` to implement `worth_query_decl::ListedIn<Model, Produc
 note: required by a bound in `PartBuilder::<'_, P>::produce`
   --> src/builder.rs
    |
-   |     pub fn produce<W, E>(
+   |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
-   |         P: Declares<Producer, W> + Declares<Entity, E>,
+   |         P: Declares<Producer, W> + Declares<Entity, W::Subject>,
    |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PartBuilder::<'_, P>::produce`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Shop>`
   --> tests/suite/ui/part_registration.rs:32:10
    |
-32 |         .produce::<Cost, Body>(|_, _| Ok(0))
+32 |         .produce::<Cost>(|_, _| Ok(0))
    |          ^^^^^^^ expected `Member<Shop>`, found `Member<Model>`
    |
    = note: expected struct `Member<Shop>`
@@ -66,10 +66,10 @@ note: required for `Cost` to implement `worth_query_decl::ListedIn<Model, Produc
 note: required by a bound in `PartBuilder::<'_, P>::produce`
   --> src/builder.rs
    |
-   |     pub fn produce<W, E>(
+   |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
-   |         P: Declares<Producer, W> + Declares<Entity, E>,
+   |         P: Declares<Producer, W> + Declares<Entity, W::Subject>,
    |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PartBuilder::<'_, P>::produce`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 

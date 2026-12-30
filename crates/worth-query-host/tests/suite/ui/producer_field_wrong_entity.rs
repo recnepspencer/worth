@@ -13,13 +13,14 @@ pub struct RateCard {
     pub rate: i64,
 }
 
+#[derive(worth_query_decl::WorthReads)] #[worth(reads(Panel::WIDTH))] pub struct Measure;
 /// The lawful twin: a field of the row's own entity.
-fn width(reads: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Panel>) -> Result<i64, Unproduced> {
+fn width(reads: &mut ProducerReads<'_, Measure>, id: EntityRef<Panel>) -> Result<i64, Unproduced> {
     reads.field(id, Panel::WIDTH)
 }
 
 /// A panel read through a rate card's field: the handle names the entity.
-fn rate(reads: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Panel>) -> Result<i64, Unproduced> {
+fn rate(reads: &mut ProducerReads<'_, Measure>, id: EntityRef<Panel>) -> Result<i64, Unproduced> {
     reads.field(id, RateCard::RATE)
 }
 

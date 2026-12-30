@@ -60,7 +60,7 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     let layouts = trace.clone();
     let home = Home::<Scouted>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
-        .produce_rows::<Scout, Member>(move |r, id, rows| {
+        .produce_rows::<Scout>(move |r, id, rows| {
             if r.field(id, Member::POSITION)? == 1 {
                 let length = r.field(id, Member::BIAS)?;
                 scouting.lock().unwrap().push(("scout", length));
@@ -76,14 +76,14 @@ pub(super) fn scout_tag(length: u64) -> Observation {
             }
             Ok(0)
         })
-        .produce_rows::<ScoutedLayout, Member>(move |r, id, rows| {
+        .produce_rows::<ScoutedLayout>(move |r, id, rows| {
             let position = r.field(id, Member::POSITION)?;
             layouts.lock().unwrap().push(("layout", position));
             let claims = if position == 0 {
                 r.field(id, Member::BIAS)? != 0
             } else {
                 let frame = r.field(id, Member::FRAME)?;
-                r.probe_owned::<Sizes>(frame, &at_length(4))?.is_empty()
+                r.probe::<Sizes>(frame, &at_length(4))?.is_empty()
             };
             if claims {
                 rows.put(PlanKey::word("s"), NewStud { position })?;
@@ -212,7 +212,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
     let seen = requested.clone();
     let home = Home::<Annotated>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<Layout, Member>(move |r, id, rows| {
+        .produce_rows::<Layout>(move |r, id, rows| {
             assert!(
                 seen.load(Ordering::SeqCst),
                 "identity target ordered callbacks"
@@ -221,7 +221,7 @@ pub(super) fn withdraw(republish: bool) -> Observation {
             rows.put(PlanKey::word("s"), NewStud { position })?;
             Ok(position)
         })
-        .produce_rows::<Annotate, Frame>(move |r, id, rows| {
+        .produce_rows::<Annotate>(move |r, id, rows| {
             let revision = r.field(id, Frame::REVISION)?;
             for (key, number) in [("n1", 1), ("n2", 2)] {
                 if number > revision {

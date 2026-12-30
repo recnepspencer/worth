@@ -88,7 +88,7 @@ pub struct Names;
 pub struct Packages;
 
 #[derive(WorthProducer)]
-#[worth(producer="shipping.pack", subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
+#[worth(names(Names), producer="shipping.pack", subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
 pub struct Pack;
 
 #[derive(WorthProducer)]
@@ -142,7 +142,7 @@ struct Blend {
 }
 fn shipping(disk: &RamDisk) -> Home<Shipping> {
     Home::<Shipping>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Pack, Order>(|r, id, rows| {
+        .produce_rows::<Pack>(|r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
             let row = |part| NewPackage { part, price };
@@ -221,13 +221,13 @@ fn shipping(disk: &RamDisk) -> Home<Shipping> {
             }
             Ok(mode)
         })
-        .produce::<Contents, Package>(|r, id| {
+        .produce::<Contents>(|r, id| {
             let part = r.field(id, Package::PART)?;
             Ok(vec![u8::from(part > 0); 100_000])
         })
-        .produce::<Total, Order>(|r, id| {
+        .produce::<Total>(|r, id| {
             let mut total = 0;
-            for item in r.neighbors::<Contains>(id)? {
+            for item in r.outgoing::<Contains>(id)? {
                 total += r.field(item, Package::PRICE)?;
             }
             Ok(total)

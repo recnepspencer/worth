@@ -64,7 +64,7 @@ fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout>
             let (scope, boxes) = zone(code);
             Footprint::SpatialBoxes3D { scope, boxes }
         })
-        .produce_rows::<Place, Booking>(move |r, id, rows| {
+        .produce_rows::<Place>(move |r, id, rows| {
             let rank = r.rank()?.unwrap();
             calls.lock().unwrap().push(rank);
             let code = r.field(id, Booking::START)?;
@@ -82,7 +82,7 @@ fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout>
             for floor in scope.map_or(FLOORS.to_vec(), |f| vec![f]) {
                 for &area in &areas {
                     let probe = IndexProbe::overlapping_in(floor, area).unwrap();
-                    for hit in r.probe_earlier::<Floors>(track, &probe)? {
+                    for hit in r.earlier().probe::<Floors>(track, &probe)? {
                         level += r.field(hit, Tile::LEVEL)?;
                     }
                 }

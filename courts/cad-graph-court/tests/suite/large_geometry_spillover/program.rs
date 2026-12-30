@@ -190,12 +190,12 @@ pub fn solvers(builder: HomeBuilder<Parts>) -> HomeBuilder<Parts> {
 /// can derive the same parts with short shells.
 pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuilder<Parts> {
     builder
-        .produce::<SweepSolver, SweepFeature>(move |reads, id| {
+        .produce::<SweepSolver>(move |reads, id| {
             let lumens = reads.field(id, SweepFeature::LUMENS)?;
             let revision = reads.field(id, SweepFeature::REVISION)?;
             payload(sweep, seed(1, lumens, revision), lumens * 6)
         })
-        .produce::<WrapCutSolver, WrapCutFeature>(move |reads, id| {
+        .produce::<WrapCutSolver>(move |reads, id| {
             let slots = reads.field(id, WrapCutFeature::SLOT_COUNT)?;
             let revision = reads.field(id, WrapCutFeature::REVISION)?;
             let faces = slots * FACES_PER_SLOT;

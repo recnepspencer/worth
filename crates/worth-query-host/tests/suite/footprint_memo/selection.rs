@@ -284,11 +284,11 @@ worth_program! {
 
 fn warehouse(disk: &RamDisk) -> Home<Warehouse> {
     Home::<Warehouse>::builder(RamMedia::new(disk), config())
-        .produce::<Qty, Item>(|r, id| {
+        .produce::<Qty>(|r, id| {
             Ok(r.linked_field::<Located, _, _>(id, Bin::QUANTITY)?
                 .unwrap_or(0))
         })
-        .produce::<Inventory, Item>(|r, id| {
+        .produce::<Inventory>(|r, id| {
             Ok(r.linked_field::<Located, _, _>(id, Bin::COUNT)?
                 .unwrap_or(0))
         })

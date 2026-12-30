@@ -29,7 +29,7 @@ worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cos
 
 fn register(builder: PartBuilder<'_, Model>) {
     let _ = builder
-        .produce::<Cost, Body>(|_, _| Ok(0))
+        .produce::<Cost>(|_, _| Ok(0))
         .footprint(Order::NUMBER, |n| Footprint::Keys(vec![n]))
         .bind_changes::<Budget>(|_| Ok(()));
 }

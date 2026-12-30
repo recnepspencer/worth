@@ -195,13 +195,57 @@ For shared inputs, declare a unit struct with `#[derive(WorthReads)]` and
 on each producer that needs the set named `Credit`. Use `evaluates(E::RULE)`
 for a formula, `probes(I)` for an index, and `names(S)` for a naming scheme.
 
-A required producer (`ProducerReads::field`) may also read fields of rows
-disclosed with its subject's owner, when its `reads(..)` names them.
-Use `reads.neighbors::<Link>(id)?` or `reads.neighbors_in::<Link>(id)?`
-for the direct endpoints of a declared relation without independent edge
-rows. Declare `outgoing(Link)` or `incoming(Link)` respectively. An empty set is tracked.
-For example, a message with `uses(Body)` can sum the lengths of linked bodies by calling
-`reads.produced::<Body, _>(target)?` on each target. This reads the settled
+The callback of producer `W` receives `ProducerReads<'_, W>`. Each method
+compiles only if the declaration of `W` names that input, so a missing word
+is a compile error that says which one to add.
+
+| Declaration | Read |
+|---|---|
+| `reads(E::FIELD)` | `reads.field(id, E::FIELD)`, `reads.exists(id)` |
+| `evaluates(E::RULE)` | `reads.evaluated(id, E::RULE)` |
+| `outgoing(R)`, `incoming(R)` | `reads.outgoing::<R>(id)`, `reads.incoming::<R>(id)` |
+| `uses(P)` | `reads.output::<P>(id)` |
+| `probes(I)` | `reads.probe::<I>(owner, &probe)`, `reads.probe_first::<I>(..)` |
+| `names(S)` | `reads.name_of::<S>(id)`, `reads.resolve_name::<S>(..)`, `reads.resolve_side::<S, _>(..)` |
+| `linked(..)`, `linked_keyed(..)` | `reads.linked_field::<R, _, _>(..)`, `linked_through`, `linked_keyed` |
+| `reads_earlier`, `uses_earlier`, `probes_earlier` | `reads.earlier().field(..)`, `.output::<P>(..)`, `.probe::<I>(..)` |
+| `departing(E::FIELD)` | `reads.departing::<E>()`, then `row.field(E::FIELD)` |
+| `predecessor(R)` | with `reads(E::FIELD)`, `reads.predecessor_named::<R, E>(..)`; with `probes(I)`, `reads.predecessor::<R, I>(..)` |
+| `disputes(R)`, `reaches(Q)` | `reads.dispute_precedence::<R>(a, b)`, `reads.reaches::<Q>(a, b)` |
+| `rank`, `owner` | `reads.rank()`, `reads.earlier().subjects()` |
+| `includes(Set)` | `reads.scoped::<Set>()` |
+
+A helper takes a named set, so it compiles once and cannot read more when
+its caller declares more. The caller includes the set and lends its reads.
+
+```rust,ignore
+#[derive(WorthReads)]
+#[worth(reads(Account::{REGION, AVAILABLE_CREDIT}))]
+pub struct Standing;
+
+fn in_good_standing(
+    reads: &mut ProducerReads<'_, Standing>,
+    account: EntityRef<Account>,
+) -> Result<bool, Unproduced> {
+    Ok(reads.field(account, Account::AVAILABLE_CREDIT)? >= 0)
+}
+
+// In a producer that declares `includes(Standing)`.
+let open = in_good_standing(&mut reads.scoped(), account)?;
+```
+
+A name follows its row. Beside earlier reads alone, `names(S)` sees the rows
+of strictly earlier ranks. With any current read of that row, it waits for
+the settled rows.
+
+WORTH also checks every read against the installed declaration. A refused
+read refuses the commit even if the callback catches the error.
+
+A required producer may read fields of rows disclosed with its subject's
+owner. Adjacency reads give the direct endpoints of a relation without
+independent edge rows, and an empty set is tracked. For example, a message
+with `uses(Body)` can sum the lengths of linked bodies by calling
+`reads.output::<Body>(target)?` on each target. This reads the settled
 output of the target in the same commit. Propagate pending reads with `?`.
 Rows outside the subject's co-disclosure class appear absent, and the
 consuming output must protect all fields the upstream output protects.
@@ -365,7 +409,7 @@ worth_part! {
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter, Body>(diameter)
+    builder.produce::<Diameter>(diameter)
 }
 ```
 
@@ -373,7 +417,7 @@ The [assembly crate](../courts/composed-program-court/tests/suite/assembly/lib.r
 lists `ModelPart` in `uses` to bring the model's declarations into scope.
 Separately, `uses(Diameter)` tells WORTH that `Clearance` depends on that
 output. WORTH infers settlement order, so the app can bind assembly first.
-The callback reads `reads.produced::<Diameter, _>(body)?` and subtracts
+The callback reads `reads.output::<Diameter>(body)?` and subtracts
 the diameter from the seat's bore. Both producers return scalars. For
 keyed output rows, use [typed keys and pending rows](#give-produced-rows-stable-keys)
 with `PartBuilder::produce_rows`. The same builder can register host-bound
@@ -394,7 +438,7 @@ worth_part! {
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance, Seat>(clearance)
+    builder.produce::<Clearance>(clearance)
 }
 
 pub struct AssemblyRead {
@@ -790,7 +834,7 @@ learns nothing about grants or groups it may not see.
   neither a checkpoint nor a journal.
 - Both run the same engine above the `Media` seam.
 - `Home::builder(media, config)` additionally registers producer
-  functions (`.produce::<W, E>(..)`), schedule handlers
+  functions (`.produce::<W>(..)`), schedule handlers
   (`.on_schedule::<A>(..)`) and host-bound rule closures
   (`.bind_invariant::<I>(..)`, `.bind_changes::<R>(..)`) before `.open()`.
 
@@ -1385,9 +1429,9 @@ let track = reads.field(id, Marker::TRACK)?;
 let time = reads.field(id, Marker::TIME)?;
 let left = IndexProbe::pred([Value::Int(time), Value::UInt(0)]);
 let right = IndexProbe::succ([Value::Int(time), Value::UInt(u64::MAX)]);
-let before = reads.probe_owned::<Starts>(track, &left)?;
-let after = reads.probe_owned::<Starts>(track, &right)?;
-let covering = reads.probe_owned::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
+let before = reads.probe::<Starts>(track, &left)?;
+let after = reads.probe::<Starts>(track, &right)?;
+let covering = reads.probe::<Windows>(track, &IndexProbe::Stab(Value::Int(time)))?;
 ```
 
 Each accepted stage updates private indexes before later callbacks run.
@@ -1397,7 +1441,7 @@ sees none. A probe of a later stage refuses even when empty, and catching
 the refusal does not save the commit. A final unranked reduction sees all
 accepted ranks. Stabs include both endpoints and return hits in rank order. Neighbor subscriptions stop at the nearest
 key, including ties. When only one row is needed, use
-`reads.probe_owned_first::<Starts>(track, &left)?`. For either predecessor
+`reads.probe_first::<Starts>(track, &left)?`. For either predecessor
 or successor it returns an optional reference to the lowest visible entity
 ID at the nearest key. Higher-ID ties at that key neither fill a result
 vector nor wake the reader. Other probe kinds are refused. Box subscriptions
@@ -1405,20 +1449,22 @@ use the original coordinates. Empty answers also fence publication. Read
 fields of the returned rows separately when the output depends on their
 values as well as their identities.
 
-Use `reads.probe_earlier::<Windows>(track, &probe)` when a ranked
-producer needs the completed outputs of earlier ranks, including their
-later stages. This excludes the current rank at every stage and tracks
-empty answers in the same disclosure partition as `probe_owned`.
+Declare `probes_earlier(Windows)` and use
+`reads.earlier().probe::<Windows>(track, &probe)` when a ranked producer
+needs the completed outputs of earlier ranks, including their later stages.
+This excludes the current rank at every stage and tracks empty answers in
+the same disclosure partition as `probe`.
 
 **Reading one input.** Suppose two earlier edits both emit spans covering
 position 5 in a document. Declare an acyclic relation `DependsOn` from edit
-to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`, and the interval
-index `Windows` on its emitted spans. Select an input edit and pass it
+to edit, a ranked producer with `reads(Edit::POSITION, Span::START)`,
+`predecessor(DependsOn)` and `probes(Windows)`, and the interval index
+`Windows` on its emitted spans. Select an input edit and pass it
 directly to the producer read.
 
 ```rust
 let at = IndexProbe::Stab(Value::Int(5));
-let spans = reads.probe_predecessor::<DependsOn, Windows>(input, &at)?;
+let spans = reads.predecessor::<DependsOn, Windows>(input, &at)?;
 let holder = reads.predecessor_named::<DependsOn, Span>(input, name)?;
 ```
 
@@ -1519,7 +1565,7 @@ pub struct Mesh;
 ```
 
 A second reader of those same cells can run alongside `Mesh`. Declare
-`uses(Mesh, MassProperties)` on the consumer and call `reads.produced` for
+`uses(Mesh, MassProperties)` on the consumer and call `reads.output` for
 those scalar outputs. Use `uses_earlier(P)` or `reads_earlier(Span::START)` for
 strictly earlier ranks on the same root. A ranked producer that reads
 its own emitted table sees only earlier ranks.
@@ -1646,7 +1692,7 @@ let builder = builder.footprint(Revision::POSITION, |rank| {
 ```
 
 Use `referencing` to name individual prerequisites. A point read or
-`probe_earlier` can consume their later-stage outputs and postings.
+an earlier probe can consume their later-stage outputs and postings.
 A reference orders the reader but does not filter an index probe by
 publisher. The probe still covers the visible strict prefix of its
 partition. Declare `reads(Edit::POSITION), reads_earlier(Span::START)` when an edit reads
@@ -1764,12 +1810,12 @@ piece and every withdrawal, including a change to an empty range.
 
 ```rust,ignore
 builder
-    .produce_rows::<Cut, Span>(cut)
-    .produce_rows::<Fill, Tile>(|reads, tile, rows| {
+    .produce_rows::<Cut>(cut)
+    .produce_rows::<Fill>(|reads, tile, rows| {
         let track = reads.field(tile, Tile::TRACK)?;
         let time = reads.field(tile, Tile::START)?;
         let at = IndexProbe::Stab(Value::Int(time));
-        let pieces = reads.probe_owned::<PieceWindows>(track, &at)?;
+        let pieces = reads.probe::<PieceWindows>(track, &at)?;
         rows.put(BucketNumber(0), NewBucket { time, pieces: pieces.len() as u64 })?;
         Ok(1)
     })
@@ -2055,7 +2101,7 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
-Declare `departing` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
+Declare `departing(Parcel::AREA)` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
 returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as
@@ -3319,10 +3365,14 @@ pub struct Near {
     pub price: Detailed<i64>,
 }
 
+#[derive(WorthReads)]
+#[worth(reads(Part::COST))]
+pub struct NearDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
-    reads(Part::LOAD), detail_reads(Part::COST), linked(MadeBy, Recipe::WEIGHT)
+    reads(Part::LOAD), detail = NearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
 ```
@@ -3341,8 +3391,7 @@ let (home, _) = Home::<Floor>::builder(media, config)
             }
             Ok(Some(NearOpen { load }))
         },
-        |reads, open| {
-            let (left, right) = (reads.left(), reads.right());
+        |reads, left, right, open| {
             Ok((reads.field(left, Part::COST)? + reads.field(right, Part::COST)?) * open.load)
         },
     )
@@ -3356,7 +3405,7 @@ let (home, _) = Home::<Floor>::builder(media, config)
   a row whose witnesses are all theirs. Return `Ok(None)` for no row, or
   `Unproduced::refused(reason)` to settle the pair undecided. Neither stops
   the commit. An undeclared read does.
-- **Restricted values.** Only the second callback reads `detail_reads`, and its
+- **Restricted values.** Only the second callback reads the `detail` set, and its
   answer is one `Detailed` field under the policy of those reads. If it
   refuses, the refusal is stored in that field, so a reader without the right
   cannot tell. Use `produce_pairs` for a row without one.
@@ -3366,7 +3415,8 @@ let (home, _) = Home::<Floor>::builder(media, config)
   the paths of their product.
 - **Placing shared assemblies.** `produce_paths` settles one row for each way
   down from a root, so a part in an assembly used twice has two rows, each
-  with its own witnesses.
+  with its own witnesses. Its callback receives the same `ProducerReads`.
+  Declare `probes(Overrides)` to probe a class under a row on the path.
 
 To join each path to its terminal item's children, declare
 `key(root, owner), witnessed_by(path)` on the settled path row. Give

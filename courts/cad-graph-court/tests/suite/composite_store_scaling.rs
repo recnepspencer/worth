@@ -99,7 +99,7 @@ fn config() -> HomeConfig {
 
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
     Home::<CompositeProgram>::directory(dir, mode, config())
-        .produce::<PartMetricsProducer, CompositePart>(|reads, id| {
+        .produce::<PartMetricsProducer>(|reads, id| {
             let name = reads.field(id, CompositePart::NAME)?;
             let geom = reads.field(id, CompositePart::GEOM)?;
             let sum = geom

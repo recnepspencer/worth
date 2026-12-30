@@ -25,8 +25,8 @@ worth_program! {
 
 fn open(project: impl FnOnce(HomeBuilder<Plan>) -> HomeBuilder<Plan>) -> Result<(), Error> {
     let builder = Home::<Plan>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Extent, Card>(|r, id| r.field(id, Card::POSITION))
-        .produce::<Place, Card>(|_, _| Ok(1));
+        .produce::<Extent>(|r, id| r.field(id, Card::POSITION))
+        .produce::<Place>(|_, _| Ok(1));
     project(builder).open().map(drop)
 }
 
@@ -101,8 +101,8 @@ worth_program! {
 #[test]
 fn a_global_sibling_does_not_grant_a_default_footprint() {
     let opened = Home::<Siblings>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Audit, Card>(|_, _| unreachable!())
-        .produce::<Extent, Card>(|_, _| unreachable!())
+        .produce::<Audit>(|_, _| unreachable!())
+        .produce::<Extent>(|_, _| unreachable!())
         .open();
     assert!(matches!(
         opened,

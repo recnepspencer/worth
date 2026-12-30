@@ -21,12 +21,12 @@ fn reachable(edges: &Dependencies, start: Name) -> BTreeMap<Name, (Name, Name)> 
     paths
 }
 
-pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Error> {
+pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     let producers = catalog.parts.producers;
-    let mut groups = BTreeMap::new();
     if producers.iter().all(|p| p.target_set().is_empty()) {
-        return Ok(groups);
+        return Ok(());
     }
+    let mut groups = BTreeMap::new();
     let mut owners = BTreeMap::new();
     for p in producers {
         for name in p.emitted() {
@@ -115,5 +115,5 @@ pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Er
             ));
         }
     }
-    Ok(groups)
+    Ok(())
 }

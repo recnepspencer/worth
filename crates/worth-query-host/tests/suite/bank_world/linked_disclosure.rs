@@ -39,8 +39,13 @@ pub struct Record {}
 #[worth(producer = "clinic.diagnosed", subject = Visit, output = bool, outgoing(DiagnosedAs))]
 pub struct Diagnosed;
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(outgoing(DiagnosedAs))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer = "clinic.listed", subject = Visit, output = bool, reads(Diagnosis::CODE))]
+#[worth(includes(Attempt), producer = "clinic.listed", subject = Visit, output = bool, reads(Diagnosis::CODE))]
 pub struct Listed;
 
 worth_program! {
@@ -55,12 +60,10 @@ worth_program! {
 
 fn clinic(undeclared: bool) -> Home<Clinic> {
     Home::<Clinic>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Diagnosed, Visit>(|reads, visit| {
-            Ok(!reads.neighbors::<DiagnosedAs>(visit)?.is_empty())
-        })
-        .produce::<Listed, Visit>(move |reads, visit| {
+        .produce::<Diagnosed>(|reads, visit| Ok(!reads.outgoing::<DiagnosedAs>(visit)?.is_empty()))
+        .produce::<Listed>(move |reads, visit| {
             if undeclared {
-                let _caught = reads.neighbors::<DiagnosedAs>(visit);
+                let _caught = reads.scoped::<Attempt>().outgoing::<DiagnosedAs>(visit);
             }
             Ok(true)
         })

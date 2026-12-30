@@ -9,6 +9,7 @@ mod details;
 mod hidden;
 mod inserts;
 mod memoized;
+mod other_declarations;
 mod receipts;
 mod reopened;
 mod selection;
@@ -71,10 +72,15 @@ pub struct Near {
     pub price: Detailed<i64>,
 }
 
+/// The open load may be read again beside the cost it does not disclose.
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(Block::COST, Block::LOAD))]
+pub struct FindNearDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
-    reads(Block::LOAD, Block::AREA), detail_reads(Block::COST), linked(MadeBy, Recipe::WEIGHT)
+    reads(Block::LOAD, Block::AREA), detail = FindNearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
 
@@ -141,8 +147,7 @@ fn open(disk: &RamDisk, runs: &Runs, config: HomeConfig) -> Home<Floor> {
                 }
                 Ok(Some(NearOpen { load }))
             },
-            move |reads, open| {
-                let (left, right) = (reads.left(), reads.right());
+            move |reads, left, right, open| {
                 priced.lock().unwrap().push((left.id(), right.id()));
                 let cost = [
                     reads.field(left, Block::COST)?,

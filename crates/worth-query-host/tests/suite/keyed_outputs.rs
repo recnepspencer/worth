@@ -88,7 +88,7 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Home<Billing> {
     Home::<Billing>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Itemize, Invoice>(|reads, id, rows| {
+        .produce_rows::<Itemize>(|reads, id, rows| {
             let quantity = reads.field(id, Invoice::QUANTITY)?;
             let offset = reads.field(id, Invoice::OFFSET)?;
             let price = reads.field(id, Invoice::PRICE)?;
@@ -125,12 +125,12 @@ fn open(disk: &RamDisk) -> Home<Billing> {
             }
             Ok(quantity)
         })
-        .produce_rows::<Bill, Line>(|reads, id, rows| {
+        .produce_rows::<Bill>(|reads, id, rows| {
             let price = reads.field(id, Line::PRICE)?;
             rows.put(Ordinal(0), NewCharge { total: price * 2 })?;
             Ok(price * 2)
         })
-        .produce::<Tax, Charge>(|reads, id| {
+        .produce::<Tax>(|reads, id| {
             let total = reads.field(id, Charge::TOTAL)?;
             if total == 0 {
                 return Err(Unproduced::refused("zero charge"));

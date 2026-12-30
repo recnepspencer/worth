@@ -10,13 +10,13 @@
 mod admission;
 mod departing;
 pub use departing::Departing;
+mod dispatch;
 mod fetch;
 mod names;
 mod pairs;
 mod paths;
 mod settled;
-pub use pairs::{DetailReads, PairReads};
-pub use paths::{Below, PathReads, PathStep, Reached};
+pub use paths::{Below, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
@@ -28,12 +28,13 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, WorthEntity, WorthProducer,
+    EntityDecl, EntityRef, ProducerDecl, ProgramDecl, SettledProducer, WorthEntity,
 };
 use worth_relational::{AspectDecl, DerivedDecl, DerivedOutput, Unproduced};
 use worth_value::{encode_column, InlineBytes, Value};
 
-pub use reads::ProducerReads;
+pub use dispatch::{EarlierReads, ProducerReads};
+use reads::Evaluation;
 
 use crate::schema::{aspect_id, ClassSide, EntityLayout, ProducedOutput};
 use crate::Error;
@@ -47,16 +48,10 @@ type Install = Box<
 
 /// One producer's implementation, its output type and subject erased.
 type Run = Arc<
-    dyn Fn(&mut ProducerReads<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
+    dyn Fn(&mut Evaluation<'_, '_, '_>, EntityId) -> Result<DerivedOutput, Unproduced>
         + Send
         + Sync,
 >;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Production {
-    Scalar,
-    Rows,
-}
 
 struct Registration {
     decl: ProducerDecl,
@@ -67,7 +62,6 @@ struct Registration {
     /// must declare identically.
     subject: EntityDecl,
     run: Run,
-    production: Production,
 }
 
 /// One shared order per subject table. Its owner is the table's
@@ -93,22 +87,22 @@ pub(crate) struct ProducerRegistry {
 impl ProducerRegistry {
     /// Registers `produce` as producer `W` over the rows of `E`; a second
     /// registration of the same producer refuses every open.
-    pub(crate) fn register<W: WorthProducer, E: WorthEntity>(
+    pub(crate) fn register<W: SettledProducer>(
         &mut self,
-        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
+        produce: impl Fn(&mut ProducerReads<'_, W>, EntityRef<W::Subject>) -> Result<W::Output, Unproduced>
             + Send
             + Sync
             + 'static,
     ) {
-        self.register_rows::<W, E>(Production::Scalar, move |reads, id, _| produce(reads, id));
+        self.register_rows::<W>(move |reads, id, _| produce(reads, id));
     }
 
-    pub(crate) fn register_rows<W: WorthProducer, E: WorthEntity>(
+    pub(crate) fn register_rows<W: SettledProducer>(
         &mut self,
-        production: Production,
+
         produce: impl Fn(
-                &mut ProducerReads<'_, '_, '_>,
-                EntityRef<E>,
+                &mut ProducerReads<'_, W>,
+                EntityRef<W::Subject>,
                 &mut RowSet<W>,
             ) -> Result<W::Output, Unproduced>
             + Send
@@ -120,7 +114,7 @@ impl ProducerRegistry {
             return;
         }
         let run: Run = Arc::new(move |reads, entity| {
-            let id = EntityRef::<E>::new(entity).map_err(refusal)?;
+            let id = EntityRef::<W::Subject>::new(entity).map_err(refusal)?;
             let owner = reads.output_owner(id)?;
             let (tracked, inputs) = (reads.reads, reads.inputs);
             let admit = move |table: TableId, id: EntityId| {
@@ -130,7 +124,11 @@ impl ProducerRegistry {
                 tracked.borrow_mut().admit_origin(id)
             };
             let mut rows = RowSet::new(owner, &admit);
-            let value = produce(reads, id, &mut rows)?;
+            let value = dispatch::evaluate(
+                &inputs.manifest,
+                dispatch::Source::Ordinary(reads),
+                |access| produce(access, id, &mut rows),
+            )?;
             rows.finish(reads)?;
             let bytes = encode_column(&value).map_err(refusal)?.into_vec();
             let inline = InlineBytes::try_new(bytes).map_err(refusal)?;
@@ -139,9 +137,8 @@ impl ProducerRegistry {
         let registration = Registration {
             decl: W::PRODUCER,
             producer: TypeId::of::<W>(),
-            subject: E::ENTITY,
+            subject: W::Subject::ENTITY,
             run,
-            production,
         };
         self.registered.insert(W::NAME, registration);
     }
@@ -204,17 +201,11 @@ impl ProducerRegistry {
         registration: &Registration,
     ) -> Result<ProducedOutput, Error> {
         let Registration {
-            decl,
-            subject,
-            run,
-            production,
-            ..
+            decl, subject, run, ..
         } = registration;
         let name = decl.name();
         self.admit(program, decl, subject)?;
-        if !program.parts().producers.contains(decl)
-            || (*production == Production::Scalar) != decl.emitted().next().is_none()
-        {
+        if !program.parts().producers.contains(decl) {
             return Err(Error::unsupported(
                 name,
                 "use produce_rows for a declared row writer and produce for a scalar producer",
@@ -264,20 +255,8 @@ impl ProducerRegistry {
             return Err(Error::ReleaseUnavailable);
         }
         let linked = fetch::links(layouts, &inputs)?;
-        let peers: std::collections::BTreeSet<_> = self
-            .registered
-            .keys()
-            .copied()
-            .filter(|p| {
-                program
-                    .cohort(name)
-                    .is_some_and(|group| program.cohort(p) == Some(group))
-            })
-            .collect();
-        let peer_rows = parts_of_peers(program, &peers);
         let read = reads::Inputs {
-            peers,
-            peer_rows,
+            manifest: dispatch::Manifest::lower(&manifest),
             fields: manifest
                 .iter()
                 .filter_map(|read| {
@@ -479,10 +458,8 @@ impl ProducerRegistry {
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
             let tracked = std::cell::RefCell::new(reads);
-            let mut reads = ProducerReads::new(&tracked, &read, (name, entity));
-            let result = settlement.confine(refusal, || run(&mut reads, entity));
-            reads.check_cohort()?;
-            result
+            let mut reads = Evaluation::new(&tracked, &read, (name, entity));
+            settlement.confine(refusal, || run(&mut reads, entity))
         })
         .with_version(decl.version());
         for (_, input) in linked {
@@ -552,20 +529,6 @@ impl ProducerRegistry {
             derived,
         })
     }
-}
-
-fn parts_of_peers(
-    program: &ProgramDecl,
-    peers: &std::collections::BTreeSet<&str>,
-) -> std::collections::BTreeSet<TableId> {
-    program
-        .parts()
-        .producers
-        .iter()
-        .filter(|p| peers.contains(p.name()))
-        .flat_map(|p| p.emitted())
-        .filter_map(|name| program.entity(name).map(|e| e.table()))
-        .collect()
 }
 
 fn refusal(error: impl std::fmt::Display) -> Unproduced {

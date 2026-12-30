@@ -113,8 +113,9 @@ pub struct Parcels;
 #[worth(producer = "storage.stow", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}, Crate::KEY), outgoing(Holds))]
 pub struct Stow;
 
+type ParcelClaims = crate::suite::Unlisted<undeclared::NameClaims>;
 #[derive(WorthProducer)]
-#[worth(producer = "storage.pack", subject = Shelf, output = u64, emits(Crate, Holds), reads(Shelf::{CRATES, NUMBER}))]
+#[worth(includes(ParcelClaims), producer = "storage.pack", subject = Shelf, output = u64, emits(Crate, Holds), reads(Shelf::{CRATES, NUMBER}))]
 pub struct Pack;
 
 #[derive(WorthAction)]

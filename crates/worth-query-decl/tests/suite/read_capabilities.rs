@@ -145,6 +145,33 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
 }
 
 #[test]
+fn a_name_follows_the_reach_of_its_row() {
+    use worth_query_decl::{WorthNameRole, WorthNamingScheme};
+    #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+    #[worth(namespace = "billing.roles")]
+    #[repr(u16)]
+    enum Role {
+        Whole = 1,
+    }
+    #[derive(WorthNamingScheme)]
+    #[worth(scheme = "billing.entries", entity = Entry, role = Role)]
+    struct Entries;
+
+    const NAMES: Read = Read::Names(&Entries::SCHEME);
+    const EARLIER: Read = Read::Earlier(Entry::AMOUNT.id());
+    const CURRENT: Read = Read::Field(Entry::AMOUNT.id());
+    let reach = |reads| {
+        Running::PRODUCER
+            .reads(reads)
+            .earlier_reads(|row| row == Entry::ROW_NAME)(Entry::ROW_NAME, false)
+    };
+    assert!(reach(&[NAMES, EARLIER]));
+    assert!(reach(&[EARLIER, NAMES]));
+    assert!(!reach(&[NAMES]));
+    assert!(!reach(&[NAMES, EARLIER, CURRENT]));
+}
+
+#[test]
 fn every_graph_observation_inherits_the_bound_endpoint_capability() {
     use worth_query_decl::{
         ProducerDecl, TopologicalRank, WorthAbilities, WorthReach, WorthRelation,

@@ -29,15 +29,14 @@ use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
     Action, Declares, DetailOf, EndRef, Entity, EntityRef, NoDetail, OpenOf, PairProducer,
-    Producer, ProgramDecl, Settled, WorthAction, WorthEntity, WorthPairProducer, WorthProducer,
-    WorthProgram, WorthSettledRow,
+    Producer, ProgramDecl, Settled, WorthAction, WorthPairProducer, WorthProgram, WorthSettledRow,
 };
 use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
 
 use crate::config::HomeConfig;
 use crate::home::{backup, Home, ScheduleRegistry};
-use crate::produce::{DetailReads, PairReads, ProducerReads, ProducerRegistry, Production};
+use crate::produce::{ProducerReads, ProducerRegistry};
 use crate::rules::RuleRegistry;
 use crate::write::Draft;
 use crate::{Error, HomeId};
@@ -202,7 +201,7 @@ registrations! {
     pub fn produce_paths<W>(
         mut self,
         decide: impl Fn(
-                &mut crate::PathReads<'_, W>,
+                &mut ProducerReads<'_, W>,
                 crate::PathStep<'_, W>,
             ) -> Result<Option<crate::Reached<W>>, Unproduced>
             + Send
@@ -228,7 +227,7 @@ registrations! {
     pub fn produce_pairs<W>(
         mut self,
         decide: impl Fn(
-                &mut PairReads<'_, W>,
+                &mut ProducerReads<'_, W>,
                 EndRef<W::Left>,
                 EndRef<W::Right>,
             ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
@@ -240,7 +239,7 @@ registrations! {
         W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
         P: Declares<PairProducer, W> + Declares<Settled, W::Row>,
     {
-        self.bindings().producers.pairs::<W>(decide, |_, _| {
+        self.bindings().producers.pairs::<W>(decide, |_, _, _, _| {
             Err(Unproduced::refused("the row has no restricted payload"))
         });
         self
@@ -253,14 +252,14 @@ registrations! {
     pub fn produce_pairs_with_detail<W>(
         mut self,
         decide: impl Fn(
-                &mut PairReads<'_, W>,
+                &mut ProducerReads<'_, W>,
                 EndRef<W::Left>,
                 EndRef<W::Right>,
             ) -> Result<Option<OpenOf<W::Row>>, Unproduced>
             + Send
             + Sync
             + 'static,
-        detail: impl Fn(&mut DetailReads<'_, W>, &OpenOf<W::Row>) -> Result<DetailOf<W::Row>, Unproduced>
+        detail: impl Fn(&mut ProducerReads<'_, W::Detail>, EndRef<W::Left>, EndRef<W::Right>, &OpenOf<W::Row>) -> Result<DetailOf<W::Row>, Unproduced>
             + Send
             + Sync
             + 'static,
@@ -274,33 +273,32 @@ registrations! {
     }
 
     /// Registers `produce` as required producer `W`, settled over every
-    /// row of `E` inside each commit that changes what it reads. Its
+    /// row of its subject inside each commit that changes what it reads. Its
     /// refusal refuses that commit.
     #[must_use]
-    pub fn produce<W, E>(
+    pub fn produce<W>(
         mut self,
-        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
+        produce: impl Fn(&mut ProducerReads<'_, W>, EntityRef<W::Subject>) -> Result<W::Output, Unproduced>
             + Send
             + Sync
             + 'static,
     ) -> Self
     where
-        W: WorthProducer,
-        E: WorthEntity,
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        W: worth_query_decl::SettledProducer<Door = worth_query_decl::Scalar>,
+        P: Declares<Producer, W> + Declares<Entity, W::Subject>,
     {
-        self.bindings().producers.register::<W, E>(produce);
+        self.bindings().producers.register::<W>(produce);
         self
     }
 
     /// Registers a required producer returning both a scalar and the complete
     /// keyed set of its declared tables for each subject.
     #[must_use]
-    pub fn produce_rows<W, E>(
+    pub fn produce_rows<W>(
         mut self,
         produce: impl Fn(
-                &mut ProducerReads<'_, '_, '_>,
-                EntityRef<E>,
+                &mut ProducerReads<'_, W>,
+                EntityRef<W::Subject>,
                 &mut crate::RowSet<W>,
             ) -> Result<W::Output, Unproduced>
             + Send
@@ -308,12 +306,11 @@ registrations! {
             + 'static,
     ) -> Self
     where
-        W: WorthProducer,
-        E: WorthEntity,
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        W: worth_query_decl::SettledProducer<Door = worth_query_decl::RowWriter>,
+        P: Declares<Producer, W> + Declares<Entity, W::Subject>,
     {
         self.bindings().producers
-            .register_rows::<W, E>(Production::Rows, produce);
+            .register_rows::<W>(produce);
         self
     }
 

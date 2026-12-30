@@ -108,8 +108,11 @@ worth_program! {
 
 /// A panel's width and height: two tracked field reads, so an edit of its
 /// cost alone never re-evaluates what reads only these.
-fn extent(
-    reads: &mut ProducerReads<'_, '_, '_>,
+fn extent<
+    C: worth_query_decl::ReadsField<Panel, { Panel::WIDTH.position() }>
+        + worth_query_decl::ReadsField<Panel, { Panel::HEIGHT.position() }>,
+>(
+    reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Panel>,
 ) -> Result<(i64, i64), Unproduced> {
     Ok((
@@ -120,11 +123,11 @@ fn extent(
 
 pub(super) fn builder() -> HomeBuilder<Sheet> {
     Home::<Sheet>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Area, Panel>(|reads, id| {
+        .produce::<Area>(|reads, id| {
             let (width, height) = extent(reads, id)?;
             Ok(width * height)
         })
-        .produce::<Perimeter, Panel>(|reads, id| {
+        .produce::<Perimeter>(|reads, id| {
             let (width, height) = extent(reads, id)?;
             match 2 * (width + height) {
                 perimeter if perimeter < 0 => Err(Unproduced::refused("a negative perimeter")),
@@ -134,7 +137,7 @@ pub(super) fn builder() -> HomeBuilder<Sheet> {
 }
 
 pub(super) fn complete() -> HomeBuilder<Sheet> {
-    builder().produce::<UnitPrice, Panel>(|reads, id| {
+    builder().produce::<UnitPrice>(|reads, id| {
         let (width, height) = extent(reads, id)?;
         match width * height {
             0 => Err(Unproduced::refused("an empty panel has no unit price")),
@@ -331,7 +334,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     // would be disclosed with the panel, under the panel's scope alone.
     let media = RamMedia::new(&RamDisk::new());
     let refused = (Home::<Priced>::builder(media, config()))
-        .produce::<ListPrice, Panel>(|reads, id| reads.field(id, Panel::WIDTH))
+        .produce::<ListPrice>(|reads, id| reads.field(id, Panel::WIDTH))
         .open()
         .err()
         .unwrap();
@@ -347,7 +350,7 @@ fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
     );
     // Reading another row of its own entity, which may live in another
     // scope, refuses the commit that would settle it.
-    let neighbour = builder().produce::<UnitPrice, Panel>(|reads, id| {
+    let neighbour = builder().produce::<UnitPrice>(|reads, id| {
         let subject = id.id();
         let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
         let other =
@@ -385,7 +388,7 @@ fn a_producer_reading_a_secret_field_never_registers() {
     );
     let media = RamMedia::new(&RamDisk::new());
     let opened = (Home::<Lockers>::builder(media, config()))
-        .produce::<Locked, Locker>(|reads, id| Ok(i64::from(reads.exists(id)?)))
+        .produce::<Locked>(|reads, id| Ok(i64::from(reads.scoped::<LockerCode>().exists(id)?)))
         .open()
         .map(|_| ())
         .unwrap_err();

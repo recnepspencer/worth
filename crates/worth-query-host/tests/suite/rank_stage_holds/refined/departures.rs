@@ -45,10 +45,8 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
         // of the first prefix while rank one emits the first side.
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank % 2]))
         .stage_footprint::<Raise>(1, |rank| Footprint::Keys(vec![rank]).into())
-        .produce::<Measure, Member>(|r, id| {
-            Ok(u64::from(!r.field(id, Member::PEGS)?.as_str().is_empty()))
-        })
-        .produce_rows::<Layout, Member>(|r, id, rows| {
+        .produce::<Measure>(|r, id| Ok(u64::from(!r.field(id, Member::PEGS)?.as_str().is_empty())))
+        .produce_rows::<Layout>(|r, id, rows| {
             let plan = r.field(id, Member::PLAN)?;
             lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
                 key: text(key),
@@ -56,7 +54,7 @@ fn open(watched: Arc<OnceLock<EntityName>>, change: Change) -> Home<Framing> {
             })?;
             r.field(id, Member::POSITION)
         })
-        .produce::<Raise, Member>(move |r, id| {
+        .produce::<Raise>(move |r, id| {
             if r.field(id, Member::BIAS)? == 0 {
                 return Ok(0);
             }

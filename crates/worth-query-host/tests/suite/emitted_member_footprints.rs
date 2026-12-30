@@ -79,12 +79,12 @@ pub struct StudNames;
 pub struct Studs;
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.layout", subject = Member, output = u64, emits(Stud), uses_earlier(Layout), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, BLIND, HOST, PLAN}, Stud::LENGTH))]
+#[worth(names(StudNames), producer = "framing.layout", subject = Member, output = u64, emits(Stud), uses_earlier(Layout), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, BLIND, HOST, PLAN}, Stud::LENGTH))]
 pub struct Layout;
 
 /// Reads only names, a stage after every stud settles.
 #[derive(WorthProducer)]
-#[worth(producer = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
+#[worth(names(StudNames), producer = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
 pub struct Trace;
 
 #[derive(WorthAction)]
@@ -172,14 +172,11 @@ where
 
 /// A member's output: its bias, the hosted stud's length while it stands,
 /// and the output of the member it follows.
-pub(super) fn layout<W>(
-    r: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+pub(super) fn layout(
+    r: &mut worth_query_host::ProducerReads<'_, Layout>,
     id: EntityRef<Member>,
-    rows: &mut RowSet<W>,
-) -> Result<u64, Unproduced>
-where
-    W: WorthProducer + Emits<Stud>,
-{
+    rows: &mut RowSet<Layout>,
+) -> Result<u64, Unproduced> {
     lay(rows, r.field(id, Member::PLAN)?.as_str())?;
     let mut total = r.field(id, Member::BIAS)?;
     if let Some(host) = r.field(id, Member::HOST)?
@@ -189,7 +186,7 @@ where
         total += r.field(host, Stud::LENGTH)?;
     }
     if let Some(after) = r.field(id, Member::AFTER)? {
-        total += r.produced::<Layout, _>(after)?.unwrap_or_default();
+        total += r.earlier().output::<Layout>(after)?.unwrap_or_default();
     }
     Ok(total)
 }
@@ -211,11 +208,8 @@ pub(super) fn builder_of<P: Framed>(disk: &RamDisk) -> HomeBuilder<P> {
 }
 
 pub(super) fn open(disk: &RamDisk) -> Home<Framing> {
-    let home = builder(disk).produce_rows::<Layout, Member>(layout);
-    home.produce::<Trace, Member>(|_, _| Ok(0))
-        .open()
-        .unwrap()
-        .0
+    let home = builder(disk).produce_rows::<Layout>(layout);
+    home.produce::<Trace>(|_, _| Ok(0)).open().unwrap().0
 }
 
 pub(super) struct World<P: Framed = Framing> {

@@ -51,8 +51,13 @@ pub struct Radial;
 #[worth(relation="rim.next",from=BoundaryUse,to=BoundaryUse,max_out=1,on_delete=block)]
 pub struct Next;
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(uses(Uses))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer="rim.edges", subject = Definition, output=u64, emits(CellEdge), targets(BoundaryUse), reads(Definition::REVERSE))]
+#[worth(includes(Attempt), producer="rim.edges", subject = Definition, output=u64, emits(CellEdge), targets(BoundaryUse), reads(Definition::REVERSE))]
 pub struct Edges;
 #[derive(WorthProducer)]
 #[worth(producer="rim.uses", subject = Definition, output=u64, emits(BoundaryUse), targets(CellEdge), reads(Definition::REVERSE))]
@@ -96,21 +101,21 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     let builder = Home::<Rim>::builder(RamMedia::new(&disk), config().workers(policy));
     let pair = (workers == 4 && seed == 3).then(|| Arc::new(Overlap::default()));
     let meet = pair.clone();
-    let edges = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+    let edges = move |reads: &mut worth_query_host::ProducerReads<'_, Edges>,
                       d,
                       rows: &mut worth_query_host::RowSet<Edges>| {
         if let Some(m) = &meet {
             m.enter(1);
         }
         if catch {
-            let _ = reads.produced::<Uses, Definition>(d);
+            let _ = reads.scoped::<Attempt>().output::<Uses>(d);
             return Ok(0);
         }
         let first = rows.target::<BoundaryUse>(Number(0))?.into();
         rows.put(Number(0), NewCellEdge { first })?;
         Ok(1)
     };
-    let uses = move |reads: &mut worth_query_host::ProducerReads<'_, '_, '_>,
+    let uses = move |reads: &mut worth_query_host::ProducerReads<'_, Uses>,
                      d,
                      rows: &mut worth_query_host::RowSet<Uses>| {
         if let Some(m) = &pair {
@@ -142,20 +147,20 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
     };
     let builder = if seed.is_multiple_of(2) {
         builder
-            .produce_rows::<Edges, Definition>(edges)
-            .produce_rows::<Uses, Definition>(uses)
+            .produce_rows::<Edges>(edges)
+            .produce_rows::<Uses>(uses)
     } else {
         builder
-            .produce_rows::<Uses, Definition>(uses)
-            .produce_rows::<Edges, Definition>(edges)
+            .produce_rows::<Uses>(uses)
+            .produce_rows::<Edges>(edges)
     };
     let home = builder
-        .produce::<Inspect, BoundaryUse>(|r, id| {
+        .produce::<Inspect>(|r, id| {
             let edge = r.field(id, BoundaryUse::EDGE)?;
             let first = r.field(edge, CellEdge::FIRST)?;
-            if r.neighbors::<UseEdge>(id)? != [edge]
-                || r.neighbors::<First>(edge)? != [first]
-                || r.neighbors::<Next>(id)? != [r.field(id, BoundaryUse::NEXT)?]
+            if r.outgoing::<UseEdge>(id)? != [edge]
+                || r.outgoing::<First>(edge)? != [first]
+                || r.outgoing::<Next>(id)? != [r.field(id, BoundaryUse::NEXT)?]
             {
                 return Err(worth_query_host::Unproduced::refused("half-bound rim"));
             }
@@ -176,7 +181,7 @@ fn run(workers: usize, seed: u64, catch: bool) -> Vec<EntityId> {
         .and_then(Acted::executed);
     if catch {
         assert!(
-            matches!(created,Err(worth_query_host::Error::ProducerRefused{reason}) if reason.contains("cohort"))
+            matches!(created,Err(worth_query_host::Error::ProducerRefused{reason}) if &*reason == "undeclared producer input")
         );
         assert_eq!(session.pin().unwrap().commit(), head);
         assert_eq!(live.poll(), Seen::Quiet);

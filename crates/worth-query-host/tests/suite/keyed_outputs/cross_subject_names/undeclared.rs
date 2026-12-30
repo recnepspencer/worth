@@ -36,8 +36,17 @@ struct Probe {
     answers: Mutex<BTreeMap<&'static str, String>>,
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(names(ParcelNames, Forged))]
+pub struct NameClaims;
+
 impl Probe {
-    fn ask(&self, r: &mut ProducerReads<'_, '_, '_>, by: &'static str, shelf: u64) {
+    fn ask<C: worth_query_decl::ReadsNames<ParcelNames> + worth_query_decl::ReadsNames<Forged>>(
+        &self,
+        r: &mut ProducerReads<'_, C>,
+        by: &'static str,
+        shelf: u64,
+    ) {
         let Some((ask, id, name)) = *self.asked.lock().unwrap() else {
             return;
         };
@@ -46,8 +55,11 @@ impl Probe {
         }
         let side = Side { index: 1 };
         let answer = match ask {
-            Ask::NameOf => format!("{:?}", r.name_of(id)),
-            Ask::Resolve => format!("{:?}", r.resolve_name(name, NameSelection::Exact)),
+            Ask::NameOf => format!("{:?}", r.name_of::<ParcelNames>(id)),
+            Ask::Resolve => format!(
+                "{:?}",
+                r.resolve_name::<ParcelNames>(name, NameSelection::Exact)
+            ),
             Ask::Side => format!(
                 "{:?}",
                 r.resolve_side::<ParcelNames, _>(name, Role::Side, &side)
@@ -81,7 +93,7 @@ worth_program! {
 fn open(probe: &Arc<Probe>) -> Home<Inspected> {
     let (packer, inspector) = (probe.clone(), probe.clone());
     Home::<Inspected>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Pack, Shelf>(move |r, id, rows| {
+        .produce_rows::<Pack>(move |r, id, rows| {
             let plan = r.field(id, Shelf::CRATES)?;
             for (key, origin) in entries(plan.as_str(), false) {
                 let slot = rows.put(PlanKey::word(key), NewCrate { key: text(key) })?;
@@ -89,15 +101,15 @@ fn open(probe: &Arc<Probe>) -> Home<Inspected> {
                 rows.name(slot, NamePlan::birth::<CrateNames>(&PlanKey::word(origin)))?;
             }
             let number = r.field(id, Shelf::NUMBER)?;
-            packer.ask(r, "pack", number);
+            packer.ask(&mut r.scoped::<ParcelClaims>(), "pack", number);
             Ok(0)
         })
-        .produce_rows::<Stow, Shelf>(move |r, id, rows| {
+        .produce_rows::<Stow>(move |r, id, rows| {
             let plan = r.field(id, Shelf::PARCELS)?;
             let number = r.field(id, Shelf::NUMBER)?;
             stow(rows, number, plan.as_str(), false)
         })
-        .produce::<Inspector, Shelf>(move |r, id| {
+        .produce::<Inspector>(move |r, id| {
             let number = r.field(id, Shelf::NUMBER)?;
             let _ = r.field(id, Shelf::PARCELS)?;
             inspector.ask(r, "inspector", number);
@@ -132,32 +144,33 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
     let ResolvedName::Exact(id) = id else {
         panic!("{id:?}")
     };
-    let unread = "read the name of a row whose entity its `reads` does not declare";
-    let unschemed = "resolved a side of naming scheme `storage.parcels`";
     for (turn, ask) in (0..).zip([Ask::NameOf, Ask::Resolve, Ask::Side, Ask::ForgedSide]) {
         *probe.asked.lock().unwrap() = Some((ask, id, parcel));
+        let before = s.pin().unwrap().commit();
+        let result = s
+            .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+                d.set(shelf, Shelf::CRATES, text(&format!("c{turn}=box{turn}")))
+            })
+            .and_then(Acted::executed);
+        assert!(result.is_err());
+        assert_eq!(before, s.pin().unwrap().commit());
+        assert!(probe
+            .answers
+            .lock()
+            .unwrap()
+            .remove("pack")
+            .unwrap()
+            .starts_with("Err"));
         s.act::<Arrange, _>(Run::Fresh, who, None, |d| {
-            d.set(shelf, Shelf::PARCELS, text(&format!("p=first q{turn}")))?;
-            d.set(shelf, Shelf::CRATES, text(&format!("c{turn}=box{turn}")))
+            d.set(shelf, Shelf::PARCELS, text(&format!("p=first q{turn}")))
         })
         .and_then(Acted::executed)
         .unwrap();
-        let answers = std::mem::take(&mut *probe.answers.lock().unwrap());
-        // A side is refused at its scheme, before any holder is read: the
-        // packer declares no parcels, and the forged scheme's target is not
-        // the entity its declaration names.
-        let side = matches!(ask, Ask::Side | Ask::ForgedSide);
-        let pack = if side { unschemed } else { unread };
-        assert!(answers["pack"].contains(pack), "{ask:?} {answers:?}");
-        let forged = matches!(ask, Ask::ForgedSide);
+        let answer = probe.answers.lock().unwrap().remove("inspector").unwrap();
         assert_eq!(
-            answers["inspector"].contains(unschemed),
-            forged,
-            "{ask:?} {answers:?}"
-        );
-        assert!(
-            !answers["inspector"].contains(unread),
-            "{ask:?} {answers:?}"
+            answer.contains("resolved a side of naming scheme"),
+            matches!(ask, Ask::ForgedSide),
+            "{ask:?} {answer}"
         );
     }
 }
@@ -203,9 +216,22 @@ fn a_retired_parcel_name_refuses_the_packer_and_its_lineage_never_wakes_it() {
         "{retired:?}"
     );
     *probe.asked.lock().unwrap() = Some((Ask::Resolve, id, parcel));
-    let answers = set(Some("c=box"), "p! q=second");
-    let unread = "read the name of a row whose entity its `reads` does not declare";
-    assert!(answers["pack"].contains(unread), "{answers:?}");
+    let before = s.pin().unwrap().commit();
+    let attempt = s
+        .act::<Arrange, _>(Run::Fresh, who, None, |d| {
+            d.set(shelf, Shelf::CRATES, text("c=box"))
+        })
+        .and_then(Acted::executed);
+    assert!(attempt.is_err());
+    assert_eq!(s.pin().unwrap().commit(), before);
+    assert!(probe
+        .answers
+        .lock()
+        .unwrap()
+        .remove("pack")
+        .unwrap()
+        .starts_with("Err"));
+    let answers = set(None, "p! q=second");
     assert!(
         answers["inspector"].starts_with("Ok(Retired"),
         "{answers:?}"

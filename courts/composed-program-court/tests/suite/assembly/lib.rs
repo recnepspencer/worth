@@ -30,12 +30,12 @@ worth_part! {
 }
 
 pub fn clearance(
-    reads: &mut ProducerReads<'_, '_, '_>,
+    reads: &mut ProducerReads<'_, Clearance>,
     seat: EntityRef<Seat>,
 ) -> Result<i64, Unproduced> {
     let body = reads.field(seat, Seat::BODY)?;
     let diameter = reads
-        .produced::<Diameter, _>(body)?
+        .output::<Diameter>(body)?
         .ok_or_else(|| Unproduced::refused("missing diameter"))?;
     reads
         .field(seat, Seat::BORE)?
@@ -44,7 +44,7 @@ pub fn clearance(
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance, Seat>(clearance)
+    builder.produce::<Clearance>(clearance)
 }
 
 pub struct AssemblyRead {

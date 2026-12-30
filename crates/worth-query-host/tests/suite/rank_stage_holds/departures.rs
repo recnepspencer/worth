@@ -78,7 +78,7 @@ fn split_on_retirement(plan: &str) {
     let rig = Rig::new(&["", "s:1=s1", ""], &["", "", "p:3=p0"], &[]);
     let p = rig.name_of(rig.peg("p"));
     *rig.shared.watch.lock().unwrap() = Watch {
-        raise: Some(rig.name_of(rig.stud("s"))),
+        raise: Some(Watched::Stud(rig.name_of(rig.stud("s")))),
         relay: Some("x:1<p#1 y:2<p#2"),
         ..Watch::default()
     };
@@ -99,7 +99,7 @@ fn a_raise_that_drops_its_peg_lays_the_same_row_again_after_its_stage_boundary()
     let rig = Rig::new(&["", "", ""], &["n:3=n0", "q:3=q0", ""], &[]);
     let (n, q) = (rig.peg("n"), rig.peg("q"));
     *rig.shared.watch.lock().unwrap() = Watch {
-        raise: Some(rig.name_of(n)),
+        raise: Some(Watched::Peg(rig.name_of(n))),
         relay: Some("q:3=q0"),
         ..Watch::default()
     };

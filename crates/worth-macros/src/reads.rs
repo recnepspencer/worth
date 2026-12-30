@@ -25,6 +25,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 #[derive(Default)]
 pub(crate) struct Permissions {
     pub(crate) settled: bool,
+    fields: Vec<TokenStream>,
+    presence: std::collections::BTreeSet<String>,
+    earlier_presence: std::collections::BTreeSet<String>,
     slots: Vec<TokenStream>,
     checks: TokenStream,
     reads: Vec<TokenStream>,
@@ -46,6 +49,7 @@ impl Permissions {
             })
             .collect::<TokenStream>();
         let table = program::table(self.slots, ident.span())?;
+        let fields = self.fields;
         let reads = self.reads;
         let checks = self.checks;
         Ok(quote! {
@@ -54,6 +58,7 @@ impl Permissions {
             #positions
             impl ::worth_query_decl::WorthReadSet for #ident {
                 type Permissions = #table;
+                const FIELDS: &'static [::worth_query_decl::FieldId] = &[#(#fields),*];
                 const READS: &'static [::worth_query_decl::Read] = &[#(#reads),*];
             }
         })
@@ -73,6 +78,15 @@ impl Permissions {
                 .extend(quote!(const _: () = #field::__require_field();));
             return;
         }
+        if kind == 0 {
+            self.fields.push(quote!(#field.id()));
+            if self.presence.insert(quote!(#row).to_string()) {
+                self.permission(quote!(#row,19));
+            }
+        }
+        if kind == 8 && self.earlier_presence.insert(quote!(#row).to_string()) {
+            self.permission(quote!(#row,20));
+        }
         let read = match kind {
             1 => quote!(Evaluates),
             8 => quote!(Earlier),
@@ -87,6 +101,29 @@ impl Permissions {
                 ::worth_query_decl::FieldRef::<#row,_,_>::__producer_id(#field,#settled,#evaluates)
             )),
         );
+    }
+
+    /// Every `linked(Relation, Target::FIELD)` of a settled pair or path,
+    /// granted here and returned as its declared input.
+    pub(crate) fn linked_fields(&mut self, attrs: &mut Attrs) -> Result<Vec<TokenStream>> {
+        let mut linked = Vec::new();
+        for entry in attrs.take_all("linked") {
+            let args = entry.names()?;
+            let [relation, field] = args.as_slice() else {
+                return Err(syn::Error::new(
+                    entry.span(),
+                    "write linked(Relation, Target::FIELD)",
+                ));
+            };
+            let link =
+                quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field));
+            self.push(
+                quote!((#relation,),7,{#field.position()}),
+                quote!(::worth_query_decl::Read::Linked(&#link)),
+            );
+            linked.push(link);
+        }
+        Ok(linked)
     }
 
     pub(crate) fn parse(&mut self, attrs: &mut Attrs) -> Result<()> {

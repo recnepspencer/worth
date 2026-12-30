@@ -17,7 +17,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Ability, AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch,
     Draft, DriverOutcome, EffectDriver, EffectIntent, EntityId, Error, ExecutionBudget, Grant,
-    GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PairReads, PrincipalId, Probe,
+    GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, PrincipalId, Probe, ProducerReads,
     RamDisk, RamMedia, Reading, Receipt, ReconcileOutcome, Rights, Run, SchedulePosture, ScopeKey,
     Session, Timestamp, Unproduced, VerifiedBase, VerifiedPrefix, MAIN,
 };
@@ -388,8 +388,10 @@ fn positive_controls_compile_for_pair_producers() {
         pub price: Detailed<i64>,
     }
 
-    fn reads_each_side<W: WorthPairProducer<Left = Part, Right = Part>>(
-        reads: &mut PairReads<'_, W>,
+    fn reads_each_side<
+        W: WorthPairProducer<Left = Part, Right = Part> + worth_query_decl::ReadsField<Part, 0>,
+    >(
+        reads: &mut ProducerReads<'_, W>,
         (left, right): (EntityRef<Part>, EntityRef<Part>),
         size: FieldRef<Part, u64, 0>,
     ) -> Result<u64, Unproduced> {
@@ -399,14 +401,15 @@ fn positive_controls_compile_for_pair_producers() {
     fn installs<P, W>(builder: HomeBuilder<P>) -> HomeBuilder<P>
     where
         P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
-        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>,
+        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
+            + worth_query_decl::ReadsField<Part, 0>,
     {
         builder.produce_pairs_with_detail::<W>(
             |reads, left, right| {
                 let gap = reads_each_side(reads, (left, right), Part::SIZE)?;
                 Ok::<Option<OpenOf<Pair>>, _>(Some(PairOpen { gap }))
             },
-            |_, _| Ok(0),
+            |_, _, _, _| Ok(0),
         )
     }
 
@@ -414,7 +417,8 @@ fn positive_controls_compile_for_pair_producers() {
     fn check<P, W>(builder: HomeBuilder<P>)
     where
         P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
-        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>,
+        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
+            + worth_query_decl::ReadsField<Part, 0>,
     {
         let _ = installs::<P, W>(builder);
     }

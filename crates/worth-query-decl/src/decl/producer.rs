@@ -283,8 +283,10 @@ impl ProducerDecl {
             Read::Probes(i) => tables.entry(i.on()).or_default().current = true,
             Read::UsesEarlier(_, row) => tables.entry(row).or_default().output = true,
             Read::Uses(_, row) => tables.entry(row).or_default().current = true,
-            Read::Names(s) => tables.entry(s.entity()).or_default().current = true,
-            Read::Outgoing(_)
+            // A name follows its row: a prefix beside earlier reads alone,
+            // and the settled population otherwise.
+            Read::Names(_)
+            | Read::Outgoing(_)
             | Read::Incoming(_)
             | Read::Predecessor(_)
             | Read::Disputes(_)
