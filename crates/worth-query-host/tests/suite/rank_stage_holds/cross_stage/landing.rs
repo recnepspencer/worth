@@ -1,23 +1,47 @@
-//! Main has no stud at rank two. A merge brings both the unnamed stud
-//! and its authored link, then two earlier raises trade the matching peg.
+//! Main lacks the last stud. A merge brings it and its authored link,
+//! then earlier raises change which slot the last layout emits.
 use super::*;
 use worth_query_host::{Session, MAIN};
 
 #[test]
 fn a_merged_unnamed_stud_keeps_its_note_across_a_probe_miss() {
-    merge(false);
+    merge(Route::Probe, false);
 }
 
 #[test]
 fn a_merged_unnamed_stud_keeps_its_blocking_link_across_a_probe_miss() {
-    merge(true);
+    merge(Route::Probe, true);
+}
+
+#[test]
+fn a_rekeyed_merge_arrival_keeps_its_note_across_a_probe_miss() {
+    merge(Route::Rekey, false);
+}
+
+#[test]
+fn a_rekeyed_merge_arrival_keeps_its_blocking_link_across_a_probe_miss() {
+    merge(Route::Rekey, true);
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Probe,
+    Rekey,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Original,
+    Moved,
+    Empty,
 }
 
 // The first raise follows t. Its peg moves away from length 3, changing
 // u and waking the second raise, whose peg moves back to length 3.
 fn rig(
-    studs: Arc<OnceLock<[EntityRef<Stud>; 2]>>,
-    attempts: Arc<Mutex<Vec<bool>>>,
+    route: Route,
+    studs: Arc<OnceLock<Vec<EntityRef<Stud>>>>,
+    attempts: Arc<Mutex<Vec<Step>>>,
 ) -> Home<Authored> {
     Home::<Authored>::builder(RamMedia::new(&RamDisk::new()), config())
         .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
@@ -34,9 +58,48 @@ fn rig(
                         "u:5"
                     }
                 }
+                2 if route == Route::Rekey => {
+                    if has_peg(r, frame, 4)? {
+                        "r:10"
+                    } else {
+                        "r:11"
+                    }
+                }
+                3 if !plan.as_str().is_empty() => {
+                    // The three raises move in order. Keep w's identity
+                    // under v, omit it, then return to the source plan.
+                    let step = if has_peg(r, frame, 3)? && !has_peg(r, frame, 6)? {
+                        Step::Original
+                    } else if has_peg(r, frame, 4)? {
+                        Step::Moved
+                    } else if has_peg(r, frame, 8)? {
+                        Step::Empty
+                    } else {
+                        Step::Original
+                    };
+                    attempts.lock().unwrap().push(step);
+                    match step {
+                        Step::Original => plan.as_str(),
+                        Step::Empty => return Ok(rank),
+                        Step::Moved => {
+                            let slot = rows.put(
+                                PlanKey::word("v"),
+                                NewStud {
+                                    key: text("v"),
+                                    length: 3,
+                                },
+                            )?;
+                            rows.name(slot, NamePlan::merge_keeping(PlanKey::word("w"), &[]))?;
+                            return Ok(rank);
+                        }
+                    }
+                }
                 _ => {
                     let keep = has_peg(r, frame, 3)?;
-                    attempts.lock().unwrap().push(keep);
+                    attempts
+                        .lock()
+                        .unwrap()
+                        .push(if keep { Step::Original } else { Step::Empty });
                     if !keep {
                         return Ok(rank);
                     }
@@ -63,6 +126,8 @@ fn rig(
                 0 => "n:3",
                 1 if watch && r.field(studs.get().unwrap()[1], Stud::LENGTH)? == 5 => "p:3",
                 1 => "p:4",
+                2 if watch && r.field(studs.get().unwrap()[2], Stud::LENGTH)? == 11 => "q:9",
+                2 if route == Route::Rekey => "q:8",
                 _ => "",
             };
             lay::<_, PegNames, _>(rows, plan, |key, length| NewPeg {
@@ -81,16 +146,16 @@ struct Landing {
     frame: EntityRef<Frame>,
     first: EntityRef<Member>,
     last: EntityRef<Member>,
-    seen: Arc<Mutex<Vec<bool>>>,
+    seen: Arc<Mutex<Vec<Step>>>,
 }
 
-fn setup() -> Landing {
+fn setup(route: Route) -> Landing {
     let triggers = Arc::new(OnceLock::new());
     let seen = Arc::new(Mutex::new(Vec::new()));
-    let home = rig(triggers.clone(), seen.clone());
+    let home = rig(route, triggers.clone(), seen.clone());
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
-    let ((frame, first, second, last), _) = s
+    let ((frame, first, second, third, last), _) = s
         .act::<Annotate, _>(Run::Fresh, who, None, |d| {
             let frame = d.insert(Frame { revision: 0 })?;
             let member = |position, plan| Member {
@@ -102,21 +167,27 @@ fn setup() -> Landing {
                 after: None,
                 bias: 0,
             };
-            Ok((
-                frame,
-                d.insert(member(0, "t:1"))?,
-                d.insert(member(1, ""))?,
-                d.insert(member(2, ""))?,
-            ))
+            let first = d.insert(member(0, "t:1"))?;
+            let second = d.insert(member(1, ""))?;
+            let third = d.insert(member(2, ""))?;
+            let last = if route == Route::Rekey {
+                d.insert(member(3, ""))?
+            } else {
+                third
+            };
+            Ok((frame, first, second, third, last))
         })
         .and_then(Acted::executed)
         .unwrap();
     let base = s.pin().unwrap().query(Studs).unwrap();
     triggers
-        .set([base.rows()[0].id().unwrap(), base.rows()[1].id().unwrap()])
+        .set(base.rows().iter().map(|row| row.id().unwrap()).collect())
         .unwrap();
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         d.set(first, Member::PEGS, text("watch"))?;
+        if route == Route::Rekey {
+            d.set(third, Member::PEGS, text("watch"))?;
+        }
         d.set(second, Member::PEGS, text("watch"))
     })
     .and_then(Acted::executed)
@@ -131,27 +202,36 @@ fn setup() -> Landing {
     }
 }
 
-fn merge(block: bool) {
+fn merge(route: Route, block: bool) {
     let Landing {
         s,
         frame,
         first,
         last,
         seen,
-    } = setup();
+    } = setup(route);
     let who = s.principal();
     let branches = s.branches();
     let draft = branches.create("annotated").unwrap();
     branches.switch(draft).unwrap();
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         d.set(first, Member::PLAN, text("t:2"))?;
-        d.set(last, Member::PLAN, text("s:3"))
+        d.set(
+            last,
+            Member::PLAN,
+            text(if route == Route::Rekey {
+                "w:3=w0"
+            } else {
+                "s:3"
+            }),
+        )
     })
     .and_then(Acted::executed)
     .unwrap();
     let pin = s.pin().unwrap();
     let linked = pin.query(Studs).unwrap().rows()[1].id().unwrap();
-    assert_eq!(pin.name_of(linked.id()).unwrap(), None);
+    let name = pin.name_of(linked.id()).unwrap();
+    assert_eq!(name.is_some(), route == Route::Rekey);
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         if block {
             d.relate::<Anchor>(frame, linked)
@@ -165,15 +245,23 @@ fn merge(block: bool) {
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(s.pin().unwrap().query(Studs).unwrap().rows().len(), 2);
+    assert_eq!(
+        s.pin().unwrap().query(Studs).unwrap().rows().len(),
+        2 + usize::from(route == Route::Rekey)
+    );
     seen.lock().unwrap().clear();
     let merged = branches.merge_branch(draft, None, None);
     let mut probes = seen.lock().unwrap().clone();
     probes.dedup();
-    assert_eq!(probes, [true, false, true], "{merged:?}");
+    let expected: &[Step] = match route {
+        Route::Probe => &[Step::Original, Step::Empty, Step::Original],
+        Route::Rekey => &[Step::Original, Step::Moved, Step::Empty, Step::Original],
+    };
+    assert_eq!(probes, expected, "{merged:?}");
     merged.unwrap();
     let pin = s.pin().unwrap();
     let restored = pin.query(Studs).unwrap().rows()[1].id().unwrap();
+    assert_eq!(pin.name_of(restored.id()).unwrap(), name);
     let links = if block {
         pin.neighbors::<Anchor>(frame, 2).unwrap()
     } else {
@@ -194,7 +282,7 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
         last,
         seen,
         ..
-    } = setup();
+    } = setup(Route::Probe);
     let edit = |plan: &str| {
         s.act::<Annotate, _>(Run::Fresh, s.principal(), None, |d| {
             d.set(last, Member::PLAN, text(plan))
@@ -233,7 +321,7 @@ fn unnamed_rows_cannot_take_the_ids_of_withdrawn_birth_and_split_reservations() 
     .unwrap();
     let mut probes = seen.lock().unwrap().clone();
     probes.dedup();
-    assert_eq!(probes, [true, false, true]);
+    assert_eq!(probes, [Step::Original, Step::Empty, Step::Original]);
     let current = ids();
     assert_eq!(current.len(), 3);
     for id in current {

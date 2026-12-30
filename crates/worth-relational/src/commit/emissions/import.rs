@@ -288,6 +288,23 @@ impl Remap {
         self.slots.get(&writer)?.get(local).copied()
     }
 
+    /// A keeper may change local keys while its plan waits. Check the
+    /// same writer and child as the opening read, in source coordinates.
+    pub(super) fn owned(&self, at: RowKey) -> Result<bool, Error> {
+        let (Some(source), Some(subject), Some(child)) = (
+            &self.source,
+            self.origin(at.entity()),
+            self.origin(at.item()),
+        ) else {
+            return Ok(false);
+        };
+        if self.is_hidden(subject) || self.is_hidden(child) {
+            return Ok(false);
+        }
+        let key = ownership(subject, at.aspect()).with_item(child);
+        Ok(source.get(&key)?.is_some())
+    }
+
     /// Whether the source split or merged names away.
     pub(in crate::commit) fn consumes(&self) -> bool {
         self.drafted.pools().next().is_some()
