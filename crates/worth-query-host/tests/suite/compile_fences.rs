@@ -34,7 +34,10 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 146] = [
+const CHECK_ONLY_UI_FILES: [&str; 149] = [
+    "approval_declarations.rs",
+    "approval_case_output.rs",
+    "approval_evidence.rs",
     "leaf_field_of_another_row.rs",
     "reduced_over_another_group.rs",
     "answer_authority.rs",

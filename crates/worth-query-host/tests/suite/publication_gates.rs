@@ -36,7 +36,7 @@ const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast 
     distinct_from_authors: true,
 };
 #[derive(WorthAction)]
-#[worth(action = "ship.authorize", writes(Item), quorum=ONE)]
+#[worth(action = "ship.authorize", writes(Item), branch_quorum=ONE)]
 pub struct Authorize {}
 mod signed_subject;
 

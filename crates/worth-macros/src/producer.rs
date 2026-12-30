@@ -6,7 +6,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, subject, output, refusal, reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, subject, output, case, refusal, reads(..), reductions(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), evaluation (demand only), reproducibility, require_fresh_occurrence";
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
     if !named_fields(&input, "producer")?.is_empty() {
@@ -17,6 +17,30 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let name = attrs.name("producer", "acme.daily_totals")?;
     let version = attrs.version()?;
+    if let Some(entry) = attrs.take("case")? {
+        let output = entry.path()?;
+        let ident = &input.ident;
+        let evaluation = attrs.required("evaluation", "an approval case")?;
+        if evaluation.word()? != "fresh" || !attrs.flag("required")? || !attrs.has("reads") {
+            return Err(Error::new(
+                entry.span(),
+                "an approval case needs evaluation = fresh, required and nonempty reads(...)",
+            ));
+        }
+        let mut set = crate::reads::Permissions::default();
+        set.parse(&mut attrs)?;
+        attrs.finish("producer, version, evaluation, required, reads(..), case, relation, index, output, linked and naming inputs")?;
+        let reads = set.emit(ident)?;
+        return Ok(quote! {
+            #reads
+            impl ::worth_query_decl::ApprovalCase for #ident {
+                type Output = #output;
+                const NAME: &'static str = #name;
+                const VERSION: u16 = #version;
+                const READS: &'static [::worth_query_decl::Read] = <Self as ::worth_query_decl::WorthReadSet>::READS;
+            }
+        });
+    }
     let subject = attrs
         .take("subject")?
         .map(|e| e.path().cloned())

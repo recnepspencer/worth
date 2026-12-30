@@ -6,10 +6,11 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
         let mut archive = BackupArchive::create(path).unwrap();
         let mut plan = plan();
         plan.max_frames_per_range = 64;
-        let source = Home::<Bank>::open(
+        let source = super::super::program::pricing(Home::<Bank>::builder(
             RamMedia::new(&RamDisk::new()),
             HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])).recent_steps(1),
-        )
+        ))
+        .open()
         .unwrap()
         .0;
         let teller = member(&source, "teller", TELLER);
@@ -47,10 +48,13 @@ fn restore_through_reads_a_transient_blob_after_its_last_history_branch_is_delet
         let coverage = archive.coverage(tip, limits).unwrap();
         let restore = |lsn| {
             let prefix = coverage.select(coverage.at_lsn(lsn).unwrap()).unwrap();
-            Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config())
-                .recovery_source(HOME, plan.request.deployment)
-                .restore_through(prefix)
-                .unwrap()
+            super::super::program::pricing(Home::<Bank>::builder(
+                RamMedia::new(&RamDisk::new()),
+                config(),
+            ))
+            .recovery_source(HOME, plan.request.deployment)
+            .restore_through(prefix)
+            .unwrap()
         };
         let (end, report) = restore(tip.through());
         assert_eq!(report.prefix.blobs, 0);

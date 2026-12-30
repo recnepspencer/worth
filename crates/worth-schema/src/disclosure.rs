@@ -13,7 +13,6 @@
 //! its own cluster reads only its owner's rows, with one range read.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use worth_authz::{
     Ability, Disclosure, FieldAccess, PathEffect, RebacPolicy, RelationKind, Rights, RowRef,
@@ -285,10 +284,9 @@ impl AspectDecl {
     }
 }
 
-/// Only complete disclosure admits a row to the action digest.
+/// Proof of complete subject disclosure, including absent optional fields.
 pub struct ActionSubject {
     row: RowRef,
-    aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
 }
 
 impl ActionSubject {
@@ -296,17 +294,8 @@ impl ActionSubject {
         self.row
     }
 
-    /// Hash exactly the subject admitted by this schema, including presence.
-    pub fn includes(&self, aspect: SchemaAspectId) -> bool {
-        self.aspects
-            .get(&aspect)
-            .is_none_or(|decl| decl.group_slot.is_none())
-    }
-
-    /// Check the declared shape, including absent optional fields, before
-    /// answering any question about the full subject digest.
     pub fn observe(
-        aspects: &Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
+        aspects: &BTreeMap<SchemaAspectId, AspectDecl>,
         disclosure: &Disclosure<'_>,
         row: RowRef,
     ) -> Result<Option<ActionSubject>, Error> {
@@ -323,9 +312,6 @@ impl ActionSubject {
                 return Ok(None);
             }
         }
-        Ok(Some(ActionSubject {
-            row,
-            aspects: Arc::clone(aspects),
-        }))
+        Ok(Some(ActionSubject { row }))
     }
 }

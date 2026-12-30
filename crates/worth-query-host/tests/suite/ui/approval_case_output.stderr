@@ -1,0 +1,48 @@
+error[E0308]: mismatched types
+  --> tests/suite/ui/approval_case_output.rs:40:74
+   |
+40 |     let _ = builder.approval_case::<Release>(|reads, _, _| Ok(reads.case(Other { quantity: 1 })));
+   |                                                                     ---- ^^^^^^^^^^^^^^^^^^^^^ expected `Part`, found `Other`
+   |                                                                     |
+   |                                                                     arguments to this method are incorrect
+   |
+help: the return type of this call is `Other` due to the type of the argument passed
+  --> tests/suite/ui/approval_case_output.rs:40:63
+   |
+40 |     let _ = builder.approval_case::<Release>(|reads, _, _| Ok(reads.case(Other { quantity: 1 })));
+   |                                                               ^^^^^^^^^^^---------------------^
+   |                                                                          |
+   |                                                                          this argument influences the return type of `case`
+note: method defined here
+  --> src/read/memo/approved_case.rs
+   |
+   |     pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
+   |            ^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/approval_case_output.rs:44:59
+   |
+44 |     let _ = builder.approval_case::<Release>(|_, _, _| Ok(Part { quantity: 1 }));
+   |                                                        -- ^^^^^^^^^^^^^^^^^^^^ expected `CaseOutput<'_, Part>`, found `Part`
+   |                                                        |
+   |                                                        arguments to this enum variant are incorrect
+   |
+   = note: expected struct `CaseOutput<'_, Part>`
+              found struct `Part`
+help: the type constructed contains `Part` due to the type of the argument passed
+  --> tests/suite/ui/approval_case_output.rs:44:56
+   |
+44 |     let _ = builder.approval_case::<Release>(|_, _, _| Ok(Part { quantity: 1 }));
+   |                                                        ^^^--------------------^
+   |                                                           |
+   |                                                           this argument influences the type of `Ok`
+note: tuple variant defined here
+  --> $RUST/core/src/result.rs
+
+error: lifetime may not live long enough
+  --> tests/suite/ui/approval_case_output.rs:48:5
+   |
+47 | fn escape(reads: &Confined<'_, Plant>) -> CaseOutput<'static, Part> {
+   |           ----- has type `&Confined<'1, Plant>`
+48 |     reads.case(Part { quantity: 1 })
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'static`

@@ -8,8 +8,8 @@ use crate::{
     authors::authors_of,
     commit::{ActionQuorum, DbRoot, Tx},
     constraints::{action_nonce_key, approval_key, approvals_at, Facts},
-    rows::{ApprovalRow, RowKey, RowSpace, Scope, PRESENCE},
-    schema::{ActionSubject, ApprovalDecl},
+    rows::{ApprovalRow, RowKey},
+    schema::ApprovalDecl,
     view::ReadView,
     Error,
 };
@@ -17,8 +17,7 @@ use worth_authz::{
     ActionApprovalRequest, ApprovalDiscard, ApprovalSubject, Audience, AuthorSet,
     BranchAuthorization, DisclosedField, QuorumProgress, RowRef,
 };
-use worth_id::{derive, BranchId, Derivation, Domain, EntityId, HomeId};
-use worth_value::encode_column;
+use worth_id::{derive, BranchId, Domain, EntityId};
 
 /// A declared action's identity, canonical input and approval rule.
 #[derive(Clone, Copy, Debug)]
@@ -125,49 +124,6 @@ impl ActionPlan {
     fn key(&self, branch: BranchId) -> RowKey {
         approval_key(self.subject(branch), self.name)
     }
-    fn digest(
-        &self,
-        home: HomeId,
-        branch: BranchId,
-        rows: &RowSpace,
-        subject: &ActionSubject,
-        cluster: u64,
-    ) -> Result<[u8; 32], Error> {
-        let entity = subject.row().entity();
-        let presence = RowKey::new(Scope::Branch, cluster, entity, PRESENCE);
-        let bundle = rows
-            .bundle(&presence)?
-            .ok_or(Error::UnknownEntity(entity))?;
-        let mut hash = Derivation::new(Domain::ActionPlan)
-            .framed(b"plan")
-            .fixed(&home.to_bytes())
-            .u64(branch.get())
-            .fixed(&self.input);
-        for (aspect, atom) in bundle.atoms() {
-            // Bind the source fields once, independently of measured indexes.
-            if !subject.includes(aspect) {
-                continue;
-            }
-            let bytes = encode_column(atom.cell())?;
-            hash = hash
-                .fixed(&aspect.get().to_le_bytes())
-                .framed(bytes.as_bytes());
-        }
-        Ok(hash.finish())
-    }
-    fn verify(
-        &self,
-        home: HomeId,
-        branch: BranchId,
-        rows: &RowSpace,
-        (subject, cluster): (ActionSubject, u64),
-        expected: [u8; 32],
-    ) -> Result<RowRef, Error> {
-        if self.digest(home, branch, rows, &subject, cluster)? != expected {
-            return Err(Error::StalePlan);
-        }
-        Ok(subject.row())
-    }
     pub fn subject(&self, branch: BranchId) -> ApprovalSubject {
         ApprovalSubject::Entity {
             branch,
@@ -187,21 +143,14 @@ impl ActionPlan {
 }
 
 impl ReadView {
-    /// Preview the complete stored subject on this one disclosed head.
-    pub fn preview_action(&self, plan: &ActionPlan) -> Result<[u8; 32], Error> {
-        let (subject, cluster) = self
-            .action_subject(plan.subject)?
-            .ok_or(Error::UnknownEntity(plan.subject))?;
-        plan.digest(self.root.home, self.branch, self.rows(), &subject, cluster)
-    }
     /// Suppress other principals before counting whenever the branch
     /// withholds account identities. Even an empty tally is then unknown.
     pub fn entity_progress(
         &self,
-        plan: &ActionPlan,
+        case: &CaseReview,
         expected: [u8; 32],
-        case: Option<&CaseReview>,
     ) -> Result<ApprovalProgress, Error> {
+        let plan = case.action();
         let Some(subject) = self.action_subject(plan.subject)? else {
             return Ok(ApprovalProgress {
                 verdict: GateReadiness::Unknown,
@@ -210,22 +159,14 @@ impl ReadView {
                 discarded: Vec::new(),
             });
         };
-        let (row, current_digest, nonce) = if let Some(case) = case {
-            (subject.0.row(), case.digest(), case.intent())
-        } else {
-            (
-                plan.verify(self.root.home, self.branch, self.rows(), subject, expected)?,
-                expected,
-                expected,
-            )
-        };
+        let row = subject.row();
         let (authors, history) = plan.authors(&self.root, self.branch)?;
         let rules = [(plan.rule.id(), plan.rule.quorum())];
         let mut progress = self.approval_progress(
             plan.key(self.branch),
-            current_digest,
+            case.digest(),
             history,
-            Some(nonce),
+            Some(case.intent()),
             |current| {
                 let request =
                     ActionApprovalRequest::new(self.audience, row, current, &authors, &rules);
@@ -236,9 +177,7 @@ impl ReadView {
                 Ok(progress?)
             },
         )?;
-        if let Some(case) = case {
-            case.explain(self, expected, &mut progress)?;
-        }
+        case.explain(self, expected, &mut progress)?;
         Ok(progress)
     }
     /// Tally only observable candidates. A hidden account cannot change
@@ -310,30 +249,32 @@ impl Tx {
     /// running user writes. Any refusal rolls back the nonce with them.
     pub fn spend_action_approval(
         &mut self,
-        plan: &ActionPlan,
+        case: &CaseReview,
         expected: [u8; 32],
-        case: Option<&CaseReview>,
         proof: Option<&worth_authz::FreshAuthProof>,
+        admission: Option<worth_authz::FreshAuthAdmission>,
     ) -> Result<(), Error> {
         let branch = self.branch;
-        let subject = self.action_subject(plan.subject)?;
-        let (row, nonce) = if let Some(case) = case {
-            case.fence(self, proof)?;
-            (subject.0.row(), case.intent())
-        } else {
-            (
-                plan.verify(self.base.home, branch, self.rows.base(), subject, expected)?,
-                expected,
-            )
-        };
-        self.spend_nonce(action_nonce_key(nonce), Error::ActionPlanSpent)?;
+        let plan = case.action();
+        let row = self.action_subject(plan.subject)?.row();
+        case.fence(self, proof)?;
+        let seal = case.seal(expected)?;
+        if case.requires_step(expected)? {
+            let who = self.audience()?.principal();
+            self.spend_fresh_auth(
+                who,
+                worth_authz::IntentDigest::new(case.intent()),
+                admission.ok_or(Error::StalePlan)?,
+            )?;
+        }
+        self.spend_nonce(action_nonce_key(case.intent()), Error::ActionPlanSpent)?;
         let (candidates, _) =
             self.with_facts(|facts| approvals_at(facts.home_rows(), plan.key(branch), expected))??;
         let quorum = ActionQuorum {
             row,
             rule: plan.rule,
             candidates,
-            case: case.map(|c| c.seal(expected)).transpose()?,
+            case: seal,
             authors: plan.authors(&self.base, branch)?.0,
         };
         self.decide_action_quorum(&quorum)?;
@@ -369,7 +310,7 @@ fn disclosed_discards(
     Ok(told.map(|(shown, (_, why))| (shown, *why)).collect())
 }
 
-impl ActionPlan {
+impl CaseReview {
     /// Decide one vote against the root being published.
     pub fn vote(
         &self,
@@ -377,41 +318,38 @@ impl ActionPlan {
         schema: &crate::Schema,
         actor: Audience,
         expected: [u8; 32],
-        case: Option<&CaseReview>,
     ) -> Result<(RowKey, ApprovalOutcome), Error> {
+        let plan = self.action();
         let branch = actor.branch();
         let approver = actor.principal();
         let auth = BranchAuthorization::all_from(schema.policy().clone());
         let rows = &root.head(branch)?.snapshot.rows;
         let placement = rows
-            .placement(self.subject)?
-            .ok_or(Error::UnknownEntity(self.subject))?;
-        let row = RowRef::new(self.subject, placement.scope);
+            .placement(plan.subject)?
+            .ok_or(Error::UnknownEntity(plan.subject))?;
+        let row = RowRef::new(plan.subject, placement.scope);
         let facts = Facts::new(&root.home_rows, rows);
-        let rule = (self.rule.id(), self.rule.quorum());
+        let rule = (plan.rule.id(), plan.rule.quorum());
         let eligible = schema
             .require_action_subject(&facts, actor, row)
             .and_then(|subject| {
                 auth.authorize_action_approval(&facts, actor, subject.row(), rule)?;
-                Ok((subject, placement.cluster))
+                Ok(subject.row())
             });
         facts.settle()?;
-        let (row, nonce) = if let Some(case) = case {
-            case.check_vote(root, actor, schema, expected)?;
-            (eligible?.0.row(), case.intent())
-        } else {
-            (
-                self.verify(root.home, branch, rows, eligible?, expected)?,
-                expected,
-            )
-        };
-        if root.home_rows.get(&action_nonce_key(nonce))?.is_some() {
+        let row = eligible?;
+        self.check_vote(root, actor, schema, expected)?;
+        if root
+            .home_rows
+            .get(&action_nonce_key(self.intent()))?
+            .is_some()
+        {
             return Err(Error::ActionPlanSpent);
         }
         // Only this vote can influence the receipt, even when the
         // principal cannot read any other account.
-        let key = self.key(branch).with_item(approver);
-        let (authors, _) = self.authors(root, branch)?;
+        let key = plan.key(branch).with_item(approver);
+        let (authors, _) = plan.authors(root, branch)?;
         let votes = [approver];
         let rules = [rule];
         let request = ActionApprovalRequest::new(actor, row, &votes, &authors, &rules);

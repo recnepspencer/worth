@@ -69,11 +69,11 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
     let coverage = dst.coverage(tip, limits).unwrap();
     let point = coverage.at_lsn(lsn).unwrap();
     let verified = coverage.select(point).unwrap();
-    let builder = Home::<Bank>::directory(
+    let builder = super::program::pricing(Home::<Bank>::directory(
         path.with_extension("absent"),
         DirectoryMode::ExistingOnly,
         config(Arc::new(Wall(AtomicI64::new(0)))),
-    );
+    ));
     let wrong = builder.installed_release([4; 32]).unwrap();
     assert!(verified.inspect(&wrong, limits).is_err());
     let release = builder.installed_release([3; 32]).unwrap();
@@ -132,7 +132,11 @@ fn inspect(path: &Path, lsn: u64, head: CommitId, stage: &str) {
             Arc::new(Wall(AtomicI64::new(0))),
             CursorKey::new([8; 32]),
         );
-        let builder = Home::<Bank>::directory(&path, DirectoryMode::CreateOnly, config);
+        let builder = super::program::pricing(Home::<Bank>::directory(
+            &path,
+            DirectoryMode::CreateOnly,
+            config,
+        ));
         (builder.recovery_source(HOME, [3; 32]), path)
     };
     let (builder, _) = child(stage);
@@ -199,10 +203,13 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
     }
     in_directory("archive-bank", |source| {
         let wall = Arc::new(Wall(AtomicI64::new(100)));
-        let (home, _) =
-            Home::<Bank>::directory(source, DirectoryMode::CreateOnly, config(wall.clone()))
-                .open()
-                .unwrap();
+        let (home, _) = super::program::pricing(Home::<Bank>::directory(
+            source,
+            DirectoryMode::CreateOnly,
+            config(wall.clone()),
+        ))
+        .open()
+        .unwrap();
         let teller = member(&home, "teller", TELLER);
         let clerk = member(&home, "clerk", CLERK);
         let hub = open_hub(&teller);

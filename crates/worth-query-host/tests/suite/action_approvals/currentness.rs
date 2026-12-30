@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use worth_query_host::{
     Ability, Acted, ActionPlan, ApprovalDiscard, CursorKey, Error, GateReadiness, Grant,
-    GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Rights, Run, Timestamp, MAIN,
+    GrantTarget, HomeConfig, RamDisk, RefusalKind, Rights, Run, Timestamp, MAIN,
 };
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
@@ -96,7 +96,11 @@ fn a_concurrent_edit_of_another_subject_field_invalidates_the_attempt() {
             }
             w.set(r.eco, Eco::RELEASED, input.revision)
         });
-    assert_eq!(outcome.unwrap_err().kind(), RefusalKind::StalePlan);
+    assert!(matches!(outcome, Err(Error::HeadMoved { branch: MAIN })));
+    assert_eq!(
+        r.release(Run::Fresh).unwrap_err().kind(),
+        RefusalKind::StalePlan
+    );
     assert_eq!(calls, 1);
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
 }
@@ -105,7 +109,7 @@ fn a_concurrent_edit_of_another_subject_field_invalidates_the_attempt() {
 fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
     let clock = clock();
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
-    let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let home = super::configured(&RamDisk::new(), config);
     let r = Review::on(home);
     r.revoke();
     let governance = r.home.governance();
@@ -204,12 +208,11 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
             .remove(0)
             .1
     );
+    let changed = r.author.approval_readiness(plan.proposal()).unwrap();
+    assert_eq!(changed.approvals[0].1.verdict, GateReadiness::Unknown);
     assert_eq!(
-        r.author
-            .approval_readiness(plan.proposal())
-            .unwrap_err()
-            .kind(),
-        RefusalKind::StalePlan
+        changed.approvals[0].1.reason,
+        Some(worth_query_host::ReadinessReason::CaseUnavailable)
     );
 }
 
@@ -244,7 +247,7 @@ fn execution_on_a_partially_visible_subject_matches_an_absent_subject() {
 fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
     let clock = clock();
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
-    let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), config).unwrap();
+    let home = super::configured(&RamDisk::new(), config);
     let r = Review::on(home);
     let (subject, _) = r
         .author
@@ -283,9 +286,9 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         clock.advance(Duration::from_secs(10)).unwrap();
         Ok(())
     });
+    assert!(matches!(outcome, Ok(Acted::Withheld)), "{outcome:?}");
     assert!(
-        matches!(outcome, Err(Error::NotFound(row)) if row == id),
-        "{outcome:?}"
+        matches!(actor.act_approved(Run::Fresh, &plan, None, |_, _| Ok(())), Err(Error::NotFound(row)) if row == id)
     );
     r.author
         .act_approved(Run::Fresh, &plan, None, |_, _| Ok(()))

@@ -86,18 +86,19 @@ pub use summary::validate_summary;
 
 pub use decl::{
     __Emission, admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader,
-    AllOpen, Answer, ApprovalRule, ApprovalTrigger, Authored, BranchPattern, BranchRead,
-    BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith, EffectDecl, EffectPosture,
-    Emits, Emitted, EntityDecl, Evaluation, Expiring, ExtractFn, ExtractorDecl, Formula,
-    FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl, IndexKind, KeyDecl, KeyLife,
-    Latest, LinkedInput, ManualCondition, MemoFootprint, NameField, NamedRef, OneOfDecl, Openness,
-    OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent, ProducerDecl, QueryAuthority,
-    QueryDecl, QueryParam, RankOrder, ReachDecl, Read, Reads, RecordAccess, RecordDecl,
-    RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SplitsWith,
-    TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
-    WorthEntity, WorthExtractor, WorthIndex, WorthLink, WorthNamingScheme, WorthOwned,
-    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
-    WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes, WritesField,
+    AllOpen, Answer, ApprovalCase, ApprovalRule, ApprovalTrigger, Approves, Authored,
+    BranchPattern, BranchRead, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
+    EffectDecl, EffectPosture, Emits, Emitted, EntityDecl, Evaluation, Expiring, ExtractFn,
+    ExtractorDecl, Formula, FormulaRead, FormulaRefusal, IdentifiableRelation, IndexDecl,
+    IndexKind, KeyDecl, KeyLife, Latest, LinkedInput, ManualCondition, MemoFootprint, NameField,
+    NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp, Permanent,
+    ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder, ReachDecl, Read, Reads,
+    RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl, Reproducibility,
+    Reviewed, RowScope, SplitsWith, TopologicalRank, UniqueDecl, WorthAbilities, WorthAction,
+    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink,
+    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
+    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WritableField, Writes,
+    WritesField,
 };
 pub use error::Error;
 pub use field::{

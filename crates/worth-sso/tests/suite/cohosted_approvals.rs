@@ -32,7 +32,7 @@ const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
 };
 
 #[derive(WorthAction)]
-#[worth(action = "review.release", writes(Part), quorum = TEAMS)]
+#[worth(action = "review.release", writes(Part), branch_quorum = TEAMS)]
 pub struct Release {}
 
 pub struct Review;

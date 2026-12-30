@@ -40,7 +40,7 @@ impl<'a> ActionRun<'a> {
     /// `subject`, then its step-up with `proof` for `intent` on `subject`. A keyed run is
     /// admitted before its receipt replays, so a revoked ability replays nothing.
     pub(crate) fn admit(
-        core: &Core,
+        core: &Arc<Core>,
         (branch, actor): (BranchId, Reader),
         (decl, subject, intent): (ActionDecl, EntityId, IntentDigest),
         proof: Option<&'a FreshAuthProof>,
@@ -80,7 +80,7 @@ impl<'a> ActionRun<'a> {
             return Ok(run);
         }
         let view = core.open_view(branch, actor, None)?.view;
-        if matches!(mode, Run::Keyed { .. }) {
+        if mode != Run::Fresh {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
@@ -90,18 +90,45 @@ impl<'a> ActionRun<'a> {
         let admission = match decl.fresh_auth_policy() {
             None => None,
             Some(_) => {
-                let policy = (core.config.action_policy(decl.name()))
-                    .ok_or(Error::StepUpRequired(subject))?;
                 let needed = Rights::NONE.with(decl.required_ability().unwrap_or(Ability::Write));
-                let step = StepUp {
-                    policy,
-                    intent,
-                    needed,
+                let admission = match core.config.action_policy(decl.name()) {
+                    Some(policy) => match view.step_up(
+                        subject,
+                        StepUp {
+                            policy,
+                            intent,
+                            needed,
+                        },
+                        proof,
+                    )? {
+                        FreshAuthDecision::Allowed(admission) => Some(admission),
+                        FreshAuthDecision::Denied(_) => None,
+                    },
+                    None => None,
                 };
-                match view.step_up(subject, step, proof)? {
-                    FreshAuthDecision::Allowed(admission) => Some(admission),
-                    FreshAuthDecision::Denied(_) => return Err(Error::StepUpRequired(subject)),
+                if admission.is_none() {
+                    if let Some(plan) = approved
+                        && let Some(case) = core.rel.reviewed_case(plan)?
+                    {
+                        core.release_after(ReleaseFence::Views(&[&view]), None, || {
+                            let answered = match mode {
+                                Run::Fresh => false,
+                                Run::Keyed { key, request } => core.rel.answered_action(
+                                    branch,
+                                    actor,
+                                    key.raw(),
+                                    case.action()
+                                        .keyed_request(request, plan.digest().to_bytes()),
+                                    key.issued(),
+                                    run.required(),
+                                )?,
+                            };
+                            case.check_challenge(answered, || core.refresh_case(&view, case, false))
+                        })?;
+                    }
+                    return Err(Error::StepUpRequired(subject));
                 }
+                admission
             }
         };
         Ok(Self {

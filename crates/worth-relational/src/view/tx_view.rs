@@ -125,10 +125,7 @@ impl Tx {
 
     /// Fence the placement, disclosure facts and all stored aspects of the
     /// committed subject, including aspects the action itself never writes.
-    pub(crate) fn action_subject(
-        &mut self,
-        entity: EntityId,
-    ) -> Result<(ActionSubject, u64), Error> {
+    pub(crate) fn action_subject(&mut self, entity: EntityId) -> Result<ActionSubject, Error> {
         // An absent subject discloses exactly as a hidden one does.
         self.rows.note_disclosure();
         let directory = self
@@ -141,7 +138,7 @@ impl Tx {
         let cluster = placement.cluster;
         self.rows
             .note_range_read(&RowKey::entity_range(Scope::Branch, cluster, entity))?;
-        Ok((subject, cluster))
+        Ok(subject)
     }
 
     /// Disclosure is time-sensitive and is decided again at seal.

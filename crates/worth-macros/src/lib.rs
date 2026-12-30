@@ -157,7 +157,9 @@ pub fn worth_record(input: TokenStream) -> TokenStream {
     emit(record::derive(parse_macro_input!(input as DeriveInput)))
 }
 
-/// A typed action and the rows it writes.
+/// A typed action and the rows it writes. Entity approvals pair
+/// `quorum = RULE` with `approves = CaseProducer`. A contribution
+/// reviewed for publication uses `branch_quorum = RULE`.
 #[proc_macro_derive(WorthAction, attributes(worth))]
 pub fn worth_action(input: TokenStream) -> TokenStream {
     emit(action::derive(parse_macro_input!(input as DeriveInput)))
@@ -178,6 +180,8 @@ pub fn worth_query(input: TokenStream) -> TokenStream {
 
 /// Declare a settled producer with `subject = E`, or choose an evaluation
 /// mode for a demand producer.
+/// A case producer names its typed row with `case = Row` and declares
+/// `evaluation = fresh`, `required` and its `reads(...)`.
 #[proc_macro_derive(WorthProducer, attributes(worth))]
 pub fn worth_producer(input: TokenStream) -> TokenStream {
     emit(producer::derive(parse_macro_input!(input as DeriveInput)))

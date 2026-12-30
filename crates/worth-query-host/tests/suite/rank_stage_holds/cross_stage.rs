@@ -43,7 +43,7 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.sign", writes(Frame), quorum = REVIEW)]
+#[worth(action = "rigging.sign", writes(Frame), branch_quorum = REVIEW)]
 pub struct Sign {}
 
 #[derive(WorthProducer)]

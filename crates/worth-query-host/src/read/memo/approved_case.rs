@@ -15,20 +15,63 @@ pub struct AnswerRef {
     deadline: Option<Timestamp>,
 }
 
-/// A typed case row and the ordered answers it relies on.
-pub struct CaseOutput<C> {
+/// A case row bound to the producing call with all its ordered references.
+/// Only the confined reader for this evaluation can issue the output.
+pub struct CaseOutput<'read, C> {
     row: C,
     answers: Vec<AnswerRef>,
+    read: std::marker::PhantomData<&'read Call>,
 }
 
-impl<C: WorthEntity> CaseOutput<C> {
-    pub fn new(row: C) -> Self {
-        Self {
+impl<'read, P> Confined<'read, P> {
+    /// Seal the typed projection for this call. Attach issued answers
+    /// with [`CaseOutput::answer`] before returning it to the host.
+    ///
+    /// ```
+    /// use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef,
+    ///     QuorumExpr, RebacPolicy, WorthAction, WorthProducer, WorthSchema};
+    /// use worth_query_host::{Error, HomeBuilder};
+    ///
+    /// #[derive(WorthSchema)]
+    /// #[worth(entity = "shop.item")]
+    /// pub struct Item { price: i64, note: u64 }
+    /// #[derive(WorthSchema)]
+    /// #[worth(entity = "shop.quote")]
+    /// pub struct Quote { price: i64 }
+    /// #[derive(WorthProducer)]
+    /// #[worth(producer = "shop.quote_of", required, evaluation = fresh, reads(Item::PRICE), case = Quote)]
+    /// pub struct QuoteOf;
+    /// const ONE: QuorumExpr = QuorumExpr::AtLeast {
+    ///     count: std::num::NonZeroU8::MIN,
+    ///     ability: Ability::Approve,
+    ///     distinct_from_authors: true,
+    /// };
+    /// #[derive(WorthAction)]
+    /// #[worth(action = "shop.sell", writes(Item), quorum = ONE, approves = QuoteOf)]
+    /// pub struct Sell {}
+    /// worth_program! {
+    ///     pub struct Shop;
+    ///     name: "shop", entities: [Item], actions: [Sell],
+    ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    /// }
+    /// fn install(builder: HomeBuilder<Shop>) -> HomeBuilder<Shop> {
+    ///     builder.approval_case::<Sell>(|reads, id, _| {
+    ///         let price = reads.field(EntityRef::new(id)?, Item::PRICE)?
+    ///             .present().ok_or(Error::NotFound(id))?;
+    ///         Ok(reads.case(Quote { price }))
+    ///     })
+    /// }
+    /// ```
+    pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
+        CaseOutput {
             row,
             answers: Vec::new(),
+            read: std::marker::PhantomData,
         }
     }
+}
 
+impl<C> CaseOutput<'_, C> {
     #[must_use]
     pub fn answer(mut self, answer: AnswerRef) -> Self {
         self.answers.push(answer);
@@ -52,7 +95,10 @@ impl<P> PinnedSnapshot<P> {
         action: ActionPlan,
         input: &[Option<Value>],
         check: bool,
-        produce: impl Fn(&Confined<'_, P>, EntityId) -> Result<CaseOutput<C>, Error>,
+        produce: impl for<'read> Fn(
+            &Confined<'read, P>,
+            EntityId,
+        ) -> Result<CaseOutput<'read, C>, Error>,
     ) -> Result<CaseReview, Error> {
         let pinned = self.pinned()?;
         let disclosure = MemoDisclosure::capture(pinned)?;

@@ -116,11 +116,11 @@ fn checkpoint_drill_restores_governed_history_and_stays_inert_after_cold_open() 
             let later = clock();
             later.advance(Duration::from_secs(30)).unwrap();
             let calls = calls.clone();
-            Home::<Bank>::directory(
+            super::program::pricing(Home::<Bank>::directory(
                 &child,
                 mode,
                 HomeConfig::new(CHILD, later, CursorKey::new([9; 32])),
-            )
+            ))
             .on_schedule::<Teller>(move |_, _| {
                 calls.fetch_add(1, Ordering::SeqCst);
                 Ok(())
@@ -230,9 +230,10 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
             (CHILD, request.deployment),
         ] {
             let disk = RamDisk::new();
-            let result = Home::<Bank>::builder(RamMedia::new(&disk), config())
-                .recovery_source(parent, deployment)
-                .restore_isolated(verified());
+            let result =
+                super::program::pricing(Home::<Bank>::builder(RamMedia::new(&disk), config()))
+                    .recovery_source(parent, deployment)
+                    .restore_isolated(verified());
             let error = result.err().unwrap();
             if parent == CHILD {
                 assert!(
@@ -258,12 +259,13 @@ fn isolated_seed_refuses_wrong_inputs_and_interrupted_checkpoints() {
                 &disk,
                 FaultPlan::crash_at(MediaOp::AtomicReplace, nth, effect),
             );
-            let result = Home::<Bank>::builder(media, config())
+            let result = super::program::pricing(Home::<Bank>::builder(media, config()))
                 .recovery_source(HOME, request.deployment)
                 .restore_isolated(verified());
             assert!(result.is_err());
             assert_eq!(disk.crashes(), 1);
-            let open = || Home::<Bank>::builder(RamMedia::new(&disk), config());
+            let open =
+                || super::program::pricing(Home::<Bank>::builder(RamMedia::new(&disk), config()));
             assert!(open().open().is_err());
             let reopened = open()
                 .recovery_source(HOME, request.deployment)
@@ -303,10 +305,13 @@ fn isolated_backup_and_restore_are_quiet_for_hidden_edit_twins() {
             let mut archive = BackupArchive::create(path).unwrap();
             let request = plan().request;
             let receipt = source.storage().backup(&mut archive, request).unwrap();
-            let (child, _) = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config())
-                .recovery_source(HOME, request.deployment)
-                .restore_isolated(archive.verify(receipt.id, request.limits).unwrap())
-                .unwrap();
+            let (child, _) = super::program::pricing(Home::<Bank>::builder(
+                RamMedia::new(&RamDisk::new()),
+                config(),
+            ))
+            .recovery_source(HOME, request.deployment)
+            .restore_isolated(archive.verify(receipt.id, request.limits).unwrap())
+            .unwrap();
             assert_eq!(
                 child
                     .inspect(clerk.principal())
@@ -344,10 +349,10 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
         let chain = archive.coverage(tip, plan.request.limits).unwrap();
         let point = chain.at_lsn(base.cut.through + 1).unwrap();
         assert!(tip.through() > point.lsn());
-        let release = Home::<Bank>::builder(
+        let release = super::program::pricing(Home::<Bank>::builder(
             RamMedia::new(&RamDisk::new()),
             HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
-        )
+        ))
         .installed_release(plan.request.deployment)
         .unwrap();
         let prefix = chain.select(point).unwrap();
@@ -360,7 +365,7 @@ fn speculative_archive_point_is_inspectable_but_never_advanced_by_restore() {
         );
         let disk = RamDisk::new();
         let builder = || {
-            Home::<Bank>::builder(RamMedia::new(&disk), config())
+            super::program::pricing(Home::<Bank>::builder(RamMedia::new(&disk), config()))
                 .recovery_source(HOME, plan.request.deployment)
         };
         assert!(

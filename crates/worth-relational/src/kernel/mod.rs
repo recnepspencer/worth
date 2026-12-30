@@ -52,7 +52,7 @@ pub(crate) use answer_line::{
     checked_prefix, line_epoch, line_origin, line_seals, line_step, line_verdict, line_write,
     LineEpoch, LineOrigin,
 };
-pub(crate) use approved_case::{admit_case, case_frames, case_principal};
+pub(crate) use approved_case::{admit_case, case_frames, case_principal, case_step, CaseStep};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use cohort_close::{
     after_close, contested_claim, first_pending, handoff_waits, pool_waits, CloseStep,

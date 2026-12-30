@@ -81,16 +81,13 @@ impl Home {
             let actor = Audience::new(approver, target, at);
             limits.grant(root, actor)?;
             let (key, vote) = match (&proposal.operation, subject) {
-                (Operation::Action(action, case), ApprovalSubject::Entity { .. }) => {
-                    if let Some(case) = case {
-                        limits.retain(case.deadline());
-                    }
-                    action.vote(
+                (Operation::Action(case), ApprovalSubject::Entity { .. }) => {
+                    limits.retain(case.deadline());
+                    case.vote(
                         root,
                         self.schema(),
                         actor.with_purpose(reader.purpose()),
                         expected.to_bytes(),
-                        case.as_deref(),
                     )?
                 }
                 (
@@ -166,13 +163,14 @@ impl ApprovalProposal {
         &self,
         view: &worth_relational::ReadView,
     ) -> Result<crate::ApprovalReadiness, Error> {
-        let Operation::Action(action, case) = &self.operation else {
+        let Operation::Action(case) = &self.operation else {
             return Err(Error::StalePlan);
         };
         if self.subject().target() != view.branch() {
             return Err(Error::StalePlan);
         }
-        let progress = view.entity_progress(action, self.digest().to_bytes(), case.as_deref())?;
+        let action = case.action();
+        let progress = view.entity_progress(case, self.digest().to_bytes())?;
         Ok(crate::ApprovalReadiness {
             approvals: vec![(action.rule().id(), progress)],
             require_fresh_auth: action.requires_fresh_auth(),
