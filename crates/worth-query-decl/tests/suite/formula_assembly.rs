@@ -4,8 +4,8 @@
 //! never itself; each refusal names the declaration at fault.
 
 use worth_query_decl::{
-    Counter, Decimal, EntityRef, Error, FieldShape, FieldType, FormulaField, ProgramDecl,
-    ProgramParts, TypeFingerprint, Value, WorthEntity, WorthSchema,
+    Counter, Decimal, EntityRef, Error, FormulaField, ProgramDecl, ProgramParts, WorthEntity,
+    WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -105,60 +105,37 @@ pub struct Tally {
     pub visits: Counter,
 }
 
-struct Units<const MIN: u16 = 0>(i64);
-
-impl<const MIN: u16> worth_query_decl::__DerivedFieldMarker for Units<MIN> {}
-impl<const MIN: u16> FieldType for Units<MIN> {
-    const SHAPE: FieldShape = i64::SHAPE;
-    const IDENTITY: TypeFingerprint =
-        TypeFingerprint::__derived_new("formula.units", 1).__derived_variant(MIN, "minimum");
-
-    fn to_value(self) -> Result<Value, Error> {
-        self.0.to_value()
-    }
-
-    fn from_value(value: &Value) -> Result<Self, Error> {
-        let units = i64::from_value(value)?;
-        if units < i64::from(MIN) {
-            return Err(worth_query_decl::ValueError::OutOfRange { what: "units" }.into());
-        }
-        Ok(Self(units))
-    }
-}
-
 #[derive(WorthSchema)]
 #[worth(entity = "formula.stock")]
 struct Stock {
     count: i64,
     #[worth(derived = "count * 2")]
-    doubled: Units,
+    doubled: i32,
 }
 
 #[test]
-fn derived_custom_fields_need_no_default_for_literals_or_generated_inputs() {
+fn derived_narrow_integers_have_a_zero_placeholder() {
     let literal = Stock {
         count: 7,
-        doubled: Units(14),
+        doubled: 14,
     };
     let built = NewStock { count: 7 }.build().unwrap();
-    assert_eq!((literal.count, literal.doubled.0), (7, 14));
-    assert_eq!((built.count, built.doubled.0), (7, 0));
+    assert_eq!((literal.count, literal.doubled), (7, 14));
+    assert_eq!((built.count, built.doubled), (7, 0));
 }
 
 #[test]
-fn a_custom_field_can_refuse_the_placeholder_without_panicking() {
+fn a_non_numeric_derived_field_refuses_the_placeholder_without_panicking() {
     #[derive(WorthSchema)]
     #[worth(entity = "formula.package")]
     struct Package {
         count: i64,
         #[worth(derived = "count + 1")]
-        size: Units<1>,
+        size: worth_query_decl::CivilDate,
     }
     assert!(matches!(
         NewPackage { count: 7 }.build(),
-        Err(Error::Value(worth_query_decl::ValueError::OutOfRange {
-            what: "units"
-        }))
+        Err(Error::InvalidDeclaration { .. })
     ));
 }
 

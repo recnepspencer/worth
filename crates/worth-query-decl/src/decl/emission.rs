@@ -23,4 +23,5 @@ pub struct KeyDecl {
 // v2-guard: law-trait
 pub trait __Emission: WorthRow {
     type Allowed;
+    const ADDRESSABLE: bool = false;
 }

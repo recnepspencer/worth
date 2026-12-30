@@ -33,9 +33,9 @@ pub struct Attachment {
 #[derive(Debug, WorthSchema)]
 #[worth(entity = "acme.invite")]
 pub struct Invite {
-    #[worth(no_refs)]
+    #[worth(weak_ref = "imported calendar references have no live targets")]
     pub ics: RawIcs,
-    #[worth(no_refs)]
+    #[worth(weak_ref = "imported calendar references have no live targets")]
     pub note: Option<WideIcs>,
     pub sequence: u32,
 }

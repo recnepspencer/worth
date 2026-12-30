@@ -119,6 +119,36 @@ impl IndexDecl {
         self.kind
     }
 
+    /// Index probes observe the projected keys even on a miss.
+    pub fn labels_declared(&self, row: &[FieldDecl], labels: &[crate::FieldId]) -> bool {
+        let allowed = |i: u16| {
+            !row.get(usize::from(i))
+                .is_some_and(FieldDecl::contains_label)
+                || labels.contains(&crate::FieldId::new(self.on, i))
+        };
+        match self.kind {
+            IndexKind::Ordered { fields } => fields.iter().copied().all(allowed),
+            IndexKind::Bm25 { fields, rank, .. } => {
+                fields.iter().copied().all(allowed)
+                    && match rank {
+                        RankOrder::Relevance => true,
+                        RankOrder::RelevanceThen { field } => allowed(field),
+                    }
+            }
+            IndexKind::Interval { start, end } => allowed(start) && allowed(end),
+            IndexKind::Each { field, .. } | IndexKind::Postings { field, .. } => allowed(field),
+            IndexKind::Spatial { field, partition } => {
+                allowed(field) && partition.is_none_or(allowed)
+            }
+            IndexKind::GroupSum {
+                owner,
+                bucket,
+                amount,
+                ..
+            } => allowed(owner) && allowed(bucket) && allowed(amount),
+        }
+    }
+
     /// The leading key usable for ordered reads across all audiences.
     pub fn open_leading_key(&self, row: &[FieldDecl]) -> Option<usize> {
         let IndexKind::Ordered { fields } = self.kind else {

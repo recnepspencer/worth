@@ -74,6 +74,8 @@ pub struct ProducerDecl {
     /// Tells apart types that encode alike. It holds for this process and
     /// is never stored.
     output_type: TypeId,
+    pub(crate) structural_output: bool,
+    labels: &'static [FieldId],
     reads: &'static [&'static str],
     pub(super) linked: &'static [LinkedInput],
     // Const builders share their previous declaration, allowing any number
@@ -105,6 +107,8 @@ impl ProducerDecl {
             evaluation,
             output: T::FINGERPRINT,
             output_type: TypeId::of::<T>(),
+            structural_output: false,
+            labels: &[],
             reads: &[],
             linked: &[],
             emission: None,
@@ -121,6 +125,22 @@ impl ProducerDecl {
             reproducibility: Reproducibility::Exact,
             fresh_occurrence: false,
         }
+    }
+
+    #[doc(hidden)]
+    pub const fn __derived_output(self, structural_output: bool) -> Self {
+        Self {
+            structural_output,
+            ..self
+        }
+    }
+
+    pub const fn labels(self, labels: &'static [FieldId]) -> Self {
+        Self { labels, ..self }
+    }
+
+    pub const fn label_fields(&self) -> &'static [FieldId] {
+        self.labels
     }
 
     /// Declares how reproducible the output is; only fresh producers reach

@@ -6,7 +6,7 @@ use worth_query_decl::{
 };
 pub use worth_query_decl::{BoundedString, EntityRef};
 #[derive(WorthSchema)]
-#[worth(entity = "bank.customer")]
+#[worth(entity = "bank.customer", structural)]
 pub struct Customer {
     pub number: i64,
 }
@@ -28,7 +28,7 @@ pub struct Account {
 pub struct BackedBy;
 
 #[derive(Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "bank.document")]
+#[worth(namespace = "bank.document", structural)]
 pub struct Document {
     pub pages: u32,
 }

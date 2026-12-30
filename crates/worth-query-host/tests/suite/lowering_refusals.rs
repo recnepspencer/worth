@@ -60,3 +60,59 @@ fn plain_and_splittable_entity_naming_schemes_open() {
     open::<Split>().expect("a declared typed split opens");
     open::<Plain>().expect("a scheme the host enforces opens");
 }
+
+#[test]
+fn structural_closure_names_the_full_path_to_an_ordinary_input() {
+    use worth_query_decl::{EntityRef, ProgramDecl, ProgramParts, WorthEntity, WorthProducer};
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.list", structural)]
+    struct List {
+        count: u64,
+    }
+    #[derive(WorthSchema)]
+    #[worth(entity="stock.line", disclosed_with=List)]
+    struct Line {
+        list: EntityRef<List>,
+    }
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.project",evaluation=fresh,reads(Line,Face),output=u64)]
+    struct Project;
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.sum",evaluation=fresh,reads(Line),output=u64)]
+    struct Sum;
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.raw",evaluation=fresh,reads(Line),output=String)]
+    struct Raw;
+    let parts = ProgramParts::new().entities(&[Line::ENTITY, Face::ENTITY, List::ENTITY]);
+    let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));
+    assemble(&[Sum::PRODUCER]).unwrap();
+    let error = assemble(&[Project::PRODUCER]).unwrap_err().to_string();
+    assert!(
+        error.contains("stock.list -> stock.line -> stock.project -> lower.face"),
+        "{error}"
+    );
+    let error = assemble(&[Raw::PRODUCER]).unwrap_err().to_string();
+    assert!(
+        error.contains("stock.list -> stock.line -> stock.raw")
+            && error.contains("producer output"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_label_never_addresses_an_owned_child() {
+    use worth_query_decl::{Label, ProgramDecl, ProgramParts, WorthEntity};
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.child", owned_by = Face, key = title)]
+    struct Child {
+        title: Label<16>,
+    }
+    let parts = ProgramParts::new().entities(&[Face::ENTITY, Child::ENTITY]);
+    let error = ProgramDecl::assemble("stock", 1, &parts)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("a display label cannot address an owned child"),
+        "{error}"
+    );
+}

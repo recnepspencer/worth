@@ -1,0 +1,5 @@
+error: unknown key `no_refs`; this derive accepts: sensitive, capability = Abilities::Variant, merge = "lww" | "additive_set" | "prefer_richer", manual, manual_when = "expression", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, public_projection, derived = "expression"
+ --> tests/suite/ui/structural_no_refs.rs:5:13
+  |
+5 |     #[worth(no_refs)]
+  |             ^^^^^^^

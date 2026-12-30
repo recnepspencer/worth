@@ -1,0 +1,5 @@
+error: labels(Entity::FIELD) requires fields and cannot be combined with targets(...)
+ --> tests/suite/ui/label_reader_targets.rs:7:22
+  |
+7 |         reads(List), labels(List::TITLE), targets(List))]
+  |                      ^^^^^^

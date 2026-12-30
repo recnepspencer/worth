@@ -18,6 +18,7 @@ impl WorthRow for Label {
     }
 }
 impl WorthEntity for Label {
+    type Profile = worth_query_decl::Ordinary;
     type Origin = worth_query_decl::Authored;
     const ENTITY: EntityDecl = Customer::ENTITY.fields(Self::FIELDS);
     type View = bool;

@@ -375,3 +375,16 @@ fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages
         .producers(&[FIRST, LATER]);
     refused_as(&STAGES, "store.later", "settled producer");
 }
+
+#[test]
+fn a_display_label_cannot_form_part_of_a_record_address() {
+    use worth_query_decl::Label;
+    #[derive(WorthRecord)]
+    #[worth(record = "store.badge", key(rank, title))]
+    struct Badge {
+        rank: u32,
+        title: Label<20>,
+    }
+    const BADGE: ProgramParts = ProgramParts::new().records(&[Badge::RECORD]);
+    refused_as(&BADGE, "store.badge", "display label");
+}
