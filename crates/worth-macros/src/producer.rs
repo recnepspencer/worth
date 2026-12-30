@@ -8,7 +8,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "producer, version, evaluation, output, reads(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), targets(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
+const KEYS: &str = "producer, version, evaluation, output, reads(..), labels(..), linked(Relation, Target::FIELD), linked(Relation, Back, Source::FIELD), linked_keyed(Relation, Child::FIELD), emits(..), targets(..), memo(..), required, rank, owner, footprint, reads_earlier(..), uses(..), uses_earlier(..), departing, coupled(..), reproducibility, require_fresh_occurrence";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
@@ -86,6 +86,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
             .reads(&[#(<#reads as ::worth_query_decl::WorthRow>::ROW_NAME,)* #(<#earlier as ::worth_query_decl::WorthRow>::ROW_NAME),*])
     };
+    let labels = attrs.take("labels")?;
+    let reads_labels = labels.is_some();
+    if let Some(entry) = labels {
+        let fields = entry.names()?;
+        if fields.is_empty() || attrs.has("targets") {
+            return Err(Error::new(
+                entry.span(),
+                "labels(Entity::FIELD) requires fields and cannot be combined with targets(...)",
+            ));
+        }
+        decl.extend(quote!(.labels(&[#(#fields.id()),*])));
+    }
+    decl.extend(quote!{.__derived_output(const {
+        use ::worth_query_decl::__DerivedFallback as _;
+        ::worth_query_decl::__DerivedProbe::<#output>::STRUCTURAL
+            && ::core::matches!(::worth_query_decl::__DerivedProbe::<#output>::LAYOUT.references, ::worth_query_decl::References::None)
+    })});
     let mut linked = attrs.linked(true)?;
     for entry in attrs.take_all("linked_keyed") {
         let args = entry.names()?;
@@ -192,6 +209,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|entry| entry.names())
         .transpose()?
         .unwrap_or_default();
+    let label_checks = reads_labels.then(|| emits.iter().map(|row| {
+        use syn::spanned::Spanned;
+        quote::quote_spanned!(row.span()=> const _: () = ::core::assert!(!<#row as ::worth_query_decl::__Emission>::ADDRESSABLE, "a labels reader cannot emit an emitted_key row");)
+    }).collect::<TokenStream>());
     decl.extend(quote!(#(.emits::<#emits>())*));
     let targets = attrs
         .take("targets")?
@@ -216,6 +237,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #binding
         #(impl ::worth_query_decl::Targets<#permissions> for #ident {})*
+        #label_checks
         #check_memo
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*
         impl ::worth_query_decl::WorthProducer for #ident {

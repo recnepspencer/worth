@@ -24,6 +24,7 @@ mod policy;
 mod references;
 mod settled;
 mod storage;
+mod structural;
 mod tables;
 mod uses;
 mod whole_rows;

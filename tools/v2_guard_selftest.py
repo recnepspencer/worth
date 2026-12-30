@@ -37,6 +37,8 @@ edge_cases = [
 ] + [("transitive runtime", "Cargo.lock", 'name = "worth-id"\nversion = "0.1.0"\ndependencies = [',
       'name = "worth-id"\nversion = "0.1.0"\ndependencies = [\n "rustls",', "aws-lc-rs is forbidden")]
 cases = edge_cases + [
+ ("derive-only storage", "packages/bank-program/src/lib.rs", "use worth_query_decl::{",
+  "use worth_query_decl::__DerivedFieldMarker as Forge;\nuse worth_query_decl::{", "storage admission markers are derive-only"),
  ("binary-only transport", "crates/worth-net/Cargo.toml", "worth-http.workspace = true",
   'worth-http = { workspace = true, features = ["http"] }', 'serde_json is banned in the binary transport'),
  ("dag", 'crates/worth-ptree/Cargo.toml', '[dependencies]\n', '[dependencies]\nworth-value.workspace = true\n', 'not an allowed dependency'),

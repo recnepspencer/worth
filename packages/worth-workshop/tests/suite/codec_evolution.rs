@@ -45,7 +45,7 @@ mod earlier {
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
-        #[worth(no_refs)]
+        #[worth(weak_ref = "imported calendar references have no live targets")]
         pub invite: super::RawIcsPayload,
     }
 
@@ -83,7 +83,7 @@ mod current {
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
-        #[worth(no_refs)]
+        #[worth(weak_ref = "imported calendar references have no live targets")]
         pub invite: super::RawIcsPayload,
     }
 

@@ -14,6 +14,7 @@ use super::refusal;
 use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
+    pub(super) labels: &'static [worth_query_decl::FieldId],
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
     /// Each declared cross-class input as the spine admits it.
@@ -31,7 +32,7 @@ pub(super) struct Inputs {
     pub(super) relations: &'static [RelationDecl],
     pub(super) peers: std::collections::BTreeSet<&'static str>,
     pub(super) peer_rows: std::collections::BTreeSet<TableId>,
-    pub(super) outputs: BTreeMap<&'static str, EntityDecl>,
+    pub(super) outputs: BTreeMap<&'static str, (EntityDecl, std::any::TypeId)>,
 }
 
 /// The tracked reads of one producer evaluation.
@@ -254,6 +255,11 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             .ok_or_else(|| {
                 Unproduced::refused("probe requires a declared index on a declared input")
             })?;
+        if !I::INDEX.labels_declared(I::On::ENTITY.field_decls(), self.inputs.labels) {
+            return Err(Unproduced::refused(
+                "declare labels(Entity::FIELD) for a label index probe",
+            ));
+        }
         crate::schema::Predicate::new(name, index.plan, probe).map_err(refusal)
     }
 
@@ -447,9 +453,20 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
             self.peer_read.set(true);
             self.check_cohort()?;
         }
-        if self.inputs.outputs.get(W::NAME) != Some(&E::ENTITY) {
+        if self.inputs.outputs.get(W::NAME) != Some(&(E::ENTITY, std::any::TypeId::of::<W>())) {
             return Err(Unproduced::refused(
                 "no such required output on this entity",
+            ));
+        }
+        // Forwarding a display computation must not discard its declared
+        // label inputs on the way to an addressing producer.
+        if W::PRODUCER
+            .label_fields()
+            .iter()
+            .any(|id| !self.inputs.labels.contains(id))
+        {
+            return Err(Unproduced::refused(
+                "declare labels for the upstream producer's label inputs",
             ));
         }
         let aspect = crate::schema::aspect_id(W::NAME, "produced", 0);
@@ -475,6 +492,13 @@ impl<'p, 'r, 'g> ProducerReads<'p, 'r, 'g> {
         field: FieldRef<E, T, I>,
     ) -> Result<T, Unproduced> {
         let layout = self.layout(id)?;
+        if T::CONTENT.labels && !self.inputs.labels.contains(&field.id()) {
+            return Err(Unproduced::refused(format!(
+                "declare labels for {}.{}",
+                E::ROW_NAME,
+                field.name()
+            )));
+        }
         let slot = layout.slots.get(field.index()).ok_or_else(|| {
             Unproduced::refused(format!("`{}` has no field {}", E::ROW_NAME, field.name()))
         })?;

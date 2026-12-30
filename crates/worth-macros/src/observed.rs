@@ -33,7 +33,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let bytes = proc_macro2::Literal::u64_unsuffixed(positive(&mut attrs, "max_bytes")?);
     let stale = positive(&mut attrs, "stale_after_micros")?;
     attrs.finish("observed, max_entries, max_bytes, stale_after_micros")?;
-    let codec = crate::binary::emit_named(input, name.clone(), 1)?;
+    let codec = crate::binary::emit_named(input, name.clone(), 1, false)?;
     Ok(quote! {
         #codec
         impl ::worth_query_decl::WorthObservedChannel for #ident {

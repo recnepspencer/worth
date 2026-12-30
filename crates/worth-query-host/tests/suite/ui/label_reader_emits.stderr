@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a labels reader cannot emit an emitted_key row
+ --> tests/suite/ui/label_reader_emits.rs:9:49
+  |
+9 |         reads(List), labels(List::TITLE), emits(addresses::Page))]
+  |                                                 ^^^^^^^^^ evaluation of `_` failed here

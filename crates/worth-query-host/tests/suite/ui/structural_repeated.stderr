@@ -1,0 +1,5 @@
+error: declare structural only on the disclosure root; children inherit its profile
+ --> tests/suite/ui/structural_repeated.rs:6:55
+  |
+6 | #[worth(entity = "stock.item", disclosed_with = List, structural)]
+  |                                                       ^^^^^^^^^^

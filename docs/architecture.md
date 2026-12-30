@@ -1321,6 +1321,29 @@ The source borrows a durable range only while copying it. A checkpoint can
 retire an interval while a follower is offline. That follower needs a new
 base on fresh media and never delays a writer.
 
+### Structural disclosure classes
+
+`WorthSchema` fixes the storage profile on a disclosure root. Each child
+uses its owner's associated profile, including across crate boundaries.
+The field check uses the resolved Rust type, so a type alias carries the
+same restrictions as its expansion. A derived binary record combines
+its fields' reference categories and display-label flags. A manual
+codec contributes unknown content even if it copies a scalar fingerprint.
+
+Assembly sees all registered declarations. It walks from structural
+roots through disclosure membership, aspects, producer inputs and
+outputs, formula operands and index projections. The walk visits each
+declaration once and keeps predecessors to explain a refusal from the
+root. A custom extractor cannot certify a structural key. The walk
+examines declarations only. Editing one class does not scan other classes.
+
+The declaration binding distinguishes structural layouts and label read
+sets on reopen. Required producers check tracked label reads before
+returning a value. Memo footprints and explicit pair and path inputs must
+cover their label reads. These checks constrain WORTH's addressing and
+storage interfaces. They cannot infer the meaning assigned to an integer
+or display string by arbitrary application code.
+
 ## 4. Four-layer verification
 
 | Layer | Mechanism | Scope on `master` |

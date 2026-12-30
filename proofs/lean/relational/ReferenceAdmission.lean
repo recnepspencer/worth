@@ -1,5 +1,18 @@
 /- Assumptions & Code-Path Map
-System guarantees: address_round_trip, accepted_canonical, edit_pair.
+System guarantees: address_round_trip, accepted_canonical, edit_pair, closed,
+union_table. The descriptor is the finite expansion of the declaration
+graph after revisits have been removed. Type resolution and graph extraction
+are Rust obligations, not assumptions that fields have passed admission.
+crates/worth-query-decl/src/field/admission.rs classifies scalars, labels,
+references and sequences. crates/worth-macros/src/codec.rs folds records.
+crates/worth-query-decl/src/program/structural.rs Closure::visit checks
+every imported member. crates/worth-value/src/codec/column.rs combines
+reference flags.
+crates/worth-query-host/tests/suite/stockroom.rs::descriptor_vectors_cover_imported_children
+replays both vectors via FieldDecl and ProgramDecl. structural_stored_blob
+and structural_text_alias exercise the negative Rust type boundary.
+Mutants skip optional contents, record members, imported children or
+unknown absorption. Native code's interpretation of integers is unmodeled.
 Modeled Rust paths: crates/worth-macros/src/key.rs emits header and frames.
 crates/worth-query-decl/src/key.rs admits canonical bytes for a known key.
 crates/worth-relational/src/commit/tx_graph.rs follow_bound_field removes
@@ -144,4 +157,66 @@ theorem edits : trace none (fun _ => false) (fun _ => false) editScript = editVe
 
 def layoutVector : List Nat := [1,3,0,0,0,120,46,121,2,1,9,0,0,0,182,87,50,94,24,144,120,237,7]
 theorem layout : encode [120,46,121] 258 [[182,87,50,94,24,144,120,237,7]] = layoutVector := by decide
+
+inductive Refs where
+  | empty | entities | names | both | unknown
+  deriving DecidableEq, Repr
+
+def union : Refs → Refs → Refs
+  | .unknown, _ | _, .unknown => .unknown
+  | .empty, y => y
+  | x, .empty => x
+  | .entities, .entities => .entities
+  | .names, .names => .names
+  | _, _ => .both
+
+def flags : List Refs := [.empty, .entities, .names, .both, .unknown]
+def unionVector : List Nat := [0,1,2,3,4, 1,1,3,3,4, 2,3,2,3,4, 3,3,3,3,4, 4,4,4,4,4]
+
+def code : Refs → Nat
+  | .empty => 0
+  | .entities => 1
+  | .names => 2
+  | .both => 3
+  | .unknown => 4
+
+theorem union_table : (flags.flatMap fun x => flags.map fun y => code (union x y)) = unionVector := by decide
+
+inductive Descriptor where
+  | scalar | label | bound | opaque | unbound
+  | optional (inner : Descriptor)
+  | sequence (bytes : Bool) (inner : Descriptor)
+  | record (first rest : Descriptor)
+  | member (structural : Bool) (fields children : Descriptor)
+
+def accepts : Descriptor → Bool
+  | .scalar | .label | .bound => true
+  | .opaque | .unbound => false
+  | .optional x => accepts x
+  | .sequence bytes x => !bytes && accepts x
+  | .record x y => accepts x && accepts y
+  | .member profile fields children => profile && accepts fields && accepts children
+
+/-- An escape has a concrete path to an opaque leaf, unbound slot,
+byte collection or ordinary class member. -/
+def escape : Descriptor → Prop
+  | .scalar | .label | .bound => False
+  | .opaque | .unbound => True
+  | .optional x => escape x
+  | .sequence bytes x => bytes = true ∨ escape x
+  | .record x y => escape x ∨ escape y
+  | .member profile fields children => profile = false ∨ escape fields ∨ escape children
+
+theorem closed (d : Descriptor) : accepts d = true ↔ ¬ escape d := by
+  induction d <;> simp_all [accepts, escape, not_or, Bool.not_eq_false, and_assoc]
+
+def imported (profile : Bool) (note : Descriptor) : Descriptor :=
+  .member true .label (.member profile (.record .bound (.optional note)) .scalar)
+
+def admissionVector : List Bool := [true,false,false,false,false,true]
+theorem admissions : [accepts (imported true .label), accepts (imported true .opaque),
+  accepts (imported false .scalar), accepts (imported true .unbound),
+  accepts (imported true (.sequence true .scalar)),
+  accepts (imported true (.sequence false .scalar))] = admissionVector := by decide
+
 end ReferenceAdmission

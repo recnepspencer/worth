@@ -31,31 +31,10 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
 
-/// A caller's decoder can remember which value it borrowed without
-/// dereferencing that address after the call.
-#[derive(Debug)]
-pub struct Amount(pub i64, pub *const worth_query_host::Value);
-
-impl worth_query_decl::__DerivedFieldMarker for Amount {}
-impl worth_query_decl::FieldType for Amount {
-    const SHAPE: worth_query_decl::FieldShape = i64::SHAPE;
-    const IDENTITY: worth_query_decl::TypeFingerprint =
-        worth_query_decl::TypeFingerprint::__derived_new("ledger.amount", 1);
-
-    fn to_value(self) -> Result<worth_query_host::Value, worth_query_decl::Error> {
-        self.0.to_value()
-    }
-
-    fn from_value(value: &worth_query_host::Value) -> Result<Self, worth_query_decl::Error> {
-        Ok(Self(i64::from_value(value)?, std::ptr::from_ref(value)))
-    }
-}
-
 #[derive(Debug, WorthSchema)]
 #[worth(entity = "ledger.entry")]
 pub struct Entry {
-    #[worth(no_refs)]
-    pub amount: Amount,
+    pub amount: i64,
     pub label: BoundedString<32>,
     #[worth(merge = "additive_set")]
     pub tags: std::collections::BTreeSet<i64>,
@@ -282,7 +261,7 @@ pub fn with_entry_patches(
         ..
     } = world();
     let entry = || Entry {
-        amount: Amount(1, std::ptr::null()),
+        amount: 1,
         label: text("old"),
         tags: [1].into(),
         risk: 5,
@@ -305,7 +284,7 @@ pub fn with_entry_patches(
         (index, live)
     });
     commit(&editor, |w| {
-        w.set(row, Entry::AMOUNT, Amount(42, std::ptr::null()))?;
+        w.set(row, Entry::AMOUNT, 42)?;
         w.set(row, Entry::LABEL, text("updated"))?;
         w.set(row, Entry::TAGS, [1, 2].into())
     });

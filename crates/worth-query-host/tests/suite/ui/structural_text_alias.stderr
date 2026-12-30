@@ -1,0 +1,12 @@
+error[E0277]: `BoundedString<64>` cannot be stored in a Structural class
+ --> tests/suite/ui/structural_text_alias.rs:6:16
+  |
+6 |     pub title: Text,
+  |                ^^^^ the trait `AdmittedIn<Structural>` is not implemented for `BoundedString<64>`
+  |
+  = note: use #[worth(link = Relation)] EntityRef<T> or Label<N> for display text
+note: required by a bound in `admitted`
+ --> tests/suite/ui/structural_text_alias.rs:6:16
+  |
+6 |     pub title: Text,
+  |                ^^^^ required by this bound in `admitted`

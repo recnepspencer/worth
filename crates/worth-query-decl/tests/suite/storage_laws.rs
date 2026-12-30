@@ -375,3 +375,55 @@ fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages
         .producers(&[FIRST, LATER]);
     refused_as(&STAGES, "store.later", "settled producer");
 }
+
+#[test]
+fn a_display_label_cannot_form_part_of_a_record_address() {
+    use worth_query_decl::Label;
+    #[derive(WorthRecord)]
+    #[worth(record = "store.badge", key(rank, title))]
+    struct Badge {
+        rank: u32,
+        title: Label<20>,
+    }
+    const BADGE: ProgramParts = ProgramParts::new().records(&[Badge::RECORD]);
+    refused_as(&BADGE, "store.badge", "display label");
+}
+
+#[test]
+fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
+    use worth_query_decl::{EntityRef, WorthKey, WorthRelation};
+
+    #[derive(WorthSchema)]
+    #[worth(entity = "store.list")]
+    pub struct List {
+        pub title: worth_query_decl::Label<32>,
+    }
+    #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
+    #[worth(key = "store.position", version = 1, life = owner)]
+    pub struct Position(u64);
+    #[derive(WorthSchema)]
+    #[worth(entity = "store.line", disclosed_with = List, via = list, emitted_key = Position)]
+    pub struct Line {
+        pub list: EntityRef<List>,
+    }
+    #[derive(WorthSchema)]
+    #[worth(relation = "store.includes", from = List, to = Line)]
+    pub struct Includes;
+
+    const WRITE: ProducerDecl = ProducerDecl::new::<u32>("store.write", 1, Evaluation::Fresh)
+        .reads(&["store.list"])
+        .required()
+        .emits::<Line>();
+    const LINK: ProducerDecl = ProducerDecl::new::<u32>("store.link", 1, Evaluation::Fresh)
+        .reads(&["store.list"])
+        .required()
+        .emits::<Includes>()
+        .targets(&[Line::ENTITY]);
+    const PARTS: ProgramParts = ProgramParts::new()
+        .entities(&[List::ENTITY, Line::ENTITY])
+        .relations(&[Includes::RELATION])
+        .producers(&[WRITE, LINK]);
+    ProgramDecl::assemble("store.program", 1, &PARTS).unwrap();
+    const BAD: ProgramParts = PARTS.producers(&[WRITE, LINK.labels(&[List::TITLE.id()])]);
+    refused_as(&BAD, "store.link", "a labels reader cannot declare targets");
+}

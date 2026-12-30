@@ -92,9 +92,11 @@ impl<S: WorthNamingScheme> std::fmt::Debug for NamedRef<S> {
     }
 }
 
-impl<S: WorthNamingScheme> __DerivedFieldMarker for NamedRef<S> {}
+impl<S: WorthNamingScheme> __DerivedFieldMarker for NamedRef<S> {
+    type Storage = crate::__DerivedSlot;
+    const CONTENT: crate::__DerivedLayout = crate::__DerivedLayout::new(crate::References::Names);
+}
 impl<S: WorthNamingScheme> FieldType for NamedRef<S> {
-    const REFERENCE_CONTENT: crate::References = crate::References::Present;
     const SHAPE: FieldShape = PersistentNameId::SHAPE;
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.named_ref", 1)
         .__derived_field(

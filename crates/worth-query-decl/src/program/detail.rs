@@ -60,7 +60,6 @@ impl<T: WorthBinaryValue + 'static> DetailField for Detailed<T> {
 }
 
 impl<T: WorthBinaryValue> WorthBinaryValue for Detailed<T> {
-    const REFERENCES: crate::References = T::REFERENCES;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.detailed", 1)
         .__derived_field("computed", T::FINGERPRINT)
         .__derived_field("failed", String::FINGERPRINT);
@@ -89,9 +88,11 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Detailed<T> {
     }
 }
 
-impl<T> __DerivedFieldMarker for Detailed<T> {}
-impl<T: WorthBinaryValue> FieldType for Detailed<T> {
-    const REFERENCE_CONTENT: crate::References = T::REFERENCES;
+impl<T: __DerivedFieldMarker> __DerivedFieldMarker for Detailed<T> {
+    type Storage = crate::Ordinary;
+    const CONTENT: crate::__DerivedLayout = T::CONTENT;
+}
+impl<T: WorthBinaryValue + __DerivedFieldMarker> FieldType for Detailed<T> {
     const SHAPE: FieldShape = FieldShape::atomic();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
