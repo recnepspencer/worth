@@ -12,8 +12,12 @@ fn cost(home: &Home<Fleet>, run: impl FnOnce()) -> (ProducerStats, ProducerStats
     let place = diagnostics.settlement_stats::<Place>(None).unwrap();
     run();
     (
-        (diagnostics.settlement_stats::<Solve>(None).unwrap()).since(solve),
-        (diagnostics.settlement_stats::<Place>(None).unwrap()).since(place),
+        (diagnostics.settlement_stats::<Solve>(None).unwrap())
+            .since(solve)
+            .unwrap(),
+        (diagnostics.settlement_stats::<Place>(None).unwrap())
+            .since(place)
+            .unwrap(),
     )
 }
 

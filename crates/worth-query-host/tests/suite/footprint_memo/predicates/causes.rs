@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::PersistOnce;
 
 #[test]
 fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
@@ -16,9 +17,9 @@ fn persisted_causes_follow_only_disclosed_spatial_and_ordered_hits() {
     });
     let pin = editor.pin().unwrap();
     let reading = Reading::for_rows(b"probe", &[]).with_queries();
-    home.produce_persisted::<Measure>(&pin, reading.publishes(spatial, Note::NUMBER), probe)
+    home.save::<Measure>(&pin, reading.publishes(spatial, Note::NUMBER), probe)
         .unwrap();
-    home.produce_persisted::<Measure>(&pin, reading.publishes(ordered, Note::NUMBER), pages)
+    home.save::<Measure>(&pin, reading.publishes(ordered, Note::NUMBER), pages)
         .unwrap();
     let inspect = |pin: &worth_query_host::PinnedSnapshot<Shop>| {
         let budget = worth_query_host::CausalBudget {

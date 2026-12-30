@@ -14,7 +14,7 @@ Its reads are those of a pinned snapshot:
 
 ```
 # use worth_query_decl::*;
-# use worth_query_host::{Error, Home, LeaseState, PrincipalId, Reading, Session, SnapshotRead};
+# use worth_query_host::{Error, Home, JobContext, LeaseState, PrincipalId, Reading, Session, SnapshotRead};
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthProducer)]
 # #[worth(producer = "tag.count", evaluation = fresh, output = i64, reads(Tag::CODE))]
@@ -26,11 +26,14 @@ Its reads are those of a pinned snapshot:
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
     session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
-        seen.produce::<Count>(Reading::for_rows(b"", &[tag.id()]), |c| Ok(c.row(tag)?.code))
+        let rows = [tag.id()];
+        seen.with_job(|job| {
+            Ok(job.produce::<Count>(Reading::for_rows(b"", &rows), |c, _| Ok(c.row(tag)?.code))?)
+        })
     })
 }
-fn persisted(home: &Home<Tags>, session: &Session<Tags>) -> Result<i64, Error> {
-    home.produce_persisted::<Count>(&session.pin()?, Reading::whole_tables(b""), |_| Ok(0))
+fn persisted(home: &Home<Tags>, job: &JobContext<'_, Tags>) -> Result<i64, Error> {
+    Ok(home.produce_persisted::<Count>(job, Reading::whole_tables(b""), |_, _| Ok(0))?)
 }
 fn leased(session: &Session<Tags>, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
     session.pin()?.lease(subject)
@@ -87,7 +90,9 @@ and never persists a reading:
 # }
 fn persisted(home: &Home<Tags>, session: &Session<Tags>, tag: EntityRef<Tag>) {
     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
-        home.produce_persisted::<Count>(seen, Reading::whole_tables(b""), |_| Ok(0))
+        seen.with_job(|job| {
+            Ok(home.produce_persisted::<Count>(job, Reading::whole_tables(b""), |_, _| Ok(0))?)
+        })
     });
 }
 ```

@@ -65,6 +65,11 @@ pub(super) fn materialize(
                         ProducerFailure::Stopped(stop) => return Err(Error::Exec(*stop)),
                         ProducerFailure::Order(reason) => Error::Producer((*reason).into()),
                         ProducerFailure::Undisclosed => Error::ReleaseUnavailable,
+                        ProducerFailure::Defect(defect) => Error::ProducerDefect {
+                            output: aspect,
+                            subject: entity,
+                            defect: *defect,
+                        },
                         ProducerFailure::Store(fault) => Error::Store((**fault).clone()),
                         ProducerFailure::Refused(reason) => Error::Producer(reason.clone()),
                     };

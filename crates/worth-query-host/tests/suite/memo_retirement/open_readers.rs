@@ -1,7 +1,8 @@
 //! Whatever is open while memos retire and their blobs are reclaimed keeps
 //! reading: it recomputes at worst.
 
-use worth_query_host::SnapshotRead;
+use crate::suite::one_job::DemandOnce;
+use worth_query_host::Work;
 
 use super::blobs::{reclaim, sheet, sized};
 use super::*;
@@ -50,12 +51,12 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
     cut(&presser, trial, |d| d.set(first, Plate::SIZE, 7));
 
     let rows = [first.id()];
-    let render = |reads: &Confined<'_, Press>| sheet(ran.size(reads, first)?);
+    let render = |reads: &Confined<'_, Press>, _: &Work| Ok(sheet(ran.size(reads, first)?)?);
     let reading = || Reading::for_rows(b"sheet", &rows);
     let review = presser.branches().review(trial).unwrap();
     let merged = review.with_candidate(|candidate| {
         forget(&home, 3);
-        candidate.produce::<Render>(reading(), render)
+        candidate.ask::<Render>(reading(), render)
     });
     assert_eq!(merged.unwrap(), sheet(7).unwrap());
 
@@ -67,7 +68,7 @@ fn previews_open_across_a_retirement_still_answer_and_the_merge_lands() {
         |_, candidate| {
             assert!(retire(&home, WHOLE).rows_retired > 0);
             assert!(reclaim(&home) > 0);
-            candidate.produce::<Render>(reading(), render)
+            candidate.ask::<Render>(reading(), render)
         },
     );
     assert_eq!(previewed.unwrap(), sheet(8).unwrap());
@@ -92,8 +93,8 @@ fn an_isolated_reader_open_across_a_retirement_recomputes_and_refuses_nothing() 
         let pin = isolated.inspect(who).unwrap();
         let read = |(plate, size): (Id, i64)| {
             let rows = [plate.id()];
-            let seen = pin.produce::<Render>(Reading::for_rows(b"sheet", &rows), |reads| {
-                sheet(ran.size(reads, plate)?)
+            let seen = pin.ask::<Render>(Reading::for_rows(b"sheet", &rows), |reads, _| {
+                Ok(sheet(ran.size(reads, plate)?)?)
             });
             assert_eq!(seen.unwrap(), sheet(size).unwrap());
             ran.take()

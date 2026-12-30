@@ -9,8 +9,8 @@ mod resident;
 pub(crate) use resident::{Recording, Reservation};
 mod stats;
 
-pub(crate) use stats::Selection;
-pub use stats::{ProducerStats, ReadingStats};
+pub use stats::{ProducerStats, ReadingStats, SampleOrigin};
+pub(crate) use stats::{Samples, Selection};
 mod store;
 pub(crate) mod stored;
 

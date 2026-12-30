@@ -3,6 +3,7 @@
 //! who reads one partition sees each changed ticket's desk exactly as that
 //! side of the change discloses it.
 
+use crate::suite::one_job::PersistOnce;
 use std::sync::Arc;
 
 use worth_query_decl::{
@@ -108,7 +109,7 @@ fn hours(
 ) -> Result<i64, Error> {
     let rows = [ticket.id()];
     let reading = Reading::for_rows(b"hours", &rows);
-    writer.produce_persisted::<Hours>(pin, reading, |reads| Ok(reads.row(ticket)?.hours))
+    writer.save::<Hours>(pin, reading, |reads, _| Ok(reads.row(ticket)?.hours))
 }
 
 #[test]
@@ -147,12 +148,10 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
     let rows = [ticket.id()];
     let reading = Reading::for_rows(b"hours", &rows);
     let mut recomputed = false;
-    let warm = home
-        .memo_writer()
-        .produce_persisted::<Hours>(&pin, reading, |_| {
-            recomputed = true;
-            Ok(0)
-        });
+    let warm = home.memo_writer().save::<Hours>(&pin, reading, |_, _| {
+        recomputed = true;
+        Ok(0)
+    });
     assert_eq!(
         (warm?, recomputed),
         (3, false),

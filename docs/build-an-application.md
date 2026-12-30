@@ -238,6 +238,21 @@ A name follows its row. Beside earlier reads alone, `names(S)` sees the rows
 of strictly earlier ranks. With any current read of that row, it waits for
 the settled rows.
 
+Charge arithmetic to the commit's own `Work`, which `with_work` lends for the
+length of one closure. A read or a charge that stops inside it stops the
+commit, even if the closure catches the error and returns `Ok`.
+
+```rust,ignore
+let total = reads.with_work(|reads, work| {
+    let mut total = 0;
+    for line in reads.outgoing::<Lines>(order)?.iter() {
+        work.charge(1, ChargedBytes::ZERO)?;
+        total += reads.field(*line, Line::AMOUNT)?;
+    }
+    Ok(total)
+})?;
+```
+
 WORTH also checks every read against the installed declaration. A refused
 read refuses the commit even if the callback catches the error.
 
@@ -2888,8 +2903,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
 - **More reads.** `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
-  aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`
-  returns a memoized producer output, confined to the producer's declared
+  aspects, stamps and names. In a compute job,
+  `job.produce::<W>(Reading::for_rows(b"..", &rows), |confined, work| ..)` returns a memoized producer output, confined to the producer's declared
   read set and the rows the reading names. Each seed checks presence and disclosure,
   as does `confined.exists(id)?`. Without a field list, `Reading::whole_tables`
   subscribes to the producer's declared tables and relations.
@@ -2909,9 +2924,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)` and
   `confined.query_after(query, cursor)` after `confined.query(query)`.
   `confined.query_all(query)?` tracks the same full predicate.
-  Use `try_produce::<W, E>` or `try_produce_persisted::<W, E>` for
-  callbacks returning domain errors. Match `ProduceError::Host` and
-  `ProduceError::Callback` separately.
+  A producer that may decline its question declares `refusal = R` and returns
+  `Err(Demanded::Refused(r))`. Match that apart from `Demanded::Stopped`,
+  which no caller can answer past, and `Demanded::Host`.
   Include variable bounds and parameters in the recipe inputs.
   A declaration such as `memo(Account::BALANCE, ..)` permits those authored
   fields. The callback depends on the fields it uses through
@@ -2921,20 +2936,20 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   IDs alone use `confined.probe_ids::<Areas>(&IndexProbe::overlapping(bounds)?)?`
   and permit the index's membership columns. An undeclared field or a full
   row under a field list returns `Error::OutsideFootprint`.
-  Use `confined.produce::<Child, _, _>(reading, callback)` for nested readings
+  Use `confined.produce::<Child>(reading, callback)` for nested readings
   and `confined.produced::<Required, _>(id)?` for a settled output on an
   admitted subject. Both add dependencies to the parent [memo](memoization.md).
-  In a compute job, `confined.produce_ordered::<Child, _>(ctx.work(), &items,
+  `confined.produce_ordered::<Child, _>(work, &items,
   reading, callback)` runs independent nested readings on the job's workers
   and answers in item order. To schedule only absent children, use
   `let batch = confined.prepare_ordered::<Child, _>(&items, reading)?;`.
   `batch.hits()` has one optional answer per item. `batch.missing()` gives
   the original positions and inputs for work still to do. Finish with
-  `batch.complete_ordered(ctx.work(), callback)?`. A concurrent reader may
+  `batch.complete_ordered(work, callback)?`. A concurrent reader may
   have supplied an answer in the meantime. Use hit status only to schedule
   work. The result must be the same for every mix of hits and misses.
   For large immutable outputs, keep a `SharedOutputs::default()` per output
-  type. `pin.produce_shared::<W>(&outputs, reading, produce)?` returns an
+  type. `job.produce_shared::<W>(&outputs, reading, produce)?` returns an
   `Arc<W::Output>`. Readers sharing the handle decode an encoded resident
   answer once. Eviction or reopening the home starts a new admission.
   Concurrent equivalent readings share one successful computation unless
@@ -2943,7 +2958,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   own closures. A nested call that would close a wait cycle in the same
   home returns `Error::CyclicProducerDependency`.
   To reuse a result across reopen, the home owner can call
-  `home.produce_persisted::<W>(&pin, reading, produce)?` for a reusable
+  `home.produce_persisted::<W>(job, reading, produce)?` for a reusable
   fresh producer. Concurrent callers recheck the saved row before writing
   so an equivalent result is saved once. Bump the program version when
   changing disclosure rules and the producer version when changing its
@@ -2973,12 +2988,16 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   producers use `home.diagnostics().settlement_stats::<W>(Some(subject.id()))?`
   or `None` for all subjects. This latter measurement covers the installed
   schema, including environment forks. Keep it private to operators.
-  Sample before and after an edit and call `after.since(before)`.
+  Sample before and after an edit and call `after.since(before)?`, which
+  refuses samples of different homes, subjects or resets.
   Memo hits include persisted reuse. A reuse across commits counts as a
   footprint skip. Settlement counts canonical evaluations, equal outputs
   and disjoint spatial subscriptions per changed posting for targets
-  the commit has not already reached. Preview, causal inspection, private
-  speculation and verification do not contribute. Attribution visits
+  the commit has not already reached. `preview_executions` counts the
+  callbacks completed for a preview, a merge under review, a gesture's
+  frame or an inspection, none of which adds to `executions`. Landing an
+  answer computed for one of them adds to neither, and shows as a replay in
+  `attempts`. Verification does not contribute. Attribution visits
   matching spatial partitions while active. When finished call
   `home.reset_producer_stats()?` to release selections and stop attribution.
 - **Display one face at a time.** Keep one pin for the frame. For each
@@ -3137,7 +3156,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
-- **Answer history.** Use `pin.record_answer_line::<Recipe>(reading, compute)?`
+- **Answer history.** Use `job.record_answer_line::<Recipe>(reading, compute)?`
   with a reusable reading that names a dedicated `[u8; 32]` evidence field
   through `Reading::publishes`. It returns the result and an opaque `AnswerLine`.
   In the next action on the same branch, write the result to its own field
@@ -3873,7 +3892,7 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Use `p.name_of(account.id())?`, `lineage_of`, `verify_name`, `resolve_name`
   and `resolve_side` as on a published pin. Pass the same `Reading` and
   `Confined` callback you use with `MemoWriter::produce_persisted` to
-  `p.produce::<W>(reading, inspect)`. Nested producers see the same settled
+  `job.produce::<W>(reading, inspect)` inside `p.with_job(|job| ..)`. Nested producers see the same settled
   rows, edges and required outputs. A reading answers from the reader's
   committed durable memo while the candidate leaves everything that memo
   rests on alone. Entries that are only resident are bypassed. Otherwise it

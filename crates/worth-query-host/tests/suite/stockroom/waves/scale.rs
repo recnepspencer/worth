@@ -48,7 +48,7 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
         let stats = || home.diagnostics().settlement_stats::<Units>(None).unwrap();
         let before = stats();
         pick(&s, |d| d.set(id, PickLine::CARRIER, 2));
-        let work = stats().since(before);
+        let work = stats().since(before).unwrap();
         assert_eq!((work.group_key_visits, work.executions), (2, 2));
         assert_eq!(
             s.pin()

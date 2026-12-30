@@ -2,6 +2,7 @@
 //! session, ref, branch or governance door, writes only on snapshots of its
 //! own home, and never keeps that home open.
 
+use crate::suite::one_job::PersistOnce;
 use worth_query_host::{Error, MemoWriter, RamDisk, RamMedia, Reading};
 
 use crate::suite::fixture::{
@@ -28,23 +29,21 @@ fn a_memo_writer_and_its_home_share_one_persisted_reading() {
             .unwrap()
     };
     let start = sample();
-    let first = writer.produce_persisted::<PartCount>(&pin, reading, |reads| {
+    let first = writer.save::<PartCount>(&pin, reading, |reads, _| {
         Ok(reads.query(PartsByName)?.rows().len() as u64 + 7)
     });
     assert_eq!(first.unwrap(), 7);
     let clone = writer.clone();
     let warm = std::thread::scope(|s| {
         let pin = &pin;
-        s.spawn(move || {
-            clone.produce_persisted::<PartCount>(pin, reading, |_| panic!("recomputed"))
-        })
-        .join()
-        .unwrap()
+        s.spawn(move || clone.save::<PartCount>(pin, reading, |_, _| panic!("recomputed")))
+            .join()
+            .unwrap()
     });
     assert_eq!(warm.unwrap(), 7);
-    let home_door = home.produce_persisted::<PartCount>(&pin, reading, |_| panic!("recomputed"));
+    let home_door = home.save::<PartCount>(&pin, reading, |_, _| panic!("recomputed"));
     assert_eq!(home_door.unwrap(), 7);
-    let stats = sample().since(start);
+    let stats = sample().since(start).unwrap();
     assert_eq!((stats.executions, stats.memo_hits), (1, 2));
 }
 
@@ -54,11 +53,11 @@ fn a_memo_writer_refuses_a_snapshot_of_another_home() {
     let other = ram_home();
     let who = principal(&other, "editor", EDITOR);
     let pin = other.session(who).unwrap().pin().unwrap();
-    let refused = home.memo_writer().produce_persisted::<PartCount>(
-        &pin,
-        Reading::whole_tables(b"foreign"),
-        |_| panic!("ran on a foreign snapshot"),
-    );
+    let refused =
+        home.memo_writer()
+            .save::<PartCount>(&pin, Reading::whole_tables(b"foreign"), |_, _| {
+                panic!("ran on a foreign snapshot")
+            });
     assert!(matches!(refused, Err(Error::Unsupported { .. })));
 }
 
@@ -69,10 +68,9 @@ fn a_memo_writer_refuses_once_its_home_is_closing() {
     let pin = editor.pin().unwrap();
     // The live pin keeps the home open, but its close fence is raised.
     assert!(home.close().is_err());
-    let refused =
-        writer.produce_persisted::<PartCount>(&pin, Reading::whole_tables(b"late"), |_| {
-            panic!("ran on a closing home")
-        });
+    let refused = writer.save::<PartCount>(&pin, Reading::whole_tables(b"late"), |_, _| {
+        panic!("ran on a closing home")
+    });
     let Err(closed) = editor.pin() else {
         panic!("a closing home admits no snapshot");
     };
@@ -88,7 +86,7 @@ fn a_memo_writer_retains_nothing_once_its_home_is_dropped() {
     let writer = home.memo_writer();
     let reading = Reading::whole_tables(b"durable");
     let pin = home.session(who).unwrap().pin().unwrap();
-    let saved = writer.produce_persisted::<PartCount>(&pin, reading, |_| Ok(11));
+    let saved = writer.save::<PartCount>(&pin, reading, |_, _| Ok(11));
     assert_eq!(saved.unwrap(), 11);
     drop(pin);
     home.close().unwrap();
@@ -96,11 +94,11 @@ fn a_memo_writer_retains_nothing_once_its_home_is_dropped() {
     // The writer outlives its home without holding it: the media reopens.
     let reopened = open_on(RamMedia::new(&disk), config());
     let pin = reopened.session(who).unwrap().pin().unwrap();
-    let stale = writer.produce_persisted::<PartCount>(&pin, reading, |_| panic!("stale writer"));
+    let stale = writer.save::<PartCount>(&pin, reading, |_, _| panic!("stale writer"));
     let closed = stale.unwrap_err();
     assert!(matches!(closed, Error::Relational(_)), "{closed}");
     let warm = reopened
         .memo_writer()
-        .produce_persisted::<PartCount>(&pin, reading, |_| panic!("recomputed"));
+        .save::<PartCount>(&pin, reading, |_, _| panic!("recomputed"));
     assert_eq!(warm.unwrap(), 11);
 }

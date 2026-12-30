@@ -9,6 +9,7 @@ use super::memos::{all, count, counted};
 use super::*;
 use crate::suite::fixture::{observed, Memo};
 use crate::suite::lean_vectors::{definition, numbers};
+use crate::suite::one_job::DemandOnce;
 
 const RELEASE: &str =
     include_str!("../../../../../proofs/lean/composition/witnessed_settlement/WitnessRelease.lean");
@@ -56,10 +57,10 @@ fn replayed(reuse: bool) {
             assert_eq!(counted(&world, &pin), (1, Memo::Produced));
         }
         let (answer, memo) = observed(&world.home, || {
-            pin.produce::<Report>(all(), |reads| {
+            pin.ask::<Report>(all(), |reads, work| {
                 let seen = match reuse {
-                    true => reads.produce::<ClashCount, _, _>(all(), count(world.parts))?,
-                    false => count(world.parts)(reads)?,
+                    true => reads.produce::<ClashCount>(all(), count(world.parts))?,
+                    false => count(world.parts)(reads, work)?,
                 };
                 assert_eq!(seen, 1);
                 become_head(&world, &case[..3], case[3], case[4]);

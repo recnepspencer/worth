@@ -16,6 +16,7 @@ fn reach_accepts_its_declared_task_pair() {
     let _ = reach::Other;
 }
 mod reading_controls;
+mod scoped_work;
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -34,7 +35,7 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 141] = [
+const CHECK_ONLY_UI_FILES: [&str; 145] = [
     "summary_without_eq.rs",
     "producer_current_as_earlier.rs",
     "producer_earlier_as_current.rs",
@@ -42,6 +43,10 @@ const CHECK_ONLY_UI_FILES: [&str; 141] = [
     "producer_helper_exceeds_set.rs",
     "producer_registration_doors.rs",
     "producer_undeclared_field.rs",
+    "producer_work_escape.rs",
+    "producer_charge_unscoped.rs",
+    "memo_without_job.rs",
+    "diagnostics_without_home.rs",
     "producer_undeclared_history.rs",
     "producer_undeclared_name.rs",
     "producer_undeclared_output.rs",

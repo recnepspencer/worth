@@ -6,6 +6,7 @@
 //! revert takes back the commit that audits it, and it never follows its
 //! holder onto another branch.
 
+use crate::suite::one_job::DemandOnce;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,7 +55,7 @@ fn count(fold: &mut Live<Cad, PartsByName, Folded>) -> u64 {
 /// A memoized count of the parts the snapshot's reader may see.
 fn counted(snapshot: &PinnedSnapshot<Cad>) -> u64 {
     snapshot
-        .produce::<PartCount>(Reading::whole_tables(b"all"), |reads| {
+        .ask::<PartCount>(Reading::whole_tables(b"all"), |reads, _| {
             Ok(reads.query(PartsByName)?.rows().len() as u64)
         })
         .unwrap()

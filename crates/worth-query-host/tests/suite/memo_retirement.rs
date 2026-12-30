@@ -3,6 +3,7 @@
 //! governed row and branch stays as it was, and a forgotten reading
 //! computes the same answer again.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::cell::RefCell;
 
 use worth_query_decl::{
@@ -14,7 +15,7 @@ use worth_query_host::{
     MemoSweepLimits, PinnedSnapshot, RamDisk, RamMedia, Reading, Run, Session, MAIN,
 };
 
-use super::fixture::{config, principal, OWNER};
+use super::fixture::{config, principal, TurnedDown, OWNER};
 
 mod blobs;
 mod budget;
@@ -61,13 +62,18 @@ pub struct Weigh;
 #[worth(producer = "press.quote", evaluation = fresh, output = i64, reads(Plate::SIZE))]
 pub struct Quote;
 
+/// A quote that may be declined.
+#[derive(WorthProducer)]
+#[worth(producer = "press.appraise", evaluation = fresh, output = i64, refusal = TurnedDown, reads(Plate::SIZE))]
+pub struct Appraise;
+
 macro_rules! press {
     ($program:ident, $version:literal, $render:ident) => {
         worth_program! {
             pub struct $program;
             name: "press.floor", version: $version,
             entities: [Plate], actions: [Cut], queries: [Sized],
-            producers: [$render, Weigh, Quote],
+            producers: [$render, Weigh, Quote, Appraise],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
     };
@@ -162,7 +168,7 @@ impl Ran {
         let weigh = |plate: &Id| {
             let rows = [plate.id()];
             let reading = Reading::for_rows(b"weight", &rows);
-            home.produce_persisted::<Weigh>(pin, reading, |reads| self.size(reads, *plate))
+            home.save::<Weigh>(pin, reading, |reads, _| Ok(self.size(reads, *plate)?))
         };
         plates.iter().map(|plate| weigh(plate).unwrap()).collect()
     }
@@ -175,7 +181,7 @@ impl Ran {
         let weigh = |plate: &Id| {
             let rows = [plate.id()];
             let reading = Reading::for_rows(b"weight", &rows);
-            pin.produce::<Weigh>(reading, |reads| self.size(reads, *plate))
+            pin.ask::<Weigh>(reading, |reads, _| Ok(self.size(reads, *plate)?))
         };
         plates.iter().map(|plate| weigh(plate).unwrap()).collect()
     }

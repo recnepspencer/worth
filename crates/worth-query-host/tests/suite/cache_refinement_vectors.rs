@@ -6,6 +6,7 @@
 //! proves: the answer, whether the memo served it, and the rows the refresh
 //! re-read. A revoked row is in neither cache's next answer.
 
+use crate::suite::one_job::DemandOnce;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     Acted, EntityId, Folded, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, RamDisk,
@@ -196,7 +197,7 @@ impl Sheet {
         let rows: Vec<EntityId> = footprint.iter().map(|id| id.id()).collect();
         let pin = &self.pins[commit as usize - 1];
         let (out, memo) = observed(&self.home, || {
-            pin.produce::<PartCount>(Reading::for_rows(b"recipe 0", &rows), |reads| {
+            pin.ask::<PartCount>(Reading::for_rows(b"recipe 0", &rows), |reads, _| {
                 footprint.iter().try_fold(0, |sum, &id| {
                     let seen = reads.exists(id)?.then(|| reads.view(id)).transpose()?;
                     Ok(sum + seen.map_or(0, |row| row.x as u64))

@@ -61,6 +61,16 @@ MUTANTS: list[tuple[str, str, str]] = [
     ("save a demand beside a refusal it hid",
      "    { rest with clean := step.1.isNone && rest.clean }",
      "    { rest with clean := (step.1.isNone || !remembers reader false .budget) && rest.clean }"),
+    ("let a producer hide the stop of its lent work",
+     "  | .rule => stop != .nested\n", "  | .rule => stop == .unreadable\n"),
+    ("take up a rehearsal that was refused something",
+     "if t.refusals.isEmpty && !passes w.scope total", "if !passes w.scope total"),
+    ("take up a rehearsal past the request's limit",
+     "!passes w.scope total && !passes w.limit total then", "!passes w.scope total then"),
+    ("take up a rehearsal past the scope around it",
+     "!passes w.scope total && !passes w.limit total then", "!passes w.limit total then"),
+    ("spend a rehearsal twice",
+     "some { w with spent := total }", "some { w with spent := total + t.work.spent }"),
 ]
 
 

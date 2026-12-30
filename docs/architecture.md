@@ -474,12 +474,15 @@ the first one. When the callback returns, that stop or fault is the answer,
 whether the callback passed or named a violation: a fault wins over a
 violation, since the callback decided over rows it did not have. So neither
 becomes a rule violation, a stored refusal or a settled output, and the head
-does not move. Every such callback can charge the request for its own work
-(`RuleChanges::charge`, `ScopeRows::charge`, `ProducerReads::charge` and
-those of path and pair readers), with or without declared lookups; zero
-units only ask whether the request stopped. A stop met by a memoized child
+does not move. Every such callback can charge the request for its own work,
+with or without declared lookups. Rules and invariants use
+`RuleChanges::charge` and `ScopeRows::charge`, where zero units only ask
+whether the request stopped. A producer borrows the request's `Work` through
+`ProducerReads::with_work`, and a memo's callback is handed it. A stop met by a memoized child
 ends every demand around it, typed or not. A nested scope's own ceiling
-(`Work::nested`) stays local to that scope. A demand is kept for other
+(`Work::nested`) stays local to that scope. A producer that returns such a
+local stop as its own is defective (`ProducerDefect::LocalStopEscaped`): the
+commit it settles for did not stop. A demand is kept for other
 requests only if its own work and the descendants it settled encountered
 no refusals (`Work::refusals`). Lean `stopped_attempt` proves the stop and
 retention rules for arbitrary callbacks. Rust tests verify that a discarded
@@ -487,8 +490,9 @@ attempt or speculative sibling cannot invalidate that demand.
 
 A merge preview, review or readiness spends the bounded root its host issued
 (`ExecutionProfile::merge_reviews`), its trial settlement included. A durable
-seal, a reconcile and a gate at the writer keep their own root, which no
-caller cancels.
+seal, a reconcile and a gate at the writer keep their own root. No caller
+cancels it, except an action that called `Draft::limit_settlement`, and then
+only until the WAL admits its cut.
 
 ## 3. The fail-closed front door
 
@@ -989,7 +993,7 @@ Inspection never publishes a revision or wakes subscribers.
   recorded observations through the saved and current views. A match
   installs a resident graph node. Publication tracks subsequent crossings
   on that branch. Losing the base commit costs a recomputation. Ordinary
-  `PinnedSnapshot::produce` remains a read with a resident cache.
+  `JobContext::produce` remains a read with a resident cache.
 - Gesture adoption can carry persisted readings to the parent. While a
   gesture is open, the host keeps bounded pairs of gesture and parent slot
   keys. Only after successful adoption does it compare the saved observations

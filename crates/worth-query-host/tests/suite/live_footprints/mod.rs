@@ -17,6 +17,7 @@ mod revocation;
 mod sharing;
 mod wakes;
 
+use crate::suite::one_job::DemandOnce;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -389,11 +390,9 @@ fn display_validates_twenty_unchanged_producers_without_evaluating_them() {
             for i in 0..20u8 {
                 assert_eq!(
                     v.pin()
-                        .produce::<PartCount>(Reading::for_rows(&[i], &[a.id()]), |r| Ok(r
-                            .view(a)?
-                            .x
-                            as u64
-                            + u64::from(i)))
+                        .ask::<PartCount>(Reading::for_rows(&[i], &[a.id()]), |r, _| Ok(
+                            r.view(a)?.x as u64 + u64::from(i)
+                        ))
                         .unwrap(),
                     3 + u64::from(i)
                 );
@@ -415,7 +414,7 @@ fn display_validates_twenty_unchanged_producers_without_evaluating_them() {
         };
         let start = stats();
         demand(next.shown());
-        let diff = stats().since(start);
+        let diff = stats().since(start).unwrap();
         assert_eq!((diff.executions, diff.memo_hits), (0, 20));
     }
 }

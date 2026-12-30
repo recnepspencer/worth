@@ -1,28 +1,54 @@
 //! Operator-selected settlement counters. No outputs, reads or predicate values.
+mod attempts;
+pub use attempts::{AttemptScope, AttemptStats, Attempts};
+
 use super::Schema;
 use crate::Error;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use worth_id::{EntityId, SchemaAspectId};
 
-/// Canonical evaluations and equality decisions, excluding speculative copies.
+/// One sample of a selection's counters. Only [`attempts`](Self::attempts)
+/// and `preview_executions` count settlements that landed nothing.
+// v2-guard: plain-data
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SettlementStats {
+    pub origin: SampleOrigin,
+    pub counts: SettlementCounts,
+}
+
+/// Which counter a sample was taken from. Two samples compare only within
+/// one installed schema, between two resets, for one selection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SampleOrigin {
+    run: u64,
+    generation: u64,
+    selection: Selection,
+}
+
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub struct SettlementStats {
+pub struct SettlementCounts {
+    /// Callbacks commits completed.
     pub executions: u64,
+    /// Callbacks completed for anything but a commit.
+    pub preview_executions: u64,
     pub group_key_visits: u64,
     pub early_cutoffs: u64,
     pub footprint_skips: u64,
     pub probe_candidates: u64,
     pub probe_hits: u64,
     pub footprint_directory_scans: u64,
+    pub attempts: Attempts,
 }
 
 type Selection = (u32, Option<EntityId>);
 #[derive(Default)]
 pub(super) struct Counters {
-    entries: Mutex<BTreeMap<Selection, SettlementStats>>,
+    entries: Mutex<BTreeMap<Selection, SettlementCounts>>,
+    run: OnceLock<u64>,
+    resets: AtomicU64,
     rank_reads: AtomicU64,
     reach_rows: AtomicU64,
     reach_edges: AtomicU64,
@@ -46,9 +72,18 @@ impl Schema {
         let stats = &self.0.stats;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         stats.active.store(true, Ordering::Release);
-        let mut snapshot = *counters.entry((number, subject)).or_default();
-        snapshot.footprint_directory_scans = stats.directory_scans.load(Ordering::Relaxed);
-        Ok(snapshot)
+        let selection = (number, subject);
+        let mut counts = *counters.entry(selection).or_default();
+        counts.footprint_directory_scans = stats.directory_scans.load(Ordering::Relaxed);
+        counts.executions = counts.attempts.canonical.executions;
+        counts.early_cutoffs = counts.attempts.canonical.equal_outputs;
+        counts.preview_executions = counts.attempts.preview_executions();
+        let origin = SampleOrigin {
+            run: *stats.run.get_or_init(next_run),
+            generation: stats.resets.load(Ordering::Relaxed),
+            selection,
+        };
+        Ok(SettlementStats { origin, counts })
     }
 
     /// Rank cells examined by normalization, including speculative attempts.
@@ -93,6 +128,7 @@ impl Schema {
         let stats = &self.0.stats;
         let mut counters = stats.entries.lock().unwrap_or_else(PoisonError::into_inner);
         counters.clear();
+        stats.resets.fetch_add(1, Ordering::Relaxed);
         stats.directory_scans.store(0, Ordering::Relaxed);
         stats.active.store(false, Ordering::Release);
         stats.failed.store(false, Ordering::Relaxed);
@@ -106,7 +142,7 @@ impl Schema {
         self.0.stats.active.load(Ordering::Acquire)
     }
 
-    pub(crate) fn count(&self, target: (u32, EntityId), event: impl Fn(&mut SettlementStats)) {
+    pub(crate) fn count(&self, target: (u32, EntityId), event: impl Fn(&mut SettlementCounts)) {
         let (number, id) = target;
         if self.tracing_settlement() {
             let stats = &self.0.stats;
@@ -118,4 +154,18 @@ impl Schema {
             }
         }
     }
+    pub(crate) fn count_attempt(
+        &self,
+        scope: AttemptScope,
+        target: (u32, EntityId),
+        event: impl Fn(&mut AttemptStats),
+    ) {
+        self.count(target, |counts| event(counts.attempts.of(scope)));
+    }
+}
+
+/// No two installed schemas of a process share a run.
+fn next_run() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }

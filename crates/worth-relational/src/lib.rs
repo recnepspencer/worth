@@ -59,7 +59,7 @@ pub use commit::{
 };
 pub use components::{ComponentEdge, ComponentEdit, ComponentLink, ComponentRepair, Components};
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
+pub use derived::{DepartingRow, DerivedReport};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
@@ -95,11 +95,14 @@ pub use schema::{
     GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow,
     InvariantRefusal, InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField,
     ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs,
-    PathInputs, PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
-    SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced,
-    MAX_FOLLOW_NODES,
+    PathInputs, PolicyGate, ProducerStop, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore,
+    Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl,
+    Unproduced, MAX_FOLLOW_NODES,
 };
-pub use schema::{RelationEnds, SettlementStats};
+pub use schema::{
+    AttemptScope, AttemptStats, Attempts, ProducerDefect, RelationEnds, SampleOrigin,
+    SettlementCounts, SettlementStats, Stop,
+};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
 pub use view::{
     reached, AspectChange, AuthorityPosture, CausalField, ClassOwner, DerivedCauseTree,

@@ -9,6 +9,7 @@
 //! History stores reversible changes, so a move needs no producer calls.
 
 mod advance;
+mod attempt;
 mod backing;
 mod blobs;
 mod checkpoint;
@@ -22,8 +23,6 @@ mod delta;
 mod edge_deltas;
 mod edge_store;
 mod extend;
-mod failure;
-pub use failure::{ProducerDefect, Stop};
 mod fault;
 mod footprint;
 mod heads;
@@ -44,6 +43,7 @@ pub(crate) mod wave;
 pub use report::DerivedReport;
 
 pub(crate) use advance::commit_phase;
+pub(crate) use attempt::Attempt;
 pub use checkpoint::{put_heads, take_heads, DerivedHeadWire};
 pub(crate) use delta::DerivedDelta;
 

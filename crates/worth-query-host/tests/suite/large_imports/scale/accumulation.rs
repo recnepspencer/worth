@@ -1,4 +1,5 @@
 //! Independent row edges survive imports across several wide tables.
+use crate::suite::one_job::DemandOnce;
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
@@ -90,7 +91,7 @@ fn reran(s: &Session<Ledger>, rows: &Rows) -> BTreeSet<EntityId> {
         ($table:ident) => {
             for id in rows.$table {
                 let reading = [id.id()];
-                pin.produce::<Sum>(Reading::for_rows(b"row", &reading), |c| {
+                pin.ask::<Sum>(Reading::for_rows(b"row", &reading), |c, _| {
                     ran.insert(id.id());
                     Ok(u64::try_from(c.view(id)?.a).unwrap())
                 })

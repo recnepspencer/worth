@@ -1,6 +1,7 @@
 //! A field, a negative point lookup and an empty region, recorded by a
 //! confined reading. No reconstructed write lists or mock comparisons.
 use super::fixture::{budget, clock, config_at, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
+use crate::suite::one_job::on_pin;
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
@@ -94,12 +95,14 @@ fn record(pin: &PinnedSnapshot<Inspection>, row: Row) -> (u64, AnswerLine) {
     let reading = Reading::for_rows(b"measure", &ids)
         .with_queries()
         .publishes(row, Part::EVIDENCE);
-    pin.record_answer_line::<Measure>(reading, |r| {
-        assert!(!r.exists(missing)?);
-        assert!(r
-            .probe_ids::<Nearby>(&IndexProbe::overlapping(area(0.))?)?
-            .is_empty());
-        Ok(r.field(row, Part::LENGTH)?.present().unwrap())
+    on_pin(pin, |job| {
+        job.record_answer_line::<Measure>(reading, |r, _| {
+            assert!(!r.exists(missing)?);
+            assert!(r
+                .probe_ids::<Nearby>(&IndexProbe::overlapping(area(0.))?)?
+                .is_empty());
+            Ok(r.field(row, Part::LENGTH)?.present().unwrap())
+        })
     })
     .unwrap()
 }
@@ -369,11 +372,10 @@ fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
 
 fn ask_links(s: &Editor, row: Row) -> AnswerLine {
     let reading = Reading::whole_tables(b"links").publishes(row, Part::EVIDENCE);
-    let (result, mut line) = s
-        .pin()
-        .unwrap()
-        .record_answer_line::<Links>(reading, |_| Ok(1))
-        .unwrap();
+    let (result, mut line) = on_pin(&s.pin().unwrap(), |job| {
+        job.record_answer_line::<Links>(reading, |_, _| Ok(1))
+    })
+    .unwrap();
     publish(s, row, result, &line);
     assert_eq!(verdict(s, &mut line), Current);
     line
@@ -394,13 +396,12 @@ fn moving_an_unrelated_row_preserves_a_field_observation() {
     let other = movable(&home, &s);
     let ids = [row.id()];
     let reading = Reading::for_rows(b"length", &ids).publishes(row, Part::EVIDENCE);
-    let (result, mut line) = s
-        .pin()
-        .unwrap()
-        .record_answer_line::<Measure>(reading, |r| {
+    let (result, mut line) = on_pin(&s.pin().unwrap(), |job| {
+        job.record_answer_line::<Measure>(reading, |r, _| {
             Ok(r.field(row, Part::LENGTH)?.present().unwrap())
         })
-        .unwrap();
+    })
+    .unwrap();
     publish(&s, row, result, &line);
     edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
     assert_eq!(verdict(&s, &mut line), Current);

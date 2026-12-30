@@ -1,6 +1,7 @@
 //! An import larger than one page of the comparison it causes moves the
 //! readings it touches and no other: what stays warm does not depend on
 //! how much else a commit wrote.
+use crate::suite::one_job::DemandOnce;
 use std::cell::Cell;
 
 use worth_query_decl::EntityRef;
@@ -41,10 +42,10 @@ fn import(
 fn observe(home: &Home<Assembly>, s: &Session<Assembly>, board: &Board) -> (u64, [u64; 10], u64) {
     let mut parents = 0;
     let answer = request(s, |ctx| {
-        home.produce_persisted::<Report>(ctx.snapshot(), report(), |c| {
+        Ok(home.produce_persisted::<Report>(ctx, report(), |c, _| {
             parents += 1;
-            board.fan(c, By::Batch(ctx.work()))
-        })
+            Ok(board.fan(c, By::Batch(ctx.work()))?)
+        })?)
     })
     .unwrap();
     (parents, board.runs(), answer)
@@ -84,9 +85,9 @@ fn sweep(s: &Session<Assembly>, ids: &[EntityRef<Solid>]) -> Vec<EntityId> {
     let mut moved = Vec::new();
     for &id in ids {
         ran.set(false);
-        pin.produce::<Measure>(Reading::for_rows(b"alone", &[id.id()]), |c| {
+        pin.ask::<Measure>(Reading::for_rows(b"alone", &[id.id()]), |c, _| {
             ran.set(true);
-            height(c, id)
+            Ok(height(c, id)?)
         })
         .unwrap();
         moved.extend(ran.get().then(|| id.id()));

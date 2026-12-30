@@ -4,7 +4,7 @@
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::{BranchId, BranchMergePair, CommitSeq, EntityId, RefusalKind, Stamp};
 use worth_relational::{
-    admit, apply, ActAsPrincipalOp, ActOp, CommitNode, DbRoot, GatePass, GatedOp,
+    admit, apply, ActAsPrincipalOp, ActOp, AttemptScope, CommitNode, DbRoot, GatePass, GatedOp,
     InvariantSetDigest, LogPosition, MergeSeal, Prepared, ReadView, Reader, ReplayReview, Tx,
 };
 use worth_store::BlobStore;
@@ -219,6 +219,10 @@ impl Home {
         self.check_health()?;
         let preview_at = self.now()?;
         self.check_seal(&mut tx, Some(preview_at))?;
+        tx.settle_as(match merge {
+            Some(_) => AttemptScope::MergePreview,
+            None => AttemptScope::CommitPreview,
+        });
         let fresh = Freshness {
             requires_time: tx.requires_clock(),
             lease_deadline: tx.lease_deadline(),

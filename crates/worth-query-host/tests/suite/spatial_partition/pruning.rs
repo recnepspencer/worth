@@ -37,13 +37,13 @@ fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
             let before = sample(subject);
             let all = sample(None);
             edit(&session, |d| d.set(display, Display::FLOOR, floor));
-            let work = sample(subject).since(before);
+            let work = sample(subject).since(before).unwrap();
             writeln!(
                 std::io::stdout().lock(),
                 "width={width} floor={floor} {work:?}"
             )
             .unwrap();
-            assert_eq!(sample(None).since(all), work);
+            assert_eq!(sample(None).since(all).unwrap(), work);
             assert_eq!(work.executions, 1);
             assert_eq!(work.probe_hits, expected);
             assert_eq!(

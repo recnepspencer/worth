@@ -3,7 +3,8 @@
 #![cfg(target_os = "linux")]
 
 use super::*;
-use worth_query_host::MemoBudget;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_host::{MemoBudget, Work};
 
 const CHILDREN: u8 = 32;
 const EACH: usize = 4 << 20;
@@ -29,11 +30,11 @@ fn children_already_saved_are_not_held_while_their_parent_is_saved() {
     home.close().unwrap();
     drop(home);
     // A home keeps what it wrote in memory, so each child has its own.
-    let wide = |_: &Confined<'_, Loom>| Ok(InlineBytes::try_new(vec![7; EACH])?);
+    let wide = |_: &Confined<'_, Loom>, _: &Work| Ok(InlineBytes::try_new(vec![7; EACH])?);
     for at in 0..CHILDREN {
         let home = open();
         let pin = home.session(who).unwrap().pin().unwrap();
-        home.produce_persisted::<Cloth>(&pin, Reading::for_rows(&[at], &[]), wide)
+        home.save::<Cloth>(&pin, Reading::for_rows(&[at], &[]), wide)
             .unwrap();
         drop(pin);
         home.close().unwrap();
@@ -41,9 +42,9 @@ fn children_already_saved_are_not_held_while_their_parent_is_saved() {
     let home = open();
     let pin = home.session(who).unwrap().pin().unwrap();
     let bolt = Reading::for_rows(b"bolt", &[]);
-    pin.produce::<Cloth>(bolt, |r| {
+    pin.ask::<Cloth>(bolt, |r, _| {
         for at in 0..CHILDREN {
-            r.produce::<Cloth, _, _>(Reading::for_rows(&[at], &[]), |_| panic!("it was saved"))?;
+            r.produce::<Cloth>(Reading::for_rows(&[at], &[]), |_, _| panic!("it was saved"))?;
         }
         Ok(cloth(1))
     })
@@ -53,7 +54,7 @@ fn children_already_saved_are_not_held_while_their_parent_is_saved() {
     std::fs::write("/proc/self/clear_refs", "5").unwrap();
     let before = memory("VmRSS");
     let writes = home.media_counters().writes;
-    home.produce_persisted::<Cloth>(&pin, bolt, |_| panic!("it was in memory"))
+    home.save::<Cloth>(&pin, bolt, |_, _| panic!("it was in memory"))
         .unwrap();
     assert!(home.media_counters().writes > writes, "it was saved now");
     let held = memory("VmHWM").saturating_sub(before);

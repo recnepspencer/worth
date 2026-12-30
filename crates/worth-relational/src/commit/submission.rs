@@ -10,6 +10,7 @@ use crate::constraints::Observes;
 use crate::git::{BranchRef, CommitKind, Transfer};
 use crate::lifecycle::{CommitOp, GatePass, Holder};
 use crate::rows::{Draft, RowKey};
+use crate::schema::AttemptScope;
 use crate::{DerivedReport, Error, Schema};
 
 impl Prepared {
@@ -119,6 +120,23 @@ impl Tx {
     }
     pub fn set_previewer(&mut self, observer: Option<Observes>) {
         self.previewer = observer;
+    }
+    /// States what its settlements are for. A commit needs no word.
+    pub fn settle_as(&mut self, scope: AttemptScope) {
+        self.scope = scope;
+    }
+    /// A frame of a gesture, and a preview held to one reader's sight, are
+    /// what they are whatever its operation says.
+    pub(super) fn settles_as(&self) -> AttemptScope {
+        if self.scope != AttemptScope::Canonical {
+            self.scope
+        } else if self.previewer.is_some() {
+            AttemptScope::MergePreview
+        } else if self.reference.gesture_of.is_some() {
+            AttemptScope::Gesture
+        } else {
+            AttemptScope::Canonical
+        }
     }
     pub fn previewer(&self) -> Option<&Observes> {
         self.previewer.as_ref()

@@ -1,10 +1,11 @@
 use super::super::{APART, DENIED};
 use super::*;
+use crate::suite::one_job::DemandOnce;
 
 fn report(reader: &Session<Tree>, view: EntityRef<View>, runs: &mut usize) -> Vec<i64> {
     let pin = reader.pin().unwrap();
     let reading = Reading::whole_tables(b"view").with_queries();
-    pin.produce::<Report>(reading, |reads| {
+    pin.ask::<Report>(reading, |reads, _| {
         *runs += 1;
         let mut values = vec![];
         for row in reads.pairs_of::<Show>(view)?.complete().unwrap() {

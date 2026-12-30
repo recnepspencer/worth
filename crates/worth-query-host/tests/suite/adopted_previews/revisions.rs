@@ -7,7 +7,7 @@ use super::*;
 fn after_reopening_as<P, A>() -> Vec<usize>
 where
     P: WorthProgram + Declares<Entity, Blank> + Declares<Producer, A> + Declares<Producer, Total>,
-    A: WorthProducer<Output = i64>,
+    A: WorthProducer<Output = i64, Refusal = NoRefusal>,
 {
     let w = World::new();
     let (total, _) = merged(&w);

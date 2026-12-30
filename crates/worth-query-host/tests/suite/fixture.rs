@@ -6,8 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use worth_query_decl::{
     worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter, EntityRef,
-    InvariantScope, Reads, RebacPolicy, Scope, ScopeRows, SecretField, SpatialBox, Violation,
-    WorthAction, WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex,
+    InvariantScope, ProducerRefusal, Reads, RebacPolicy, Scope, ScopeRows, SecretField, SpatialBox,
+    Violation, WorthAction, WorthBinaryValue, WorthBranch, WorthInvariant, WorthManagedIndex,
     WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord, WorthSchema, Writes, WritesField,
 };
 use worth_query_host::{
@@ -285,10 +285,23 @@ impl<const F: u16> WritesField<Part, F> for Stray {}
 impl Reads<Supplier> for Stray {}
 impl Writes<Supplier> for Stray {}
 
+/// The refusal of every test producer that may decline its question.
+#[derive(Clone, Debug, PartialEq, ProducerRefusal)]
+#[worth(namespace = "suite.turned_down")]
+pub enum TurnedDown {
+    #[worth(say = "turned down for reason {code}")]
+    Because { code: u32 },
+}
+
 /// How many parts the reader sees.
 #[derive(WorthProducer)]
 #[worth(producer = "cad.part_count", evaluation = fresh, output = u64, reads(Part::NAME))]
 pub struct PartCount;
+
+/// The same count, from a producer that may decline.
+#[derive(WorthProducer)]
+#[worth(producer = "cad.part_audit", evaluation = fresh, output = u64, refusal = TurnedDown, reads(Part::NAME))]
+pub struct PartAudit;
 
 /// Release branches take no direct write and are never deleted.
 #[derive(WorthBranch)]
@@ -306,7 +319,7 @@ worth_program! {
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
     rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
     actions: [Edit, ApplyBatch, Retag, Stray, Invoice],
-    producers: [PartCount],
+    producers: [PartCount, PartAudit],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

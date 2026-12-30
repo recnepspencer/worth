@@ -165,7 +165,7 @@ impl LineageSource for Complete<'_, '_, '_> {
     type Fault = Unproduced;
 
     fn record(&mut self, name: PersistentNameId) -> Result<Option<Record>, Unproduced> {
-        self.source.0.charge(1)?;
+        self.source.0.step()?;
         let Some(gate) = self.source.0.tracked(&gate_key(self.scope, name))? else {
             return Ok(None);
         };

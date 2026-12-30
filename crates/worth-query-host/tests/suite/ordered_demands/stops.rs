@@ -16,21 +16,21 @@ fn tolerant(
     seen: &mut Option<Error>,
     child: impl Fn(&Confined<'_, Assembly>, &Work, u64) -> Result<u64, Error> + Sync,
 ) -> Result<u64, Error> {
-    ctx.snapshot().produce::<Report>(report(), |c| {
+    Ok(ctx.produce::<Report>(report(), |c, _| {
         let answers = c.produce_ordered::<Measure, _>(
             ctx.work(),
             &KEYS,
             |key| Reading::for_rows(key, &[]),
-            |c, work, key| child(c, work, u64::from(key[0])),
+            |c, work, key| Ok(child(c, work, u64::from(key[0]))?),
         );
         match answers {
             Ok(answers) => Ok(answers.iter().sum()),
             Err(error) => {
-                *seen = Some(error);
+                *seen = Some(error.into());
                 Ok(0)
             }
         }
-    })
+    })?)
 }
 
 /// The same parent on an unhurried request, with the children it ran.
@@ -157,7 +157,7 @@ fn a_panicking_child_refuses_the_batch_and_releases_everyone_waiting_on_it() {
         assert!(
             matches!(
                 seen,
-                Some(Error::Exec(worth_exec::Error::WorkerPanicked { index: 1 }))
+                Some(Error::DemandStopped(ExecutionStop::WorkerPanicked))
             ),
             "{seen:?}"
         );

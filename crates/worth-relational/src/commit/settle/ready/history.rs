@@ -2,7 +2,8 @@
 //! declared children enter after seeding. No publication, speculation or
 //! movement of an emitted row is possible here.
 use super::{DerivedReport, DerivedState, Error, IndexSet, OrderedReady, RowSpace, Schema, Work};
-use crate::schema::Parents;
+use crate::derived::Attempt;
+use crate::schema::{AttemptScope, Parents};
 use worth_id::{CommitSeq, Stamp};
 
 impl DerivedState {
@@ -17,6 +18,7 @@ impl DerivedState {
         ready.seed(self, schema, rows, None)?;
         let parents = Parents::new(rows, None);
         let mut report = DerivedReport::default();
+        let mut attempt = Attempt::new(AttemptScope::Rehearsal, schema);
         while self.has_unsettled() {
             let mut wave = ready.frontier(schema, std::iter::empty(), true)?;
             ready.canonical(self, &mut wave.nodes);
@@ -25,7 +27,7 @@ impl DerivedState {
                 (rows, indexes),
                 work,
                 &mut report,
-                false,
+                &mut attempt,
                 (&parents, &Default::default()),
             )?;
             if settled.is_empty() {
@@ -43,6 +45,7 @@ impl DerivedState {
             ready.leave(self, &departed);
             ready.ingest(self, schema, rows, None, entered.into_iter().flatten())?;
         }
+        attempt.keep();
         Ok(ready.rank_lookups)
     }
 }

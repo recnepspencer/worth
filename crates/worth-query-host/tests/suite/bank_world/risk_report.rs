@@ -2,7 +2,8 @@
 //! fields it may read limits access. Both declarations record only actual
 //! reads, so a relabel leaves both reports valid.
 
-use worth_query_decl::{EntityRef, WorthProducer};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_decl::{EntityRef, NoRefusal, WorthProducer};
 use worth_query_host::{Confined, Disclosed, Error, PinnedSnapshot, Reading};
 
 use super::super::fixture::text;
@@ -26,7 +27,7 @@ fn headroom(reads: &Confined<'_, Bank>, account: EntityRef<Account>) -> Result<i
 }
 
 /// The report over `accounts`, one reading per account.
-fn report<W: WorthProducer<Output = i64>>(
+fn report<W: WorthProducer<Output = i64, Refusal = NoRefusal>>(
     pinned: &PinnedSnapshot<Bank>,
     accounts: &[EntityRef<Account>],
 ) -> Vec<i64>
@@ -38,7 +39,7 @@ where
             let rows = [account.id()];
             let reading = Reading::for_rows(b"headroom", &rows);
             pinned
-                .produce::<W>(reading, |reads| headroom(reads, *account))
+                .ask::<W>(reading, |reads, _| Ok(headroom(reads, *account)?))
                 .unwrap()
         })
         .collect()
@@ -111,15 +112,15 @@ fn a_field_footprint_memo_reads_nothing_beyond_its_fields() {
     let ada = open_account(&teller, NORTH, hub, "ada").account;
     let pinned = teller.pin().unwrap();
     let rows = [ada.id()];
-    let label = pinned.produce::<Headroom>(Reading::for_rows(b"label", &rows), |reads| {
-        reads.field(ada, Account::LABEL).map(|_| 0)
+    let label = pinned.ask::<Headroom>(Reading::for_rows(b"label", &rows), |reads, _| {
+        Ok(reads.field(ada, Account::LABEL).map(|_| 0)?)
     });
     assert!(
         matches!(label, Err(Error::OutsideFootprint { .. })),
         "{label:?}"
     );
-    let whole = pinned.produce::<Headroom>(Reading::for_rows(b"whole", &rows), |reads| {
-        reads.view(ada).map(|_| 0)
+    let whole = pinned.ask::<Headroom>(Reading::for_rows(b"whole", &rows), |reads, _| {
+        Ok(reads.view(ada).map(|_| 0)?)
     });
     assert!(
         matches!(whole, Err(Error::OutsideFootprint { .. })),
@@ -145,7 +146,9 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     let rows = [account.id()];
     let reading = Reading::for_rows(b"headroom", &rows);
     let result = home
-        .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |r| headroom(r, account))
+        .save::<Headroom>(&teller.pin().unwrap(), reading, |r, _| {
+            Ok(headroom(r, account)?)
+        })
         .unwrap();
     assert_eq!(result, 400);
     drop(teller);
@@ -168,29 +171,33 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
             act::<Teller, _>(&teller, |w| w.set(account, Account::LABEL, text(label))).unwrap();
         }
         let result = home
-            .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |_| {
+            .save::<Headroom>(&teller.pin().unwrap(), reading, |_, _| {
                 panic!("recomputed unchanged fields")
             })
             .unwrap();
         assert_eq!(result, 400);
     }
-    let hits = stats(Some(reading)).since(before);
+    let hits = stats(Some(reading)).since(before).unwrap();
     assert_eq!(
         (hits.executions, hits.memo_hits, hits.footprint_skips),
         (0, 2, 1)
     );
-    assert_eq!(stats(None).since(all), hits);
+    assert_eq!(stats(None).since(all).unwrap(), hits);
     for limit in [900, 700, 500] {
         act::<Teller, _>(&teller, |w| w.set(account, Account::CREDIT_LIMIT, limit)).unwrap();
         let result = home
-            .produce_persisted::<Headroom>(&teller.pin().unwrap(), reading, |r| {
-                headroom(r, account)
+            .save::<Headroom>(&teller.pin().unwrap(), reading, |r, _| {
+                Ok(headroom(r, account)?)
             })
             .unwrap();
         assert_eq!(result, limit - 100);
     }
     // Restoring the initial limit of 500 reuses the reopened variant.
-    let changes = stats(Some(reading)).since(before).since(hits);
+    let changes = stats(Some(reading))
+        .since(before)
+        .unwrap()
+        .since(hits)
+        .unwrap();
     assert_eq!(
         (changes.executions, changes.memo_misses, changes.memo_hits),
         (2, 2, 1)
@@ -199,7 +206,9 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
         .session(super::super::fixture::entrant(&home, "other"))
         .unwrap();
     let hidden = home
-        .produce_persisted::<Headroom>(&other.pin().unwrap(), reading, |r| headroom(r, account))
+        .save::<Headroom>(&other.pin().unwrap(), reading, |r, _| {
+            Ok(headroom(r, account)?)
+        })
         .unwrap();
     assert_eq!(hidden, 0, "no memo may cross principals");
     let pin = teller.pin().unwrap();
@@ -211,7 +220,7 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
         )
         .unwrap();
     let revoked = home
-        .produce_persisted::<Headroom>(&pin, reading, |r| headroom(r, account))
+        .save::<Headroom>(&pin, reading, |r, _| Ok(headroom(r, account)?))
         .unwrap();
     assert_eq!(revoked, 0, "a retained pin must respect revocation");
 }

@@ -42,19 +42,19 @@ fn independent_demands_run_together_on_the_requests_workers() {
     let meeting = Meeting::default();
     let heights = Mutex::new(Vec::new());
     request(&s, |ctx| {
-        ctx.snapshot().produce::<Report>(report(), |c| {
+        Ok(ctx.produce::<Report>(report(), |c, _| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &rows,
                 |(_, rows)| Reading::for_rows(b"solid", rows),
                 |c, _, (id, _)| {
                     meeting.join(rows.len());
-                    height(c, *id)
+                    Ok(height(c, *id)?)
                 },
             )?;
             *heights.lock().unwrap() = answers;
             Ok(0)
-        })
+        })?)
     })
     .unwrap();
     assert_eq!(*heights.lock().unwrap(), [5, 6, 7, 8], "in demand order");
@@ -66,7 +66,7 @@ fn a_serial_request_runs_its_demands_in_order_on_its_own_thread() {
     let seen = Mutex::new(Vec::new());
     let keys = [[3u8], [1], [2]];
     request(&s, |ctx| {
-        ctx.snapshot().produce::<Report>(report(), |c| {
+        Ok(ctx.produce::<Report>(report(), |c, _| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &keys,
@@ -77,7 +77,7 @@ fn a_serial_request_runs_its_demands_in_order_on_its_own_thread() {
                 },
             )?;
             Ok(answers.iter().sum())
-        })
+        })?)
     })
     .unwrap();
     let here = thread::current().id();
@@ -90,7 +90,7 @@ fn equal_demands_of_one_batch_share_a_single_computation() {
         let (_home, s) = assembly(workers(count));
         let runs = AtomicU64::new(0);
         let answer = request(&s, |ctx| {
-            ctx.snapshot().produce::<Report>(report(), |c| {
+            Ok(ctx.produce::<Report>(report(), |c, _| {
                 let answers = c.produce_ordered::<Measure, _>(
                     ctx.work(),
                     &[(); 8],
@@ -103,7 +103,7 @@ fn equal_demands_of_one_batch_share_a_single_computation() {
                     },
                 )?;
                 Ok(answers.iter().sum())
-            })
+            })?)
         })
         .unwrap();
         assert_eq!((answer, runs.into_inner()), (24, 1), "{count} workers");
@@ -115,7 +115,7 @@ fn an_empty_batch_answers_nothing_and_records_nothing() {
     let (home, s) = assembly(workers(4));
     let run = || {
         request(&s, |ctx| {
-            ctx.snapshot().produce::<Report>(report(), |c| {
+            Ok(ctx.produce::<Report>(report(), |c, _| {
                 let none: &[[u8; 1]] = &[];
                 let answers = c.produce_ordered::<Measure, _>(
                     ctx.work(),
@@ -124,7 +124,7 @@ fn an_empty_batch_answers_nothing_and_records_nothing() {
                     |_, _, _| Ok(1),
                 )?;
                 Ok(u64::try_from(answers.len()).unwrap())
-            })
+            })?)
         })
         .unwrap()
     };

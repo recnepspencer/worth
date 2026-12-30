@@ -93,7 +93,7 @@ mod session;
 mod write;
 
 pub use builder::{HomeBuilder, PartBuilder};
-pub use compute::{detached_compute, JobContext, ManagedComputeJob};
+pub use compute::{detached_compute, ManagedComputeJob};
 pub use config::{CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRoutingPolicy};
 pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
@@ -117,7 +117,8 @@ pub use worth_home::{
 };
 pub use worth_relational::DEFAULT_RACE_RETRY_LIMIT;
 pub use worth_relational::{
-    BrokenReference, DependencyStep, OrderProblem, ReferenceBreach, RelationalLimits,
+    AttemptStats, Attempts, BrokenReference, DependencyStep, OrderProblem, ProducerDefect,
+    ProducerStop, ReferenceBreach, RelationalLimits,
 };
 
 pub use live::{
@@ -126,15 +127,15 @@ pub use live::{
     LiveDelivery, LiveDisplay, LiveSettled, LiveStats, LiveStreamController, Offer, Pace,
     PageFrame, Paged, RecordWatch, RelayedPage, RowDelta, SettledDelta, Unfolded,
 };
-pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats};
+pub use memo::{MemoBudget, MemoStats, ProducerStats, ReadingStats, SampleOrigin};
 pub use produce::{
     Below, Departing, EarlierReads, Endpoint, NamePlan, PathStep, ProducerReads, Reached, RowSet,
     Slot, Target,
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    AnswerRef, BrokenPick, CaseOutput, Confined, Gap, GroupTotal, Incomplete, MemoWriter,
-    NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, ProduceError, Reading,
+    AnswerRef, BrokenPick, CaseOutput, Confined, Demanded, Gap, GroupTotal, Incomplete, JobContext,
+    MemoWriter, NeighborBatch, Picked, PinnedSnapshot, PreparedOrdered, PreviewSnapshot, Reading,
     ReviewedHead, SettledPage, SettledView, Shown, SnapshotRead, ViewKey, Walk, WalkRelation,
 };
 pub use schema::{PairStats, PathStats, UndecidedReason};

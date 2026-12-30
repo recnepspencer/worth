@@ -6,12 +6,15 @@ use super::{pairs, paths, Departing, Evaluation};
 pub(super) use manifest::Manifest;
 use manifest::ReadOp as Op;
 use std::{cell::Cell, marker::PhantomData, rc::Rc, sync::Arc};
+use worth_exec::Work;
 use worth_id::EntityId;
 use worth_query_decl::{
     self as d, EntityRef, IndexProbe, SettledProducer, WorthEntity, WorthIndex, WorthNamingScheme,
     WorthReadSet, WorthRelation,
 };
-use worth_relational::{DerivedReads, EntityName, NameSelection, ResolvedName, Unproduced};
+use worth_relational::{
+    DerivedReads, EntityName, NameSelection, ProducerStop, ResolvedName, Unproduced,
+};
 
 pub(super) enum Source<'a, 'p, 'r, 'g> {
     Ordinary(&'a mut Evaluation<'p, 'r, 'g>),
@@ -28,7 +31,14 @@ pub(super) enum Source<'a, 'p, 'r, 'g> {
         references: &'a mut std::collections::BTreeSet<EntityId>,
     },
 }
-impl Source<'_, '_, '_, '_> {
+impl<'g> Source<'_, '_, '_, 'g> {
+    /// What every kind of evaluation reads through.
+    fn tracked<T>(&mut self, act: impl FnOnce(&mut DerivedReads<'_, 'g>) -> T) -> T {
+        match self {
+            Self::Ordinary(r) => act(&mut r.reads.borrow_mut()),
+            Self::Pair { reads, .. } | Self::Path { reads, .. } => act(reads),
+        }
+    }
     /// Refuses this evaluation even if the callback catches the error. A
     /// settled pair or path names no reason: its inputs cross classes.
     fn refuse(&mut self, reason: &'static str) -> Unproduced {
@@ -46,6 +56,7 @@ type DirectRead<'a> =
 /// The tracked operations granted to a producer or named helper.
 pub struct ProducerReads<'a, C> {
     read: &'a mut DirectRead<'a>,
+    work: &'a Work,
     set: PhantomData<fn() -> C>,
     departures: &'a Cell<Option<Rc<Cell<bool>>>>,
 }
@@ -67,6 +78,7 @@ pub(super) fn evaluate<C, T>(
 ) -> Result<T, Unproduced> {
     let mut refused = false;
     let departures = Cell::new(None);
+    let work = source.tracked(|reads| reads.work());
     let mut dispatch = |op: Op, row: Option<EntityId>, request: &mut Request<'_>| {
         let declared = manifest.contains(op);
         let disclosed = match &source {
@@ -90,6 +102,7 @@ pub(super) fn evaluate<C, T>(
                 }
             });
         }
+        source.tracked(|reads| reads.admit_read())?;
         if op.earlier()
             && let Some(id) = row
             && let Source::Ordinary(r) = &mut source
@@ -100,6 +113,7 @@ pub(super) fn evaluate<C, T>(
     };
     let result = run(&mut ProducerReads {
         read: &mut dispatch,
+        work,
         set: PhantomData,
         departures: &departures,
     });
@@ -146,6 +160,7 @@ impl<C> ProducerReads<'_, C> {
     fn reborrow<S>(&mut self) -> ProducerReads<'_, S> {
         ProducerReads {
             read: self.read,
+            work: self.work,
             set: PhantomData,
             departures: self.departures,
         }
@@ -188,11 +203,41 @@ impl<C> ProducerReads<'_, C> {
             source @ (Source::Pair { .. } | Source::Path { .. }) => Err(source.refuse(UNDECLARED)),
         })
     }
-    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
-        self.call(Op::Charge, None, |s| match s {
-            Source::Ordinary(r) => r.reads.borrow_mut().charge(units),
-            Source::Pair { reads, .. } | Source::Path { reads, .. } => reads.charge(units),
-        })
+    /// Lends the work of the commit or preview settling this output, for the
+    /// arithmetic between reads. `run` reads through what it is handed, and
+    /// may charge the work, nest a scope of it or map over its workers.
+    ///
+    /// The first stop that work or a read met ends the commit, even if `run`
+    /// handled it and answered. A scope nested in the work has limits of its
+    /// own: handle its stop, since one returned as the commit's refuses the
+    /// commit as this producer's defect.
+    ///
+    /// Neither the work nor the reads outlive the call:
+    /// ```compile_fail
+    /// # use worth_query_decl::WorthReadSet;
+    /// # use worth_query_host::{ProducerReads, ProducerStop, Work};
+    /// fn kept<'a, C: WorthReadSet>(reads: &'a mut ProducerReads<'_, C>) -> Result<&'a Work, ProducerStop> {
+    ///     reads.with_work(|_, work| Ok(work))
+    /// }
+    /// ```
+    pub fn with_work<T>(
+        &mut self,
+        run: impl for<'w> FnOnce(&'w mut ProducerReads<'_, C>, &'w Work) -> Result<T, ProducerStop>,
+    ) -> Result<T, ProducerStop>
+    where
+        C: WorthReadSet,
+    {
+        self.lent(|reads| reads.enter_work())?;
+        let work = self.work;
+        let answer = run(&mut self.reborrow(), work);
+        self.lent(|reads| reads.leave_work(answer))
+    }
+
+    fn lent<T>(
+        &mut self,
+        act: impl FnOnce(&mut DerivedReads<'_, '_>) -> Result<T, ProducerStop>,
+    ) -> Result<T, ProducerStop> {
+        self.call(Op::Work, None, |source| Ok(source.tracked(act)))?
     }
     pub fn rank(&mut self) -> Result<Option<u64>, Unproduced>
     where

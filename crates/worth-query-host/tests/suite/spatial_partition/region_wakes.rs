@@ -3,6 +3,7 @@
 //! not a producer a dropped preview or a restart had touched.
 use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
+use crate::suite::one_job::PersistOnce;
 use worth_query_host::{Ability, GrantTarget, ProducerStats};
 
 #[derive(WorthSchema)]
@@ -134,7 +135,7 @@ fn a_box_moved_among_a_thousand_windows_runs_the_one_it_left_and_the_one_it_ente
     let before = stats(&home);
     act(&s, |d| d.set(moved, Crate::AREA, crate_at(7_450.)));
     assert_eq!(taken(&ran), (vec![120, 7_450], vec![120, 7_450]));
-    let work = stats(&home).since(before);
+    let work = stats(&home).since(before).unwrap();
     assert_eq!((work.executions, work.early_cutoffs), (2, 0));
     // The operator's count holds every other window of that floor.
     assert_eq!(work.footprint_skips, 998);
@@ -164,7 +165,7 @@ fn a_box_that_takes_another_ones_place_stops_at_the_equal_count() {
         d.set(second, Crate::AREA, crate_at(10.))
     });
     assert_eq!(taken(&ran), (vec![10], vec![]));
-    let work = stats(&home).since(before);
+    let work = stats(&home).since(before).unwrap();
     assert_eq!((work.executions, work.early_cutoffs), (1, 1));
 }
 
@@ -203,7 +204,7 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
                 .iter()
                 .map(|id| pin.produced::<Held>(*id).unwrap())
                 .collect();
-            seen.push((taken(&ran), stats(&home).since(before), counts));
+            seen.push((taken(&ran), stats(&home).since(before).unwrap(), counts));
         }
         let (floor, area) = (1, crate_at(0.));
         act(&s, |d| d.insert(Crate { site, floor, area }));
@@ -297,10 +298,10 @@ fn unseen(low: f64) -> Vec<(usize, u64, u64, ProducerStats, Vec<usize>, String)>
         home.reading_stats::<Survey>(&pin, None).unwrap();
         let mut runs = 0;
         let counted = home
-            .produce_persisted::<Survey>(
+            .save::<Survey>(
                 &pin,
                 Reading::for_rows(b"yard", &[]).with_queries(),
-                |r| {
+                |r, _| {
                     runs += 1;
                     Ok(r.probe::<Crates>(&query)?.len() as u64)
                 },

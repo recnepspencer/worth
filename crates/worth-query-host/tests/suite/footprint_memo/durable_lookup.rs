@@ -1,8 +1,9 @@
 //! A plain snapshot read answers from a durable memo it may not write.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::cell::Cell;
 
-use worth_query_host::{Acted, Confined, RamDisk, RamMedia, Reading, Run};
+use worth_query_host::{Acted, Confined, RamDisk, RamMedia, Reading, Run, Work};
 
 use crate::suite::fixture::{config, open_on, part, principal, Cad, Edit, Part, PartCount, EDITOR};
 
@@ -19,12 +20,12 @@ fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
     let rows = [id.id()];
     let reading = Reading::for_rows(b"x", &rows);
     let runs = Cell::new(0);
-    let x = |reads: &Confined<'_, Cad>| {
+    let x = |reads: &Confined<'_, Cad>, _: &Work| {
         runs.set(runs.get() + 1);
         Ok(reads.view(id)?.x as u64)
     };
     let pin = editor.pin().unwrap();
-    let saved = home.produce_persisted::<PartCount>(&pin, reading, x);
+    let saved = home.save::<PartCount>(&pin, reading, x);
     assert_eq!((saved.unwrap(), runs.take()), (5, 1));
     drop((pin, editor));
     home.close().unwrap();
@@ -34,7 +35,7 @@ fn a_plain_read_after_reopen_reuses_a_durable_memo_until_its_rows_move() {
     let editor = home.session(who).unwrap();
     let read = || {
         let writes = home.media_counters().writes;
-        let answer = editor.pin().unwrap().produce::<PartCount>(reading, x);
+        let answer = editor.pin().unwrap().ask::<PartCount>(reading, x);
         assert_eq!(home.media_counters().writes, writes);
         (answer.unwrap(), runs.take())
     };

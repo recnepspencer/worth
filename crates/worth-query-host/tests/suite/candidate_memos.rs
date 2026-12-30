@@ -3,12 +3,13 @@
 //! alone. What they touch is computed on the candidate. No answer is
 //! written back until a landing reads it.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::cell::{Cell, RefCell};
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityRef, NoRefusal};
 use worth_query_host::{
-    Ability, Acted, BranchId, Confined, Draft, Error, Grant, GrantTarget, Home, PinnedSnapshot,
-    Reading, Rights, Run, Session, SnapshotRead, MAIN,
+    Ability, Acted, BranchId, Confined, Demanded, Draft, Error, Grant, GrantTarget, Home,
+    PinnedSnapshot, Reading, Rights, Run, Session, Work, MAIN,
 };
 
 use super::fixture::{
@@ -64,12 +65,12 @@ impl Ran {
         parts: &[Id],
         mut read: impl FnMut(
             Reading<'_>,
-            &dyn Fn(&Confined<'_, Cad>) -> Result<u64, Error>,
+            &dyn Fn(&Confined<'_, Cad>, &Work) -> Result<u64, Demanded<NoRefusal>>,
         ) -> Result<u64, Error>,
     ) -> Result<Vec<u64>, Error> {
         (parts.iter().enumerate())
             .map(|(i, &id)| {
-                read(Reading::for_rows(b"position", &[id.id()]), &|reads| {
+                read(Reading::for_rows(b"position", &[id.id()]), &|reads, _| {
                     self.0.borrow_mut().push(i);
                     match reads.exists(id)? {
                         true => Ok(reads.view(id)?.x as u64),
@@ -86,10 +87,8 @@ impl Ran {
     }
 
     fn persist(&self, home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, parts: &[Id]) -> Vec<u64> {
-        self.positions(parts, |reading, x| {
-            home.produce_persisted::<PartCount>(pin, reading, x)
-        })
-        .unwrap()
+        self.positions(parts, |reading, x| home.save::<PartCount>(pin, reading, x))
+            .unwrap()
     }
 
     fn take(&self) -> Vec<usize> {
@@ -114,7 +113,7 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
     let seen = review
         .with_candidate(|candidate| {
             let writes = home.media_counters().writes;
-            let first = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
+            let first = ran.positions(&parts, |r, x| candidate.ask::<PartCount>(r, x))?;
             assert_eq!(ran.take(), [0, 5], "only what moved since its memo");
             assert_eq!(home.memo_stats()?, stats);
             let after = home.diagnostics().reading_stats();
@@ -137,7 +136,7 @@ fn a_busy_home_reuses_untouched_memos_through_a_preview_and_lands_the_merge() {
             });
             assert_eq!(warmed, (vec![0, 1, 2, 3, 4, 50], vec![5]));
             assert!(home.media_counters().writes > writes, "the memo landed");
-            let again = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
+            let again = ran.positions(&parts, |r, x| candidate.ask::<PartCount>(r, x))?;
             assert!(
                 ran.take().is_empty(),
                 "the candidate kept both cold answers"
@@ -168,14 +167,14 @@ fn a_candidate_recomputes_every_reading_its_changes_reach() {
     // These memos are of the very commit id a candidate carries.
     let pin = merger.pin().unwrap();
     ran.persist(&home, &pin, &parts);
-    let count = home.produce_persisted::<PartCount>(&pin, table, |r| ran.count(r));
+    let count = home.save::<PartCount>(&pin, table, |r, _| Ok(ran.count(r)?));
     assert_eq!(count.unwrap(), 6);
     ran.take();
     let preview = || {
         let review = merger.branches().review(feature).unwrap();
         let seen = review.with_candidate(|candidate| {
-            let rows = ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))?;
-            let count = candidate.produce::<PartCount>(table, |r| ran.count(r))?;
+            let rows = ran.positions(&parts, |r, x| candidate.ask::<PartCount>(r, x))?;
+            let count = candidate.ask::<PartCount>(table, |r, _| Ok(ran.count(r)?))?;
             Ok((rows, count))
         });
         (seen.unwrap(), ran.take())
@@ -198,18 +197,18 @@ fn a_candidate_reruns_a_predicate_only_when_a_merged_row_enters_or_leaves_it() {
     let (home, merger, feature, parts) = workspace();
     let runs = Cell::new(0);
     let reading = Reading::for_rows(b"at three", &[]).with_queries();
-    let at_three = |reads: &Confined<'_, Cad>| {
+    let at_three = |reads: &Confined<'_, Cad>, _: &Work| {
         runs.set(runs.get() + 1);
         Ok(reads.query_all(PartsAtX { x: 3 })?.len() as u64)
     };
     let pin = merger.pin().unwrap();
-    let saved = home.produce_persisted::<PartCount>(&pin, reading, at_three);
+    let saved = home.save::<PartCount>(&pin, reading, at_three);
     assert_eq!((saved.unwrap(), runs.take()), (1, 1));
     for (moved, to, seen) in [(0, 9, (1, 0)), (1, 3, (2, 1)), (3, 8, (1, 1))] {
         edit(&merger, feature, |w| w.set(parts[moved], Part::X, to));
         let review = merger.branches().review(feature).unwrap();
         let count =
-            review.with_candidate(|candidate| candidate.produce::<PartCount>(reading, at_three));
+            review.with_candidate(|candidate| candidate.ask::<PartCount>(reading, at_three));
         assert_eq!((count.unwrap(), runs.take()), seen, "part {moved} to {to}");
     }
 }
@@ -227,7 +226,7 @@ fn a_previewed_action_reuses_the_memos_its_write_leaves_valid() {
         merger.principal(),
         None,
         |w| w.set(parts[3], Part::X, 33),
-        |_, settled| ran.positions(&parts, |r, x| settled.produce::<PartCount>(r, x)),
+        |_, settled| ran.positions(&parts, |r, x| settled.ask::<PartCount>(r, x)),
     );
     assert_eq!(seen.unwrap(), [0, 1, 2, 33, 4, 5]);
     assert_eq!(ran.take(), [3]);
@@ -264,7 +263,7 @@ fn another_principals_memo_neither_answers_nor_changes_what_a_previewer_sees() {
         let supplier = home.session(supplier).unwrap();
         let review = supplier.branches().review(feature).unwrap();
         let seen = review.with_candidate(|candidate| {
-            ran.positions(&parts, |r, x| candidate.produce::<PartCount>(r, x))
+            ran.positions(&parts, |r, x| candidate.ask::<PartCount>(r, x))
         });
         (seen.unwrap(), ran.take())
     };
@@ -305,16 +304,16 @@ fn a_candidate_that_refiles_a_row_out_of_reach_answers_from_no_memo() {
     let rows = [doc.id()];
     let reading = Reading::for_rows(b"seen", &rows);
     let runs = Cell::new(0);
-    let size = |reads: &Confined<'_, Drive>| {
+    let size = |reads: &Confined<'_, Drive>, _: &Work| {
         runs.set(runs.get() + 1);
         Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
     };
     let pin = reader.pin().unwrap();
-    let saved = home.produce_persisted::<SeenSize>(&pin, reading, size);
+    let saved = home.save::<SeenSize>(&pin, reading, size);
     assert_eq!((saved.unwrap(), runs.take()), (7, 1));
     let preview = |source| {
         let review = reader.branches().review(source).unwrap();
-        let seen = review.with_candidate(|candidate| candidate.produce::<SeenSize>(reading, size));
+        let seen = review.with_candidate(|candidate| candidate.ask::<SeenSize>(reading, size));
         (seen.unwrap(), runs.take())
     };
     assert_eq!(preview(kept), (7, 0));
@@ -326,7 +325,7 @@ fn preview_reuses_an_older_variant_without_changing_branch_state() {
     let (home, merger, _, parts) = workspace();
     let ran = Ran::default();
     let read = || {
-        ran.positions(&parts[..1], |r, x| merger.pin()?.produce::<PartCount>(r, x))
+        ran.positions(&parts[..1], |r, x| merger.pin()?.ask::<PartCount>(r, x))
             .unwrap()
     };
     assert_eq!(read(), [0]);
@@ -339,7 +338,7 @@ fn preview_reuses_an_older_variant_without_changing_branch_state() {
             merger.principal(),
             None,
             |w| w.set(parts[0], Part::X, 0),
-            |_, pin| ran.positions(&parts[..1], |r, x| pin.produce::<PartCount>(r, x)),
+            |_, pin| ran.positions(&parts[..1], |r, x| pin.ask::<PartCount>(r, x)),
         )
         .unwrap();
     assert_eq!(seen, [0]);
@@ -360,7 +359,7 @@ fn one_staged_diff_serves_all_readings_of_the_same_basis() {
             merger.principal(),
             None,
             |w| w.set(parts[3], Part::X, 33),
-            |_, pin| ran.positions(&parts, |r, x| pin.produce::<PartCount>(r, x)),
+            |_, pin| ran.positions(&parts, |r, x| pin.ask::<PartCount>(r, x)),
         )
         .unwrap();
     assert_eq!(seen, [0, 1, 2, 33, 4, 5]);
@@ -380,7 +379,7 @@ fn repeated_cold_demands_in_one_inspection_execute_once() {
             |w| w.set(parts[0], Part::X, 42),
             |_, pin| {
                 for _ in 0..8 {
-                    let seen = ran.positions(&parts[..1], |r, x| pin.produce::<PartCount>(r, x))?;
+                    let seen = ran.positions(&parts[..1], |r, x| pin.ask::<PartCount>(r, x))?;
                     assert_eq!(seen, [42]);
                 }
                 Ok(())

@@ -20,7 +20,7 @@ pub(in crate::produce) enum ReadOp {
     Disputes(Name),
     Reaches(Name),
     Rank,
-    Charge,
+    Work,
     Members,
     Departures(Name),
     Presence(Name),
@@ -49,7 +49,7 @@ impl ReadOp {
 pub(in crate::produce) struct Manifest(pub(super) Arc<[Op]>);
 impl Manifest {
     pub(in crate::produce) fn lower(reads: &[Read]) -> Self {
-        let mut ops = vec![Op::Charge, Op::Members];
+        let mut ops = vec![Op::Work, Op::Members];
         for &input in reads {
             let op = match input {
                 Read::Field(f) => {
@@ -88,7 +88,7 @@ impl Manifest {
         links: &[LinkedInput],
         probes: &[IndexDecl],
     ) -> Self {
-        let mut ops = vec![Op::Charge];
+        let mut ops = vec![Op::Work];
         ops.extend(fields.iter().copied().map(Op::Field));
         ops.extend(links.iter().map(Op::link));
         ops.extend(probes.iter().map(|i| Op::Probe(i.name())));

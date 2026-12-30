@@ -8,6 +8,7 @@
 //! public rows. Commit ids are content hashes of rows the reader may not
 //! see, so no line carries one; the page cursor counts by presence.
 
+use crate::suite::one_job;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -147,15 +148,14 @@ fn folded(live: &mut Live<Gov, Items, Folded>) -> Result<Aggregate, Error> {
 /// A memoized sum of the public amounts the reader sees on a fresh pin.
 fn memo(session: &Session<Gov>, public: &[EntityRef<Item>]) -> Result<i64, Error> {
     let rows: Vec<EntityId> = public.iter().map(|item| item.id()).collect();
-    session
-        .pin()?
-        .produce::<Seen>(Reading::for_rows(b"amounts", &rows), |reads| {
-            let mut sum = 0;
-            for item in public {
-                if reads.exists(*item)? {
-                    sum += reads.view(*item)?.amount;
-                }
+    let amounts = Reading::for_rows(b"amounts", &rows);
+    one_job::ask::<_, Seen>(&session.pin()?, amounts, |reads, _| {
+        let mut sum = 0;
+        for item in public {
+            if reads.exists(*item)? {
+                sum += reads.view(*item)?.amount;
             }
-            Ok(sum)
-        })
+        }
+        Ok(sum)
+    })
 }

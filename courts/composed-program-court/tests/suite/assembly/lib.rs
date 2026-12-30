@@ -4,7 +4,8 @@
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
 use worth_query_decl::{worth_part, EntityRef, WorthProducer, WorthSchema};
 use worth_query_host::{
-    Disclosed, Error, PartBuilder, PinnedSnapshot, ProducerReads, Reading, Unproduced,
+    CancellationSource, Disclosed, Error, ExecutionBudget, PartBuilder, PinnedSnapshot,
+    ProducerReads, Reading, Unproduced,
 };
 
 #[derive(WorthSchema)]
@@ -74,14 +75,23 @@ impl AssemblyRead {
     }
 
     pub fn memoized_quote(&self, id: EntityRef<Body>) -> Result<Vec<u8>, Error> {
-        self.at
-            .produce::<Quote>(Reading::for_rows(b"quote", &[id.id()]), |reads| {
+        let all = std::num::NonZeroU64::MAX;
+        let stop = CancellationSource::new().token();
+        let job = self
+            .at
+            .compute_job(ExecutionBudget::bounded(all, all), stop)?;
+        let rows = [id.id()];
+        let (quote, _) = job.run(|job| {
+            let reading = Reading::for_rows(b"quote", &rows);
+            Ok(job.produce::<Quote>(reading, |reads, _| {
                 let model = reads.part::<ModelPart>();
                 Ok(quote_bytes(
                     reads.view(id)?.radius,
                     model.field(id, Body::COST)?,
                 ))
-            })
+            })?)
+        })?;
+        Ok(quote)
     }
 }
 

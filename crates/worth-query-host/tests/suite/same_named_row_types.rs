@@ -6,6 +6,7 @@
 //! action, a memo reading's query and a stream controller's relayed
 //! pages. The query over the sensor itself reads it at each.
 
+use crate::suite::one_job::DemandOnce;
 use std::sync::Arc;
 
 use worth_query_host::{Acted, Error, QueryPage, Reading, Run, Session};
@@ -94,8 +95,9 @@ fn a_memo_query_over_a_same_named_row_type_refuses_before_admitting_its_footprin
     through(|editor, which| {
         editor
             .pin()?
-            .produce::<Tally>(Reading::whole_tables(b"tally"), |reads| {
-                with_query!(which, |q| reads.query(q).map(|page| rows(page) as u64))
+            .ask::<Tally>(Reading::whole_tables(b"tally"), |reads, _| {
+                let found: Result<usize, Error> = with_query!(which, |q| reads.query(q).map(rows));
+                Ok(found? as u64)
             })
             .map(|found| found as usize)
     });

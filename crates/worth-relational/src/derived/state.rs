@@ -18,6 +18,7 @@ use super::fault::signal;
 use super::persist::Deferred;
 pub(crate) use super::target::{Target, TargetSet};
 use super::wave::WaveWork;
+use super::Attempt;
 use crate::indexes::Probes;
 use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
@@ -131,51 +132,24 @@ impl DerivedState {
         &self,
         settled: &worth_signal::SettleReport<Produced>,
         report: &mut super::DerivedReport,
-        canonical: bool,
-        wave: Option<&[(NodeId, WaveWork)]>,
+        attempt: &mut Attempt,
+        wave: &[(NodeId, WaveWork)],
     ) {
         report.evaluated += settled.evaluated();
         report.verified += settled.verified();
         report.range_checks += settled.range_checks();
-        if canonical {
-            for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)] {
-                for &node in nodes {
-                    if let Some(target) = self.target_of(node).filter(|t| t.is_child())
-                        && let Ok(decl) = self.schema.numbered(target.0)
-                        && let Some(hook) = &decl.on_child_settled
-                        && let Some((key, _)) = self.child_spec(node)
-                    {
-                        hook(key.as_bytes(), equal, self.repeated_reads(target, node));
-                    }
-                }
-            }
-            if self.schema.tracing_settlement() {
-                let executed = |node, probes: &Probes| {
-                    if let Some(target) = self.target_of(node) {
-                        self.schema.count((target.0, target.1), |s| {
-                            s.executions += 1;
-                            s.probe_candidates += probes.candidates;
-                            s.probe_hits += probes.hits;
-                        });
-                    }
-                };
-                if let Some(records) = wave {
-                    for (node, work) in records {
-                        if let Some(probes) = &work.probes {
-                            executed(*node, probes);
-                        }
-                    }
-                } else {
-                    // Eager settlement has no replay path.
-                    for &node in settled.changed().iter().chain(settled.cut_off_nodes()) {
-                        executed(node, &Probes::default());
-                    }
-                }
-                for &node in settled.cut_off_nodes() {
-                    if let Some(target) = self.target_of(node) {
-                        self.schema
-                            .count((target.0, target.1), |s| s.early_cutoffs += 1);
-                    }
+        attempt.settled(self, settled, wave);
+        if !attempt.canonical() {
+            return;
+        }
+        for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)] {
+            for &node in nodes {
+                if let Some(target) = self.target_of(node).filter(|t| t.is_child())
+                    && let Ok(decl) = self.schema.numbered(target.0)
+                    && let Some(hook) = &decl.on_child_settled
+                    && let Some((key, _)) = self.child_spec(node)
+                {
+                    hook(key.as_bytes(), equal, self.repeated_reads(target, node));
                 }
             }
         }

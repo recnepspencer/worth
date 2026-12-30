@@ -1,5 +1,6 @@
 //! The case producer receives the references issued by the asking session.
 use super::super::fixture::{budget, config_at};
+use crate::suite::one_job::on_pin;
 use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
     worth_program, Ability, ActionDecl, ActionWrite, BranchAuthorization, EntityRef, QuorumExpr,
@@ -148,13 +149,12 @@ pub(super) fn edit<T>(
 pub(super) fn ask(user: &User, row: Row) -> AnswerRef {
     let ids = [row.id()];
     let reading = Reading::for_rows(b"inspection", &ids).publishes(row, Part::EVIDENCE);
-    let (_, line) = user
-        .pin()
-        .unwrap()
-        .record_answer_line::<Analyze>(reading, |reads| {
+    let (_, line) = on_pin(&user.pin().unwrap(), |job| {
+        job.record_answer_line::<Analyze>(reading, |reads, _| {
             Ok(reads.field(row, Part::ANALYSIS)?.present().unwrap())
         })
-        .unwrap();
+    })
+    .unwrap();
     edit(user, |draft| {
         draft.set(row, Part::EVIDENCE, line.evidence_stamp())
     });

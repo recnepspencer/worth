@@ -1,6 +1,7 @@
 //! Assembly weight depends on incident occurrences, even before the
 //! first insert. Their transforms affect only the settled positions.
 use super::desk_world::Test;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
@@ -124,7 +125,7 @@ fn nested_totals_follow_only_membership_and_declared_fields() -> Test {
     })?;
     let owners = [owner.id()];
     let range = Reading::for_relation_owners(Member::RELATION, &owners);
-    let weigh = |c: &worth_query_host::Confined<'_, Assembly>| {
+    let weigh = |c: &worth_query_host::Confined<'_, Assembly>, _: &worth_query_host::Work| {
         let ids = c.neighbors_in::<Member>(owner, 10)?;
         let batch = c.neighbors_in_many::<Member, Mass>(&[owner], 10)?;
         assert_eq!(batch.for_source(owner), ids);
@@ -137,8 +138,8 @@ fn nested_totals_follow_only_membership_and_declared_fields() -> Test {
     };
     let read = || {
         s.pin()?
-            .produce::<Weight>(Reading::for_rows(b"total", &[]), |p| {
-                p.produce::<Weight, _, _>(range, weigh)
+            .ask::<Weight>(Reading::for_rows(b"total", &[]), |p, _| {
+                p.produce::<Weight>(range, weigh)
             })
     };
     assert_eq!(read()?, 0);
@@ -148,9 +149,9 @@ fn nested_totals_follow_only_membership_and_declared_fields() -> Test {
     edit(&s, |w| w.set(a, Occurrence::TRANSFORM, 5))?;
     assert_eq!(read()?, 4);
     // Check the child directly too, so a parent hit cannot mask a miss.
-    assert_eq!(s.pin()?.produce::<Weight>(range, weigh)?, 4);
+    assert_eq!(s.pin()?.ask::<Weight>(range, weigh)?, 4);
     assert_eq!(home.memo_stats()?.misses, misses);
-    let denied = s.pin()?.produce::<Weight>(range.inputs(b"position"), |c| {
+    let denied = s.pin()?.ask::<Weight>(range.inputs(b"position"), |c, _| {
         let batch = c.neighbors_in_many::<Member, Position>(&[owner], 10)?;
         Ok(batch.target(a).map_or(0, |row| row.transform))
     });
@@ -172,9 +173,14 @@ fn position(
     s: &Session<Assembly>,
     id: EntityRef<Occurrence>,
 ) -> Result<u64, Error> {
-    home.produce_persisted::<Weight>(&s.pin()?, Reading::for_rows(b"position", &[id.id()]), |c| {
-        c.produced::<Placed, _>(id)?.ok_or(Error::NotFound(id.id()))
-    })
+    home.save::<Weight>(
+        &s.pin()?,
+        Reading::for_rows(b"position", &[id.id()]),
+        |c, _| {
+            Ok(c.produced::<Placed, _>(id)?
+                .ok_or(Error::NotFound(id.id()))?)
+        },
+    )
 }
 
 #[test]
@@ -186,7 +192,7 @@ fn a_settled_output_moves_a_field_scoped_reading_across_reopen() -> Test {
     let id = edit(&s, |w| w.insert(item(5)))?;
     let denied = s
         .pin()?
-        .produce::<Weight>(Reading::for_rows(b"outside", &[]), |c| {
+        .ask::<Weight>(Reading::for_rows(b"outside", &[]), |c, _| {
             Ok(c.produced::<Placed, _>(id)?.unwrap_or_default())
         });
     assert!(matches!(denied, Err(Error::OutsideFootprint { .. })));
@@ -213,11 +219,11 @@ fn a_durable_parent_rechecks_an_empty_child_range() -> Test {
     let who = s.principal();
     let (owner, child) = edit(&s, |w| Ok((w.insert(item(0))?, w.insert(item(3))?)))?;
     let count = |home: &Home<Assembly>, s: &Session<Assembly>| {
-        home.produce_persisted::<Weight>(&s.pin()?, Reading::for_rows(b"count", &[]), |p| {
+        home.save::<Weight>(&s.pin()?, Reading::for_rows(b"count", &[]), |p, _| {
             let owners = [owner.id()];
-            p.produce::<Weight, _, _>(
+            p.produce::<Weight>(
                 Reading::for_relation_owners(Member::RELATION, &owners),
-                |c| Ok(u64::from(!c.neighbors_in::<Member>(owner, 1)?.is_empty())),
+                |c, _| Ok(u64::from(!c.neighbors_in::<Member>(owner, 1)?.is_empty())),
             )
         })
     };

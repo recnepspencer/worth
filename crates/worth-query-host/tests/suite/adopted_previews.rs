@@ -3,21 +3,22 @@
 //! checked against the rows it read, so whatever moved in between runs
 //! again, and a preview nobody lands leaves nothing.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::cell::RefCell;
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
     worth_program, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl, Declares,
-    Entity, EntityRef, FieldId, Producer, QuorumExpr, RebacPolicy, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    Entity, EntityRef, FieldId, NoRefusal, Producer, QuorumExpr, RebacPolicy, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Ability, Acted, BranchId, CausalBudget, Confined, DerivedCauseTree, Error, Home, HomeConfig,
     ImpactReport, PinnedSnapshot, PreparedPreview, PreviewSnapshot, RamDisk, RamMedia, Reading,
-    Run, Session, SnapshotRead, MAIN,
+    Run, Session, SnapshotRead, Work, MAIN,
 };
 
-use super::fixture::{config, principal, seeded, OWNER};
+use super::fixture::{config, principal, seeded, TurnedDown, OWNER};
 
 mod bounds;
 mod disclosure;
@@ -64,6 +65,11 @@ pub struct RevisedArea;
 #[worth(producer = "mill.total", evaluation = fresh, output = i64, reads(Blank::SIDE))]
 pub struct Total;
 
+/// A total that may be declined.
+#[derive(WorthProducer)]
+#[worth(producer = "mill.appraise", evaluation = fresh, output = i64, refusal = TurnedDown, reads(Blank::SIDE))]
+pub struct Appraise;
+
 pub struct Reviewed;
 
 impl WorthBranchPolicy for Reviewed {
@@ -92,7 +98,7 @@ macro_rules! mill {
             pub struct $program;
             name: "mill.floor", version: $version,
             entities: [Blank, Chip], actions: [Cut], queries: [Sided],
-            producers: [$area, Total],
+            producers: [$area, Total, Appraise],
             $(branches: [$branch], policies: [$policy],)?
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
@@ -176,12 +182,12 @@ impl Ran {
     fn total<P, A>(&self, reads: &Confined<'_, P>, ids: &[Id]) -> Result<i64, Error>
     where
         P: Declares<Entity, Blank> + Declares<Producer, A>,
-        A: WorthProducer<Output = i64>,
+        A: WorthProducer<Output = i64, Refusal = NoRefusal>,
     {
         let mut total = 0;
         for (at, &id) in ids.iter().enumerate() {
             let row = [id.id()];
-            total += reads.produce::<A, _, _>(of_area(id, &row), |r| self.area(r, (at, id)))?;
+            total += reads.produce::<A>(of_area(id, &row), |r, _| Ok(self.area(r, (at, id))?))?;
         }
         self.0.borrow_mut().push(TOTAL);
         Ok(total)
@@ -192,19 +198,26 @@ impl Ran {
     where
         P: Declares<Entity, Blank> + Declares<Producer, Area> + Declares<Producer, Total>,
     {
-        head.produce::<Total>(of_total(ids[0]), |r| self.total::<P, Area>(r, ids))
+        head.ask::<Total>(of_total(ids[0]), |r, _| Ok(self.total::<P, Area>(r, ids)?))
     }
 
     /// The total `pin` shows, persisted with all it demands.
     fn persisted<P, A>(&self, home: &Home<P>, pin: &PinnedSnapshot<P>, ids: &[Id]) -> i64
     where
         P: Declares<Entity, Blank> + Declares<Producer, A> + Declares<Producer, Total>,
-        A: WorthProducer<Output = i64>,
+        A: WorthProducer<Output = i64, Refusal = NoRefusal>,
     {
-        let total = |r: &Confined<'_, P>| self.total::<P, A>(r, ids);
-        home.produce_persisted::<Total>(pin, of_total(ids[0]), total)
-            .unwrap()
+        let total = |r: &Confined<'_, P>, _: &Work| Ok(self.total::<P, A>(r, ids)?);
+        home.save::<Total>(pin, of_total(ids[0]), total).unwrap()
     }
+}
+
+/// The same total from the producer that may decline it.
+fn appraised(ran: &Ran, home: &Home<Mill>, pin: &PinnedSnapshot<Mill>, ids: &[Id]) -> i64 {
+    home.persist::<Appraise>(pin, of_total(ids[0]), |r, _| {
+        Ok(ran.total::<_, Area>(r, ids)?)
+    })
+    .unwrap()
 }
 
 /// Publishes to the blank's own area.

@@ -188,7 +188,7 @@ pub(super) fn previous(
     Ok(opened.filter(|old| old.posture == disclosure.posture))
 }
 
-impl super::Call {
+impl super::Call<'_> {
     pub(super) fn enter(
         &mut self,
         pinned: &Pinned,

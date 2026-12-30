@@ -446,9 +446,12 @@ impl ProducerDecl {
     /// each endpoint read records its own dependency.
     pub fn whole_rows(&self) -> Vec<&'static str> {
         let mut rows = Vec::new();
-        self.visit_inputs(|input, _| match input {
-            Read::Outgoing(r) | Read::Incoming(r) => rows.push(r.name()),
-            input => input.add_rows(&mut rows),
+        self.visit_inputs(|input, _| {
+            if let Read::Outgoing(r) | Read::Incoming(r) = input {
+                rows.push(r.name());
+            } else {
+                input.add_rows(&mut rows);
+            }
         });
         rows.sort_unstable();
         rows.dedup();

@@ -31,7 +31,7 @@ pub struct Reading<'a> {
 }
 
 impl<'a> Reading<'a> {
-    /// Tracks the named rows for both [`crate::PinnedSnapshot::produce`] and
+    /// Tracks the named rows for both [`crate::JobContext::produce`] and
     /// [`Home::produce_persisted`](crate::Home::produce_persisted).
     /// Each seed observes presence and disclosure. Its authored fields
     /// become dependencies as the producer reads them. An empty slice
@@ -133,7 +133,7 @@ pub struct Confined<'s, P> {
 #[derive(Clone, Copy)]
 pub(super) struct ConfinedCore<'s> {
     pub(super) root: &'s PinnedCore,
-    pub(super) call: &'s super::Call,
+    pub(super) call: &'s super::Call<'s>,
     pub(super) snapshot: &'s PinnedCore,
     pub(super) queries: bool,
     pub(super) dynamic: bool,

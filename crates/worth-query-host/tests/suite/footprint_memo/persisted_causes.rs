@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_host::{CausalBudget, RamDisk, RamMedia};
 
 const BUDGET: CausalBudget = CausalBudget {
@@ -21,13 +22,13 @@ fn persisted_causes_survive_reopen_without_execution() {
         .unwrap();
     let pin = editor.pin().unwrap();
     assert_ne!(authored, pin.commit());
-    home.produce_persisted::<PartCount>(
+    home.save::<PartCount>(
         &pin,
         Reading::for_rows(b"end", &[]).publishes(end, Part::Y),
-        |outer| {
-            outer.produce::<PartCount, _, _>(
+        |outer, _| {
+            outer.produce::<PartCount>(
                 Reading::for_rows(b"mid", &[source.id()]).publishes(mid, Part::Y),
-                |inner| Ok(inner.field(source, Part::X)?.present().unwrap() as u64),
+                |inner, _| Ok(inner.field(source, Part::X)?.present().unwrap() as u64),
             )
         },
     )
@@ -80,6 +81,7 @@ fn persisted_causes_survive_reopen_without_execution() {
         home.reading_stats::<PartCount>(&pin, None)
             .unwrap()
             .since(start)
+            .unwrap()
             .executions,
         0
     );
@@ -104,10 +106,10 @@ fn persisted_causes_hide_supplier_inaccessible_subjects_inputs_and_cutoffs() {
         }
         let pin = home.session(supplier).unwrap().pin().unwrap();
         let rows = [source.id(), secret.id()];
-        home.produce_persisted::<PartCount>(
+        home.save::<PartCount>(
             &pin,
             Reading::for_rows(b"visible", &rows).publishes(shown, Part::Y),
-            |r| {
+            |r, _| {
                 let value = r.field(source, Part::X)?.present().unwrap();
                 if hidden {
                     assert!(r.field(secret, Part::X)?.present().is_none());
@@ -122,15 +124,15 @@ fn persisted_causes_hide_supplier_inaccessible_subjects_inputs_and_cutoffs() {
                 Reading::for_rows(b"hidden row", &rows).publishes(secret, Part::Y),
                 Reading::for_rows(b"hidden field", &rows).publishes(shown, Part::COST),
             ] {
-                home.produce_persisted::<PartCount>(&pin, reading, |r| {
+                home.save::<PartCount>(&pin, reading, |r, _| {
                     Ok(r.field(source, Part::X)?.present().unwrap() as u64)
                 })
                 .unwrap();
             }
-            home.produce_persisted::<PartCount>(
+            home.save::<PartCount>(
                 &editor.pin().unwrap(),
                 Reading::for_rows(b"other audience", &rows).publishes(shown, Part::X),
-                |r| Ok(r.field(source, Part::X)?.present().unwrap() as u64),
+                |r, _| Ok(r.field(source, Part::X)?.present().unwrap() as u64),
             )
             .unwrap();
         }
@@ -166,16 +168,16 @@ fn causal_stored_reads_do_not_consume_memos_named_for_the_same_field() {
     let ids = parts(&s, 2);
     let (p, q) = (ids[0], ids[1]);
     let pin = s.pin().unwrap();
-    home.produce_persisted::<PartCount>(
+    home.save::<PartCount>(
         &pin,
         Reading::for_rows(b"a", &[p.id()]).publishes(p, Part::Y),
-        |r| Ok(r.view(p)?.x as u64),
+        |r, _| Ok(r.view(p)?.x as u64),
     )
     .unwrap();
-    home.produce_persisted::<PartCount>(
+    home.save::<PartCount>(
         &pin,
         Reading::for_rows(b"b", &[q.id()]).publishes(p, Part::X),
-        |r| Ok(r.field(q, Part::X)?.present().unwrap() as u64),
+        |r, _| Ok(r.field(q, Part::X)?.present().unwrap() as u64),
     )
     .unwrap();
     assert_eq!(
@@ -198,7 +200,7 @@ fn a_resident_answer_is_charged_for_the_inputs_it_can_explain() {
     let pin = editor.pin().unwrap();
     let charged = |reading: Reading<'_>| {
         let before = home.diagnostics().reading_stats().read_units;
-        pin.produce::<PartCount>(reading, |r| {
+        pin.ask::<PartCount>(reading, |r, _| {
             for id in &ids {
                 r.field(*id, Part::X)?;
             }
@@ -220,10 +222,10 @@ fn a_saved_answer_explains_only_while_its_own_rows_stand() {
     let ids = parts(&editor, 3);
     let (source, shown, far) = (ids[0], ids[1], ids[2]);
     let pin = editor.pin().unwrap();
-    home.produce_persisted::<PartCount>(
+    home.save::<PartCount>(
         &pin,
         Reading::for_rows(b"shown", &[source.id()]).publishes(shown, Part::Y),
-        |r| Ok(r.field(source, Part::X)?.present().unwrap() as u64),
+        |r, _| Ok(r.field(source, Part::X)?.present().unwrap() as u64),
     )
     .unwrap();
     let derived = |pin: &PinnedSnapshot<Cad>| pin.impact(source, Part::X, BUDGET).unwrap().derived;
@@ -247,10 +249,10 @@ fn batched_impact_visits_only_matching_postings_once_in_request_order() {
     let ids = parts(&s, 66);
     let pin = s.pin().unwrap();
     for pair in ids.as_chunks::<2>().0 {
-        home.produce_persisted::<PartCount>(
+        home.save::<PartCount>(
             &pin,
             Reading::for_rows(b"edge", &[pair[0].id()]).publishes(pair[1], Part::Y),
-            |r| Ok(r.field(pair[0], Part::X)?.present().unwrap() as u64),
+            |r, _| Ok(r.field(pair[0], Part::X)?.present().unwrap() as u64),
         )
         .unwrap();
     }

@@ -1,6 +1,7 @@
 //! Recovery preserves settled projections, including incomplete keys, and
 //! refuses a different interpretation of the same projected aspect.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Member, ProgramParts, ProgramScope, RebacPolicy,
     WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
@@ -454,7 +455,7 @@ fn reordering_relations_preserves_a_durable_whole_table_reading() {
     let (who, row) = seed_calendar(&home);
     let pin = home.session(who).unwrap().pin().unwrap();
     assert!(home
-        .produce_persisted::<Schedule>(&pin, reading, |reads| {
+        .save::<Schedule>(&pin, reading, |reads, _| {
             Ok(reads.neighbors::<Next>(row, 1)?.is_empty()
                 && reads.neighbors::<Award>(row, 1)?.is_empty())
         })
@@ -463,7 +464,7 @@ fn reordering_relations_preserves_a_durable_whole_table_reading() {
     let (home, _) = Home::<Reordered>::open(RamMedia::new(&disk), config()).unwrap();
     let pin = home.session(who).unwrap().pin().unwrap();
     assert!(pin
-        .produce::<Schedule>(reading, |_| panic!("recomputed after reordering"))
+        .ask::<Schedule>(reading, |_, _| panic!("recomputed after reordering"))
         .unwrap());
 }
 

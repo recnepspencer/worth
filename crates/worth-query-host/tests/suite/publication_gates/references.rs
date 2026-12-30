@@ -1,5 +1,6 @@
 //! Destination-wide obligations and owner-local repair.
 use crate::suite::fixture::datums::*;
+use crate::suite::one_job::PersistOnce;
 use worth_query_decl::NameStanding;
 use worth_query_host::{
     Ability, Grant, GrantTarget, Picked, RamDisk, Reading, Rights, SnapshotRead, MAIN,
@@ -99,7 +100,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         let pin = s.pin().unwrap();
         let ids = [first.id()];
         let reading = Reading::for_rows(b"first", &ids).with_dynamic_reads();
-        home.produce_persisted::<Inspect>(&pin, reading, |r| {
+        home.save::<Inspect>(&pin, reading, |r, _| {
             Ok(match r.part::<Geometry>().picked(first, Usage::TARGET)? {
                 Picked::Holder(id) if id == w.root => 1,
                 Picked::Choose(pieces) if pieces.len() == 2 => 2,
