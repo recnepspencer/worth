@@ -865,6 +865,14 @@ Inspection never publishes a revision or wakes subscribers.
   installs a resident graph node. Publication tracks subsequent crossings
   on that branch. Losing the base commit costs a recomputation. Ordinary
   `PinnedSnapshot::produce` remains a read with a resident cache.
+- Gesture adoption can carry persisted readings to the parent. While a
+  gesture is open, the host keeps bounded pairs of gesture and parent slot
+  keys. Only after successful adoption does it compare the saved observations
+  against the landed head under the same reader, purpose, effective authority
+  and relation epoch. It rechecks witnesses and saves complete demand trees
+  under the parent's own keys. Cancellation discards the offers. A missing
+  row, changed input or failed cache write costs a miss and leaves the
+  adoption receipt unchanged.
 - `Home::fork_environment` names a durable preview of the captured session
   branch. Its branch reference shares a commit and two grant roots, the
   original basis and a flat overlay of edits and tombstones. Each right

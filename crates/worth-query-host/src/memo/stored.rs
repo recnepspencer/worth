@@ -42,6 +42,22 @@ pub(crate) struct Demand {
     pub(crate) output: Option<(EntityId, usize)>,
 }
 
+/// Paired durable keys only. The rows themselves remain subject to retirement.
+pub(crate) struct GestureSlots {
+    pub(crate) parent: BranchId,
+    pub(crate) offers: std::collections::BTreeMap<MemoBinding, GestureOffer>,
+}
+
+pub(crate) struct GestureOffer {
+    pub(crate) reader: worth_relational::Reader,
+    pub(crate) source: [u8; 32],
+    pub(crate) parent: [u8; 32],
+    pub(crate) epoch: CommitId,
+    pub(crate) demand: Demand,
+    pub(crate) target: MemoBinding,
+    pub(crate) children: Demands,
+}
+
 impl Demand {
     /// What `held` demands cost a resident answer, in units of 64 bytes.
     pub(crate) const fn units(held: usize) -> usize {

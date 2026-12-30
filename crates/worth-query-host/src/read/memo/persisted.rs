@@ -6,6 +6,8 @@
 //! commit before installing a resident graph node. Recompute when the
 //! comparison cannot be made.
 
+mod gesture;
+
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
@@ -188,6 +190,7 @@ pub(super) fn reusable(decl: ProducerDecl) -> Result<(), Error> {
 pub(super) struct Slot {
     pub(super) demand: Demand,
     disclosure: MemoDisclosure,
+    adoption: Option<gesture::Destination>,
 }
 
 impl Slot {
@@ -199,7 +202,13 @@ impl Slot {
     ) -> Result<Self, Error> {
         let demand = Demand {
             identity,
-            binding: MemoBinding::new(super::keys::durable(pinned, decl, reading, &disclosure)?),
+            binding: MemoBinding::new(super::keys::durable(
+                pinned,
+                decl,
+                reading,
+                disclosure.posture,
+                disclosure.view.relation_epoch(),
+            )?),
             producer: decl.name(),
             output: reading.output,
         };
@@ -207,7 +216,11 @@ impl Slot {
     }
 
     pub(super) fn of(demand: Demand, disclosure: MemoDisclosure) -> Self {
-        Self { demand, disclosure }
+        Self {
+            demand,
+            disclosure,
+            adoption: None,
+        }
     }
 
     fn id(&self) -> EntityId {
@@ -383,16 +396,19 @@ impl Slot {
                         .output
                         .map(|out| (slot.disclosure.posture.bytes(), out)),
                 )?;
-                claims.push((claim, binding, save.cached));
                 writes.push((slot.id(), Some(row)));
+                claims.push((claim, binding, save));
             }
         }
         if !writes.is_empty() {
             let retirement = pinned.core.memo.lock()?.backing.retirement;
             pinned.core.rel.memo_put_batch(OUTPUT, &writes)?;
             let mut memo = pinned.core.memo.lock()?;
-            for (_, binding, cached) in &claims {
-                memo.backing.written(*binding, cached, retirement);
+            for (_, binding, save) in &claims {
+                memo.backing.written(*binding, &save.cached, retirement);
+                if let Some(slots) = memo.gestures.get_mut(&pinned.branch()) {
+                    slots.record(pinned, save);
+                }
             }
         }
         let batch: Arc<[_]> = claims.iter().map(|(_, key, _)| *key).collect();

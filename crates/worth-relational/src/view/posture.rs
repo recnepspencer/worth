@@ -337,6 +337,25 @@ impl ReadView {
         }
     }
 
+    /// Can a reading from this gesture head be compared with its landed
+    /// parent? Equal certified epochs include every relation and placement
+    /// deciding visibility. The unnamed home digest still distinguishes
+    /// branch-local elevation, protection, grant windows, reader and purpose.
+    /// The caller must compare the recorded observations and release witnesses.
+    pub fn shares_gesture_authority(&self, gesture: &Self) -> Result<bool, Error> {
+        if !self.at_head()
+            || !gesture.at_head()
+            || !self.epoch_certified()
+            || !gesture.epoch_certified()
+            || self.relation_epoch() != gesture.relation_epoch()
+            || gesture.root.reference(gesture.branch)?.gesture_of != Some(self.branch)
+        {
+            return Ok(false);
+        }
+        Ok(home_authority_digest(&self.root, self.audience, false)?
+            == home_authority_digest(&gesture.root, gesture.audience, false)?)
+    }
+
     /// The basis this view discloses on, its branch unnamed: equal for a
     /// view of another branch exactly when the same authority decides
     /// both for this principal, so a diff between them is told as each
