@@ -9,7 +9,8 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, BranchId, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session, Unproduced, MAIN,
+    Acted, BranchId, ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session,
+    Unproduced, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
@@ -76,7 +77,9 @@ fn world() -> World {
     let (home, _) = Home::<Stock>::builder(RamMedia::new(&RamDisk::new()), config)
         .produce::<Count>(move |reads, bay| {
             told.runs.fetch_add(1, Ordering::SeqCst);
-            drop(reads.charge(told.units.load(Ordering::SeqCst)));
+            drop(reads.with_work(|_, work| {
+                Ok(work.charge(told.units.load(Ordering::SeqCst), ChargedBytes::ZERO)?)
+            }));
             match told.refuses.load(Ordering::SeqCst) {
                 true => Err(Unproduced::refused("nobody counted")),
                 false => reads.field(bay, Bay::PALLETS),

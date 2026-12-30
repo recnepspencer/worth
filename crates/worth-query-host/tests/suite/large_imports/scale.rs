@@ -5,6 +5,7 @@ use crate::suite::fixture::text;
 use crate::suite::graph_walks::program::{
     edit as graph_edit, graph_home, nodes, Degree, Node, Tag,
 };
+use crate::suite::one_job::DemandOnce;
 use worth_query_host::ScopeKey;
 
 mod accumulation;
@@ -45,7 +46,7 @@ fn admitted_among(count: usize) -> u64 {
     let mut bytes = 0;
     s.pin()
         .unwrap()
-        .produce::<Measure>(Reading::for_rows(b"wide", &rows), |c| {
+        .once::<Measure>(Reading::for_rows(b"wide", &rows), |c, _| {
             // Warm the page cache, then count the admissions alone.
             for &id in &ids[..50] {
                 c.exists(id)?;
@@ -85,16 +86,19 @@ fn a_large_import_keeps_named_rows_warm_until_their_fields_change() {
         let ran = Cell::new([false; 2]);
         let pin = reader.pin().unwrap();
         let label = pin
-            .produce::<Degree>(Reading::for_rows(b"node", &[node.id()]), |c| {
+            .once::<Degree>(Reading::for_rows(b"node", &[node.id()]), |c, _| {
                 ran.set([true, false]);
                 Ok(u64::from(c.view(node)?.label.as_str() == "moved"))
             })
             .unwrap();
         let name = pin
-            .produce::<Degree>(Reading::for_rows(b"tag", &[tag.id(), other.id()]), |c| {
-                ran.set([ran.get()[0], true]);
-                Ok(u64::from(c.view(tag)?.name.as_str() == "old"))
-            })
+            .once::<Degree>(
+                Reading::for_rows(b"tag", &[tag.id(), other.id()]),
+                |c, _| {
+                    ran.set([ran.get()[0], true]);
+                    Ok(u64::from(c.view(tag)?.name.as_str() == "old"))
+                },
+            )
             .unwrap();
         (ran.get(), label, name)
     };

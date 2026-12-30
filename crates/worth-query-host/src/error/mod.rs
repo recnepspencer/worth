@@ -53,6 +53,9 @@ pub enum Error {
     Authz(Box<worth_authz::Error>),
     /// Work stopped: cancelled, timed out or over budget.
     Exec(worth_exec::Error),
+    /// A stop ended a demand this caller passed on. The job or commit it
+    /// ran under answers with the stop's own ceiling.
+    DemandStopped(worth_exec::ExecutionStop),
     /// The program declares something this front door cannot lower yet.
     Unsupported {
         item: &'static str,
@@ -223,6 +226,7 @@ impl fmt::Display for Error {
             Self::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
             Self::Authz(e) => write!(f, "authorization: {e}"),
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
+            Self::DemandStopped(stop) => write!(f, "execution stopped: {stop:?}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
             Self::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),
@@ -308,6 +312,9 @@ impl Error {
     pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
         if let Self::Exec(error) = self {
             return Some(error.stop());
+        }
+        if let Self::DemandStopped(stop) = self {
+            return Some(*stop);
         }
         if let Self::Relational(error) = self {
             return error.stop();

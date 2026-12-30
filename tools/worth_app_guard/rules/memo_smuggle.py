@@ -5,7 +5,8 @@ from v2_guard_syntax import matching
 from worth_app_guard.source import Finding
 
 CALL = re.compile(r"\.\s*produce(?:_persisted)?\s*(?:::\s*<[^()]*>)?\s*\(")
-CALLBACK = re.compile(r",\s*(?:move\s+)?\|\s*(\w+)\s*\|")
+# The reader, then the work of the request demanding it.
+CALLBACK = re.compile(r",\s*(?:move\s+)?\|\s*(\w+)\s*,\s*\w+\s*\|")
 PROBE = re.compile(r"\bErr\s*\([^;]*\bNotExecuted\b")
 # Target bare local values. Constants and literal booleans are pure inputs.
 PUT = re.compile(r"Ok\s*\(\s*(?!true\b|false\b)[a-z_]\w*\s*\)")

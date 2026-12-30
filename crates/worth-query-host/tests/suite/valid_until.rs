@@ -3,6 +3,7 @@
 use super::fixture::datums::{Datum, Face, Faces, Geometry, Model, NewDatum, Resolve};
 use super::fixture::{clock, config_at, entrant, principal, rights_on, OWNER, SCOPE, VIEWER};
 use super::live_frames::{offered, vector};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
@@ -313,7 +314,7 @@ fn equal_memo_output_cannot_hide_a_new_deadline_or_release_a_late_offer() {
     let row = quote(&s, 8, None);
     let runs = std::cell::Cell::new(0);
     let price = |pin: &worth_query_host::PinnedSnapshot<Orders>| {
-        pin.produce::<Price>(Reading::for_rows(b"", &[row.id()]), |r| {
+        pin.once::<Price>(Reading::for_rows(b"", &[row.id()]), |r, _| {
             runs.set(runs.get() + 1);
             Ok(r.field(row, Quote::PRICE)?.present().unwrap())
         })
@@ -374,18 +375,18 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
         let offer = offered(&mut d);
         let pin = offer.shown().pin();
         assert_eq!(
-            home.produce_persisted::<Quantity>(pin, quantity, |r| Ok(r.row(note)?.quantity))
+            home.save::<Quantity>(pin, quantity, |r, _| Ok(r.row(note)?.quantity))
                 .unwrap(),
             3
         );
         let computed = home
-            .produce_persisted::<Total>(pin, total, |parent| {
+            .save::<Total>(pin, total, |parent, _| {
                 let mut sum = 0;
                 for (reading, row) in [
                     (Reading::for_rows(b"price", &[early.id()]), early),
                     (Reading::for_rows(b"later", &[]).with_dynamic_reads(), later),
                 ] {
-                    sum += parent.produce::<Price, _, _>(reading, |child| {
+                    sum += parent.produce::<Price>(reading, |child, _| {
                         Ok(child.field(row, Quote::PRICE)?.present().unwrap())
                     })?;
                 }
@@ -414,7 +415,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     let pin = offer.shown().pin();
     for _ in 0..3 {
         assert_eq!(
-            home.produce_persisted::<Quantity>(pin, quantity, |_| panic!("recomputed note"))
+            home.save::<Quantity>(pin, quantity, |_, _| panic!("recomputed note"))
                 .unwrap(),
             3
         );
@@ -427,7 +428,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
         offer
             .shown()
             .pin()
-            .produce::<Total>(total, |_| panic!("recomputed total"))
+            .once::<Total>(total, |_, _| panic!("recomputed total"))
             .unwrap(),
         16
     );
@@ -465,8 +466,8 @@ fn ordered_display_demands_share_a_single_unrelated_computation() {
         .unwrap();
     let (answer, _) = job
         .run(|ctx| {
-            ctx.snapshot()
-                .produce::<Total>(Reading::for_rows(b"batch", &[]), |parent| {
+            Ok(
+                ctx.produce::<Total>(Reading::for_rows(b"batch", &[]), |parent, _| {
                     let values = parent.produce_ordered::<Quantity, _>(
                         ctx.work(),
                         &[(); 8],
@@ -477,7 +478,8 @@ fn ordered_display_demands_share_a_single_unrelated_computation() {
                         },
                     )?;
                     Ok(values.iter().sum())
-                })
+                })?,
+            )
         })
         .unwrap();
     assert_eq!((answer, runs.into_inner()), (24, 1));

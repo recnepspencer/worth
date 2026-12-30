@@ -1,7 +1,9 @@
 //! A memoized answer stands only while each witness it was read from may
 //! still be read, though neither the pin nor the reader's posture moved.
 
-use worth_query_host::{Confined, Reading};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_decl::NoRefusal;
+use worth_query_host::{Confined, Demanded, Reading, Work};
 
 use super::*;
 use crate::suite::fixture::{observed, Memo};
@@ -14,8 +16,8 @@ pub(super) fn all() -> Reading<'static> {
 
 pub(super) fn count(
     [_, _, part]: Parts,
-) -> impl Fn(&Confined<'_, Yard>) -> Result<u64, Error> + Copy {
-    move |reads| {
+) -> impl Fn(&Confined<'_, Yard>, &Work) -> Result<u64, Demanded<NoRefusal>> + Copy {
+    move |reads, _| {
         let page = reads.pairs_of_right::<Meet>(part)?;
         Ok(page.complete().unwrap().len() as u64)
     }
@@ -23,7 +25,7 @@ pub(super) fn count(
 
 pub(super) fn counted(world: &World, pin: &PinnedSnapshot<Yard>) -> (u64, Memo) {
     let (answer, memo) = observed(&world.home, || {
-        pin.produce::<ClashCount>(all(), count(world.parts))
+        pin.once::<ClashCount>(all(), count(world.parts))
     });
     (answer.unwrap(), memo)
 }
@@ -66,10 +68,10 @@ fn held_while_moving(reuse: bool, to: ScopeKey) -> Result<u64, Error> {
         assert_eq!(counted(&world, &pin), (1, Memo::Produced));
     }
     let (answer, memo) = observed(&world.home, || {
-        pin.produce::<Report>(all(), |reads| {
+        pin.once::<Report>(all(), |reads, work| {
             let seen = match reuse {
-                true => reads.produce::<ClashCount, _, _>(all(), count(world.parts))?,
-                false => count(world.parts)(reads)?,
+                true => reads.produce::<ClashCount>(all(), count(world.parts))?,
+                false => count(world.parts)(reads, work)?,
             };
             edit(&world.author, |d| d.move_scope(world.parts[1], to));
             Ok(seen)
@@ -101,7 +103,7 @@ fn a_stored_answer_keeps_its_witnesses_across_a_reopen() {
     let commit = pin.commit();
     let stored = world
         .home
-        .produce_persisted::<ClashCount>(&pin, all(), count(world.parts));
+        .save::<ClashCount>(&pin, all(), count(world.parts));
     assert_eq!(stored.unwrap(), 1);
     drop(pin);
     let world = reopen(world, &disk);
@@ -147,11 +149,11 @@ fn memos_stay_while_rows_the_reader_never_sees_come_and_go() {
 
 /// The gap the reader is shown of the clash, 0 while it is shown none.
 fn gap(world: &World, pin: &PinnedSnapshot<Yard>) -> u64 {
-    let read = |reads: &Confined<'_, Yard>| {
+    let read = |reads: &Confined<'_, Yard>, _: &Work| {
         let page = reads.pairs_of_right::<Meet>(world.parts[2])?;
         Ok(shown(page).first().map_or(0, |row| row.1))
     };
-    let (answer, _) = observed(&world.home, || pin.produce::<ClashCount>(all(), read));
+    let (answer, _) = observed(&world.home, || pin.once::<ClashCount>(all(), read));
     answer.unwrap()
 }
 
@@ -180,13 +182,13 @@ fn an_answer_reused_while_a_row_is_hidden_is_not_stored_without_it() {
     let asked = Reading::for_rows(b"matches", &[]).with_queries();
     let matches = |pin: &PinnedSnapshot<Yard>| {
         let (answer, memo) = observed(&world.home, || {
-            (world.home).produce_persisted::<ClashCount>(pin, asked, count(world.parts))
+            (world.home).save::<ClashCount>(pin, asked, count(world.parts))
         });
         (answer.unwrap(), memo)
     };
     edit(&world.author, |d| part_from(d, world.parts[0]));
     let none = world.pin();
-    let produced = none.produce::<ClashCount>(asked, count(world.parts));
+    let produced = none.once::<ClashCount>(asked, count(world.parts));
     assert_eq!(produced.unwrap(), 0);
     edit(&world.author, |d| meet(d, world.parts));
     let met = world.pin();
@@ -237,9 +239,9 @@ fn deleted_clash_stays_absent(persist: bool) {
             if persist {
                 world
                     .home
-                    .produce_persisted::<ClashCount>(&pin, asked, count(world.parts))
+                    .save::<ClashCount>(&pin, asked, count(world.parts))
             } else {
-                pin.produce::<ClashCount>(asked, count(world.parts))
+                pin.once::<ClashCount>(asked, count(world.parts))
             }
         });
         (answer.unwrap(), memo)
@@ -286,9 +288,9 @@ fn causal_unnamed_report_reuses_its_witnessed_child_after_reopen() {
     let executions = std::cell::Cell::new(0);
     let run = |home: &Home<Yard>| {
         let pin = home.session(who).unwrap().pin().unwrap();
-        home.produce_persisted::<Report>(&pin, all(), |r| {
+        home.save::<Report>(&pin, all(), |r, _| {
             executions.set(executions.get() + 1);
-            r.produce::<ClashCount, _, _>(all().publishes(parts[0], Part::GAP), count(parts))
+            r.produce::<ClashCount>(all().publishes(parts[0], Part::GAP), count(parts))
         })
         .unwrap()
     };
@@ -307,11 +309,10 @@ fn causal_pair_matches_link_the_count_to_the_right_parts_gap() {
         edit(&world.author, |d| meet(d, world.parts));
         let parts = world.parts;
         let pin = world.author.pin().unwrap();
-        let result = world.home.produce_persisted::<ClashCount>(
-            &pin,
-            all().publishes(parts[0], Part::GAP),
-            count(parts),
-        );
+        let result =
+            world
+                .home
+                .save::<ClashCount>(&pin, all().publishes(parts[0], Part::GAP), count(parts));
         assert_eq!(result.unwrap(), u64::from(matched));
         let budget = worth_query_host::CausalBudget {
             max_nodes: 64,

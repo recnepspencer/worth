@@ -1,6 +1,7 @@
 //! A memoized page of pairs stands until a pair, a box of one of its ends or
 //! a gap it would tell of moves, however many pages the answer read.
-use worth_query_host::Reading;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_host::{Reading, Work};
 
 use super::*;
 use crate::suite::fixture::{observed, Memo};
@@ -18,7 +19,7 @@ fn follows_its_ends(more: u32) {
         let pin = shop.author.pin().unwrap();
         let asked = Reading::for_rows(b"near", &[]).with_queries();
         let (answer, memo) = observed(&shop.home, || {
-            let produce = |reads: &worth_query_host::Confined<'_, Floor>| {
+            let produce = |reads: &worth_query_host::Confined<'_, Floor>, _: &Work| {
                 for page in 0..more.take() {
                     let clearance = f64::from(page) * f64::EPSILON;
                     let empty = reads.pairs_of_within::<FindNear>(ids[2], clearance)?;
@@ -29,9 +30,9 @@ fn follows_its_ends(more: u32) {
                 Ok(rows.len() as u64 * 10 + gaps.len() as u64)
             };
             if save {
-                shop.home.produce_persisted::<Found>(&pin, asked, produce)
+                shop.home.save::<Found>(&pin, asked, produce)
             } else {
-                pin.produce::<Found>(asked, produce)
+                pin.once::<Found>(asked, produce)
             }
         });
         (answer.unwrap(), memo)
@@ -81,7 +82,7 @@ fn pair_pages_stay_clean_across_other_endpoints_and_follow_both_sides() {
         let pin = shop.author.pin().unwrap();
         [ids[0], ids[1]].map(|end| {
             let bytes = end.id().to_le_bytes();
-            pin.produce::<Found>(Reading::for_rows(&bytes, &[]).with_queries(), |reads| {
+            pin.once::<Found>(Reading::for_rows(&bytes, &[]).with_queries(), |reads, _| {
                 calls.set(calls.get() + 1);
                 let (rows, gaps) = reads.pairs_of::<FindNear>(end)?.into_parts();
                 Ok(10 * rows.len() as u64 + gaps.len() as u64)
@@ -115,13 +116,16 @@ fn a_new_partner_outside_clearance_still_supplies_a_box_for_later_moves() {
     let first = shop.insert(&[(OWNERS[0], cube([0.0; 3], 1.0))])[0];
     let count = || {
         let pin = shop.author.pin().unwrap();
-        pin.produce::<Found>(Reading::for_rows(b"tight", &[]).with_queries(), |reads| {
-            Ok(reads
-                .pairs_of_within::<FindNear>(first, 0.1)?
-                .complete()
-                .unwrap()
-                .len() as u64)
-        })
+        pin.once::<Found>(
+            Reading::for_rows(b"tight", &[]).with_queries(),
+            |reads, _| {
+                Ok(reads
+                    .pairs_of_within::<FindNear>(first, 0.1)?
+                    .complete()
+                    .unwrap()
+                    .len() as u64)
+            },
+        )
         .unwrap()
     };
     assert_eq!(count(), 0);
@@ -142,11 +146,14 @@ fn a_hidden_partner_and_its_gap_are_absent_until_the_witness_is_disclosed() {
         let pin = reader.pin().unwrap();
         let (rows, gaps) = near(&pin, first);
         let answer = pin
-            .produce::<Found>(Reading::for_rows(b"visible", &[]).with_queries(), |reads| {
-                calls.set(calls.get() + 1);
-                let (rows, gaps) = reads.pairs_of::<FindNear>(first)?.into_parts();
-                Ok(10 * rows.len() as u64 + gaps.len() as u64)
-            })
+            .once::<Found>(
+                Reading::for_rows(b"visible", &[]).with_queries(),
+                |reads, _| {
+                    calls.set(calls.get() + 1);
+                    let (rows, gaps) = reads.pairs_of::<FindNear>(first)?.into_parts();
+                    Ok(10 * rows.len() as u64 + gaps.len() as u64)
+                },
+            )
             .unwrap();
         assert_eq!(answer, 10 * rows.len() as u64 + gaps.len() as u64);
         (answer, calls.take())
@@ -173,9 +180,10 @@ fn a_hidden_join_cannot_be_detected_by_counting_disclosed_rows_on_a_hit() {
     let read = || {
         let pin = reader.pin().unwrap();
         let answer = pin
-            .produce::<Found>(Reading::for_rows(b"count", &[]).with_queries(), |reads| {
-                Ok(reads.pairs_of::<FindNear>(first)?.complete().unwrap().len() as u64)
-            })
+            .once::<Found>(
+                Reading::for_rows(b"count", &[]).with_queries(),
+                |reads, _| Ok(reads.pairs_of::<FindNear>(first)?.complete().unwrap().len() as u64),
+            )
             .unwrap();
         (answer, pin.rows_projected())
     };

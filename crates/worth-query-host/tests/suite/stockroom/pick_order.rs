@@ -1,5 +1,6 @@
 //! A picker asks which tasks can precede its own cut.
 use crate::suite::fixture::{config, grant, principal, OWNER, VIEWER};
+use crate::suite::one_job::PersistOnce;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, TopologicalRank,
     WorthAction, WorthProducer, WorthReach, WorthRelation, WorthSchema,
@@ -337,12 +338,12 @@ fn memo_records_empty_union_tails_and_ignores_unvisited_ranges_after_reopen() {
         let pin = home.session(who).unwrap().pin().unwrap();
         let mut runs = 0;
         let result = home
-            .produce_persisted::<Answer>(
+            .save::<Answer>(
                 &pin,
                 Reading::for_rows(b"order", &[]).with_dynamic_reads(),
-                |c| {
+                |c, _| {
                     runs += 1;
-                    c.reaches::<PickOrder>(v[0], v[2])
+                    Ok(c.reaches::<PickOrder>(v[0], v[2])?)
                 },
             )
             .unwrap();

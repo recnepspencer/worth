@@ -2,12 +2,13 @@
 //! answer given over it is kept, resident or durable, whoever handled it:
 //! the same commit answers differently once its bytes read again.
 use super::program::{
-    edit, open, report, request, solid, workers, Assembly, Measure, Report, Solid,
+    edit, open, report, request, solid, workers, Assembly, Audit, Measure, Report, Solid,
 };
 use crate::suite::fixture::{principal, EDITOR};
+use crate::suite::one_job::DemandOnce;
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    EntityId, Error, Home, Media, ProduceError, RamDisk, RamMedia, Reading, RefusalKind,
+    Demanded, EntityId, Error, Home, Media, RamDisk, RamMedia, Reading, RefusalKind,
 };
 
 /// Which layer answers 0 over the failure.
@@ -63,7 +64,7 @@ fn length(
     };
     let mut ran = false;
     let answer = request(&home.session(editor).unwrap(), |ctx| {
-        home.produce_persisted::<Report>(ctx.snapshot(), report(), |c| {
+        Ok(home.produce_persisted::<Report>(ctx, report(), |c, _| {
             ran = true;
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
@@ -71,7 +72,7 @@ fn length(
                 |key| Reading::for_rows(key, &[]).with_dynamic_reads(),
                 |c, _, key| match (key[0], by) {
                     (1, Handler::Child) => load(c).or(Ok(0)),
-                    (1, _) => load(c),
+                    (1, _) => Ok(load(c)?),
                     _ => Ok(0),
                 },
             );
@@ -79,7 +80,7 @@ fn length(
                 (Err(_), Handler::Parent) => Ok(0),
                 (answers, _) => Ok(answers?.iter().sum()),
             }
-        })
+        })?)
     });
     (ran, answer)
 }
@@ -156,7 +157,7 @@ fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_ov
     let reading = Reading::for_rows(b"bounded", &[]).with_dynamic_reads();
     let mut runs = 0;
     for _ in 0..2 {
-        let answer = pin.produce::<Measure>(reading, |c| {
+        let answer = pin.once::<Measure>(reading, |c, _| {
             runs += 1;
             let small = c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1));
             assert!(matches!(small, Err(Error::Exec(_))), "{small:?}");
@@ -166,11 +167,11 @@ fn an_attachment_past_the_callers_own_bound_refuses_alike_and_may_be_answered_ov
     }
     assert_eq!(runs, 1, "the fallback is kept");
     // A typed callback still cannot hide it.
-    let typed = pin.try_produce::<Report, ()>(reading, |c| {
+    let typed = pin.demand::<Audit>(reading, |c, _| {
         drop(c.open_blob(id, Solid::DRAWING, 8, |_| Ok(1)));
         Ok(7)
     });
-    assert!(matches!(typed, Err(ProduceError::Host(Error::Exec(_)))));
+    assert!(matches!(typed, Err(Demanded::Stopped(_))), "{typed:?}");
 }
 
 #[test]
@@ -212,10 +213,13 @@ fn every_storage_error_through_relational_classifies_as_passing_in_memo() {
         let mut runs = 0u32;
         for _ in 0..2 {
             let err = host_via_rel.clone();
-            let answer = pin.produce::<Report>(reading, |c| {
+            let answer = pin.once::<Report>(reading, |c, _| {
                 runs += 1;
-                let child = c.produce::<Measure, _, _>(reading, |_| Err(err));
-                assert!(matches!(child, Err(Error::Store(_))), "{label}: {child:?}");
+                let child = c.produce::<Measure>(reading, |_, _| Err(err.into()));
+                assert!(
+                    matches!(child, Err(Demanded::Host(Error::Store(_)))),
+                    "{label}: {child:?}"
+                );
                 Ok(42)
             });
             assert_eq!(answer.unwrap(), 42);

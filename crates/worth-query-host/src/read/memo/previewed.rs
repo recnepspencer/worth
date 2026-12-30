@@ -8,7 +8,7 @@ use worth_query_decl::{ProducerDecl, WorthBinaryValue};
 use worth_relational::{ReadingKey, ReadsToCompare};
 
 use super::persisted::Slot;
-use super::{dependencies, Call, Compute, MemoDisclosure, Reading};
+use super::{dependencies, stats, Call, Compute, Demanded, MemoDisclosure, Reading};
 use crate::disclose::Pinned;
 use crate::memo::{Answer, Answers, Cached};
 use crate::read::PinnedCore;
@@ -52,7 +52,7 @@ pub(super) fn adopt(
     Some((cached, found))
 }
 
-impl Call {
+impl Call<'_> {
     /// Leaves `answers` to the preview, once no typed ancestor may refuse.
     fn preview(&mut self, pinned: &Pinned, answers: Answers) {
         let kept = &mut self.evidence.get_mut().pending.previewed;
@@ -67,15 +67,15 @@ impl PinnedCore {
     /// Answers `reading` on an unpublished head: from a committed memo or an
     /// earlier preview that its changes leave valid, else by running it. It
     /// writes nothing, advances no branch graph and joins no flight.
-    pub(super) fn produce_unpublished<O: WorthBinaryValue, F: From<Error>, T>(
+    pub(super) fn produce_unpublished<O: WorthBinaryValue, R, T>(
         &self,
         (decl, identity): (ProducerDecl, [u8; 32]),
         reading: Reading<'_>,
-        produce: Option<&mut Compute<'_, O, F>>,
-        call: &mut Call,
+        produce: Option<&mut Compute<'_, O, R>>,
+        call: &mut Call<'_>,
         decode: &dyn Fn(&Cached) -> Result<T, Error>,
         fresh: fn(O) -> T,
-    ) -> Result<Option<T>, F> {
+    ) -> Result<Option<T>, Demanded<R>> {
         let pinned = &self.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let key = disclosure.key(identity);
@@ -110,7 +110,11 @@ impl PinnedCore {
         let Some(produce) = produce else {
             return Ok(None);
         };
-        let (value, output) = self.compute(decl, &disclosure, reading, produce, call)?;
+        let computed = self.compute(decl, &disclosure, reading, produce, call);
+        if matches!(computed, Ok(_) | Err(Demanded::Refused(_))) {
+            stats::previewed(pinned, decl, &disclosure, &reading)?;
+        }
+        let (value, output) = computed?;
         let evidence = call.evidence.get_mut();
         if reusable && pinned.records() && !evidence.incomplete {
             let from = (disclosure.commit(), None);

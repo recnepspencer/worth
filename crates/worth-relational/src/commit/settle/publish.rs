@@ -34,7 +34,8 @@ impl Publication<'_> {
             .iter()
             .filter(|node| retry.as_ref().is_none_or(|set| !set.contains(node)));
         self.report.cut_off += worth_id::usize_to_u64(accepted.count());
-        if retry.is_some() {
+        if let Some(retry) = &retry {
+            stages.attempt.rerun(state, retry.iter());
             return Ok(false);
         }
         // Hydrate the entire attempt first. A refused read can be
@@ -81,7 +82,7 @@ impl Publication<'_> {
             self.report.phases += 1;
             stages.phase = next_phase(stages.phase)?;
         }
-        let canonical = stages.canonical;
+        let canonical = stages.attempt.canonical();
         stages.advance(self.tx, |tx, s| {
             let schema = tx.schema.clone();
             let mut retracted_by_decl = std::collections::BTreeMap::<u32, u64>::new();

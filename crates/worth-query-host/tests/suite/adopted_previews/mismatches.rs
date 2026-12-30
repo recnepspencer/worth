@@ -1,7 +1,8 @@
 //! Nothing is adopted on trust: not for a digest, a commit id or a log
 //! position. Only what an answer read decides, and exactly what moved runs.
 
-use worth_query_host::Side;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_host::{Side, Work};
 
 use super::super::lean_vectors::{definition, numbers};
 use super::*;
@@ -73,19 +74,19 @@ fn landing_another_resolution_than_the_one_inspected_reruns_the_disputed_reading
 fn a_row_entering_a_previewed_predicate_reruns_it() {
     for enters in [false, true] {
         let w = World::new();
-        let twos = |r: &Confined<'_, Mill>| {
+        let twos = |r: &Confined<'_, Mill>, _: &Work| {
             w.ran.0.borrow_mut().push(TOTAL);
             Ok(r.query_all(Sided { side: 2 })?.len() as i64)
         };
         let reading = Reading::for_rows(b"twos", &[]).with_queries();
         w.set(w.work, 0, 2);
         let review = w.maker.branches().review(w.work).unwrap();
-        let shown = review.with_candidate(|head| head.produce::<Total>(reading, twos));
+        let shown = review.with_candidate(|head| head.once::<Total>(reading, twos));
         assert_eq!((shown.unwrap(), w.ran.take()), (2, vec![TOTAL]));
         w.set(MAIN, 2, if enters { 2 } else { 7 });
         w.merge();
         let pin = w.maker.pin().unwrap();
-        let landed = w.home.produce_persisted::<Total>(&pin, reading, twos);
+        let landed = w.home.save::<Total>(&pin, reading, twos);
         let ran = if enters { vec![TOTAL] } else { vec![] };
         let count = if enters { 3 } else { 2 };
         assert_eq!((landed.unwrap(), w.ran.take()), (count, ran));
@@ -99,7 +100,7 @@ fn other_inputs_are_another_reading() {
     let row = [w.ids[0].id()];
     let pin = w.maker.pin().unwrap();
     let area = |reading| {
-        let answer = pin.produce::<Area>(reading, |r| w.ran.area(r, (0, w.ids[0])));
+        let answer = pin.once::<Area>(reading, |r, _| Ok(w.ran.area(r, (0, w.ids[0]))?));
         (answer.unwrap(), w.ran.take())
     };
     let known = of_area(w.ids[0], &row);
@@ -117,11 +118,11 @@ fn adoption_follows_the_modelled_release_reads_and_posture() {
     for &[released, stands, posture] in vector.as_chunks::<3>().0 {
         let w = World::new();
         let row = [w.ids[0].id()];
-        let area = |r: &Confined<'_, Mill>| w.ran.area(r, (0, w.ids[0]));
+        let area = |r: &Confined<'_, Mill>, _: &Work| Ok(w.ran.area(r, (0, w.ids[0]))?);
         w.set(w.work, 0, 10);
         let review = w.maker.branches().review(w.work).unwrap();
         let shown = review.with_candidate(|head| {
-            let shown = head.produce::<Area>(of_area(w.ids[0], &row), area)?;
+            let shown = head.once::<Area>(of_area(w.ids[0], &row), area)?;
             if released == 0 {
                 w.set(MAIN, 2, 30);
             }
@@ -137,9 +138,7 @@ fn adoption_follows_the_modelled_release_reads_and_posture() {
         w.merge();
         w.ran.take();
         let pin = w.maker.pin().unwrap();
-        let landed = w
-            .home
-            .produce_persisted::<Area>(&pin, of_area(w.ids[0], &row), area);
+        let landed = w.home.save::<Area>(&pin, of_area(w.ids[0], &row), area);
         assert_eq!(landed.unwrap(), if stands == 1 { 100 } else { 121 });
         adopted.push(u64::from(w.ran.take().is_empty()));
     }

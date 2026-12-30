@@ -106,8 +106,10 @@ impl Rehearsal {
             state,
             materialized: (_, rows, _),
             opening,
+            attempt,
             ..
         } = settlement;
+        attempt.keep();
         Self {
             identity: RehearsalIdentity::of(tx),
             nonce: tx.nonce(),

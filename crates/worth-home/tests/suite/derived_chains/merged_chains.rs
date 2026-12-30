@@ -183,6 +183,7 @@ fn a_different_reader_recomputes_but_lands_the_same_commit() {
             home.schema()
                 .settlement_stats(TOTAL, None)
                 .unwrap()
+                .counts
                 .executions
         };
         let before = executions();

@@ -21,6 +21,10 @@ System guarantee
   demand told of the request's stop answers one, typed or not.
   local_stops_never_end_a_job: a nested scope's stop and an unreadable row
   leave the job's own work running, so an untyped demand may fall back.
+  lent_work_latches: a producer whose lent work met the request's stop settles
+  to it, keeps nothing and publishes nothing, whatever it answers.
+  adopted_equals_serial: a rehearsal taken up leaves what running its callback
+  on this work would have, and is spent once.
 
 Modeled Rust paths
   crates/worth-relational/src/kernel/refusal_verdict.rs::report_refusal
@@ -41,10 +45,15 @@ Modeled Rust paths
   do so for a producer. crates/worth-relational/src/derived/parts.rs gives a
   stopped output no encoding, and
   crates/worth-relational/src/commit/settle/materialize.rs ends the attempt.
-  crates/worth-query-host/src/read/memo/failure.rs::ends_request, Call::stopped
-  and Call::settled are ends, note and remembers for a demand, and
+  crates/worth-query-host/src/read/memo/demanded.rs::ends_request, Call::stopped
+  and Call::settled are ends, note and remembers for a demand, typed when its
+  producer declares a refusal, and
   crates/worth-query-host/src/read/memo/compute.rs saves only a clean one.
-  crates/worth-query-host/src/compute/mod.rs::JobContext::check_stop ends a job.
+  crates/worth-relational/src/schema/producer_reads/work.rs lends a producer
+  the settlement's work and ends with first_stop. A scope's stop passed on as
+  the commit's is the platform's own refusal there, 0 here.
+  crates/worth-exec/src/work/replay.rs::Work::replay_cost is adopt.
+  crates/worth-query-host/src/read/job.rs::JobContext::check_stop ends a job.
   crates/worth-relational/src/commit/settle.rs::settle_unsealed settles a
   preview under its caller's work.
 
@@ -58,7 +67,10 @@ Assumptions
   told. The trace definitions say what callbacks were refused without
   anything remembering it, so the theorems do not restate the platform's own
   bookkeeping. A request here has one work; a durable seal's is the root it
-  issued. A gate decides like a rule. Real readers may answer a kept refusal
+  issued. adopted_equals_serial takes a rehearsal of the same rows that no
+  canceller disturbed: replay_cost observes the token at every checkpoint of
+  the record, and the replay compares the rows first. A gate decides like a
+  rule. Real readers may answer a kept refusal
   again without asking the work, and a cancelled nested scope answers the
   cancel for its callback; both are continuations covered here.
 
@@ -75,6 +87,7 @@ Rust witnesses:
   crates/worth-relational/tests/suite/refusal_reporting.rs::author_visibility_and_fault_order_replay_the_proved_vector
   crates/worth-query-decl/tests/suite/producer_refusals.rs::disclosed_checks_replay_the_proved_vector
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
+  crates/worth-home/tests/suite/lent_work.rs::handling_lent_work_replays_the_proved_vector
   crates/worth-query-host/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector
   crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::a_childs_refusal_replays_the_proved_memo_vector
   crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::competing_job_stops_keep_the_first
@@ -878,5 +891,235 @@ theorem reference_stop (old proposed : Nat) (request : Request) (w : Work) (boun
   rcases halt with ⟨stop, met⟩ | refused
   · simp [referenceSeal, (stop_is_absorbing request w stop met).2.2.2]
   · simp [referenceSeal, refused]
+
+/-! Work a settlement lends a producer beside its reads, and the bill of a
+rehearsal taken up instead of running its callback again. -/
+
+/-- Once the request's work refused a producer a charge, or observed the
+request's stop, the producer settles to a stop and lands nothing, whatever it
+made of the refusal and however it went on. -/
+theorem lent_work_latches (producer : Call) (rules : List (Bool × Call)) (w : Work)
+    (heard : Bool) (stop : Stop) (met : (heard, stop) ∈ (trace producer w).told)
+    (request : ends stop = true) :
+    ∃ first, (settle [producer] w).outputs = [.stopped first] ∧
+      (attempt ⟨[producer], rules⟩ w).failure = some (.stopped first) ∧
+      (attempt ⟨[producer], rules⟩ w).kept = [] ∧
+      (attempt ⟨[producer], rules⟩ w).published = false := by
+  have found : ((trace producer w).told.find? fun event => event.2 != .nested).isSome := by
+    rw [List.find?_isSome]
+    exact ⟨_, met, by cases stop <;> simp_all [ends]⟩
+  obtain ⟨first, hfirst⟩ := Option.isSome_iff_exists.mp found
+  have interrupted : (trace producer w).interrupted = some first.2 := by
+    simp [Trace.interrupted, hfirst]
+  have settled : (settling [producer] w).1 = some first.2 := by simp [settling, interrupted]
+  have absorbed := stop_is_absorbing ⟨[producer], rules⟩ w first.2 (by
+    simp [interruption, settling, interrupted])
+  refine ⟨first.2, ?_, absorbed.1,
+    stopped_settlement_keeps_nothing ⟨[producer], rules⟩ w first.2 settled, absorbed.2.2.2⟩
+  simp [settle, (rule_follows_trace true producer w).1, interrupted]
+
+/-- Takes up what a rehearsal spent, all of it or none. Only a rehearsal that
+was refused nothing answers for another request, and only where this work
+would have granted the whole of it. -/
+def adopt (w : Work) (t : Trace) : Option Work :=
+  let total := w.spent + t.work.spent
+  if t.refusals.isEmpty && !passes w.scope total && !passes w.limit total then
+    some { w with spent := total }
+  else none
+
+theorem trace_spends (c : Call) : ∀ w : Work,
+    w.spent ≤ (trace c w).work.spent ∧ (w.fuse = none → (trace c w).work.fuse = none) ∧
+      (trace c w).work.torn = w.torn := by
+  induction c with
+  | says answer => intro w; simp [trace]
+  | read row next ih => intro w; exact ih _ _
+  | charge units next ih =>
+    intro w
+    have step : w.spent ≤ (w.charge units).2.spent ∧
+        (w.fuse = none → (w.charge units).2.fuse = none) ∧ (w.charge units).2.torn = w.torn := by
+      unfold Work.charge
+      dsimp only
+      (repeat' split) <;> simp_all
+    have rest := ih (w.charge units).1 (w.charge units).2
+    exact ⟨Nat.le_trans step.1 rest.1, fun h => rest.2.1 (step.2.1 h), rest.2.2.trans step.2.2⟩
+  | within units inner next ihInner ih =>
+    intro w
+    have piece := ihInner (w.enter units)
+    have rest := ih (trace inner (w.enter units)).answer
+      { (trace inner (w.enter units)).work with scope := w.scope }
+    exact ⟨Nat.le_trans piece.1 rest.1, fun h => rest.2.1 (piece.2.1 h),
+      rest.2.2.trans piece.2.2⟩
+  | asks typed child next ihChild ih =>
+    intro w
+    have inner := ihChild w
+    have rest := ih (response typed (trace child w)) (trace child w).work
+    exact ⟨Nat.le_trans inner.1 rest.1, fun h => rest.2.1 (inner.2.1 h),
+      rest.2.2.trans inner.2.2⟩
+
+theorem trace_scope (c : Call) : ∀ w : Work, (trace c w).work.scope = w.scope := by
+  induction c with
+  | says answer => intro w; rfl
+  | read row next ih => intro w; exact ih _ _
+  | charge units next ih =>
+    intro w
+    have step : (w.charge units).2.scope = w.scope := by
+      unfold Work.charge
+      dsimp only
+      (repeat' split) <;> rfl
+    exact (ih _ _).trans step
+  | within units inner next _ ih => intro w; exact ih _ _
+  | asks typed child next ihChild ih => intro w; exact (ih _ _).trans (ihChild w)
+
+/-- A charge that was granted tells what granted it. -/
+theorem granted_charge (w : Work) (units : Nat) (fuse : w.fuse = none)
+    (granted : (w.charge units).1 = none) :
+    w.charge units = (none, { w with spent := w.spent + units }) ∧
+      passes w.scope (w.spent + units) = false := by
+  unfold Work.charge at granted ⊢
+  simp only [fuse] at granted ⊢
+  cases hs : passes w.scope (w.spent + units) <;>
+    cases hl : passes w.limit (w.spent + units) <;> simp_all <;>
+    (cases w; simp_all)
+
+/-- The same callback refused nothing by `a` runs alike on `b`, which starts
+`k` later, if `b` would grant whatever `a` granted. -/
+theorem shifted (c : Call) : ∀ (a b : Work) (k : Nat), b.spent = a.spent + k →
+    a.fuse = none → b.fuse = none → a.torn = b.torn → (trace c a).refusals = [] →
+    (∀ n, n ≤ (trace c a).work.spent → passes a.scope n = false →
+      passes b.scope (n + k) = false) →
+    (∀ n, n ≤ (trace c a).work.spent → passes b.limit (n + k) = false) →
+    trace c b = { trace c a with
+      work := { b with spent := (trace c a).work.spent + k } } := by
+  induction c with
+  | says answer =>
+    intro a b k start _ _ _ _ _ _
+    simp [trace, ← start]
+  | read row next ih =>
+    intro a b k start fa fb torn none scope limit
+    have same : b.read row = a.read row := by simp [Work.read, torn]
+    simp only [trace, List.append_eq_nil_iff] at none scope limit ⊢
+    rw [same, ih _ a b k start fa fb torn none.2 scope limit]
+  | charge units next ih =>
+    intro a b k start fa fb torn none scope limit
+    simp only [trace, List.append_eq_nil_iff] at none scope limit ⊢
+    have heard : (a.charge units).1 = Option.none := by
+      cases h : (a.charge units).1 <;> simp_all
+    obtain ⟨sa, ga⟩ := granted_charge a units fa heard
+    rw [sa] at none scope limit ⊢
+    have within := (trace_spends (next Option.none) { a with spent := a.spent + units }).1
+    have gs := scope _ within ga
+    have gl := limit _ within
+    have sb : b.charge units = (Option.none, { b with spent := a.spent + units + k }) := by
+      have total : b.spent + units = a.spent + units + k := by omega
+      unfold Work.charge
+      simp only [fb, total, gs, gl]
+      cases b
+      simp_all
+    rw [sb, ih _ { a with spent := a.spent + units } { b with spent := a.spent + units + k }
+      k rfl fa fb torn none.2 scope limit]
+  | within units inner next ihInner ih =>
+    intro a b k start fa fb torn none scope limit
+    simp only [trace, List.append_eq_nil_iff] at none scope limit ⊢
+    have piece := trace_spends inner (a.enter units)
+    have rest := (trace_spends (next (trace inner (a.enter units)).answer)
+      { (trace inner (a.enter units)).work with scope := a.scope }).1
+    have first := ihInner (a.enter units) (b.enter units) k start fa fb torn none.1
+      (by
+        intro n under grant
+        have outer := scope n (Nat.le_trans under rest)
+        cases ha : a.scope <;> cases hb : b.scope <;>
+          simp_all [Work.enter, passes] <;> omega)
+      (fun n under => limit n (Nat.le_trans under rest))
+    rw [first]
+    have second := ih (trace inner (a.enter units)).answer
+      { (trace inner (a.enter units)).work with scope := a.scope }
+      { b with spent := (trace inner (a.enter units)).work.spent + k } k rfl
+      (piece.2.1 fa) fb (piece.2.2.trans torn) none.2 scope limit
+    simp only [Work.enter] at second ⊢
+    rw [second]
+  | asks typed child next ihChild ih =>
+    intro a b k start fa fb torn none scope limit
+    simp only [trace, List.append_eq_nil_iff] at none scope limit ⊢
+    have inner := trace_spends child a
+    have rest := (trace_spends (next (response typed (trace child a))) (trace child a).work).1
+    have frame : (trace child a).work.scope = a.scope := trace_scope child a
+    have first := ihChild a b k start fa fb torn none.1.1
+      (fun n under => scope n (Nat.le_trans under rest))
+      (fun n under => limit n (Nat.le_trans under rest))
+    have same : response typed (trace child b) = response typed (trace child a) := by
+      rw [first]; rfl
+    rw [same, first]
+    have second := ih (response typed (trace child a)) (trace child a).work
+      { b with spent := (trace child a).work.spent + k } k rfl
+      (inner.2.1 fa) fb (inner.2.2.trans torn) none.2 (by rw [frame]; exact scope) limit
+    rw [second]
+
+/-- A rehearsal taken up leaves what running the callback here would have: its
+answer, its spending once, and nothing refused. -/
+theorem adopted_equals_serial (c : Call) (rehearsal w later : Work)
+    (started : rehearsal.spent = 0) (inputs : rehearsal.torn = w.torn)
+    (undisturbed : rehearsal.fuse = none ∧ w.fuse = none)
+    (taken : adopt w (trace c rehearsal) = some later) :
+    (trace c w).work = later ∧ (trace c w).answer = (trace c rehearsal).answer ∧
+      (trace c w).refusals = [] := by
+  simp only [adopt] at taken
+  split at taken
+  · rename_i fits
+    have clean : (trace c rehearsal).refusals = [] := by simp_all
+    have within : passes w.scope (w.spent + (trace c rehearsal).work.spent) = false := by simp_all
+    have limited : passes w.limit (w.spent + (trace c rehearsal).work.spent) = false := by simp_all
+    have lower : ∀ (ceiling : Option Nat) (m n : Nat), n ≤ m →
+        passes ceiling (w.spent + m) = false → passes ceiling (n + w.spent) = false := by
+      intro ceiling m n under grant
+      cases ceiling <;> simp_all [passes]
+      omega
+    have run := shifted c rehearsal w w.spent (by omega) undisturbed.1 undisturbed.2 inputs
+      clean (fun n under _ => lower _ _ n under within)
+      (fun n under => lower _ _ n under limited)
+    rw [run, ← Option.some.inj taken, Nat.add_comm]
+    exact ⟨rfl, rfl, clean⟩
+  · cases taken
+
+/-- How a producer may handle work it is lent: pass a refusal on, hide it and
+answer, hide it and refuse, hide it and spend a little more, handle the stop
+of a scope of two units, or pass that stop on as though it were the
+commit's. -/
+def lent (units : Nat) : List Call :=
+  let passed : Option Stop → Call
+    | none => .says (.yes 1)
+    | some stop => .says (.failed stop)
+  [.charge units passed, hides units false, hides units true,
+    .charge units fun _ => .charge 1 passed,
+    .within 2 (.charge units passed) fun _ => .says (.yes 1),
+    .within 2 (.charge units passed) .says]
+
+-- Each row is the way above, what it charges under a limit of five, how the
+-- commit ends, and what it spent.
+def lentWorkVector : List (List Nat) := [
+  [0,2,0,2],
+  [0,3,0,3],
+  [0,9,2,0],
+  [1,2,0,2],
+  [1,3,0,3],
+  [1,9,2,0],
+  [2,2,1,2],
+  [2,3,1,3],
+  [2,9,2,0],
+  [3,2,0,3],
+  [3,3,0,4],
+  [3,9,2,1],
+  [4,2,0,2],
+  [4,3,0,0],
+  [4,9,0,0],
+  [5,2,0,2],
+  [5,3,1,0],
+  [5,9,1,0]
+]
+def lentWorkObservations : List (List Nat) :=
+  (List.range 6).flatMap fun way => [2, 3, 9].map fun units =>
+    let producer := ((lent units)[way]?).getD (.says (.no 0))
+    [way, units, code (attempt ⟨[producer], []⟩ bounded).failure,
+      (settle [producer] bounded).work.spent]
+theorem lent_work_vector : lentWorkObservations = lentWorkVector := by decide
 
 end StoppedAttempt

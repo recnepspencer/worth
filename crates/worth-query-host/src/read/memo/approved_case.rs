@@ -1,8 +1,8 @@
 //! Confined case evaluations cannot use a warm answer as seal evidence.
-use super::{Call, Confined, Error, MemoDisclosure, PinnedSnapshot, Reading};
+use super::{Call, Confined, Demanded, Error, Inherited, MemoDisclosure, PinnedSnapshot, Reading};
 use crate::{AnswerLine, StandingVerdict, Work};
 use worth_id::EntityId;
-use worth_query_decl::{FieldPolicy, ProducerDecl, WorthEntity};
+use worth_query_decl::{FieldPolicy, NoRefusal, ProducerDecl, WorthEntity};
 use worth_relational::{ActionPlan, CaseReview};
 use worth_value::{Timestamp, Value};
 
@@ -20,7 +20,7 @@ pub struct AnswerRef {
 pub struct CaseOutput<'read, C> {
     row: C,
     answers: Vec<AnswerRef>,
-    read: std::marker::PhantomData<&'read Call>,
+    read: std::marker::PhantomData<&'read Call<'read>>,
 }
 
 impl<'read, P> Confined<'read, P> {
@@ -103,10 +103,8 @@ impl<P> PinnedSnapshot<P> {
         let pinned = self.pinned()?;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let view = &disclosure.view;
-        let mut call = Call {
-            typed: true,
-            ..Call::default()
-        };
+        let work = pinned.core.review_work();
+        let mut call = Call::new(&work, Inherited::default(), true);
         let mut references = Vec::new();
         let key = action.input_digest();
         let reading = Reading::for_rows(&key, &[])
@@ -120,7 +118,7 @@ impl<P> PinnedSnapshot<P> {
             &mut |inner| {
                 let result = produce(&Confined::new(inner), action.entity())?;
                 references = result.answers;
-                Ok::<_, Error>(result.row.into_slots()?)
+                Ok::<_, Demanded<NoRefusal>>(result.row.into_slots().map_err(Error::from)?)
             },
             &mut call,
         )?;
@@ -134,7 +132,6 @@ impl<P> PinnedSnapshot<P> {
         };
         let mut ids = Vec::new();
         let mut answers = check.then(Vec::new);
-        let work = pinned.core.review_work();
         for mut reference in references {
             ids.push(reference.id);
             deadline = deadline.into_iter().chain(reference.deadline).min();

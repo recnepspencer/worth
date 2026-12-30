@@ -1,12 +1,14 @@
 //! Typed answer rows use the producer recorder and the ordinary answer-line
 //! walk. Only this reader opens the payload aspect, under the row's witnesses.
-use super::{evidence, Call, Confined, Error, MemoDisclosure, PinnedSnapshot, Reading};
+use super::{
+    evidence, Call, Confined, Demanded, Error, Inherited, MemoDisclosure, PinnedSnapshot, Reading,
+};
 use crate::{schema::answer_aspect, AnswerLine, StandingVerdict, Work};
 use std::sync::Arc;
 use worth_id::{BranchId, CommitId, EntityId};
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, Entity, EntityRef, Producer, WorthAnswer, WorthEntity,
-    WorthProducer,
+    decode_atomic, encode_atomic, Declares, Entity, EntityRef, NoRefusal, Producer, WorthAnswer,
+    WorthEntity, WorthProducer,
 };
 use worth_relational::{MemoWitness, ReadView, RecordedReads};
 use worth_value::{Timestamp, Value};
@@ -125,11 +127,15 @@ impl<P> PinnedSnapshot<P> {
             Reading::whole_tables(&key)
         };
         // Never recall a root supplied by a caller's ad hoc memo closure.
-        let mut call = Call {
-            typed: true,
-            ..Call::default()
-        };
-        call.inherited.answering = true;
+        let work = pinned.core.review_work();
+        let mut call = Call::new(
+            &work,
+            Inherited {
+                answering: true,
+                ..Inherited::default()
+            },
+            true,
+        );
         call.enter(pinned, decl, &reading)?;
         let (_, output) = self.inner.compute(
             decl,
@@ -137,13 +143,14 @@ impl<P> PinnedSnapshot<P> {
             reading,
             &mut |inner| {
                 let confined = Confined::new(inner);
-                if decl.is_required() {
+                let answer = if decl.is_required() {
                     confined
-                        .produced::<A::Question, _>(subject)?
-                        .ok_or(Error::NotFound(subject.id()))
+                        .produced::<A::Question, _>(subject)
+                        .and_then(|output| output.ok_or(Error::NotFound(subject.id())))
                 } else {
                     A::Question::evaluate(&confined, subject)
-                }
+                };
+                answer.map_err(Demanded::<NoRefusal>::from)
             },
             &mut call,
         )?;

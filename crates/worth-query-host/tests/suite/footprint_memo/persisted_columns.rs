@@ -1,5 +1,6 @@
 use super::*;
 use crate::suite::fixture::{Region, EDITED_ELSEWHERE, SCOPE, VIEWER};
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::io::Write;
 use worth_query_decl::SpatialBox;
 use worth_query_host::{RamDisk, RamMedia};
@@ -19,14 +20,14 @@ fn churn(n: usize) -> ([u64; 2], u64) {
     let pin = editor.pin().unwrap();
     for reading in readings {
         assert_eq!(
-            pin.produce::<PartCount>(reading, |r| Ok(u64::from(r.exists(id)?)))
+            pin.once::<PartCount>(reading, |r, _| Ok(u64::from(r.exists(id)?)))
                 .unwrap(),
             1
         );
     }
     let check = |home: &Home<Cad>, pin: &PinnedSnapshot<Cad>, reading| {
         assert_eq!(
-            home.produce_persisted::<PartCount>(pin, reading, |_| panic!("recomputed"))
+            home.save::<PartCount>(pin, reading, |_, _| panic!("recomputed"))
                 .unwrap(),
             1
         );
@@ -105,7 +106,7 @@ fn persisted_row_and_table_follow_values_presence_and_disclosure() {
             Reading::whole_tables(b"all"),
         ] {
             let result = home
-                .produce_persisted::<PartCount>(&pin, reading, |r| {
+                .save::<PartCount>(&pin, reading, |r, _| {
                     Ok(if r.exists(id)? {
                         1 + r.view(id)?.x as u64
                     } else {
@@ -145,7 +146,7 @@ fn a_persisted_table_watch_includes_arrivals_and_departures() {
     let (home, editor) = editor_home();
     let count = || {
         let pin = editor.pin().unwrap();
-        home.produce_persisted::<PartCount>(&pin, Reading::whole_tables(b"count"), |reads| {
+        home.save::<PartCount>(&pin, Reading::whole_tables(b"count"), |reads, _| {
             Ok(reads
                 .query(crate::suite::fixture::PartsByName)?
                 .rows()
@@ -171,15 +172,14 @@ fn an_unlowered_home_identity_forces_recomputation_on_reopen() {
     let rows = [who];
     let reading = Reading::for_rows(b"principal", &rows);
     let pin = home.session(who).unwrap().pin().unwrap();
-    home.produce_persisted::<PartCount>(&pin, reading, |_| Ok(1))
-        .unwrap();
+    home.save::<PartCount>(&pin, reading, |_, _| Ok(1)).unwrap();
     drop(pin);
     home.close().unwrap();
     drop(home);
     let home = open_on(RamMedia::new(&disk), config());
     let pin = home.session(who).unwrap().pin().unwrap();
     let result = observed(&home, || {
-        pin.produce::<PartCount>(reading, |_| Ok(1)).unwrap()
+        pin.once::<PartCount>(reading, |_, _| Ok(1)).unwrap()
     });
     assert_eq!(result, (1, Memo::Produced));
 }
@@ -191,7 +191,7 @@ fn diff_page_bounds_work_before_the_first_table_projection_mismatch() {
         let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
         let ids = parts(&editor, 128);
         let read = |pin: &PinnedSnapshot<Cad>| {
-            pin.produce::<PartCount>(Reading::whole_tables(b"first"), |reads| {
+            pin.once::<PartCount>(Reading::whole_tables(b"first"), |reads, _| {
                 Ok(reads.view(ids[0])?.x as u64)
             })
             .unwrap()

@@ -7,6 +7,7 @@
 //! fold, a live page and a snapshot pinned before the move at once, while
 //! a commit that moves no edge re-decides none of them.
 
+use crate::suite::one_job::DemandOnce;
 use std::time::Duration;
 
 use worth_query_decl::EntityRef;
@@ -214,7 +215,7 @@ pub(super) fn seen_through(
     let reading = Reading::for_rows(b"seen", &rows);
     observed(home, || {
         pinned
-            .produce::<SeenSize>(reading, |reads| {
+            .once::<SeenSize>(reading, |reads, _| {
                 Ok(reads.get(doc)?.map_or(-1, |doc| doc.size))
             })
             .unwrap()

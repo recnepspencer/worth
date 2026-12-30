@@ -2,7 +2,7 @@
 //! request itself stopped: every enclosing demand refuses with the stop,
 //! typed or not, and none of them is kept. A nested scope's stop is its own.
 
-use worth_query_host::{ChargedBytes, ExecutionStop, JobContext, ProduceError};
+use worth_query_host::{ChargedBytes, Demanded, ExecutionStop, JobContext};
 
 use super::*;
 use crate::suite::fixture::budget;
@@ -16,29 +16,35 @@ fn whole(key: &'static [u8]) -> Reading<'static> {
 
 /// A weight quoted by a parent and again by its own parent, each of which
 /// answers 0 when the demand below it refuses.
+fn quoted_by<W: WorthProducer<Output = i64>>(
+    ctx: &JobContext<'_, Press>,
+    weigh: impl Fn() -> Result<i64, Error>,
+) -> Result<i64, Demanded<W::Refusal>>
+where
+    Press: Declares<Producer, W>,
+{
+    ctx.produce::<W>(whole(b"outer"), |outer, _| {
+        let inner = outer.produce::<W>(whole(b"parent"), |parent, _| {
+            let weight = parent.produce::<Weigh>(whole(b"child"), |_, _| Ok(weigh()?));
+            Ok(weight.unwrap_or(0))
+        });
+        Ok(inner.unwrap_or(0))
+    })
+}
+
+/// The same by parents that declare a refusal, or by ones that do not.
 fn quoted(
     ctx: &JobContext<'_, Press>,
     typed: bool,
     weigh: impl Fn() -> Result<i64, Error>,
 ) -> Result<i64, Error> {
-    let parent = |demand: &Confined<'_, Press>| {
-        let weight = demand.produce::<Weigh, _, _>(whole(b"child"), |_| weigh());
-        Ok(weight.unwrap_or(0))
-    };
-    let host = |failure| match failure {
-        ProduceError::Host(error) | ProduceError::Callback(error) => error,
-    };
     match typed {
-        true => (ctx.snapshot())
-            .try_produce::<Quote, Error>(whole(b"outer"), |outer| {
-                let inner = outer.try_produce::<Quote, Error>(whole(b"parent"), parent);
-                Ok(inner.unwrap_or(0))
-            })
-            .map_err(host),
-        false => ctx.snapshot().produce::<Quote>(whole(b"outer"), |outer| {
-            let inner = outer.produce::<Quote, _, _>(whole(b"parent"), parent);
-            Ok(inner.unwrap_or(0))
+        true => quoted_by::<Appraise>(ctx, weigh).map_err(|ended| match ended {
+            Demanded::Refused(refusal) => panic!("nobody declined: {refusal}"),
+            Demanded::Stopped(stop) => Error::DemandStopped(stop),
+            Demanded::Host(error) => error,
         }),
+        false => Ok(quoted_by::<Quote>(ctx, weigh)?),
     }
 }
 
@@ -262,7 +268,7 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
     let sync = std::sync::Barrier::new(2);
     let first = std::sync::atomic::AtomicBool::new(true);
     let result = job.run(|ctx| {
-        ctx.snapshot().produce::<Quote>(whole(b"parent"), |parent| {
+        Ok(ctx.produce::<Quote>(whole(b"parent"), |parent, _| {
             let answers = parent.produce_ordered::<Quote, _>(
                 ctx.work(),
                 &[b"A", b"B"],
@@ -270,7 +276,7 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
                 |child, piece, key| {
                     if *key == b"A" {
                         let demand = || {
-                            child.produce::<Weigh, _, _>(whole(b"grandchild"), |_| {
+                            child.produce::<Weigh>(whole(b"grandchild"), |_, _| {
                                 piece.charge(3, ChargedBytes::ZERO)?;
                                 sync.wait();
                                 sync.wait();
@@ -301,7 +307,7 @@ fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
                 },
             )?;
             Ok(answers.into_iter().sum())
-        })
+        })?)
     });
     assert_eq!(result.unwrap().1.work_units(), 3);
 }

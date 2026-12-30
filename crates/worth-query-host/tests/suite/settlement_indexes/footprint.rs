@@ -310,7 +310,7 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     calls.lock().unwrap().clear();
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
         .executed()?;
-    let delta = sample()?.since(before);
+    let delta = sample()?.since(before).unwrap();
     assert_eq!(delta.executions, 0);
     assert!(delta.footprint_skips > 0, "{delta:?}");
     assert_eq!(*calls.lock().unwrap(), [(1, 3)]);

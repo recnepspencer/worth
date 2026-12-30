@@ -15,6 +15,7 @@
 mod chains;
 mod world;
 
+use crate::suite::one_job;
 use std::cell::RefCell;
 use std::time::Duration;
 
@@ -304,17 +305,17 @@ impl Certifiable for Governed {
                 Ok(format!("{exists} {:?}", row.map_err(|e| e.spec().code)))
             })
             .collect::<Result<Vec<_>, String>>()?;
-        let memo = pin
-            .produce::<Seen>(Reading::for_rows(b"seen", &known), |reads| {
-                let mut total = 0;
-                for item in self.items.iter().chain(&self.gone) {
-                    if reads.exists(*item)? {
-                        total += reads.view(*item)?.amount;
-                    }
+        let seen = Reading::for_rows(b"seen", &known);
+        let memo = one_job::ask::<_, Seen>(&pin, seen, |reads, _| {
+            let mut total = 0;
+            for item in self.items.iter().chain(&self.gone) {
+                if reads.exists(*item)? {
+                    total += reads.view(*item)?.amount;
                 }
-                Ok(total)
-            })
-            .map_err(|e| e.spec().code);
+            }
+            Ok(total)
+        })
+        .map_err(|e| e.spec().code);
         let ids = self.world.ids;
         let previews =
             [ids.feature, ids.review].map(|source| world::preview(self.world.reader(), source));

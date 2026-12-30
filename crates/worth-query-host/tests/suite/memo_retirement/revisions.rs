@@ -1,7 +1,8 @@
 //! A revised producer's memos retire, and with them every memo that read
 //! through it, whatever else that one depends on.
 
-use worth_query_decl::Query;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_decl::{NoRefusal, Query};
 
 use super::*;
 
@@ -11,13 +12,13 @@ fn quote<P, R>(home: &Home<P>, pin: &PinnedSnapshot<P>, plate: Id, sizes: &[i64]
 where
     P: Declares<Entity, Plate> + Declares<Query, Sized>,
     P: Declares<Producer, Quote> + Declares<Producer, R>,
-    R: WorthProducer<Output = Sheet>,
+    R: WorthProducer<Output = Sheet, Refusal = NoRefusal>,
 {
     let rows = [plate.id()];
     let reading = Reading::for_rows(b"quote", &rows).with_queries();
-    home.produce_persisted::<Quote>(pin, reading, |reads| {
-        let sheet = reads.produce::<R, _, _>(Reading::for_rows(b"sheet", &rows), |reads| {
-            blobs::sheet(reads.row(plate)?.size)
+    home.save::<Quote>(pin, reading, |reads, _| {
+        let sheet = reads.produce::<R>(Reading::for_rows(b"sheet", &rows), |reads, _| {
+            Ok(blobs::sheet(reads.row(plate)?.size)?)
         })?;
         let like = match sizes.to_vec() {
             sizes if sizes.is_empty() => 0,
@@ -82,15 +83,15 @@ fn a_grandchild_with_no_row_reads_still_binds_its_version_and_output_schema() {
         let who = session(&home).principal();
         let reading = Reading::for_rows(b"no rows", &[]);
         let pin = home.session(who).unwrap().pin().unwrap();
-        let first = home.produce_persisted::<Quote>(&pin, reading, |outer| {
-            outer.produce::<Weigh, _, _>(reading, |middle| {
-                middle.produce::<Render, _, _>(reading, |_| blobs::sheet(7))?;
+        let first = home.save::<Quote>(&pin, reading, |outer, _| {
+            outer.produce::<Weigh>(reading, |middle, _| {
+                middle.produce::<Render>(reading, |_, _| Ok(blobs::sheet(7)?))?;
                 Ok(7)
             })
         });
         assert_eq!(first.unwrap(), 7);
         assert_eq!(
-            pin.produce::<Quote>(reading, |_| panic!("resident quote"))
+            pin.once::<Quote>(reading, |_, _| panic!("resident quote"))
                 .unwrap(),
             7
         );
@@ -99,7 +100,7 @@ fn a_grandchild_with_no_row_reads_still_binds_its_version_and_output_schema() {
         let pin = home.session(who).unwrap().pin().unwrap();
         let writes = home.media_counters().writes;
         assert_eq!(
-            pin.produce::<Quote>(reading, |_| panic!("durable quote"))
+            pin.once::<Quote>(reading, |_, _| panic!("durable quote"))
                 .unwrap(),
             7
         );
@@ -108,17 +109,17 @@ fn a_grandchild_with_no_row_reads_still_binds_its_version_and_output_schema() {
         let changed = if change_schema {
             let home: Home<NumericPress> = cold(&disk, home);
             let pin = home.session(who).unwrap().pin().unwrap();
-            pin.produce::<Quote>(reading, |outer| {
-                outer.produce::<Weigh, _, _>(reading, |middle| {
-                    middle.produce::<NumericRender, _, _>(reading, |_| Ok(9))
+            pin.once::<Quote>(reading, |outer, _| {
+                outer.produce::<Weigh>(reading, |middle, _| {
+                    middle.produce::<NumericRender>(reading, |_, _| Ok(9))
                 })
             })
         } else {
             let home: Home<RevisedPress> = cold(&disk, home);
             let pin = home.session(who).unwrap().pin().unwrap();
-            pin.produce::<Quote>(reading, |outer| {
-                outer.produce::<Weigh, _, _>(reading, |middle| {
-                    middle.produce::<RevisedRender, _, _>(reading, |_| blobs::sheet(9))?;
+            pin.once::<Quote>(reading, |outer, _| {
+                outer.produce::<Weigh>(reading, |middle, _| {
+                    middle.produce::<RevisedRender>(reading, |_, _| Ok(blobs::sheet(9)?))?;
                     Ok(9)
                 })
             })

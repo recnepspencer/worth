@@ -75,6 +75,7 @@ impl Tx {
             required: Vec::new(),
             observations: Default::default(),
             previewer: None,
+            scope: AttemptScope::Canonical,
             disputes: Default::default(),
             blobs: Default::default(),
             rehearsing,

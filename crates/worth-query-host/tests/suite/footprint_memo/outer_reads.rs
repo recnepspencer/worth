@@ -4,6 +4,7 @@
 //! it handled the refusal. Nothing it answered is kept, and a read made
 //! beside it on another thread is unaffected.
 
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use std::num::NonZeroUsize;
 use std::sync::Barrier;
 use std::thread;
@@ -26,7 +27,7 @@ fn count(pin: &PinnedSnapshot<Cad>) -> Result<u64, Error> {
 }
 
 fn confined_count(pin: &PinnedSnapshot<Cad>, reading: Reading<'_>) -> u64 {
-    pin.produce::<PartCount>(reading, |reads| {
+    pin.once::<PartCount>(reading, |reads, _| {
         Ok(reads.query(PartsByName)?.rows().len() as u64)
     })
     .unwrap()
@@ -37,7 +38,7 @@ fn a_plain_producer_refuses_an_outer_read_and_recovers() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
     let reading = Reading::whole_tables(b"plain guard");
-    unconfined(pin.produce::<PartCount>(reading, |_| count(&pin)));
+    unconfined(pin.once::<PartCount>(reading, |_, _| Ok(count(&pin)?)));
     assert_eq!(count(&pin).unwrap(), 0);
     assert_eq!(confined_count(&pin, reading), 0);
 }
@@ -47,7 +48,7 @@ fn a_producer_that_handles_the_refusal_still_answers_nothing() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
     let reading = Reading::whole_tables(b"swallowed");
-    let swallowed = pin.produce::<PartCount>(reading, |_| Ok(count(&pin).unwrap_or(7)));
+    let swallowed = pin.once::<PartCount>(reading, |_, _| Ok(count(&pin).unwrap_or(7)));
     unconfined(swallowed);
     assert_eq!(confined_count(&pin, reading), 0, "7 was never kept");
 }
@@ -57,7 +58,7 @@ fn a_producer_nested_on_its_outer_pin_refuses_before_it_can_cycle() {
     let (_home, editor) = editor_home();
     let pin = editor.pin().unwrap();
     let same = Reading::whole_tables(b"self");
-    unconfined(pin.produce::<PartCount>(same, |_| pin.produce::<PartCount>(same, |_| Ok(1))));
+    unconfined(pin.once::<PartCount>(same, |_, _| Ok(pin.once::<PartCount>(same, |_, _| Ok(1))?)));
     assert_eq!(confined_count(&pin, same), 0);
 }
 
@@ -68,10 +69,10 @@ fn a_persisted_producer_refuses_an_outer_read_and_recovers() {
     let reading = Reading::whole_tables(b"guard");
     let refused = home
         .memo_writer()
-        .produce_persisted::<PartCount>(&pin, reading, |_| count(&pin));
+        .save::<PartCount>(&pin, reading, |_, _| Ok(count(&pin)?));
     unconfined(refused);
     assert_eq!(count(&pin).unwrap(), 0);
-    let kept = home.produce_persisted::<PartCount>(&pin, reading, |reads| {
+    let kept = home.save::<PartCount>(&pin, reading, |reads, _| {
         Ok(reads.query(PartsByName)?.rows().len() as u64)
     });
     assert_eq!(kept.unwrap(), 0);
@@ -108,7 +109,7 @@ fn a_producers_helper_thread_reads_no_outer_snapshot() {
         assert!(threads.iter().any(|at| *at != here), "a helper ran a piece");
         // Only the helper reads. Its handled refusal must poison the producer.
         let reading = Reading::whole_tables(b"fan out");
-        unconfined(pin.produce::<PartCount>(reading, |_| read(true).map(|_| 0)));
+        unconfined(pin.once::<PartCount>(reading, |_, _| Ok(read(true).map(|_| 0)?)));
         // The helpers are free again once the producer has ended.
         read(false).map(drop)
     });
@@ -132,7 +133,7 @@ fn a_reader_beside_a_running_producer_still_reads_its_snapshot() {
             within.wait();
             seen
         });
-        let produced = pin.produce::<PartCount>(reading, |_| {
+        let produced = pin.once::<PartCount>(reading, |_, _| {
             within.wait();
             within.wait();
             Ok(3)
@@ -170,14 +171,14 @@ fn sibling_producers_on_one_pin_run_once_each() {
                 };
                 // Keep the caller inside its callback for the helper's entire read.
                 let answer = if thread::current().id() == caller {
-                    pin.produce::<PartCount>(reading, |_| {
+                    pin.once::<PartCount>(reading, |_, _| {
                         both.wait();
                         both.wait();
                         produce()
                     })
                 } else {
                     both.wait();
-                    let answer = pin.produce::<PartCount>(reading, |_| produce());
+                    let answer = pin.once::<PartCount>(reading, |_, _| produce());
                     both.wait();
                     answer
                 };

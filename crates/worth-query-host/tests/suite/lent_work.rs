@@ -1,0 +1,288 @@
+//! A producer that catches the stop of the work or the reads it was lent,
+//! and answers as though nothing happened, still ends its commit with that
+//! stop. The head, the unique claims, the index and the memos stay as they
+//! were, and the same write lands once nothing stops it.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthMultikeyIndex,
+    WorthProducer, WorthQuery, WorthSchema,
+};
+use worth_query_host::{
+    Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
+    IndexProbe, ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Reading, Run,
+    Session, Value,
+};
+
+use super::fixture::{budget, config, principal, EDITOR};
+use super::one_job::DemandOnce;
+
+#[derive(WorthSchema)]
+#[worth(entity = "freight.lot", unique(code))]
+pub struct Lot {
+    pub code: u64,
+    pub crates: u64,
+    pub routes: BTreeSet<u64>,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "freight.by_route", on = Lot, each(routes))]
+pub struct ByRoute;
+
+#[derive(WorthProducer)]
+#[worth(producer = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
+pub struct Weigh;
+
+/// A memoized total over every lot.
+#[derive(WorthProducer)]
+#[worth(producer = "freight.manifest", evaluation = fresh, output = u64, reads(Lot::CRATES))]
+pub struct Manifest;
+
+#[derive(WorthQuery)]
+#[worth(query = "freight.lots", from = Lot, public, order_by(code))]
+pub struct Lots;
+
+#[derive(WorthAction)]
+#[worth(action = "freight.move", writes(Lot))]
+pub struct Move {}
+
+worth_program! {
+    pub struct Freight;
+    name: "freight.program",
+    entities: [Lot], indexes: [ByRoute], queries: [Lots],
+    actions: [Move], producers: [Weigh, Manifest],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The route every lot goes by.
+const ROUTE: u64 = 7;
+/// Far more than settling a lot spends, and less than [`EXCESS`].
+const CEILING: u64 = 1 << 20;
+const EXCESS: u64 = 1 << 40;
+
+/// Where the producer meets a stop it then hides.
+#[derive(Clone, Copy, Debug)]
+enum Caught {
+    Charge,
+    Nested,
+    Mapped,
+    Read,
+    /// A cancellation nobody asks the work about.
+    Unasked,
+    /// An overcharge, with a cancellation right behind it.
+    ChargeThenRead,
+    /// No stop of the request: a scope's own, handled.
+    Scope,
+    /// The same, passed on as though it were the request's.
+    EscapedScope,
+}
+
+type Script = Arc<Mutex<Option<(Caught, CancellationSource)>>>;
+
+/// Meets the stop `caught` names. What it returns is what the producer goes
+/// on with; every stop of the request is hidden here.
+fn meet(
+    reads: &mut ProducerReads<'_, Weigh>,
+    lot: EntityRef<Lot>,
+    caught: Caught,
+    stop: &CancellationSource,
+) -> Result<(), ProducerStop> {
+    let over = |work: &worth_query_host::Work| work.charge(EXCESS, ChargedBytes::ZERO);
+    match caught {
+        Caught::Charge => {
+            let hidden = reads.with_work(|_, work| {
+                assert!(over(work).is_err());
+                Ok(())
+            });
+            assert!(hidden.is_err(), "leaving the work tells its stop");
+        }
+        Caught::Nested => {
+            let hidden = reads.with_work(|reads, _| {
+                drop(reads.with_work(|_, work| Ok(over(work)?)));
+                assert!(
+                    reads.with_work(|_, _| Ok(())).is_err(),
+                    "no work is lent again"
+                );
+                Ok(())
+            });
+            assert!(hidden.is_err());
+        }
+        Caught::Mapped => drop(reads.with_work(|_, work| {
+            let children = work.map_ordered(&[1, EXCESS, 2], |child, &units| {
+                child.charge(units, ChargedBytes::ZERO)?;
+                Ok::<_, worth_query_host::ExecError>(units)
+            });
+            assert!(children.is_err());
+            Ok(())
+        })),
+        Caught::Read => {
+            let hidden = reads.with_work(|reads, work| {
+                stop.cancel();
+                assert!(work.checkpoint().is_err());
+                assert!(reads.field(lot, Lot::CRATES).is_err());
+                Ok(())
+            });
+            assert!(hidden.is_err());
+            assert!(reads.field(lot, Lot::CRATES).is_err());
+        }
+        Caught::Unasked => stop.cancel(),
+        Caught::ChargeThenRead => {
+            drop(reads.with_work(|_, work| Ok(over(work)?)));
+            stop.cancel();
+            assert!(reads.field(lot, Lot::CRATES).is_err());
+        }
+        Caught::Scope | Caught::EscapedScope => {
+            let ended = reads.with_work(|_, work| {
+                let scope = work.nested(budget(2, 1), |scope| scope.charge(3, ChargedBytes::ZERO));
+                assert!(scope.is_err());
+                if matches!(caught, Caught::EscapedScope) {
+                    scope?;
+                }
+                Ok(())
+            });
+            if matches!(caught, Caught::EscapedScope) {
+                assert!(ended.is_err());
+            } else {
+                ended?;
+            }
+        }
+    }
+    Ok(())
+}
+
+struct World {
+    _home: Home<Freight>,
+    session: Session<Freight>,
+    script: Script,
+    totals: AtomicU64,
+}
+
+fn world(workers: usize) -> World {
+    let script = Script::default();
+    let told = script.clone();
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let (home, _) =
+        Home::<Freight>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
+            .produce::<Weigh>(move |reads, lot| {
+                let crates = reads.field(lot, Lot::CRATES)?;
+                let armed = told.lock().unwrap().clone();
+                if let Some((caught, stop)) = armed {
+                    meet(reads, lot, caught, &stop)?;
+                }
+                Ok(crates * 3)
+            })
+            .open()
+            .unwrap();
+    let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
+    World {
+        _home: home,
+        session,
+        script,
+        totals: AtomicU64::new(0),
+    }
+}
+
+impl World {
+    fn load(&self, code: u64, caught: Option<Caught>) -> Result<EntityRef<Lot>, Error> {
+        let stop = CancellationSource::new();
+        *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
+        let landed = self
+            .session
+            .act::<Move, _>(Run::Fresh, self.session.principal(), None, |draft| {
+                draft.limit_settlement(budget(CEILING, 1 << 20), stop.token());
+                draft.insert(Lot {
+                    code,
+                    crates: 5,
+                    routes: BTreeSet::from([ROUTE]),
+                })
+            })
+            .and_then(Acted::executed);
+        *self.script.lock().unwrap() = None;
+        landed.map(|(lot, _)| lot)
+    }
+
+    /// The head, the claimed codes, the index, and the memo with how often
+    /// it was ever worked out.
+    fn state(&self) -> (worth_query_host::CommitId, Vec<u64>, usize, u64, u64) {
+        let pin = self.session.pin().unwrap();
+        let lots = pin.query(Lots).unwrap();
+        let codes: Vec<u64> = (lots.rows().iter())
+            .map(|row| pin.view(row.id().unwrap()).unwrap().code)
+            .collect();
+        let on_route = IndexProbe::Exact(Value::UInt(ROUTE));
+        let indexed = pin.probe::<ByRoute>(&on_route).unwrap().len();
+        let total = pin
+            .once::<Manifest>(Reading::whole_tables(b""), |reads, _| {
+                self.totals.fetch_add(1, Ordering::SeqCst);
+                let mut sum = 0;
+                for lot in reads.query(Lots)?.rows() {
+                    sum += reads.view(lot.id()?)?.crates;
+                }
+                Ok(sum)
+            })
+            .unwrap();
+        let worked = self.totals.load(Ordering::SeqCst);
+        (pin.commit(), codes, indexed, total, worked)
+    }
+}
+
+#[test]
+fn a_caught_stop_still_stops() {
+    for workers in [1, 2, 8] {
+        let world = world(workers);
+        world.load(1, None).unwrap();
+        let stops = [
+            (Caught::Charge, ExecutionStop::BudgetExceeded),
+            (Caught::Nested, ExecutionStop::BudgetExceeded),
+            (Caught::Mapped, ExecutionStop::BudgetExceeded),
+            (Caught::Read, ExecutionStop::Cancelled),
+            (Caught::Unasked, ExecutionStop::Cancelled),
+            (Caught::ChargeThenRead, ExecutionStop::BudgetExceeded),
+        ];
+        for (code, (caught, stop)) in (2..).zip(stops) {
+            let before = world.state();
+            let refused = world.load(code, Some(caught)).unwrap_err();
+            // The settlement looks for a cancellation between producers, so
+            // beside helpers it may meet this one before the overcharge.
+            let raced = workers > 1
+                && matches!(caught, Caught::ChargeThenRead)
+                && refused.stop() == Some(ExecutionStop::Cancelled);
+            assert!(
+                raced || refused.stop() == Some(stop),
+                "{caught:?} under {workers}: {refused:?}"
+            );
+            assert_eq!(world.state(), before, "{caught:?} under {workers}");
+            // The refused write claimed nothing: the same code is free.
+            let lot = world.load(code, None).unwrap();
+            let pin = world.session.pin().unwrap();
+            assert_eq!(pin.produced::<Weigh>(lot).unwrap(), Some(15));
+        }
+    }
+}
+
+#[test]
+fn a_scopes_own_stop_is_the_producers_to_handle_and_a_defect_to_pass_on() {
+    let world = world(2);
+    world.load(1, Some(Caught::Scope)).unwrap();
+    let before = world.state();
+    let refused = world.load(2, Some(Caught::EscapedScope)).unwrap_err();
+    assert_eq!(refused.stop(), None, "{refused:?}");
+    let Error::Relational(defect) = &refused else {
+        panic!("{refused:?}");
+    };
+    assert!(
+        matches!(
+            &**defect,
+            worth_relational::Error::ProducerDefect {
+                defect: ProducerDefect::LocalStopEscaped,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(world.state(), before);
+    world.load(2, None).unwrap();
+}

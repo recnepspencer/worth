@@ -321,9 +321,9 @@ fn the_commit_reports_parallel_siblings_through_the_session() {
         .unwrap();
     let report = committed.derived();
     let [split, inspect, event] = snapshot();
-    assert_eq!(split.since(before_split).executions, 2);
-    assert_eq!(inspect.since(before_inspect).executions, 4);
-    assert_eq!(event.since(before_event).executions, 4);
+    assert_eq!(split.since(before_split).unwrap().executions, 2);
+    assert_eq!(inspect.since(before_inspect).unwrap().executions, 4);
+    assert_eq!(event.since(before_event).unwrap().executions, 4);
     assert_eq!(report.max_in_flight, 4);
     assert_eq!(report.dag_waves, 3);
     assert_eq!(report.dag_nodes_executed, 6);

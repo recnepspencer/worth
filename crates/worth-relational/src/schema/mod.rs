@@ -7,6 +7,8 @@ mod derived;
 pub use dependency::{DependencyStep, Observed, OrderProblem, Reach};
 mod disclosure;
 mod emissions;
+mod failure;
+pub use failure::{ProducerDefect, Stop};
 mod group;
 mod reduction;
 pub(crate) use reduction::{
@@ -28,7 +30,9 @@ mod stages;
 pub(crate) use stages::{Binding, GroupSet};
 mod stats;
 pub use retained_edges::RelationEnds;
-pub use stats::SettlementStats;
+pub use stats::{
+    AttemptScope, AttemptStats, Attempts, SampleOrigin, SettlementCounts, SettlementStats,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -50,7 +54,9 @@ pub(crate) use producer_reads::{
     Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
     RowStore, Standing, StoredDerivedOutput, Terminal,
 };
-pub use producer_reads::{DerivedReads, EmittedEndpoint, FoldLine, FoldNode, Unproduced};
+pub use producer_reads::{
+    DerivedReads, EmittedEndpoint, FoldLine, FoldNode, ProducerStop, Unproduced,
+};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
 pub use worth_schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs, ChangedRow,

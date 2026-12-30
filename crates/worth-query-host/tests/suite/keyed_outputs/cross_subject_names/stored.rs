@@ -1,6 +1,7 @@
 //! Only the stored reference crosses the callback boundary.
 use super::*;
 use crate::suite::fixture::grant;
+use crate::suite::one_job::PersistOnce;
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
@@ -142,9 +143,9 @@ fn lookup(
     let mut calls = 0;
     let child = reading.inputs(b"child");
     let value = home
-        .produce_persisted::<Lookup>(&pin, reading, |outer| {
+        .save::<Lookup>(&pin, reading, |outer, _| {
             calls += 1;
-            outer.produce::<Lookup, _, _>(child, |r| {
+            outer.produce::<Lookup>(child, |r, _| {
                 calls += 1;
                 let row = r.row(ticket)?;
                 let key = row
@@ -162,7 +163,7 @@ fn lookup(
                         assert_eq!(id.to_bytes(), key);
                         Ok(missing())
                     }
-                    Err(e) => Err(e),
+                    Err(e) => Err(e.into()),
                 }
             })
         })

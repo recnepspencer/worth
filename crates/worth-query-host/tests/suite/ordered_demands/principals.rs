@@ -14,10 +14,10 @@ const PRIVATE: ScopeKey = ScopeKey::__from_raw_storage(1);
 fn observe(s: &Session<Assembly>, board: &Board) -> (u64, [u64; 10], u64) {
     let mut parents = 0;
     let answer = request(s, |ctx| {
-        ctx.snapshot().produce::<Report>(report(), |c| {
+        Ok(ctx.produce::<Report>(report(), |c, _| {
             parents += 1;
-            board.fan(c, By::Batch(ctx.work()))
-        })
+            Ok(board.fan(c, By::Batch(ctx.work()))?)
+        })?)
     })
     .unwrap();
     (parents, board.runs(), answer)
@@ -89,7 +89,7 @@ fn a_right_revoked_during_a_batch_releases_none_of_it() {
     let board = Board::new(&editor);
     let rows = [0, 8, 9].map(|at| (board.ids[at], [board.ids[at].id()]));
     let withdrawn = request(&reader, |ctx| {
-        ctx.snapshot().produce::<Report>(report(), |c| {
+        Ok(ctx.produce::<Report>(report(), |c, _| {
             let answers = c.produce_ordered::<Measure, _>(
                 ctx.work(),
                 &rows,
@@ -104,15 +104,15 @@ fn a_right_revoked_during_a_batch_releases_none_of_it() {
                 },
             )?;
             Ok(answers.iter().sum())
-        })
+        })?)
     });
     assert!(
         matches!(withdrawn, Err(Error::ReleaseUnavailable)),
         "{withdrawn:?}"
     );
     let gone = request(&reader, |ctx| {
-        ctx.snapshot()
-            .produce::<Report>(Reading::for_rows(b"after", &[]), |c| {
+        Ok(
+            ctx.produce::<Report>(Reading::for_rows(b"after", &[]), |c, _| {
                 let seen = c.produce_ordered::<Measure, _>(
                     ctx.work(),
                     &rows,
@@ -120,7 +120,8 @@ fn a_right_revoked_during_a_batch_releases_none_of_it() {
                     |c, _, (id, _)| Ok(u64::from(c.exists(*id)?)),
                 )?;
                 Ok(seen.iter().sum())
-            })
+            })?,
+        )
     });
     assert_eq!(gone.unwrap(), 0, "no child kept what the reader lost");
 }

@@ -3,6 +3,7 @@
 //! reading of the same table by an edit of any of its rows. No later call
 //! narrows a whole-table reading to rows.
 
+use crate::suite::one_job::DemandOnce;
 use worth_query_host::{Acted, Reading, Run};
 
 use super::fixture::{editor_home, observed, part, Edit, Memo, Part, PartCount};
@@ -23,7 +24,7 @@ fn an_edit_outside_the_named_rows_moves_only_the_whole_table_reading() {
     let read = |reading: Reading<'_>| {
         let pin = editor.pin().unwrap();
         observed(&home, || {
-            pin.produce::<PartCount>(reading, |reads| Ok(reads.view(named)?.x as u64))
+            pin.once::<PartCount>(reading, |reads, _| Ok(reads.view(named)?.x as u64))
                 .unwrap()
         })
     };

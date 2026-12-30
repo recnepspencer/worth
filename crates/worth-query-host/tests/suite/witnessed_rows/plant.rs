@@ -11,8 +11,9 @@ use std::sync::{
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, Below, Draft, EntityId, Error, Grant, GrantTarget, Home, HomeConfig,
-    PinnedSnapshot, RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session, Unproduced, MAIN,
+    Ability, Acted, Below, ChargedBytes, Draft, EntityId, Error, Grant, GrantTarget, Home,
+    HomeConfig, PinnedSnapshot, RamDisk, RamMedia, Reached, Rights, Run, ScopeKey, Session,
+    Unproduced, MAIN,
 };
 
 use crate::suite::fixture::config;
@@ -191,7 +192,9 @@ fn open_charging(
     Home::<Plant>::builder(RamMedia::new(disk), config)
         .produce_paths::<Place>(move |reads, at| {
             placed();
-            drop(reads.charge(path.load(Ordering::Relaxed)));
+            drop(reads.with_work(|_, work| {
+                Ok(work.charge(path.load(Ordering::Relaxed), ChargedBytes::ZERO)?)
+            }));
             let (x, y, z) = at
                 .parent
                 .map_or((0, 0, 0), |above| (above.x, above.y, above.z));
@@ -217,7 +220,9 @@ fn open_charging(
         })
         .produce_pairs::<FindNear>(move |reads, left, right| {
             met();
-            drop(reads.charge(pair.load(Ordering::Relaxed)));
+            drop(reads.with_work(|_, work| {
+                Ok(work.charge(pair.load(Ordering::Relaxed), ChargedBytes::ZERO)?)
+            }));
             // An assembly's own box always meets its parts.
             if !reads.field(left, PlacedPath::SOLID)? || !reads.field(right, PlacedPath::SOLID)? {
                 return Ok(None);

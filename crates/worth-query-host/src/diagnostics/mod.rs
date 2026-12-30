@@ -85,32 +85,10 @@ impl Diagnostics {
         &self,
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
+        self.lowered.settlement.check()?;
         let (_, aspect) = self.lowered.produced(W::PRODUCER.name())?;
-        let worth_relational::SettlementStats {
-            executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-        } = self.lowered.schema.settlement_stats(aspect, subject)?;
-        Ok(crate::ProducerStats {
-            executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-            ..Default::default()
-        })
+        let sample = self.lowered.schema.settlement_stats(aspect, subject)?;
+        Ok(crate::ProducerStats::settled(sample))
     }
 
     /// Every transaction published from now on, until the feed is dropped.

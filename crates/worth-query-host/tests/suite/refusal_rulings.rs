@@ -51,6 +51,7 @@ every_variant! {
     Error::SpeculativeBranches => Error::SpeculativeBranches,
     Error::Authz(_) => Error::Authz(Box::new(worth_authz::Error::ZeroLimit)),
     Error::Exec(_) => Error::Exec(worth_exec::Error::Cancelled),
+    Error::DemandStopped(_) => Error::DemandStopped(worth_exec::ExecutionStop::Cancelled),
     Error::Unsupported { .. } => Error::Unsupported { item: "i", why: "w" },
     Error::Undeclared { .. } => Error::Undeclared { name: "n" },
     Error::NotFound(_) => Error::NotFound(SUBJECT),

@@ -2,12 +2,12 @@
 use std::sync::Arc;
 
 use worth_exec::{
-    issue_root_work, CancellationSource, CancellationToken, ChargedBytes, ExecutionBudget,
+    issue_root_work, CancellationSource, CancellationToken, ExecutionBudget,
     ExecutionRequestPolicy, Work, WorkLedger,
 };
 
 use crate::home::Core;
-use crate::read::PinnedSnapshot;
+use crate::read::{JobContext, PinnedSnapshot, PreviewSnapshot};
 use crate::session::Session;
 use crate::Error;
 
@@ -18,12 +18,6 @@ pub struct ManagedComputeJob<P> {
     /// The caller's budget narrowed to the home's operator ceiling.
     budget: ExecutionBudget,
     stop: CancellationToken,
-}
-
-/// A running job reads its snapshot under the work budget it owns.
-pub struct JobContext<'j, P> {
-    snapshot: &'j PinnedSnapshot<P>,
-    work: &'j Work,
 }
 
 impl<P> Session<P> {
@@ -67,17 +61,8 @@ pub fn detached_compute<R>(
 ) -> Result<(R, WorkLedger), Error> {
     let work = issue_root_work(policy, budget, stop);
     let answer = run(&work);
-    check_stop(&work)?;
+    work.require_running()?;
     Ok((answer?, work.ledger()))
-}
-
-fn check_stop(work: &Work) -> Result<(), Error> {
-    // Every charge checkpoints first. A ceiling already reached
-    // therefore precedes any cancellation observed here.
-    if let Some(stop) = work.exceeded() {
-        return Err(stop.into());
-    }
-    Ok(work.checkpoint()?)
 }
 
 impl Core {
@@ -95,13 +80,15 @@ impl Core {
     /// The work of one merge review. No caller holds a job to charge it to,
     /// so the home's merge review ceiling bounds it.
     pub(crate) fn review_work(&self) -> Work {
-        self.config
-            .engine
-            .worker_pool()
-            .issue_root_work(
-                self.config.execution.merge_reviews,
-                CancellationSource::new().token(),
-            )
+        self.issue_work(
+            self.config.execution.merge_reviews,
+            CancellationSource::new().token(),
+        )
+    }
+
+    fn issue_work(&self, budget: ExecutionBudget, stop: CancellationToken) -> Work {
+        (self.config.engine.worker_pool())
+            .issue_root_work(budget, stop)
             .reporting(&self.lowered.settlement.helpers)
     }
 }
@@ -113,19 +100,10 @@ impl<P> ManagedComputeJob<P> {
         job: impl FnOnce(&mut JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<(R, WorkLedger), Error> {
         self.core.require_open()?;
-        let work = self
-            .core
-            .config
-            .engine
-            .worker_pool()
-            .issue_root_work(self.budget, self.stop.clone())
-            .reporting(&self.core.lowered.settlement.helpers);
+        let work = self.core.issue_work(self.budget, self.stop.clone());
         work.run_admitted(|| {
             self.core.require_open()?;
-            let mut context = JobContext {
-                snapshot: &self.snapshot.read_under(&work),
-                work: &work,
-            };
+            let mut context = JobContext::new(&self.snapshot.inner, &self.snapshot, &work);
             let answer = job(&mut context);
             context.check_stop()?;
             Ok((answer?, work.ledger()))
@@ -133,26 +111,24 @@ impl<P> ManagedComputeJob<P> {
     }
 }
 
-impl<P> JobContext<'_, P> {
-    /// Borrow this run's cancellation token, worker lease and budget together.
-    pub fn work(&self) -> &Work {
-        self.work
-    }
-
-    /// The snapshot the job reads; it never moves under the job.
-    pub fn snapshot(&self) -> &PinnedSnapshot<P> {
-        self.snapshot
-    }
-
-    /// Fails when the job was cancelled or passed its budget, even if the
-    /// refused charge was ignored: either stop ends the job.
-    pub fn check_stop(&self) -> Result<(), Error> {
-        check_stop(self.work)
-    }
-
-    /// Charges `units` of work and `bytes` of memory to the job's budget.
-    pub fn charge(&self, units: u64, bytes: u64) -> Result<(), Error> {
-        Ok(self.work.charge(units, ChargedBytes::new(bytes))?)
+impl<P> PreviewSnapshot<'_, P> {
+    /// Runs `job` on this head, for as long as it is lent, within the home's
+    /// [`max_job_budget`](crate::HomeConfig::max_job_budget). A job over that
+    /// budget refuses even if it answers.
+    pub fn with_job<R>(
+        &self,
+        job: impl FnOnce(&JobContext<'_, P, Self>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let core = &self.settled.pinned()?.core;
+        core.require_open()?;
+        let budget = core.config.execution.managed_jobs;
+        let work = core.issue_work(budget, CancellationSource::new().token());
+        work.run_admitted(|| {
+            let context = JobContext::new(self.settled, self, &work);
+            let answer = job(&context);
+            context.check_stop()?;
+            answer
+        })
     }
 }
 impl<P> JobContext<'_, P> {
@@ -177,7 +153,7 @@ impl<P: worth_query_decl::WorthProgram, A> crate::Draft<'_, P, A> {
     ) -> Result<(), E> {
         let work = self.admission_work();
         let answer = check(&work);
-        check_stop(&work)?;
+        work.require_running().map_err(Error::from)?;
         answer
     }
 }

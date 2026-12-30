@@ -1,16 +1,22 @@
 //! An answer is saved with everything its causes lead through, wherever the
 //! home held it: beside a preview, in memory alone, or on another branch.
 
-use worth_query_host::MemoBudget;
+use crate::suite::fixture::TurnedDown;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
+use worth_query_decl::NoRefusal;
+use worth_query_host::{Demanded, MemoBudget};
 
 use super::landing::{causes, CAUSES};
 use super::*;
 
+/// A door that persists the total of the blanks as `pin` shows them.
+type Totals = fn(&Ran, &Home<Mill>, &PinnedSnapshot<Mill>, &[Id]) -> i64;
+
 /// What a cold home knows of the total on `w`'s main: its causes are whole,
 /// and an edit of blank 1 reruns that blank's area and the total alone.
-fn saved_whole(w: World) {
-    let (total, ran) = w.read();
-    assert_eq!(ran, NONE, "it was saved once already");
+fn saved_whole(w: World, totals: Totals) {
+    let total = totals(&w.ran, &w.home, &w.maker.pin().unwrap(), &w.ids);
+    assert_eq!(w.ran.take(), NONE, "it was saved once already");
     let expected = causes(&w.maker.pin().unwrap(), &w.ids);
     let pin = w.maker.pin().unwrap();
     let side = |at: usize| pin.view(w.ids[at]).unwrap().side;
@@ -19,7 +25,7 @@ fn saved_whole(w: World) {
     let (home, maker, ids) = w.reopened::<Mill>();
     let ran = Ran::default();
     let read = || {
-        let total = ran.persisted::<_, Area>(&home, &maker.pin().unwrap(), &ids);
+        let total = totals(&ran, &home, &maker.pin().unwrap(), &ids);
         (total, ran.take())
     };
     assert_eq!(causes(&maker.pin().unwrap(), &ids), expected);
@@ -33,8 +39,8 @@ impl World {
     fn warm(&self, at: usize) {
         let row = [self.ids[at].id()];
         let pin = self.maker.pin().unwrap();
-        pin.produce::<Area>(of_area(self.ids[at], &row), |r| {
-            self.ran.area(r, (at, self.ids[at]))
+        pin.once::<Area>(of_area(self.ids[at], &row), |r, _| {
+            Ok(self.ran.area(r, (at, self.ids[at]))?)
         })
         .unwrap();
         assert_eq!(self.ran.take(), [at]);
@@ -43,8 +49,8 @@ impl World {
     /// The total as a plain pin of the head reads it, saving nothing.
     fn glance(&self) -> (i64, Vec<usize>) {
         let pin = self.maker.pin().unwrap();
-        let total = pin.produce::<Total>(of_total(self.ids[0]), |r| {
-            self.ran.total::<_, Area>(r, &self.ids)
+        let total = pin.once::<Total>(of_total(self.ids[0]), |r, _| {
+            Ok(self.ran.total::<_, Area>(r, &self.ids)?)
         });
         (total.unwrap(), self.ran.take())
     }
@@ -58,7 +64,7 @@ fn landing_saves_a_child_the_preview_found_in_memory() {
     assert_eq!(w.review(), (113, vec![0, 1, TOTAL]));
     w.merge();
     assert_eq!(w.read(), (113, vec![]));
-    saved_whole(w);
+    saved_whole(w, Ran::persisted::<_, Area>);
 }
 
 #[test]
@@ -73,7 +79,7 @@ fn saving_an_answer_a_plain_reading_adopted_saves_its_children() {
         w.merge();
         assert_eq!(w.glance(), (113, vec![]));
         assert_eq!(w.read(), (113, vec![]));
-        saved_whole(w);
+        saved_whole(w, Ran::persisted::<_, Area>);
     }
 }
 
@@ -82,7 +88,7 @@ fn saving_an_answer_computed_in_memory_saves_its_children() {
     let w = World::new();
     assert_eq!(w.glance(), (14, vec![0, 1, 2, TOTAL]));
     assert_eq!(w.read(), (14, vec![]));
-    saved_whole(w);
+    saved_whole(w, Ran::persisted::<_, Area>);
 }
 
 /// The slots of the areas main holds in memory are main's own.
@@ -116,14 +122,14 @@ fn an_answer_whose_child_left_memory_runs_again_to_be_saved() {
     // Area 0 was used longest ago.
     let row = [w.ids[2].id()];
     let pin = w.maker.pin().unwrap();
-    pin.produce::<Area>(Reading::for_rows(b"other", &row), |r| {
-        w.ran.area(r, (2, w.ids[2]))
+    pin.once::<Area>(Reading::for_rows(b"other", &row), |r, _| {
+        Ok(w.ran.area(r, (2, w.ids[2]))?)
     })
     .unwrap();
     drop(pin);
     w.ran.take();
     assert_eq!(w.read(), (14, vec![0, TOTAL]));
-    saved_whole(w);
+    saved_whole(w, Ran::persisted::<_, Area>);
 }
 
 /// However few answers the budget has room for, a typed reading is saved with
@@ -135,18 +141,29 @@ fn a_typed_reading_is_saved_whole_or_not_at_all_whatever_the_budget() {
         for entries in 1..=9 {
             let budget = MemoBudget::entries(entries.try_into().unwrap());
             let w = World::with(config().memo_budget(budget));
-            if warmed {
-                w.glance();
-            }
             let pin = w.maker.pin().unwrap();
-            let sum = |r: &Confined<'_, Mill>| w.ran.total::<_, Area>(r, &w.ids);
+            let totals: Totals = match below_another {
+                true => Ran::persisted::<_, Area>,
+                false => appraised,
+            };
+            if warmed && below_another {
+                w.glance();
+            } else if warmed {
+                pin.demand::<Appraise>(of_total(w.ids[0]), |r, _| {
+                    Ok(w.ran.total::<_, Area>(r, &w.ids)?)
+                })
+                .unwrap();
+            }
             let outer = Reading::for_rows(b"outer", &[]);
             let total = if below_another {
-                (w.home).try_produce_persisted::<Total, Error>(&pin, outer, |r| {
-                    r.produce::<Total, _, _>(of_total(w.ids[0]), sum)
+                (w.home).persist::<Appraise>(&pin, outer, |r, _| {
+                    let total = r.produce::<Total>(of_total(w.ids[0]), |r, _| {
+                        Ok(w.ran.total::<_, Area>(r, &w.ids)?)
+                    });
+                    total.map_err(Demanded::widen)
                 })
             } else {
-                (w.home).try_produce_persisted::<Total, Error>(&pin, of_total(w.ids[0]), sum)
+                Ok(appraised(&w.ran, &w.home, &pin, &w.ids))
             };
             assert_eq!(total.unwrap(), 14);
             let why = pin.why_derived(w.ids[0], Blank::TOTAL, CAUSES).unwrap();
@@ -154,7 +171,7 @@ fn a_typed_reading_is_saved_whole_or_not_at_all_whatever_the_budget() {
             drop(pin);
             w.ran.take();
             if why.is_some() {
-                saved_whole(w);
+                saved_whole(w, totals);
             }
         }
         assert_eq!((whole[0], whole[8]), (false, true), "{whole:?}");
@@ -174,7 +191,7 @@ fn again(disk: &RamDisk, home: Home<Mill>, maker: Session<Mill>) -> (Home<Mill>,
 }
 
 /// The sum of the areas of `ids`, none of which publishes its answer.
-fn unpublished<W: WorthProducer<Output = i64>>(
+fn unpublished<W: WorthProducer<Output = i64, Refusal = NoRefusal>>(
     ran: &Ran,
     (home, maker): (&Home<Mill>, &Session<Mill>),
     ids: &[Id],
@@ -183,12 +200,12 @@ where
     Mill: Declares<Producer, W>,
 {
     let sum = Reading::for_rows(b"sum", &[]);
-    let total = home.produce_persisted::<W>(&maker.pin().unwrap(), sum, |r| {
+    let total = home.save::<W>(&maker.pin().unwrap(), sum, |r, _| {
         let mut total = 0;
         for (at, &id) in ids.iter().enumerate() {
             let row = [id.id()];
             let area = Reading::for_rows(b"plain", &row);
-            total += r.produce::<Area, _, _>(area, |r| ran.area(r, (at, id)))?;
+            total += r.produce::<Area>(area, |r, _| Ok(ran.area(r, (at, id))?))?;
         }
         ran.0.borrow_mut().push(TOTAL);
         Ok(total)
@@ -201,7 +218,7 @@ where
 /// producer.
 #[test]
 fn saving_on_a_fork_saves_children_that_publish_nothing() {
-    fn check<W: WorthProducer<Output = i64>>(reopened: bool)
+    fn check<W: WorthProducer<Output = i64, Refusal = NoRefusal>>(reopened: bool)
     where
         Mill: Declares<Producer, W>,
     {
@@ -217,7 +234,7 @@ fn saving_on_a_fork_saves_children_that_publish_nothing() {
                 let row = [id.id()];
                 let area = Reading::for_rows(b"plain", &row);
                 let pin = maker.pin().unwrap();
-                pin.produce::<Area>(area, |r| ran.area(r, (at, id)))
+                pin.once::<Area>(area, |r, _| Ok(ran.area(r, (at, id))?))
                     .unwrap();
             }
             let read = unpublished::<W>(&ran, (&home, &maker), &ids);
@@ -247,15 +264,18 @@ fn a_reading_that_handled_a_refusal_is_not_saved_without_what_it_dropped() {
     let pin = w.maker.pin().unwrap();
     let outer = Reading::for_rows(b"outer", &[]);
     let row = [w.ids[1].id()];
-    let total = (w.home).try_produce_persisted::<Total, Error>(&pin, outer, |r| {
-        r.produce::<Total, _, _>(of_total(w.ids[0]), |r| {
-            let refused = r.produce::<Total, _, i64>(Reading::for_rows(b"inner", &[]), |r| {
-                r.produce::<Area, _, _>(of_area(w.ids[1], &row), |r| w.ran.area(r, (1, w.ids[1])))?;
-                Err(Error::NotFound(w.ids[1].id()))
+    let total = (w.home).persist::<Appraise>(&pin, outer, |r, _| {
+        let total = r.produce::<Total>(of_total(w.ids[0]), |r, _| {
+            let refused = r.produce::<Appraise>(Reading::for_rows(b"inner", &[]), |r, _| {
+                let area = of_area(w.ids[1], &row);
+                r.produce::<Area>(area, |r, _| Ok(w.ran.area(r, (1, w.ids[1]))?))
+                    .map_err(Demanded::widen)?;
+                Err(Demanded::Refused(TurnedDown::Because { code: 1 }))
             });
-            assert!(refused.is_err());
+            assert!(matches!(refused, Err(Demanded::Refused(_))), "{refused:?}");
             Ok(5)
-        })
+        });
+        total.map_err(Demanded::widen)
     });
     assert_eq!(total.unwrap(), 5);
     let why = pin.why_derived(w.ids[0], Blank::TOTAL, CAUSES).unwrap();

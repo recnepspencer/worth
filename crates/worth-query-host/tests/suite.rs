@@ -25,6 +25,7 @@ mod suite {
     mod finite_floats;
     mod fixture;
     mod inert_rollout;
+    mod one_job;
 
     mod action_approvals;
     mod action_required_abilities;
@@ -123,6 +124,7 @@ mod suite {
     mod lapsing_reads;
     mod large_imports;
     mod lean_vectors;
+    mod lent_work;
     mod lifecycle;
     mod live_changes;
     mod live_footprints;
@@ -194,6 +196,7 @@ mod suite {
     mod sealed_home_records;
     mod sealed_release_branches;
     mod secret_reveal;
+    mod settlement_attempts;
     mod settlement_indexes;
     mod shadow_row_types;
     mod shared_causal_graphs;

@@ -1,4 +1,5 @@
 use super::{config, principal, Payload, Reading, Render, Reports, EDITOR};
+use crate::suite::one_job::DemandOnce;
 use std::io::Write;
 use worth_query_host::{Home, MemoBudget, RamDisk, RamMedia};
 
@@ -16,7 +17,7 @@ fn large_answers_evict_by_payload_bytes_and_keep_recent_small_answers() {
     let meter = || home.diagnostics().reading_stats();
     let render = |key: &[u8], len| {
         let result = pin
-            .produce::<Render>(Reading::whole_tables(key), |_| {
+            .once::<Render>(Reading::whole_tables(key), |_, _| {
                 Ok(Payload::new(vec![42; len])?)
             })
             .unwrap();
@@ -47,7 +48,7 @@ fn large_answers_evict_by_payload_bytes_and_keep_recent_small_answers() {
         (before + 1, charged, 0)
     );
     for key in [b"small".as_slice(), b"second"] {
-        pin.produce::<Render>(Reading::whole_tables(key), |_| panic!("lost resident"))
+        pin.once::<Render>(Reading::whole_tables(key), |_, _| panic!("lost resident"))
             .unwrap();
     }
     assert_eq!(home.memo_stats().unwrap().evictions, 1);

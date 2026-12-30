@@ -3,6 +3,7 @@
 //! home narrows to its operator ceiling, and a job that ignores a refused
 //! charge still fails. A reading over the rows it names survives an edit
 //! of another row; a whole-table reading of the same table does not.
+use crate::suite::one_job::DemandOnce;
 use std::num::NonZeroU64;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -154,7 +155,7 @@ fn a_row_reading_survives_an_edit_a_whole_table_reading_does_not() -> Test {
     };
     let runs = AtomicU64::new(0);
     let read = |reading: Reading<'_>| -> Result<u64, Error> {
-        session.pin()?.produce::<Weight>(reading, |reads| {
+        session.pin()?.once::<Weight>(reading, |reads, _| {
             runs.fetch_add(1, Ordering::Relaxed);
             Ok(reads.view(named)?.weight)
         })

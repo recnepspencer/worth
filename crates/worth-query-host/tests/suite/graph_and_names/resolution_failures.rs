@@ -6,7 +6,7 @@ use worth_authz::{FieldPolicy, RebacPolicy};
 use worth_exec::{issue_root_work, CancellationSource, ExecutionRequestPolicy, ExecutionStop};
 use worth_home::{ForkNote, Home, HomeConfig};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_host::{RamDisk, ScopeKey, Value, MAIN};
+use worth_query_host::{ChargedBytes, RamDisk, ScopeKey, Value, MAIN};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DurabilityPolicy, Error, NameSpec, NamingScheme,
     Resolutions, ResolvedName, Schema, Unproduced,
@@ -43,7 +43,7 @@ fn open(disk: &RamDisk, probe: &Arc<Mutex<Probe>>) -> (Home, FailingReads) {
                 return Err(Unproduced::refused("missing target"));
             };
             let mut probe = armed.lock().unwrap();
-            reads.charge(probe.spend)?;
+            reads.with_work(|_, work| Ok(work.charge(probe.spend, ChargedBytes::ZERO)?))?;
             if let Some(cancel) = probe.cancel.take() {
                 cancel.cancel();
             }

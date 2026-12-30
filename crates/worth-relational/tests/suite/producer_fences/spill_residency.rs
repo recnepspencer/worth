@@ -129,7 +129,7 @@ fn only_a_pinned_checkpoint_releases_shared_write_logs() {
 
 #[test]
 fn the_first_of_a_missing_spill_and_an_overcharge_wins() {
-    use worth_exec::{ExecutionBudget, ExecutionStop};
+    use worth_exec::{ChargedBytes, ExecutionBudget, ExecutionStop};
     for charge_first in [false, true] {
         let schema = Schema::builder()
             .table(MEMBER)
@@ -139,13 +139,16 @@ fn the_first_of_a_missing_spill_and_an_overcharge_wins() {
             .derived(DerivedDecl::tracked(WINNER, move |reads, id| {
                 let changed = reads.get(id, OWNER)?.is_some();
                 if changed && charge_first {
-                    drop(reads.charge(1 << 30));
+                    drop(reads.with_work(|_, work| Ok(work.charge(1 << 30, ChargedBytes::ZERO)?)));
                 }
                 let input = reads.get(id, SCORE);
                 if changed {
                     assert!(input.is_err());
                     if !charge_first {
-                        drop(reads.charge(1 << 30));
+                        drop(
+                            reads
+                                .with_work(|_, work| Ok(work.charge(1 << 30, ChargedBytes::ZERO)?)),
+                        );
                     }
                 }
                 Ok(DerivedOutput::Absent)

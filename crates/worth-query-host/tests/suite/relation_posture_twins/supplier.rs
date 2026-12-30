@@ -1,6 +1,7 @@
 //! A supplier sees the shared folder and the docs filed there. An
 //! internal reference to that folder conveys no rights.
 
+use crate::suite::one_job::PersistOnce;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -138,7 +139,7 @@ fn a_persisted_read_survives_a_reference_but_expires_on_unfiling() {
         let pin = home.session(supplier).unwrap().pin().unwrap();
         let mut runs = 0;
         let size = home
-            .produce_persisted::<SeenSize>(&pin, key, |r| {
+            .save::<SeenSize>(&pin, key, |r, _| {
                 runs += 1;
                 Ok(r.get(doc)?.map_or(-1, |row| row.size))
             })

@@ -7,7 +7,8 @@ use std::sync::Arc;
 use worth_exec::{ChargedBytes, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
-    decode_atomic, Declares, EntityRef, Fold, FoldSubject, ReaderFold, ReleasedFold, WorthFold,
+    decode_atomic, Declares, EntityRef, Fold, FoldSubject, NoRefusal, ReaderFold, ReleasedFold,
+    WorthFold,
 };
 use worth_relational::{FoldEvidence, RelationFold};
 use worth_value::{Reduced, Value};
@@ -90,11 +91,7 @@ impl<P> PinnedSnapshot<P> {
             let mut complete = true;
             let answer = driver.read::<Error>(&view, work, (&nodes, &lines), |id, inputs| {
                 work.charge(1, ChargedBytes::default())?;
-                let mut call = Call {
-                    inherited: inherited.clone(),
-                    typed: true,
-                    ..Call::default()
-                };
+                let mut call = Call::new(work, inherited.clone(), true);
                 let answer = self.inner.fold_question::<F>(id, inputs, &mut call)?;
                 let evidence = call.evidence.into_inner();
                 complete &= !evidence.incomplete;
@@ -122,18 +119,20 @@ impl super::PinnedCore {
         &self,
         id: EntityId,
         inputs: FoldEvidence<Vec<Value>, Vec<Value>, F::Summary>,
-        call: &mut Call,
+        call: &mut Call<'_>,
     ) -> Result<Reduced<F::Summary>, Error> {
         let recipe = inputs.recipe(id)?;
         let corrupt = |_| worth_relational::Error::Corrupt("fold projection");
-        self.resolve::<Reduced<F::Summary>, Error, _>(
+        self.resolve::<Reduced<F::Summary>, NoRefusal, _>(
             F::FOLD.producer(),
             Reading::self_contained_untracked(&recipe),
             Some(&mut |_| {
-                Ok(inputs.apply::<F>(
-                    |v| F::project_node(v).map_err(corrupt),
-                    |v| F::project_edge(v).map_err(corrupt),
-                )?)
+                inputs
+                    .apply::<F>(
+                        |v| F::project_node(v).map_err(corrupt),
+                        |v| F::project_edge(v).map_err(corrupt),
+                    )
+                    .map_err(|e| Error::from(e).into())
             }),
             call,
             &|cached| Ok(decode_atomic(&cached.value)?),

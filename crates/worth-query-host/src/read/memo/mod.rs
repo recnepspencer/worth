@@ -8,12 +8,12 @@ mod approved_case;
 pub use approved_case::{AnswerRef, CaseOutput};
 mod asked;
 mod compute;
+mod demanded;
 mod dependencies;
 mod display;
 pub use display::{DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket};
 mod dynamic;
 mod evidence;
-mod failure;
 mod fields;
 mod fold;
 mod footprint;
@@ -32,14 +32,15 @@ mod record;
 mod stats;
 pub(super) mod trace;
 
+use std::any::TypeId;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use worth_exec::Dues;
-use worth_query_decl::{decode_atomic, Declares, Producer, WorthProducer};
+use worth_exec::{Dues, Work};
+use worth_query_decl::{decode_atomic, Declares, NoRefusal, Producer, WorthProducer};
 
+pub use demanded::Demanded;
 use evidence::{Evidence, MemoDisclosure};
-pub use failure::Failure as ProduceError;
 use footprint::ConfinedCore;
 pub use footprint::{Confined, Reading};
 pub use persisted::MemoWriter;
@@ -48,6 +49,7 @@ use persisted::Slot;
 use super::{PinnedCore, PinnedSnapshot};
 use crate::disclose::Pinned;
 use crate::memo::{Answers, Cached, FlightKey, Landed, Lookup, MemoStore};
+use crate::read::JobContext;
 use crate::Error;
 
 /// What a demand inherits from the calls above it. `Sync`, unlike the call
@@ -64,18 +66,36 @@ struct Inherited {
     dues: Dues,
 }
 
-#[derive(Default)]
-struct Call {
+struct Call<'w> {
     inherited: Inherited,
-    // A typed callback cannot handle a refused read. An untyped one can.
+    /// The request's work, on the piece running this demand.
+    work: &'w Work,
+    // Whether the producer declares a refusal, which a callback could make
+    // of a refused read. Without one it can only answer around the read.
     typed: bool,
     // What overrides the callback's answer. A stop of the request always does.
-    refusal: RefCell<Option<Error>>,
+    ended: RefCell<Option<Demanded<NoRefusal>>>,
     evidence: RefCell<Evidence>,
     suspended: std::cell::Cell<bool>,
 }
 
-impl Call {
+impl<'w> Call<'w> {
+    fn of<W: WorthProducer>(work: &'w Work, inherited: Inherited) -> Self {
+        let typed = TypeId::of::<W::Refusal>() != TypeId::of::<NoRefusal>();
+        Self::new(work, inherited, typed)
+    }
+
+    fn new(work: &'w Work, inherited: Inherited, typed: bool) -> Self {
+        Self {
+            inherited,
+            work,
+            typed,
+            ended: RefCell::default(),
+            evidence: RefCell::default(),
+            suspended: Default::default(),
+        }
+    }
+
     /// What this call's own demands inherit.
     fn descend(&self) -> Inherited {
         Inherited {
@@ -103,62 +123,66 @@ impl<'a, P> Confined<'a, P> {
         Confined::new(self.inner)
     }
 
-    /// Demand a child on this same pin. A persisted computation also
-    /// persists its children. Every read contributes to the parent's
-    /// validity, including reads behind a refusal the parent handles.
+    /// Demand a child on this same pin, under the same work. A persisted
+    /// computation also persists its children. Every read contributes to the
+    /// parent's validity, including reads behind a refusal the parent
+    /// handles. No parent can answer past a stop.
     #[inline]
-    pub fn produce<Pr, F, T>(&self, reading: Reading<'_>, produce: F) -> Result<T, Error>
+    pub fn produce<W: WorthProducer>(
+        &self,
+        reading: Reading<'_>,
+        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>>
     where
-        Pr: WorthProducer<Output = T>,
-        P: Declares<Producer, Pr>,
-        F: FnOnce(&Confined<'_, P>) -> Result<T, Error>,
+        P: Declares<Producer, W>,
     {
-        self.inner.call.read(|| {
-            self.inner
-                .child::<Pr, _>(reading, false, |inner| produce(&Confined::new(inner)))
+        self.inner.child::<W>(reading, |inner| {
+            produce(&Confined::new(inner), inner.call.work)
         })
     }
 }
+
 impl ConfinedCore<'_> {
-    fn child<W: WorthProducer, F: From<Error>>(
+    fn child<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
-        typed: bool,
-        produce: impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, F>,
-    ) -> Result<W::Output, F> {
+        produce: impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>> {
         if self.call.suspended.replace(true) {
-            return Err(Error::CyclicProducerDependency.into());
+            return self.call.ended(Err(Error::CyclicProducerDependency.into()));
         }
         // An outer Confined cannot supply untracked inputs to its child.
         // Merge even a refused demand before the parent handles it.
-        let (answer, evidence) =
-            (self.root).demand::<W, _>(self.call.descend(), typed, reading, produce);
+        let (work, inherited) = (self.call.work, self.call.descend());
+        let (answer, evidence) = self.root.demand::<W>(work, inherited, reading, produce);
         self.call.suspended.set(false);
         self.call
             .evidence
             .borrow_mut()
             .merge(&self.root.pinned, evidence);
-        answer
+        self.call.ended(answer)
     }
 }
 
-impl<P> PinnedSnapshot<P> {
-    /// Answer a declared producer on this snapshot. Equivalent callers
-    /// share released results. Use [`Confined::produce`] for nested demands.
+impl<P, S> JobContext<'_, P, S> {
+    /// Answer a declared producer on the job's snapshot, under its work.
+    /// Equivalent callers share released results. A preview answers from a
+    /// committed memo its changes leave valid, and records nothing in the
+    /// home. Use [`Confined::produce`] for nested demands.
     #[inline]
     pub fn produce<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error>
+        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>>
     where
         P: Declares<Producer, W>,
     {
-        self.pinned()?;
-        self.inner.produce_owned::<W, _>(
+        self.head.pinned()?;
+        self.head.produce_owned::<W>(
             reading,
-            |inner| produce(&Confined::new(inner)),
-            &mut Call::default(),
+            |inner| produce(&Confined::new(inner), inner.call.work),
+            &mut Call::of::<W>(self.work(), Inherited::default()),
         )
     }
 }
@@ -166,19 +190,15 @@ impl<P> PinnedSnapshot<P> {
 impl PinnedCore {
     /// Runs one nested demand, with the evidence it leaves its parent even
     /// when it refused.
-    fn demand<W: WorthProducer, F: From<Error>>(
+    fn demand<W: WorthProducer>(
         &self,
+        work: &Work,
         inherited: Inherited,
-        typed: bool,
         reading: Reading<'_>,
-        produce: impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, F>,
-    ) -> (Result<W::Output, F>, Evidence) {
-        let mut call = Call {
-            inherited,
-            typed,
-            ..Call::default()
-        };
-        let answer = self.produce_owned::<W, _>(reading, produce, &mut call);
+        produce: impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> (Result<W::Output, Demanded<W::Refusal>>, Evidence) {
+        let mut call = Call::of::<W>(work, inherited);
+        let answer = self.produce_owned::<W>(reading, produce, &mut call);
         let mut evidence = call.evidence.into_inner();
         let mut output = reading.output;
         if answer.is_err() || evidence.incomplete {
@@ -188,13 +208,13 @@ impl PinnedCore {
         (answer, evidence.demanded(W::PRODUCER, output))
     }
 
-    fn produce_owned<W: WorthProducer, F: From<Error>>(
+    fn produce_owned<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
-        produce: impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, F>,
-        call: &mut Call,
-    ) -> Result<W::Output, F> {
-        self.produce_memo::<W, _, _>(
+        produce: impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, Demanded<W::Refusal>>,
+        call: &mut Call<'_>,
+    ) -> Result<W::Output, Demanded<W::Refusal>> {
+        self.produce_memo::<W, _>(
             reading,
             Some(produce),
             call,
@@ -206,14 +226,14 @@ impl PinnedCore {
         })
     }
 
-    fn produce_memo<W: WorthProducer, F: From<Error>, T>(
+    fn produce_memo<W: WorthProducer, T>(
         &self,
         reading: Reading<'_>,
-        produce: Option<impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, F>>,
-        call: &mut Call,
+        produce: Option<impl FnOnce(ConfinedCore<'_>) -> Result<W::Output, Demanded<W::Refusal>>>,
+        call: &mut Call<'_>,
         decode: impl Fn(&Cached) -> Result<T, Error>,
         fresh: fn(W::Output) -> T,
-    ) -> Result<Option<T>, F> {
+    ) -> Result<Option<T>, Demanded<W::Refusal>> {
         // Keep the typed callback on the caller's stack. The lookup and
         // publication loop is shared across programs and callback types.
         let mut once = produce;
@@ -226,7 +246,7 @@ impl PinnedCore {
             })?;
             f(inner)
         };
-        self.resolve::<W::Output, F, T>(
+        self.resolve::<W::Output, W::Refusal, T>(
             W::PRODUCER,
             reading,
             present.then_some(&mut run),
@@ -238,18 +258,18 @@ impl PinnedCore {
 }
 
 // A miss consumes the callback once. A prepared probe supplies none.
-type Compute<'a, T, F> = dyn FnMut(ConfinedCore<'_>) -> Result<T, F> + 'a;
+type Compute<'a, T, R> = dyn FnMut(ConfinedCore<'_>) -> Result<T, Demanded<R>> + 'a;
 
 impl PinnedCore {
-    fn resolve<O: worth_query_decl::WorthBinaryValue, F: From<Error>, T>(
+    fn resolve<O: worth_query_decl::WorthBinaryValue, R, T>(
         &self,
         decl: worth_query_decl::ProducerDecl,
         reading: Reading<'_>,
-        produce: Option<&mut Compute<'_, O, F>>,
-        call: &mut Call,
+        produce: Option<&mut Compute<'_, O, R>>,
+        call: &mut Call<'_>,
         decode: &dyn Fn(&Cached) -> Result<T, Error>,
         fresh: fn(O) -> T,
-    ) -> Result<Option<T>, F> {
+    ) -> Result<Option<T>, Demanded<R>> {
         let decl = keys::fresh_producer(decl)?;
         let pinned = &self.pinned;
         let mut reading = reading;
@@ -381,7 +401,7 @@ impl PinnedCore {
                     call.inherited.dues.found(identity, cached.publication);
                     memo.lock().map_err(Error::from)?.validated_hit();
                     stats::record(pinned, decl, &disclosure, &reading, Some(cached.from))?;
-                    return answer.map(Some).map_err(F::from);
+                    return Ok(Some(answer?));
                 }
             }
             if refreshed {

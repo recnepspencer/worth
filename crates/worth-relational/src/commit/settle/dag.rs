@@ -234,7 +234,7 @@ impl Publication<'_> {
                 (&before, &old),
                 work,
                 report,
-                stages.canonical,
+                &mut stages.attempt,
                 (parents, &parts),
             )?;
             accepted.extend(done);

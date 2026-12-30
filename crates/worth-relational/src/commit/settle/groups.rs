@@ -52,7 +52,13 @@ impl Groups {
                 && let Some(members) = self.pending.remove(&g.output)
             {
                 stages.advance(tx, |tx, s| {
-                    crate::commit::emissions::groups::close(tx, g, members, names, s.canonical)
+                    crate::commit::emissions::groups::close(
+                        tx,
+                        g,
+                        members,
+                        names,
+                        s.attempt.canonical(),
+                    )
                 })?;
                 return Ok(true);
             }

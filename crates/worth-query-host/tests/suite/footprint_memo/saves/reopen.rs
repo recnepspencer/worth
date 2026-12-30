@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::DemandOnce;
 
 #[test]
 fn the_first_cold_read_compares_once_and_holds_the_answer_without_writing() {
@@ -18,7 +19,7 @@ fn the_first_cold_read_compares_once_and_holds_the_answer_without_writing() {
     let reading = Reading::for_rows(b"cloth", &rows);
     for _ in 0..2 {
         let answer = pin
-            .produce::<Cloth>(reading, |_| panic!("the durable value must stand"))
+            .once::<Cloth>(reading, |_, _| panic!("the durable value must stand"))
             .unwrap();
         assert_eq!(answer, cloth(7));
         let stats = diag.reading_stats();

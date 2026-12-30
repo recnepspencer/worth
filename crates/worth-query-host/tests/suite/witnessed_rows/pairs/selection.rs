@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::DemandOnce;
 use worth_query_host::{IndexProbe, Reading};
 
 #[test]
@@ -43,11 +44,14 @@ fn tracked_selection_follows_membership_clearance_and_gaps() {
     let read = || {
         let pin = shop.author.pin().unwrap();
         let value = pin
-            .produce::<Found>(Reading::for_rows(b"selected", &[]).with_queries(), |c| {
-                calls.set(calls.get() + 1);
-                let (pairs, gaps) = c.settled_pairs_in::<FindNear>(&probe, 0.25)?.into_parts();
-                Ok(10 * pairs.len() as u64 + gaps.len() as u64)
-            })
+            .once::<Found>(
+                Reading::for_rows(b"selected", &[]).with_queries(),
+                |c, _| {
+                    calls.set(calls.get() + 1);
+                    let (pairs, gaps) = c.settled_pairs_in::<FindNear>(&probe, 0.25)?.into_parts();
+                    Ok(10 * pairs.len() as u64 + gaps.len() as u64)
+                },
+            )
             .unwrap();
         (value, calls.get())
     };

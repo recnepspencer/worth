@@ -238,7 +238,8 @@ fn stable_keys_cut_off_equal_sets_and_write_only_changed_fields() {
     let delta = diagnostics
         .settlement_stats::<Itemize>(None)
         .unwrap()
-        .since(base);
+        .since(base)
+        .unwrap();
     assert_eq!((delta.executions, delta.early_cutoffs), (1, 1));
     assert_eq!(
         diagnostics.settlement_stats::<Bill>(None).unwrap(),

@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use worth_query_host::Reading;
 
 #[test]
@@ -13,7 +14,7 @@ fn persisted_resolution_follows_split_reunion_and_retirement_without_reading_row
         let before = w.home.reading_stats::<Locate>(&pin, None).unwrap();
         let count = w
             .home
-            .produce_persisted::<Locate>(&pin, reading, |r| {
+            .save::<Locate>(&pin, reading, |r, _| {
                 let mut found = match r.resolve_name(held, NameSelection::AllDescendants)? {
                     ResolvedName::Exact(id) => vec![id],
                     ResolvedName::Plural(ids) => ids,
@@ -31,6 +32,7 @@ fn persisted_resolution_follows_split_reunion_and_retirement_without_reading_row
                 .reading_stats::<Locate>(&pin, None)
                 .unwrap()
                 .since(before)
+                .unwrap()
                 .executions,
             executions
         );
@@ -49,7 +51,7 @@ fn persisted_resolution_follows_split_reunion_and_retirement_without_reading_row
     check(&halves, 1);
     w.s.pin()
         .unwrap()
-        .produce::<Locate>(reading.inputs(b"side"), |r| {
+        .once::<Locate>(reading.inputs(b"side"), |r, _| {
             assert_eq!(
                 r.resolve_side::<ParcelNames, _>(held, Role::Side, &Side { index: 1 })?,
                 ResolvedName::Exact(left)

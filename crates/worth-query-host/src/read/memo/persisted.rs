@@ -11,16 +11,16 @@ mod gesture;
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 
+use worth_exec::Work;
 use worth_id::{CommitId, EntityId, SchemaAspectId, SystemTable};
 use worth_query_decl::{Declares, Evaluation, Producer, ProducerDecl, WorthProducer};
 
-use super::{
-    dependencies, Call, Confined, Inherited, MemoDisclosure, PinnedSnapshot, ProduceError, Reading,
-};
+use super::{dependencies, Call, Confined, Demanded, Inherited, MemoDisclosure, Reading};
 use crate::disclose::Pinned;
 use crate::home::{Core, Home, IsolatedHome};
 use crate::memo::stored::{self, Demand, MemoBinding};
 use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
+use crate::read::JobContext;
 use crate::schema::{digest_u32_after_u64, digest_u64};
 use crate::Error;
 
@@ -60,30 +60,15 @@ impl<P> Home<P> {
     #[inline]
     pub fn produce_persisted<W: WorthProducer>(
         &self,
-        snapshot: &PinnedSnapshot<P>,
+        job: &JobContext<'_, P>,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error>
+        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>>
     where
         P: Declares<Producer, W>,
     {
         self.memo_writer()
-            .produce_persisted::<W>(snapshot, reading, produce)
-    }
-
-    /// [`MemoWriter::try_produce_persisted`] through this home's own writer.
-    #[inline]
-    pub fn try_produce_persisted<W: WorthProducer, E>(
-        &self,
-        snapshot: &PinnedSnapshot<P>,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, E>,
-    ) -> Result<W::Output, ProduceError<E>>
-    where
-        P: Declares<Producer, W>,
-    {
-        self.memo_writer()
-            .try_produce_persisted::<W, E>(snapshot, reading, produce)
+            .produce_persisted::<W>(job, reading, produce)
     }
 }
 
@@ -100,77 +85,36 @@ impl<P> MemoWriter<P> {
         }
     }
 
-    /// Produces a reusable reading on this home's snapshot, persisting
-    /// misses across reopen. Ordinary snapshot reads answer from the same
-    /// memos and write none.
+    /// Produces a reusable reading on the snapshot of `job`, under its work,
+    /// persisting misses across reopen. Ordinary snapshot reads answer from
+    /// the same memos and write none.
     /// Refused as closed once the home is dropped or closing, and refused
     /// for a snapshot of another home.
     #[inline]
     pub fn produce_persisted<W: WorthProducer>(
         &self,
-        snapshot: &PinnedSnapshot<P>,
+        job: &JobContext<'_, P>,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error>
+        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>>
     where
         P: Declares<Producer, W>,
     {
-        snapshot
-            .inner
-            .persist::<W, _>(&self.core, reading, false, |inner| {
-                produce(&Confined::new(inner))
-            })
-    }
-
-    /// Persist only successful outputs. Host refusals take precedence
-    /// over domain errors, as in [`PinnedSnapshot::try_produce`].
-    #[inline]
-    pub fn try_produce_persisted<W: WorthProducer, E>(
-        &self,
-        snapshot: &PinnedSnapshot<P>,
-        reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, E>,
-    ) -> Result<W::Output, ProduceError<E>>
-    where
-        P: Declares<Producer, W>,
-    {
-        snapshot
-            .inner
-            .persist::<W, _>(&self.core, reading, true, |inner| {
-                produce(&Confined::new(inner)).map_err(ProduceError::Callback)
-            })
-    }
-}
-
-impl super::PinnedCore {
-    fn persist<W: WorthProducer, F: From<Error>>(
-        &self,
-        home: &Weak<Core>,
-        reading: Reading<'_>,
-        typed: bool,
-        produce: impl FnOnce(super::ConfinedCore<'_>) -> Result<W::Output, F>,
-    ) -> Result<W::Output, F> {
-        let core = home
+        let core = self
+            .core
             .upgrade()
             .ok_or_else(|| Error::from(worth_relational::Error::HomeClosed))?;
-        admit(&core, self.pinned()?, W::PRODUCER)?;
+        admit(&core, job.head.pinned()?, W::PRODUCER)?;
         drop(core);
-        self.produce_owned::<W, _>(
+        let inherited = Inherited {
+            persist: true,
+            ..Inherited::default()
+        };
+        job.head.produce_owned::<W>(
             reading,
-            produce,
-            &mut Call {
-                inherited: persisting(),
-                typed,
-                ..Call::default()
-            },
+            |inner| produce(&Confined::new(inner), inner.call.work),
+            &mut Call::of::<W>(job.work(), inherited),
         )
-    }
-}
-
-fn persisting() -> Inherited {
-    Inherited {
-        persist: true,
-        ..Inherited::default()
     }
 }
 
@@ -193,15 +137,15 @@ impl<P> IsolatedHome<P> {
     /// home.
     pub fn produce_persisted<W: WorthProducer>(
         &self,
-        snapshot: &PinnedSnapshot<P>,
+        job: &JobContext<'_, P>,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error>
+        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>>
     where
         P: Declares<Producer, W>,
     {
-        admit(&self.home.core, snapshot.pinned()?, W::PRODUCER)?;
-        snapshot.produce::<W>(reading, produce)
+        admit(&self.home.core, job.head.pinned()?, W::PRODUCER)?;
+        job.produce::<W>(reading, produce)
     }
 }
 

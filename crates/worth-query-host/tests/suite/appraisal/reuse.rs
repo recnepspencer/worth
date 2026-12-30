@@ -2,6 +2,7 @@
 //! work may show it: every verdict is the one a full walk gives.
 use super::super::fixture::budget;
 use super::*;
+use crate::suite::one_job::DemandOnce;
 use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget};
 
 const EDITS: u64 = 32;
@@ -179,7 +180,7 @@ fn a_warm_nested_reading_still_binds_the_rights_it_needed() {
     let price = |pin: &PinnedSnapshot<Bank>| {
         let ids = [lot.id()];
         let reading = Reading::for_rows(b"price", &ids);
-        pin.produce::<Price>(reading, |r| Price::evaluate(r, lot))
+        pin.once::<Price>(reading, |r, _| Ok(Price::evaluate(r, lot)?))
             .unwrap()
     };
     let pin = s.pin().unwrap();

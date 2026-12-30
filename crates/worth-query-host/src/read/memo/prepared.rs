@@ -1,11 +1,12 @@
 //! A probe runs the ordinary validated hit path. A miss releases its
 //! flight immediately, so abandoning a batch cannot strand another reader.
-use super::{Call, Confined, Error, PinnedSnapshot, Reading};
+use super::{Call, Confined, Demanded, Error, Inherited, Reading};
+use crate::read::JobContext;
 use std::sync::Arc;
 use worth_exec::Work;
 use worth_query_decl::{decode_atomic, Declares, Producer, WorthProducer};
 
-impl<P> PinnedSnapshot<P> {
+impl<P, S> JobContext<'_, P, S> {
     /// Reuse an immutable typed output for the lifetime of its validated
     /// resident admission. Share `outputs` across pins. Only the first
     /// reader of an encoded hit decodes it.
@@ -14,17 +15,19 @@ impl<P> PinnedSnapshot<P> {
         &self,
         outputs: &crate::SharedOutputs<W::Output>,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<Arc<W::Output>, Error>
+        produce: impl FnOnce(&Confined<'_, P>, &Work) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<Arc<W::Output>, Demanded<W::Refusal>>
     where
         P: Declares<Producer, W>,
     {
-        self.pinned()?;
-        self.inner
-            .produce_memo::<W, _, _>(
+        self.head.pinned()?;
+        self.head
+            .produce_memo::<W, _>(
                 reading,
-                Some(|inner: super::ConfinedCore<'_>| produce(&Confined::new(inner))),
-                &mut Call::default(),
+                Some(|inner: super::ConfinedCore<'_>| {
+                    produce(&Confined::new(inner), inner.call.work)
+                }),
+                &mut Call::of::<W>(self.work(), Inherited::default()),
                 |c| {
                     c.identity
                         .resolve(outputs, (*c.demand.binding.as_bytes(), c.from), || {
@@ -33,7 +36,9 @@ impl<P> PinnedSnapshot<P> {
                 },
                 Arc::new,
             )?
-            .ok_or_else(|| worth_relational::Error::Corrupt("missing memo computation").into())
+            .ok_or_else(|| {
+                Error::from(worth_relational::Error::Corrupt("missing memo computation")).into()
+            })
     }
 }
 
@@ -54,7 +59,7 @@ impl<'a, P> Confined<'a, P> {
         &'a self,
         demands: &'d [T],
         reading: impl Fn(&'d T) -> Reading<'d>,
-    ) -> Result<PreparedOrdered<'a, 'd, P, W, T>, Error>
+    ) -> Result<PreparedOrdered<'a, 'd, P, W, T>, Demanded<W::Refusal>>
     where
         P: Declares<Producer, W>,
     {
@@ -73,16 +78,13 @@ impl super::ConfinedCore<'_> {
     fn prepared_hit<W: WorthProducer>(
         &self,
         reading: Reading<'_>,
-    ) -> Result<Option<W::Output>, Error> {
+    ) -> Result<Option<W::Output>, Demanded<W::Refusal>> {
         if self.call.suspended.replace(true) {
-            return Err(Error::CyclicProducerDependency);
+            return Err(Error::CyclicProducerDependency.into());
         }
-        let mut call = Call {
-            inherited: self.call.descend(),
-            ..Call::default()
-        };
-        let absent = None::<fn(super::ConfinedCore<'_>) -> Result<W::Output, Error>>;
-        let hit = self.root.produce_memo::<W, _, _>(
+        let mut call = Call::new(self.call.work, self.call.descend(), false);
+        let absent = None::<fn(super::ConfinedCore<'_>) -> Result<W::Output, Demanded<W::Refusal>>>;
+        let hit = self.root.produce_memo::<W, _>(
             reading,
             absent,
             &mut call,
@@ -111,8 +113,8 @@ impl super::ConfinedCore<'_> {
         &self,
         demands: &'d [T],
         reading: &dyn Fn(&'d T) -> Reading<'d>,
-    ) -> Result<Prepared<'d, W::Output, T>, Error> {
-        self.call.read(|| {
+    ) -> Result<Prepared<'d, W::Output, T>, Demanded<W::Refusal>> {
+        let prepare = || {
             let mut hits = Vec::with_capacity(demands.len());
             let mut missing = Vec::new();
             for (i, item) in demands.iter().enumerate() {
@@ -124,7 +126,8 @@ impl super::ConfinedCore<'_> {
                 hits.push(hit);
             }
             Ok((hits, missing))
-        })
+        };
+        self.call.ended(prepare())
     }
 }
 
@@ -145,8 +148,8 @@ where
     pub fn complete_ordered(
         self,
         work: &Work,
-        produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Error> + Sync,
-    ) -> Result<Vec<W::Output>, Error> {
+        produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Demanded<W::Refusal>> + Sync,
+    ) -> Result<Vec<W::Output>, Demanded<W::Refusal>> {
         let answers = self.parent.produce_ordered::<W, _>(
             work,
             &self.missing,
@@ -158,7 +161,7 @@ where
             .into_iter()
             .map(|v| {
                 v.or_else(|| next.next()).ok_or_else(|| {
-                    worth_relational::Error::Corrupt("missing ordered answer").into()
+                    Error::from(worth_relational::Error::Corrupt("missing ordered answer")).into()
                 })
             })
             .collect()

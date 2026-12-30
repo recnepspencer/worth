@@ -5,6 +5,18 @@
   "theorems": [
     {"name":"StoppedAttempt.reference_stop","type":"open StoppedAttempt in ∀ (old proposed : Nat) (request : Request) (w : Work) (bound : Bool), ((∃ stop, interruption request w = some stop) ∨ bound = false) → referenceSeal old proposed (attempt request w) bound = (old, [])"},
     {
+      "name": "StoppedAttempt.lent_work_latches",
+      "type": "open StoppedAttempt in ∀ (producer : Call) (rules : List (Bool × Call)) (w : Work) (heard : Bool) (stop : Stop), (heard, stop) ∈ (trace producer w).told → ends stop = true → ∃ first, (settle [producer] w).outputs = [.stopped first] ∧ (attempt ⟨[producer], rules⟩ w).failure = some (.stopped first) ∧ (attempt ⟨[producer], rules⟩ w).kept = [] ∧ (attempt ⟨[producer], rules⟩ w).published = false"
+    },
+    {
+      "name": "StoppedAttempt.adopted_equals_serial",
+      "type": "open StoppedAttempt in ∀ (c : Call) (rehearsal w later : Work), rehearsal.spent = 0 → rehearsal.torn = w.torn → (rehearsal.fuse = none ∧ w.fuse = none) → adopt w (trace c rehearsal) = some later → (trace c w).work = later ∧ (trace c w).answer = (trace c rehearsal).answer ∧ (trace c w).refusals = []"
+    },
+    {
+      "name": "StoppedAttempt.lent_work_vector",
+      "type": "StoppedAttempt.lentWorkObservations = StoppedAttempt.lentWorkVector"
+    },
+    {
       "name": "StoppedAttempt.decide_follows_work",
       "type": "open StoppedAttempt in ∀ (rules : List (Bool × Call)) (w : Work) (stop : Stop), decideAll rules w = some (.stopped stop) ↔ ruling rules w = some stop"
     },

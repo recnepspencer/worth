@@ -21,6 +21,8 @@ mod rank;
 mod reach;
 mod stored;
 pub(crate) use stored::StoredDerivedOutput;
+mod work;
+pub use work::ProducerStop;
 
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -38,6 +40,7 @@ use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{
     aspect_key, DirectoryRow, RowKey, RowVersion, Scope, StoredCell, NO_ITEM, RESERVED_CLUSTERS,
 };
+use crate::schema::ProducerDefect;
 
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
@@ -58,6 +61,8 @@ pub(crate) enum ProducerFailure {
     ReachIncomplete(&'static str, crate::TraversalLimit),
     Undisclosed,
     Order(&'static str),
+    /// The producer broke a platform contract. Never a settled output.
+    Defect(ProducerDefect),
     Refused(String),
     /// An unreadable input. Keep the failure on its output until disclosure.
     Store(Arc<worth_store::Error>),
@@ -79,6 +84,17 @@ type Probe<'a> = dyn FnMut(
     + 'a;
 type GraphReads<'g> = Reads<'g, RowKey, Produced, RowVersion, RowStore, crate::regions::RowRegions>;
 
+impl From<worth_exec::Error> for ProducerFailure {
+    /// A nested scope's stop is that scope's to handle. The request it ran
+    /// in goes on, so it cannot be why the settlement ends.
+    fn from(stop: worth_exec::Error) -> Self {
+        if let worth_exec::Error::NestedBudgetExceeded(_) = stop {
+            return Self::Defect(ProducerDefect::LocalStopEscaped);
+        }
+        Self::Stopped(stop)
+    }
+}
+
 /// Propagate waits with `?`. An explicit refusal rejects the commit.
 #[derive(Debug)]
 pub struct Unproduced(Fault);
@@ -99,7 +115,7 @@ impl Unproduced {
     /// The graph resolves pending reads and records refusals as outputs.
     pub(crate) fn into_output(self) -> Result<Produced, Pending> {
         match self.0 {
-            Fault::Stopped(stop) => Ok(Err(ProducerFailure::Stopped(stop))),
+            Fault::Stopped(stop) => Ok(Err(stop.into())),
             Fault::Pending(pending) => Err(pending),
             Fault::Refused(reason) => Ok(Err(ProducerFailure::Refused(reason))),
         }
@@ -241,23 +257,6 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         })
     }
 
-    /// Charges `units` of work to the commit or preview settling this
-    /// output. A refusal ends that settlement with the stop, whatever the
-    /// producer answers. Zero units only ask whether it was stopped.
-    pub fn charge(&mut self, units: u64) -> Result<(), Unproduced> {
-        // A later debit must not latch a graph-wide stop ahead of a failed input.
-        if matches!(self.failure, Some(ProducerFailure::Store(_))) {
-            return Err(Unproduced::refused("a producer input could not be loaded"));
-        }
-        let charged = self.reads.charge(units);
-        charged.map_err(|stop| self.stop(stop))
-    }
-
-    fn stop(&mut self, stop: worth_exec::Error) -> Unproduced {
-        self.failure.get_or_insert(ProducerFailure::Stopped(stop));
-        Unproduced(Fault::Stopped(stop))
-    }
-
     /// Whether `entity` exists on the branch.
     pub fn exists(&mut self, entity: EntityId) -> Result<bool, Unproduced> {
         Ok(self.read_placement(entity, None)?.is_some())
@@ -308,6 +307,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             Some(Err(ProducerFailure::Stopped(stop))) => Err(self.stop(*stop)),
             Some(Err(ProducerFailure::Order(reason))) => Err(self.refuse_standing(reason)),
             Some(Err(ProducerFailure::Undisclosed)) => Err(self.undisclosed_link()),
+            Some(Err(ProducerFailure::Defect(defect))) => Err(self.defect(*defect)),
             Some(Err(ProducerFailure::Refused(reason))) => Err(Unproduced::refused(reason)),
             Some(Err(ProducerFailure::Store(fault))) => Err(self.unavailable((**fault).clone())),
             // A live producer always takes precedence over the reopen
@@ -320,8 +320,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
     }
 
     fn unavailable(&mut self, fault: worth_store::Error) -> Unproduced {
-        self.failure
-            .get_or_insert_with(|| ProducerFailure::Store(Arc::new(fault)));
+        self.latch(ProducerFailure::Store(Arc::new(fault)));
         Unproduced::refused("a producer input could not be loaded")
     }
 

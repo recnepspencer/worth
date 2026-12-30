@@ -8,6 +8,7 @@ use super::{
     config, image, in_directory, initial_owner, open, CreateOnly, Doc, Docs, Drive, DriveEdit,
     ExistingOnly, Home, Path, Run, HOME,
 };
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
@@ -97,11 +98,11 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
             }
             assert!(home
                 .memo_writer()
-                .produce_persisted::<SeenSize>(&pin, Reading::whole_tables(b"size"), |_| Ok(0))
+                .save::<SeenSize>(&pin, Reading::whole_tables(b"size"), |_, _| Ok(0))
                 .is_err());
             for _ in 0..2 {
                 assert_eq!(
-                    pin.produce::<SeenSize>(Reading::whole_tables(b"size"), |reads| Ok(reads
+                    pin.once::<SeenSize>(Reading::whole_tables(b"size"), |reads, _| Ok(reads
                         .row(doc)?
                         .size))
                         .unwrap(),

@@ -5,26 +5,26 @@ use std::sync::{Mutex, PoisonError};
 use worth_exec::{BatchRun, Work};
 use worth_query_decl::{Declares, Producer, WorthProducer};
 
-use super::{Confined, Error, Evidence, Inherited, PinnedCore, Reading};
+use super::{Confined, Demanded, Error, Evidence, Inherited, PinnedCore, Reading};
 use crate::memo::MemoStore;
 
 /// The first refusal in demand order. Without a position the batch itself
 /// stopped.
-struct Refused {
+struct Refused<R> {
     at: Option<usize>,
-    error: Error,
+    demanded: Demanded<R>,
 }
 
-impl Refused {
-    fn at(at: usize, error: Error) -> Self {
+impl<R> Refused<R> {
+    fn at(at: usize, demanded: Demanded<R>) -> Self {
         Self {
             at: Some(at),
-            error,
+            demanded,
         }
     }
 }
 
-impl From<worth_exec::Error> for Refused {
+impl<R> From<worth_exec::Error> for Refused<R> {
     fn from(stop: worth_exec::Error) -> Self {
         let at = if let worth_exec::Error::WorkerPanicked { index } = stop {
             Some(index)
@@ -33,17 +33,9 @@ impl From<worth_exec::Error> for Refused {
         };
         Self {
             at,
-            error: stop.into(),
+            demanded: stop.into(),
         }
     }
-}
-
-/// A callback that carried on past its stop has no answer to keep.
-fn unstopped(work: &Work) -> Result<(), Error> {
-    if let Some(stop) = work.exceeded() {
-        return Err(stop.into());
-    }
-    Ok(work.checkpoint()?)
 }
 
 /// What the last run of one demand left its parent, and what it computed.
@@ -56,11 +48,11 @@ struct Slot {
 impl Evidence {
     /// Merges what the demands left, in demand order. A serial loop never
     /// reaches the ones after its refusal, and they leave nothing.
-    fn gather(
+    fn gather<R>(
         &mut self,
         pinned: &super::Pinned,
         slots: impl Iterator<Item = Slot>,
-        refused: Option<&Refused>,
+        refused: Option<&Refused<R>>,
     ) {
         let reached = refused
             .and_then(|refused| refused.at)
@@ -82,23 +74,15 @@ impl PinnedCore {
         inherited: Inherited,
         reading: Reading<'_>,
         slot: &Slot,
-        produce: impl FnOnce(super::ConfinedCore<'_>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error> {
+        produce: impl FnOnce(super::ConfinedCore<'_>) -> Result<W::Output, Demanded<W::Refusal>>,
+    ) -> Result<W::Output, Demanded<W::Refusal>> {
         let inherited = Inherited {
             dues: inherited.dues.start(&slot.run),
             ..inherited
         };
-        let (answer, mut left) = self.demand::<W, Error>(inherited, false, reading, |confined| {
-            let call = confined.call;
-            let output = produce(confined);
-            // Another request may have the budget this one refused.
-            call.evidence.borrow_mut().incomplete |= work.refused();
-            let output = output?;
-            unstopped(work)?;
-            Ok(output)
-        });
+        let (answer, mut left) = self.demand::<W>(work, inherited, reading, produce);
         // What the request stopped, no snapshot can answer again.
-        left.incomplete |= unstopped(work).is_err();
+        left.incomplete |= work.require_running().is_err();
         slot.run.spent(work);
         *slot.left.lock().unwrap_or_else(PoisonError::into_inner) = Some(left);
         answer
@@ -138,19 +122,22 @@ impl<P> Confined<'_, P> {
         work: &Work,
         demands: &'d [T],
         reading: impl Fn(&'d T) -> Reading<'d>,
-        produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Error> + Sync,
-    ) -> Result<Vec<W::Output>, Error>
+        produce: impl Fn(&Confined<'_, P>, &Work, &T) -> Result<W::Output, Demanded<W::Refusal>> + Sync,
+    ) -> Result<Vec<W::Output>, Demanded<W::Refusal>>
     where
         W: WorthProducer<Output: Send>,
         T: Sync,
         P: Declares<Producer, W>,
     {
         self.inner
-            .produce_ordered::<W, T>(work, demands, &reading, &|inner, work, item| {
-                produce(&Confined::new(inner), work, item)
+            .produce_ordered::<W, T>(work, demands, &reading, &|inner, item| {
+                produce(&Confined::new(inner), inner.call.work, item)
             })
     }
 }
+
+type Evaluate<'a, T, O, R> =
+    dyn Fn(super::ConfinedCore<'_>, &T) -> Result<O, Demanded<R>> + Sync + 'a;
 
 impl super::ConfinedCore<'_> {
     fn produce_ordered<'d, W: WorthProducer<Output: Send>, T: Sync>(
@@ -158,9 +145,9 @@ impl super::ConfinedCore<'_> {
         work: &Work,
         demands: &'d [T],
         reading: &dyn Fn(&'d T) -> Reading<'d>,
-        produce: &(dyn Fn(super::ConfinedCore<'_>, &Work, &T) -> Result<W::Output, Error> + Sync),
-    ) -> Result<Vec<W::Output>, Error> {
-        self.call.read(|| {
+        produce: &Evaluate<'_, T, W::Output, W::Refusal>,
+    ) -> Result<Vec<W::Output>, Demanded<W::Refusal>> {
+        let demand = || {
             // Read on the parent's thread, where an untracked read traps.
             let demands: Vec<_> = (demands.iter().enumerate())
                 .map(|(at, item)| (at, reading(item), item, Slot::default()))
@@ -168,14 +155,14 @@ impl super::ConfinedCore<'_> {
             let (root, inherited) = (self.root, self.call.descend());
             let forked = MemoStore::fork(&root.pinned.core.memo)?;
             if self.call.suspended.replace(true) {
-                return Err(Error::CyclicProducerDependency);
+                return Err(Error::CyclicProducerDependency.into());
             }
             let run = |work: &Work, (at, reading, item, slot): &(usize, Reading<'_>, &T, Slot)| {
                 let _entered = forked.enter();
                 root.settle_reading::<W>(work, inherited.clone(), *reading, slot, |confined| {
-                    produce(confined, work, item)
+                    produce(confined, item)
                 })
-                .map_err(|error| Refused::at(*at, error))
+                .map_err(|demanded| Refused::at(*at, demanded))
             };
             let runs = demands.iter().map(|(.., slot)| slot.run.clone()).collect();
             let mut settle = inherited.dues.settling(runs);
@@ -187,7 +174,8 @@ impl super::ConfinedCore<'_> {
                 slots,
                 answers.as_ref().err(),
             );
-            answers.map_err(|refused| refused.error)
-        })
+            answers.map_err(|refused| refused.demanded)
+        };
+        self.call.ended(demand())
     }
 }

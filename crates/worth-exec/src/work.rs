@@ -205,6 +205,20 @@ impl Work {
         self.exceeded.get()
     }
 
+    /// The first stop that ends the request: a ceiling it reached or a stop
+    /// it observed, even if every callback carried on. It asks nothing new
+    /// of the token, so it costs and records nothing.
+    pub fn first_stop(&self) -> Option<Error> {
+        kernel::first_stop(self.exceeded.get(), self.stopped.get())
+    }
+
+    /// Refuses with [`first_stop`](Self::first_stop), or with a cancellation
+    /// that arrived since. An owner calls this around a callback it lends
+    /// this work to, before trusting what the callback returned.
+    pub fn require_running(&self) -> Result<(), Error> {
+        self.first_stop().map_or_else(|| self.checkpoint(), Err)
+    }
+
     /// Whether this work, a piece it settled or a scope nested in it refused
     /// a charge, handled or not. What such a piece answers may differ under
     /// another budget, so an owner must not keep it for other requests.

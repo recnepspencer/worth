@@ -1,4 +1,5 @@
 use super::*;
+use crate::suite::one_job::{DemandOnce, PersistOnce};
 
 #[test]
 fn crossing_the_frontier_limit_changes_work_only_for_the_operator() {
@@ -23,7 +24,7 @@ fn crossing_the_frontier_limit_changes_work_only_for_the_operator() {
         reader
             .pin()
             .unwrap()
-            .produce::<Measure>(Reading::for_rows(b"hidden", &ids), |r| {
+            .once::<Measure>(Reading::for_rows(b"hidden", &ids), |r, _| {
                 let mut count = 0;
                 for id in &hidden {
                     count += u64::from(r.field(*id, Solid::HEIGHT)?.present().is_some());
@@ -70,7 +71,7 @@ fn the_seventeenth_confirmation_retires_only_the_earliest_span() {
     let id = edit(&writer, |d| d.in_scope(elsewhere).insert(solid(0., 1)));
     let first = reader.pin().unwrap();
     let read = |pin: &worth_query_host::PinnedSnapshot<Shop>| {
-        pin.produce::<Measure>(Reading::for_rows(b"one", &[id.id()]), |r| {
+        pin.once::<Measure>(Reading::for_rows(b"one", &[id.id()]), |r, _| {
             Ok(u64::from(r.field(id, Solid::HEIGHT)?.present().is_some()))
         })
         .unwrap()
@@ -109,7 +110,7 @@ fn a_new_scope_grant_can_reveal_an_unchanged_row() {
         reader
             .pin()
             .unwrap()
-            .produce::<Measure>(Reading::for_rows(b"access", &[id.id()]), |r| {
+            .once::<Measure>(Reading::for_rows(b"access", &[id.id()]), |r, _| {
                 Ok(u64::from(r.exists(id)?))
             })
             .unwrap()
@@ -136,7 +137,7 @@ fn spatial_edges_skip_disjoint_changes_but_include_stationary_projections() {
         writer
             .pin()
             .unwrap()
-            .produce::<Measure>(Reading::for_rows(b"area", &[]).with_queries(), probe)
+            .once::<Measure>(Reading::for_rows(b"area", &[]).with_queries(), probe)
             .unwrap()
     };
     assert_eq!(read(), 1);
@@ -168,9 +169,9 @@ fn a_newer_old_pin_variant_does_not_expose_a_hidden_edit() {
         let old = reader.pin().unwrap();
         let public = edit(&writer, |d| d.insert(solid(1., 2)));
         let read = |pin: &worth_query_host::PinnedSnapshot<Shop>| {
-            pin.produce::<Measure>(
+            pin.once::<Measure>(
                 Reading::for_rows(b"both", &[hidden.id(), public.id()]),
-                |r| Ok(u64::from(r.exists(public)?) + u64::from(r.exists(hidden)?)),
+                |r, _| Ok(u64::from(r.exists(public)?) + u64::from(r.exists(hidden)?)),
             )
             .unwrap()
         };
@@ -197,10 +198,10 @@ fn overflowing_boxes(
     runs: &std::cell::Cell<u64>,
 ) -> u64 {
     let diag = home.diagnostics();
-    home.produce_persisted::<Measure>(
+    home.save::<Measure>(
         &reader.pin().unwrap(),
         Reading::for_rows(b"empty boxes", &[]).with_queries(),
-        |r| {
+        |r, _| {
             runs.set(runs.get() + 1);
             let before = diag.reading_stats().read_units;
             let mut hits = 0;
@@ -236,9 +237,9 @@ fn empty_spatial_probes_release_operands_and_track_an_insert() {
         reader
             .pin()
             .unwrap()
-            .produce::<Measure>(
+            .once::<Measure>(
                 Reading::for_rows(b"empty boxes", &[]).with_queries(),
-                |_| panic!("coarse index should survive")
+                |_, _| panic!("coarse index should survive")
             )
             .unwrap(),
         0
