@@ -16,7 +16,7 @@ pub(super) type GridStore = PagedTreeStore<GridKey<EntityId>, Aabb, BoxSummary>;
 
 /// Never hash a key or fold it into a coordinate. The directory compares
 /// the same complete, tagged bytes used by ordered indexes.
-fn partition(fields: &[Value]) -> Result<Vec<u8>, Error> {
+pub(super) fn partition(fields: &[Value]) -> Result<Vec<u8>, Error> {
     let key = fields.get(6).ok_or(Error::Schema("missing spatial key"))?;
     if !crate::rows::stays_inline(key) {
         return Err(super::key_over_budget());

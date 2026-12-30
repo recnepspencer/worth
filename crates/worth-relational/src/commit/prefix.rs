@@ -2,10 +2,10 @@
 //! Synthetic keys use the very same fixed-input producer as graph settlement.
 use super::feed::{aspect_at, materialize_opt, IndexChanges, MaterializedChange};
 use super::FieldReader;
-use crate::indexes::{box_of, stage_crossings, IndexProbe, IndexQuery, IndexSet};
+use crate::indexes::{index_images, stage_crossings, IndexProbe, IndexQuery, IndexSet};
 use crate::regions::{Lane, RowCrossing};
 use crate::rows::{aspect_key, Draft, RowKey, StoredCell};
-use crate::schema::{DerivedOutput, IndexDecl, Schema};
+use crate::schema::{IndexDecl, Schema};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::Audience;
@@ -167,11 +167,9 @@ impl IndexSet {
     ) -> Result<(), Error> {
         let mut affected = BTreeSet::new();
         for key in originals.keys().filter(|key| key.bundled()) {
-            affected.extend(
-                schema
-                    .prefix_indexes(key.aspect())
-                    .map(|aspect| aspect_at(*key, aspect)),
-            );
+            if let Some(indexes) = schema.prefix_indexes(key.aspect()) {
+                affected.extend(indexes.iter().map(|&aspect| aspect_at(*key, aspect)));
+            }
         }
         // An index reads values, so a spilled field it watches is loaded here.
         let pages = rows.base().pages().clone();
@@ -179,59 +177,33 @@ impl IndexSet {
         for key in affected {
             let (aspect, entity) = (key.aspect(), key.entity());
             let decl = schema.aspect(aspect)?;
-            let inputs = decl.index_sources();
             let mut pair = |aspect| -> Result<_, Error> {
                 let k = aspect_at(key, aspect);
                 let now = rows.get(&k)?;
                 Ok([originals.get(&k).unwrap_or(&now).clone(), now])
             };
-            let [before, after] = if inputs.is_empty() {
-                pair(aspect)?
-            } else {
-                let (mut prior, mut next) = (Vec::new(), Vec::new());
-                for &source in inputs {
-                    let [old, new] = pair(source)?;
-                    prior.push(old);
-                    next.push(new);
-                }
-                let fixed = schema.producer(aspect).and_then(|(_, d)| d.fixed.as_ref());
-                let project = fixed.ok_or(Error::Schema("missing index projection"))?;
-                let image = |cells: Vec<Option<StoredCell>>| {
-                    let fields = cells
-                        .iter()
-                        .map(|c| materialize_opt(&pages, c.as_ref()))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let fields = fields.iter().map(|c| c.as_deref()).collect::<Vec<_>>();
-                    match project(entity, &fields).map_err(Error::Producer)? {
-                        DerivedOutput::Inline(values) => StoredCell::from_values(values).map(Some),
-                        DerivedOutput::Absent => Ok(None),
-                    }
-                };
-                [image(prior)?, image(next)?]
-            };
+            let [before, after] = index_images(schema, decl, entity, [&pages; 2], &mut pair)?;
             let owners = match schema.index_owner(aspect) {
                 Some(owner) => pair(owner)?.map(|c| c.as_ref().and_then(crate::rows::named)),
                 None => [None; 2],
             };
-            // Decoding also rejects invalid spatial sources, even when
-            // no speculative reader needs the exact box.
-            let mut boxes = [None; 2];
-            if let (Some(_), [source, ..]) = (decl.spatial_bounds(), inputs) {
-                for (area, image) in boxes.iter_mut().zip(&pair(*source)?) {
-                    *area = box_of(decl, materialize_opt(&pages, image.as_ref())?.as_deref())?;
-                }
-            }
             let entry = MaterializedChange {
                 key,
                 owners,
-                before: materialize_opt(&pages, before.as_ref())?,
-                after: materialize_opt(&pages, after.as_ref())?,
+                before: materialize_opt(&pages, before.cell.as_ref())?,
+                after: materialize_opt(&pages, after.cell.as_ref())?,
                 text_scope: None,
             };
             if let Some(into) = crossings.as_deref_mut() {
-                stage_crossings(schema, &entry.as_indexed(), boxes, &pages, into)?;
+                stage_crossings(
+                    schema,
+                    &entry.as_indexed(),
+                    [before.area, after.area],
+                    &pages,
+                    into,
+                )?;
             }
-            if before != after || owners[0] != owners[1] {
+            if before.cell != after.cell || owners[0] != owners[1] {
                 batch.push(entry);
             }
         }

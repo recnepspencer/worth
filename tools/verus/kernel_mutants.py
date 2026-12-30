@@ -318,6 +318,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "while (e < edges.len())\n    invariant {\n        edges_ok", "while (e + 1 < edges.len())\n    invariant {\n        edges_ok"),
     ("relational: a reach round that grew reports a fixed point", "relational", "posture.rs",
      "            grew = true;\n", ""),
+    ("relational: read the absent stored projection for a new preview row", "relational", "index_source.rs",
+     "            IndexSource::Fixed(inputs)\n", "            IndexSource::Direct(aspect)\n"),
     ("relational: equal rank admitted", "relational", "settlement.rs",
      "        input < current ||", "        input <= current ||"),
     ("relational: ignore busy suppliers", "relational", "settlement.rs",

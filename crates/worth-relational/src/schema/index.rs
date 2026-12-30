@@ -123,16 +123,13 @@ impl super::Schema {
             .filter_map(|&at| self.indexes().get(at).map(|decl| (at, decl)))
     }
 
+    /// Every probeable index affected by this aspect, including changes
+    /// to a projection input or ownership alone.
     pub(crate) fn prefix_indexes(
         &self,
         source: SchemaAspectId,
-    ) -> impl Iterator<Item = SchemaAspectId> {
-        self.index_dispatch()
-            .prefix
-            .get(&source)
-            .into_iter()
-            .flatten()
-            .copied()
+    ) -> Option<&BTreeSet<SchemaAspectId>> {
+        self.index_dispatch().prefix.get(&source)
     }
 
     pub(crate) fn owned_indexes(&self, owner: SchemaAspectId) -> &[SchemaAspectId] {
