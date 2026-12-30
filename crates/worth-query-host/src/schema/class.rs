@@ -69,9 +69,6 @@ pub(super) fn lower_classes(
                 owner: class.table(),
             });
         }
-        if let Some(layout) = layouts.get_mut(&class.table()) {
-            layout.class = Some(ClassSide::Owner);
-        }
     }
     builder
 }

@@ -261,6 +261,8 @@ impl FieldShape {
 )]
 // v2-guard: law-trait
 pub trait FieldType: Sized + __DerivedFieldMarker {
+    /// True only for an explicitly tagged enum codec.
+    const IS_ENUM: bool = false;
     const REFERENCE_TARGET: Option<std::any::TypeId> = None;
     const SHAPE: FieldShape;
     /// The Rust type's identity: distinct for every field type, including

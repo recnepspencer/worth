@@ -154,6 +154,7 @@ impl Declarations {
         if let Some(profile) = schema.profile_binding() {
             hash = hash.fixed(b"structural-v1").fixed(&profile);
         }
+        hash = schema.bind_freezes(hash);
         let binding = (identity.finish(), schema.bind_links(hash).finish());
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.

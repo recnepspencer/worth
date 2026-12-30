@@ -11,7 +11,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, view, new, principal";
+const ENTITY_KEYS: &str = "entity, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -321,6 +321,7 @@ fn entity(
         quote!(::worth_query_decl::Ordinary)
     };
     let (disclosed, class_check) = crate::class::disclosed_with(ident, attrs, fields)?;
+    let frozen = crate::class::frozen_when(attrs, fields, !disclosed.is_empty())?;
     let witnessed = attrs.flag("witnessed")?.then(|| quote!(.witnessed()));
     let isolated = match attrs.flag("partition_isolated")? {
         true => quote!(.partition_isolated()),
@@ -355,7 +356,8 @@ fn entity(
             #isolated
             #principal
             #key_decl
-            #disclosed;
+            #disclosed
+            #frozen;
             #view_items
         }
         #view

@@ -51,6 +51,10 @@ pub enum Error {
     /// The entity does not exist on the read branch, or the reader may not
     /// see it; the two are never told apart.
     NotFound(EntityId),
+    /// A frozen class admits only a separate state transition.
+    Frozen {
+        owner: EntityId,
+    },
     /// A pagination cursor was refused.
     Cursor(CursorRefusal),
     /// A declared invariant refused the write.
@@ -202,6 +206,7 @@ impl fmt::Display for Error {
             Self::Exec(e) => write!(f, "execution stopped: {e}"),
             Self::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
             Self::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
+            Self::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),
             Self::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
             Self::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
             Self::Invariant { rule, message } => write!(f, "invariant `{rule}` refused the write: {message}"),

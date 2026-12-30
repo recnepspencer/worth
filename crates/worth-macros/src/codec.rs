@@ -38,6 +38,7 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
             .push(parse_quote!(#param: ::worth_query_decl::FieldType));
     }
 
+    let is_enum = matches!(&input.data, syn::Data::Enum(_));
     let fields: Vec<_> = match &input.data {
         syn::Data::Struct(s) => s.fields.iter().collect(),
         syn::Data::Enum(e) => e.variants.iter().flat_map(|v| &v.fields).collect(),
@@ -109,6 +110,7 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
             };
         }
         impl #field_impl_generics ::worth_query_decl::FieldType for #ident #ty_generics #field_where_clause {
+            const IS_ENUM: bool = #is_enum;
             const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic()
                 .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT);
             const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
