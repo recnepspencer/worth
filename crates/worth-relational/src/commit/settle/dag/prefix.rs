@@ -6,7 +6,7 @@ use super::front::{Front, Moved};
 use super::{preview_sees, Error, NodeId, Observes, Order, Publication, Stages, Work};
 use crate::commit::settle::ready::Ranked;
 use crate::schema::ProducerDefect;
-use crate::schema::{Author, Fault, ProducerFailure};
+use crate::schema::{Author, Disclosers, Fault, ProducerFailure};
 use std::ops::Bound::{Excluded, Unbounded};
 
 #[derive(Default)]
@@ -75,7 +75,12 @@ impl Publication<'_> {
         };
         let fault = Fault::Defect(ProducerDefect::OutOfOrder);
         let cohort = &mut self.names.cohort;
-        cohort.fail(author, ProducerFailure { author, fault });
+        let failure = ProducerFailure {
+            author,
+            disclosers: Disclosers::default(),
+            fault,
+        };
+        cohort.fail(author, failure);
         cohort.judge(self.tx, work, None)?;
         Err(Error::ReleaseUnavailable)
     }

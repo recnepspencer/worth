@@ -17,7 +17,9 @@ use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 use crate::regions::RowRegion;
 use crate::rows::{RowKey, StoredCell};
-use crate::schema::{Author, Fault, Produced, ProducerFailure, StoredDerivedOutput};
+use crate::schema::{
+    Author, Disclosers, Fault, Produced, ProducerFailure, Refusal, StoredDerivedOutput,
+};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
@@ -60,8 +62,19 @@ impl PageCodec for Settled {
 fn settles(produced: &Produced) -> bool {
     match produced {
         Ok(_) => true,
-        Err(failure) => matches!(failure.fault, Fault::Refused(_)),
+        Err(failure) => settled_refusal(failure).is_some(),
     }
+}
+
+/// A keyed child settles rows or nothing, so whom its failure is told to has
+/// no stored form.
+fn settled_refusal(failure: &ProducerFailure) -> Option<&Refusal> {
+    if let Fault::Refused(refusal) = &failure.fault
+        && failure.disclosers == Disclosers::default()
+    {
+        return Some(refusal);
+    }
+    None
 }
 
 impl DerivedState {
@@ -87,12 +100,13 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             }
             out.write(fields)
         }
-        Err(ProducerFailure { author, fault }) => {
-            let Fault::Refused(refusal) = fault else {
+        Err(failure) => {
+            let Some(refusal) = settled_refusal(failure) else {
                 return Err(ValueError::NonCanonical {
                     reason: "a stop, a defect or a failed or denied read is never a settled output",
                 });
             };
+            let author = failure.author;
             out.write_tag_u8(2);
             out.write(&(author.subject, author.output.get()))?;
             out.write(refusal)
@@ -131,6 +145,7 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
                     subject,
                     output: SchemaAspectId::new(output),
                 },
+                disclosers: Disclosers::default(),
                 fault: Fault::Refused(input.read()?),
             })
         }

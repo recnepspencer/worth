@@ -290,7 +290,9 @@ its author. A producer that reads the output of a refusing one fails under
 that producer's name, even if it catches the error and refuses for itself.
 An actor that may not see the author's output is told
 `Error::ReleaseUnavailable` and nothing else, also when that output stopped
-because storage could not be read.
+because storage could not be read or broke a key or reference law. The output
+of a pair or a path is seen by a reader of every row that witnesses it, and a
+failed `Detailed` answer by one that may read that field as well.
 
 Declare a check with `check(pass = P, fail = R)` in place of `output` and
 `refusal`. It returns a `Verdict<P, R>`:

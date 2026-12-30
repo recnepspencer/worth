@@ -51,7 +51,12 @@ Modeled Rust paths
 Assumptions
   The caller supplies the first refusal in publication order and the
   visibility predicate for one pinned view. Each author stands for a
-  producer and subject pair. Payloads remain opaque until Decode.
+  producer and subject pair, and for a keyed child also for the rows and the
+  payload policy that disclose what it settles: an author is visible when all
+  of them are. crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::sees
+  decides that, and
+  crates/worth-query-host/tests/suite/refusal_audience.rs::a_failed_price_is_told_only_to_a_reader_of_both_ends_and_the_price
+  drives it. Payloads remain opaque until Decode.
   A held or observed fault is one the reader may be told: always a stop of
   the request itself, and a storage fault only of an author it sees.
   crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::latched

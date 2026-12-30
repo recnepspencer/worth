@@ -48,22 +48,17 @@ pub(super) fn settle_child<W: WorthPairProducer>(
     payload: &[u8],
     run: &Callbacks<W>,
 ) -> Result<(), ProducerStop> {
-    match key.first().copied() {
-        Some(TAG_DECIDE) => {
-            let right: EntityId = fetch::stored(payload)?;
-            Pair {
-                inputs,
-                ends: (left, right),
-            }
-            .decide(reads, run)
-        }
-        Some(TAG_DETAIL) => {
-            let (right, open): (EntityId, OpenOf<W::Row>) = fetch::stored(payload)?;
-            Pair {
-                inputs,
-                ends: (left, right),
-            }
-            .detail(reads, run, open)
+    let (tag, right) = child_parts(key).ok_or(ProducerDefect::Codec)?;
+    reads.disclosed_by(BTreeSet::from([left, right]), tag == TAG_DETAIL);
+    let pair = Pair {
+        inputs,
+        ends: (left, right),
+    };
+    match tag {
+        TAG_DECIDE => pair.decide(reads, run),
+        TAG_DETAIL => {
+            let (_, open): (EntityId, OpenOf<W::Row>) = fetch::stored(payload)?;
+            pair.detail(reads, run, open)
         }
         _ => Err(ProducerDefect::Codec.into()),
     }
@@ -74,6 +69,13 @@ fn child_key(tag: u8, right: EntityId) -> Result<InlineBytes, ProducerStop> {
     bytes.push(tag);
     bytes.extend_from_slice(&right.to_le_bytes());
     Ok(InlineBytes::try_new(bytes).map_err(codec)?)
+}
+
+/// The stage and the right end a [`child_key`] names.
+fn child_parts(key: &[u8]) -> Option<(u8, EntityId)> {
+    let (tag, right) = key.split_first()?;
+    let right = EntityId::from_le_bytes(right.try_into().ok()?);
+    Some((*tag, right))
 }
 
 impl Joined {
@@ -213,11 +215,6 @@ impl Pair<'_> {
             },
             |access| (run.detail)(access, ends.0, ends.1, &open),
         )?;
-        // The payload holds its refusal under the payload's own policy, and
-        // under the same bound as every other refusal.
-        if let Err(refusal) = &answer {
-            Refusal::encode(refusal)?;
-        }
         let detail = <W::Row as WorthSettledRow>::Detail::stored(answer).map_err(codec)?;
         let mut slots = W::Row::open_slots(open).map_err(codec)?;
         if let Some(at) = self.inputs.pair.row.detail().map(usize::from)

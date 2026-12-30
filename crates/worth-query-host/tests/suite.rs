@@ -169,6 +169,7 @@ mod suite {
     mod readiness_disclosure;
     mod record_expiry;
     mod records_and_home_rows;
+    mod refusal_audience;
     mod refusal_kinds;
     mod refusal_rulings;
     mod refused_insertions;

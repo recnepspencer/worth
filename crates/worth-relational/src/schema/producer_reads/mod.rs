@@ -19,7 +19,7 @@ mod rank;
 mod reach;
 mod refusal;
 mod stored;
-pub(crate) use refusal::{Author, Fault, ProducerFailure};
+pub(crate) use refusal::{Author, Disclosers, Fault, ProducerFailure};
 pub use refusal::{ProducerStop, Refusal, Unproduced};
 pub(crate) use stored::StoredDerivedOutput;
 
@@ -103,6 +103,7 @@ pub struct DerivedReads<'r, 'g> {
     emitted: emission::Building,
     emission_failed: bool,
     latches: refusal::Latches,
+    disclosers: Disclosers,
     /// Evaluates the root of keyed children, which alone own its rows.
     children_own_rows: bool,
     deferred: &'r dyn Fn(RowKey) -> Option<worth_store::Error>,
@@ -135,6 +136,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
             emitted: emission::Building::default(),
             emission_failed: false,
             latches: Default::default(),
+            disclosers: Disclosers::default(),
             children_own_rows: false,
             deferred,
         }
@@ -170,8 +172,7 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
                 Err(_) => Fault::Defect(ProducerDefect::InvalidEmission),
             },
         };
-        let author = self.author();
-        Ok(Err(ProducerFailure { author, fault }))
+        Ok(Err(self.failure(fault)))
     }
 
     /// Charges `units` of work to the commit or preview settling this

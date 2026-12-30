@@ -48,9 +48,9 @@ pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, scalar, Author, Children, Emissions, EmittedRows, Fault, Fields, Holder, Incoming,
-    Local, Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
-    RowStore, Standing, StoredDerivedOutput, Terminal,
+    row_layout, scalar, Author, Children, Disclosers, Emissions, EmittedRows, Fault, Fields,
+    Holder, Incoming, Local, Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced,
+    ProducerFailure, RowStore, Standing, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, ProducerStop, Refusal, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};

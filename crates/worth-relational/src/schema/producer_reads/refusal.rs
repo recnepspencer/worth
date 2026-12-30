@@ -2,6 +2,7 @@
 //! stops because the platform could not give it an answer. The evaluation
 //! latches every stop but an absence, so catching one never turns it into
 //! an output.
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
@@ -121,9 +122,20 @@ pub(crate) struct Author {
     pub(crate) output: SchemaAspectId,
 }
 
+/// What a reader must see before it is told why the author failed. The rows
+/// a keyed child is computed from disclose what it settles, so they disclose
+/// its failure too, and a restricted payload's policy covers why there is
+/// none. Any other output names none, and its subject alone discloses it.
+#[derive(Clone, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) struct Disclosers {
+    pub(crate) rows: BTreeSet<EntityId>,
+    pub(crate) payload: Option<SchemaAspectId>,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct ProducerFailure {
     pub(crate) author: Author,
+    pub(crate) disclosers: Disclosers,
     pub(crate) fault: Fault,
 }
 
@@ -222,10 +234,28 @@ impl Latches {
 }
 
 impl DerivedReads<'_, '_> {
-    pub(super) fn author(&self) -> Author {
-        Author {
-            subject: self.subject,
-            output: self.output,
+    /// Engine only: what this keyed child settles is disclosed by `rows`,
+    /// and by the policy of the row's payload if it is `restricted`. Say so
+    /// before the child reads anything, for a failure is told to no one else.
+    pub fn disclosed_by(&mut self, rows: BTreeSet<EntityId>, restricted: bool) {
+        let producer = self.schema.producer(self.output);
+        let pairs = producer.and_then(|(_, decl)| decl.pair_inputs());
+        let payload = pairs.and_then(|pairs| pairs.payload);
+        self.disclosers = Disclosers {
+            rows,
+            payload: payload.filter(|_| restricted),
+        };
+    }
+
+    /// A failure of this output's own.
+    pub(super) fn failure(&self, fault: Fault) -> ProducerFailure {
+        ProducerFailure {
+            author: Author {
+                subject: self.subject,
+                output: self.output,
+            },
+            disclosers: self.disclosers.clone(),
+            fault,
         }
     }
 
@@ -238,8 +268,8 @@ impl DerivedReads<'_, '_> {
     }
 
     pub(super) fn fail(&mut self, fault: Fault) -> ProducerStop {
-        let author = self.author();
-        self.latch(ProducerFailure { author, fault })
+        let failure = self.failure(fault);
+        self.latch(failure)
     }
 
     /// Refuses the output for a broken contract, even if the callback

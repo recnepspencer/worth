@@ -11,7 +11,9 @@ use super::state::GraphReads;
 use super::{signal, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
 use crate::rows::{RowSpace, NO_ITEM, PRESENCE};
-use crate::schema::{Author, Fault, Parents, Produced, ProducerDefect, ProducerFailure, Schema};
+use crate::schema::{
+    Author, Disclosers, Fault, Parents, Produced, ProducerDefect, ProducerFailure, Schema,
+};
 use crate::Error;
 
 mod dag;
@@ -88,7 +90,12 @@ impl DerivedState {
                     output: PRESENCE,
                 };
                 let fault = Fault::Defect(ProducerDefect::Undeclared);
-                return Ok((Err(ProducerFailure { author, fault }), None));
+                let failure = ProducerFailure {
+                    author,
+                    disclosers: Disclosers::default(),
+                    fault,
+                };
+                return Ok((Err(failure), None));
             };
             let (value, probes) = match parents {
                 Some(parents) => parents.run(node, |parent| compute(reads, roots, Some(parent))),

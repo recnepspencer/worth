@@ -9,7 +9,7 @@ use crate::kernel::{
     admit_references, contested_claim, report_refusal, ReferenceAdmission, RefusalReport,
 };
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
-use crate::schema::{Author, EmittedEndpoint, Fault, ProducerFailure};
+use crate::schema::{Author, Disclosers, EmittedEndpoint, Fault, ProducerFailure};
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use worth_exec::Work;
 use worth_id::{EntityId, SchemaAspectId, TableId};
@@ -30,8 +30,12 @@ pub(in crate::commit) struct Cohort {
     ranked: BTreeMap<RowKey, Batch>,
     pub(super) links: BTreeMap<RowKey, (EntityId, Emissions, bool)>,
     pub(super) claims: BTreeMap<EntityId, (RowKey, Held)>,
-    refusals: BTreeMap<(TableId, EntityId, SchemaAspectId, &'static str), Refused>,
+    refusals: BTreeMap<PublicationKey, Refused>,
 }
+
+/// Where a refusal stands in publication order. Failures of one author that
+/// different rows disclose stay apart, so that none answers for another.
+type PublicationKey = (TableId, EntityId, SchemaAspectId, &'static str, Disclosers);
 
 /// What one output refuses the attempt with, unopened until disclosed.
 #[derive(Clone)]
@@ -148,14 +152,19 @@ impl Cohort {
         error: Error,
     ) {
         self.refusals
-            .entry((table, subject, output, field))
+            .entry((table, subject, output, field, Disclosers::default()))
             .or_insert(Refused::Law(error));
     }
 
     /// Records the failure of `reader`'s output under the author that failed.
     pub(in crate::commit) fn fail(&mut self, reader: Author, failure: ProducerFailure) {
-        let ProducerFailure { author, fault } = failure;
-        let at = (author.subject.table(), author.subject, author.output, "");
+        let ProducerFailure {
+            author,
+            disclosers,
+            fault,
+        } = failure;
+        let table = author.subject.table();
+        let at = (table, author.subject, author.output, "", disclosers);
         let observed_by = (reader != author).then_some(reader);
         match self.refusals.entry(at) {
             Entry::Vacant(entry) => {
@@ -181,39 +190,61 @@ impl Cohort {
         tx: &mut Tx,
         failure: &ProducerFailure,
     ) -> Result<Option<Error>, Error> {
-        let hidden = matches!(failure.fault, Fault::Store(_)) && !Self::sees(tx, failure.author)?;
+        let hidden = matches!(failure.fault, Fault::Store(_))
+            && !Self::sees(tx, failure.author, &failure.disclosers)?;
         Ok((!hidden).then(|| failure.fault.stop()).flatten())
     }
 
-    /// Whether the reader of this attempt sees what `author` writes: the
-    /// previewer, or the actor of a commit. A program's own commit has none.
-    fn sees(tx: &mut Tx, author: Author) -> Result<bool, Error> {
-        let Author { subject, output } = author;
-        if let Some(sees) = &tx.previewer {
-            return sees(subject, Observation::Field(output, Some(&tx.rows)));
-        }
-        let Some(actor) = tx.authority.account_principal() else {
+    /// Whether the reader of this attempt sees what `author` writes, on every
+    /// row and under every policy that discloses it: the previewer, or the
+    /// actor of a commit. A program's own commit has none.
+    fn sees(tx: &mut Tx, author: Author, by: &Disclosers) -> Result<bool, Error> {
+        let actor = tx.authority.account_principal();
+        if tx.previewer.is_none() && actor.is_none() {
             return Ok(true);
+        }
+        // A settled row is disclosed by the authored ones behind it.
+        let named: Vec<_> = by.rows.iter().copied().collect();
+        let rows = match named.is_empty() {
+            true => Some(vec![author.subject]),
+            false => super::witnessed::authored(tx, &named)?,
         };
-        let seen = crate::commit::settle::observes_output(tx, actor, subject, output);
-        Ok(seen.unwrap_or(false))
+        let Some(rows) = rows else {
+            return Ok(false);
+        };
+        for row in rows {
+            for aspect in std::iter::once(author.output).chain(by.payload) {
+                let seen = if let Some(sees) = &tx.previewer {
+                    sees(row, Observation::Field(aspect, Some(&tx.rows)))?
+                } else if let Some(actor) = actor {
+                    let seen = crate::commit::settle::observes_output(tx, actor, row, aspect);
+                    seen.unwrap_or(false)
+                } else {
+                    true
+                };
+                if !seen {
+                    return Ok(false);
+                }
+            }
+        }
+        Ok(true)
     }
 
     /// Ends the attempt with its first stop, else with the first refusal in
-    /// publication order whose author the reader sees. A refusal nobody here
-    /// may read says only that nothing is released.
+    /// publication order that the reader sees. Any other says only that
+    /// nothing is released, whether a law or a producer refused.
     pub(in crate::commit) fn judge(
         &mut self,
         tx: &mut Tx,
         work: &Work,
         latched: Option<Error>,
     ) -> Result<(), Error> {
-        let mut hidden = None;
-        for ((_, subject, output, _), refused) in std::mem::take(&mut self.refusals) {
+        let mut hidden = false;
+        for ((_, subject, output, _, by), refused) in std::mem::take(&mut self.refusals) {
             let author = Author { subject, output };
             let observed = work.checkpoint().err().map(Error::Exec);
             let stopped = latched.is_some() || observed.is_some();
-            let seen = !stopped && Self::sees(tx, author)?;
+            let seen = !stopped && Self::sees(tx, author, &by)?;
             let observed_by = match &refused {
                 Refused::Law(_) => None,
                 Refused::Producer { observed_by, .. } => *observed_by,
@@ -245,15 +276,13 @@ impl Cohort {
                 // observe, unless one it does observe rests on it.
                 RefusalReport::ReleaseUnavailable
                     if tx.previewer.is_some() && observed_by.is_none() => {}
-                RefusalReport::ReleaseUnavailable => {
-                    hidden.get_or_insert(match refused {
-                        Refused::Law(_) => crate::constraints::unreadable(tx.branch()),
-                        Refused::Producer { .. } => Error::ReleaseUnavailable,
-                    });
-                }
+                RefusalReport::ReleaseUnavailable => hidden = true,
             }
         }
-        hidden.map_or(Ok(()), Err)
+        if hidden {
+            return Err(Error::ReleaseUnavailable);
+        }
+        Ok(())
     }
 
     /// A dirty set replaces its opening claims in full. Evaluate the
@@ -484,8 +513,15 @@ impl Cohort {
                     .find(|k| k.table == table)
                     .map_or(field, |k| k.name);
                 let subject = writer.entity();
+                let at = (
+                    table,
+                    subject,
+                    writer.aspect(),
+                    field,
+                    Disclosers::default(),
+                );
                 self.refusals
-                    .entry((table, subject, writer.aspect(), field))
+                    .entry(at)
                     .or_insert(Refused::Law(Error::BrokenReference(
                         crate::BrokenReference {
                             row,

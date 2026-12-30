@@ -47,6 +47,14 @@ pub(super) fn settle_step<W: WorthPathProducer>(
     decide: &Decide<W>,
 ) -> Result<(), ProducerStop> {
     let spec: StepPayload = fetch::stored(raw_payload)?;
+    let witnesses: BTreeSet<_> = spec
+        .containers
+        .iter()
+        .copied()
+        .chain(spec.trail.iter().copied())
+        .chain([root])
+        .collect();
+    reads.disclosed_by(witnesses.clone(), false);
     let Some(&step_id) = spec.trail.last() else {
         return Err(ProducerDefect::Codec.into());
     };
@@ -64,13 +72,6 @@ pub(super) fn settle_step<W: WorthPathProducer>(
         .as_ref()
         .map(|raw| fetch::stored(raw.as_bytes()))
         .transpose()?;
-    let witnesses: BTreeSet<_> = spec
-        .containers
-        .iter()
-        .copied()
-        .chain(spec.trail.iter().copied())
-        .chain([root])
-        .collect();
     let too_deep = spec.trail.len() > usize::from(inputs.path.max_depth);
     let declared = if !too_deep || inputs.terminal.is_some() {
         reads.path_inner(step_id, inputs.path.inward.kind().get())?
