@@ -1,6 +1,7 @@
 //! A pool holds each restored entity once. Lending changes its physical
 //! location, but the lender remains a claimant until its next plan.
 //! Restored births participate too, so a temporary loan can go either way.
+use super::landing::Landed;
 use super::{Error, Tx};
 use crate::kernel::{split_handoff, split_revival, SplitAction};
 use crate::naming::{NameHolder, NameState, Record};
@@ -61,24 +62,24 @@ impl Reservations {
                 self.by_child.remove(&child);
             }
             SplitAction::Pending => {}
-            SplitAction::Revive(_) | SplitAction::Refuse => {
+            SplitAction::Revive(_) | SplitAction::KeepLanded(_) | SplitAction::Refuse => {
                 return Err(Error::Corrupt("premature restoration decision"));
             }
         }
         Ok(())
     }
 
-    fn decision(&self, slot: usize) -> Result<SplitAction, Error> {
+    fn decision(&self, slot: usize, already_landed: bool) -> Result<SplitAction, Error> {
         let writers = self
             .writers
             .get(slot)
             .ok_or(Error::Corrupt("missing restoration slot"))?;
-        Ok(split_revival(writers, true))
+        Ok(split_revival(writers, true, already_landed))
     }
 
     pub(super) fn contested(&self, child: EntityId) -> Result<bool, Error> {
         match self.by_child.get(&child) {
-            Some(entry) => Ok(self.decision(entry.slot)? == SplitAction::Refuse),
+            Some(entry) => Ok(self.decision(entry.slot, false)? == SplitAction::Refuse),
             None => Ok(false),
         }
     }
@@ -88,11 +89,13 @@ impl Reservations {
         tx: &mut Tx,
         child: EntityId,
         subject: EntityId,
+        landed: &Landed,
     ) -> Result<(), Error> {
         let Some(entry) = self.by_child.remove(&child) else {
             return Ok(());
         };
-        match self.decision(entry.slot)? {
+        match self.decision(entry.slot, landed.rows.contains(&child))? {
+            SplitAction::KeepLanded(writer) if writer == subject.to_le_bytes() => Ok(()),
             SplitAction::Revive(writer) if writer == subject.to_le_bytes() => {
                 if let Some(mut record) = entry.split {
                     record.state = NameState::Live {
@@ -103,9 +106,10 @@ impl Reservations {
                 Ok(())
             }
             SplitAction::Refuse => Err(Error::Naming("multiple claims on a restored holder")),
-            SplitAction::Pending | SplitAction::Discard | SplitAction::Revive(_) => {
-                Err(Error::Corrupt("restoration claimant changed"))
-            }
+            SplitAction::Pending
+            | SplitAction::Discard
+            | SplitAction::Revive(_)
+            | SplitAction::KeepLanded(_) => Err(Error::Corrupt("restoration claimant changed")),
         }
     }
 }

@@ -121,3 +121,40 @@ fn a_birth_main_had_and_dropped_returns_on_mains_parcel() {
         }
     }
 }
+
+/// The draft restores a suppressed side by adding a crate. Main changes
+/// only the slot key. Landing the crate must restore the original life once.
+#[test]
+fn a_split_restored_under_a_new_slot_lands_once() {
+    for pick in [false, true] {
+        let w = setup(&RamDisk::new(), &["w=first"]);
+        w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+        let original = (w.name(0, "a"), w.parcel(0, "a"));
+        w.plan(&[(0, "^c<w#1")]).unwrap();
+        assert!(w.names().is_empty());
+
+        let draft = w.fork();
+        waves::crated(&w, &[]).unwrap();
+        let selected = w.s.pin().unwrap().commit();
+        assert_eq!((w.name(0, "c"), w.parcel(0, "c")), original);
+
+        w.s.branches().switch(MAIN).unwrap();
+        w.plan(&[(0, "^a<w#1")]).unwrap();
+        assert!(w.names().is_empty());
+        let control = w.s.branches().create("control").unwrap();
+        w.s.branches().switch(control).unwrap();
+        waves::crated(&w, &[]).unwrap();
+        assert_eq!((w.name(0, "a"), w.parcel(0, "a")), original);
+        let names = w.names();
+        let lives = parcels(&w.s);
+
+        w.s.branches().switch(MAIN).unwrap();
+        if pick {
+            w.s.branches().cherry_pick(selected).unwrap();
+        } else {
+            w.land(draft);
+        }
+        assert_eq!(w.names(), names);
+        assert_eq!(parcels(&w.s), lives);
+    }
+}

@@ -11,7 +11,7 @@ verus_items! {
     type Writer = [u8; 16];
 
     #[derive(Clone, Copy, PartialEq, Eq)]
-    pub(crate) enum SplitAction { Pending, Discard, Revive(Writer), Refuse }
+    pub(crate) enum SplitAction { Pending, Discard, Revive(Writer), KeepLanded(Writer), Refuse }
 
     #[derive(Clone, Copy)]
     pub(crate) struct SplitSide {
@@ -39,11 +39,12 @@ verus_items! {
 // writer plan or retraction withdraws a claim.
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(crate) open spec fn handoff_verdict(writers: Seq<Writer>, settling: bool) -> SplitAction {
+    pub(crate) open spec fn handoff_verdict(writers: Seq<Writer>, settling: bool, already_landed: bool) -> SplitAction {
         if writers.len() == 0 { SplitAction::Discard }
         else if !settling { SplitAction::Pending }
-        else if writers.len() == 1 { SplitAction::Revive(writers[0]) }
-        else { SplitAction::Refuse }
+        else if writers.len() > 1 { SplitAction::Refuse }
+        else if already_landed { SplitAction::KeepLanded(writers[0]) }
+        else { SplitAction::Revive(writers[0]) }
     }
 
     pub(crate) open spec fn handoff(old_row: Seq<Writer>, writer: Writer, remove: Option<usize>) -> Seq<Writer> {
@@ -55,13 +56,20 @@ verus! {
 }
 
 verus_fn! {
-    pub(crate) fn split_revival(writers: &Vec<Writer>, settling: bool) -> (action: SplitAction);
-    ensures { action == handoff_verdict(writers@, settling), }
+    /// Carry may already have installed the name. It cannot settle a rivalry.
+    pub(crate) fn split_revival(writers: &Vec<Writer>, settling: bool, already_landed: bool) -> (action: SplitAction);
+    ensures {
+        action == handoff_verdict(writers@, settling, already_landed),
+        (action is Revive) <==> (settling && writers@.len() == 1 && !already_landed),
+        (action is KeepLanded) <==> (settling && writers@.len() == 1 && already_landed),
+        (action == SplitAction::Refuse) <==> (settling && writers@.len() >= 2),
+    }
     body {
         match writers.first() {
             None => SplitAction::Discard,
             Some(_) if !settling => SplitAction::Pending,
             Some(_) if writers.len() > 1 => SplitAction::Refuse,
+            Some(writer) if already_landed => SplitAction::KeepLanded(*writer),
             Some(writer) => SplitAction::Revive(*writer),
         }
     }
@@ -77,7 +85,7 @@ verus_fn! {
         },
     }
     ensures {
-        action == handoff_verdict(final(pool)@[slot as int]@, false),
+        action == handoff_verdict(final(pool)@[slot as int]@, false, false),
         action == SplitAction::Pending || action == SplitAction::Discard,
         final(pool)@.len() == old(pool)@.len(),
         final(pool)@[slot as int]@ == handoff(old(pool)@[slot as int]@, writer, remove),
@@ -90,36 +98,36 @@ verus_fn! {
             None => writers.push(writer),
             Some(i) => { writers.remove(i); },
         }
-        split_revival(writers, false)
+        split_revival(writers, false, false)
     }
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    proof fn unrelated_depart_preserves_reservation(before: Seq<Vec<Writer>>, after: Seq<Vec<Writer>>, a: int, z: int)
+    proof fn unrelated_depart_preserves_reservation(before: Seq<Vec<Writer>>, after: Seq<Vec<Writer>>, a: int, z: int, landed: bool)
         requires
             0 <= a < before.len(), a != z, before.len() == after.len(),
             forall|j: int| 0 <= j < before.len() && j != z ==> #[trigger] after[j] == before[j],
-        ensures handoff_verdict(after[a]@, true) == handoff_verdict(before[a]@, true), after[a]@ == before[a]@
+        ensures handoff_verdict(after[a]@, true, landed) == handoff_verdict(before[a]@, true, landed), after[a]@ == before[a]@
     {}
 
     proof fn tentative_rival_then_drop_settles_to_survivor(a: Writer, b: Writer)
         ensures ({
             let one = handoff(Seq::empty(), a, None);
             let both = handoff(one, b, None);
-            &&& handoff_verdict(both, false) == SplitAction::Pending
-            &&& handoff_verdict(handoff(both, a, Some(0)), true) == SplitAction::Revive(b)
-            &&& handoff_verdict(handoff(both, b, Some(1)), true) == SplitAction::Revive(a)
+            &&& handoff_verdict(both, false, false) == SplitAction::Pending
+            &&& handoff_verdict(handoff(both, a, Some(0)), true, false) == SplitAction::Revive(b)
+            &&& handoff_verdict(handoff(both, b, Some(1)), true, false) == SplitAction::Revive(a)
         })
     {}
 
-    proof fn two_final_claimants_refuse_at_settlement(writers: Seq<Writer>)
+    proof fn two_final_claimants_refuse_at_settlement(writers: Seq<Writer>, landed: bool)
         requires writers.len() >= 2
-        ensures handoff_verdict(writers, true) == SplitAction::Refuse
+        ensures handoff_verdict(writers, true, landed) == SplitAction::Refuse
     {}
 
-    proof fn zero_final_claimants_never_revive(a: Writer)
-        ensures handoff_verdict(handoff(seq![a], a, Some(0)), true) == SplitAction::Discard
+    proof fn zero_final_claimants_never_revive(a: Writer, landed: bool)
+        ensures handoff_verdict(handoff(seq![a], a, Some(0)), true, landed) == SplitAction::Discard
     {}
 }
 
