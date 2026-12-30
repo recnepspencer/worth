@@ -115,23 +115,30 @@ fn held_whole() -> World {
         .produce_terminal_rows::<Pack, Order>(0, |r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
-            let package = |part| Package { part, price };
+            let package = |part| NewPackage { part, price };
             if mode == 2 && price < 80 {
                 for index in 1_u64..=2 {
-                    let slot = rows.put(&index.to_be_bytes(), package(index))?;
+                    let slot = rows.put(PlanKey::number(index), package(index))?;
                     rows.name(
                         slot,
-                        NamePlan::split::<Names, _>(b"whole", Role::Side, Side { index }),
+                        NamePlan::split::<Names, _>(
+                            PlanKey::word("whole"),
+                            Role::Side,
+                            Side { index },
+                        ),
                     )?;
                 }
             } else if mode != 0 {
-                let slot = rows.put(b"whole", package(0))?;
+                let slot = rows.put(PlanKey::word("whole"), package(0))?;
                 if price >= 90 {
-                    let label = rows.put(b"label", package(3))?;
+                    let label = rows.put(PlanKey::word("label"), package(3))?;
                     rows.link::<Next>(slot.clone().into(), label.clone().into())?;
-                    rows.name(label, NamePlan::birth::<Names>(b"label"))?;
+                    rows.name(label, NamePlan::birth::<Names>(&PlanKey::word("label")))?;
                 }
-                rows.name(slot, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+                rows.name(
+                    slot,
+                    NamePlan::renewable_birth::<Names>(&PlanKey::word("shipment")),
+                )?;
             }
             Ok(mode)
         })
@@ -251,28 +258,42 @@ fn live_successors(join: bool) -> World {
         .produce_terminal_rows::<Pack, Order>(0, move |r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
-            let package = |part| Package { part, price };
+            let package = |part| NewPackage { part, price };
             if matches!(mode, 1 | 3 | 5) {
-                let key: &[u8] = if mode == 5 { b"new" } else { b"whole" };
+                let key = if mode == 5 {
+                    PlanKey::word("new")
+                } else {
+                    PlanKey::word("whole")
+                };
                 let whole = rows.put(key, package(0))?;
-                rows.name(whole, NamePlan::renewable_birth::<Names>(b"shipment"))?;
+                rows.name(
+                    whole,
+                    NamePlan::renewable_birth::<Names>(&PlanKey::word("shipment")),
+                )?;
             }
             if mode == 1 && join {
-                let other = rows.put(b"other", package(1))?;
-                rows.name(other, NamePlan::birth::<Names>(b"other"))?;
+                let other = rows.put(PlanKey::word("other"), package(1))?;
+                rows.name(other, NamePlan::birth::<Names>(&PlanKey::word("other")))?;
             } else if mode >= 2 && join {
-                let joined = rows.put(b"joined", package(2))?;
-                rows.name(joined, NamePlan::merge(&[b"whole", b"other"]))?;
+                let joined = rows.put(PlanKey::word("joined"), package(2))?;
+                rows.name(
+                    joined,
+                    NamePlan::merge(&[PlanKey::word("whole"), PlanKey::word("other")]),
+                )?;
             } else if mode >= 2 {
                 for index in 1_u64..=2 {
-                    let slot = rows.put(&index.to_be_bytes(), package(index))?;
+                    let slot = rows.put(PlanKey::number(index), package(index))?;
                     // Keep the parts while dropping the renewed root.
                     if mode == 4 {
                         continue;
                     }
                     rows.name(
                         slot,
-                        NamePlan::split::<Names, _>(b"whole", Role::Side, Side { index }),
+                        NamePlan::split::<Names, _>(
+                            PlanKey::word("whole"),
+                            Role::Side,
+                            Side { index },
+                        ),
                     )?;
                 }
             }

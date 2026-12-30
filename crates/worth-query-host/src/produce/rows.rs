@@ -6,55 +6,15 @@ use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    Emits, EntityRef, NamingSchemeDecl, SplitsWith, WorthEntity, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthRelation,
+    Emits, EmittedEntity, NamingSchemeDecl, OwnerKeyed, PendingRow, PendingValue, SplitsWith,
+    Targets, UnboundRelation, WorthEntity, WorthKey, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthProducer,
 };
+pub use worth_query_decl::{Endpoint, Slot, Target};
 use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
-use worth_value::{InlineBytes, Value};
+use worth_value::InlineBytes;
 
 use super::{refusal, ProducerReads};
-
-/// A local row handle. The permanent entity id is assigned at settlement.
-pub struct Slot<E: WorthEntity> {
-    key: InlineBytes,
-    batch: Arc<()>,
-    entity: PhantomData<fn() -> E>,
-}
-
-impl<E: WorthEntity> Slot<E> {
-    /// The exact local key supplied to the writer.
-    pub fn key(&self) -> &[u8] {
-        self.key.as_bytes()
-    }
-}
-
-impl<E: WorthEntity> Clone for Slot<E> {
-    fn clone(&self) -> Self {
-        Self {
-            key: self.key.clone(),
-            batch: self.batch.clone(),
-            entity: PhantomData,
-        }
-    }
-}
-
-/// Endpoints are local to this evaluation or tracked live rows.
-pub enum Endpoint<E: WorthEntity> {
-    Local(Slot<E>),
-    Live(EntityRef<E>),
-}
-
-impl<E: WorthEntity> From<Slot<E>> for Endpoint<E> {
-    fn from(slot: Slot<E>) -> Self {
-        Self::Local(slot)
-    }
-}
-
-impl<E: WorthEntity> From<EntityRef<E>> for Endpoint<E> {
-    fn from(id: EntityRef<E>) -> Self {
-        Self::Live(id)
-    }
-}
 
 type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced>>;
 
@@ -65,14 +25,14 @@ type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Resul
 /// name reads that key from the row itself. Each side of one split may come
 /// from a different subject, so a side's discriminator must differ from
 /// them all.
-pub struct NamePlan<E: WorthEntity> {
+pub struct NamePlan<E: EmittedEntity> {
     scheme: Option<NamingSchemeDecl>,
     apply: ApplyName,
     entity: PhantomData<fn() -> E>,
 }
 
-impl<E: WorthEntity> NamePlan<E> {
-    pub fn birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
+impl<E: EmittedEntity> NamePlan<E> {
+    pub fn birth<S: WorthNamingScheme<Target = E>>(occurrence: &impl WorthKey) -> Self {
         Self::birth_with::<S>(occurrence, false)
     }
 
@@ -80,12 +40,15 @@ impl<E: WorthEntity> NamePlan<E> {
     /// same authored occurrence from the first birth onward. Retirement
     /// restores its holder, but a split or merge that consumed the name
     /// permanently advances this occurrence to a fresh root.
-    pub fn renewable_birth<S: WorthNamingScheme<Target = E>>(occurrence: &[u8]) -> Self {
+    pub fn renewable_birth<S: WorthNamingScheme<Target = E>>(occurrence: &impl WorthKey) -> Self {
         Self::birth_with::<S>(occurrence, true)
     }
 
-    fn birth_with<S: WorthNamingScheme<Target = E>>(occurrence: &[u8], renewable: bool) -> Self {
-        let occurrence = InlineBytes::try_new(occurrence);
+    fn birth_with<S: WorthNamingScheme<Target = E>>(
+        occurrence: &impl WorthKey,
+        renewable: bool,
+    ) -> Self {
+        let occurrence = occurrence.encode_key();
         Self::plan(Some(S::SCHEME), move |reads, key| {
             let table = E::ENTITY.table();
             let scheme = worth_id::name_id("scheme", S::SCHEME.name());
@@ -110,12 +73,12 @@ impl<E: WorthEntity> NamePlan<E> {
     }
 
     /// Give every part its own typed discriminator under the same prior key.
-    pub fn split<S, D>(parent: &[u8], role: S::Role, side: D) -> Self
+    pub fn split<S, D>(parent: E::Key, role: S::Role, side: D) -> Self
     where
         S: SplitsWith<D, Target = E>,
         D: WorthNameDiscriminator<Role = S::Role> + 'static,
     {
-        let parent = InlineBytes::try_new(parent);
+        let parent = parent.encode_key();
         let rule = (worth_id::name_id("scheme", S::SCHEME.name()), role.tag());
         Self::plan(Some(S::SCHEME), move |reads, key| {
             let parent = parent.map_err(refusal)?;
@@ -131,7 +94,7 @@ impl<E: WorthEntity> NamePlan<E> {
         })
     }
 
-    pub fn merge(parents: &[&[u8]]) -> Self {
+    pub fn merge(parents: &[E::Key]) -> Self {
         let keys = distinct(parents);
         Self::plan(None, move |reads, key| {
             reads.emit_merge(E::ENTITY.table(), key, keys?)
@@ -151,9 +114,9 @@ impl<E: WorthEntity> NamePlan<E> {
     /// names only rows that leave in its own commit, and only the row's own
     /// key can be its `keeper`. So is the same plan once the row has stood
     /// without it.
-    pub fn merge_keeping(keeper: &[u8], absorbed: &[&[u8]]) -> Self {
-        let keys = distinct(&[&[keeper], absorbed].concat());
-        let keeper = InlineBytes::try_new(keeper);
+    pub fn merge_keeping(keeper: E::Key, absorbed: &[E::Key]) -> Self {
+        let keys = distinct(&[std::slice::from_ref(&keeper), absorbed].concat());
+        let keeper = keeper.encode_key();
         Self::plan(None, move |reads, key| {
             let (keeper, mut keys) = (keeper.map_err(refusal)?, keys?);
             keys.remove(&keeper);
@@ -163,8 +126,8 @@ impl<E: WorthEntity> NamePlan<E> {
 }
 
 /// The prior keys of one merge: at least two, none repeated.
-fn distinct(keys: &[&[u8]]) -> Result<BTreeSet<InlineBytes>, Unproduced> {
-    let found: Result<BTreeSet<_>, _> = keys.iter().map(|k| InlineBytes::try_new(*k)).collect();
+fn distinct(keys: &[impl WorthKey]) -> Result<BTreeSet<InlineBytes>, Unproduced> {
+    let found: Result<BTreeSet<_>, _> = keys.iter().map(WorthKey::encode_key).collect();
     let found = found.map_err(refusal)?;
     if found.len() != keys.len() || found.len() < 2 {
         return Err(Unproduced::refused("a merge needs distinct prior keys"));
@@ -172,65 +135,78 @@ fn distinct(keys: &[&[u8]]) -> Result<BTreeSet<InlineBytes>, Unproduced> {
     Ok(found)
 }
 
-/// A producer supplies the entire set each time. Omissions retract rows.
-// v2-guard: law-trait
-pub trait Emit<W: WorthProducer> {
-    fn put<E: WorthEntity>(&mut self, key: &[u8], row: E) -> Result<Slot<E>, Unproduced>
-    where
-        W: Emits<E>;
-    fn link<R: WorthRelation>(
-        &mut self,
-        a: Endpoint<R::From>,
-        b: Endpoint<R::To>,
-    ) -> Result<(), Unproduced>
-    where
-        W: Emits<R>;
-    fn name<E: WorthEntity>(&mut self, row: Slot<E>, plan: NamePlan<E>) -> Result<(), Unproduced>
-    where
-        W: Emits<E>;
-}
-
 struct Image {
     entity: &'static worth_query_decl::EntityDecl,
-    slots: Vec<Option<Value>>,
+    slots: Vec<Option<PendingValue>>,
 }
 
 /// The current subject's rows, ordered by table and exact key.
-pub struct RowSet<W: WorthProducer> {
+pub struct RowSet<'a, W: WorthProducer> {
+    admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Result<(), Unproduced>,
+    owner: worth_id::EntityId,
     rows: BTreeMap<(TableId, InlineBytes), Image>,
-    batch: Option<Arc<()>>,
+    batch: Arc<()>,
     links: Vec<(
         worth_query_decl::RelationDecl,
         EmittedEndpoint,
         EmittedEndpoint,
     )>,
     names: BTreeMap<(TableId, InlineBytes), (Option<NamingSchemeDecl>, ApplyName)>,
-    failed: bool,
+    failed: std::cell::Cell<bool>,
     writer: PhantomData<fn() -> W>,
 }
 
-impl<W: WorthProducer> Emit<W> for RowSet<W> {
-    fn put<E: WorthEntity>(&mut self, key: &[u8], row: E) -> Result<Slot<E>, Unproduced>
-    where
-        W: Emits<E>,
-    {
+impl<'a, W: WorthProducer> RowSet<'a, W> {
+    fn address<E: EmittedEntity>(&self, key: &E::Key) -> Result<InlineBytes, Unproduced> {
         self.begin(E::ROW_NAME, "undeclared emitted table")?;
-        let key = InlineBytes::try_new(key).map_err(refusal)?;
-        let slots = row.into_slots().map_err(refusal)?;
-        let entity = &E::ENTITY;
-        let at = (entity.table(), key.clone());
-        if self.rows.insert(at, Image { entity, slots }).is_some() {
-            return Err(Unproduced::refused("duplicate emitted row key"));
-        }
-        self.failed = false;
-        Ok(Slot {
-            key,
-            batch: self.batch.get_or_insert_with(|| Arc::new(())).clone(),
-            entity: PhantomData,
-        })
+        let mut admitted = Ok(());
+        key.visit_authored_origins(&mut |table, id| {
+            if admitted.is_ok() {
+                admitted = (self.admit)(table, id);
+            }
+        });
+        admitted?;
+        key.encode_key().map_err(refusal)
     }
 
-    fn link<R: WorthRelation>(
+    /// Address an owner-keyed output before its holder has been allocated.
+    pub fn target<T: EmittedEntity<Reach = OwnerKeyed>>(
+        &self,
+        key: T::Key,
+    ) -> Result<Target<T>, Unproduced>
+    where
+        W: Targets<T>,
+    {
+        let key = self.address::<T>(&key)?;
+        self.failed.set(false);
+        Ok(Target::__new(key, self.batch.clone()))
+    }
+
+    /// Add one complete pending row. Omitted rows leave this subject's set.
+    pub fn put<N: PendingRow>(
+        &mut self,
+        key: <N::Entity as EmittedEntity>::Key,
+        row: N,
+    ) -> Result<Slot<N::Entity>, Unproduced>
+    where
+        W: Emits<N::Entity>,
+    {
+        let address = self.address::<N::Entity>(&key)?;
+        let entity = &N::Entity::ENTITY;
+        let slots = row.__slots(self.owner).map_err(refusal)?;
+        let at = (entity.table(), address.clone());
+        if self.rows.insert(at, Image { entity, slots }).is_some() {
+            return Err(Unproduced::refused(format!(
+                "{}: duplicate emitted row key for {}",
+                W::NAME,
+                entity.name()
+            )));
+        }
+        self.failed.set(false);
+        Ok(Slot::__new(key, Target::__new(address, self.batch.clone())))
+    }
+
+    pub fn link<R: UnboundRelation>(
         &mut self,
         a: Endpoint<R::From>,
         b: Endpoint<R::To>,
@@ -239,36 +215,44 @@ impl<W: WorthProducer> Emit<W> for RowSet<W> {
         W: Emits<R>,
     {
         self.begin(R::RELATION.name(), "undeclared emitted relation")?;
-        let from = self.endpoint(a)?;
-        let to = self.endpoint(b)?;
+        let from = self.endpoint(a.__value())?;
+        let to = self.endpoint(b.__value())?;
         self.links.push((R::RELATION, from, to));
-        self.failed = false;
+        self.failed.set(false);
         Ok(())
     }
 
-    fn name<E: WorthEntity>(&mut self, row: Slot<E>, plan: NamePlan<E>) -> Result<(), Unproduced>
+    pub fn name<E: EmittedEntity>(
+        &mut self,
+        row: Slot<E>,
+        plan: NamePlan<E>,
+    ) -> Result<(), Unproduced>
     where
         W: Emits<E>,
     {
-        if self.failed
-            || !self.owns(&row)
+        if self.failed.replace(true)
             || plan.scheme.is_some_and(|s| s.entity() != E::ROW_NAME)
             || self
                 .names
-                .insert((E::ENTITY.table(), row.key), (plan.scheme, plan.apply))
+                .insert(
+                    (
+                        E::ENTITY.table(),
+                        row.__address(&self.batch)
+                            .ok_or_else(|| Unproduced::refused("foreign slot"))?,
+                    ),
+                    (plan.scheme, plan.apply),
+                )
                 .is_some()
         {
-            self.failed = true;
+            self.failed.set(true);
             return Err(Unproduced::refused("invalid or duplicate emitted name"));
         }
+        self.failed.set(false);
         Ok(())
     }
-}
-
-impl<W: WorthProducer> RowSet<W> {
     /// The set stays failed unless the emission of `target` completes.
-    fn begin(&mut self, target: &str, undeclared: &'static str) -> Result<(), Unproduced> {
-        if std::mem::replace(&mut self.failed, true) {
+    fn begin(&self, target: &str, undeclared: &'static str) -> Result<(), Unproduced> {
+        if self.failed.replace(true) {
             return Err(Unproduced::refused("a previous emission failed"));
         }
         if !W::PRODUCER.emitted().any(|decl| decl == target) {
@@ -277,39 +261,61 @@ impl<W: WorthProducer> RowSet<W> {
         Ok(())
     }
 
-    fn owns<E: WorthEntity>(&self, slot: &Slot<E>) -> bool {
-        self.batch
-            .as_ref()
-            .is_some_and(|b| Arc::ptr_eq(b, &slot.batch))
-    }
-
-    fn endpoint<E: WorthEntity>(&self, e: Endpoint<E>) -> Result<EmittedEndpoint, Unproduced> {
+    fn endpoint(&self, e: PendingValue) -> Result<EmittedEndpoint, Unproduced> {
         match e {
-            Endpoint::Local(s) if self.owns(&s) => Ok(EmittedEndpoint::Local(s.key)),
-            Endpoint::Live(id) if W::PRODUCER.read_set().contains(&E::ROW_NAME) => {
-                Ok(EmittedEndpoint::Live(id.id()))
+            PendingValue::Local(address) => address
+                .__address(&self.batch)
+                .map(|(_, key)| EmittedEndpoint::Local(key))
+                .ok_or_else(|| Unproduced::refused("foreign slot")),
+            PendingValue::Live(name, id) if W::PRODUCER.read_set().contains(&name) => {
+                Ok(EmittedEndpoint::Live(id))
             }
-            Endpoint::Local(_) | Endpoint::Live(_) => Err(Unproduced::refused(
+            PendingValue::Live(..) | PendingValue::Field(_) => Err(Unproduced::refused(
                 "foreign slot or undeclared live endpoint",
             )),
         }
     }
-    pub(super) fn new() -> Self {
+    pub(super) fn new(
+        owner: worth_id::EntityId,
+        admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Result<(), Unproduced>,
+    ) -> Self {
         Self {
+            owner,
+            admit,
             rows: BTreeMap::new(),
             links: Vec::new(),
             names: BTreeMap::new(),
-            batch: None,
-            failed: false,
+            batch: Arc::new(()),
+            failed: std::cell::Cell::new(false),
             writer: PhantomData,
         }
     }
 
-    pub(super) fn finish(self, reads: &mut ProducerReads<'_, '_, '_>) -> Result<(), Unproduced> {
-        if self.failed {
+    pub(super) fn finish(
+        mut self,
+        reads: &mut ProducerReads<'_, '_, '_>,
+    ) -> Result<(), Unproduced> {
+        if self.failed.get() {
             return Err(Unproduced::refused("invalid emitted row set"));
         }
-        for ((table, key), image) in self.rows {
+        for image in self.rows.values() {
+            for (field, value) in image.entity.field_decls().iter().zip(&image.slots) {
+                if let Some(PendingValue::Local(address)) = value
+                    && !address
+                        .__address(&self.batch)
+                        .is_some_and(|at| self.rows.contains_key(&at))
+                {
+                    return Err(Unproduced::refused(format!(
+                        "{}: missing emitted endpoint for {}.{}",
+                        W::NAME,
+                        image.entity.name(),
+                        field.name()
+                    )));
+                }
+            }
+        }
+        let mut engine = reads.reads.borrow_mut();
+        for ((table, key), image) in std::mem::take(&mut self.rows) {
             let Image { entity, slots } = image;
             let layout = reads
                 .inputs
@@ -323,29 +329,44 @@ impl<W: WorthProducer> RowSet<W> {
             }
             let mut fields = Vec::new();
             for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(slots) {
-                if !field.is_derived() {
-                    let cell = value
-                        .as_ref()
-                        .map(|v| slot.cell(v))
-                        .transpose()
-                        .map_err(refusal)?
-                        .unwrap_or_default();
-                    fields.push((slot.aspect, cell));
+                match value {
+                    None if field.is_derived() => {}
+                    Some(PendingValue::Field(value)) => {
+                        let cell = value
+                            .as_ref()
+                            .map(|v| slot.cell(v))
+                            .transpose()
+                            .map_err(refusal)?
+                            .unwrap_or_default();
+                        fields.push((slot.aspect, cell));
+                    }
+                    Some(endpoint) => {
+                        let relation = reads
+                            .inputs
+                            .relations
+                            .iter()
+                            .find(|r| Some(r.name()) == field.linked_relation())
+                            .ok_or_else(|| Unproduced::refused("unknown bound relation"))?;
+                        let to = self.endpoint(endpoint)?;
+                        self.links
+                            .push((*relation, EmittedEndpoint::Local(key.clone()), to));
+                    }
+                    None => return Err(Unproduced::refused("missing emitted field")),
                 }
             }
-            reads.reads.emit(table, key, fields)?;
+            engine.emit(table, key, fields)?;
         }
         for (link, from, to) in self.links {
             if !reads.inputs.relations.contains(&link) {
                 return Err(Unproduced::refused("unknown emitted relation"));
             }
-            reads.reads.emit_link(link.kind().get(), from, to)?;
+            engine.emit_link(link.kind().get(), from, to)?;
         }
         for ((_, key), (scheme, apply)) in self.names {
             if scheme.is_some_and(|s| !reads.inputs.naming.contains(&s)) {
                 return Err(Unproduced::refused("unknown naming scheme"));
             }
-            apply(reads.reads, key)?;
+            apply(&mut engine, key)?;
         }
         Ok(())
     }

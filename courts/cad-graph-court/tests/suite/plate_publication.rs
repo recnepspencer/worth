@@ -7,9 +7,9 @@ use std::sync::Arc;
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, DerivedReport, Emit, Error, ExecutionRequestPolicy, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run,
-    ScopeKey, Session, Timestamp, MAIN,
+    Ability, Acted, CursorKey, DerivedReport, Error, ExecutionRequestPolicy, Grant, GrantTarget,
+    Home, HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
+    Session, Timestamp, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -27,7 +27,7 @@ pub struct Feature {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "plate.cavity", disclosed_with = Part)]
+#[worth(entity = "plate.cavity", disclosed_with = Part, via=part, local_key=Ordinal)]
 pub struct Cavity {
     pub part: EntityRef<Part>,
     pub area: SpatialBox<2>,
@@ -35,7 +35,7 @@ pub struct Cavity {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "plate.strip", disclosed_with = Part)]
+#[worth(entity = "plate.strip", disclosed_with = Part, via=part, local_key=Ordinal)]
 pub struct Strip {
     pub part: EntityRef<Part>,
     pub area: SpatialBox<2>,
@@ -145,11 +145,10 @@ fn open(workers: usize) -> Home<Plate> {
             for hit in r.probe_earlier::<Cavities>(part, &IndexProbe::overlapping(area).unwrap())? {
                 label += r.field(hit, Cavity::LABEL)?;
             }
-            rows.put(b"cavity", Cavity { part, area, label })?;
+            rows.put(Ordinal(0), NewCavity { area, label })?;
             Ok(label)
         })
         .produce_rows::<Trim, Cavity>(|r, id, rows| {
-            let part = r.field(id, Cavity::PART)?;
             let area = r.field(id, Cavity::AREA)?;
             let label = r.field(id, Cavity::LABEL)?;
             if label != 0 {
@@ -157,7 +156,10 @@ fn open(workers: usize) -> Home<Plate> {
                     let y = area.min()[1] + at as f64 * 0.5;
                     let area =
                         SpatialBox::new([area.min()[0], y], [area.max()[0], y + 0.5]).unwrap();
-                    rows.put(&at.to_be_bytes(), Strip { part, area, label })?;
+                    rows.put(
+                        Ordinal(i64::try_from(at).unwrap()),
+                        NewStrip { area, label },
+                    )?;
                 }
             }
             Ok(label)
@@ -326,3 +328,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     assert!(report.settlement_waves > 2, "{report:?}");
     assert_eq!(report.cut_off, 1, "{report:?}");
 }
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
+#[worth(key="fixture.ordinal",version=1,life=owner)]
+pub struct Ordinal(pub i64);

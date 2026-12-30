@@ -2,6 +2,7 @@
 mod movements;
 mod restoration;
 use super::*;
+use crate::suite::fixture::Ordinal;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;
 use worth_query_decl::{BlobField, WorthQuery};
@@ -290,9 +291,11 @@ fn picking_and_reverting_keep_the_witness_set_attached() {
 }
 
 #[derive(WorthSchema)]
-#[worth(entity = "yard.output")]
+#[worth(entity = "yard.output", disclosed_with=Part, via=part, local_key=Ordinal)]
 pub struct Output {
     pub gap: u64,
+
+    pub part: worth_query_decl::EntityRef<Part>,
 }
 
 #[derive(WorthProducer)]

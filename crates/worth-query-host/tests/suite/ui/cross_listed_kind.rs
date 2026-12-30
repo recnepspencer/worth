@@ -20,6 +20,7 @@ pub struct Note {
 }
 
 impl WorthEntity for Note {
+    type Origin = worth_query_decl::Authored;
     const ENTITY: EntityDecl = Posted::ENTITY;
     type View = <Posted as WorthEntity>::View;
     fn view(slots: &[Option<DisclosedField>]) -> Result<Self::View, Error> {

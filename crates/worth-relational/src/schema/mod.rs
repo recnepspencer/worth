@@ -76,6 +76,7 @@ struct Catalog {
     derived_by_output: BTreeMap<SchemaAspectId, u32>,
     derived_by_table: BTreeMap<TableId, Vec<u32>>,
     emitted: BTreeMap<TableId, SchemaAspectId>,
+    key_owners: BTreeSet<TableId>,
     emitted_links: BTreeMap<u32, SchemaAspectId>,
     phases: BTreeMap<SchemaAspectId, ranks::Phase>,
     ranks: BTreeMap<TableId, SchemaAspectId>,

@@ -3,7 +3,7 @@
 use super::*;
 
 #[derive(WorthSchema)]
-#[worth(entity="layout.tile",disclosed_with=Track)]
+#[worth(entity="layout.tile",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Tile {
     pub track: EntityRef<Track>,
     pub floor: u64,
@@ -88,13 +88,12 @@ fn layout(disk: &RamDisk, calls: Calls, gate: Option<Arc<Gate>>) -> Home<Layout>
                     }
                 }
             }
-            let tile = Tile {
-                track,
+            let tile = NewTile {
                 floor: scope.unwrap_or(0),
                 area: areas[0],
                 level,
             };
-            rows.put(b"tile", tile)?;
+            rows.put(Ordinal(0), tile)?;
             Ok(level)
         })
         .open()

@@ -3,6 +3,7 @@
 mod conformance;
 mod independent;
 use super::fixture::{config, entrant, principal, OWNER};
+use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
@@ -11,7 +12,7 @@ use worth_query_decl::{
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{
-    Acted, Emit, Home, IndexProbe, NamePlan, RamDisk, RamMedia, Run, Session, Value, MAIN,
+    Acted, Home, IndexProbe, NamePlan, RamDisk, RamMedia, Run, Session, Value, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -38,7 +39,7 @@ pub struct Edit {
 pub struct DependsOn;
 
 #[derive(WorthSchema)]
-#[worth(entity="document.span",disclosed_with=Document)]
+#[worth(entity="document.span",disclosed_with=Document, via=document, local_key=Ordinal)]
 pub struct Span {
     pub document: EntityRef<Document>,
     pub start: i64,
@@ -160,7 +161,6 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
         .produce_rows::<Transform, Edit>(move |r, id, rows| {
             let position = r.field(id, Edit::POSITION)?;
             calls.lock().unwrap().push(position);
-            let document = r.field(id, Edit::DOCUMENT)?;
             let input = r.field(id, Edit::INPUT)?;
             if let Some(parent) = r.field(id, Edit::SELECTED)? {
                 let hits = match input {
@@ -195,9 +195,8 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
             let start = r.field(id, Edit::START)?;
             if start >= 0 {
                 let slot = rows.put(
-                    b"text",
-                    Span {
-                        document,
+                    Ordinal(0),
+                    NewSpan {
                         start,
                         end: start + 2,
                         weight,
@@ -207,7 +206,9 @@ fn open(disk: &RamDisk, calls: Calls) -> Home<Documents> {
                 )?;
                 rows.name(
                     slot,
-                    NamePlan::birth::<Names>(&r.field(id, Edit::OCCURRENCE)?.to_le_bytes()),
+                    NamePlan::birth::<Names>(&Ordinal(
+                        i64::try_from(r.field(id, Edit::OCCURRENCE)?).unwrap(),
+                    )),
                 )?;
             }
             Ok(weight)

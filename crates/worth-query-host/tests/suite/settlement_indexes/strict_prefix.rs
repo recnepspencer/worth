@@ -55,9 +55,8 @@ fn allot(
     let area = r.field(id, Booking::AREA)?;
     let result = neighbors(r, track, (start, area))?;
     rows.put(
-        b"span",
-        Span {
-            track,
+        Ordinal(0),
+        NewSpan {
             start,
             end: r.field(id, Booking::END)?,
             label: r.field(id, Booking::POSITION)?,

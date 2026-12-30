@@ -148,6 +148,7 @@ pub struct EntityDecl {
     isolated: bool,
     disclosed: Option<DisclosedWith>,
     principal: bool,
+    key: Option<(crate::KeyDecl, bool)>,
 }
 
 impl EntityDecl {
@@ -183,7 +184,16 @@ impl EntityDecl {
             isolated: false,
             disclosed: None,
             principal: false,
+            key: None,
         }
+    }
+
+    pub const fn emitted(mut self, key: crate::KeyDecl, owner_wide: bool) -> Self {
+        self.key = Some((key, owner_wide));
+        self
+    }
+    pub const fn emission_key(&self) -> Option<(crate::KeyDecl, bool)> {
+        self.key
     }
 
     /// Each authored row is disclosed through all of its witnesses.
@@ -333,6 +343,7 @@ impl EntityDecl {
 /// An entity table: rows with generational [`worth_id::EntityId`]s.
 // v2-guard: law-trait
 pub trait WorthEntity: WorthRow<Kind = ()> {
+    type Origin;
     /// The declaration; its table derives from the persisted name, so it is
     /// stable across Rust renames.
     const ENTITY: EntityDecl;

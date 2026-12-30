@@ -5,7 +5,7 @@ use std::any::TypeId;
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
 use super::LinkedInput;
-use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity, WorthRow};
+use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity};
 
 /// How a producer's output relates to its inputs. There is no default: the
 /// choice decides caching and merge behaviour, so it is always declared.
@@ -155,7 +155,9 @@ impl ProducerDecl {
     }
 
     /// Adds one entity or relation whose complete set this producer owns.
-    pub const fn emits<E: WorthRow>(&'static self) -> Self {
+    pub const fn emits<E: crate::__Emission<Allowed = crate::Openness<true>>>(
+        &'static self,
+    ) -> Self {
         Self {
             emission: Some(Emission {
                 name: E::ROW_NAME,

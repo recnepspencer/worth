@@ -33,17 +33,11 @@ fn purchase_lines_cannot_move_one_side_of_the_link() -> Test {
     super::merge_candidates::draft(&buyer)?;
     let (line, po) = (line_ref(1, 1), order_ref(1));
     let head = buyer.pin()?.commit();
-    for edge in [true, false] {
-        let result = buyer.act::<DraftOrder, _>(Run::Fresh, line.id(), None, |d| {
-            if edge {
-                d.unrelate::<LineOf>(line, po)
-            } else {
-                d.set(line, PoLine::PO, order_ref(2))
-            }
-        });
-        assert!(result.is_err());
-        assert_eq!(buyer.pin()?.commit(), head);
-    }
+    let result = buyer.act::<DraftOrder, _>(Run::Fresh, line.id(), None, |d| {
+        d.set(line, PoLine::PO, order_ref(2))
+    });
+    assert!(result.is_err());
+    assert_eq!(buyer.pin()?.commit(), head);
     drop((buyer, home));
     disk.crash();
     let (home, report) = super::merge_candidates::open(&disk)?;
@@ -91,7 +85,7 @@ pub struct Geometry;
 #[derive(WorthAction)]
 #[worth(
     action = "parts.configure",
-    writes(Definition, Bundle, Parameter, Plugin, Selection, Selected, Fallback)
+    writes(Definition, Bundle, Parameter, Plugin, Selection)
 )]
 pub struct Configure {}
 

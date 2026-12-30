@@ -36,8 +36,11 @@ inside a derived value also counts as a reference.
   optional form. Register the exact directed relation from this row to
   that target with `max_out = 1` and block or cascade deletion. Each link
   binds one field, even when two relations share both endpoints. Declare
-  both writes on the action and set the field and edge in one draft.
-  Clear an optional field and remove its edge together.
+  the field write on the action. An insert or set updates both edge halves,
+  including removal when an optional field clears. The writer must see the
+  old and new targets. Merge takes one vote on the field and derives both
+  halves from that choice. Producers use blocking deletion. Only unbound
+  relations accept explicit edge writes.
   `worth-relational/src/constraints/links.rs` checks the final pair on
   writes, candidate settlement, merge, revert and replay.
 - Use `#[worth(weak_ref = "original author of the imported revision")]`
@@ -178,7 +181,9 @@ to retained outputs.
 |---|---|---|
 | Batch disclosure | `worth-relational/src/view/fields.rs::ReadView::fields_many` | One disclosure context for distinct visible rows and requested aspects. |
 | Required index | `worth-query-decl/src/program/plan.rs::require_index` | Reuse an open ordered path, or an open spatial one every call reads within one partition, or lower a required leading bound on an open unique key to a shared ordered probe. |
-| Authored entity inputs | `worth-macros/src/schema.rs::new_entity` | Emit `NewLine { ... }.build()?` for a `Line` with derived fields. Rename the input with `new = "LineInit"`. Each derived slot uses `FieldType::derived_placeholder()` until the spine computes it. |
+| Typed emission keys | `WorthKey`, `KeyPart` in `worth-query-decl/src/key.rs` | Declare a persisted name and version. A required authored reference supplies life, including through a nested key. Use `life = owner` for owner-lived rows. The frame carries a format byte, length-prefixed UTF-8 name, little-endian version and length-prefixed admitted columns in field order. |
+| Pending rows | `New<E>`, `RowSink`, `RowSet::put` | Declare the disclosure owner and via field. A `local_key` belongs to the subject. An `emitted_key` admits forward targets within the batch. Only supplied fields enter the generated input. Settlement fills the owner and resolves bound endpoints after allocating every row. |
+| Authored entity inputs | `worth-macros/src/schema.rs::new_entity` | Use `NewLine { ... }.build()?` for a `Line` with derived fields. Rename the input with `new = "LineInit"`. Each derived slot uses `FieldType::derived_placeholder()` until the spine computes it. |
 | Query plan | `worth-query-decl/src/program/plan.rs::QueryAccessPlan::bind` | Assembly resolves each query's plan once: the ordered and spatial indexes its parameters, the constant comparisons of its filter and its order can use. A call binds its parameters to one ranked choice. Page reads, draft reads and live routing all use that choice. Only open fields bound rows, and the matcher still checks every condition after disclosure. |
 | Row and field names | `worth-query-decl/src/row/mod.rs::WorthRow` | `ROW_NAME` identifies the persisted row type. The derive generates `NAME` for a field called `name`. |
 | Single-row reads | `worth-query-host/src/read/access.rs::PinnedSnapshot`, `worth-query-host/src/write/reads.rs::Draft` | `row` requires a full row and `get` returns an optional full row. Snapshots require `AllOpen` for both and offer `view` for disclosed fields. |
@@ -222,7 +227,7 @@ external computations. `OnceFlightTable` shares an attempt with its waiters.
 | Structural tree diff | `worth-ptree/src/diff.rs::PTree::diff` | Diffs two roots in `O(k log N)`, skipping shared subtrees. |
 | Derived heads | `worth-relational/src/derived/heads.rs::{DerivedHeads, BranchDerived}`, `worth-relational/src/derived/edge_store.rs::PagedEdgeStore` | One unified paged representation (`PartsTree`, `PagedEdgeStore`, `FootprintIndex`) shared across fresh, post-checkpoint, and post-undo heads; no `Live`/`Cold` split exists. |
 | Dynamic keyed child nodes | `worth-relational/src/derived/children.rs::DerivedState::reconcile_children`, `worth-relational/src/derived/target.rs::Target` | Parent nodes publish keyed `(key -> payload)` child membership; each child is its own tracked `worth-signal` node (`Target(decl, entity, child_slot)`) that invalidates, early-cuts off, persists, and retires independently in `O(1)` without replaying sibling reads. Only the children emit: a row or link their root emits refuses the commit. |
-| Keyed producer ownership | `worth-relational/src/commit/emissions.rs` | Complete sets per writer and subject. Branch ownership rows bind exact table-local keys to stable entity IDs, and carry rank from the root. |
+| Keyed producer ownership | `worth-relational/src/commit/emissions.rs` | Each writer replaces a complete set for one subject. Branch ownership rows bind canonical typed keys to stable entity IDs and carry rank from the root. The explicit disclosure relation places every output with the authored owner. |
 | Output settlement | `worth-relational/src/commit/settle.rs::settle_derived`, `worth-relational/src/commit/settle/ready.rs::OrderedReady` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob) using an incremental `O(N log N)` ordered ready set fed from `Stages::ready_entered` and `DerivedState::departed`, whose measured work is `DerivedReport::scheduler_visits`, moving unique claims atomically. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables, aspects and home records a live reader depends on, with at most one selector per table. A selector narrows wake scheduling only, and tables without one still wake on any row. The fields compared by a view diff stay intact. |
 | Live predicate routing | `worth-home/src/live/range.rs::Live::matched` | `BranchRoutes::replace` posts each interest once per selected table, by branch, table, reader, source and posture, and once per table it reads whole. Union the destinations touched by either disclosed row image with those whole-table interests, widen uncertain positions and cover stale postures. The [release fence](live-query-fanout.md) still decides delivery. |
@@ -525,7 +530,7 @@ previously published bytes on retry.
 | Directory wake | `worth-home/src/live/release.rs::Home::observes` | Presents departure and arrival to the release fence at their original and destination heads, including unchanged fields of a directory-only move. |
 | Principal placement | `worth-query-host/src/write/rows.rs::Draft::place_principal` | `Tx::insert` under the registered id, `Tx::principal_registered`, `Tx::visible`. |
 | Typed entity splits | `Draft::split_entity`, `PinnedSnapshot::resolve_side` | `Tx::split_entity` checks live writable holders. `Schema::split_label` and `ReadView::resolve` select a direct sibling before following its descendants. |
-| Produced row names | `NamePlan`, `RowSet::name` | `PlannedName` records a birth, split, merge, kept merge or retirement by key. `Pending::settle` resolves the keys to departing rows. |
+| Produced row names | `NamePlan`, `RowSet::name` | `PlannedName` records a birth, split, merge, kept merge or retirement by typed key. Births take a borrowed occurrence key. Departing rows return `&E::Key` for reuse. `Pending::settle` resolves the keys to departing rows. |
 | Graph reads | `worth-query-host/src/read/graph.rs::Walk` | `walks::breadth_first` through `ReadView`. |
 | Declarations | `worth-query-decl/src/program/assembled.rs::ProgramDecl` | `SchemaBuilder`, `claim_tables`, `MergeLaw`. |
 | Proof of a declaration | `worth-query-decl/src/program/listed.rs::Declares` | Sealed. `P: Declares<K, D>` holds exactly when `D` is a `K` in `P::Declared`, the type-level list `worth_program!` writes beside `P::PARTS`. The one implementation looks the entry up at compile time, so no crate can claim a declaration for a program that does not list it. `ProgramDecl::of` refuses a hand-written list that names what the parts do not install (a rule or an effect by its type), a producer whose `NAME` or `Output` type is not its declaration's (types that encode alike differ), one declaration for two types, or an effect installed twice. The list names every type, so a program lists none less visible than itself. |

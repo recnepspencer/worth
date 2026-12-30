@@ -12,9 +12,11 @@ pub struct Other;
 pub struct Change {}
 
 #[derive(WorthSchema)]
-#[worth(entity = "billing.owned", owned_by = Invoice)]
+#[worth(entity = "billing.owned", owned_by = Invoice, disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Owned {
     pub number: u64,
+
+    pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
 #[derive(WorthProducer)]
@@ -32,7 +34,7 @@ fn overlapping_writers_action_writes_and_owned_cascades_are_rejected() {
     for (parts, reason) in [
         (overlap, "one producer"),
         (direct, "cannot write"),
-        (cascade, "cascade deletion"),
+        (cascade, "placed under its parent"),
     ] {
         let error = ProgramDecl::assemble("billing.core", 1, &parts)
             .err()
@@ -67,6 +69,7 @@ fn forged_action_markers_cannot_edit_even_an_unchanged_line() {
     s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
         assert!(d
             .insert(Line {
+                invoice,
                 number: 7,
                 code: 7,
                 price: 7
@@ -113,7 +116,7 @@ pub struct Annotate {}
 worth_program! {
     pub struct Gated;
     name: "billing.gated",
-    entities: [Private, Line],
+    entities: [Private, Invoice, Line],
     producers: [Publish],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -145,7 +148,7 @@ fn private_inputs_cannot_determine_row_existence() {
 #[test]
 fn an_emitted_row_cannot_own_a_disclosure_class() {
     let error = ProgramDecl::of::<Shared>().err().unwrap();
-    assert!(error.to_string().contains("disclosure"), "{error}");
+    assert!(error.to_string().contains("outermost owner"), "{error}");
 }
 
 #[test]

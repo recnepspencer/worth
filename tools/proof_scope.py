@@ -293,6 +293,14 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     every_project = touches(changed, LEAN_INPUTS) or bool(stray_lean)
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
+    if "relational" not in lean and touches(changed, (
+        "crates/worth-macros/src/key.rs",
+        "crates/worth-query-decl/src/key.rs",
+        "crates/worth-query-decl/src/pending.rs",
+        "crates/worth-relational/src/commit/tx_graph.rs",
+        "crates/worth-relational/src/commit/emissions/links.rs",
+    )):
+        lean.append("relational")
     # Compositions compile sibling libraries directly from their source trees.
     for project in projects:
         if project.startswith("composition/") and project not in lean:

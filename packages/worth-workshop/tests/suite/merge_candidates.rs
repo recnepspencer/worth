@@ -10,7 +10,7 @@ use worth_query_host::{
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    LineOf, PoLine, PoLines, PurchaseOrder, Workshop,
+    PoLine, PoLines, PurchaseOrder, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -81,7 +81,7 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
             )?;
             d.in_scope(line_scope());
             for line in [1, 2] {
-                let id = d.insert_keyed(
+                d.insert_keyed(
                     &line_key(1, line),
                     PoLine {
                         po,
@@ -94,7 +94,6 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                         line_total_cents: 0,
                     },
                 )?;
-                d.relate::<LineOf>(id, po)?;
             }
             Ok(())
         })

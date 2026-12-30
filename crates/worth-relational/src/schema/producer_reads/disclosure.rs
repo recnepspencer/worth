@@ -99,3 +99,20 @@ impl DerivedReads<'_, '_> {
         Ok(owner)
     }
 }
+
+impl DerivedReads<'_, '_> {
+    /// Stable key origins are fresh authored births in this exact class.
+    pub fn admit_origin(&mut self, id: EntityId) -> Result<(), Unproduced> {
+        if id.generation() != 0
+            && self.schema.key_origin_table(id.table())
+            && self.disclosed_with_subject(id)?
+            && let Some(origin) = self.placement(id)?
+            && self
+                .placement(self.subject)?
+                .is_some_and(|p| p.scope == origin.scope)
+        {
+            return Ok(());
+        }
+        Err(Unproduced::refused("unavailable authored key origin"))
+    }
+}

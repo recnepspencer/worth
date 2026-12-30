@@ -266,6 +266,15 @@ impl<P, A> EditStage<'_, P, A> {
         // Whether the writer wrote `field` of the row in this attempt, or
         // may read it as the row began, decided through the transaction's
         // disclosure gate.
+        for (index, field) in layout.fields.iter().enumerate() {
+            if written.contains(index) && field.linked_relation().is_some() {
+                for value in [before.0.get(index), after.0.get(index)] {
+                    if let Some(Some(Value::Entity(target))) = value {
+                        self.visible(*target)?;
+                    }
+                }
+            }
+        }
         let created = entity.is_some_and(|entity| self.created(entity));
         let EditStage {
             tx,

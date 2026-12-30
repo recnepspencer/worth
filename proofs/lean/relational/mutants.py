@@ -21,6 +21,10 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("keys: wrong length", "ReferenceAdmission.lean", "256*b", "255*b"),
+    ("keys: wrong version", "ReferenceAdmission.lean", "v % 256,", "v % 255,"),
+    ("keys: ignore header", "ReferenceAdmission.lean", "if encode name v parts = wire", "if True"),
+    ("links: keep old reverse", "ReferenceAdmission.lean", ", edit old next r)", ", r)"),
     ("rank: densify sparse order", "TopologicalRank.lean", "then sorted xs o else", "then List.range xs.length else"),
     ("rank: reuse collisions", "TopologicalRank.lean", "else List.range xs.length", "else sorted xs o"),
     ("rank: accept missing", "TopologicalRank.lean", "xs.all fun v => (o v).isSome", "true"),

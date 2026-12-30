@@ -52,6 +52,7 @@ mod evolution;
 mod field_index;
 mod fields;
 mod index;
+mod key;
 mod naming;
 mod observed;
 mod opaque;
@@ -65,6 +66,11 @@ mod record;
 mod schema;
 mod scheme;
 mod settled_row;
+
+#[proc_macro_derive(WorthKey, attributes(worth))]
+pub fn worth_key(input: TokenStream) -> TokenStream {
+    emit(key::derive(parse_macro_input!(input as DeriveInput)))
+}
 
 #[proc_macro_derive(WorthPathProducer, attributes(worth))]
 pub fn worth_path_producer(input: TokenStream) -> TokenStream {

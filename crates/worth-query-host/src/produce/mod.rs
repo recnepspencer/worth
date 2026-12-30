@@ -21,7 +21,7 @@ pub use paths::{Below, PathReads, PathStep, Reached};
 mod ranks;
 mod reads;
 mod rows;
-pub use rows::{Emit, Endpoint, NamePlan, RowSet, Slot};
+pub use rows::{Endpoint, NamePlan, RowSet, Slot, Target};
 
 use std::any::TypeId;
 use std::collections::BTreeMap;
@@ -123,7 +123,15 @@ impl ProducerRegistry {
         }
         let run: Run = Arc::new(move |reads, entity| {
             let id = EntityRef::<E>::new(entity).map_err(refusal)?;
-            let mut rows = RowSet::new();
+            let owner = reads.output_owner(id)?;
+            let (tracked, inputs) = (reads.reads, reads.inputs);
+            let admit = move |table: TableId, id: EntityId| {
+                if id.table() != table || !inputs.layouts.contains_key(&table) {
+                    return Err(Unproduced::refused("undeclared key origin"));
+                }
+                tracked.borrow_mut().admit_origin(id)
+            };
+            let mut rows = RowSet::new(owner, &admit);
             let value = produce(reads, id, &mut rows)?;
             rows.finish(reads)?;
             let bytes = encode_column(&value).map_err(refusal)?.into_vec();
@@ -319,7 +327,8 @@ impl ProducerRegistry {
         let run = run.clone();
         let settlement = self.settlement.clone();
         let mut derived = DerivedDecl::tracked(aspect, move |reads, entity| {
-            let mut reads = ProducerReads::new(reads, &read, (name, entity));
+            let tracked = std::cell::RefCell::new(reads);
+            let mut reads = ProducerReads::new(&tracked, &read, (name, entity));
             settlement.confine(refusal, || run(&mut reads, entity))
         })
         .with_version(decl.version());
@@ -336,8 +345,26 @@ impl ProducerRegistry {
         }
         for target in decl.emitted() {
             if let Some(entity) = program.entity(target) {
-                derived = derived.emits(entity.table());
-                derived = derived.disclose_emissions();
+                let (key, wide) = entity
+                    .emission_key()
+                    .ok_or(Error::unsupported(name, "missing emission key"))?;
+                derived = derived.emits(entity.table()).emission_key(
+                    entity.table(),
+                    key.fingerprint,
+                    wide,
+                    key.life == worth_query_decl::KeyLife::Owner,
+                );
+                for field in entity.field_decls() {
+                    if let Some(bound) = field.linked_relation() {
+                        let link = program
+                            .parts()
+                            .relations
+                            .iter()
+                            .find(|r| r.name() == bound)
+                            .ok_or(Error::Undeclared { name: bound })?;
+                        derived = derived.emits_link(link.kind().get());
+                    }
+                }
                 if let Some(class) = entity.disclosure_owner() {
                     let layout = layouts
                         .get(&entity.table())

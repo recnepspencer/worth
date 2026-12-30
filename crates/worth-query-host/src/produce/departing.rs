@@ -1,25 +1,25 @@
 //! The row image owned by one terminal writer before replacement.
 use super::{refusal, ProducerReads};
 use crate::schema::EntityLayout;
-use worth_query_decl::{EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
 use worth_relational::{DepartingRow, EntityLineage, Unproduced};
-use worth_value::{InlineBytes, Value};
+use worth_value::Value;
 
 /// One prior slot. Its key is local to this subject and table. The entity
 /// and any disclosed lineage describe the old holder.
 // v2-guard: plain-data
-pub struct Departing<E: WorthEntity> {
-    key: InlineBytes,
+pub struct Departing<E: EmittedEntity> {
+    key: E::Key,
     pub entity: EntityRef<E>,
     pub lineage: Option<EntityLineage<EntityRef<E>>>,
     /// None for a field that another node derives.
     fields: Vec<Option<Option<Value>>>,
 }
 
-impl<E: WorthEntity> Departing<E> {
+impl<E: EmittedEntity> Departing<E> {
     /// Reuse this key to survive, or pass it to a split or merge.
-    pub fn key(&self) -> &[u8] {
-        self.key.as_bytes()
+    pub fn key(&self) -> &E::Key {
+        &self.key
     }
 
     /// Read a field supplied by the writer. Derived fields belong to other nodes.
@@ -38,7 +38,7 @@ impl ProducerReads<'_, '_, '_> {
     /// A merge also shows the slots only its source holds. A second
     /// evaluation sees the target's alone if the merged inputs consume or
     /// omit one. This never observes current-wave output.
-    pub fn departing<E: WorthEntity>(&mut self) -> Result<Vec<Departing<E>>, Unproduced> {
+    pub fn departing<E: EmittedEntity>(&mut self) -> Result<Vec<Departing<E>>, Unproduced> {
         let table = E::ENTITY.table();
         let layout = self
             .inputs
@@ -54,6 +54,7 @@ impl ProducerReads<'_, '_, '_> {
             .map(|(s, _)| s.aspect)
             .collect();
         self.reads
+            .borrow_mut()
             .departing(table, &aspects)?
             .into_iter()
             .map(|row| decode(layout, row))
@@ -61,7 +62,7 @@ impl ProducerReads<'_, '_, '_> {
     }
 }
 
-fn decode<E: WorthEntity>(
+fn decode<E: EmittedEntity>(
     layout: &EntityLayout,
     row: DepartingRow,
 ) -> Result<Departing<E>, Unproduced> {
@@ -80,7 +81,7 @@ fn decode<E: WorthEntity>(
         });
     }
     Ok(Departing {
-        key: row.key,
+        key: E::Key::decode_key(&row.key).map_err(refusal)?,
         entity,
         lineage,
         fields,
