@@ -3,7 +3,7 @@
 //! passes through, and the whole-branch reconcile that row may demand.
 
 use super::{tx::Tx, FieldReader};
-use crate::constraints::{check_stage, review_by_law, standing_work, FloorCheck, RuleRead};
+use crate::constraints::{check_stage, review_by_law, FloorCheck, RuleRead};
 use crate::lifecycle::Transition;
 use crate::schema::InvariantSetDigest;
 use crate::Error;
@@ -24,6 +24,7 @@ impl Tx {
     /// Rebuild from the current authored prefix on every checked stage.
     /// Every rule charges `work`, the ledger the settlement before it spent.
     pub fn check(&mut self, work: &Work) -> Result<(), Error> {
+        work.checkpoint()?;
         self.follow_written_edges()?;
         let changes = self.rows.changes()?;
         let edits = self.floor_edits()?;
@@ -108,7 +109,9 @@ impl Tx {
     /// of rows carrying the rule-set stamp `carried` (a merge's source, or
     /// the branch's own), and stamps the commit reconciled when it ran.
     pub fn reconcile(&mut self, carried: InvariantSetDigest) -> Result<(), Error> {
-        self.review(carried, &standing_work(self.base.worker_policy()))
+        self.prepare_with(self.base.worker_policy(), |tx, work| {
+            tx.review(carried, work)
+        })
     }
 
     /// [`reconcile`](Self::reconcile) for a preview: the rules charge `work`

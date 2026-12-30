@@ -75,3 +75,37 @@ verus_fn! {
         }
     }
 }
+
+verus_fn! {
+    /// Extend an ordered level. The prefix already includes its longest
+    /// child, so a shorter sibling adds nothing to the critical path.
+    pub(crate) fn parallel_span(prefix: u64, longest: u64, child: u64) -> (next: (u64, u64));
+    ensures {
+        next.1 == if child > longest { child } else { longest },
+        next.0 == super::ceiling::sum_of(prefix, (next.1 - longest) as u64),
+        child <= longest ==> next.0 == prefix,
+        longest <= prefix && prefix - longest + next.1 <= u64::MAX ==>
+            next.0 == prefix - longest + next.1,
+    }
+    body {
+        let high = if child > longest { child } else { longest };
+        (prefix.saturating_add(high - longest), high)
+    }
+}
+
+verus_fn! {
+    /// For either resource, a child may transiently ask for more than it
+    /// keeps. Check the exact sum even when the reported peak saturates.
+    pub(crate) fn adopt_peak(ceiling: Option<u64>, prior: u64, held: u64, asked: u64) -> (next: (u64, bool));
+    ensures {
+        next.1 <==> super::ceiling::caps(ceiling, held + asked),
+        next.0 >= prior,
+        next.0 == if prior >= held + asked { prior } else { super::ceiling::sum_of(held, asked) },
+        ceiling is Some && next.1 && prior <= ceiling->0 ==> next.0 <= ceiling->0,
+    }
+    body {
+        let demand = held.saturating_add(asked);
+        let peak = if demand > prior { demand } else { prior };
+        (peak, super::ceiling::fits_more(ceiling, held, asked))
+    }
+}

@@ -247,7 +247,9 @@ impl<'a, E, T> Cut<'a, E, T> {
         held_pins: &mut Vec<worth_store::BlobPin>,
         recheck: bool,
     ) -> Result<Result<Self, Vec<Details>>, Error> {
-        if !self.batch.has_pending_blobs() {
+        // The first blob sync is already irreversible. Cancellable cuts
+        // keep overlays private until the final check under the writer.
+        if !self.batch.has_pending_blobs() || self.batch.stop.is_some() {
             if !held_pins.is_empty() {
                 self.batch.attach_pins(std::mem::take(held_pins));
             }

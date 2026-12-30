@@ -121,7 +121,7 @@
     },
     {
       "id": "exec-root-issuers",
-      "match": {"kind": "reference", "names": ["issue_root_work", "scratch_work", "uncancellable_token", "unbounded_budget"]},
+      "match": {"kind": "reference", "names": ["issue_root_work", "uncancellable_token", "unbounded_budget"]},
       "allow": [
         {"crate": "worth-exec"},
         {"file": "crates/worth-query-host/src/compute/mod.rs"},
@@ -135,7 +135,7 @@
         {"file": "crates/worth-relational/src/view/causal.rs"},
         {"file": "crates/worth-signal/src/edge/mod.rs"}
       ],
-      "why": "issues root or scratch work, a never-cancelled token or an unbounded budget outside the platform owners that bound a request; a caller spends under the `&Work` the managed job or live read hands it, within a bounded budget, and the host re-exports none of these doors"
+      "why": "issues root work, a never-cancelled token or an unbounded budget outside the platform owners that bound a request; a caller spends under the `&Work` the managed job or live read hands it, within a bounded budget, and the host re-exports none of these doors"
     },
     {
       "id": "exec-pool-owner",

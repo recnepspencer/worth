@@ -108,6 +108,7 @@ impl AuthorizedDraft<'_> {
         settled: Option<Settlement>,
         work: &Work,
     ) -> Result<(Option<Settlement>, CheckedDraft), Error> {
+        work.checkpoint()?;
         let tx = self.tx;
         let mut settled = settled;
         let current = tx.rows.changes()?;

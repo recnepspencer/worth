@@ -1,6 +1,17 @@
 /- Assumptions & Code-Path Map
 
 System guarantees
+  ExecDeterminism.ordered_work_replay_deterministic equates aggregate
+  admission and the accepted ledger with a serial walk of any cost tree.
+  parallel_span and peak_bytes cover the ordered fold in
+  crates/worth-exec/src/work/replay.rs (Prefix::walk, Prefix::extend,
+  Work::replay_cost) and crates/worth-exec/src/kernel/latch.rs. The environment supplies
+  an eligible, dependency-validated record and no asynchronous stop.
+  Scope limits apply anew, loans come from Reading::of_meter. Natural
+  arithmetic excludes overflow (checked by Verus), recording caps,
+  unwinds and worker scheduling. The tree vectors in crates/worth-exec/tests/suite/exec_vectors.rs
+  witness exact, short and shifted prefixes. Mutants change span, peak,
+  the shifted prefix, scope admission and the accepted debit.
   Lending.lend_serial_equiv compares every prefix of arbitrary reservation
   trees under any speculative surplus to direct, per-grant serial charging.
   crates/worth-exec/src/work.rs::Work::lend and Attempt::holds_under use
@@ -684,3 +695,134 @@ def replay : List Nat → Bool
 theorem lend_vectors : lendVectors.all replay = true := by decide
 
 end Lending
+
+namespace ExecDeterminism
+open Lending
+
+/-- An ordered level is a binary fold of siblings in input order.
+    Sequence adds spans, even when the subtrees contain ordered levels. -/
+inductive Events where
+  | checkpoint
+  | debit (cost : Cost)
+  | loan (paid demand : Cost)
+  | scope (limit : Cost) (body : Events)
+  | join (parallel : Bool) (lhs rhs : Events)
+
+structure Totals where
+  paid : Cost
+  span : Nat
+  high : Cost
+  valid : Bool
+  deriving DecidableEq
+
+def combine (parallel : Bool) (l r : Totals) : Totals :=
+  ⟨add l.paid r.paid, if parallel then max l.span r.span else l.span + r.span,
+   peak l.high (add l.paid r.high), l.valid && r.valid⟩
+
+def summarize : Events → Totals
+  | .checkpoint => ⟨(0,0), 0, (0,0), true⟩
+  | .debit c => ⟨c, c.1, c, true⟩
+  | .loan c q => ⟨c, c.1, q, fits c q⟩
+  | .scope limit body =>
+    let s := summarize body
+    {s with valid := s.valid && fits s.high limit}
+  | .join par l r => combine par (summarize l) (summarize r)
+
+def holdsUnder (limit prior : Cost) (s : Totals) : Bool :=
+  s.valid && fits (add prior s.high) limit
+
+/-- Serial input order determines the debit. The tree alone determines
+    the critical path, independently of which workers evaluated it. -/
+def directLedger : Events → Cost × Nat
+  | .checkpoint => ((0,0),0)
+  | .debit c | .loan c _ => (c,c.1)
+  | .scope _ body => directLedger body
+  | .join par l r =>
+    let a := directLedger l
+    let b := directLedger r
+    (add a.1 b.1, if par then max a.2 b.2 else a.2 + b.2)
+
+theorem ledger_equiv (t : Events) :
+    ((summarize t).paid, (summarize t).span) = directLedger t := by
+  induction t with
+  | checkpoint | debit | loan => rfl
+  | scope _ _ ih => exact ih
+  | join _ _ _ il ir => simp only [directLedger, ← il, ← ir, summarize, combine]
+
+/-- Direct admission visits every demand at its serial prefix. Nested
+    limits start at zero, independently of the enclosing prefix. -/
+def serialFits (limit prior : Cost) : Events → Bool
+  | .checkpoint => fits prior limit
+  | .debit c => fits (add prior c) limit
+  | .loan c q => fits c q && fits (add prior q) limit
+  | .scope inner body => serialFits inner (0,0) body && serialFits limit prior body
+  | .join _ l r => serialFits limit prior l &&
+    serialFits limit (add prior (directLedger l).1) r
+
+theorem prefix_equiv (tree : Events) (limit prior : Cost) :
+    holdsUnder limit prior (summarize tree) = serialFits limit prior tree := by
+  induction tree generalizing limit prior with
+  | checkpoint | debit | loan => simp [summarize, holdsUnder, serialFits, add]
+  | scope inner body ih =>
+    rw [serialFits, ← ih, ← ih]
+    simp [holdsUnder, summarize, add, Bool.and_assoc, Bool.and_left_comm]
+  | join par l r il ir =>
+    rw [serialFits, ← il, ← ir, ← ledger_equiv l]
+    apply Bool.eq_iff_iff.mpr
+    simp [holdsUnder, summarize, combine, Lending.fits, peak, add]
+    constructor
+    · rintro ⟨⟨hl,hr⟩,h⟩
+      have bounds := of_decide_eq_true h
+      exact ⟨⟨hl, decide_eq_true (by omega)⟩, hr, decide_eq_true (by omega)⟩
+    · rintro ⟨⟨hl,h⟩,hr,h'⟩
+      have a := of_decide_eq_true h
+      have b := of_decide_eq_true h'
+      exact ⟨⟨hl,hr⟩, decide_eq_true (by omega)⟩
+
+/-- A miss preserves the prior ledger. A hit adds the whole debit once. -/
+def adoptLedger (prior : Cost × Nat) (fits : Bool) (debit : Cost × Nat) : Cost × Nat :=
+  if fits then (add prior.1 debit.1, prior.2 + debit.2) else prior
+
+theorem ordered_work_replay_deterministic (tree : Events) (limit : Cost) (prior : Cost × Nat) :
+    adoptLedger prior (holdsUnder limit prior.1 (summarize tree))
+      ((summarize tree).paid, (summarize tree).span) =
+    adoptLedger prior (serialFits limit prior.1 tree) (directLedger tree) := by
+  rw [prefix_equiv, ledger_equiv]
+
+theorem parallel_span (l r : Events) :
+    let s := summarize (.join true l r)
+    s.paid = add (summarize l).paid (summarize r).paid ∧
+    s.span = max (summarize l).span (summarize r).span := by
+  simp [summarize, combine]
+
+theorem peak_bytes (l r : Events) (prior cap : Nat) :
+    prior + (summarize (.join true l r)).high.2 ≤ cap ↔
+      prior + (summarize l).high.2 ≤ cap ∧
+      prior + (summarize l).paid.2 + (summarize r).high.2 ≤ cap := by
+  simp only [summarize, combine, peak, add]
+  omega
+
+-- Each row gives work cap, byte cap, prior bytes, two child spans,
+-- first bytes, loan spend, loan peak, then adoption and the final ledger.
+def treeVectors : List (List Nat) := [
+  [11,104,0,3,5,4,2,100,1,11,8,9],
+  [11,103,0,3,5,4,2,100,0,2,2,0],
+  [10,104,0,3,5,4,2,100,0,2,2,0],
+  [11,104,1,3,5,4,2,100,0,2,2,1],
+  [11,105,1,5,3,4,2,100,1,11,8,10],
+  [9,12,2,3,3,2,5,6,1,9,6,12]
+]
+
+def replayTree : List Nat → Bool
+  | [u,b,p,x,y,a,d,q,ok,w,s,m] =>
+    let level := Events.join true (.debit (x,a)) (.loan (y,d) (y,q))
+    let tree := Events.join false (.scope (8,104) level) (.join false .checkpoint (.debit (1,3)))
+    let t := summarize tree
+    let hit := holdsUnder (u,b) (2,p) t
+    let ledger := adoptLedger ((2,p),2) hit (t.paid,t.span)
+    let result := [if hit then 1 else 0, ledger.1.1, ledger.2, ledger.1.2]
+    decide (result = [ok,w,s,m])
+  | _ => false
+
+theorem lend_vectors : treeVectors.all replayTree = true := by decide
+end ExecDeterminism

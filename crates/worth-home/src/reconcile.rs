@@ -31,6 +31,7 @@ pub(super) fn fast_forward_reconciled(
     root: &DbRoot,
     from: worth_id::CommitId,
     carried: InvariantSetDigest,
+    limit: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
 ) -> Result<bool, Error> {
     let selected = root.commit(from)?;
     let drafts = (
@@ -39,12 +40,12 @@ pub(super) fn fast_forward_reconciled(
     );
     let floors = FloorCheck::Selected(&selected.snapshot.indexes);
     reconcile_by_law(
-        Transition::FastForward,
-        carried,
+        (Transition::FastForward, carried),
         schema,
         drafts,
         floors,
         root.worker_policy(),
+        limit,
     )
 }
 

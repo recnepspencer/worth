@@ -224,6 +224,7 @@ pub(super) fn land(
         Some(_) => return Err(worth_relational::Error::MergePlanChanged.into()),
     };
     let options = MergeOptions {
+        settlement: None,
         intent,
         proof,
         resolutions,

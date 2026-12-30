@@ -48,6 +48,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
 }
 
 fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement>, Error> {
+    work.checkpoint()?;
     let earlier = tx.standing_rehearsal()?;
     tx.refresh_written_gates()?;
     let schema = tx.schema.clone();
@@ -96,6 +97,9 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         &changes,
         &writers,
     )?;
+    if !canonical || tx.reference.gesture_of.is_some() {
+        state.costs = Some(Default::default());
+    }
     if let Some(earlier) = &earlier {
         earlier.offer(&mut state, &authored)?;
     }
@@ -146,6 +150,7 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     stages.reseed(&mut ready, &schema, preview)?;
 
     loop {
+        work.checkpoint()?;
         let mut publication = Publication {
             tx,
             names: &mut names,

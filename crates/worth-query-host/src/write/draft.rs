@@ -53,6 +53,16 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
+    /// Narrow this action's settlement budget and observe cancellation
+    /// through WAL admission. After admission the receipt is binding.
+    pub fn limit_settlement(
+        &mut self,
+        budget: worth_exec::ExecutionBudget,
+        stop: worth_exec::CancellationToken,
+    ) {
+        self.inner.tx.limit_settlement(budget, stop);
+    }
+
     /// Reborrow the same transaction and write log with the original action's rights.
     #[inline]
     pub fn part<M: worth_query_decl::WorthPart>(&mut self) -> Draft<'_, M, A>

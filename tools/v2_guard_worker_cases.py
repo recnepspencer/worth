@@ -8,7 +8,7 @@ CAP = "literal worker cap"
 WORKER_CASES = [
     ("serial Home default", CONFIG, "ExecutionRequestPolicy::host_default()",
      "ExecutionRequestPolicy::Serial", SERIAL),
-    ("serial outside scratch_work", "crates/worth-exec/src/work.rs", "\nuse ",
+    ("serial request bypass", "crates/worth-exec/src/work.rs", "\nuse ",
      "\nfn bypass() { let _ = worth_exec::ExecutionRequestPolicy :: Serial; }\nuse ", SERIAL),
     ("grouped serial import", ORDERED, "\nuse ",
      "\nuse worth_exec::ExecutionRequestPolicy::{Automatic, Serial};\nuse ", SERIAL),

@@ -63,6 +63,8 @@ pub struct DerivedState {
     pub(crate) unowned_rows: bool,
     /// Targets declared, forgotten or settled since the last capture.
     pub(crate) changed_targets: TargetSet,
+    /// Only unpublished answers and gesture frames owe a callback debit.
+    pub(crate) costs: Option<BTreeMap<Target, Option<worth_exec::CostRecord>>>,
     /// Nodes forgotten since the ready set last looked.
     pub(crate) departed: Vec<NodeId>,
     /// In-flight parent -> child membership and child -> emitted rows caches
@@ -93,6 +95,7 @@ impl DerivedState {
             settled_head: None,
             unowned_rows: false,
             changed_targets: Default::default(),
+            costs: None,
             departed: Vec::new(),
             prior_children: Default::default(),
             prior_rows: Default::default(),
@@ -158,7 +161,7 @@ impl DerivedState {
                 };
                 if let Some(records) = wave {
                     for (node, work) in records {
-                        if let WaveWork::Executed(probes) = work {
+                        if let Some(probes) = &work.probes {
                             executed(*node, probes);
                         }
                     }
@@ -303,7 +306,6 @@ impl DerivedState {
             } else {
                 reader.evaluate(&producer, spec)?
             };
-            probes.charges = reads.take_charges();
             Ok((value, probes))
         });
         let compute = bound.clone();

@@ -50,6 +50,7 @@ pub(super) struct Batch {
     /// Whether `steps` begins with the open's deferred incarnation.
     opening: bool,
     floor: i64,
+    pub(super) stop: Option<worth_exec::CancellationToken>,
 }
 impl Batch {
     pub(super) fn new(home: &Home, writer: &Writer, maintenance: bool) -> Result<Self, Error> {
@@ -71,6 +72,7 @@ impl Batch {
             reply: Default::default(),
             opening: false,
             floor: i64::MIN,
+            stop: None,
         };
         if writer.opening.is_some() {
             batch.open(home)?;
@@ -144,6 +146,7 @@ impl Batch {
             self.maintenance,
             prepared.staged.touches_home(),
         )?;
+        prepared.validity.check_stop()?;
         let gates = action
             .and_then(|a| a.prepared.gate_fence())
             .or(prepared.validity.gates.as_deref());
@@ -191,6 +194,7 @@ impl Batch {
             (next, at),
             (bytes, prepared.named),
         )?;
+        self.stop = prepared.validity.stop;
         self.floor = clock;
         Ok(Some(Change {
             head,
@@ -304,11 +308,6 @@ impl Batch {
         wakes: &mut Vec<worth_signal::Wakes>,
     ) -> Result<(), Failure> {
         let store = home.store();
-        if self.has_pending_blobs() {
-            let (overlays, spills) = self.take_pending_blobs();
-            let pins = flush_blobs_for_cut(home, &overlays, &spills).map_err(Failure::Rejected)?;
-            self.pins.extend(pins);
-        }
         // The encoded records move into the log: a chunked one is never copied.
         let records = self
             .steps
@@ -320,6 +319,16 @@ impl Batch {
         } else {
             worth_store::AdmissionClass::Normal
         };
+        // Final admission fence. From here on only the store may decide
+        // rejection, uncertainty or success. A later stop cannot retract it.
+        if let Some(stop) = self.stop.as_ref().and_then(|token| token.stopped()) {
+            return Err(Failure::Rejected(stop.into()));
+        }
+        if self.has_pending_blobs() {
+            let (overlays, spills) = self.take_pending_blobs();
+            let pins = flush_blobs_for_cut(home, &overlays, &spills).map_err(Failure::Rejected)?;
+            self.pins.extend(pins);
+        }
         let appended = match store.assign_owned_with_blobs(
             records,
             self.charges.as_deref().unwrap_or_default(),
