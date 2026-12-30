@@ -224,6 +224,20 @@ impl FieldDecl {
         }
     }
 
+    /// Refuses a field a fold cannot read as one value every row stores.
+    /// An unset optional has no value and a set stores one per member, so
+    /// a reader denied the field could tell either from its answer.
+    pub(crate) const fn admit_fold_input(&self) {
+        assert!(
+            !self.shape.is_optional(),
+            "a fold input must be non-optional"
+        );
+        assert!(
+            self.members.is_none(),
+            "a fold input must not be an additive set"
+        );
+    }
+
     /// How an additive-set field splits into members, when it is one.
     pub const fn members(&self) -> Option<SetMembers> {
         self.members

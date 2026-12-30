@@ -71,6 +71,15 @@ WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
 FOLD_INPUTS = (
+    "crates/worth-macros/src/fold.rs",
+    "crates/worth-query-decl/src/fold.rs",
+    "crates/worth-query-host/src/kernel/fold.rs",
+    "crates/worth-query-host/src/read/memo/fold.rs",
+    "crates/worth-query-host/src/produce/fold.rs",
+    "crates/worth-query-host/src/schema/fold.rs",
+    "crates/worth-query-host/src/live/relation_fold.rs",
+    "crates/worth-query-host/tests/suite/stockroom/kits.rs",
+    "crates/worth-relational/src/schema/producer_reads/fold.rs",
     "crates/worth-value/src/summary/fold.rs",
     "crates/worth-relational/src/relation_fold.rs",
     "crates/worth-relational/src/kernel/relation_fold.rs",
@@ -553,6 +562,8 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_kernel or touches(changed, read) or ((ranked or split) and name == "relational")
              or (policy and name == "authz")
              or (name == "query_host" and touches(changed, PRODUCER_READ_INPUTS))]
+    if "query_host" not in verus and touches(changed, FOLD_INPUTS):
+        verus.append("query_host")
     if "relational" not in verus and touches(changed, FOLD_INPUTS):
         verus.append("relational")
     if "exact_sum" not in verus and "crates/worth-value/src/summary.rs" in changed:

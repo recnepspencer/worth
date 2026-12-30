@@ -22,6 +22,7 @@ mod genesis;
 mod grant_rows;
 mod integrity;
 mod laws;
+pub(crate) use laws::check_folded_edges;
 mod links;
 mod membership;
 mod moved;

@@ -40,8 +40,8 @@ pub use access::{IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource
 pub use assembled::{Direction, ProgramDecl};
 pub use face::{Behind, FaceOf};
 pub use kind::{
-    Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
-    Reach, Record, Reduction, Relation, Rule, Settled,
+    Action, Effect, Entity, Fold, Index, Naming, Observed, PairProducer, PathProducer, Producer,
+    Query, Reach, Record, Reduction, Relation, Rule, Settled,
 };
 pub use listed::{Contains, Declares, ListedIn, Listing, Member, PartAt, Place};
 pub use parts::ProgramParts;

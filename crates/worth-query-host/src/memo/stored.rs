@@ -209,8 +209,8 @@ pub(crate) fn standing_under(
     program: &ProgramDecl,
     page_size: NonZeroU32,
 ) -> impl Fn(&StoredCell) -> MemoStanding + '_ {
-    let generations: BTreeSet<_> = (program.parts().producers.iter())
-        .map(|decl| generation(program, *decl, page_size))
+    let generations: BTreeSet<_> = recipes(program)
+        .map(|decl| generation(program, decl, page_size))
         .collect();
     move |row| {
         worth_relational::memo_standing(
@@ -224,8 +224,18 @@ pub(crate) fn standing_under(
 
 /// The producer `program` declares as `name`.
 pub(crate) fn producer(program: &ProgramDecl, name: &str) -> Option<ProducerDecl> {
-    let mut producers = program.parts().producers.iter();
-    producers.find(|p| p.name() == name).copied()
+    recipes(program).find(|p| p.name() == name)
+}
+
+fn recipes(program: &ProgramDecl) -> impl Iterator<Item = ProducerDecl> + '_ {
+    let parts = program.parts();
+    parts.producers.iter().copied().chain(
+        parts
+            .folds
+            .iter()
+            .filter(|f| !matches!(f.mode(), worth_query_decl::FoldMode::Releases { .. }))
+            .map(|f| f.producer()),
+    )
 }
 
 /// The declaration of `program` an observation of `source` names.

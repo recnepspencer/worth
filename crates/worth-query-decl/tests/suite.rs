@@ -25,6 +25,7 @@ mod suite {
     mod expression_filters;
     mod field_indexes;
     mod field_types;
+    mod fold_inputs;
     mod follow_paths;
     mod formula_assembly;
     mod gate_subject_identity;

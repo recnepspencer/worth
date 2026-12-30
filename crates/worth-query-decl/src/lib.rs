@@ -53,6 +53,8 @@ mod decl;
 mod error;
 mod field;
 mod filter;
+mod fold;
+pub use fold::{FoldDecl, FoldSubject, ReaderFold, ReleasedFold, WorthFold};
 mod group;
 pub use group::{
     ComponentDecl, ComponentEnd, ComponentJoin, ComponentRef, GroupDecl, GroupField, GroupKey,
@@ -128,10 +130,10 @@ pub use pending::{
 };
 pub use program::{
     Action, Behind, Contains, Declares, Departures, DetailField, DetailOf, DetailPayload, Detailed,
-    Direction, Disputes, EarlierPresence, Effect, EndRef, Entity, EvaluatesField, FaceOf, Includes,
-    Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming, NoDetail,
-    Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place, Probes,
-    ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    Direction, Disputes, EarlierPresence, Effect, EndRef, Entity, EvaluatesField, FaceOf, Fold,
+    Includes, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing, Member, Naming,
+    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl, PathProducer, Place,
+    Probes, ProbesEarlier, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
     QueryAccessPlan, QueryBound, QuerySource, Ranked, Reach, Reaches, ReadAt, ReadSlot,
     ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames,
     ReadsOutgoing, ReadsPredecessor, ReadsPresence, ReadsReduction, Record, Reduction, Relation,
@@ -154,20 +156,21 @@ pub use worth_authz::{
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthComponents, WorthGroup, WorthKey, WorthManagedIndex, WorthMultikeyIndex,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
-    WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection, WorthQuery, WorthReach,
-    WorthReads, WorthRecord, WorthReduction, WorthReferenceGate, WorthSchema, WorthSettledRow,
+    WorthBranch, WorthComponents, WorthFold, WorthGroup, WorthKey, WorthManagedIndex,
+    WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer, WorthProjection,
+    WorthQuery, WorthReach, WorthReads, WorthRecord, WorthReduction, WorthReferenceGate,
+    WorthSchema, WorthSettledRow,
 };
 /// The refusal of a column or key codec, as [`WorthBinaryValue`] impls name it.
 pub use worth_value::Error as ValueError;
 pub use worth_value::{
     decode_admitted, decode_evolved, decode_key, encode_column, encode_key, summary_wire_bound,
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, ColumnReader, ColumnWriter, Decimal,
-    DecodeBudget, DeleteRule, ExactSum, FoldDisclosure, FoldLaw, FoldMode, Footprint, GraphLaw,
-    KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId, RankedFootprint,
-    Reduced, References, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp, TypeFingerprint,
-    Value, ValueKind, WorthBinaryValue, WorthSummary,
+    DecodeBudget, DeleteRule, ExactSum, FoldDisclosure, FoldLaw, FoldMode, FoldTypes, Footprint,
+    GraphLaw, KeyReader, KeyWriter, MergeLaw, OpaqueLayout, OrderedKey, PersistentNameId,
+    RankedFootprint, Reduced, References, SchemaDescriptor, SecretEnvelope, SecretField, Timestamp,
+    TypeFingerprint, Value, ValueKind, WorthBinaryValue, WorthSummary,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

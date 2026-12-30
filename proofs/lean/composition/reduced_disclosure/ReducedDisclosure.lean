@@ -5,17 +5,18 @@ owner and every declared field in that placement, never a query on members.
 Cost counts invocations of the tree reader. Policy derivation, branch
 fencing, failure inside a permitted read and host scheduling are outside
 this value-level contract. We assume no independent per-member denial.
-Fold composition. crates/worth-relational/src/relation_fold.rs::settle
-receives an authorized key or absence. Discovery::scan drops hidden keys
-and ORs the denial bit. evaluate absorbs unreadable operands. We model the
-root answer and its wake under changes to hidden lines with arbitrary
-contributions. Release uses a sum witness and compares only projected
+Fold composition. crates/worth-relational/src/relation_fold.rs::settle is
+the one driver, and its read door answers a hidden root as undisclosed.
+RelationFold::admit drops hidden targets and lines and ORs the denial bit.
+FoldEvidence::apply absorbs unreadable operands. We model the root
+answer and its wake under changes to hidden lines with arbitrary contributions. Release uses a sum witness and compares only projected
 answers. The trusted placement, projection and pure law are assumptions.
 Excluded: host authorization, persistence, scheduling and time. Mutants
 drop denials, disclose hidden presence or count, reveal a key or skip access.
 Rust witnesses:
   crates/worth-relational/tests/suite/relation_fold.rs::hidden_targets_convey_only_the_declared_result
   crates/worth-relational/tests/suite/relation_fold.rs::denied_node_or_line_absorbs_upward_even_through_zero_weight
+  crates/worth-query-host/tests/suite/stockroom/kits.rs::hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone
   crates/worth-relational/tests/suite/reduced_disclosure.rs::hidden_members_change_neither_the_answer_nor_tree_access.
 -/
 import Reduction

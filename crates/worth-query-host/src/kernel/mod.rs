@@ -21,6 +21,8 @@ mod child_cutoff;
 pub(crate) use child_cutoff::{child_cutoff, retain_answer, Cut, Retention};
 mod display;
 pub(crate) use display::{can_carry, can_serve, same_question};
+mod fold;
+pub(crate) use fold::{fold_installed, fold_notify, fold_save};
 mod frozen;
 mod pacer_kernel;
 mod review;

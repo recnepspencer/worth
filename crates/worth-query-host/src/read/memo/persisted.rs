@@ -31,7 +31,7 @@ const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
 /// does not keep the home open; once the home is dropped or closing, every
 /// write is refused as closed.
 pub struct MemoWriter<P> {
-    core: Weak<Core>,
+    pub(super) core: Weak<Core>,
     _program: PhantomData<fn(P) -> P>,
 }
 

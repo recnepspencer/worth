@@ -50,7 +50,7 @@ pub(crate) use producer_reads::{
     Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
     RowStore, Standing, StoredDerivedOutput, Terminal,
 };
-pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
+pub use producer_reads::{DerivedReads, EmittedEndpoint, FoldLine, FoldNode, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
 pub use worth_schema::{
     ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs, ChangedRow,

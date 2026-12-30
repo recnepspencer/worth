@@ -44,7 +44,7 @@ mod pages;
 mod reader;
 mod readings;
 mod relation_fold;
-pub use relation_fold::{FoldEvidence, FoldLine, FoldNode, RelationFold};
+pub use relation_fold::{FoldEvidence, RelationFold};
 mod selection;
 pub use selection::FieldSelection;
 mod regions;
@@ -96,13 +96,13 @@ pub use schedule::{schedule_key, schedules_range, Definition, ScheduleSpec};
 pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
     ChangedRow, CheckReads, ComponentInputs, DependencyStep, DerivedDecl, DerivedOutput,
-    DerivedReads, EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl,
-    GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl,
-    InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest, LinkInputs, LinkedInput,
-    LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem,
-    OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove, RelationDecl,
-    RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel, StandingField,
-    TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    DerivedReads, EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FoldLine, FoldNode,
+    FollowHop, GateDecl, GateLanding, GateRefusal, GroupInputs, IndexDecl, InvariantChanges,
+    InvariantDecl, InvariantFollow, InvariantRefusal, InvariantScope, InvariantSetDigest,
+    LinkInputs, LinkedInput, LinkedTarget, ManualField, ManualSides, MergeLaw, NamingScheme,
+    Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs, PolicyGate, Reach, RefMove,
+    RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder, ScopedRow, SplitLabel,
+    StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
 };
 pub use schema::{ReductionPlan, ReductionSource};
 pub use schema::{RelationEnds, SettlementStats};

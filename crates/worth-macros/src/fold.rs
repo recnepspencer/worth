@@ -1,0 +1,122 @@
+//! Bind projections to the schema's placed field handles, including their owners.
+use crate::attr::Attrs;
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
+use syn::{DeriveInput, Error, Path, Result};
+
+pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
+    let ty = &input.ident;
+    if !crate::fields::named_fields(&input, "fold")?.is_empty() {
+        return Err(Error::new(ty.span(), "a fold is a unit struct"));
+    }
+    let mut attrs = Attrs::parse(&input.attrs, ty.span())?;
+    let name = attrs.name("fold", "stock.kit_mass")?;
+    let version = attrs.version()?;
+    let along = attrs.required("along", "a fold")?.path()?.clone();
+    let summary = attrs.required("summary", "a fold")?.path()?.clone();
+    let node = attrs.required("node", "a fold")?.names()?;
+    let edge = attrs
+        .take("edge")?
+        .map(|e| e.names())
+        .transpose()?
+        .unwrap_or_default();
+    let releases = attrs.take("releases")?;
+    let withheld = attrs.take("withheld_targets")?;
+    attrs
+        .finish("fold, version, along, node(..), edge(..), summary, withheld_targets, releases")?;
+    if releases.is_some() && withheld.is_some() {
+        return Err(Error::new(
+            ty.span(),
+            "releases and withheld_targets are mutually exclusive",
+        ));
+    }
+    let (audience, mode) = match releases.or(withheld) {
+        Some(entry) => {
+            let reason = entry.str()?;
+            if reason.trim().is_empty() {
+                return Err(Error::new(
+                    entry.span(),
+                    "fold disclosure needs a nonempty reason",
+                ));
+            }
+            if entry.key() == "releases" {
+                (quote!(ReleasedFold), quote!(Releases { reason: #reason }))
+            } else {
+                (
+                    quote!(ReaderFold),
+                    quote!(WithheldTargets { reason: #reason }),
+                )
+            }
+        }
+        None => (quote!(ReaderFold), quote!(Default)),
+    };
+    let node_ty = format_ident!("{ty}Node");
+    let edge_ty = format_ident!("{ty}Edge");
+    let subject = quote!(<#along as ::worth_query_decl::WorthRelation>::From);
+    let (nodes, read_node) = projection(&input.vis, &node_ty, subject, &node)?;
+    let (edges, read_edge) = projection(&input.vis, &edge_ty, quote!(#along), &edge)?;
+    let node_inputs = inputs(&node);
+    let edge_inputs = inputs(&edge);
+    Ok(quote! {
+        #nodes
+        #edges
+        impl ::worth_query_decl::FoldTypes for #ty {
+            type Node = #node_ty;
+            type Edge = #edge_ty;
+            type Summary = #summary;
+        }
+        impl ::worth_query_decl::FoldDisclosure for #ty {
+            const MODE: ::worth_query_decl::FoldMode = ::worth_query_decl::FoldMode::#mode;
+        }
+        impl ::worth_query_decl::WorthFold for #ty {
+            type Along = #along;
+            type Audience = ::worth_query_decl::#audience;
+            const FOLD: ::worth_query_decl::FoldDecl = ::worth_query_decl::FoldDecl::new::<Self>(
+                #name, #version, &[#(#node_inputs),*], &[#(#edge_inputs),*]);
+            fn project_node(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
+            fn project_edge(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
+        }
+        const _: ::worth_query_decl::FoldDecl = <#ty as ::worth_query_decl::WorthFold>::FOLD;
+    })
+}
+
+/// Each field's position, refused at the field itself when a fold cannot
+/// read it.
+fn inputs(fields: &[Path]) -> Vec<TokenStream> {
+    fields
+        .iter()
+        .map(|field| quote_spanned!(field.span()=> #field.fold_input()))
+        .collect()
+}
+
+fn projection(
+    vis: &syn::Visibility,
+    ty: &syn::Ident,
+    row: TokenStream,
+    fields: &[Path],
+) -> Result<(TokenStream, TokenStream)> {
+    let mut names = Vec::new();
+    let mut types = Vec::new();
+    for path in fields {
+        let field = &path
+            .segments
+            .last()
+            .ok_or_else(|| Error::new(ty.span(), "missing field"))?
+            .ident;
+        names.push(format_ident!("{}", field.to_string().to_lowercase()));
+        types.push(quote!(<#row as ::worth_query_decl::GroupField<{#path.position()}>>::Value));
+    }
+    Ok((
+        quote! {
+            #(const _: ::worth_query_decl::FieldRef<#row, #types, {#fields.position()}> = #fields;)*
+            #vis struct #ty { #(pub #names: #types,)* }
+        },
+        quote! {
+            let [#(#names),*] = values else {
+                return ::core::result::Result::Err(::worth_query_decl::Error::InvalidDeclaration { item: "fold".into(), reason: "wrong projection width".into() });
+            };
+            ::core::result::Result::Ok(#ty { #(#names: <#types as ::worth_query_decl::FieldType>::read_slot((#names.kind() == <#types as ::worth_query_decl::FieldType>::SHAPE.kind()).then_some(#names),#fields.name())?,)* })
+        },
+    ))
+}

@@ -1,0 +1,23 @@
+error[E0080]: evaluation panicked: a fold requires an acyclic relation
+  --> tests/suite/ui/fold_along_cyclic_relation.rs:11:10
+   |
+11 | #[derive(WorthFold)]
+   |          ^^^^^^^^^ evaluation of `<Mass as worth_query_decl::WorthFold>::FOLD` failed inside this call
+   |
+note: inside `FoldDecl::new::<Mass>`
+  --> $RUST/core/src/panic.rs
+   |
+   = note: the failure occurred here
+   |
+  ::: src/fold.rs
+   |
+   |         assert!(acyclic, "a fold requires an acyclic relation");
+   |         ------------------------------------------------------- in this macro invocation
+
+note: erroneous constant encountered
+  --> tests/suite/ui/fold_along_cyclic_relation.rs:11:10
+   |
+11 | #[derive(WorthFold)]
+   |          ^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
