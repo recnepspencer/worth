@@ -86,25 +86,19 @@ registered declarations once each. Check `Direction::Outgoing` separately.
 A self-relation participates in both lists.
 
 Fresh unkeyed IDs come from `worth-relational/src/commit/birth.rs`.
-Each operation reserves one run per table and scope across the Home.
-Forks, undo lines and gestures share the sequence. Opening or canceling
-an empty gesture cannot move it. Adopting a gesture preserves the IDs
-it received, independent of the branch number. An authored
-child can be a blind write target, so its private owner is excluded.
-Emissions have a disclosure owner, and ranked callback subjects also use
-the writer and its local ordinal. A rehearsal keeps the operation's
-reservations. Publication and recovery take the maximum run for each
-partition, including after undo. A branch number, parent digest, branch clock
-or global transaction nonce would make these IDs sensitive to unrelated
-writes.
-Explicit keys and imported identities keep their own correspondence rules.
+Each operation reserves one run per named branch, committing principal,
+table and disclosure scope. The built-in MAIN has a reserved key. Named
+forks use the immutable label recorded when the fork opens. Deleting and
+recreating the same name resumes its earlier high water. A gesture inherits
+its parent's key. Internal unnamed forks share a separate key. System work
+without an account principal has its own actor coordinate.
 
-The partition is fixed when a handle is issued. Separate private births
-from public ones by scope when they share an authored table. A later
-entity grant cannot retroactively partition two otherwise identical
-unkeyed creations. A birth on another branch in that same partition
-advances the sequence even if the branch is later discarded.
-A discarded draft may consume a reservation until the Home closes.
+An authored child can be a blind write target, so its private owner is
+excluded. Emissions also partition by disclosure owner. Ranked callback
+subjects use the writer and its local ordinal. A rehearsal keeps the
+operation's reservations. Publication and recovery take the maximum run
+per partition, including after undo. Explicit keys and imported identities
+keep their own correspondence rules.
 
 Use `draft.insert_class_child_keyed(owner, b"param/w", row)?` for a named
 occurrence. `worth-relational/src/rows/graph.rs::class_child_id` derives its ID from
@@ -625,6 +619,13 @@ disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a
 branch of its own.
+
+For identical public creation inputs, a private branch allocation, a
+withheld field edit, or births on another named branch, by another
+principal or in another scope cannot change the next fresh handle.
+A writer's own abandoned draft or canceled gesture can consume a
+reservation on that same named branch, table and scope. A later grant
+cannot retroactively separate otherwise identical unkeyed creations.
 
 `Session::expected_sharing` needs `Enter` too. Its token neither prints nor
 compares, so holding one tells nothing. Only a holder of `Enter` and `Delete`

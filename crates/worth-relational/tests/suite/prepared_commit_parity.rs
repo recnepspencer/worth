@@ -163,7 +163,7 @@ impl World {
 fn prepared_commit_bytes_match_standard_logged_delta_and_digest() {
     let world = World::new();
     let samples = &[(15, "alpha"), (5, "beta"), (42, "gamma")];
-    let operation = worth_relational::TxNonce::new(1);
+    let operation = worth_relational::TxNonce::new(1, [0; 32]);
     let p_a = world.seal_members(&world.genesis, operation.clone(), samples);
     let p_b = world.seal_members(&world.genesis, operation, samples);
 
@@ -214,7 +214,7 @@ fn preserved_settlement_indexes_match_replayed_indexes_across_all_index_kinds() 
     let world = World::new();
     let prepared = world.seal_members(
         &world.genesis,
-        worth_relational::TxNonce::new(1),
+        worth_relational::TxNonce::new(1, [0; 32]),
         &[(20, "needle"), (7, "other"), (35, "needle")],
     );
     let (delta, sealed_snap) = prepared

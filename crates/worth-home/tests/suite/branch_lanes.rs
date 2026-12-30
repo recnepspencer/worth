@@ -288,14 +288,20 @@ fn reverse_publication_then_undo_and_recovery_never_reuses_a_birth() {
 }
 
 #[test]
-fn forks_and_adoptions_share_one_birth_sequence_across_crash_recovery() {
+fn merged_fork_and_adopted_births_stay_distinct_across_crash_recovery() {
     use super::fixture::label;
-    let expected = commit_many(&open(&RamDisk::new(), schema(), &clock()), MAIN, "same", 4);
+    let expected = commit_many(&open(&RamDisk::new(), schema(), &clock()), MAIN, "same", 3);
     for checkpoint in [false, true] {
         let disk = RamDisk::new();
         let (first, second) = {
             let home = open(&disk, schema(), &clock());
-            let side = fork(&home, DurabilityPolicy::PowerLossDurable);
+            let side = home
+                .fork(
+                    MAIN,
+                    DurabilityPolicy::PowerLossDurable,
+                    ForkNote::Name("side".into()),
+                )
+                .unwrap();
             // Overlap the drafts and land in reverse reservation order.
             let mut a = home.begin(MAIN, None).unwrap();
             let mut b = home.begin(side, None).unwrap();
@@ -325,7 +331,39 @@ fn forks_and_adoptions_share_one_birth_sequence_across_crash_recovery() {
         disk.crash();
         let home = open(&disk, schema(), &clock());
         let fourth = on(&home, MAIN, "same-3");
-        assert_eq!([first, second, third, fourth].as_slice(), expected);
-        assert!(holds(&home, MAIN, &expected));
+        // The named side consumes no MAIN reservation. Adoption does.
+        assert_eq!([first, third, fourth].as_slice(), expected);
+        assert!(!expected.contains(&second));
+        assert!(holds(&home, MAIN, &[first, second, third, fourth]));
     }
+}
+
+#[test]
+fn nested_gestures_inherit_the_named_root_even_after_unrelated_forks() {
+    let birth = |nested| {
+        let home = open(&RamDisk::new(), schema(), &clock());
+        if nested {
+            let _other = fork(&home, DurabilityPolicy::MemoryOnly);
+        }
+        let side = home
+            .fork(
+                MAIN,
+                DurabilityPolicy::PowerLossDurable,
+                ForkNote::Name("design".into()),
+            )
+            .unwrap();
+        if !nested {
+            return on(&home, side, "part");
+        }
+        let outer = home.begin_gesture(side, None).unwrap();
+        let inner = home.begin_gesture(outer, None).unwrap();
+        let row = on(&home, inner, "part");
+        home.adopt_gesture(inner, ReplayActor::System, None)
+            .unwrap();
+        home.adopt_gesture(outer, ReplayActor::System, None)
+            .unwrap();
+        assert!(holds(&home, side, &[row]));
+        row
+    };
+    assert_eq!(birth(false), birth(true));
 }

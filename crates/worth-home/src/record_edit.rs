@@ -269,6 +269,32 @@ impl<'a> Records<'a> {
         }
     }
 
+    /// Labels are immutable from fork through deletion. A gesture has
+    /// no label of its own. Resolve its parent on the opening root.
+    pub(super) fn birth_branch(&self, branch: BranchId) -> Result<[u8; 32], Error> {
+        let mut parent = branch;
+        while let Some(outer) = self.root.reference(parent)?.gesture_of {
+            // A gesture always opens after its parent. Reject a corrupt
+            // cycle before following it back through the registry.
+            if outer >= parent {
+                return Err(Error::Corrupt("gesture ancestry"));
+            }
+            parent = outer;
+        }
+        if parent == worth_relational::MAIN {
+            return Ok([0; 32]);
+        }
+        let row = self.get(LABEL, &parent.get().to_le_bytes())?;
+        let Some(row) = row else {
+            // Internal unnamed forks have no stable individual name.
+            return Ok(worth_id::derive(worth_id::Domain::Name, &[b"unnamed"]));
+        };
+        Ok(worth_id::derive(
+            worth_id::Domain::Name,
+            &[LABEL.as_bytes(), label(&row)?.as_bytes()],
+        ))
+    }
+
     pub(super) fn get(&self, space: &str, key: &[u8]) -> Result<Option<Vec<Value>>, Error> {
         let address = keyed_record_key(space, key);
         let row = match self.writes.iter().rev().find(|write| write.key == address) {

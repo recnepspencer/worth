@@ -82,19 +82,24 @@ fn sweep(
 #[test]
 fn a_change_beyond_the_first_page_of_a_comparison_still_moves_its_reading() {
     let (home, s) = assembly(workers(0));
-    let mut ids = edit(&s, |d| {
-        (0..64)
+    // Consecutive runs can land in either identity order. Put a full
+    // page of changed rows before the watched rows by construction.
+    let mut earlier = edit(&s, |d| {
+        (0..IMPORT + 64)
             .map(|_| d.insert(solid(50., 9)))
             .collect::<Result<Vec<_>, _>>()
     });
-    ids.sort_unstable();
+    earlier.sort_unstable();
+    let ids = earlier.split_off(IMPORT);
     assert_eq!(sweep(&home, &s, &ids).len(), 64);
     let edited = [ids[0], ids[31], ids[63]];
-    let imported = import(&s, IMPORT, |d| {
-        (edited.iter()).try_for_each(|&id| d.set(id, Solid::HEIGHT, 8))
+    import(&s, IMPORT, |d| {
+        earlier
+            .iter()
+            .chain(&edited)
+            .try_for_each(|&id| d.set(id, Solid::HEIGHT, 8))
     });
-    // A comparison walks rows in identity order.
-    let ahead = imported.iter().filter(|id| **id < ids[63]).count();
+    let ahead = earlier.iter().filter(|id| **id < ids[63]).count();
     assert!(ahead > 4_096, "only {ahead} changes precede the last edit");
     assert_eq!(sweep(&home, &s, &ids), edited);
     assert!(sweep(&home, &s, &ids).is_empty());

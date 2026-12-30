@@ -1,5 +1,5 @@
-//! Branch numbers and transaction stamps reflect private history. Every
-//! branch in the Home draws from the same disclosure partition.
+//! Branch numbers and transaction stamps reflect private history. Only
+//! the name, principal and scope select a run within a table and owner.
 //! The caller supplies the two high waters for the same partition. Hashing
 //! the resulting coordinates and storing the row are outside this kernel.
 #[cfg(verus_keep_ghost)]
@@ -15,16 +15,19 @@ verus_items! {
 }
 
 verus_fn! {
-    /// The reserved slot in the Home key must be zero for every branch.
-    /// The slot seed uses exactly the same key as the durable counter.
+    /// Coordinate equality for all inputs gives both non-interference
+    /// under private stamp changes and separation on each coordinate.
     pub(crate) fn birth_partition(
-        _branch: u64, _stamp: TransactionStamp, scope: u64,
-    ) -> (partition: (u64, u64));
+        _branch: u64, _stamp: TransactionStamp,
+        branch_key: [u8; 32], actor_key: Option<u128>, scope: u64,
+    ) -> (partition: ([u8; 32], Option<u128>, u64));
     ensures {
-        partition.0 == 0 && partition.1 == scope,
+        partition.0 == branch_key,
+        partition.1 == actor_key,
+        partition.2 == scope,
     }
     body {
-        (0, scope)
+        (branch_key, actor_key, scope)
     }
 }
 

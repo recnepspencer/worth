@@ -76,7 +76,7 @@ impl World {
             root.clone(),
             MAIN,
             actor,
-            (&pass, worth_relational::TxNonce::new(nonce)),
+            (&pass, worth_relational::TxNonce::new(nonce, [0; 32])),
             (holder, &self.pins),
         )
         .unwrap()

@@ -175,7 +175,7 @@ fn finish_cut(policy: ExecutionRequestPolicy, schedule: Schedule, same_plank: bo
             root,
             MAIN,
             None,
-            (&pass, worth_relational::TxNonce::new(nonce)),
+            (&pass, worth_relational::TxNonce::new(nonce, [0; 32])),
             (holder, &pins),
         )
         .unwrap()

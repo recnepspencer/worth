@@ -97,8 +97,8 @@ impl Staged {
         }
     }
     /// Whether the delta changes home rows or the home's incarnation: such
-    /// deltas are shown in log order. Birth counters are shared across
-    /// branches and join by maximum even during out-of-order publication.
+    /// deltas are shown in log order. Birth counters are independent
+    /// per partition and join by maximum even during out-of-order publication.
     pub fn touches_home(&self) -> bool {
         self.steps.iter().any(|step| match step {
             Step::Home {

@@ -5,7 +5,8 @@
 use super::Tx;
 use crate::kernel::{advance_birth, birth_partition, birth_run, TransactionStamp};
 use crate::rows::{
-    cell, LoggedWrite, RowChange, RowKey, RowSpace, StoredCell, SystemCluster, NO_ITEM,
+    cell, key_entities, LoggedWrite, RowChange, RowKey, RowSpace, StoredCell, SystemCluster,
+    NO_ITEM,
 };
 use crate::Error;
 use std::collections::BTreeMap;
@@ -24,13 +25,17 @@ pub(super) struct Issued(Mutex<Runs>);
 #[derive(Clone)]
 pub struct TxNonce {
     pub(super) sequence: u64,
+    branch_key: [u8; 32],
     runs: Arc<Mutex<Runs>>,
 }
 
 impl TxNonce {
-    pub fn new(sequence: u64) -> Self {
+    /// The Home resolves an immutable branch label on the opening root.
+    /// The built-in main line has the reserved all-zero name key.
+    pub fn new(sequence: u64, branch_key: [u8; 32]) -> Self {
         Self {
             sequence,
+            branch_key,
             runs: Arc::default(),
         }
     }
@@ -120,18 +125,30 @@ impl Tx {
     }
 
     fn run(&mut self, table: TableId, scope: ScopeKey, owner: EntityId) -> Result<&mut Run, Error> {
-        // All branches share a counter. Preserve the entire scope and
-        // disclosure owner in the key, leaving the entity slot reserved.
-        let (slot, scope) =
-            birth_partition(self.branch.get(), self.transaction_stamp(), scope.get());
-        let [a, b, c, d, e, f, g, h] = scope.to_le_bytes();
-        let partition = EntityId::new(table, slot, u32::from_le_bytes([a, b, c, d]));
-        let key = RowKey::system(
-            SystemCluster::Births,
-            partition,
-            SchemaAspectId::new(u32::from_le_bytes([e, f, g, h])),
-        )
-        .with_item(owner);
+        let actor = self
+            .authority
+            .account_principal()
+            .map(|a| u128::from_le_bytes(a.principal().to_le_bytes()));
+        let (branch, principal, scope) = birth_partition(
+            self.branch.get(),
+            self.transaction_stamp(),
+            self.rehearsing.operation().branch_key,
+            actor,
+            scope.get(),
+        );
+        // Keep all 256 digest bits in the durable address. A system
+        // operation is distinct even from a principal with zero bytes.
+        let digest = Derivation::new(Domain::Slot)
+            .fixed(b"birth-partition")
+            .fixed(&branch)
+            .fixed(&[u8::from(principal.is_some())])
+            .fixed(&principal.unwrap_or_default().to_le_bytes())
+            .u64(scope)
+            .fixed(&table.get().to_le_bytes())
+            .fixed(&owner.to_le_bytes())
+            .finish();
+        let (high, low) = key_entities(digest);
+        let key = RowKey::system(SystemCluster::Births, high, crate::rows::PRESENCE).with_item(low);
         let vacant = match self.created.runs.entry(key) {
             std::collections::btree_map::Entry::Occupied(entry) => return Ok(entry.into_mut()),
             std::collections::btree_map::Entry::Vacant(entry) => entry,
@@ -142,10 +159,8 @@ impl Tx {
             &self.held.1.registry().births,
         )?;
         let seed = Derivation::new(Domain::Slot)
-            .fixed(b"scoped-birth")
-            .fixed(&partition.to_le_bytes())
-            .fixed(&key.aspect().get().to_le_bytes())
-            .fixed(&owner.to_le_bytes())
+            .fixed(b"partition-birth")
+            .fixed(&digest)
             .u64(number);
         Ok(vacant.insert(Run {
             number,

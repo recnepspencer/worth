@@ -229,7 +229,7 @@ system_clusters! {
     /// Occupied addresses, reverse membership and member-id postings.
     Groups = 42 =>
         AuthoritativeBranch, Rebuild, DerivedCleanup, Unchecked, NoEntity, Inert, Forbidden, Idle;
-    /// Home-wide birth high water per table, scope and disclosure owner.
+    /// Birth high water per named line, principal, scope, table and owner.
     Births = 43 =>
         AuthoritativeHome, Raw, Authored, Unchecked, NoEntity, Inert, BirthRun, Idle;
 }

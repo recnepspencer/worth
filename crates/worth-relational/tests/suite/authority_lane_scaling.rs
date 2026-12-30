@@ -57,7 +57,7 @@ impl World {
             root.clone(),
             MAIN,
             None,
-            (&pass, worth_relational::TxNonce::new(self.lsn)),
+            (&pass, worth_relational::TxNonce::new(self.lsn, [0; 32])),
             (holder, &self.pins),
         )
         .unwrap();
