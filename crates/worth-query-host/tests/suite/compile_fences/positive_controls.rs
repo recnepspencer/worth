@@ -402,7 +402,7 @@ fn strict_name_controls() {
     use pick_parts::*;
     use worth_query_decl::*;
     #[derive(WorthSchema)]
-    #[worth(entity = "pick.assembly")]
+    #[worth(entity = "pick.assembly", structural)]
     pub struct Assembly {
         pub version: u64,
     }
@@ -448,4 +448,35 @@ fn imported_ask_is_discovered_without_a_field_list() {
         program.reference_fields(ReleaseReferences::NAME),
         Some([(Imported::ENTITY.table(), Imported::FACE.index())].as_slice())
     );
+}
+
+#[test]
+fn structural_labels_and_nested_typed_values_compile() {
+    use worth_query_decl::{AdmittedIn, BoundedVec, Label, Structural, WorthEntity, WorthProducer};
+    #[derive(WorthBinaryValue)]
+    #[worth(namespace = "stock.point", structural)]
+    struct Point {
+        coordinates: [i32; 3],
+    }
+    #[derive(WorthBinaryValue)]
+    #[repr(u8)]
+    #[worth(namespace = "stock.status")]
+    enum Status {
+        Open = 1,
+        Closed = 2,
+    }
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.pick", structural)]
+    struct Pick {
+        title: Label<80>,
+        status: Status,
+        points: BoundedVec<Option<Point>, 8>,
+    }
+    #[derive(WorthProducer)]
+    #[worth(producer="stock.show",evaluation=fresh,output=bool,reads(Pick),labels(Pick::TITLE))]
+    struct Show;
+    fn admitted<T: AdmittedIn<Structural>>() {}
+    admitted::<BoundedVec<Option<Point>, 8>>();
+    assert!(Pick::ENTITY.is_structural());
+    assert_eq!(Show::PRODUCER.label_fields(), &[Pick::TITLE.id()]);
 }

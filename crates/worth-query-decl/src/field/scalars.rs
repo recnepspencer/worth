@@ -8,15 +8,13 @@ use worth_value::{
 };
 
 use super::binary32::exact_binary32;
-use super::{__DerivedFieldMarker, kind_mismatch, FieldShape, FieldType};
+use super::{kind_mismatch, FieldShape, FieldType};
 use crate::Error;
 
 /// A scalar stored as its own `Value` variant, built by `$make`.
 macro_rules! direct_field {
     ($($ty:ty => $variant:ident($make:path), $shape:expr;)*) => {$(
-        impl __DerivedFieldMarker for $ty {}
         impl FieldType for $ty {
-            const REFERENCE_CONTENT: crate::References = <$ty as WorthBinaryValue>::REFERENCES;
             const SHAPE: FieldShape = $shape;
             const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
@@ -50,9 +48,7 @@ direct_field! {
 /// A narrower integer stored widened, refused on read if out of range.
 macro_rules! narrow_int {
     ($($ty:ty => $variant:ident($wide:ty);)*) => {$(
-        impl __DerivedFieldMarker for $ty {}
         impl FieldType for $ty {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
             const SHAPE: FieldShape = FieldShape::stored(ValueKind::$variant).keyed();
             const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
@@ -81,9 +77,7 @@ narrow_int! {
     u32 => UInt(u64);
 }
 
-impl __DerivedFieldMarker for CanonicalF32 {}
 impl FieldType for CanonicalF32 {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Float);
     const IDENTITY: TypeFingerprint = <Self as WorthBinaryValue>::FINGERPRINT;
 
@@ -111,11 +105,9 @@ impl FieldType for CanonicalF32 {
 
 const SECRET: FieldShape = FieldShape::stored(ValueKind::Secret).disclosed(FieldPolicy::Secret);
 
-impl<T> __DerivedFieldMarker for SecretField<T> {}
 /// A sealed secret: rows disclose its summary. The summary cannot be
 /// written back; a write stores an envelope sealed through key custody.
 impl<T: FieldType + WorthBinaryValue> FieldType for SecretField<T> {
-    const REFERENCE_CONTENT: crate::References = T::REFERENCES;
     const SHAPE: FieldShape = SECRET;
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.secret_field", 1)
         .__derived_field("plaintext", T::IDENTITY);
@@ -135,11 +127,9 @@ impl<T: FieldType + WorthBinaryValue> FieldType for SecretField<T> {
     }
 }
 
-impl __DerivedFieldMarker for SecretEnvelope {}
 /// The write side of a secret field: an envelope already sealed through key
 /// custody, with the same stored shape as the [`SecretField`] rows disclose.
 impl FieldType for SecretEnvelope {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = SECRET;
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.secret_envelope", 1);
 
@@ -169,9 +159,7 @@ pub enum NameStanding {
     Unresolved,
 }
 
-impl __DerivedFieldMarker for NameStanding {}
 impl FieldType for NameStanding {
-    const REFERENCE_CONTENT: crate::References = crate::References::None;
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::UInt);
     const IDENTITY: TypeFingerprint = TypeFingerprint::__derived_new("worth.name_standing", 1);
 

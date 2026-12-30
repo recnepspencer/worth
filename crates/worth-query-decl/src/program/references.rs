@@ -101,12 +101,10 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         |input| matches!(input.posture, Posture::Named(slot, ..) if slot == index),
                     ),
                 (false, Posture::Weak(reason)) => {
-                    !matches!(content, References::None | References::Names)
+                    content != References::None
+                        && !field.contains_name()
                         && shape.kind() != ValueKind::Name
                         && !reason.trim().is_empty()
-                }
-                (false, Posture::NoRefs) => {
-                    content == References::Unknown && shape.target().is_none()
                 }
                 (false, Posture::Link(name, id, target)) => {
                     let relation = catalog
@@ -123,12 +121,14 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                                 && from.scope() == RowScope::Branch
                                 && to.scope() == RowScope::Branch
                         })
+                        && (!entity.is_some_and(|e| e.is_structural())
+                            || relation.on_delete() == DeleteRule::Block)
                         && admits_link(field, relation)
                         && bound.insert(name)
                 }
             };
             if !valid {
-                return Err(invalid("expected a single directed max_out = 1 link with block or cascade, a disclosure owner, a named field with its standing and registered scheme, a justified weak_ref, or no_refs for opaque data"));
+                return Err(invalid("expected a single directed max_out = 1 link with block or cascade, a disclosure owner, a named field with its standing and registered scheme, or a justified weak_ref"));
             }
         }
     }
@@ -138,7 +138,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
 fn admits_link(field: &crate::FieldDecl, relation: &crate::RelationDecl) -> bool {
     field.shape().kind() == ValueKind::Entity
         && field.shape().target() == Some(relation.to())
-        && field.references() == References::Present
+        && field.references() == References::Entities
         && !field.is_derived()
         && relation.single_target()
         && !relation.has(GraphLaw::Owned)

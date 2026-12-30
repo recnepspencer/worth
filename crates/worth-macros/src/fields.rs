@@ -269,9 +269,6 @@ pub(crate) fn emit_row(
             let reason = entry.str()?;
             merging.extend(quote!(.weak_ref(#reason)));
         }
-        if field.attrs.flag("no_refs")? {
-            merging.extend(quote!(.no_refs()));
-        }
         if field.attrs.flag("public_projection")? {
             merging.extend(quote!(.public_projection()));
         }
@@ -284,7 +281,7 @@ pub(crate) fn emit_row(
         }
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, no_refs, public_projection, derived = \"expression\"",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, public_projection, derived = \"expression\"",
         )?;
         let field_name = persisted(&field.ident);
         let disclosure = match (sensitive, capability) {

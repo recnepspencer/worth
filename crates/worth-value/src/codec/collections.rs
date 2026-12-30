@@ -32,7 +32,6 @@ const fn array_length_tag(len: usize) -> u16 {
 }
 
 impl<T: WorthBinaryValue> WorthBinaryValue for Option<T> {
-    const REFERENCES: crate::References = T::REFERENCES;
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.option", 1).__derived_field("some", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
@@ -55,7 +54,6 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Option<T> {
 }
 
 impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
-    const REFERENCES: crate::References = T::REFERENCES;
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.vec", 1).__derived_field("item", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
@@ -71,7 +69,6 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Vec<T> {
 }
 
 impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
-    const REFERENCES: crate::References = T::REFERENCES;
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.array", 1)
         .__derived_variant(array_length_tag(N), "len")
         .__derived_field("item", T::FINGERPRINT);
@@ -113,7 +110,6 @@ impl<T: WorthBinaryValue, const N: usize> WorthBinaryValue for [T; N] {
 }
 
 impl<T: WorthBinaryValue + Ord> WorthBinaryValue for BTreeSet<T> {
-    const REFERENCES: crate::References = T::REFERENCES;
     const FINGERPRINT: TypeFingerprint =
         TypeFingerprint::__derived_new("worth.set", 1).__derived_field("item", T::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 4;
@@ -140,7 +136,6 @@ impl<T: WorthBinaryValue + Ord> WorthBinaryValue for BTreeSet<T> {
 }
 
 impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeMap<K, V> {
-    const REFERENCES: crate::References = K::REFERENCES.combine(V::REFERENCES);
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.map", 1)
         .__derived_field("key", K::FINGERPRINT)
         .__derived_field("value", V::FINGERPRINT);
@@ -179,7 +174,6 @@ impl<K: WorthBinaryValue + Ord, V: WorthBinaryValue> WorthBinaryValue for BTreeM
 }
 
 impl<A: WorthBinaryValue, B: WorthBinaryValue> WorthBinaryValue for (A, B) {
-    const REFERENCES: crate::References = A::REFERENCES.combine(B::REFERENCES);
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.pair", 1)
         .__derived_field("0", A::FINGERPRINT)
         .__derived_field("1", B::FINGERPRINT);

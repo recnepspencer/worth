@@ -1,6 +1,9 @@
 {
   "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach"],
   "theorems": [
+    {"name": "ReferenceAdmission.closed", "type": "open ReferenceAdmission in ∀ d : Descriptor, accepts d = true ↔ ¬ escape d"},
+    {"name": "ReferenceAdmission.union_table", "type": "open ReferenceAdmission in (flags.flatMap fun x => flags.map fun y => code (union x y)) = unionVector"},
+    {"name": "ReferenceAdmission.admissions", "type": "open ReferenceAdmission in [accepts (imported true .label), accepts (imported true .opaque), accepts (imported false .scalar), accepts (imported true .unbound), accepts (imported true (.sequence true .scalar)), accepts (imported true (.sequence false .scalar))] = admissionVector"},
     {"name": "SettlementPlan.plan_vector", "type": "open SettlementPlan in canonical mixed.members = planVector ∧ accepts mixed = false ∧ accepts {mixed with root := fun _ => some 1} = true ∧ accepts {mixed with root := fun _ => some 1, level := fun _ => 0} = false ∧ indexWriters 40 [50,60] = indexVector"},
     {"name": "SettlementPlan.waits_iff_reaches", "type": "open SettlementPlan in ∀ (edge : Nat → Nat → Prop) (height : Nat → Nat), (∀ a b, edge a b → height a < height b) → ∀ w r : Nat, before edge (height r + 1) w r ↔ Relation.TransGen edge w r"},
     {"name": "SettlementPlan.declaration_order_is_irrelevant", "type": "open SettlementPlan in ∀ (c : Component) (xs : List Nat) (es : List Edge), c.members.Perm xs → c.edges.Perm es → accepts c = accepts {c with members := xs, edges := es} ∧ canonical c.members = canonical xs"},

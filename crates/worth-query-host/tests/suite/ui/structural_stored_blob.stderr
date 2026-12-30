@@ -1,0 +1,12 @@
+error[E0277]: `Option<BlobField<Note>>` cannot be stored in a Structural class
+  --> tests/suite/ui/structural_stored_blob.rs:11:15
+   |
+11 |     pub note: Option<Stored<Note>>,
+   |               ^^^^^^ the trait `AdmittedIn<Structural>` is not implemented for `Option<BlobField<Note>>`
+   |
+   = note: use #[worth(link = Relation)] EntityRef<T> or Label<N> for display text
+note: required by a bound in `admitted`
+  --> tests/suite/ui/structural_stored_blob.rs:11:15
+   |
+11 |     pub note: Option<Stored<Note>>,
+   |               ^^^^^^ required by this bound in `admitted`

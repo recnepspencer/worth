@@ -18,6 +18,7 @@ pub struct PathDecl {
     pub row: SettledDecl,
     pub max_depth: u16,
     pub reads: &'static [FieldId],
+    pub labels: &'static [FieldId],
     pub linked: &'static [LinkedInput],
 }
 impl PathDecl {
@@ -38,6 +39,7 @@ impl PathDecl {
             row: W::Row::SETTLED,
             max_depth,
             reads: &[],
+            labels: &[],
             linked: &[],
         }
     }
@@ -49,6 +51,9 @@ impl PathDecl {
     }
     pub const fn reads(self, reads: &'static [FieldId]) -> Self {
         Self { reads, ..self }
+    }
+    pub const fn labels(self, labels: &'static [FieldId]) -> Self {
+        Self { labels, ..self }
     }
     pub const fn linked(self, linked: &'static [LinkedInput]) -> Self {
         Self { linked, ..self }

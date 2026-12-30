@@ -20,6 +20,7 @@ pub struct Note {
 }
 
 impl WorthEntity for Note {
+    type Profile = worth_query_decl::Ordinary;
     type Origin = worth_query_decl::Authored;
     const ENTITY: EntityDecl = Posted::ENTITY;
     type View = <Posted as WorthEntity>::View;

@@ -1,5 +1,6 @@
 mod causal;
 mod changes;
+mod labels;
 mod live_windows;
 mod versions;
 use worth_query_decl::*;

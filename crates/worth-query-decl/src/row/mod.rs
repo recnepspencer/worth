@@ -18,7 +18,6 @@ pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 pub(crate) enum Posture {
     Inferred,
     Weak(&'static str),
-    NoRefs,
     Named(
         usize,
         &'static crate::NamingSchemeDecl,
@@ -34,7 +33,8 @@ pub(crate) enum Posture {
 pub struct FieldDecl {
     name: &'static str,
     shape: FieldShape,
-    references: crate::References,
+    content: crate::__DerivedLayout,
+    pub(crate) structural: bool,
     pub(crate) target_type: Option<std::any::TypeId>,
     pub(crate) posture: Posture,
     public_projection: bool,
@@ -47,11 +47,12 @@ pub struct FieldDecl {
 
 impl FieldDecl {
     /// The field `name` of Rust type `T`.
-    pub const fn of<T: FieldType>(name: &'static str) -> Self {
+    pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
         Self {
             name,
             shape: T::SHAPE,
-            references: T::REFERENCE_CONTENT,
+            content: T::CONTENT,
+            structural: <T::Storage as crate::__DerivedKind>::STRUCTURAL,
             target_type: T::REFERENCE_TARGET,
             posture: Posture::Inferred,
             public_projection: false,
@@ -64,7 +65,15 @@ impl FieldDecl {
     }
 
     pub const fn references(&self) -> crate::References {
-        self.references
+        self.content.references
+    }
+
+    pub(crate) const fn contains_name(&self) -> bool {
+        self.content.names
+    }
+
+    pub const fn contains_label(&self) -> bool {
+        self.content.labels
     }
 
     pub(crate) const fn classified(self, posture: Posture) -> Self {
@@ -83,8 +92,7 @@ impl FieldDecl {
     #[doc(hidden)]
     pub const fn check_name(self) -> Self {
         assert!(
-            (!matches!(self.shape.kind(), ValueKind::Name)
-                && !matches!(self.references, crate::References::Names))
+            (!matches!(self.shape.kind(), ValueKind::Name) && !self.contains_name())
                 || matches!(self.posture, Posture::Named(..)),
             "persistent names require a top-level NamedRef<S> with on_broken and standing"
         );
@@ -131,10 +139,6 @@ impl FieldDecl {
 
     pub const fn weak_ref(self, reason: &'static str) -> Self {
         self.classified(Posture::Weak(reason))
-    }
-
-    pub const fn no_refs(self) -> Self {
-        self.classified(Posture::NoRefs)
     }
 
     pub const fn linked_relation(&self) -> Option<&'static str> {

@@ -268,6 +268,16 @@ class Guard(SourceChecks):
         courts = {pathlib.Path(m).name for m in workspace if m.startswith("courts/")}
         for member in workspace:
             self.check_ranked_contracts(member)
+            # Only the owning facade and the derive expansion can introduce
+            # admission evidence. Include aliases, tests and court code.
+            if member != "crates/worth-macros":
+                for path in self.tree.rust(ROOT / member):
+                    if path.is_relative_to(ROOT / "crates/worth-query-decl/src"):
+                        continue
+                    source = self.tree.read(path)
+                    if "__" in source:
+                        if re.search(r"\b(?:__Derived\w+|__derived_(?:profile|output)|__KeyRecord|__Emission)\b", sanitize(source)):
+                            self.error(self.rel(path), "storage admission markers are derive-only")
             name = pathlib.Path(member).name
             if member.startswith("courts/"):
                 continue

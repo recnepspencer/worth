@@ -21,6 +21,7 @@ pub struct PairDecl {
     pub row: SettledDecl,
     /// The open fields `decide` and `detail` may read.
     pub reads: &'static [FieldId],
+    pub labels: &'static [FieldId],
     /// The restricted fields only `detail` may read.
     pub detail_reads: &'static [FieldId],
     pub linked: &'static [LinkedInput],
@@ -40,6 +41,7 @@ impl PairDecl {
             right: W::RightIndex::INDEX,
             row: W::Row::SETTLED,
             reads: &[],
+            labels: &[],
             detail_reads: &[],
             linked: &[],
         }
@@ -64,6 +66,9 @@ impl PairDecl {
             detail_reads,
             ..self
         }
+    }
+    pub const fn labels(self, labels: &'static [FieldId]) -> Self {
+        Self { labels, ..self }
     }
     pub const fn linked(self, linked: &'static [LinkedInput]) -> Self {
         Self { linked, ..self }

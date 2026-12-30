@@ -3,6 +3,7 @@
 
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
+use syn::spanned::Spanned;
 use syn::{DeriveInput, Error, Ident, Result, Visibility};
 
 use crate::ability_expr::{ability, rights};
@@ -10,7 +11,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal";
+const ENTITY_KEYS: &str = "entity, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -34,6 +35,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 TokenStream::new(),
             )
         };
+        let admission = admission(ident, &attrs, &fields)?;
         let row = emit_row(ident, &name, version, &mut fields, false)?;
         let entity = entity(
             (ident, &input.vis, origin, key_decl),
@@ -43,7 +45,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             indexes,
         )?;
         attrs.finish(ENTITY_KEYS)?;
-        Ok(quote!(#row #entity #new))
+        Ok(quote!(#row #entity #new #admission))
     } else if let Some(entry) = attrs.take("relation")? {
         let version = attrs.version()?;
         let row = emit_row(ident, &entry.str()?, version, &mut fields, false)?;
@@ -56,6 +58,50 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             "declare what this schema is: #[worth(entity = \"acme.account\")] or #[worth(relation = \"acme.link\", from = A, to = B)]",
         ))
     }
+}
+
+/// Keep diagnostics on the use site even when an alias or an imported
+/// owner hides the concrete storage type or profile from the macro.
+fn admission(ident: &Ident, attrs: &Attrs, fields: &[Field]) -> Result<TokenStream> {
+    let child = attrs.has("disclosed_with");
+    if !child && !attrs.has("structural") {
+        return Ok(TokenStream::new());
+    }
+    if child && attrs.has("structural") {
+        return Err(Error::new(
+            attrs.get("structural")?.span(),
+            "declare structural only on the disclosure root; children inherit its profile",
+        ));
+    }
+    let profile = quote!(<#ident as ::worth_query_decl::WorthEntity>::Profile);
+    let mut checks = TokenStream::new();
+    for (i, field) in fields.iter().enumerate() {
+        let ty = &field.ty;
+        let weak = field.attrs.has("weak_ref");
+        let bound = field.attrs.has("link") || field.named.is_some();
+        let owner = if child {
+            let index = crate::fields::declared_index(i, ty.span())?;
+            quote!(<#ident as ::worth_query_decl::ClassChild>::VIA == #index)
+        } else {
+            quote!(false)
+        };
+        checks.extend(quote_spanned! {ty.span()=>
+            const _: fn() = || {
+                fn admitted<T: ::worth_query_decl::AdmittedIn<#profile>>() {}
+                admitted::<#ty>();
+            };
+            const _: () = {
+                if <#profile as ::worth_query_decl::Profile>::STRUCTURAL {
+                    ::core::assert!(!#weak, "weak_ref is forbidden in a structural class");
+                    ::core::assert!(#owner || #bound || ::core::matches!(
+                        <#ty as ::worth_query_decl::__DerivedFieldMarker>::CONTENT.references,
+                        ::worth_query_decl::References::None
+                    ), "a structural reference requires an owner, a bound link or a typed name with standing");
+                }
+            };
+        });
+    }
+    Ok(checks)
 }
 
 /// Both generated types accept a single plain Rust identifier.
@@ -311,6 +357,14 @@ fn entity(
         }
         None => (TokenStream::new(), TokenStream::new()),
     };
+    let profile = if attrs.has("disclosed_with") {
+        let owner = attrs.get("disclosed_with")?.path()?;
+        quote!(<#owner as ::worth_query_decl::WorthEntity>::Profile)
+    } else if attrs.flag("structural")? {
+        quote!(::worth_query_decl::Structural)
+    } else {
+        quote!(::worth_query_decl::Ordinary)
+    };
     let (disclosed, class_check) = crate::class::disclosed_with(ident, attrs, fields)?;
     let frozen = crate::class::frozen_when(attrs, fields, !disclosed.is_empty())?;
     let witnessed = attrs.flag("witnessed")?.then(|| quote!(.witnessed()));
@@ -329,6 +383,7 @@ fn entity(
     let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
         impl ::worth_query_decl::WorthEntity for #ident {
+            type Profile = #profile;
             type Origin = ::worth_query_decl::#origin;
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
                 <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
@@ -336,6 +391,7 @@ fn entity(
                 <Self as ::worth_query_decl::WorthRow>::VERSION,
                 #scope,
             )
+            .__derived_profile::<Self::Profile>()
             .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
             .unique(&[#(#unique),*])
             .one_of(&[#(#groups),*])
@@ -514,7 +570,7 @@ fn pending(
                     Ok(())
                 }
             }
-            impl ::worth_query_decl::__Emission for #ident {type Allowed=::worth_query_decl::Openness<true>;}
+            impl ::worth_query_decl::__Emission for #ident {type Allowed=::worth_query_decl::Openness<true>; const ADDRESSABLE: bool = #wide;}
             impl ::worth_query_decl::EmittedEntity for #ident {
                 type New=#new;
                 type Key=#key;

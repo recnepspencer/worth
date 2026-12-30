@@ -31,7 +31,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 103] = [
+const CHECK_ONLY_UI_FILES: [&str; 116] = [
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
     "bare_name_field.rs",
@@ -44,6 +44,19 @@ const CHECK_ONLY_UI_FILES: [&str; 103] = [
     "unbound_within.rs",
     "optional_within.rs",
     "name_in_aggregate.rs",
+    "structural_text_field.rs",
+    "structural_text_alias.rs",
+    "structural_stored_blob.rs",
+    "structural_nested_text.rs",
+    "structural_bytes.rs",
+    "structural_manual_codec.rs",
+    "structural_no_refs.rs",
+    "structural_weak_ref.rs",
+    "structural_unbound.rs",
+    "structural_repeated.rs",
+    "label_reader_targets.rs",
+    "label_reader_emits.rs",
+    "label_key_part.rs",
     "key_without_life.rs",
     "emitted_ref_in_key.rs",
     "emit_without_key.rs",
