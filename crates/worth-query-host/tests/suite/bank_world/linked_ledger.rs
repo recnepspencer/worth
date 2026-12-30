@@ -772,6 +772,7 @@ enum Change {
     MoveBirth,
     RenewBirth,
     SameKey,
+    OmitBirth,
     Absorb,
     Merge,
     Split,
@@ -787,9 +788,10 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
         | Change::Transfer
         | Change::MoveBirth
         | Change::RenewBirth
-        | Change::SameKey => 1,
+        | Change::SameKey
+        | Change::OmitBirth => 1,
     };
-    let result = if matches!(change, Change::Absorb | Change::SameKey) {
+    let result = if matches!(change, Change::Absorb | Change::SameKey | Change::OmitBirth) {
         1
     } else {
         2
@@ -829,7 +831,10 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
                 }
                 (3, 0) if change == Change::Transfer => emit(1, birth(1))?,
                 (2, 0) => emit(5, None)?,
-                (2, 1) if change == Change::SameKey => emit(1, birth(1))?,
+                (2, 1) if matches!(change, Change::SameKey | Change::OmitBirth) => {
+                    emit(1, birth(1))?
+                }
+                (3, 2) if change == Change::SameKey => emit(1, birth(1))?,
                 (2, 1) | (3, 2) => emit(refilled, None)?,
                 (1, 1 | 2) => match change {
                     Change::Absorb => {
@@ -848,7 +853,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
                             )?;
                         }
                     }
-                    Change::SameKey => {}
+                    Change::SameKey | Change::OmitBirth => {}
                     Change::MoveBirth | Change::RenewBirth => emit(2, birth(1))?,
                     Change::Transfer => emit(2, Some(NamePlan::merge_keeping(Number(1), &[])))?,
                 },
@@ -912,7 +917,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
     let current = entries();
     let arrival = current[&refilled];
     let after = s.pin()?;
-    if change != Change::SameKey {
+    if !matches!(change, Change::SameKey | Change::OmitBirth) {
         assert!(!opening.values().any(|&id| id == arrival));
         assert_eq!(after.name_of(arrival.id())?, None);
     }
@@ -926,7 +931,7 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
             assert_eq!(opening[&1], current[&1]);
             assert_eq!(name, kept);
         }
-        Change::SameKey => {
+        Change::SameKey | Change::OmitBirth => {
             assert_eq!(name, kept);
             assert_eq!(opening[&1], arrival);
         }
@@ -944,6 +949,18 @@ fn consume_and_refill(change: Change, order: [u64; 3]) -> Result<(), Error> {
             assert_ne!(name, kept);
             assert_ne!(after.name_of(current[&4].id())?.unwrap(), kept);
         }
+    }
+    if change == Change::OmitBirth {
+        // The unchanged settlement still pins the named entry. A sibling
+        // that only repeats its address cannot redirect that reference.
+        assert!(matches!(
+            advance(2),
+            Err(Error::BrokenReference(b)) if b.breach == ReferenceBreach::Withdrawn
+                && b.subject == payment.id() && b.field == "entry" && b.row == "ledger.settlement"
+        ));
+        assert_eq!(s.pin()?.commit(), after.commit());
+        assert_eq!(entries(), current);
+        return Ok(());
     }
     advance(2)?;
     assert_eq!(
@@ -1000,6 +1017,11 @@ fn a_sibling_can_refill_the_old_key_of_a_moved_renewable_birth() {
 #[test]
 fn a_sibling_repeating_the_same_birth_at_the_same_key_keeps_the_holder() {
     check_refills(Change::SameKey);
+}
+
+#[test]
+fn an_unnamed_sibling_cannot_redirect_a_posted_reference() {
+    check_refills(Change::OmitBirth);
 }
 
 #[test]

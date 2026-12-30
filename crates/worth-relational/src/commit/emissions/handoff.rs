@@ -13,6 +13,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::InlineBytes;
 
+struct Sibling {
+    reserved: bool,
+    named: bool,
+    continues: bool,
+}
+
 type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
 
 #[derive(Clone, Default)]
@@ -131,8 +137,50 @@ impl Pending {
         self.unclaimed_slot(pool.departing.get(prior)?, writer.entity())
     }
 
-    /// The unclaimed row that last left the slot `local` of `writer`, if it
-    /// may settle under `plan`: the slot was empty for some waves only.
+    /// A key shared by siblings conveys no authority over a live name.
+    /// Both a released slot and a loan must use the same lineage evidence.
+    fn sibling(
+        &self,
+        tx: &mut Tx,
+        pool: (SchemaAspectId, EntityId),
+        child: EntityId,
+        local: &Local,
+        plan: Option<&PlannedName<crate::naming::NameSpec>>,
+    ) -> Result<Sibling, Error> {
+        let name = held(tx, child)?;
+        let continues = match (name, plan) {
+            (Some(name), Some(plan)) => {
+                let merge = self.settled.get(&child).map(|s| &s.merge);
+                continues(tx, name, local, plan, merge)?
+            }
+            _ => false,
+        };
+        let reserved = self.cohort.reserved.contains(&child)
+            || self
+                .pools
+                .get(&pool)
+                .is_some_and(|p| p.reservations.contains(child));
+        Ok(Sibling {
+            reserved,
+            named: name.is_some(),
+            continues,
+        })
+    }
+
+    pub(super) fn loan(
+        &self,
+        tx: &mut Tx,
+        pool: (SchemaAspectId, EntityId),
+        child: EntityId,
+        local: &Local,
+        plan: Option<&PlannedName<crate::naming::NameSpec>>,
+    ) -> Result<Option<EntityId>, Error> {
+        let s = self.sibling(tx, pool, child, local, plan)?;
+        Ok(crate::kernel::ranked_loan(s.reserved, s.named, s.continues).then_some(child))
+    }
+
+    /// A writer can reclaim its own slot after omitting it for one wave.
+    /// Only owner-addressed keys may move between subjects.
     pub(super) fn left(
         &self,
         tx: &mut Tx,
@@ -141,38 +189,37 @@ impl Pending {
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
         departures: Option<&Departing>,
     ) -> Result<Option<EntityId>, Error> {
-        let departures = departures.or_else(|| {
-            self.pools
-                .get(&(writer.aspect(), owner))
-                .map(|p| &p.departing)
-        });
-        let left = departures.and_then(|rows| {
-            let prior = rows.get(local)?;
-            // Only owner-addressed keys may move between subjects. Split
-            // sibling evidence still uses the requesting subject alone.
-            if !prior.contains_key(&writer.entity())
-                && tx.schema.address(worth_id::TableId::new(local.0)).is_some()
-            {
-                prior.values().copied().find(|id| {
-                    crate::kernel::sibling_handoff(
-                        self.withdrawn(id),
-                        self.cohort.reserved.contains(id),
-                    )
-                })
-            } else {
-                self.unclaimed_slot(prior, writer.entity())
-            }
-        });
-        let Some(child) = left else {
+        let pool = (writer.aspect(), owner);
+        let departures = departures.or_else(|| self.pools.get(&pool).map(|p| &p.departing));
+        let Some(prior) = departures.and_then(|rows| rows.get(local)) else {
             return Ok(None);
         };
-        Ok(match (plan, held(tx, child)?) {
-            (Some(plan), Some(name)) => {
+        if prior.contains_key(&writer.entity()) {
+            let Some(child) = self.unclaimed_slot(prior, writer.entity()) else {
+                return Ok(None);
+            };
+            if let (Some(plan), Some(name)) = (plan, held(tx, child)?) {
                 let merge = self.settled.get(&child).map(|s| &s.merge);
-                continues(tx, name, local, plan, merge)?.then_some(child)
+                if !continues(tx, name, local, plan, merge)? {
+                    return Ok(None);
+                }
             }
-            _ => Some(child),
-        })
+            return Ok(Some(child));
+        }
+        if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
+            for &child in prior.values() {
+                let s = self.sibling(tx, pool, child, local, plan)?;
+                if crate::kernel::sibling_handoff(
+                    self.withdrawn(&child),
+                    s.reserved,
+                    s.named,
+                    s.continues,
+                ) {
+                    return Ok(Some(child));
+                }
+            }
+        }
+        Ok(None)
     }
 
     /// A superseded writer withdraws its own claims, including any

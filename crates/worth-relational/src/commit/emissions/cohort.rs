@@ -537,11 +537,40 @@ impl Pending {
         batches: &[(RowKey, Batch)],
         work: &Work,
     ) -> Result<(), Error> {
+        let schema = tx.schema.clone();
         let mut standing = BTreeMap::new();
         let mut replacing = BTreeSet::new();
+        let mut candidates = Vec::new();
+        let planned: BTreeSet<_> = batches
+            .iter()
+            .filter(|(_, batch)| !batch.rows.names.is_empty())
+            .map(|(writer, batch)| (writer.aspect(), batch.owner))
+            .collect();
         for (writer, batch) in batches {
             replacing.insert(*writer);
-            for (local, child) in super::slots(tx, *writer, &mut self.settled)? {
+            let slots = super::slots(tx, *writer, &mut self.settled)?;
+            let key = (writer.aspect(), batch.owner);
+            // A rank may borrow before the last writer releases. Include
+            // these slots in the same projection as actual departures.
+            if planned.contains(&key) || self.pools.get(&key).is_some_and(|p| !p.plans.is_empty()) {
+                let (_, decl) = schema
+                    .producer(writer.aspect())
+                    .ok_or(Error::Corrupt("missing emitter"))?;
+                let rank = super::inherited(tx, writer.entity(), decl, batch.at)?;
+                if rank.is_some() {
+                    for (index, local) in batch.rows.rows.keys().enumerate() {
+                        if index.is_multiple_of(1024) {
+                            work.checkpoint()?;
+                        }
+                        let table = TableId::new(local.0);
+                        if !slots.contains_key(local) && schema.address(table).is_some() {
+                            self.pools.entry(key).or_default();
+                            candidates.push((key, batch.at, local));
+                        }
+                    }
+                }
+            }
+            for (local, child) in slots {
                 if !batch.rows.rows.contains_key(&local) {
                     self.depart(tx, *writer, local, child)?;
                 } else if batch.rows.names.contains_key(&local) {
@@ -551,6 +580,23 @@ impl Pending {
         }
 
         let mut lineages = BTreeMap::new();
+        for (index, (key, at, local)) in candidates.into_iter().enumerate() {
+            if index.is_multiple_of(1024) {
+                work.checkpoint()?;
+            }
+            let table = TableId::new(local.0);
+            if let Some(child) = address_holder(&schema, &mut tx.rows, at, key.1, table, &local.1)?
+            {
+                let pool = self
+                    .pools
+                    .get(&key)
+                    .ok_or(Error::Corrupt("missing lender pool"))?;
+                let (_, lineage) = lineages
+                    .entry(key)
+                    .or_insert_with(|| (pool, pool.lineage(&self.settled)));
+                lineage.lenders.insert(local, child);
+            }
+        }
         let mut index = 0usize;
         let mut reserve = |needs: super::names::Inputs| -> Result<(), Error> {
             if index.is_multiple_of(1024) {
@@ -565,7 +611,7 @@ impl Pending {
             let Some(pool) = self.pools.get(&key) else {
                 continue;
             };
-            if pool.departing.is_empty() {
+            if pool.departing.is_empty() && !lineages.contains_key(&key) {
                 continue;
             }
             let (_, lineage) = lineages

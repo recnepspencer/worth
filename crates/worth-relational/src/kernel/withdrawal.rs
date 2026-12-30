@@ -129,9 +129,22 @@ verus_fn! {
 }
 
 verus_fn! {
-    pub(crate) fn ranked_loan(vacant: bool, ranked: bool, addressed: bool) -> (borrow: bool);
-    ensures { borrow == (vacant && ranked && addressed), }
+    /// Only look up a live lender after the writer's own identity choices.
+    pub(crate) fn ranked_lookup(vacant: bool, ranked: bool, addressed: bool) -> (lookup: bool);
+    ensures { lookup == (vacant && ranked && addressed), }
     body { ranked && addressed && vacant }
+}
+
+verus_fn! {
+    /// A live claim permits exactly the same transfer as a released one.
+    pub(crate) fn ranked_loan(reserved: bool, named: bool, continues: bool) -> (borrow: bool);
+    ensures {
+        borrow <==> !reserved && (!named || continues),
+        reserved ==> !borrow,
+        named && !continues ==> !borrow,
+        !reserved && named && continues ==> borrow,
+    }
+    body { super::cohort_close::sibling_handoff(true, reserved, named, continues) }
 }
 
 verus_fn! {

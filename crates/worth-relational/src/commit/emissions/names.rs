@@ -43,6 +43,9 @@ pub(super) fn keeper_slot<B>(local: &Local, plan: &PlannedName<B>) -> Option<Loc
 pub(super) struct Lineage<'a> {
     pool: &'a Pool,
     settled: &'a Settled,
+    // Only the incoming wave's possible loans. They can be reserved
+    // before release but cannot supply a parent at settlement.
+    pub(super) lenders: BTreeMap<&'a Local, EntityId>,
     holders: Option<BTreeMap<PersistentNameId, (&'a Local, EntityId)>>,
 }
 
@@ -57,6 +60,7 @@ impl Pool {
         Lineage {
             pool: self,
             settled,
+            lenders: BTreeMap::new(),
             holders: None,
         }
     }
@@ -95,23 +99,28 @@ impl Lineage<'_> {
             if consumes_input(role, named, settled) {
                 // A missing or ambiguous key can still be resolved by
                 // another writer before the final naming pass.
-                if let Ok(child) = self.pool.prior(subject, &(local.0, key.clone())) {
+                let slot = (local.0, key.clone());
+                if let Ok(child) = self.pool.prior(subject, &slot) {
                     inputs.priors.push(child);
                 } else {
                     inputs.wait = true;
+                    inputs.priors.extend(self.lenders.get(&slot).copied());
                 }
             }
         };
         match plan {
             PlannedName::Birth(spec) => {
-                if !named && !self.pool.departing.is_empty() {
+                if !named && (!self.pool.departing.is_empty() || !self.lenders.is_empty()) {
                     if self.holders.is_none() {
                         let mut holders = BTreeMap::new();
-                        for (slot, rows) in &self.pool.departing {
-                            for &child in rows.values() {
-                                if let Some(name) = held(tx, child)? {
-                                    holders.insert(name, (slot, child));
-                                }
+                        let departing = self.pool.departing.iter().flat_map(|(slot, rows)| {
+                            rows.values().map(move |&child| (slot, child))
+                        });
+                        for (slot, child) in
+                            departing.chain(self.lenders.iter().map(|(&slot, &id)| (slot, id)))
+                        {
+                            if let Some(name) = held(tx, child)? {
+                                holders.insert(name, (slot, child));
                             }
                         }
                         self.holders = Some(holders);

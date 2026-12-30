@@ -366,22 +366,21 @@ impl Context {
             } else {
                 child
             };
-            // An earlier rank can arrive before its lender releases. Use
-            // the live claim as a loan, still owed until the lender omits
-            // the key. No second ID may be minted in the intervening wave.
-            let child = if crate::kernel::ranked_loan(
+            // The live claim identifies a possible lender. Only borrow
+            // if the sibling can take its identity as well as its key.
+            let child = if crate::kernel::ranked_lookup(
                 child.is_none(),
                 self.rank.is_some(),
                 tx.schema.address(table).is_some(),
-            ) {
-                crate::constraints::address_holder(
-                    &tx.schema,
-                    &mut tx.rows,
-                    at,
-                    owner,
-                    table,
-                    &local.1,
-                )?
+            ) && let Some(lender) = crate::constraints::address_holder(
+                &tx.schema,
+                &mut tx.rows,
+                at,
+                owner,
+                table,
+                &local.1,
+            )? {
+                names.loan(tx, (writer.aspect(), owner), lender, local, plan)?
             } else {
                 child
             };

@@ -114,12 +114,13 @@ verus_fn! {
 
 verus_fn! {
     /// Siblings can inherit a vacant slot's row only if its writer released the identity too.
-    pub(crate) fn sibling_handoff(withdrawn: bool, reserved: bool) -> (take: bool);
+    pub(crate) fn sibling_handoff(available: bool, reserved: bool, named: bool, continues: bool) -> (take: bool);
     ensures {
-        take <==> withdrawn && !reserved,
+        take <==> available && !reserved && (!named || continues),
         reserved ==> !take,
+        named && !continues ==> !take,
     }
-    body { withdrawn && !reserved }
+    body { available && !reserved && (!named || continues) }
 }
 
 verus_items! {
