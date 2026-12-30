@@ -55,6 +55,7 @@ def main() -> int:
         print(row)
         if not killed:
             survivors.append(label)
+    print(f"HostSoundness: {len(results) - len(survivors)} of {len(results)} mutants killed")
     for label in survivors:
         print(f"survived: {label}", file=sys.stderr)
     return 1 if survivors else 0

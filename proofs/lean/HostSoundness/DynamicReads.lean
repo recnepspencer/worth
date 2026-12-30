@@ -1,7 +1,8 @@
 /- Assumptions & Code-Path Map
 System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
-In crates/worth-query-host/src/read/memo/dynamic.rs, ConfinedCore::track_row and
-dynamic_ids record attempted addresses, including misses (absent-row
+In crates/worth-query-host/src/read/memo/dynamic.rs, ConfinedCore::row_dynamic and
+crates/worth-query-host/src/read/memo/neighbours.rs::ConfinedCore::neighbor_ids
+record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation
 kind and prefix length. crates/worth-query-host/src/read/memo/dependencies.rs compare compares ordered prefixes
 on both sides (deletion mutant) and crates/worth-query-host/src/read/memo/dependencies.rs Columns::unchanged compares row
@@ -15,9 +16,22 @@ recover yesterday's rights. We exclude authority epoch changes from hidden
 data churn, as well as eviction, admission failures and release races.
 dynamic_vector exercises all four seams through crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs.
 
+selection_release_refines covers a released observation through pointwise
+disclosed equivalence, including withholding and an empty region. The host
+records attempts in crates/worth-query-host/src/read/memo/record.rs::ConfinedCore::observe_fields
+and crates/worth-query-host/src/read/memo/predicates.rs::ConfinedCore::probe_ids.
+The table algebra covers their union. The release premise models
+crates/worth-query-host/src/read/memo/evidence.rs::MemoDisclosure::relying
+and crates/worth-query-host/src/read/memo/dependencies.rs::compare. Geometry, the disclosure kernel and
+a failing release are external. The withheld and empty probe mutants drop
+an address before comparison. The vector instantiates the model with one
+price, an unrelated quantity and one box, replayed warm and cold.
 Rust witnesses:
+  crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs::selected_fields_and_empty_regions_follow_the_proved_vector
   crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs::disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens
 -/
+import FieldSelection
+
 namespace DynamicReads
 
 structure World where
@@ -123,4 +137,67 @@ def dynamicScript : List Nat := [1,2,3,4,5,6,7]
 theorem dynamic_vector : trace [1,2] start dynamicScript =
     [(1,4),(1,6),(0,6),(1,4),(1,13),(1,16),(1,9)] := by decide
 
+open FieldSelection
+
+abbrev Image := Column → Option Nat
+
+-- An omitted cell denotes a withheld field. Zero hits is a real probe result.
+def retained (c : Column) (prior : Option Nat) : Bool :=
+  match c, prior with
+  | .authored _, none => true
+  | .region, some 0 => true
+  | _, _ => true
+
+def compareOne (reads : List Evidence) (before after : Image) (c : Column) : Bool :=
+  !(coarsen reads c && retained c (before c)) || before c == after c
+
+theorem selection_release_refines (reads : List Evidence) (before after : Image)
+    (checked : ∀ c, compareOne reads before after c = true)
+    (x : Evidence) (hx : x ∈ reads) (c : Column) (hc : observes x c = true) :
+    before c = after c := by
+  have covers := (coarsen_covers reads c).mpr ⟨x, hx, hc⟩
+  have kept : retained c (before c) = true := by
+    cases c <;> simp [retained] <;> split <;> rfl
+  simpa [compareOne, covers, kept] using checked c
+
+structure Bin where
+  price : Nat := 7
+  quantity : Nat := 1
+  granted : Bool := false
+  hits : Nat := 0
+
+def image (b : Bin) : Image
+  | .presence => some 1
+  | .authored 0 => if b.granted then some b.price else none
+  | .authored _ => some b.quantity
+  | .output _ => none
+  | .region => some b.hits
+
+def selected : List Evidence :=
+  [empty, {empty with selection := .fields (· == 0)}, {empty with probed := true}]
+
+def selectionStep (s : Bin) (op : Nat) : Bin :=
+  match op with
+  | 1 => {s with quantity := s.quantity + 1}
+  | 2 => {s with price := s.price + 1}
+  | 3 => {s with hits := 1}
+  | 4 => {s with granted := true}
+  | _ => {s with hits := 0}
+
+def selectionTrace (s : Bin) : List Nat → List (Nat × Nat)
+  | [] => []
+  | op :: ops =>
+    let t := selectionStep s op
+    let cells := [Column.presence, .authored 0, .authored 1, .region]
+    let ok := s.granted == t.granted && cells.all (compareOne selected (image s) (image t))
+    let answer := (image t (.authored 0)).getD 0 + 100 * t.hits
+    (if ok then 0 else 1, answer) :: selectionTrace t ops
+
+def selectionScript : List Nat := [1,2,3,4,2,1,5]
+
+theorem selection_vector : selectionTrace {} selectionScript =
+    [(0,0),(0,0),(1,100),(1,108),(1,109),(0,109),(1,9)] := by decide
+
+#print axioms selection_release_refines
+#print axioms FieldSelection.coarsen_order_free
 end DynamicReads

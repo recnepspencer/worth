@@ -145,6 +145,9 @@ fn a_step_reads_no_commit_its_limit_does_not_allow() {
         for size in 0..200 {
             let id = cut(&presser, branch, |d| d.insert(Plate { size }));
             ran.persist(&home, &presser.pin_branch(branch).unwrap(), &[id]);
+            // Keep history traversal distinguishable from reading the tagged
+            // observations, even when the memo rows span more pages.
+            cut(&presser, branch, |d| d.insert(Plate { size: 500 + size }));
         }
         cut(&presser, branch, |d| d.insert(Plate { size: 999 }));
     }

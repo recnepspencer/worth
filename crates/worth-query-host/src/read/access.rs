@@ -344,7 +344,7 @@ impl crate::read::PinnedCore {
         &self,
         probe: &IndexProbe,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error> {
-        disclose::probe(self.pinned()?, I::INDEX.name(), probe)
+        disclose::probe(self.pinned()?, I::INDEX.name(), probe, None)
     }
 
     pub(super) fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {

@@ -296,7 +296,7 @@ impl crate::read::PinnedCore {
         R: WorthRelation,
         M: WorthProjection<Of = R::To>,
     {
-        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows, |_| Ok(()))
     }
 
     pub(super) fn neighbors_in_many<R, M>(
@@ -308,7 +308,7 @@ impl crate::read::PinnedCore {
         R: WorthRelation,
         M: WorthProjection<Of = R::From>,
     {
-        self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::In, rows, |_| Ok(()))
     }
 
     pub(super) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
@@ -316,6 +316,7 @@ impl crate::read::PinnedCore {
         sources: &[EntityRef<S>],
         direction: EdgeDirection,
         rows: usize,
+        observe: impl Fn(&[EntityId]) -> Result<(), Error>,
     ) -> Result<NeighborBatch<S, M>, Error> {
         let pinned = self.pinned()?;
         let relation = pinned.core.lowered.relation(R::RELATION.name())?;
@@ -332,6 +333,7 @@ impl crate::read::PinnedCore {
                     .push(EntityRef::new(to)?);
                 ids.push(to);
             }
+            observe(&ids)?;
             let (targets, values) = crate::disclose::projected::<M>(view, layout, &ids)?
                 .into_iter()
                 .unzip();

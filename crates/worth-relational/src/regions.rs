@@ -84,7 +84,7 @@ pub(crate) enum Extent {
 /// What a probe asked for: lane, rank limit, predecessor and exact extent.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RowRegion {
-    pub(crate) projected: BTreeSet<SchemaAspectId>,
+    pub(crate) projected: crate::FieldSelection,
     pub(crate) lane: Lane,
     pub(crate) limit: u64,
     /// Boxed, since few probes name one and a watched region never does.
@@ -96,7 +96,7 @@ impl RowRegion {
     /// Everything `extent` covers in `lane`, whatever its rank.
     pub(crate) fn whole(lane: Lane, extent: Extent) -> Self {
         Self {
-            projected: Default::default(),
+            projected: crate::FieldSelection::Fields(Default::default()),
             lane,
             limit: u64::MAX,
             predecessor: None,
@@ -186,8 +186,10 @@ pub(crate) fn crosses(
     match (before.filter(held), after.filter(held)) {
         (None, None) => false,
         (Some(old), Some(new)) => {
-            !new.changed.is_disjoint(&region.projected)
-                || old.rank != new.rank
+            (match &region.projected {
+                crate::FieldSelection::Whole => !new.changed.is_empty(),
+                crate::FieldSelection::Fields(fields) => !new.changed.is_disjoint(fields),
+            }) || old.rank != new.rank
                 || matches!(old.at, ImageAt::Key(_)) && old.at != new.at
         }
         (Some(_), None) | (None, Some(_)) => true,

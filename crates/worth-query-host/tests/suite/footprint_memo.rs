@@ -353,3 +353,4 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
 mod frontier;
 mod gestures;
 mod persisted_columns;
+mod selection;

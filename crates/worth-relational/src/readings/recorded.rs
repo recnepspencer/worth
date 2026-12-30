@@ -1,5 +1,5 @@
 //! Canonical observations, independent of the lifetime of child values.
-use crate::{RowKey, Scope, SystemCluster, PRESENCE};
+use crate::{FieldSelection, RowKey, Scope, SystemCluster, PRESENCE};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
@@ -19,7 +19,7 @@ pub struct RecipeStamp {
     pub schema: u64,
 }
 
-/// An empty column set requests the whole row.
+/// One disclosed observation, including negative reads.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RecordedRead {
     Resolution(
@@ -29,7 +29,7 @@ pub enum RecordedRead {
     HeldName(EntityId),
     Row {
         row: EntityId,
-        aspects: Aspects,
+        aspects: FieldSelection,
     },
     Neighbours {
         relation: u32,
@@ -42,7 +42,7 @@ pub enum RecordedRead {
         sources: Vec<EntityId>,
         incoming: bool,
         limit: usize,
-        projected: Aspects,
+        projected: FieldSelection,
         target: TableId,
     },
     Output {
@@ -57,13 +57,13 @@ pub enum RecordedRead {
         index: Name,
         table: TableId,
         operands: Vec<u8>,
-        projected: Aspects,
+        projected: FieldSelection,
     },
     Query {
         selector: Name,
         table: TableId,
         operands: Vec<u8>,
-        projected: Aspects,
+        projected: FieldSelection,
     },
     Coverage {
         producer: Name,
@@ -73,11 +73,12 @@ pub enum RecordedRead {
     Index {
         index: Name,
         table: TableId,
-        projected: Aspects,
+        projected: FieldSelection,
     },
     Table {
         table: TableId,
-        aspects: Aspects,
+        aspects: FieldSelection,
+        outputs: Aspects,
     },
     Relation {
         relation: u32,
@@ -176,6 +177,10 @@ impl Category {
         }
     }
 }
+fn selection_units(fields: &FieldSelection, outputs: usize) -> usize {
+    (24 + fields.bytes() + 4 * outputs).div_ceil(64)
+}
+
 impl RecordedRead {
     pub fn units(&self) -> usize {
         let bytes = match self {
@@ -192,13 +197,15 @@ impl RecordedRead {
                 }
             }
             Self::Row { aspects, .. }
-            | Self::Table { aspects, .. }
             | Self::Index {
                 projected: aspects, ..
-            } => 24 + 4 * aspects.len(),
+            } => return selection_units(aspects, 0),
+            Self::Table {
+                aspects, outputs, ..
+            } => return selection_units(aspects, outputs.len()),
             Self::NeighbourBatch {
                 sources, projected, ..
-            } => 24 + 16 * sources.len() + 4 * projected.len(),
+            } => 24 + 16 * sources.len() + projected.bytes(),
             Self::Area {
                 operands,
                 projected,
@@ -208,7 +215,7 @@ impl RecordedRead {
                 operands,
                 projected,
                 ..
-            } => 16 + operands.len() + 4 * projected.len(),
+            } => 16 + operands.len() + projected.bytes(),
             Self::Coverage {
                 partition, routes, ..
             } => 16 + usize::from(partition.is_some()) * 24 + routes.bytes(),
@@ -221,7 +228,7 @@ impl RecordedRead {
     }
     fn category(&self) -> Option<Category> {
         match self {
-            Self::Row { .. } | Self::Output { .. } => Some(Category::Rows),
+            Self::Row { .. } => Some(Category::Rows),
             Self::Neighbours { .. } | Self::NeighbourBatch { .. } => Some(Category::Edges),
             Self::Area { .. } => Some(Category::Areas),
             Self::Query { .. } => Some(Category::Queries),
@@ -229,7 +236,8 @@ impl RecordedRead {
                 partition: Some(_), ..
             }
             | Self::Pairs { .. } => Some(Category::Coverage),
-            Self::Resolution(..)
+            Self::Output { .. }
+            | Self::Resolution(..)
             | Self::HeldName(_)
             | Self::Coverage {
                 partition: None, ..
@@ -239,75 +247,63 @@ impl RecordedRead {
             | Self::Index { .. } => None,
         }
     }
-    fn coarsen(self, tables: &mut BTreeMap<TableId, Aspects>, out: &mut BTreeSet<Self>) {
-        let mut merge = |table, columns: Aspects| {
-            tables
-                .entry(table)
-                .and_modify(|held| {
-                    if columns.is_empty() {
-                        held.clear();
-                    } else if !held.is_empty() {
-                        held.extend(&columns);
-                    }
-                })
-                .or_insert(columns);
+    fn coarsen(self, mut emit: impl FnMut(Self)) {
+        let table_read = |table, aspects| Self::Table {
+            table,
+            aspects,
+            outputs: Aspects::new(),
         };
         match self {
-            Self::Row { row, aspects } => merge(row.table(), aspects),
-            Self::Output { row, aspect, .. } => merge(row.table(), Aspects::from([aspect])),
-            Self::Neighbours { relation, .. } => {
-                out.insert(Self::Relation { relation });
-            }
+            Self::Row { row, aspects } => emit(table_read(row.table(), aspects)),
+            Self::Neighbours { relation, .. } => emit(Self::Relation { relation }),
             Self::NeighbourBatch {
                 relation,
                 target,
                 projected,
                 ..
             } => {
-                out.insert(Self::Relation { relation });
-                merge(target, projected);
+                emit(Self::Relation { relation });
+                emit(table_read(target, projected));
             }
             Self::Area {
                 index,
                 table,
                 projected,
                 ..
-            } => {
-                out.insert(Self::Index {
-                    index,
-                    table,
-                    projected,
-                });
-            }
+            } => emit(Self::Index {
+                index,
+                table,
+                projected,
+            }),
             Self::Query {
                 table, projected, ..
-            } => merge(table, projected),
+            } => emit(table_read(table, projected)),
             Self::Coverage {
                 producer, routes, ..
             }
             | Self::Pairs {
                 producer, routes, ..
             } => {
-                out.insert(Self::Coverage {
+                emit(Self::Coverage {
                     producer,
                     partition: None,
                     routes: routes.widen(),
                 });
             }
-            Self::Resolution(..)
+            Self::Output { .. }
+            | Self::Resolution(..)
             | Self::HeldName(_)
             | Self::Table { .. }
             | Self::Index { .. }
-            | Self::Relation { .. } => {
-                out.insert(self);
-            }
+            | Self::Relation { .. } => emit(self),
         }
     }
     fn route(&self, mut post: impl FnMut(RowKey)) {
         match self {
             Self::Row { row, aspects } => columns(Some(*row), row.table(), aspects, post),
             Self::Output { row, aspect, .. } => {
-                columns(Some(*row), row.table(), &Aspects::from([*aspect]), post)
+                post(field(Some(*row), row.table(), PRESENCE));
+                post(field(Some(*row), row.table(), *aspect));
             }
             Self::Resolution(..) | Self::HeldName(_) => post(names()),
             Self::Area { .. } => {}
@@ -316,11 +312,17 @@ impl RecordedRead {
             }
             | Self::Index {
                 table, projected, ..
-            }
-            | Self::Table {
-                table,
-                aspects: projected,
             } => columns(None, *table, projected, post),
+            Self::Table {
+                table,
+                aspects,
+                outputs,
+            } => {
+                columns(None, *table, aspects, &mut post);
+                for &aspect in outputs {
+                    post(field(None, *table, aspect));
+                }
+            }
             Self::Relation { relation } => post(edge(*relation, None)),
             Self::Neighbours {
                 relation,

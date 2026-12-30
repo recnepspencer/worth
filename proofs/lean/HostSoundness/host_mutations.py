@@ -11,6 +11,7 @@ V = "Governance.lean"
 A = "AuditProjection.lean"
 Y = "ReplayAuthority.lean"
 O = "ClassOwnerProjection.lean"
+F = "FieldSelection.lean"
 D = "DynamicReads.lean"
 N = "WitnessProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
@@ -31,6 +32,12 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("signed pending tag lost", V, "wal := e :: s.wal", "wal := {e with tag := 0} :: s.wal"),
     ("signed replay leaked", V, "if eligible then s.installed", "if true then s.installed"),
     ("signed ticket reused", V, "!used && now", "true && now"),
+    ("selection: empty means whole", F, "⟨.fields (fun _ => false),", "⟨.whole,"),
+    ("selection: narrow whole", F, "| .whole, _ => Selection.whole", "| .whole, rhs => rhs"),
+    ("selection: drop outputs with whole", F, "fun i => a.outputs i || b.outputs i", "fun i => match fields with | .whole => false | .fields _ => a.outputs i || b.outputs i"),
+    ("selection: include every output", F, "fun i => a.outputs i || b.outputs i", "fun _ => true"),
+    ("selection: skip withheld", D, "| .authored _, none => true", "| .authored _, none => false"),
+    ("selection: skip empty probe", D, "| .region, some 0 => true", "| .region, some 0 => false"),
     ("dynamic: absent rows omitted", D, "| .row _ => true", "| .row i => (_s.row i).isSome"),
     ("dynamic: empty ranges omitted", D, "| .incident _ _ _ => true", "| .incident k i _ => !(_s.edges k i).isEmpty"),
     ("dynamic: ignore relation deletions", D, "old != next", "old.length < next.length"),

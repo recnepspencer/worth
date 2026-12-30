@@ -373,8 +373,11 @@ fn predicate_permission_is_separate_from_direct_rows_and_field_only_memos() {
         Ok(0)
     };
     pin.produce::<Measure>(direct, denied).unwrap();
-    pin.produce::<OnlyHeight>(direct.with_queries(), denied)
-        .unwrap();
+    let selected = pin.produce::<OnlyHeight>(direct.with_queries(), |r| {
+        assert!(matches!(probe(r), Err(Error::OutsideFootprint { .. })));
+        pages(r)
+    });
+    assert_eq!(selected.unwrap(), 3);
     let allowed = pin.produce::<Measure>(direct.with_queries(), |r| {
         assert!(matches!(r.view(id), Err(Error::OutsideFootprint { .. })));
         probe(r)

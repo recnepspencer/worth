@@ -52,7 +52,9 @@ impl Call {
     }
 
     fn refused(&self, error: &Error) {
-        if passing(error) {
+        // A typed child refused before observing the requested data. A
+        // parent handling that refusal cannot retain its fallback.
+        if passing(error) || (self.typed && matches!(error, Error::OutsideFootprint { .. })) {
             self.evidence.borrow_mut().incomplete = true;
         }
         if ends_request(error) {
