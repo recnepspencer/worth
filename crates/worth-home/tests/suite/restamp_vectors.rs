@@ -189,24 +189,21 @@ fn every_landing_stores_and_charges_what_the_lean_model_records() {
             // An undo, then a redo, asks its author for the landing's
             // writes alone. The first author may write every key.
             for ((rewinder, _), &charged) in AUTHORS.into_iter().zip(verdicts) {
-                let undone = home.undo(
-                    &home.expected_head(MAIN).unwrap(),
-                    Some(principal(rewinder)),
-                );
+                let undone = home.undo(&home.branch_head(MAIN).unwrap(), Some(principal(rewinder)));
                 assert_eq!(told(&undone), charged, "undo by {rewinder} of {row:?}");
                 if undone.is_err() {
                     home.undo(
-                        &home.expected_head(MAIN).unwrap(),
+                        &home.branch_head(MAIN).unwrap(),
                         Some(principal(AUTHORS[0].0)),
                     )
                     .unwrap();
                 }
                 let redone = home
-                    .expected_head(MAIN)
+                    .branch_head(MAIN)
                     .and_then(|head| home.redo(&head, &head, Some(principal(rewinder).into())));
                 assert_eq!(told(&redone), charged, "redo by {rewinder} of {row:?}");
                 if redone.is_err() {
-                    home.expected_head(MAIN)
+                    home.branch_head(MAIN)
                         .and_then(|head| {
                             home.redo(&head, &head, Some(principal(AUTHORS[0].0).into()))
                         })

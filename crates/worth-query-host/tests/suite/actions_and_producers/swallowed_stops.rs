@@ -112,7 +112,7 @@ impl World {
     }
 
     fn count(&self) -> Result<Option<u64>, Error> {
-        self.session.pin()?.produced::<Count, _>(self.bay)
+        self.session.pin()?.produced::<Count>(self.bay)
     }
 }
 

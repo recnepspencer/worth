@@ -1,6 +1,12 @@
 {
   "imports": ["ExecDeterminism"],
   "theorems": [
+    {"name": "ExecDeterminism.ordered_work_replay_deterministic", "type": "open ExecDeterminism in ∀ (tree : Events) (limit : Lending.Cost) (prior : Lending.Cost × Nat), adoptLedger prior (holdsUnder limit prior.1 (summarize tree)) ((summarize tree).paid, (summarize tree).span) = adoptLedger prior (serialFits limit prior.1 tree) (directLedger tree)"},
+    {"name": "ExecDeterminism.ledger_equiv", "type": "open ExecDeterminism in ∀ (t : Events), ((summarize t).paid, (summarize t).span) = directLedger t"},
+    {"name": "ExecDeterminism.prefix_equiv", "type": "open ExecDeterminism in ∀ (tree : Events) (limit prior : Lending.Cost), holdsUnder limit prior (summarize tree) = serialFits limit prior tree"},
+    {"name": "ExecDeterminism.parallel_span", "type": "open ExecDeterminism in ∀ (l r : Events), let s := summarize (.join true l r); s.paid = Lending.add (summarize l).paid (summarize r).paid ∧ s.span = max (summarize l).span (summarize r).span"},
+    {"name": "ExecDeterminism.peak_bytes", "type": "open ExecDeterminism in ∀ (l r : Events) (prior cap : Nat), prior + (summarize (.join true l r)).high.2 ≤ cap ↔ prior + (summarize l).high.2 ≤ cap ∧ prior + (summarize l).paid.2 + (summarize r).high.2 ≤ cap"},
+    {"name": "ExecDeterminism.lend_vectors", "type": "open ExecDeterminism in treeVectors.all replayTree = true"},
     {"name": "Lending.lend_serial_equiv", "type": "open Lending in ∀ (cap ledger : Cost) (schedule : List Slot), run choose cap ledger schedule = run serialPiece cap ledger schedule"},
     {"name": "Lending.lend_vectors", "type": "Lending.lendVectors.all Lending.replay = true"},
     {"name": "ExecDeterminism.fields_budget", "type": "ExecDeterminism.BudgetStable ExecDeterminism.fields"},

@@ -2,6 +2,10 @@
 
 use std::cell::Cell;
 
+mod replay;
+pub use replay::CostRecord;
+pub(crate) use replay::{Event, Recorder};
+
 use crate::allowance::{Allowance, RemainingBalance, StaticCeiling};
 use crate::budget::{ExecutionBudget, ExecutionRequestPolicy, Passed};
 use crate::cancellation::CancellationToken;
@@ -46,6 +50,7 @@ pub struct Work {
     /// Shared by every piece of the request.
     refusals: Refusals,
     pub(crate) in_ordered_batch: bool,
+    pub(crate) events: Recorder,
     ledger: Cell<WorkLedger>,
     demand: Cell<WorkLedger>,
     refused: Cell<bool>,
@@ -91,22 +96,10 @@ fn root(
         cancellation,
         lease,
         refusals: Refusals::default(),
+        recording: false,
         in_ordered_batch: false,
     };
     spawner.child(policy, Allowance::request(budget))
-}
-
-/// Serial root work bounded by the ceilings of `parent` and stopped with it,
-/// whose spending is never settled into `parent`: for platform code that
-/// works out an answer it may throw away. Whoever keeps such an answer
-/// charges `parent` for it. Only the platform owners may name it, since its
-/// charges alone bound nothing.
-pub fn scratch_work(parent: &Work) -> Work {
-    issue_root_work(
-        ExecutionRequestPolicy::Serial,
-        parent.ceilings(),
-        parent.cancellation.clone(),
-    )
 }
 
 impl Work {
@@ -116,6 +109,25 @@ impl Work {
     pub fn reporting(mut self, threads: &HelperThreads) -> Self {
         self.lease.report_to(threads);
         self
+    }
+
+    /// A later stage may tighten the request. Earlier spending and peak
+    /// demand still count even if the new limit is below either of them.
+    pub fn narrow(
+        &mut self,
+        budget: ExecutionBudget,
+        stop: CancellationToken,
+    ) -> Result<(), Error> {
+        self.budget = self.budget.narrow(budget);
+        self.allowance = Allowance::request(self.budget);
+        self.cancellation = self.cancellation.or(stop);
+        self.checkpoint()?;
+        let peak = self.peak_demand();
+        self.admit(
+            WorkLedger::default(),
+            peak.work_units(),
+            peak.charged_bytes(),
+        )
     }
 
     pub fn policy(&self) -> ExecutionRequestPolicy {
@@ -160,6 +172,11 @@ impl Work {
     /// Refuses once the requester has stopped the request, latching the
     /// stop so the work answers it from then on.
     pub fn checkpoint(&self) -> Result<(), Error> {
+        self.events.push(Event::Checkpoint);
+        self.observe_stop()
+    }
+
+    fn observe_stop(&self) -> Result<(), Error> {
         let stop = match self.stopped.get() {
             Some(stop) => stop,
             None => match self.cancellation.stopped() {
@@ -209,6 +226,7 @@ impl Work {
         self.checkpoint()?;
         let held = self.ledger.get();
         self.admit(held, units, bytes)?;
+        self.events.push(Event::Debit(units, bytes));
         self.ledger.set(held.plus(units, bytes));
         Ok(())
     }
@@ -228,6 +246,7 @@ impl Work {
         });
         // A callback can also charge its parent directly. Never overdraw it.
         let held = self.ledger();
+        self.events.push(Event::Loan(spent, asked));
         self.record_demand(held, asked);
         if self.allowance.admits_more(held, spent) {
             self.ledger.set(held.then(spent));
@@ -306,6 +325,7 @@ impl Work {
             cancellation: self.cancellation.clone(),
             lease: self.lease.clone(),
             refusals: self.refusals.clone(),
+            recording: self.events.active(),
             in_ordered_batch: self.in_ordered_batch,
         }
     }
@@ -327,9 +347,15 @@ impl Work {
         // cannot be reused, and a reached one still has a ledger to settle.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| piece(&self)));
         Attempt {
+            cost: self
+                .events
+                .finish()
+                .filter(|_| result.is_ok() && !self.refused() && self.check_stop().is_ok()),
             result,
-            spent: self.ledger.get(),
-            demand: self.peak_demand(),
+            prefix: replay::Prefix {
+                spent: self.ledger.get(),
+                peak: self.peak_demand(),
+            },
             refused: self.refused.get(),
             exceeded: self.exceeded.get(),
             stopped: self.stopped.get(),
@@ -348,12 +374,12 @@ impl Work {
         // A nested callback may have spent directly on this work since the
         // child opened. Admit its entire debit against the current balance.
         let held = self.ledger.get();
-        let spent = attempt.spent;
+        let spent = attempt.prefix.spent;
         // Only ordered pieces had a separate observation to report.
         if index.is_some() && (attempt.refused || attempt.stopped.is_some()) {
             self.refusals.record(attempt.exceeded.or(attempt.stopped));
         }
-        self.record_demand(held, attempt.demand);
+        self.record_demand(held, attempt.prefix.peak);
         self.exceed(attempt.exceeded);
         let admission = self.admit(held, spent.work_units(), spent.charged_bytes());
         if admission.is_ok() {
@@ -394,19 +420,23 @@ impl Work {
 
 /// One piece run under its own child work.
 pub(crate) struct Attempt<R, E> {
+    pub(crate) cost: Option<CostRecord>,
     pub(crate) result: std::thread::Result<Result<R, E>>,
-    pub(crate) spent: WorkLedger,
-    demand: WorkLedger,
+    prefix: replay::Prefix,
     pub(crate) refused: bool,
     pub(crate) exceeded: Option<Error>,
     pub(crate) stopped: Option<Error>,
 }
 
 impl<R, E> Attempt<R, E> {
+    pub(crate) fn spent(&self) -> WorkLedger {
+        self.prefix.spent
+    }
+
     /// Whether a serial run with `allowance` would have answered every charge
     /// of this attempt the same way.
     pub(crate) fn holds_under(&self, allowance: Allowance) -> bool {
-        self.result.is_ok() && !self.refused && allowance.admits(self.demand)
+        self.result.is_ok() && !self.refused && self.prefix.holds_under(allowance)
     }
 }
 
@@ -414,6 +444,7 @@ impl<R, E> Attempt<R, E> {
 /// ceilings, cancellation and worker lease.
 #[derive(Clone, Debug)]
 pub(crate) struct Spawner {
+    recording: bool,
     budget: ExecutionBudget,
     nested: Option<StaticCeiling>,
     cancellation: CancellationToken,
@@ -456,6 +487,7 @@ impl Spawner {
             lease: self.lease,
             refusals: self.refusals,
             in_ordered_batch: self.in_ordered_batch,
+            events: Recorder::new(self.recording),
             ledger: Cell::new(WorkLedger::default()),
             demand: Cell::default(),
             refused: Cell::new(false),

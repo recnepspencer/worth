@@ -328,7 +328,7 @@ impl WorthWebhook for StagedReplies {
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(REPLIES);
     const ORDER: OutOfOrderPolicy = OutOfOrderPolicy::IgnoreStale;
     type Event = PartnerAck;
-    type Admit = Acknowledge;
+    type Admit = super::webhook_world::StageAcknowledge;
 
     fn version(event: &PartnerAck) -> ExternalVersion {
         Partner::version(event)

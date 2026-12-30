@@ -99,7 +99,7 @@ fn discovered_components_depend_on_membership_and_only_the_field_read() {
 }
 
 // A real Stockroom image written by the layout-4 writer at d41768f4.
-// Only the incarnation binding and its frame checksum were updated for producer-plan-v1.
+// The WAL was reframed with the current declaration binding and column tags.
 // The old answer was 42 and its untagged row cannot be decoded as layout 5.
 #[test]
 fn a_prior_generation_is_skipped_then_replaced_once() {
@@ -543,10 +543,7 @@ fn boundary(units: u64, whole_first: bool) -> Vec<u8> {
     assert_eq!(read(&home), (0, 1));
     let s = home.session(writer).unwrap();
     update(&s, |d| d.set(at, Bin::COUNT, 4));
-    assert_eq!(
-        s.pin().unwrap().produced::<Inventory, _>(id).unwrap(),
-        Some(4)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Inventory>(id).unwrap(), Some(4));
     assert_eq!(read(&home), (0, 1));
     update(&s, |d| d.set(at, Bin::QUANTITY, 5));
     assert_eq!(read(&home), (1, 5));
@@ -721,12 +718,12 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             }
             8 => {
                 edit(&s, |d| d.set(child, Item::SKU, value));
-                s.history().undo(&s.expected_head().unwrap()).unwrap();
+                s.history().undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(
                     demand(&home.session(reader).unwrap(), kit).0,
                     model.answer()
                 );
-                s.history().redo(&s.expected_head().unwrap()).unwrap();
+                s.history().redo(&s.branch_head().unwrap()).unwrap();
                 model.sku = value;
             }
             _ => {

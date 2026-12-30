@@ -41,10 +41,13 @@
 
 mod admission;
 mod admit;
+mod basis;
 mod blobs;
 mod control;
 mod dispatch;
 mod error;
+mod family;
+mod family_custody;
 mod host;
 mod http;
 mod inbox;
@@ -53,6 +56,7 @@ mod ingress;
 mod intake_records;
 mod job;
 mod job_quarantine;
+mod kernel;
 mod lease;
 mod outbound;
 mod plugin;
@@ -68,6 +72,8 @@ pub use blobs::JobInput;
 pub use control::Heartbeat;
 pub use dispatch::{enqueue, enqueue_with_inputs, EnqueuesJob, JobDispatch};
 pub use error::Error;
+pub use family::{pack_v1, FamilyManifest, PartIdentity};
+pub use family_custody::{open_part, release_parts, require_family, FamilyPart};
 pub use host::{JobHost, JobProgram};
 pub use http::{
     JobCompletion, JobCompletionReceipt, JobCompletions, JobDownload, JobHeartbeat, COMPLETE_PATH,
@@ -81,8 +87,8 @@ pub use ingress::{
     Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
 };
 pub use job::{
-    AdmissionMode, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy, WorthJob,
-    MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
+    AdmissionMode, FamilyLimits, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy,
+    WorthJob, MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
 };
 pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};

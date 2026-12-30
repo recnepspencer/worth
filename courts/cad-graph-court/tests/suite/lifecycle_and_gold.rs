@@ -273,12 +273,12 @@ fn a_closed_home_publishes_nothing_of_any_kind() {
     refused(
         parts
             .home
-            .undo(&parts.home.expected_head(MAIN).unwrap(), None),
+            .undo(&parts.home.branch_head(MAIN).unwrap(), None),
     );
     refused(
         parts
             .home
-            .expected_head(MAIN)
+            .branch_head(MAIN)
             .and_then(|head| parts.home.redo(&head, &head, None)),
     );
     refused(

@@ -30,7 +30,7 @@ fn previewed(
         |w| w.insert(sheet(size)),
         |filler, snapshot| {
             let rendered = snapshot
-                .produced::<Render, _>(filler)?
+                .produced::<Render>(filler)?
                 .map(|bytes| bytes.len());
             assert_eq!(rendered, Some(usize::try_from(size).unwrap()));
             assert_eq!(inspect(snapshot), usize::try_from(committed).unwrap());

@@ -237,7 +237,7 @@ pub(super) fn undo(
         attempt_after(
             sim.home().undo(
                 &sim.home()
-                    .expected_head(branch)
+                    .branch_head(branch)
                     .expect("observe history head"),
                 None,
             ),
@@ -282,7 +282,7 @@ pub(super) fn redo(sim: &mut Sim, step: usize, trace: &mut Trace) -> Result<Bran
     match (
         attempt_after(
             sim.home()
-                .expected_head(branch)
+                .branch_head(branch)
                 .and_then(|head| sim.home().redo(&head, &head, None)),
             &after,
         )?,

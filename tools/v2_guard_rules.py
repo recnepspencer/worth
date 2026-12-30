@@ -16,7 +16,7 @@ CORE: dict[str, frozenset[str]] = {
     "worth-id": frozenset(),
     "worth-value": frozenset({"worth-id"}),
     "worth-expr": frozenset({"worth-id", "worth-value"}),
-    "worth-ptree": frozenset({"worth-id"}),
+    "worth-ptree": frozenset({"worth-id", "worth-value"}),
     "worth-exec": frozenset(),
     "worth-merge": frozenset({"worth-id"}),
     "worth-signal": frozenset({"worth-id", "worth-ptree", "worth-exec"}),

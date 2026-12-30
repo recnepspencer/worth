@@ -1,0 +1,5 @@
+error: use {field} to name evidence declared on this refusal variant
+ --> tests/suite/ui/refusal_with_ambient_message.rs:9:5
+  |
+9 |     Unavailable { code: u32 },
+  |     ^^^^^^^^^^^

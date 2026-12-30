@@ -65,11 +65,12 @@ impl WorkLedger {
     /// Debit a parallel piece immediately, adding only the part of its
     /// span beyond the longest sibling settled so far.
     pub(crate) fn add_piece(self, piece: Self, longest: &mut u64) -> Self {
-        let extra = piece.span_units.saturating_sub(*longest);
-        *longest = (*longest).max(piece.span_units);
+        let (span_units, high) =
+            crate::kernel::parallel_span(self.span_units, *longest, piece.span_units);
+        *longest = high;
         Self {
             work_units: accrue(self.work_units, piece.work_units),
-            span_units: accrue(self.span_units, extra),
+            span_units,
             charged_bytes: accrue(self.charged_bytes, piece.charged_bytes),
         }
     }

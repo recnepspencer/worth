@@ -230,7 +230,7 @@ fn history(seed: u64, reached: &mut Reached) {
                     world
                         .editor
                         .history()
-                        .undo(&world.editor.expected_head().unwrap())
+                        .undo(&world.editor.branch_head().unwrap())
                         .is_ok(),
                 )
             }
@@ -238,7 +238,7 @@ fn history(seed: u64, reached: &mut Reached) {
                 world
                     .editor
                     .history()
-                    .redo(&world.editor.expected_head().unwrap()),
+                    .redo(&world.editor.branch_head().unwrap()),
             ),
             18 => {
                 let row = rng.pick(&rows);

@@ -19,7 +19,7 @@ fn a_queued_head_fence_sees_an_earlier_sibling_on_the_same_fork() {
     let fork = home
         .fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
         .unwrap();
-    let expected = home.expected_head(fork).unwrap();
+    let expected = home.branch_head(fork).unwrap();
     let mut first = home.begin(fork, None).unwrap();
     label(&mut first, "first", 1);
     let mut fenced = home.begin(fork, None).unwrap();
@@ -90,7 +90,7 @@ fn reenter(movement: Movement) {
             .set_sharing(MAIN, Sharing::Shared(BranchProtection::open()), None)
             .map(drop),
         Movement::Undo => owner
-            .undo(&owner.expected_head(MAIN).unwrap(), None)
+            .undo(&owner.branch_head(MAIN).unwrap(), None)
             .map(drop),
         Movement::Merge => owner
             .merge_branch(MAIN, fork, &MergeOptions::default(), None)

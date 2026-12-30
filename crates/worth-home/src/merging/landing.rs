@@ -23,6 +23,13 @@ impl Home {
         note: Option<crate::CommitNote<'_>>,
         edits: Option<crate::proposal::Edits>,
     ) -> Result<Receipt, Error> {
+        let stop = options.settlement.as_ref().map(|(_, token)| token.clone());
+        if let Some(error) = stop
+            .as_ref()
+            .and_then(worth_exec::CancellationToken::stopped)
+        {
+            return Err(error.into());
+        }
         let purpose = edits.as_ref().and_then(|e| e.reader.purpose());
         let previewed_by = match &edits {
             Some(edits) => Some(edits.reader),
@@ -92,6 +99,7 @@ impl Home {
             if let Some(edits) = &edits {
                 edits.expected_stand(self, &root, target, &mut limits)?;
             }
+            limits.stop = stop;
             return self.up_to_date(&pass, root, target, limits);
         }
         if advance == MergeAdvance::UpToDate
@@ -124,7 +132,13 @@ impl Home {
                 )?;
             }
             let fenced = advance == MergeAdvance::FastForward
-                && crate::reconcile::fast_forward_reconciled(schema, &root, from, carried)?;
+                && crate::reconcile::fast_forward_reconciled(
+                    schema,
+                    &root,
+                    from,
+                    carried,
+                    options.settlement.clone(),
+                )?;
             let reconciled = if fenced { rules } else { carried };
             let mut branches = vec![target, source];
             if let Some(edits) = &edits {
@@ -149,6 +163,7 @@ impl Home {
                     if fence_source && now.reference(source)?.head != from {
                         return Err(Error::MergePlanChanged);
                     }
+                    limits.stop.clone_from(&stop);
                     limits.publication = Some((target, options.actor));
                     let forward = advance == MergeAdvance::FastForward;
                     let judged = crate::merge_gate::HeadReview {
@@ -208,6 +223,9 @@ impl Home {
             let pair = BranchMergePair { target, source };
             let views = self.views_of(tx.opening_root(), pair, reader)?;
             chosen.require_disclosed([&views.0, &views.1])?;
+        }
+        if let Some((budget, token)) = &options.settlement {
+            tx.limit_settlement(*budget, token.clone());
         }
         tx.set_advance(merge_advancing(from))?;
         let (rehearsals, head) = (&self.shared.lanes.rehearsal, tx.opening_ref());

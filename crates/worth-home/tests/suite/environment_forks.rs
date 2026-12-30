@@ -252,8 +252,7 @@ fn a_fork_copied_while_a_durable_commit_awaits_its_sync_keeps_every_commit_it_co
     let fork = environment(&parent);
     assert!(!syncing.finished(), "the fork copied mid-sync");
     let forked = on(&fork, memory, "forked");
-    fork.undo(&fork.expected_head(memory).unwrap(), None)
-        .unwrap();
+    fork.undo(&fork.branch_head(memory).unwrap(), None).unwrap();
     let mut tx = fork.begin(memory, None).unwrap();
     assert!(
         tx.exists(shown).unwrap(),

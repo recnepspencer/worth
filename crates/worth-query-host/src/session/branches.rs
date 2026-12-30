@@ -19,7 +19,7 @@ use worth_authz::{Ability, BranchProtection, Rights};
 use worth_home::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
 use worth_id::BranchId;
 use worth_relational::{
-    DurabilityPolicy, ExpectedHeadToken, ExpectedSharingToken, ForkGrantCeiling, Sharing,
+    BranchHead, DurabilityPolicy, ExpectedSharingToken, ForkGrantCeiling, Sharing,
 };
 
 /// The session's branch operations.
@@ -219,7 +219,7 @@ impl<'s, P> SessionBranches<'s, P> {
         self.session.inner.delete(name)
     }
     /// Deletes `branch` and its name only if it is still the branch the caller looked at: at
-    /// `head` ([`Session::expected_head`]) and shared as `sharing` saw it
+    /// `head` ([`Session::branch_head`]) and shared as `sharing` saw it
     /// ([`Session::expected_sharing`]), both decided as the deletion lands. Rights and
     /// protection are [`Self::delete`]'s. A commit, undo or protection change since refuses with
     /// [`Error::HeadMoved`]; a grant on the branch made or revoked since refuses as
@@ -231,7 +231,7 @@ impl<'s, P> SessionBranches<'s, P> {
     /// # use worth_query_host::{Error, Session};
     /// # fn abandon<P: worth_query_decl::WorthProgram>(draft: &Session<P>, elsewhere: &Session<P>) -> Result<(), Error> {
     /// let (branch, sharing) = (draft.branch()?, draft.expected_sharing()?);
-    /// let head = draft.expected_head()?;
+    /// let head = draft.branch_head()?;
     /// // The user reviews the draft and abandons it.
     /// match elsewhere.branches().delete_expected(branch, &head, &sharing) {
     ///     Err(Error::HeadMoved { .. }) => println!("someone else committed; keep it"),
@@ -244,7 +244,7 @@ impl<'s, P> SessionBranches<'s, P> {
     pub fn delete_expected(
         &self,
         branch: BranchId,
-        head: &ExpectedHeadToken,
+        head: &BranchHead,
         sharing: &ExpectedSharingToken,
     ) -> Result<(), Error>
     where
@@ -343,7 +343,7 @@ impl super::SessionCore {
     fn delete_expected(
         &self,
         branch: BranchId,
-        head: &ExpectedHeadToken,
+        head: &BranchHead,
         sharing: &ExpectedSharingToken,
     ) -> Result<(), Error> {
         self.require_branch(branch, Ability::Enter)?;

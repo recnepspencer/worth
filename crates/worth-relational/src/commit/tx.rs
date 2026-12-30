@@ -27,7 +27,7 @@ use crate::{
 };
 use std::{cell::RefCell, sync::Arc};
 use worth_authz::Ability;
-use worth_exec::ExecutionBudget;
+use worth_exec::{CancellationToken, ExecutionBudget, Work};
 use worth_id::{BranchId, Derivation, Domain, EntityId, SchemaAspectId, ScopeKey, TableId};
 use worth_ptree::Aabb;
 use worth_value::Value;
@@ -64,6 +64,9 @@ pub struct Tx {
     pub(super) probes: RefCell<Vec<IndexProbe>>,
     /// What settling this action's derived outputs may spend.
     pub(crate) budget: ExecutionBudget,
+    pub(super) stop: Option<CancellationToken>,
+    /// Merge choices and reconciliation spend from the same request as seal.
+    pub(super) preparation: Option<Box<Work>>,
     /// Lineage postures its naming operations declared, checked at seal.
     pub(crate) postures: Vec<PostureCheck>,
     /// The session and snapshot retained through publication.
@@ -139,7 +142,17 @@ impl Tx {
     /// Bounds what settling this action's derived outputs may spend. A settlement that passes it
     /// refuses the commit with an execution stop ([`Error::stop`]), never a producer refusal.
     pub fn set_budget(&mut self, budget: ExecutionBudget) {
-        self.budget = budget;
+        self.budget = self.budget.narrow(budget);
+    }
+
+    /// Limit every remaining preparation stage through WAL admission.
+    /// Composed actions may tighten but never withdraw a prior limit.
+    pub fn limit_settlement(&mut self, budget: ExecutionBudget, stop: CancellationToken) {
+        self.set_budget(budget);
+        self.stop = Some(match &self.stop {
+            Some(previous) => previous.or(stop),
+            None => stop,
+        });
     }
     /// Joins this commit to undo group `group` (0 for its own group): an
     /// undo rewinds a whole run of commits that share a non-zero group.

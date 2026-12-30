@@ -145,11 +145,11 @@ fn register(subject: u64, reads: &[(u64, u64)]) -> (bool, Option<u64>) {
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let priced = editor.pin().unwrap().produced::<UnitPrice, Panel>(id);
+    let priced = editor.pin().unwrap().produced::<UnitPrice>(id);
     assert_eq!(priced.unwrap(), Some(100));
     let viewer = principal(&home, "viewer", VIEWER);
     let withheld = matches!(
-        viewer.pin().unwrap().produced::<UnitPrice, Panel>(id),
+        viewer.pin().unwrap().produced::<UnitPrice>(id),
         Err(Error::Withheld { .. })
     );
     (true, Some(u64::from(withheld)))

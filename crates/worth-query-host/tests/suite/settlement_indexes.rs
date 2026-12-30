@@ -239,9 +239,9 @@ fn marker(track: EntityRef<Track>, position: u64, x: f64) -> Booking {
 fn answer(s: &Session<Timetable>) -> Vec<u64> {
     let pin = s.pin().unwrap();
     let id = pin.query(Markers).unwrap().rows()[0].id().unwrap();
-    let value = pin.produced::<Resolve, _>(id).unwrap().unwrap();
+    let value = pin.produced::<Resolve>(id).unwrap().unwrap();
     assert_eq!(
-        pin.produced::<Total, _>(id).unwrap(),
+        pin.produced::<Total>(id).unwrap(),
         Some(value.iter().skip(2).sum())
     );
     value
@@ -275,10 +275,7 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         })
         .and_then(Acted::executed)
         .unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Check, _>(reader).unwrap(),
-        Some(2)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Check>(reader).unwrap(), Some(2));
     assert_eq!(*calls.lock().unwrap(), [20]);
     let mut results = vec![answer(&s)];
     assert_eq!(results[0], [7, 30, 3, 7]);
@@ -293,9 +290,9 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         .unwrap();
     results.push(answer(&s));
     assert_eq!(results[1], [3, 30, 3]);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[0]);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
@@ -385,7 +382,7 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     // Count every user producer, including speculative calls.
     let mut phases = vec![take()];
     let mut stream = s.changes().unwrap();
-    let before = s.expected_head().unwrap();
+    let before = s.branch_head().unwrap();
     let gesture = s.begin_gesture().unwrap();
     for start in [9, 11] {
         gesture
@@ -420,9 +417,9 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     assert_eq!(Some(log.records()[0].commit()), receipt.commit());
     assert_eq!(log.records()[0].summary(), "Move booking");
     assert!(s.history().undo(&before).is_err());
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [7, 0, 7]);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [0, 7]);
     phases.push(take());
     drop(stream);
@@ -437,4 +434,33 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
         [8, 2, 3, 0, 0, 0],
         "{phases:?}"
     );
+}
+
+#[test]
+fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
+    use std::num::NonZeroU64;
+    use worth_query_host::{CancellationSource, ExecutionBudget, ExecutionStop};
+    let home = open(&RamDisk::new(), 2, Calls::default());
+    let who = principal(&home, "editor", EDITOR);
+    let session = home.session(who).unwrap();
+    let source = CancellationSource::new();
+    let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
+    let write = |stop: &CancellationSource| {
+        session
+            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
+                draft.limit_settlement(budget, stop.token());
+                draft.limit_settlement(budget, CancellationSource::new().token());
+                draft.insert(Track {
+                    calendar: 1,
+                    support: 1,
+                })
+            })
+            .and_then(Acted::executed)
+    };
+    source.cancel();
+    assert_eq!(
+        write(&source).err().unwrap().stop(),
+        Some(ExecutionStop::Cancelled)
+    );
+    write(&CancellationSource::new()).unwrap();
 }

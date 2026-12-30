@@ -100,8 +100,8 @@ impl Tree {
                 })
                 .and_then(Acted::executed)
                 .map(|_| None),
-            1 => history.undo(&session.expected_head().unwrap()).map(Some),
-            2 => match history.redo(&session.expected_head().unwrap()) {
+            1 => history.undo(&session.branch_head().unwrap()).map(Some),
+            2 => match history.redo(&session.branch_head().unwrap()) {
                 // Another line continues from this head too; the step names
                 // the line's own future.
                 Ok(HistoryStep::ChoiceRequired(open)) => {
@@ -116,7 +116,7 @@ impl Tree {
                 // observation so the acting session still filters the offers.
                 let observer = if line == MAIN { &self.watcher } else { session };
                 let offers = history
-                    .redo_choices(&observer.expected_head().unwrap())
+                    .redo_choices(&observer.branch_head().unwrap())
                     .unwrap();
                 match offers.iter().find(|o| o.line() == target) {
                     Some(offer) => history.redo_to(offer).map(Some),
@@ -172,7 +172,7 @@ impl Tree {
         let history = self.watcher.history();
         history.checkout_history(line).unwrap();
         let redoes = history
-            .redo_choices(&self.watcher.expected_head().unwrap())
+            .redo_choices(&self.watcher.branch_head().unwrap())
             .unwrap()
             .iter()
             .any(|o| o.line() == line);

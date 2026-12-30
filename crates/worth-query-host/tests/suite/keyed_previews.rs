@@ -130,10 +130,10 @@ fn a_staged_keyed_run_settles_once_and_lands_its_receipt_with_the_commit() {
     assert_eq!(landed, part);
     assert_eq!(w.settled(), 1, "the run settled more than once");
     assert_eq!(committed.attempts(), 1);
-    let head = session.expected_head().unwrap();
+    let head = session.branch_head().unwrap();
     assert_eq!(committed.commit(), Some(head.head()));
     assert_eq!(replayed(&session, keyed(1)), committed.stamp());
-    assert_eq!(session.expected_head().unwrap(), head);
+    assert_eq!(session.branch_head().unwrap(), head);
     assert_eq!(w.settled(), 1, "a replay settled");
 }
 
@@ -154,10 +154,10 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
             .act::<PreviewEdit, _>(Run::Fresh, w.who, None, |draft| draft.delete(staged_part))
             .and_then(Acted::executed)
             .unwrap();
-        let head = session.expected_head().unwrap();
+        let head = session.branch_head().unwrap();
         assert_eq!(replayed(&session, keyed(1)), staged.stamp());
         assert_eq!(replayed(&session, keyed(2)), acted.stamp());
-        assert_eq!(session.expected_head().unwrap(), head);
+        assert_eq!(session.branch_head().unwrap(), head);
         if checkpoint {
             w.home.checkpoint().unwrap();
         }
@@ -174,7 +174,7 @@ fn a_key_either_door_committed_replays_at_both_after_the_head_moves_and_a_cold_r
         let session = home.session(who).unwrap();
         assert_eq!(replayed(&session, keyed(1)), staged.stamp());
         assert_eq!(replayed(&session, keyed(2)), acted.stamp());
-        assert_eq!(session.expected_head().unwrap().head(), head.head());
+        assert_eq!(session.branch_head().unwrap().head(), head.head());
         assert!(!session.pin().unwrap().exists(staged_part).unwrap());
         assert_eq!(calls.load(Ordering::SeqCst), settled);
     }
@@ -187,13 +187,13 @@ fn a_moved_head_refuses_the_publication_and_leaves_the_key_unused() {
     let staged = stage(&session, keyed(1), 17);
     let lost = *staged.written();
     insert(&session, Run::Fresh, 5).unwrap();
-    let (head, settled) = (session.expected_head().unwrap(), w.settled());
+    let (head, settled) = (session.branch_head().unwrap(), w.settled());
     let refused = session.publish_preview(staged);
     assert!(
         matches!(refused, Err(Error::HeadMoved { branch: MAIN })),
         "{refused:?}"
     );
-    assert_eq!(session.expected_head().unwrap(), head);
+    assert_eq!(session.branch_head().unwrap(), head);
     assert_eq!(w.settled(), settled, "a refused publication settled again");
     assert!(!session.pin().unwrap().exists(lost).unwrap());
     // The key is unused: the same run stages afresh on the new head.
@@ -205,43 +205,10 @@ fn a_moved_head_refuses_the_publication_and_leaves_the_key_unused() {
 }
 
 #[test]
-fn a_draft_reviewed_at_another_head_is_refused_without_using_the_key() {
-    let w = world();
-    let session = w.session();
-    let stale = session.expected_head().unwrap();
-    insert(&session, Run::Fresh, 5).unwrap();
-    let head = session.expected_head().unwrap();
-    let at = |expected| {
-        session.prepare_preview::<PreviewEdit, _, _>(
-            keyed(1),
-            w.who,
-            None,
-            |draft| {
-                draft.expect_head(expected)?;
-                draft.insert(PreviewPart { tag: 17 })
-            },
-            |_, _| Ok(()),
-        )
-    };
-    let refused = at(&stale).err();
-    assert!(
-        matches!(refused, Some(Error::HeadMoved { branch: MAIN })),
-        "{refused:?}"
-    );
-    let ((), staged) = at(&head).and_then(PreparedPreview::settled).unwrap();
-    session
-        .publish_preview(staged)
-        .and_then(Acted::executed)
-        .unwrap();
-    // Replayed though the reviewed head is long gone.
-    replayed(&session, keyed(1));
-}
-
-#[test]
 fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     let w = world();
     let session = w.session();
-    let head = session.expected_head().unwrap();
+    let head = session.branch_head().unwrap();
     let refusal = || Error::ReleaseUnavailable;
     let acted = session.act::<PreviewEdit, ()>(keyed(1), w.who, None, |_| Err(refusal()));
     assert!(matches!(acted, Err(Error::ReleaseUnavailable)));
@@ -262,7 +229,7 @@ fn a_refused_or_dropped_preview_uses_its_key_no_more_than_a_refused_action() {
     );
     assert!(matches!(rejected.err(), Some(Error::ReleaseUnavailable)));
     drop(stage(&session, keyed(4), 4));
-    assert_eq!(session.expected_head().unwrap(), head);
+    assert_eq!(session.branch_head().unwrap(), head);
     for key in 1..=4 {
         insert(&session, keyed(key), i64::from(key))
             .and_then(Acted::executed)

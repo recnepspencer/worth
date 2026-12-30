@@ -20,6 +20,7 @@ pub use selector::{Selector, SelectorSource};
 mod fresh_auth;
 mod group;
 mod history;
+pub(crate) use history::HistoryStep;
 mod landing;
 mod lookup;
 mod merge;
@@ -409,5 +410,27 @@ impl ReadView {
                 },
             )
         })
+    }
+}
+
+impl ReadView {
+    /// Resolve an occupied key on this exact head, behind its owner's fence.
+    pub fn group_subject(
+        &self,
+        table: worth_id::TableId,
+        owner: EntityId,
+        values: Vec<worth_value::Value>,
+    ) -> Result<Option<EntityId>, Error> {
+        let (_, group) = self
+            .schema
+            .groups()
+            .find(|(_, g)| g.table() == table && g.owner == owner.table())
+            .ok_or(Error::Schema("unknown managed group"))?;
+        if !self.exists(owner)? {
+            return Ok(None);
+        }
+        let key = crate::schema::GroupInputs::encode(&values)?;
+        let row = self.rows().get(&group.address(owner, &key))?;
+        Ok(group.prior(row.as_ref().map(|r| r.cell()), &key)?.0)
     }
 }

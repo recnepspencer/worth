@@ -139,8 +139,5 @@ pub(super) fn check(change: Change) {
     })
     .and_then(Acted::executed)
     .unwrap();
-    assert_eq!(
-        s.pin().unwrap().produced::<Raise, _>(reader).unwrap(),
-        Some(1)
-    );
+    assert_eq!(s.pin().unwrap().produced::<Raise>(reader).unwrap(), Some(1));
 }

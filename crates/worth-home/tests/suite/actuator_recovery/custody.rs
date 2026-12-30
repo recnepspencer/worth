@@ -228,13 +228,13 @@ fn undo_and_redo_preserve_the_exhausted_send_dead_letter() {
     )
     .unwrap();
     assert_eq!(home.dead_letters(None, 1).unwrap()[0].id(), id);
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.effect(id).unwrap().state(), State::Cancelled);
     assert_eq!(
         home.dead_letters(None, 2).unwrap(),
         [home.effect(id).unwrap()]
     );
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     assert_eq!(

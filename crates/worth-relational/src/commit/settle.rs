@@ -4,6 +4,7 @@
 //! writer fence.
 
 mod dag;
+mod groups;
 mod materialize;
 mod names;
 mod publish;
@@ -48,6 +49,7 @@ pub(super) fn settle_derived(tx: &mut Tx, work: &Work) -> Result<Option<Settleme
 }
 
 fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement>, Error> {
+    work.checkpoint()?;
     let earlier = tx.standing_rehearsal()?;
     tx.refresh_written_gates()?;
     let schema = tx.schema.clone();
@@ -96,6 +98,9 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
         &changes,
         &writers,
     )?;
+    if !canonical || tx.reference.gesture_of.is_some() {
+        state.costs = Some(Default::default());
+    }
     if let Some(earlier) = &earlier {
         earlier.offer(&mut state, &authored)?;
     }
@@ -144,8 +149,15 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
     let sees = |root| crate::constraints::preview_sees(previewer.as_ref(), root);
     let preview: Option<&crate::derived::wave::Visible<'_>> = previewer.is_some().then_some(&sees);
     stages.reseed(&mut ready, &schema, preview)?;
+    let mut groups = groups::Groups::default();
+    let grouped = schema.groups().next().is_some();
 
     loop {
+        work.checkpoint()?;
+        if grouped && groups.close(tx, &mut stages, &ready, &mut names)? {
+            stages.ingest_ready(&mut ready, &schema, preview)?;
+            continue;
+        }
         let mut publication = Publication {
             tx,
             names: &mut names,
@@ -172,6 +184,9 @@ fn settle(tx: &mut Tx, work: &Work, canonical: bool) -> Result<Option<Settlement
             }
         }
         let Some(settled) = stages.settle_last(tx, &mut names, &mut wakes)? else {
+            if grouped && !groups.finished(&stages) {
+                continue;
+            }
             break;
         };
         if settled {

@@ -67,6 +67,7 @@ struct Registration {
     /// The exact declaration of the subject entity, which the program
     /// must declare identically.
     subject: EntityDecl,
+    group: Option<worth_query_decl::GroupDecl>,
     run: Run,
     production: Production,
 }
@@ -92,11 +93,11 @@ pub(crate) struct ProducerRegistry {
 }
 
 impl ProducerRegistry {
-    /// Registers `produce` as producer `W` over the rows of `E`; a second
+    /// Registers `produce` as producer `W` over subjects of type `E`. A second
     /// registration of the same producer refuses every open.
-    pub(crate) fn register<W: WorthProducer, E: WorthEntity>(
+    pub(crate) fn register<W: WorthProducer, E: worth_query_decl::WorthSubject>(
         &mut self,
-        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
+        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, E::Ref) -> Result<W::Output, Unproduced>
             + Send
             + Sync
             + 'static,
@@ -104,12 +105,12 @@ impl ProducerRegistry {
         self.register_rows::<W, E>(Production::Scalar, move |reads, id, _| produce(reads, id));
     }
 
-    pub(crate) fn register_rows<W: WorthProducer, E: WorthEntity>(
+    pub(crate) fn register_rows<W: WorthProducer, E: worth_query_decl::WorthSubject>(
         &mut self,
         production: Production,
         produce: impl Fn(
                 &mut ProducerReads<'_, '_, '_>,
-                EntityRef<E>,
+                E::Ref,
                 &mut RowSet<W>,
             ) -> Result<W::Output, Unproduced>
             + Send
@@ -121,8 +122,16 @@ impl ProducerRegistry {
             return;
         }
         let run: Run = Arc::new(move |reads, entity| {
-            let id = EntityRef::<E>::new(entity).map_err(refusal)?;
-            let owner = reads.output_owner(id)?;
+            let (id, owner) = if let Some(group) = E::GROUP {
+                let (owner, key, members) = reads.reads.borrow_mut().group_subject()?;
+                let id = E::bind(owner, &key).map_err(refusal)?;
+                reads.group = Some((group.name, owner, key, members));
+                (id, owner)
+            } else {
+                let owner =
+                    reads.output_owner(EntityRef::<E::Input>::new(entity).map_err(refusal)?)?;
+                (E::bind(entity, &[]).map_err(refusal)?, owner)
+            };
             let (tracked, inputs) = (reads.reads, reads.inputs);
             let admit = move |table: TableId, id: EntityId| {
                 if id.table() != table || !inputs.layouts.contains_key(&table) {
@@ -140,7 +149,8 @@ impl ProducerRegistry {
         let registration = Registration {
             decl: W::PRODUCER,
             producer: TypeId::of::<W>(),
-            subject: E::ENTITY,
+            subject: E::Input::ENTITY,
+            group: E::GROUP,
             run,
             production,
         };
@@ -435,11 +445,61 @@ impl ProducerRegistry {
                 derived = derived.emits_link(link.kind().get());
             }
         }
+        let mut table = subject.table();
+        let group = if let Some(group) = registration.group {
+            let layout = layouts.get(&table).ok_or(Error::Undeclared { name })?;
+            let Some(ClassSide::Child { via, owner }) = layout.class else {
+                return Err(Error::unsupported(
+                    name,
+                    "groups require a co-disclosed child",
+                ));
+            };
+            if owner != group.owner.table()
+                || program.entity(subject.name()) != Some(subject)
+                || decl.rank().is_some()
+                || !decl.linked_inputs().is_empty()
+                || group.fields.iter().any(|&pos| {
+                    subject
+                        .field_decls()
+                        .get(usize::from(pos))
+                        .is_none_or(|field| {
+                            let shape = field.shape();
+                            shape.is_optional() || !shape.is_key() || !shape.kind().is_ordered()
+                        })
+                })
+            {
+                return Err(Error::unsupported(
+                    name,
+                    "invalid group subject or scheduling contract",
+                ));
+            }
+            let fields = group
+                .fields
+                .iter()
+                .map(|&pos| layout.aspect_of(usize::from(pos)))
+                .collect::<Result<_, _>>()?;
+            let inputs = worth_relational::GroupInputs {
+                name: group.name,
+                row: table,
+                owner,
+                via: layout.aspect_of(via)?,
+                fields,
+                output: aspect_id(group.name, "occupancy", 0),
+                reference: aspect_id(group.name, "owner", 0),
+                key: aspect_id(group.name, "key", 0),
+            };
+            table = TableId::derive(group.name);
+            derived = derived.observes(Observed::Aspect(inputs.key), Reach::Settled);
+            Some(inputs)
+        } else {
+            None
+        };
         Ok(ProducedOutput {
+            group,
             meter: None,
             producer: name,
-            table: subject.table(),
-            aspect: AspectDecl::fields(aspect, subject.table(), &[policy]),
+            table,
+            aspect: AspectDecl::fields(aspect, table, &[policy]),
             derived,
         })
     }

@@ -9,6 +9,22 @@ fn memo_key(key: EntityId, aspect: SchemaAspectId) -> RowKey {
 }
 
 impl Home {
+    /// Judge expiry at the end of the walk using this home's recovered
+    /// monotone clock, including on a hit of the checked prefix.
+    pub fn answer_standing<E: From<Error>>(
+        &self,
+        view: &worth_relational::ReadView,
+        line: &mut worth_relational::AnswerLine,
+        work: &worth_exec::Work,
+        unchanged: impl FnMut(
+            &worth_relational::RecordedReads,
+            &worth_relational::ReadView,
+            worth_relational::ReadView,
+        ) -> Result<bool, E>,
+    ) -> Result<worth_relational::StandingVerdict, E> {
+        view.answer_standing(self.home_id(), line, work, || self.now(), unchanged)
+    }
+
     /// Inspect memo headers and dependency metadata without reading results.
     pub fn visit_memos<E: From<Error>>(
         &self,

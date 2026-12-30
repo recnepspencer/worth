@@ -147,7 +147,7 @@ fn undo_followed_by_fast_forward_leaves_the_target_branch_writable() {
         .unwrap();
     home.act(feature, |tx| tx.put(item, FIELD_X, vec![Value::Int(3)]))
         .unwrap();
-    home.undo(&home.expected_head(feature).unwrap(), None)
+    home.undo(&home.branch_head(feature).unwrap(), None)
         .unwrap();
 
     home.merge_branch(MAIN, feature, &MergeOptions::default(), None)

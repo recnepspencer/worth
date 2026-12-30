@@ -1,5 +1,9 @@
 {
-  "imports": ["FrozenClass"],
+  "imports": [
+    "FrozenClass",
+    "AnswerLine",
+    "ApprovedCase"
+  ],
   "theorems": [
     {
       "name": "FrozenClass.frozen_class_is_constant",
@@ -16,6 +20,54 @@
     {
       "name": "FrozenClass.write_vector",
       "type": "open FrozenClass in outcomes = [false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true]"
+    },
+    {
+      "name": "AnswerLine.scan_cost",
+      "type": "open AnswerLine in ∀ (es : List Step) (changed : Bool), scan es changed = (changed || retired es, es.length)"
+    },
+    {
+      "name": "AnswerLine.retired_stays_retired",
+      "type": "open AnswerLine in ∀ (older newer : List Step), retired older = true → retired (newer ++ older) = true"
+    },
+    {
+      "name": "AnswerLine.there_and_back_is_retired",
+      "type": "open AnswerLine in ∀ (a b : Nat), a ≠ b → ∀ (older : List Step), retired (⟨.field, b, a⟩ :: ⟨.field, a, b⟩ :: older) = true"
+    },
+    {
+      "name": "AnswerLine.verdict_depends_only_on_the_line",
+      "type": "open AnswerLine in ∀ (a b : Line) (now deadline : Nat), path a = path b → verdict a now deadline = verdict b now deadline"
+    },
+    {
+      "name": "AnswerLine.unrelated_commit_changes_nothing",
+      "type": "open AnswerLine in ∀ (p : Line) (a b now deadline : Nat), verdict (.edit ⟨.other, a, b⟩ p) now deadline = verdict p now deadline"
+    },
+    {
+      "name": "AnswerLine.checked_place_is_transparent",
+      "type": "open AnswerLine in ∀ (older newer : List Step), checked (retired older) newer = retired (newer ++ older)"
+    },
+    {
+      "name": "AnswerLine.foreign_line_never_holds",
+      "type": "open AnswerLine in ∀ (p : Line) (now deadline : Nat), path p = none → verdict p now deadline = .foreignLine"
+    },
+    {
+      "name": "AnswerLine.line_vector",
+      "type": "open AnswerLine in outcomes = lineVector ∧ lineVector = [0, 0, 1, 1, 3, 1, 1, 0, 0, 1, 0, 2, 2]"
+    },
+    {
+      "name": "ApprovedCase.approved_case_is_landed_case",
+      "type": "open ApprovedCase in ∀ (a : Key) (b : Basis) (s : List Nat) (ps : List AnswerLine.Line) (now published : Nat), admitted a b s ps now published = true → a = key b ∧ published = b.head"
+    },
+    {
+      "name": "ApprovedCase.unrelated_edit_keeps_votes",
+      "type": "open ApprovedCase in ∀ (a : Key) (b : Basis) (s : List Nat) (head color : Nat), votes a { b with head, color } s = votes a b s"
+    },
+    {
+      "name": "ApprovedCase.approved_release_rests_on_current_answers",
+      "type": "open ApprovedCase in ∀ (a : Key) (b : Basis) (s : List Nat) (ps : List AnswerLine.Line) (now published : Nat), admitted a b s ps now published = true → now < b.deadline ∧ ∀ p ∈ ps, AnswerLine.verdict p now 100 = .current"
+    },
+    {
+      "name": "ApprovedCase.case_vector",
+      "type": "open ApprovedCase in outcomes = caseVector ∧ caseVector = [1, 1, 0, 0, 0, 0, 1]"
     }
   ]
 }

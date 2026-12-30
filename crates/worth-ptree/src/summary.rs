@@ -11,6 +11,9 @@ use crate::kernel::{count_sum, stamp_max};
 /// tree takes.
 // v2-guard: law-trait
 pub trait Summary<K, V>: Clone {
+    /// Pass the original summaries to the rebuild methods on split or merge.
+    const REUSE_RUNS: bool = false;
+
     fn empty() -> Self;
     fn entry(key: &K, value: &V) -> Self;
     /// Equivalent to folding the entries of a sorted leaf in key order.
@@ -18,6 +21,20 @@ pub trait Summary<K, V>: Clone {
         entries.iter().fold(Self::empty(), |sum, (key, value)| {
             sum.combine(&Self::entry(key, value))
         })
+    }
+
+    /// Rebuild a leaf, optionally reusing work from the nodes being replaced.
+    /// The answer must agree with `leaf` even when no previous node is available.
+    fn rebuild_leaf(entries: &[(K, V)], _previous: &[Self]) -> Self {
+        Self::leaf(entries)
+    }
+
+    /// Fold child summaries in order, with the same optional reuse as a leaf.
+    fn rebuild_branch<'a>(children: impl Iterator<Item = &'a Self>, _previous: &[Self]) -> Self
+    where
+        Self: 'a,
+    {
+        children.fold(Self::empty(), |sum, child| sum.combine(child))
     }
 
     /// This summary followed by `right`.

@@ -208,3 +208,77 @@ module GroupPinTrace {
     model.out.status == o.status, model.out.count == o.count, model.out.sum == o.sum
   }
 }
+
+// Assumptions & Code-Path Map
+// System guarantee: ExactlyOccupiedChildren, Safe. One line, two addresses,
+// atomic replacement of the sole member, and an emitted ticket per child.
+// Modeled Rust paths: crates/worth-relational/src/commit/settle/groups.rs
+// Groups::close waits on writers and donors (EarlyWriter, EarlyDonor).
+// crates/worth-relational/src/commit/emissions/groups.rs collect/close visit both keys (OnlyArrival),
+// keep a continuous incarnation (RestartSwap, ReuseEmpty) and retract all
+// rows with the old writer (LeakTicket). Generation counts births at A.
+// Assumptions: the input fixes one disclosure owner, membership and cutoff.
+// The trace reports each committed state, not internal provisional phases.
+// Unmodeled Rust paths: persistent row and key codecs, authorization and WAL.
+// ITF trace group_subject.itf.json
+// Rust witnesses:
+//   crates/worth-query-host/tests/suite/stockroom/waves/conformance.rs::occupied_subjects_match_quint
+module Occupancy {
+  const defect: str
+  type St = { op: int, member: int, a: int, b: int, rows: int, life: int, births: int }
+  pure val initial: St = { op: 0, member: 0, a: 0, b: 0, rows: 0, life: 0, births: 0 }
+  // 1 fill A, 2 move to B, 3 empty, 4 swap A, 5 busy writer, 6 departing donor.
+  pure def change(s: St, op: int): St = {
+    val member = if (op == 1 or op == 4) 1 else if (op == 2) 2 else if (op == 3) 0 else s.member
+    val early = (op == 5 and defect == "writer") or (op == 6 and defect == "donor")
+    val result = if (early) 0 else member
+    val a = if (result == 1) 1 else if (defect == "old" and result == 2) s.a else 0
+    val b = if (result == 2) 1 else 0
+    val rows = if (defect == "leak" and a + b == 0) s.rows else a + b
+    val born = a == 1 and (s.a == 0 or (op == 4 and defect == "swap"))
+    val life = if (born and not(defect == "reuse" and s.life > 0)) s.life + 1 else s.life
+    val births = if (s.member != 1 and member == 1) s.births + 1 else s.births
+    { op: op, member: member, a: a, b: b, rows: rows, life: life, births: births }
+  }
+  pure def exact(s: St): bool = and {
+    s.a == (if (s.member == 1) 1 else 0), s.b == (if (s.member == 2) 1 else 0),
+    s.rows == s.a + s.b, s.life == s.births
+  }
+  var state: St
+  action init = state' = initial
+  action step = {
+    nondet op = Set(1,2,3,4,5,6).oneOf()
+    state' = change(state,op)
+  }
+  val ExactlyOccupiedChildren = exact(state)
+  val Safe = ExactlyOccupiedChildren
+  val witnessSwap = state.op == 4 and state.life == 1 and state.a == 1
+  val witnessMove = state.op == 2 and state.life > 0 and state.b == 1
+  val witnessRetire = state.op == 3 and state.life > 0 and state.rows == 0
+  val witnessReentry = state.life == 2 and state.a == 1
+  val witnessWriter = state.op == 5 and state.a == 1
+  val witnessDonor = state.op == 6 and state.b == 1
+}
+module ManagedGroups { import Occupancy(defect = "").* }
+module OnlyArrival { import Occupancy(defect = "old").* }
+module LeakTicket { import Occupancy(defect = "leak").* }
+module RestartSwap { import Occupancy(defect = "swap").* }
+module ReuseEmpty { import Occupancy(defect = "reuse").* }
+module EarlyWriter { import Occupancy(defect = "writer").* }
+module EarlyDonor { import Occupancy(defect = "donor").* }
+module OccupancyTrace {
+  import Occupancy(defect = "") as M
+  type Observation = { op: int, a: int, b: int, rows: int, life: int }
+  var model: M::St
+  action start = model' = M::initial
+  action init = start
+  action step = model' = model
+  action replay(o: Observation): bool = all {
+    Set(1,2,3,4).contains(o.op),
+    model' = M::change(model,o.op)
+  }
+  def matches(o: Observation): bool = and {
+    M::exact(model), o.op == model.op, o.a == model.a, o.b == model.b,
+    o.rows == model.rows, o.life == model.life
+  }
+}

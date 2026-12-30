@@ -12,6 +12,8 @@ use worth_merge::ApprovalDigest;
 // v2-guard: plain-data
 #[derive(Clone, Debug, Default)]
 pub struct MergeOptions<'a> {
+    /// Bound preparation of a landing, including derived choices and reconciliation.
+    pub settlement: Option<(worth_exec::ExecutionBudget, worth_exec::CancellationToken)>,
     pub intent: crate::BranchIntent,
     pub proof: Option<&'a worth_authz::FreshAuthProof>,
     pub resolutions: Resolutions,

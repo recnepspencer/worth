@@ -278,13 +278,13 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
     w.planner
         .history()
-        .undo(&w.planner.expected_head().unwrap())
+        .undo(&w.planner.branch_head().unwrap())
         .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.worker.report(1, health(12)).unwrap();
     w.planner
         .history()
-        .redo(&w.planner.expected_head().unwrap())
+        .redo(&w.planner.branch_head().unwrap())
         .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }

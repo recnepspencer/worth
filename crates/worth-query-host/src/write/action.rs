@@ -161,7 +161,7 @@ impl<'a> ActionRun<'a> {
         write: impl FnOnce(&mut Draft<'_, P, A>) -> Result<R, E>,
     ) -> Result<R, E> {
         let principal = view.audience().principal();
-        self.seal(core, tx)?;
+        self.seal(core, tx, view)?;
         tx.bind_action_subject(self.subject).map_err(Error::from)?;
         let (answer, log) = super::write_in(core, (&mut *tx, view), Some(&self.decl), write)?;
         self.fence(tx, principal)?;
@@ -169,8 +169,16 @@ impl<'a> ActionRun<'a> {
         Ok(answer)
     }
     /// Seal approvals against the committed subject before any caller writes.
-    pub(super) fn seal(&self, core: &Core, tx: &mut Tx) -> Result<(), Error> {
+    pub(super) fn seal(&self, core: &Arc<Core>, tx: &mut Tx, view: &ReadView) -> Result<(), Error> {
         if let Some(proposal) = self.approved {
+            let refreshed;
+            let proposal = if let Some(case) = core.rel.reviewed_case(proposal)? {
+                let current = core.refresh_case(view, case, true)?;
+                refreshed = proposal.clone().with_case(current);
+                &refreshed
+            } else {
+                proposal
+            };
             let work = core.review_work();
             core.rel
                 .spend_approval(tx, proposal, self.proof, self.admission, &work)

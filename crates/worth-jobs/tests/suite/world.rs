@@ -23,6 +23,7 @@ use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
 use super::lifecycle::Proof;
+use super::output_families::{Field, Fields, ImportField, Solve, Tile, Tiles};
 use super::staging_world::{Extract, Import, Single};
 
 pub type Test<T = ()> = Result<T, Box<dyn StdError>>;
@@ -54,9 +55,18 @@ pub struct Request {}
 #[derive(WorthAction)]
 #[worth(
     action = "desk.attach",
-    writes(Rendering, Artifact, Restricted, Worker, Published, JobRun)
+    writes(
+        Rendering, Artifact, Restricted, Worker, Published, Field, Tile, JobRun
+    )
 )]
 pub struct Attach {}
+
+#[derive(WorthAction)]
+#[worth(
+    action = "desk.attach_staged", basis = reviewed,
+    writes(Rendering, Artifact, Field, Tile, JobRun)
+)]
+pub struct StageAttach {}
 
 use super::attempt_custody::{Published, Worker};
 use super::input_blobs::Restricted;
@@ -65,12 +75,12 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Rendering,Artifact,Restricted,Worker,Published],
+    entities: [Rendering,Artifact,Restricted,Worker,Published,Field,Tile],
     records: [JobRun],
-    queries: [Renderings],
-    actions: [Request, Attach],
+    queries: [Renderings,Fields,Tiles],
+    actions: [Request, Attach, StageAttach],
     effects: [
-        JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
+        JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
     ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -107,7 +117,10 @@ impl WorthJob for Render {
 }
 
 /// The admission of a rendering: one `Rendering` row in the desk's scope.
-pub fn attach(d: &mut Draft<'_, Desk, Attach>, output: &RenderOutput) -> Result<(), Error> {
+pub fn attach<A: worth_query_decl::Writes<Rendering>>(
+    d: &mut Draft<'_, Desk, A>,
+    output: &RenderOutput,
+) -> Result<(), Error> {
     d.in_scope(SCOPE).insert(Rendering {
         pages: output.pages,
     })?;

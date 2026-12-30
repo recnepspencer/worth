@@ -221,7 +221,7 @@ fn reapplying_an_undone_merge_keeps_a_subsequent_pick() {
         set(&home, MAIN, row, 2);
         merge(&home, MAIN, a, row, 7);
         let joined = head(&home, MAIN);
-        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+        home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
         pick(&home, MAIN, event);
         let home = reopen(home);
         home.reapply_undone_merge(MAIN, joined, ReplayActor::System, None)

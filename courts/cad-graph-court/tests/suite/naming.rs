@@ -250,7 +250,7 @@ fn an_undo_of_a_retirement_brings_the_name_back_on_its_exact_entity() {
     });
     parts
         .home
-        .undo(&parts.home.expected_head(MAIN).unwrap(), None)
+        .undo(&parts.home.branch_head(MAIN).unwrap(), None)
         .unwrap();
     let view = parts.home.view(MAIN, READER, None).unwrap();
     assert_eq!(view.name_of(entity).unwrap(), Some(name));

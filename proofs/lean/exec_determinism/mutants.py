@@ -11,6 +11,12 @@ MODEL = "ExecDeterminism.lean"
 LAKE = shutil.which("lake") or str(pathlib.Path.home() / ".elan" / "bin" / "lake")
 
 MUTANTS = [
+    ("discard the prefix on a miss", "prior.2 + debit.2) else prior", "prior.2 + debit.2) else ((0,0),0)"),
+    ("sum sibling spans", "then max l.span r.span", "then l.span + r.span"),
+    ("discard the transient peak", "add l.paid r.high", "add l.paid r.paid"),
+    ("omit the prior ledger", "fits (add prior s.high) limit", "fits s.high limit"),
+    ("ignore the nested limit", "s.valid && fits s.high limit", "s.valid"),
+    ("bill the loan peak", "⟨c, c.1, q, fits c q⟩", "⟨q, c.1, q, fits c q⟩"),
     ("branch on raw unit_ceiling without reserving", "⟨paid, high, value⟩",
      "⟨paid, high, if cap.1 == 3 then none else value⟩"),
     ("settle only spent", "let demand := bill.asked", "let demand := bill.spent"),
@@ -19,7 +25,7 @@ MUTANTS = [
     ("charge twice", "let debit := bill.spent", "let debit := add bill.spent bill.spent"),
     ("skip prefix on error", "let debit := bill.spent",
      "let debit := if bill.answer.isSome then bill.spent else (0,0)"),
-    ("drop byte demand", "max a.2 b.2", "a.2"),
+    ("drop byte demand", "max a.1 b.1, max a.2 b.2", "max a.1 b.1, a.2"),
     ("forget the deciding field", "(base.1, s.2 ++ [key])", "(base.1, s.2)"),
     ("retain partial field writes", "(base.1, s.2 ++ [key])", "(s.1, s.2 ++ [key])"),
     ("report a proposed field", "s.2 ++ [r]), target)", "s.2 ++ [r]), n)"),

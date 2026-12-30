@@ -201,7 +201,7 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
         })?
         .executed()?;
     // The perimeter reads the rim slot but not the centre.
-    assert_eq!(s.pin()?.produced::<Place, _>(perimeter)?, Some(2));
+    assert_eq!(s.pin()?.produced::<Place>(perimeter)?, Some(2));
     home.checkpoint()?;
     drop(s);
     drop(home);
@@ -219,6 +219,6 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
         .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
     assert_eq!(executions()?.since(before).executions, 1);
-    assert_eq!(s.pin()?.produced::<Place, _>(perimeter)?, Some(10));
+    assert_eq!(s.pin()?.produced::<Place>(perimeter)?, Some(10));
     Ok(())
 }

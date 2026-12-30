@@ -150,19 +150,17 @@ fn metered(work: &Work, code: u64, requests: &[u64]) -> Result<u64, Error> {
     })
 }
 
-#[test]
-fn ordered_loans_replay_every_meter_vector() {
+fn vectors(name: &str) -> impl Iterator<Item = Vec<u64>> {
     let rows = MODEL
-        .split_once("def lendVectors : List (List Nat) := [")
+        .split_once(&format!("def {name} : List (List Nat) := ["))
         .unwrap()
         .1
         .split_once("\n]")
         .unwrap()
         .0;
     assert!(!rows.trim().is_empty());
-    for line in rows.trim().lines() {
-        let row: Vec<u64> = line
-            .trim()
+    rows.trim().lines().map(|line| {
+        line.trim()
             .trim_end_matches(',')
             .strip_prefix('[')
             .unwrap()
@@ -170,7 +168,13 @@ fn ordered_loans_replay_every_meter_vector() {
             .unwrap()
             .split(',')
             .map(|n| n.trim().parse().unwrap())
-            .collect();
+            .collect()
+    })
+}
+
+#[test]
+fn ordered_loans_replay_every_meter_vector() {
+    for row in vectors("lendVectors") {
         let (header, requests) = row.split_at(8);
         let [units, bytes, x, y, code, expected, total, memory]: [u64; 8] =
             header.try_into().unwrap();
@@ -197,7 +201,7 @@ fn ordered_loans_replay_every_meter_vector() {
             assert_eq!(
                 outputs,
                 [(3, x, y), (expected, total - x, memory - y)],
-                "{line} {policy:?}"
+                "{row:?} {policy:?}"
             );
             assert_eq!(
                 (
@@ -208,6 +212,69 @@ fn ordered_loans_replay_every_meter_vector() {
             );
             assert_eq!(work.refused(), matches!(expected, 1 | 2));
             assert_eq!(work.exceeded().is_some(), work.refused());
+        }
+    }
+}
+
+fn tree(work: &Work, [x, y, a, d, q]: [u64; 5]) -> Result<(), Error> {
+    let scope = crate::budget(Some(8), Some(ChargedBytes::new(104)));
+    work.nested(scope, |child| {
+        child.map_ordered(&[false, true], |piece, &loan| {
+            if loan {
+                metered(piece, 3, &[y, d, 1, 0, q - d, 0]).map(drop)
+            } else {
+                piece.charge(x, ChargedBytes::new(a))
+            }
+        })
+    })?;
+    work.checkpoint()?;
+    work.charge(1, ChargedBytes::new(3))
+}
+
+#[test]
+fn ordered_work_replay_matches_lean_and_direct_settlement_at_every_prefix() {
+    for row in vectors("treeVectors") {
+        let [units, bytes, prior, x, y, a, d, q, ok, total, span, memory]: [u64; 12] =
+            row.try_into().unwrap();
+        let input = [x, y, a, d, q];
+        let mut serial = None;
+        for policy in policies() {
+            let run = |u, b| {
+                issue_root_work(
+                    policy,
+                    crate::budget(Some(u), Some(ChargedBytes::new(b))),
+                    uncancellable_token(),
+                )
+            };
+            let origin = run(100, 200);
+            let (result, cost) = origin.record_cost(|| tree(&origin, input));
+            result.unwrap();
+            let target = run(units, bytes);
+            target.charge(2, ChargedBytes::new(prior)).unwrap();
+            let adopted = target.replay_cost(&cost.unwrap()).unwrap();
+            let ledger = target.ledger();
+            assert_eq!(
+                (
+                    u64::from(adopted),
+                    ledger.work_units(),
+                    ledger.span_units(),
+                    ledger.charged_bytes().get()
+                ),
+                (ok, total, span, memory),
+                "{policy:?}"
+            );
+            assert!(!target.refused());
+            assert_eq!(target.refusals().seen(), 0);
+            let result = if adopted {
+                Ok(())
+            } else {
+                tree(&target, input)
+            };
+            let direct = run(units, bytes);
+            direct.charge(2, ChargedBytes::new(prior)).unwrap();
+            let expected = (tree(&direct, input), direct.ledger());
+            assert_eq!((result, target.ledger()), expected);
+            assert_eq!(*serial.get_or_insert(expected), expected);
         }
     }
 }

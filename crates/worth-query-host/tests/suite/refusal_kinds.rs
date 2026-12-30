@@ -44,7 +44,7 @@ fn a_withheld_row_and_a_row_that_never_existed_are_one_kind() {
     let undone = edit(&editor, |w| w.insert(part_named("undone"))).unwrap();
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let pinned = viewer.pin().unwrap();

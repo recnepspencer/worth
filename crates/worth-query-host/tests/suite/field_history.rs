@@ -2,33 +2,41 @@
 
 use worth_query_host::{
     Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, PurposeId, RamDisk, RamMedia,
-    Run, MAIN,
+    Run, RunKey, MAIN,
 };
 
-use super::fixture::{clock, editor_home, grant, part, principal, Cad, Edit, Part, EDITOR, VIEWER};
+use super::fixture::{
+    clock, editor_home, grant, part, principal, ApplyBatch, Cad, Edit, Part, EDITOR, VIEWER,
+};
 
 #[test]
 fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     let (home, editor) = editor_home();
     let who = editor.principal();
     let peer = home.session(who).unwrap();
-    let initial = editor.expected_head().unwrap();
+    let initial = *editor.durable_shown().unwrap().head();
     let (row, _) = editor
-        .act_expected::<Edit, _>(initial, who, None, |w| {
+        .act_reviewed::<ApplyBatch, _>(&initial, RunKey::unbounded([1; 32]), who, None, |w| {
             w.summary("created");
             w.insert(part("entry", 0, 0))
         })
         .and_then(Acted::executed)
         .unwrap();
-    let expected = editor.expected_head().unwrap();
+    let expected = *editor.durable_shown().unwrap().head();
     let mut attempts = 0;
-    let refused = editor.try_act_expected::<Edit, _, Error>(expected, who, None, |w| {
-        attempts += 1;
-        w.set(row, Part::Y, 20)?;
-        peer.act::<Edit, _>(Run::Fresh, who, None, |other| other.set(row, Part::X, 10))?
-            .executed()?;
-        Ok(())
-    });
+    let refused = editor.try_act_reviewed::<ApplyBatch, _, Error>(
+        &expected,
+        RunKey::unbounded([2; 32]),
+        who,
+        None,
+        |w| {
+            attempts += 1;
+            w.set(row, Part::Y, 20)?;
+            peer.act::<Edit, _>(Run::Fresh, who, None, |other| other.set(row, Part::X, 10))?
+                .executed()?;
+            Ok(())
+        },
+    );
     assert!(matches!(refused, Err(Error::HeadMoved { branch: MAIN })));
     assert_eq!(attempts, 1);
     let now = editor.pin().unwrap();
@@ -39,7 +47,7 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
     let first = &revisions[0];
     assert_eq!(
         (first.commit, first.actor, first.after),
-        (expected.head(), Some(who), Some(0))
+        (expected.position().head(), Some(who), Some(0))
     );
     assert_eq!(first.summary, "created");
     assert_eq!(
@@ -51,14 +59,21 @@ fn a_head_move_during_the_draft_refuses_the_whole_write_without_retry() {
             .timestamp()
     );
     assert!(matches!(
-        editor.act_expected::<Edit, ()>(expected, who, None, |_| panic!("stale draft ran")),
+        editor.act_reviewed::<ApplyBatch, ()>(
+            &expected,
+            RunKey::unbounded([2; 32]),
+            who,
+            None,
+            |_| panic!("stale draft ran")
+        ),
         Err(Error::HeadMoved { .. })
     ));
-    let token = editor.expected_head().unwrap();
+    let token = *editor.durable_shown().unwrap().head();
     let other = editor.branches().create("other").unwrap();
     peer.branches().switch(other).unwrap();
     assert!(matches!(
-        peer.act_expected::<Edit, _>(token, who, None, |w| w.set(row, Part::X, 42)),
+        peer.act_reviewed::<ApplyBatch, _>(&token, RunKey::unbounded([3; 32]), who, None, |w| w
+            .set(row, Part::X, 42)),
         Err(Error::HeadMoved { .. })
     ));
     assert_eq!(peer.pin().unwrap().view(row).unwrap().x, 10);

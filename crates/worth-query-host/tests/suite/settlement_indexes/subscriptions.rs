@@ -39,8 +39,8 @@ fn spatial_edits(workers: usize) -> Vec<(Vec<u64>, u64, u64)> {
         let actual = take(&calls);
         let pin = s.pin().unwrap();
         let counts = (
-            pin.produced::<Check, _>(near).unwrap().unwrap(),
-            pin.produced::<Check, _>(far).unwrap().unwrap(),
+            pin.produced::<Check>(near).unwrap().unwrap(),
+            pin.produced::<Check>(far).unwrap().unwrap(),
         );
         assert_eq!(actual, expected);
         assert_eq!(counts, (a, b));

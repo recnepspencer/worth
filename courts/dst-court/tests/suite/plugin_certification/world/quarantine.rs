@@ -95,7 +95,7 @@ impl Shopfront {
         let lease = self.staged_lease()?;
         g.protect(MAIN, g.protection(MAIN)?.forbid_direct_writes())?;
         let lead = self.home.session(self.owner)?;
-        let before = lead.durable_expected_head()?;
+        let before = lead.durable_branch_head()?;
         let token = self.jobs.verify(&lease).map_err(unchecked)?;
         let row = Row {
             key: JOB_ROW,
@@ -113,7 +113,7 @@ impl Shopfront {
         let page = view.pin()?.query(Mirrors)?;
         let intake_has_result = matches!(page.rows(), [only] if only.decode()?.key == JOB_ROW && only.decode()?.seq == 1);
         let staging_moved_main =
-            lead.durable_expected_head()? != before || !self.mirrors()?.is_empty();
+            lead.durable_branch_head()? != before || !self.mirrors()?.is_empty();
         let intakes = self.jobs.intakes();
         let refused = intakes.land(
             REVIEW,
@@ -130,7 +130,7 @@ impl Shopfront {
                 .executed()?;
         }
         let refusal_moved_main =
-            lead.durable_expected_head()? != before || !self.mirrors()?.is_empty();
+            lead.durable_branch_head()? != before || !self.mirrors()?.is_empty();
         let mut reviewed_result_on_main = false;
         if quorum_refused && !refusal_moved_main {
             let reviewer = self.home.session(reviewer)?;

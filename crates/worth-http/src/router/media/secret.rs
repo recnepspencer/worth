@@ -40,7 +40,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction + WritesField<E, I>,
+        A: WorthAction<Basis = worth_query_decl::Latest> + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         S: SecretSlot + 'static,
     {
@@ -115,7 +115,7 @@ impl Authority {
     ) -> Result<Reply, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction + WritesField<E, I>,
+        A: WorthAction<Basis = worth_query_decl::Latest> + WritesField<E, I>,
         E: WorthEntity + WritableField<I>,
         S: SecretSlot,
     {

@@ -139,7 +139,7 @@ fn a_box_moved_among_a_thousand_windows_runs_the_one_it_left_and_the_one_it_ente
     // The operator's count holds every other window of that floor.
     assert_eq!(work.footprint_skips, 998);
     let pin = s.pin().unwrap();
-    let count = |n: usize| pin.produced::<Held, _>(windows[n]).unwrap();
+    let count = |n: usize| pin.produced::<Held>(windows[n]).unwrap();
     assert_eq!(
         [count(12), count(745), count(13)],
         [Some(0), Some(1), Some(0)]
@@ -201,7 +201,7 @@ fn a_dropped_preview_leaves_the_runs_and_outputs_of_a_home_that_never_made_one()
             let pin = s.pin().unwrap();
             let counts: Vec<_> = windows
                 .iter()
-                .map(|id| pin.produced::<Held, _>(*id).unwrap())
+                .map(|id| pin.produced::<Held>(*id).unwrap())
                 .collect();
             seen.push((taken(&ran), stats(&home).since(before), counts));
         }

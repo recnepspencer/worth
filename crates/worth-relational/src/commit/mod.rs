@@ -66,7 +66,7 @@ pub(crate) use fence::admit_prepared;
 pub use fields::{FieldReader, FieldWrites};
 pub use fresh_auth::{FreshAuthSpend, PendingSpends};
 pub use governed::with_bypass;
-pub(crate) use governed::ActionQuorum;
+pub(crate) use governed::{ActionQuorum, CaseSeal};
 pub use logged::{LoggedDelta, PreparedLog};
 pub use movement::{sharing_fields, sharing_of, Move};
 pub(crate) use observations::Observations;

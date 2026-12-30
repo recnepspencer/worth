@@ -358,7 +358,7 @@ pub fn open_account(
 }
 
 /// Runs action `A` once as the session's own principal and commits it.
-pub fn act<A: WorthAction, R>(
+pub fn act<A: WorthAction<Basis = worth_query_decl::Latest>, R>(
     session: &Session<Bank>,
     write: impl FnMut(&mut Draft<'_, Bank, A>) -> Result<R, Error>,
 ) -> Result<R, Error>

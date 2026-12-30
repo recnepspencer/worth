@@ -11,7 +11,7 @@
 //! ended at its next status question. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
 use worth_query_decl::{Action, Declares, Effect, WorthAction, Writes};
-use worth_query_host::{Acted, BranchId, Derivation, Domain, Draft, PurposeId, Run, Stamp};
+use worth_query_host::{Acted, BranchId, Derivation, Domain, Draft, PurposeId, Stamp};
 
 use crate::host::Inner;
 use crate::record::Attempt;
@@ -85,6 +85,9 @@ impl<P: JobProgram> JobHost<P> {
         J::Admit: Writes<JobRun>,
     {
         let staging = J::ADMISSION.staging()?;
+        if token.family_limits() != J::LIMITS.family {
+            return Err(Error::LeaseRefused);
+        }
         let digest = output_digest(output, crate::JobLimits::of::<J>()?.max_completion_bytes)?;
         let kind = (J::DESTINATION, J::OPERATION);
         let (attempt, authority) = match self.0.gate(&token, kind, J::PURPOSE, digest)? {
@@ -101,7 +104,8 @@ impl<P: JobProgram> JobHost<P> {
         let mut admit = |d: &mut Draft<'_, P, J::Admit>, run: &JobRun| {
             let tickets = crate::JobBlobs::read(run)?;
             admit(d, output, &tickets)?;
-            Ok(d.settle_uploads(&tickets.0)?)
+            tickets.check_publication(J::LIMITS.family.is_some())?;
+            Ok(d.settle_uploads(&tickets.tickets())?)
         };
         let Some(policy) = staging else {
             let acted = self.0.land::<J>(fence, &mut admit).and_then(|acted| {
@@ -131,15 +135,18 @@ impl<P: JobProgram> Inner<P> {
         let session = self.home.session(token.agent())?;
         let session = session.with_purpose(Some(J::PURPOSE));
         session.branches().switch(token.origin())?;
-        session.try_act::<J::Admit, _, Error>(Run::Fresh, token.agent(), None, |d| {
-            let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
-                return Ok(false);
-            };
-            admit(d, &run)?;
-            run.complete(digest, None)?;
-            d.put_record(run)?;
-            Ok(true)
-        })
+        <<J::Admit as WorthAction>::Basis as crate::basis::AdmissionBasis<J::Admit>>::direct(
+            &session,
+            |d| {
+                let Some(mut run) = opened(d, token, (attempt, authority), digest)? else {
+                    return Ok(false);
+                };
+                admit(d, &run)?;
+                run.complete(digest, None)?;
+                d.put_record(run)?;
+                Ok(true)
+            },
+        )
     }
 }
 

@@ -5,7 +5,7 @@
 
 use super::{tx::Tx, tx_stored::stored_cell};
 use crate::{
-    git::ExpectedHeadToken,
+    git::BranchHead,
     rows::{aspect_key, cell, directory_key, DirectoryRow, RowKey, Scope},
     Error,
 };
@@ -41,7 +41,7 @@ impl Tx {
     }
     /// Pin publication to the head this transaction actually read. The opening reference is
     /// immutable, so repeating the same token is safe and no other token can replace it.
-    pub fn expect_head(&mut self, expected: &ExpectedHeadToken) -> Result<(), Error> {
+    pub fn expect_head(&mut self, expected: &BranchHead) -> Result<(), Error> {
         if self.head_fence == HeadFence::Refused
             || self.reference.token(self.base.home) != *expected
         {
@@ -50,12 +50,24 @@ impl Tx {
                 branch: self.branch,
             });
         }
-        self.head_fence = HeadFence::Matched;
+        self.fence_head();
         Ok(())
+    }
+
+    /// Keep the opening reference fixed after keyed or history admission.
+    pub(crate) fn fence_head(&mut self) {
+        if self.head_fence == HeadFence::Unset {
+            self.head_fence = HeadFence::Matched;
+        }
     }
     /// A fenced attempt may neither rebase nor retry on a different head.
     pub fn head_fenced(&self) -> bool {
         self.head_fence != HeadFence::Unset
+            || self
+                .governed
+                .action
+                .as_ref()
+                .is_some_and(|q| q.case.is_some())
     }
     /// Commits only if `entity`'s newest row the writer observes on the head this action read is
     /// stamped `stamp` (`None`: the entity does not exist or is hidden), as

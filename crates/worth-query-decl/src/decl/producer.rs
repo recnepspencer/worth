@@ -430,6 +430,8 @@ impl ProducerDecl {
 /// A producer type, whose settled output is a [`WorthProducer::Output`].
 // v2-guard: law-trait
 pub trait WorthProducer: 'static {
+    /// Domain evidence, or NoRefusal when the declaration omits it.
+    type Refusal: crate::ProducerRefusal;
     /// The persisted name, which [`ProducerDecl::name`] repeats.
     const NAME: &'static str;
     type Output: WorthBinaryValue + 'static;

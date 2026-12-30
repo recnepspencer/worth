@@ -246,11 +246,7 @@ fn seed(s: &Session<Documents>) -> [Step; 5] {
     .0
 }
 fn result(s: &Session<Documents>, id: Step) -> u64 {
-    s.pin()
-        .unwrap()
-        .produced::<Transform, _>(id)
-        .unwrap()
-        .unwrap()
+    s.pin().unwrap().produced::<Transform>(id).unwrap().unwrap()
 }
 #[test]
 fn diamond_reads_only_the_selected_predecessor() {
@@ -281,17 +277,13 @@ fn empty_ranges_retract_and_recover_without_sibling_work() {
     let s = home.session(who).unwrap();
     let [root, a, b, join, last] = seed(&s);
     let hidden = home.session(entrant(&home, "visitor")).unwrap();
-    assert!(hidden
-        .pin()
-        .unwrap()
-        .produced::<Transform, _>(join)
-        .is_err());
+    assert!(hidden.pin().unwrap().produced::<Transform>(join).is_err());
     let before = s
         .preview_act::<Change, _, _>(
             who,
             None,
             |d| d.set(a, Edit::START, 12),
-            |_, p| p.produced::<Transform, _>(last),
+            |_, p| p.produced::<Transform>(last),
         )
         .unwrap();
     assert_eq!(before, Some(1));

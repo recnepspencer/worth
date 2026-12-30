@@ -172,7 +172,7 @@ fn after_landing(insert: bool, route: Return) {
         Return::Undo => {
             w.author
                 .history()
-                .undo(&w.author.expected_head().unwrap())
+                .undo(&w.author.branch_head().unwrap())
                 .unwrap();
             assert_eq!(w.pin().commit(), previous);
             assert_eq!(
@@ -269,7 +269,7 @@ fn merge_retired(new_part: bool, undo: bool) {
     if undo {
         w.author
             .history()
-            .undo(&w.author.expected_head().unwrap())
+            .undo(&w.author.branch_head().unwrap())
             .unwrap();
         assert!(!w.pin().exists(row).unwrap());
         assert_eq!(w.pin().commit(), before.commit());

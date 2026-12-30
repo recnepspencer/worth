@@ -117,7 +117,7 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
     let who = principal(&home, "editor", OWNER);
     let session = home.session(who).unwrap();
     let waiver = insert(&session, END);
-    let before = session.expected_head().unwrap();
+    let before = session.branch_head().unwrap();
     let ((), staged) = session
         .prepare_preview::<Edit, _, _>(
             keyed(),
@@ -138,7 +138,7 @@ fn a_preview_sealed_before_expiry_cannot_publish_at_the_deadline_or_consume_its_
         "commit",
         waiver,
     );
-    assert_eq!(session.expected_head().unwrap(), before);
+    assert_eq!(session.branch_head().unwrap(), before);
     assert_eq!(session.pin().unwrap().view(waiver).unwrap().revision, 0);
     expired(
         revise(&session, waiver, keyed()).unwrap_err(),
@@ -197,10 +197,10 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
             if matches!(route, Redo) {
                 session
                     .history()
-                    .undo(&session.expected_head().unwrap())
+                    .undo(&session.branch_head().unwrap())
                     .unwrap();
             }
-            let before = session.expected_head().unwrap();
+            let before = session.branch_head().unwrap();
             if late {
                 time.advance(Duration::from_micros(2)).unwrap();
                 assert!(home.clock().unwrap() > END);
@@ -224,7 +224,7 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                 Undo => session.history().undo(&before).map(drop),
                 Redo => session.history().redo(&before).map(drop),
             };
-            let after = session.expected_head().unwrap();
+            let after = session.branch_head().unwrap();
             if late {
                 expired(result.unwrap_err(), reason, waiver);
                 assert_eq!(before, after, "{route:?}");
@@ -246,7 +246,7 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     let waiver = insert(&admin, END);
     let who = principal(&home, "writer", &[Ability::Read, Ability::Write]);
     let writer = home.session(who).unwrap();
-    let before = writer.expected_head().unwrap();
+    let before = writer.branch_head().unwrap();
     let ((), staged) = writer
         .prepare_preview::<Edit, _, _>(
             Run::Fresh,
@@ -268,7 +268,7 @@ fn an_expired_sensitive_deadline_cannot_identify_its_waiver_to_a_writer() {
     assert_eq!(hidden.gate(), None);
     assert_eq!(hidden.spec().gate_reason, None);
     assert_eq!(hidden.spec().gate_subject, None);
-    assert_eq!(writer.expected_head().unwrap(), before);
+    assert_eq!(writer.branch_head().unwrap(), before);
     expired(
         revise(&admin, waiver, Run::Fresh).unwrap_err(),
         "commit",
@@ -290,7 +290,7 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
         .unwrap()
         .executed()
         .unwrap();
-    let head = session.expected_head().unwrap().head();
+    let head = session.branch_head().unwrap().head();
     time.advance(Duration::from_micros(2)).unwrap();
     let floor = home.clock().unwrap();
     // A durable home write carries the clock forward without moving main.
@@ -307,12 +307,12 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     expired(
         session
             .history()
-            .undo(&session.expected_head().unwrap())
+            .undo(&session.branch_head().unwrap())
             .unwrap_err(),
         "rewind",
         waiver,
     );
-    assert_eq!(session.expected_head().unwrap().head(), head);
+    assert_eq!(session.branch_head().unwrap().head(), head);
     assert_eq!(session.pin().unwrap().view(waiver).unwrap().revision, 1);
 }
 
@@ -328,7 +328,7 @@ fn inspected_revert_observes_trusted_time_again_at_submission() {
         .unwrap()
         .executed()
         .unwrap();
-    let before = session.expected_head().unwrap();
+    let before = session.branch_head().unwrap();
     let b = session.branches();
     let (shown, x) = b
         .review_revert(session.pin().unwrap().commit())
@@ -339,7 +339,7 @@ fn inspected_revert_observes_trusted_time_again_at_submission() {
     time.advance(Duration::from_micros(1)).unwrap();
     assert_eq!(home.clock().unwrap(), END);
     expired(b.land_revert(shown).unwrap_err(), "revert", waiver);
-    assert_eq!(session.expected_head().unwrap(), before);
+    assert_eq!(session.branch_head().unwrap(), before);
 }
 
 #[test]
@@ -361,7 +361,7 @@ fn an_inspected_pick_rechecks_the_commit_gate_at_the_deadline() {
         .commit()
         .unwrap();
     b.switch(MAIN).unwrap();
-    let before = session.expected_head().unwrap();
+    let before = session.branch_head().unwrap();
     let (shown, revision) = b
         .review_cherry_pick(selected)
         .unwrap()
@@ -370,5 +370,5 @@ fn an_inspected_pick_rechecks_the_commit_gate_at_the_deadline() {
     assert_eq!(revision, 1);
     time.advance(Duration::from_micros(1)).unwrap();
     expired(b.land_cherry_pick(shown).unwrap_err(), "commit", waiver);
-    assert_eq!(session.expected_head().unwrap(), before);
+    assert_eq!(session.branch_head().unwrap(), before);
 }

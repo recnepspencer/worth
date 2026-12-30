@@ -1,4 +1,6 @@
 //! Metered binary uploads under the current lease.
+use crate::family::Pack;
+use crate::record::uploads::{Charge, Upload};
 use crate::JobLimits;
 use crate::{Error, JobBlob, JobBlobs, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
@@ -40,27 +42,43 @@ impl<P: JobProgram> JobHost<P> {
         if bytes.is_empty() || bytes.len() > chunk_limit {
             return Err(Error::BodyTooLarge);
         }
+        if token.family_limits() != limits.family {
+            return Err(Error::LeaseRefused);
+        }
+        let ceiling = u64::try_from(chunk_limit).map_err(|_| Error::InvalidConfig)?;
+        let pack = match limits.family {
+            Some(family) => Pack::parse(bytes, ceiling, family)?,
+            None => Pack {
+                parts: Vec::new(),
+                payloads: vec![bytes],
+                logical: 0,
+            },
+        };
         // Reserve through the same tracked record as admission. Two uploads
         // racing for the last slot cannot both start writing. A crash leaves
         // the reservation charged until the attempt is fenced.
-        let size = u64::try_from(bytes.len()).map_err(|_| Error::BodyTooLarge)?;
-        self.worker_change(token, |run, _| run.reserve_upload(limits, size))?;
-        let staged = self.write_blob(token, bytes, chunk_limit, stop);
+        let charge = Charge {
+            wire: u64::try_from(bytes.len()).map_err(|_| Error::BodyTooLarge)?,
+            parts: u64::try_from(pack.parts.len()).map_err(|_| Error::FamilyTooLarge)?,
+            logical: pack.logical,
+        };
+        self.worker_change(token, |run, _| run.reserve_upload(limits, charge))?;
+        let staged = self.write_upload(token, pack, ceiling, stop);
         if staged.is_err() {
             // A concurrent heartbeat can replace the deadline. Refund only
             // the same generation, even when the old token is now stale.
             self.0.settle(token.job(), |run, _| {
-                run.refund_upload(token.attempt(), size)
+                run.refund_upload(token.attempt(), charge)
             })?;
         }
         staged
     }
 
-    fn write_blob(
+    fn write_upload(
         &self,
         token: &JobLeaseToken,
-        bytes: &[u8],
-        chunk_limit: usize,
+        pack: Pack<'_>,
+        ceiling: u64,
         stop: Option<&CancellationToken>,
     ) -> Result<(JobBlob, WorkLedger), Error> {
         let session = self
@@ -68,40 +86,56 @@ impl<P: JobProgram> JobHost<P> {
             .session(token.agent())?
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
-        let bound = NonZeroU64::new(u64::try_from(chunk_limit).map_err(|_| Error::InvalidConfig)?)
-            .ok_or(Error::InvalidConfig)?;
+        let bound = NonZeroU64::new(ceiling).ok_or(Error::InvalidConfig)?;
         let job = session.compute_job(
             ExecutionBudget::bounded(bound, bound),
             stop.cloned()
                 .unwrap_or_else(|| worth_query_host::CancellationSource::new().token()),
         )?;
-        let mut writer = session.blobs().writer()?;
-        let ticket = writer.lease();
+        let mut upload = Upload {
+            parts: pack.parts,
+            tickets: Vec::new(),
+        };
         let staged = (|| {
-            let (_, ledger) = job.run(|ctx| {
-                for chunk in bytes.chunks(65536) {
-                    ctx.charge(1, u64::try_from(chunk.len()).unwrap_or(u64::MAX))?;
-                    writer.push(chunk)?;
+            let (verified, ledger) = job.run(|ctx| {
+                for (i, payload) in pack.payloads.iter().enumerate() {
+                    let size = u64::try_from(payload.len()).unwrap_or(u64::MAX);
+                    ctx.charge(size.div_ceil(65536), size)?;
+                    if let Some(part) = upload.parts.get(i)
+                        && crate::family::content(payload).ok() != Some(part.digest)
+                    {
+                        return Ok(false);
+                    }
+                    let mut writer = session.blobs().writer()?;
+                    upload.tickets.push(writer.lease());
+                    for chunk in payload.chunks(65536) {
+                        ctx.check_stop()?;
+                        writer.push(chunk)?;
+                    }
+                    writer.commit()?;
                 }
-                writer.commit()?;
-                Ok(())
+                Ok(true)
             })?;
-            let blob = JobBlob::of(ticket)?;
+            if !verified {
+                return Err(Error::PartsMismatch);
+            }
+            let blob = upload.handle()?;
             self.worker_change(token, |run, _| {
                 if run.cancelling() {
                     return Err(Error::JobEnded);
                 }
                 let mut tickets = JobBlobs::read(run)?;
-                tickets.0.push(ticket);
-                run.uploads = InlineBytes::new(encode_column(&tickets.0)?.into_vec())?;
+                tickets.uploads.push(upload.clone());
+                run.uploads = InlineBytes::new(encode_column(&tickets.uploads)?.into_vec())?;
                 Ok(())
             })?;
             Ok((blob, ledger))
         })();
         if staged.is_err() {
-            // A crash or an unavailable home leaves the ordinary custody
-            // deadline as the backstop for an interrupted upload.
-            drop(session.blobs().abort_staged(ticket));
+            // On a crash or unavailable Home the normal custody deadline applies.
+            for ticket in upload.tickets {
+                drop(session.blobs().abort_staged(ticket));
+            }
         }
         staged
     }

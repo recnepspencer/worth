@@ -1,4 +1,4 @@
-//! How a call to the one write door may repeat ([`Run`]) and what it met
+//! How a call to the write path may repeat ([`Run`]) and what it met
 //! ([`Acted`]): a fresh run commits anew on every call; a keyed run
 //! commits at most once per idempotency key and answers a retry from the
 //! first run's receipt. Either may leave its outcome to recovery.
@@ -19,13 +19,13 @@ pub enum Run {
     Fresh,
     /// Commits at most once per branch and `key`. A retry must match
     /// the principal, action, subject and `request` (the caller's digest
-    /// of the inputs, including any reviewed basis).
+    /// of the application inputs).
     Keyed { key: RunKey, request: [u8; 32] },
 }
 
 pub use super::act::Committed;
 
-/// What became of a write through the one door.
+/// The result of a latest or reviewed action.
 #[derive(Debug)]
 pub enum Acted<R> {
     /// This call ran the write and committed it.

@@ -118,12 +118,12 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     check("moved", false);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     check("undone", false);
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     check("redone", false);
     editor.branches().switch(side).unwrap();

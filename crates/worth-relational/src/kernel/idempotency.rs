@@ -187,3 +187,34 @@ verus_loop_fn! {
         d - half + hash % (half + 1)
     }
 }
+
+verus_items! {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum WriteDecision {
+        Replay,
+        Conflict,
+        HeadMoved,
+        Proceed,
+    }
+}
+
+verus_fn! {
+    /// A receipt answers independently of movement, including the move made
+    /// by the lost write itself. Only an unused key needs a current basis.
+    pub(crate) fn decide_write(has_receipt: bool, payload_matches: bool, head_matches: bool) -> (d: WriteDecision);
+    ensures {
+        d == WriteDecision::Replay <==> has_receipt && payload_matches,
+        d == WriteDecision::Conflict <==> has_receipt && !payload_matches,
+        d == WriteDecision::HeadMoved <==> !has_receipt && !head_matches,
+        d == WriteDecision::Proceed <==> !has_receipt && head_matches,
+    }
+    body {
+        if has_receipt {
+            if payload_matches { WriteDecision::Replay } else { WriteDecision::Conflict }
+        } else if head_matches {
+            WriteDecision::Proceed
+        } else {
+            WriteDecision::HeadMoved
+        }
+    }
+}

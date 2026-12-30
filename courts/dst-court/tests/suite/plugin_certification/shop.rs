@@ -62,6 +62,10 @@ pub struct Request {}
 pub struct Synced {}
 
 #[derive(WorthAction)]
+#[worth(action = "shop.sync_staged", basis = reviewed, writes(Mirror, JobRun))]
+pub struct StageSynced {}
+
+#[derive(WorthAction)]
 #[worth(
     action = "shop.status",
     writes(Mirror, WebhookInbox, ExternalCursor, WebhookReply)
@@ -79,7 +83,7 @@ worth_program! {
     entities: [Mirror, Ledger],
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Mirrors, Ledgers],
-    actions: [Request, Synced, Status, Book, AppendWebhook],
+    actions: [Request, Synced, StageSynced, Status, Book, AppendWebhook],
     effects: [JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -119,7 +123,7 @@ impl WorthJob for ReviewedSync {
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(REVIEW);
     type Input = Row;
     type Output = Row;
-    type Admit = Synced;
+    type Admit = StageSynced;
 }
 
 /// The upstream's status events, which the plugin relays signed.

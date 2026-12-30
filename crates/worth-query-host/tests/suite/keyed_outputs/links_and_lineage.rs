@@ -247,7 +247,7 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         let w = setup(&disk);
         let whole = packages(&w.s)[0];
         let old = w.s.pin().unwrap();
-        assert_eq!(old.produced::<Total, _>(w.order).unwrap(), Some(50));
+        assert_eq!(old.produced::<Total>(w.order).unwrap(), Some(50));
         let parent = old.name_of(whole.id()).unwrap().unwrap();
         w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
             d.set(w.order, Order::PRICE, 70)
@@ -261,7 +261,7 @@ fn splits_and_merges_preserve_typed_lineage_and_pinned_links_after_reopen() {
         w.mode(2).unwrap();
         let parts = packages(&w.s);
         let split = w.s.pin().unwrap();
-        assert_eq!(split.produced::<Total, _>(w.order).unwrap(), Some(70));
+        assert_eq!(split.produced::<Total>(w.order).unwrap(), Some(70));
         assert!(split.edge::<Next>(parts[0], parts[1]).unwrap());
         assert!(split.edge::<Contains>(w.order, parts[0]).unwrap());
         assert!(!split.exists(whole).unwrap());
@@ -364,7 +364,7 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
     assert!(shown.edge::<Note>(w.manifest, id).unwrap());
     let name = shown.name_of(id.id()).unwrap().unwrap();
     assert_eq!(
-        shown.produced::<Contents, _>(id).unwrap().unwrap().len(),
+        shown.produced::<Contents>(id).unwrap().unwrap().len(),
         100_000
     );
     let gov = w.home.governance();
@@ -394,7 +394,7 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
     assert!(hidden.name_of(id.id()).unwrap().is_none());
     assert!(hidden.resolve_name(name, NameSelection::Exact).is_err());
     assert!(
-        matches!(hidden.produced::<Contents,_>(id),Err(Error::NotFound(missing)) if missing==id.id())
+        matches!(hidden.produced::<Contents>(id),Err(Error::NotFound(missing)) if missing==id.id())
     );
     w.mode(2).unwrap();
     let now = viewer.pin().unwrap();

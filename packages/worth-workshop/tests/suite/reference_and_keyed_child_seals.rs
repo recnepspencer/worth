@@ -219,7 +219,7 @@ fn an_unreleased_target_has_one_refusal_even_when_absent_or_readable_by_the_inst
             "{refused:?}"
         );
         assert_eq!(s.pin()?.commit(), before);
-        assert_eq!(reader.pin()?.produced::<Geometry, _>(id)?, Some(0));
+        assert_eq!(reader.pin()?.produced::<Geometry>(id)?, Some(0));
     }
     Ok(())
 }
@@ -268,7 +268,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let change =
             |actor: &Session<Parts>, value| edit(actor, |d| d.set(bundle, Bundle::MANIFEST, value));
         change(&writer, 2)?;
-        assert_eq!(s.pin()?.produced::<Geometry, _>(id)?, Some(2));
+        assert_eq!(s.pin()?.produced::<Geometry>(id)?, Some(2));
         let before = s.pin()?.commit();
         let refusal =
             |actor: &Session<Parts>| change(actor, 0).err().ok_or("failed producer committed");
@@ -285,7 +285,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         ))?;
         writer.pin()?.view(id)?;
         assert!(matches!(
-            writer.pin()?.produced::<Geometry, _>(id),
+            writer.pin()?.produced::<Geometry>(id),
             Err(Error::Withheld { .. })
         ));
         let withheld = refusal(&writer)?;
@@ -328,7 +328,7 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
             })?,
         ))
     })?;
-    let output = |s: &Session<Parts>| s.pin()?.produced::<Geometry, _>(id);
+    let output = |s: &Session<Parts>| s.pin()?.produced::<Geometry>(id);
     assert_eq!(output(&s)?, Some(0));
     edit(&s, |d| d.relate::<Plugin>(id, a))?;
     assert_eq!(output(&s)?, Some(3));
@@ -371,7 +371,7 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
     edit(&s, |d| d.set(a, Bundle::MANIFEST, 13))?;
     let review = s.branches().review(fork)?;
     assert_eq!(
-        review.with_candidate(|p| p.produced::<Geometry, _>(id))?,
+        review.with_candidate(|p| p.produced::<Geometry>(id))?,
         Some(13)
     );
     assert_eq!(output(&s)?, Some(11));

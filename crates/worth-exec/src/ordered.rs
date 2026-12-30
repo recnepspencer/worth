@@ -1,7 +1,7 @@
 //! Ordered map and reduce: speculative in parallel, settled serially.
 
 use crate::speculate::speculate;
-use crate::work::{Attempt, Work};
+use crate::work::{Attempt, Event, Work};
 use crate::Error;
 
 impl Work {
@@ -178,6 +178,7 @@ impl Work {
         if !items.is_empty() {
             self.checkpoint()?;
         }
+        let _level = self.events.open(Event::Ordered);
         let mut speculated = self.speculate_map(items, &|work, item| evaluate(work, state, item));
         let spawner = self.spawner().ordered_child();
         let mut settled = Vec::with_capacity(items.len());
@@ -201,6 +202,7 @@ impl Work {
                         evaluate(work, state, item)
                     })
                 });
+            self.events.child(attempt.cost.as_ref());
             let result = self.adopt(attempt, &mut longest, Some(offset + index))?;
             let staged = apply(state, result);
             // Honor stops observed by staging without sampling a new one.

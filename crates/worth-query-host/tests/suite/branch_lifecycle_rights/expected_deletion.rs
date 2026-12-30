@@ -5,8 +5,8 @@
 use std::sync::Barrier;
 
 use worth_query_host::{
-    Ability, BranchId, BranchProtection, Error, ExpectedHeadToken, ExpectedSharingToken,
-    GrantTarget, Home, RamDisk, RamMedia, RefusalKind, Session, MAIN,
+    Ability, BranchHead, BranchId, BranchProtection, Error, ExpectedSharingToken, GrantTarget,
+    Home, RamDisk, RamMedia, RefusalKind, Session, MAIN,
 };
 
 use super::super::fixture::{
@@ -17,14 +17,14 @@ use super::insert;
 /// What a session saw of the branch it stood on.
 struct Seen {
     branch: BranchId,
-    head: ExpectedHeadToken,
+    head: BranchHead,
     sharing: ExpectedSharingToken,
 }
 
 fn look(at: &Session<Cad>) -> Seen {
     Seen {
         branch: at.branch().unwrap(),
-        head: at.expected_head().unwrap(),
+        head: at.branch_head().unwrap(),
         sharing: at.expected_sharing().unwrap(),
     }
 }
@@ -61,7 +61,7 @@ fn a_branch_reusing_the_name_is_never_deleted_for_the_one_looked_at() {
     main.branches().delete("draft").unwrap();
     let replacement = main.branches().create("draft").unwrap();
     draft.branches().switch(replacement).unwrap();
-    let kept = draft.expected_head().unwrap();
+    let kept = draft.branch_head().unwrap();
     // Forked at the same commit, so only its identity tells it apart.
     assert_eq!(kept.head(), seen.head.head());
 
@@ -77,7 +77,7 @@ fn a_branch_reusing_the_name_is_never_deleted_for_the_one_looked_at() {
         "{refused:?}"
     );
     assert_eq!(main.branches().lookup("draft").unwrap(), replacement);
-    assert_eq!(draft.expected_head().unwrap(), kept);
+    assert_eq!(draft.branch_head().unwrap(), kept);
 }
 
 #[test]
@@ -95,11 +95,8 @@ fn a_commit_landing_after_the_look_keeps_the_branch() {
     assert_eq!(parts(&draft), 1);
     // An undo returns to the commit looked at, but not to the branch
     // looked at: its future is now another's work.
-    draft
-        .history()
-        .undo(&draft.expected_head().unwrap())
-        .unwrap();
-    assert_eq!(draft.expected_head().unwrap().head(), seen.head.head());
+    draft.history().undo(&draft.branch_head().unwrap()).unwrap();
+    assert_eq!(draft.branch_head().unwrap().head(), seen.head.head());
     assert_eq!(code(delete(&main, &seen)), "REL_HEAD_MOVED");
     delete(&main, &look(&draft)).unwrap();
     assert!(main.branches().lookup("draft").is_err());
@@ -114,7 +111,7 @@ fn a_change_of_who_shares_the_branch_after_the_look_keeps_it() {
     let shared = GrantTarget::Branch(seen.branch);
     grant(&home, ("bo@draft", bo), VIEWER, shared);
     // The grant moved no head, which alone would have let the deletion by.
-    assert_eq!(draft.expected_head().unwrap(), seen.head);
+    assert_eq!(draft.branch_head().unwrap(), seen.head);
     assert_eq!(code(delete(&main, &seen)), "REL_SHARING_MOVED");
 
     let seen = look(&draft);
@@ -253,7 +250,7 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     // An undone future belongs to its line's history, not to whoever
     // copied `Delete` onto it.
     insert(&main, "undone").unwrap();
-    main.history().undo(&main.expected_head().unwrap()).unwrap();
+    main.history().undo(&main.branch_head().unwrap()).unwrap();
     let line = main.history().lines().unwrap()[0].line();
     draft.branches().switch(line).unwrap();
     assert_eq!(code(delete(&main, &look(&draft))), "REL_SCHEMA");
@@ -272,7 +269,7 @@ fn a_reopened_home_holds_the_whole_deletion_or_none_of_it() {
         draft.branches().switch(kept).unwrap();
         let stale = look(&draft);
         insert(&draft, "late").unwrap();
-        let head = draft.expected_head().unwrap();
+        let head = draft.branch_head().unwrap();
         delete(&main, &gone).unwrap();
         assert_eq!(code(delete(&main, &stale)), "REL_HEAD_MOVED");
         let who = main.principal();
@@ -289,7 +286,7 @@ fn a_reopened_home_holds_the_whole_deletion_or_none_of_it() {
         let refused = branches.switch(gone.branch).unwrap_err();
         assert_eq!(refused.kind(), RefusalKind::Authz);
         ada.branches().switch(kept).unwrap();
-        assert_eq!(ada.expected_head().unwrap(), head);
+        assert_eq!(ada.branch_head().unwrap(), head);
         assert_eq!(parts(&ada), 1);
         // The refused tokens are still stale, and the freed name is free.
         assert_eq!(code(delete(&ada, &stale)), "REL_HEAD_MOVED");

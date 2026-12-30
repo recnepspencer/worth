@@ -169,7 +169,7 @@ fn undo_tolerates_a_keeper_deleted_by_another_branch_during_the_scan() {
         for y in 1..=32 {
             let prior = session.pin().unwrap().commit();
             edit(&session, y);
-            let result = session.history().undo(&session.expected_head().unwrap());
+            let result = session.history().undo(&session.branch_head().unwrap());
             let arrived = session.pin().unwrap().commit();
             assert!(
                 matches!(result, Ok(HistoryStep::Moved { head, .. }) if head.head() == prior),
@@ -203,7 +203,7 @@ fn closing_at_publication_cannot_turn_a_landed_history_move_into_a_refusal() {
         } else {
             let changes = editor.changes().unwrap();
             changes.on_dirty(try_close).unwrap();
-            editor.history().undo(&editor.expected_head().unwrap())
+            editor.history().undo(&editor.branch_head().unwrap())
         };
         assert!(
             matches!(result, Ok(HistoryStep::Selected { head, .. } | HistoryStep::Moved { head, .. }) if head.head() == saved),
@@ -228,13 +228,13 @@ fn a_truncated_origin_leaves_the_bookmark_governed_by_its_pin() {
     let main = editor.branch().unwrap();
     edit(&editor, 1);
     let saved = editor.pin().unwrap().commit();
-    history.undo(&editor.expected_head().unwrap()).unwrap();
+    history.undo(&editor.branch_head().unwrap()).unwrap();
     let origin = history.lines().unwrap()[0].line();
     history.checkout_history(origin).unwrap();
     history.bookmark("saved").unwrap();
     history.checkout_history(main).unwrap();
     edit(&editor, 2);
-    history.undo(&editor.expected_head().unwrap()).unwrap();
+    history.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(
         history.checkout_history(origin).unwrap(),
         HistoryStep::TruncatedBoundary
@@ -311,7 +311,7 @@ fn a_racing_head_and_close_cannot_refuse_an_already_published_undo() {
         })
         .unwrap();
 
-    let result = editor.history().undo(&editor.expected_head().unwrap());
+    let result = editor.history().undo(&editor.branch_head().unwrap());
     let (landed, raced) = receive.try_recv().unwrap();
     assert_eq!(landed, expected);
     assert_ne!(raced, expected);

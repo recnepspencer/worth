@@ -68,7 +68,7 @@ fn earlier_inspections_supply_assignments_from_a_later_stage() {
         .unwrap()
         .rows()
         .iter()
-        .map(|row| pin.produced::<Count, _>(row.id().unwrap()).unwrap())
+        .map(|row| pin.produced::<Count>(row.id().unwrap()).unwrap())
         .collect::<Vec<_>>();
     assert_eq!(counts, [Some(0), Some(0), Some(2), Some(2)]);
 }
@@ -144,7 +144,7 @@ fn refused_assignment(dependency: Dependency) {
         matches!(&result, Err(Error::ProducerRefused { reason })
             if reason.contains("strict predecessor order")),
         "{result:?}, published count: {:?}",
-        s.pin().unwrap().produced::<Count, _>(inspection)
+        s.pin().unwrap().produced::<Count>(inspection)
     );
     assert_eq!(s.pin().unwrap().commit(), before.commit());
 }

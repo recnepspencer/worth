@@ -33,7 +33,7 @@ fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
         .broken_references::<Resolve, _>(w.model)
         .unwrap()
         .is_empty());
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert!(
         matches!(s.pin().unwrap().picked(anchor, Anchor::TARGET).unwrap(), Picked::Holder(id) if id == w.root)
     );
@@ -188,7 +188,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
     assert_eq!(inspect(), 3);
     counts.push(count(false));
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(inspect(), 2);
     assert_eq!(count(false), 2);
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();

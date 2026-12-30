@@ -103,10 +103,8 @@ fn withheld_and_absent_inputs_have_identical_disclosed_candidates_and_diagnostic
                 assert!(p.exists(visible)?);
                 assert!(!p.exists(local)?);
                 Ok((
-                    p.produced::<EffectivePolicy, _>(w.billing)?,
-                    p.produced::<EffectivePolicy, _>(w.reports)
-                        .unwrap_err()
-                        .kind(),
+                    p.produced::<EffectivePolicy>(w.billing)?,
+                    p.produced::<EffectivePolicy>(w.reports).unwrap_err().kind(),
                 ))
             })
             .unwrap();
@@ -143,7 +141,7 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
         let review = branches.review(w.source).unwrap();
         assert!(review.derived_conflicts().is_empty());
         assert!(review
-            .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+            .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
             .is_err());
         let result = branches.merge_branch(w.source, None, None);
         if action == Allow {
@@ -200,7 +198,7 @@ fn reapply_disputed_merge(hidden: bool) {
     assert_eq!(pin.commit(), before);
     assert!(!pin.exists(b).unwrap());
     assert_eq!(
-        pin.produced::<EffectivePolicy, _>(w.reports).unwrap(),
+        pin.produced::<EffectivePolicy>(w.reports).unwrap(),
         Some(Allow)
     );
 }
@@ -236,9 +234,7 @@ fn a_hidden_shared_dispute_and_agreement_give_the_same_approval_preview() {
         let withheld = review
             .with_candidate(|p| {
                 assert!(p.exists(visible)?);
-                Ok(p.produced::<EffectivePolicy, _>(w.reports)
-                    .unwrap_err()
-                    .kind())
+                Ok(p.produced::<EffectivePolicy>(w.reports).unwrap_err().kind())
             })
             .unwrap();
         let before = w.actor.pin().unwrap().commit();

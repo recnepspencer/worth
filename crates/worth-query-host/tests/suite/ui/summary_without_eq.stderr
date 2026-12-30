@@ -1,0 +1,16 @@
+error[E0277]: the trait bound `Latest: std::cmp::Eq` is not satisfied
+ --> tests/suite/ui/summary_without_eq.rs:7:23
+  |
+7 | impl WorthSummary for Latest {
+  |                       ^^^^^^ the trait `std::cmp::Eq` is not implemented for `Latest`
+  |
+note: required by a bound in `WorthSummary`
+ --> $WORKSPACE/crates/worth-value/src/summary.rs
+  |
+  | pub trait WorthSummary: WorthBinaryValue + Clone + Eq + Send + Sync + 'static {
+  |                                                    ^^ required by this bound in `WorthSummary`
+help: consider annotating `Latest` with `#[derive(Eq)]`
+  |
+5 + #[derive(Eq)]
+6 | struct Latest(Option<u64>);
+  |

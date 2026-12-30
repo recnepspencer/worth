@@ -36,7 +36,7 @@ impl CancellationSource {
     /// An observe-only view of this source.
     pub fn token(&self) -> CancellationToken {
         CancellationToken {
-            state: Some(Arc::clone(&self.state)),
+            states: Some(Arc::from([Arc::clone(&self.state)])),
         }
     }
 
@@ -80,14 +80,14 @@ impl CancellationSource {
 /// takes [`uncancellable_token`].
 #[derive(Clone, Debug)]
 pub struct CancellationToken {
-    state: Option<Arc<Stop>>,
+    states: Option<Arc<[Arc<Stop>]>>,
 }
 
 /// A token no source can stop, for platform-owned work no requester may
-/// abandon partway: commit settlement and standalone law checks. No facade
+/// abandon partway, including standalone law checks. No facade
 /// re-exports it, and `tools/choke_audit` confines its callers.
 pub const fn uncancellable_token() -> CancellationToken {
-    CancellationToken { state: None }
+    CancellationToken { states: None }
 }
 
 impl CancellationToken {
@@ -98,10 +98,33 @@ impl CancellationToken {
 
     /// The stop the request's source chose, if it stopped.
     pub fn stopped(&self) -> Option<Error> {
-        match self.state.as_ref()?.cause.load(Ordering::Acquire) {
-            CANCELLED => Some(Error::Cancelled),
-            TIMED_OUT => Some(Error::TimedOut),
-            _ => None,
+        self.sources()
+            .iter()
+            .find_map(|state| match state.cause.load(Ordering::Acquire) {
+                CANCELLED => Some(Error::Cancelled),
+                TIMED_OUT => Some(Error::TimedOut),
+                _ => None,
+            })
+    }
+
+    fn sources(&self) -> &[Arc<Stop>] {
+        self.states.as_deref().unwrap_or_default()
+    }
+
+    /// Narrow a request without letting a subaction shed a caller's stop.
+    #[must_use]
+    pub fn or(&self, other: Self) -> Self {
+        if self.states.is_none() {
+            return other;
+        }
+        let mut states = self.sources().to_vec();
+        for source in other.sources() {
+            if !states.iter().any(|s| Arc::ptr_eq(s, source)) {
+                states.push(source.clone());
+            }
+        }
+        Self {
+            states: Some(states.into()),
         }
     }
 }
@@ -170,12 +193,12 @@ impl Notification {
         let (send, recv) = mpsc::sync_channel(1);
         let send = Arc::new(send);
         self.listen(&send);
-        if let Some(stop) = &cancel.state {
+        for stop in cancel.sources() {
             stop.wake.listen(&send);
         }
         let woke = recv.recv_timeout(timeout).is_ok();
         self.forget(&send);
-        if let Some(stop) = &cancel.state {
+        for stop in cancel.sources() {
             stop.wake.forget(&send);
         }
         woke && !cancel.is_cancelled()

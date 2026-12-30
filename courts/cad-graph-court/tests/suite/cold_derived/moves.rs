@@ -32,11 +32,11 @@ fn unrelated_undo_and_redo_keep_the_graph_cold_until_one_cell_changes() {
         edit(&cold, |tx| tx.put(formula, FLAG, int(value)));
     }
     for value in (0..10).rev() {
-        cold.undo(&cold.expected_head(MAIN).unwrap(), None).unwrap();
+        cold.undo(&cold.branch_head(MAIN).unwrap(), None).unwrap();
         assert_eq!(shown(&cold, formula, FLAG), value);
     }
     for value in 1..=10 {
-        cold.expected_head(MAIN)
+        cold.branch_head(MAIN)
             .and_then(|head| cold.redo(&head, &head, None))
             .unwrap();
         assert_eq!(shown(&cold, formula, FLAG), value);
@@ -49,7 +49,7 @@ fn unrelated_undo_and_redo_keep_the_graph_cold_until_one_cell_changes() {
     assert!(loaded > 0 && loaded < pages.slots.len());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(shown(&cold, formula, RESULT), -5);
-    cold.undo(&cold.expected_head(MAIN).unwrap(), None).unwrap();
+    cold.undo(&cold.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(shown(&cold, formula, RESULT), 1);
 }
 
@@ -195,9 +195,9 @@ fn cold_undo_removes_a_target_and_cold_redo_declares_it_again() {
         let cold = reopen(&disk, &calls, &pages, &loads);
         assert_eq!(loads.load(Ordering::SeqCst), 0);
         if undo {
-            cold.undo(&cold.expected_head(MAIN).unwrap(), None).unwrap();
+            cold.undo(&cold.branch_head(MAIN).unwrap(), None).unwrap();
         } else {
-            cold.expected_head(MAIN)
+            cold.branch_head(MAIN)
                 .and_then(|head| cold.redo(&head, &head, None))
                 .unwrap();
         }

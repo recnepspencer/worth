@@ -41,11 +41,8 @@ SERDE_DEFAULT_ALLOW: frozenset[str] = frozenset()
 SERDE_DEFAULT = re.compile(r"#\s*\[\s*serde\s*\([^)]*\bdefault\b")
 
 
-# Only these two functions issue serial work. Each has a single such root.
+# Only the edge graph issues serial work.
 SERIAL_ROOTS = {
-    # One speculative chain already occupies an ordered worker. Its isolated
-    # scratch ledger must not acquire a second team outside the parent's lease.
-    "crates/worth-exec/src/work.rs": "scratch_work",
     # EdgeGraph promises serial settlement of its transient state machine.
     # It has no Home or request from which to borrow a policy.
     "crates/worth-signal/src/edge/mod.rs": "serial",

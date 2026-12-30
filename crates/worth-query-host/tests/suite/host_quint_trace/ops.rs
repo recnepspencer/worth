@@ -345,7 +345,7 @@ impl Script {
     }
 }
 
-fn schedule<A: WorthAction>(
+fn schedule<A: WorthAction<Basis = worth_query_decl::Latest>>(
     session: &Session<Ops>,
     subject: EntityId,
     name: &[u8],

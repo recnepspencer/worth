@@ -79,7 +79,7 @@ impl ModelRead {
     }
 
     pub fn diameter(&self, id: EntityRef<Body>) -> Result<Option<i64>, Error> {
-        self.at.produced::<Diameter, _>(id)
+        self.at.produced::<Diameter>(id)
     }
 
     pub fn by_radius(&self, radius: i64) -> Result<Vec<EntityRef<Body>>, Error> {

@@ -206,7 +206,7 @@ fn nested_part_memos_survive_reopen_and_track_their_settled_inputs() {
             .part::<Model>()
             .produce_persisted::<Measure>(&pin.part::<Model>(), leaf, |_| panic!("lost child"))
             .unwrap();
-        assert_eq!(width, pin.produced::<Width, _>(id).unwrap().unwrap());
+        assert_eq!(width, pin.produced::<Width>(id).unwrap().unwrap());
     };
     read(&home, 16, 1);
     read(&home, 16, 0);

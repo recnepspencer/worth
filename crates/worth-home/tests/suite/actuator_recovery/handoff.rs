@@ -128,7 +128,7 @@ fn withdrawn_owner(seen: bool, delete: bool) {
         delete_preview(&home, first);
         assert!(!home.effect(second).unwrap().is_dispatchable());
     }
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.effect(first).unwrap().state(), State::Cancelled);
     let closed = home.effect(first).unwrap();
     home.checkpoint().unwrap();
@@ -143,7 +143,7 @@ fn withdrawn_owner(seen: bool, delete: bool) {
         (successor.generation(), successor.sends()),
         (closed.generation() + 1, 1)
     );
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     assert_eq!(
@@ -195,7 +195,7 @@ fn exhausted_owner(waiting: bool, delete: bool) {
     if delete {
         delete_preview(&home, owner);
     } else {
-        home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+        home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     }
     let duplicate = duplicate.unwrap_or_else(|| enqueue(&home, 1));
     time.advance(sec).unwrap();
@@ -252,20 +252,20 @@ fn withdrawal_before_first_release_preserves_the_fence_for_the_next_waiter() {
     assert_eq!(home.drive_effects(&close, 1).unwrap().reconciled, 1);
     let deadline = home.effect(first).unwrap().next_due().unwrap();
     // Withdraw the intermediate waiter before the owner, in MAIN history order.
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.effect(second).unwrap().state(), State::Cancelled);
     assert_eq!(home.effect(second).unwrap().generation(), 0);
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     assert_eq!(home.effect(third).unwrap().next_due(), Some(deadline));
     drop(home);
     let home = open(&disk, schema(), &time);
     advance_to(&time, &home, deadline);
     assert_eq!(custody::dispatch(&home, Sent::Accepted).effect(), third);
     assert_eq!(home.effect(third).unwrap().generation(), 2);
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
-    home.expected_head(MAIN)
+    home.branch_head(MAIN)
         .and_then(|head| home.redo(&head, &head, None))
         .unwrap();
     home.drive_effects(&Adapter(no_send, no_probe), 2).unwrap();
@@ -286,7 +286,7 @@ pub(super) fn undo_after_closure(home: &Home, time: &ManualClock) -> EffectPin {
         1,
     )
     .unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     pin
 }
 
@@ -343,7 +343,7 @@ fn preview_deletion_cancels_unbound_work_without_withdrawing_the_live_successor(
     )
     .unwrap();
     let deadline = home.effect(first).unwrap().next_due().unwrap();
-    home.undo(&home.expected_head(MAIN).unwrap(), None).unwrap();
+    home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     let successor = home.effect(second).unwrap();
     assert_eq!(successor.next_due(), Some(deadline));
     assert_eq!(successor.generation(), 0);

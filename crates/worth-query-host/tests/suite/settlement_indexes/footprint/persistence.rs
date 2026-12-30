@@ -44,10 +44,10 @@ fn barrier(replay: bool, undo: bool, redo: bool) -> Vec<u8> {
         .unwrap();
     assert_eq!(added.derived().dag_waves, 1);
     if undo {
-        s.history().undo(&s.expected_head().unwrap()).unwrap();
+        s.history().undo(&s.branch_head().unwrap()).unwrap();
     }
     if redo {
-        s.history().redo(&s.expected_head().unwrap()).unwrap();
+        s.history().redo(&s.branch_head().unwrap()).unwrap();
     }
     // All history records must be authored in the same incarnation.
     // Only then reopen to replay the complete suffix.
@@ -84,9 +84,11 @@ pub(crate) fn checkpoint_parity(live: Vec<u8>, mut replay: Vec<u8>) {
     const SLOT: usize = worth_store::MAX_PAGE_BYTES + HEADER;
     assert_eq!(live.len(), replay.len());
     let manifest = (live.len() - 1) / SLOT * SLOT;
-    // Page header, link framing, column tag, two declaration digests, then
-    // a count of declared relations with the kind and two tables of each.
-    let relations = manifest + HEADER + 8 + 8 + 2 * 32;
+    // Page header, link framing, column tag, program and layout digests,
+    // producer count, declared tables, then the relation inventory.
+    let tables = manifest + HEADER + 8 + 8 + 2 * 32 + 8;
+    let count = u32::from_le_bytes(live[tables..tables + 4].try_into().unwrap());
+    let relations = tables + 4 + count as usize * 4;
     let count = live[relations..relations + 4].try_into().unwrap();
     let home = relations + 4 + 3 * 4 * u32::from_le_bytes(count) as usize;
     // Incarnation, next branch, clock, branch count, branch id, live bit.
@@ -178,7 +180,7 @@ fn unused_field(cold: bool) -> Vec<u64> {
     let pin = s.pin().unwrap();
     [left, right]
         .into_iter()
-        .map(|id| pin.produced::<Pocket, _>(id).unwrap().unwrap())
+        .map(|id| pin.produced::<Pocket>(id).unwrap().unwrap())
         .collect()
 }
 

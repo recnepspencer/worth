@@ -59,6 +59,8 @@ impl Tx {
             expectations: Vec::new(),
             probes: RefCell::default(),
             budget: unbounded_budget(),
+            stop: None,
+            preparation: None,
             postures: Vec::new(),
             held: (session, pin),
             transition,
@@ -192,7 +194,11 @@ impl Tx {
         self.expectations = old.expectations.clone();
         self.head_fence = old.head_fence;
         self.probes = old.probes.clone();
-        self.budget = old.budget;
+        if let Some(stop) = &old.stop {
+            self.limit_settlement(old.budget, stop.clone());
+        } else {
+            self.set_budget(old.budget);
+        }
         self.postures = old.postures.clone();
         self.reconciles = old.reconciles;
         self.unfollowed = old.unfollowed;

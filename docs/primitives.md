@@ -23,6 +23,7 @@ The two application facades remain `worth-query-decl` and `worth-query-host`.
 | Identified edge rows | `worth-relational/src/commit/identified.rs::follow_identified_edges` | Keeps each graph edge equal to its `RelationId` row before a seal. |
 | Typed graph reads | `worth-query-host/src/read/graph.rs::Walk` | The consumer's `walk`, `neighbors`, `edge` and `component` over typed `WalkRelation` values. |
 | Connected components | `worth-relational/src/view/walks.rs::ReadView::component_fields` | Check both endpoint tables against the root, then traverse and project under one disclosure. A visible symmetric link between distinct rows costs four adjacency visits across its two endpoints. |
+| Incremental component labels | `worth-relational/src/components.rs::Components::repair` | For one admitted owner, maintain weak connectivity across direct relations and participating link rows. World and prescribed endpoints retain incidence without joining islands. Repair cut regions against final topology and merge intact groups by label. The least mobile member represents each group. |
 | Table-scoped scans | `worth-relational/src/rows/key.rs::RowKey::tables_range` | The key range of one table, so a scan never reads another's rows. |
 
 ### Stored references and linked inputs
@@ -236,6 +237,7 @@ external computations. `OnceFlightTable` shares an attempt with its waiters.
 | Edge graphs | `worth-signal/src/edge/mod.rs::EdgeGraph` | A transient graph for one edge outside a home's rows. It owns its commit sequence, its forward-only clock, serial settlement and the demand that keeps a request running without a reader. Raw `Graph` stays in `worth-relational` and `worth-signal` (`choke_audit` `signal-graph-owner`). |
 | Obligation pools | `worth-signal/src/edge/pool.rs::ObligationPool` | Concurrent requests answered off the asker's thread, each with its own timeout or none. Dropping an `Obligation` cancels its token. Lanes are reused, and an answer to an attempt that ended is dropped. |
 | Keyed single flight | `worth-signal/src/edge/flight.rs::FlightTable`, `worth-http/src/flight.rs::SingleFlight` | `FlightTable` decides per key who leads and who waits. Under `Aged` it also decides what serves, fresh or stale, with retries and a cooldown on forced refetches, all on one forward-only clock. Under `Once<W>` a flight ends when its leader lands or is gone, and `edge/election.rs` refuses a wait that could never end before it begins, the waits of a caller's workers included. `SingleFlight` shares an `Aged` table across threads and waits on the specific attempt via its `Landing`. Completion and cancellation wake blocked callers through `worth-exec` notifications. The memo store uses `Once<W>` with a worker identity for each waiter. |
+| Acyclic relation fold | `worth-relational/src/relation_fold.rs::RelationFold` | Reuses the breadth-first walk and checked Kahn order. One node answer contributes per retained line. The owner of installed questions supplies prior evidence and receives replacements after successful settlement. The driver holds no persistent state. |
 | Structural tree diff | `worth-ptree/src/diff.rs::PTree::diff` | Diffs two roots in `O(k log N)`, skipping shared subtrees. |
 | Derived heads | `worth-relational/src/derived/heads.rs::{DerivedHeads, BranchDerived}`, `worth-relational/src/derived/edge_store.rs::PagedEdgeStore` | One unified paged representation (`PartsTree`, `PagedEdgeStore`, `FootprintIndex`) shared across fresh, post-checkpoint, and post-undo heads; no `Live`/`Cold` split exists. |
 | Dynamic keyed child nodes | `worth-relational/src/derived/children.rs::DerivedState::reconcile_children`, `worth-relational/src/derived/target.rs::Target` | Parent nodes publish keyed `(key -> payload)` child membership; each child is its own tracked `worth-signal` node (`Target(decl, entity, child_slot)`) that invalidates, early-cuts off, persists, and retires independently in `O(1)` without replaying sibling reads. Only the children emit: a row or link their root emits refuses the commit. |
@@ -355,7 +357,8 @@ Undo cannot restore the deleted records.
 | Primitive | Canonical owner | Single-owner responsibility |
 |---|---|---|
 | Execution budgets | `worth-exec/src/budget.rs::ExecutionBudget` | Work units and bytes one request may spend. `ExecutionBudget::bounded` is the only caller constructor; `narrow` applies an operator ceiling. `unbounded_budget` is confined to platform-owned work (`choke_audit` `exec-root-issuers`). |
-| Root work | `worth-exec/src/work.rs::issue_root_work` | The only way to make a request's root `Work`, together with `uncancellable_token`; both confined to platform owners (`choke_audit` `exec-root-issuers`) and never re-exported by `worth-query-host`. Callers receive `&Work` and read its ceilings (`work_unit_ceiling`, `byte_ceiling`), never its `ExecutionBudget`: platform-owned work is unbounded. `scratch_work`, confined with them, makes work that spends nothing of its parent's, for an answer worked out ahead; whoever keeps the answer charges the parent. A merge preview or review spends the root its host issued (`Core::review_work`) and issues none of its own. `Work::exceeded` reports a request ceiling refusal a callback swallowed; `Work::refusals` counts what any piece of the request was refused, for the memo, which keeps no demand worked out beside one. |
+| Root work | `worth-exec/src/work.rs::issue_root_work` | The only way to make a request's root `Work`, together with `uncancellable_token`; both confined to platform owners (`choke_audit` `exec-root-issuers`) and never re-exported by `worth-query-host`. Callers receive `&Work` and read its ceilings (`work_unit_ceiling`, `byte_ceiling`), never its `ExecutionBudget`: platform-owned work is unbounded. The draft may narrow its settlement budget and bind cancellation through WAL admission. A merge preview or review spends the root its host issued (`Core::review_work`) and issues none of its own. `Work::exceeded` reports a request ceiling refusal a callback swallowed; `Work::refusals` counts what any piece of the request was refused, for the memo, which keeps no demand worked out beside one. |
+| Rehearsal cost | `worth-exec/src/work/replay.rs::CostRecord` | A provisional callback records at most 64 KiB and 64 levels. Adoption checks each scope and peak demand against the serial prefix before debiting the request once. Ordered siblings contribute their longest span. Missing or oversized records require recomputation. |
 | Work ledger | `worth-exec/src/ledger.rs::WorkLedger` | What a request has spent. |
 | Ordered parallelism | `worth-exec/src/ordered.rs::Work::map_ordered` | Parallel evaluation with serial prefix admission, indexed failures and ordered results. `map_ordered_checked` also asks the caller whether a run that could see its siblings' effects may count. |
 | Speculative waves | `worth-exec/src/ordered.rs::Work::speculate_ordered_waves` | Validates observations against actual writes from successful serial stages, retries stale proposals and stops on the first evaluation or stage error. |
@@ -378,10 +381,11 @@ binds the home, line, commit and movement generation. A commit reached again
 by undo and redo has a new generation.
 
 ```rust
-let (seen, pin) = session.durable_head_pin()?;
-let page = pin.commit_log(None, 20)?;
+let shown = session.durable_shown()?;
+let seen = shown.head().position();
+let page = shown.pin().commit_log(None, 20)?;
 let history = session.history();
-if let HistoryStep::Moved { head, selected: true, .. } = history.undo(&seen)? {
+if let HistoryStep::Moved { head, selected: true, .. } = history.undo(seen)? {
     match history.redo(&head)? {
         HistoryStep::ChoiceRequired(offers) => {
             // Retain the exact offer the user picked, including both tokens.
@@ -482,7 +486,7 @@ previously published bytes on retry.
 | Snapshot differences | `worth-query-host/src/session/changes.rs::PinnedSnapshot::diff_from` | `ReadView::diff_from` and the field registry. |
 | Settled snapshot differences | `PreviewSnapshot::diff_from`, `edge_diff_from` | Compare the settled pin to a published pin of the same home, principal and purpose. The candidate fences target history as landing would. A merge borrows the target's commit ID, so its relation epoch cannot certify unchanged disclosure. Other branches retain their own fences through release. |
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
-| Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `ReadView::branch_head` obtains the token and speculative status from the authorized root. `Session::expected_head` allows previews. `durable_expected_head` and `durable_head_pin` require a durable branch. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
+| Reviewed actions | `worth-query-host/src/session/mod.rs::Session::act_reviewed` | `Shown::head` binds a reader and branch position from one authorized view. After admission `Tx::decide_key` resolves a matching or conflicting receipt first. A new request requires the reviewed position at opening and again at publication under the writer lock. |
 | Conditional branch deletion | `worth-query-host/src/session/branches.rs::SessionBranches::delete_expected` | Deletes a named branch by ID only while its head token and its `ExpectedSharingToken` (`Session::expected_sharing`, the range stamp of the grants on the branch itself) still match. `worth-relational/src/view/branch_condition.rs::require_branch_unmoved` decides both inside `worth-home/src/noted.rs::Home::delete_branch_expected`, on the root the deletion publishes onto. Deletion by name runs the same reducer without the condition. A grant moves no head, so sharing is its own token and survives the branch's own commits. A protection change moves the generation in the head token. Changes to who belongs to a granted group are not the branch's sharing. Branch IDs are never reused, so a branch that took the name is never reached. |
 | Declared deadlines | `worth-query-decl/src/decl/entity.rs::EntityDecl`, `worth-relational/src/view/fields.rs::ReadView`, `worth-home/src/clock.rs::AuthorityClock` | A branch entity's `valid_until` field feeds the ordered index and the disclosed offer. The verified `deadline_meet` keeps the earliest applicable instant. The writer binds its sample to the WAL record and recovery restores the floor. A wall reading below that floor cannot authorize timed publication. Reads, untimed edits, quote renewals and grant revocations remain available at the clamped time. A current gate without a standing deadline imposes no clock boundary. |
 | Action deadlines | `worth-query-host/src/write/leases.rs::Draft::require_before` | `Draft::now` reads the home's clock inside the attempt. `require_before` refuses with `Error::LeaseChanged` once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview_act` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
@@ -562,15 +566,15 @@ previously published bytes on retry.
 | Part registration | `worth-query-host/src/builder.rs::{HomeBuilder, PartBuilder}` | `HomeBuilder::part::<M>` lends the same producer, rule and schedule registries to `PartBuilder<M>`. Each binding requires the part's declaration proofs. Indexes are installed from declarations. Only the whole builder owns opening and recovery. |
 | Public face of a program | `worth-query-decl/src/program/face.rs::FaceOf`, `worth-query-host/src/home/face.rs::Home::behind` | `face_of: Whole` in `worth_program!` publishes a crate-private program as another type with the same name, version, parts and authorization, listing only the types others may use. Only the face's own crate can say what it fronts. `behind` hands that crate the same open home, or isolated snapshot, as the private program once `ProgramDecl::installs` finds everything it declares there. `worth_sso::Identity` is such a face, so no other crate can name the identity home's records or the action writing them. |
 
-**Head tokens and S8.** `Session::expected_head` and
-`durable_expected_head` answer the branch head token (home, branch, head
+**Head tokens and S8.** `Session::branch_head` and
+`durable_branch_head` answer the branch head token (home, branch, head
 commit, movement generation, speculative flag) to any principal holding
 `Enter` on the branch, and refuse one that does not.
-`durable_expected_head` (like `durable_head_pin`) also refuses a memory-only
+`durable_branch_head` (like `durable_shown`) also refuses a memory-only
 fork or gesture with `Error::SpeculativeBranch`, even to a holder of `Enter`. The token is branch
 metadata outside the row and field disclosure S8 governs: a commit moves it
 even when every row it wrote is one the reader may not see, and
-`act_expected` then refuses with `Error::HeadMoved`. What the reader is
+a new `act_reviewed` request then refuses with `Error::HeadMoved`. What the reader is
 disclosed (rows, counts, order, pages, folds) does not move
 (`head_token_disclosure` in `worth-query-host`). A reader that must not learn
 that others commit on a branch must not hold `Enter` on it: give such work a

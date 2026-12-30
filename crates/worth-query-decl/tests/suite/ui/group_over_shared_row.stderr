@@ -1,0 +1,47 @@
+error[E0277]: the trait bound `Line: ClassChild` is not satisfied
+  --> tests/suite/ui/group_over_shared_row.rs:14:38
+   |
+14 | #[worth(group = "stock.wave", groups(Line by (Line::CODE)))]
+   |                                      ^^^^ unsatisfied trait bound
+   |
+help: the trait `ClassChild` is not implemented for `Line`
+  --> tests/suite/ui/group_over_shared_row.rs:9:1
+   |
+ 9 | struct Line {
+   | ^^^^^^^^^^^
+
+error[E0277]: the trait bound `Line: ClassChild` is not satisfied
+  --> tests/suite/ui/group_over_shared_row.rs:13:10
+   |
+13 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `ClassChild` is not implemented for `Line`
+  --> tests/suite/ui/group_over_shared_row.rs:9:1
+   |
+ 9 | struct Line {
+   | ^^^^^^^^^^^
+   = note: this error originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Line: ClassChild` is not satisfied in `GroupRef<Wave>`
+  --> tests/suite/ui/group_over_shared_row.rs:13:10
+   |
+13 | #[derive(WorthGroup)]
+   |          ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: within `GroupRef<Wave>`, the trait `ClassChild` is not implemented for `Line`
+  --> tests/suite/ui/group_over_shared_row.rs:9:1
+   |
+ 9 | struct Line {
+   | ^^^^^^^^^^^
+note: required because it appears within the type `GroupRef<Wave>`
+  --> src/group.rs
+   |
+   | pub struct GroupRef<G: WorthGroup> {
+   |            ^^^^^^^^
+note: required by a bound in `worth_query_decl::WorthSubject::Ref`
+  --> src/group.rs
+   |
+   |     type Ref: Clone + Ord + Send + Sync + 'static;
+   |                                    ^^^^ required by this bound in `WorthSubject::Ref`
+   = note: this error originates in the derive macro `WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

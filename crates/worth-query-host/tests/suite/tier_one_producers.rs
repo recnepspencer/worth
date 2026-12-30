@@ -180,8 +180,8 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
     let (_home, editor) = sheet();
     let id = insert(&editor, (3, 4));
     let pinned = editor.pin().unwrap();
-    assert_eq!(pinned.produced::<Area, Panel>(id).unwrap(), Some(12));
-    assert_eq!(pinned.produced::<UnitPrice, Panel>(id).unwrap(), Some(100));
+    assert_eq!(pinned.produced::<Area>(id).unwrap(), Some(12));
+    assert_eq!(pinned.produced::<UnitPrice>(id).unwrap(), Some(100));
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
             w.set(id, Panel::WIDTH, 6)
@@ -189,10 +189,10 @@ fn a_required_output_is_current_in_the_very_commit_of_its_edit() {
         .and_then(Acted::executed)
         .unwrap();
     let edited = editor.pin().unwrap();
-    assert_eq!(edited.produced::<Area, Panel>(id).unwrap(), Some(24));
-    assert_eq!(edited.produced::<UnitPrice, Panel>(id).unwrap(), Some(50));
+    assert_eq!(edited.produced::<Area>(id).unwrap(), Some(24));
+    assert_eq!(edited.produced::<UnitPrice>(id).unwrap(), Some(50));
     assert_eq!(
-        pinned.produced::<Area, Panel>(id).unwrap(),
+        pinned.produced::<Area>(id).unwrap(),
         Some(12),
         "the snapshot keeps its commit's output"
     );
@@ -227,7 +227,7 @@ fn a_refusing_required_producer_refuses_its_whole_commit_and_leaves_no_half_stat
         "nothing of the refused commit published"
     );
     assert_eq!(after.view(id).unwrap().width, 3);
-    assert_eq!(after.produced::<Area, Panel>(id).unwrap(), Some(12));
+    assert_eq!(after.produced::<Area>(id).unwrap(), Some(12));
 }
 
 #[test]
@@ -242,8 +242,8 @@ fn coupled_outputs_settle_together_or_not_at_all() {
         .and_then(Acted::executed)
         .unwrap();
     let pinned = editor.pin().unwrap();
-    assert_eq!(pinned.produced::<Area, Panel>(id).unwrap(), Some(50));
-    assert_eq!(pinned.produced::<Perimeter, Panel>(id).unwrap(), Some(30));
+    assert_eq!(pinned.produced::<Area>(id).unwrap(), Some(50));
+    assert_eq!(pinned.produced::<Perimeter>(id).unwrap(), Some(30));
     // The perimeter refuses; the area its partner would have settled to
     // (-5 * 2) never publishes either.
     let refused = editor
@@ -260,8 +260,8 @@ fn coupled_outputs_settle_together_or_not_at_all() {
     );
     let after = editor.pin().unwrap();
     assert_eq!(after.commit(), pinned.commit());
-    assert_eq!(after.produced::<Area, Panel>(id).unwrap(), Some(50));
-    assert_eq!(after.produced::<Perimeter, Panel>(id).unwrap(), Some(30));
+    assert_eq!(after.produced::<Area>(id).unwrap(), Some(50));
+    assert_eq!(after.produced::<Perimeter>(id).unwrap(), Some(30));
 }
 
 #[test]
@@ -294,7 +294,7 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let viewer = principal(&home, "viewer", VIEWER);
     let seen = viewer.pin().unwrap();
     assert_eq!(seen.view(id).unwrap().cost, Disclosed::Withheld);
-    let withheld = seen.produced::<UnitPrice, Panel>(id).err().unwrap();
+    let withheld = seen.produced::<UnitPrice>(id).err().unwrap();
     assert!(
         matches!(
             withheld,
@@ -305,19 +305,19 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
         "{withheld}"
     );
     assert!(matches!(
-        seen.produced::<Area, Panel>(id),
+        seen.produced::<Area>(id),
         Err(Error::Withheld { .. })
     ));
     // A stranger sees neither the row nor its output: hidden is absent.
     let stranger = principal(&home, "stranger", &[]);
-    let hidden = stranger.pin().unwrap().produced::<Area, Panel>(id);
+    let hidden = stranger.pin().unwrap().produced::<Area>(id);
     let hidden = hidden.err().unwrap();
     let absent = insert(&editor, (1, 1));
     editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(absent))
         .and_then(Acted::executed)
         .unwrap();
-    let missing = editor.pin().unwrap().produced::<Area, Panel>(absent);
+    let missing = editor.pin().unwrap().produced::<Area>(absent);
     let missing = missing.err().unwrap();
     assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
     let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.to_string(), "<id>");

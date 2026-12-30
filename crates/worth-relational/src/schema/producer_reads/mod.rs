@@ -418,3 +418,26 @@ impl<'r, 'g> DerivedReads<'r, 'g> {
         }
     }
 }
+
+impl DerivedReads<'_, '_> {
+    /// The tracked address and ordered member range of this invocation.
+    pub fn group_subject(&mut self) -> Result<(EntityId, Vec<Value>, Vec<EntityId>), Unproduced> {
+        let subject = self.subject;
+        let bad = || Unproduced::refused("missing managed group");
+        let (_, group) = self
+            .schema
+            .groups()
+            .find(|(_, g)| g.table() == subject.table())
+            .ok_or_else(bad)?;
+        let owner = self.subject_discloser()?.ok_or_else(bad)?;
+        let key = self.get(subject, group.key)?.ok_or_else(bad)?;
+        let mut members = Vec::new();
+        self.scan_keys(&group.members(subject).items_range(), |at, _| {
+            members.push(at.item())
+        })?;
+        if members.is_empty() {
+            return Err(bad());
+        }
+        Ok((owner, key.to_vec(), members))
+    }
+}

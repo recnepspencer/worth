@@ -26,7 +26,7 @@ fn an_unshared_commit_moves_the_head_token_and_no_disclosed_row() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let before = viewer.expected_head().unwrap();
+    let before = viewer.branch_head().unwrap();
     let rows_before = seen(&viewer);
 
     editor
@@ -35,11 +35,11 @@ fn an_unshared_commit_moves_the_head_token_and_no_disclosed_row() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let after = viewer.expected_head().unwrap();
+    let after = viewer.branch_head().unwrap();
     let rows_after = seen(&viewer);
     assert_eq!(rows_after, rows_before, "the viewer's rows are untouched");
     assert_ne!(after, before, "the head token moves with the branch");
-    assert_eq!(after, editor.expected_head().unwrap(), "one head for all");
+    assert_eq!(after, editor.branch_head().unwrap(), "one head for all");
 }
 
 #[test]
@@ -49,7 +49,7 @@ fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
     let scope = GrantTarget::Scope(super::fixture::SCOPE);
     grant(&home, ("outsider rows", outsider), &[Ability::Read], scope);
     let outsider = home.session(outsider).unwrap();
-    let refused = outsider.expected_head().unwrap_err();
+    let refused = outsider.branch_head().unwrap_err();
     assert_eq!(refused.kind(), RefusalKind::Authz);
 }
 
@@ -76,12 +76,18 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     commit_hidden_part(&editor);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        s.act_expected::<Edit, _>(token, s.principal(), None, |w| w.insert(part("mine", 2, 2))),
+        s.act_reviewed::<super::fixture::ApplyBatch, _>(
+            &token,
+            worth_query_host::RunKey::unbounded([1; 32]),
+            s.principal(),
+            None,
+            |w| w.insert(part("mine", 2, 2))
+        ),
         Err(Error::HeadMoved { .. })
     ));
     d.renew();
     let next = offered(&mut d);
-    assert_eq!(*next.shown().head(), s.expected_head().unwrap());
+    assert_eq!(*next.shown().head().position(), s.branch_head().unwrap());
     assert_eq!(d.accept(next).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
@@ -98,18 +104,18 @@ fn undo_at_a_silently_moved_head_refuses_until_the_display_renews() {
     install(&mut display);
     let shown = *display.shown().unwrap().head();
     commit_hidden_part(&editor);
-    let moved = editor.expected_head().unwrap();
-    assert_ne!(shown, moved);
+    let moved = editor.branch_head().unwrap();
+    assert_ne!(*shown.position(), moved);
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        writer.history().undo(&shown),
+        writer.history().undo(shown.position()),
         Err(Error::HeadMoved { .. })
     ));
-    assert_eq!(editor.expected_head().unwrap(), moved);
+    assert_eq!(editor.branch_head().unwrap(), moved);
     assert_eq!(*display.shown().unwrap().head(), shown);
     display.renew();
     let next = offered(&mut display);
-    assert_eq!(*next.shown().head(), moved);
+    assert_eq!(*next.shown().head().position(), moved);
     assert_eq!(display.accept(next).unwrap(), Accepted::Shown);
-    assert_eq!(*display.shown().unwrap().head(), moved);
+    assert_eq!(*display.shown().unwrap().head().position(), moved);
 }

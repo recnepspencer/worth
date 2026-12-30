@@ -13,13 +13,17 @@
 mod suite {
     mod authority_lane_scaling;
     mod checkpoint_flush;
+    mod components;
     mod durable_heads;
     mod frozen_emissions;
     mod large_page_bodies;
     mod lease_counters;
     mod page_cache;
     mod readings;
+    mod reduced_disclosure;
+    mod refusal_reporting;
     mod refusal_specs;
+    mod relation_fold;
     mod signed_receipt;
     mod storage_fingerprints;
     mod stored_cell_depth;

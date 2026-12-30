@@ -181,7 +181,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     /// An unconditional action rejects every If-Match.
-    pub fn action<A: WorthAction, C: ActionCodec<A>>(
+    pub fn action<A: WorthAction<Basis = worth_query_decl::Latest>, C: ActionCodec<A>>(
         &mut self,
         path: &'static str,
         handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
@@ -198,7 +198,12 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// Recompute the disclosed query inside *each* attempt. Draft::query
     /// joins table and authorization reads to the commit fence. Replays
     /// bypass the closure, preserving the original successful precondition.
-    pub fn conditional_action<A: WorthAction, C: ActionCodec<A>, Q: WorthQuery, D: QueryCodec<Q>>(
+    pub fn conditional_action<
+        A: WorthAction<Basis = worth_query_decl::Latest>,
+        C: ActionCodec<A>,
+        Q: WorthQuery,
+        D: QueryCodec<Q>,
+    >(
         &mut self,
         path: &'static str,
         query: impl Fn(&C::Input) -> Q + Send + Sync + 'static,
@@ -216,7 +221,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         })
     }
 
-    fn mount<A: WorthAction, C: ActionCodec<A>>(
+    fn mount<A: WorthAction<Basis = worth_query_decl::Latest>, C: ActionCodec<A>>(
         &mut self,
         path: &'static str,
         handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>

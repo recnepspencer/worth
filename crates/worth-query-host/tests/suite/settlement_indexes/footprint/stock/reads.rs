@@ -140,7 +140,7 @@ fn a_new_uncovered_hit_restarts_placement() {
     let (reader, _) = result.unwrap().executed().unwrap();
     let pin = s.pin().unwrap();
     assert_ne!(pin.commit(), before);
-    assert_eq!(pin.produced::<Place, _>(reader).unwrap(), Some(area(1.)));
+    assert_eq!(pin.produced::<Place>(reader).unwrap(), Some(area(1.)));
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -234,8 +234,8 @@ fn foreign_read(case: Foreign, present: bool) -> Result<(SpatialBox<2>, u64), St
     assert_eq!(spans(&s), Vec::from_iter(expected), "{case:?} {present}");
     let pin = s.pin().unwrap();
     Ok((
-        pin.produced::<Place, _>(reader).unwrap().unwrap(),
-        pin.produced::<Link, _>(reader).unwrap().unwrap(),
+        pin.produced::<Place>(reader).unwrap().unwrap(),
+        pin.produced::<Link>(reader).unwrap().unwrap(),
     ))
 }
 

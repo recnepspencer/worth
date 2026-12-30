@@ -233,8 +233,9 @@ impl Tx {
         choices: &Resolutions,
         workers: ExecutionRequestPolicy,
     ) -> Result<(), Error> {
-        let work = super::seal::durable_work(self, workers);
-        self.preview_derived_choices(choices, &work)
+        self.prepare_with(workers, |tx, work| {
+            tx.preview_derived_choices(choices, work)
+        })
     }
 
     /// Choices carry identity, never write authority. Reproduce the
@@ -249,7 +250,6 @@ impl Tx {
         let mut pending = choices.derived.clone();
         while !pending.is_empty() {
             let mut probe = self.settlement_overlay(self.rows.fork()).fork()?;
-            probe.budget = self.budget;
             probe.unfollowed = self.unfollowed;
             settle_unsealed(&mut probe, work)?;
             let before = pending.len();

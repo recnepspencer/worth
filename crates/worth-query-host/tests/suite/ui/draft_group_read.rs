@@ -35,6 +35,7 @@ pub struct ByCreditLimit;
 
 pub struct Inspect;
 impl WorthAction for Inspect {
+    type Basis = worth_query_decl::Latest;
     const ACTION: worth_query_decl::ActionDecl =
         worth_query_decl::ActionDecl::new("bank.inspect", 1);
 }

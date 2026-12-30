@@ -38,7 +38,7 @@ fn votes_do_not_transfer_to_another_direction() {
         w.actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap(),
         Some(Deny)
     );
@@ -111,11 +111,11 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
         let incoming = actor.pin_branch(source).unwrap();
         assert_eq!(incoming.commit(), source_before);
         assert_eq!(
-            target.produced::<EffectivePolicy, _>(key).unwrap(),
+            target.produced::<EffectivePolicy>(key).unwrap(),
             Some(Allow)
         );
         assert_eq!(
-            incoming.produced::<EffectivePolicy, _>(key).unwrap(),
+            incoming.produced::<EffectivePolicy>(key).unwrap(),
             Some(Deny)
         );
         assert!(!target.exists(remote).unwrap());
@@ -135,10 +135,7 @@ fn both_heads_and_rules_survive_a_saved_choice_and_cold_landing() {
             .unwrap()
             .steps()
             .is_empty());
-        assert_eq!(
-            pin.produced::<EffectivePolicy, _>(key).unwrap(),
-            Some(action)
-        );
+        assert_eq!(pin.produced::<EffectivePolicy>(key).unwrap(), Some(action));
     }
 }
 
@@ -160,7 +157,7 @@ fn changing_ids_and_reversing_the_branches_preserves_each_actions_meaning() {
             let review = w.actor.branches().review(source).unwrap();
             assert_eq!(
                 review
-                    .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+                    .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
                     .unwrap(),
                 Some(Ambiguous)
             );
@@ -168,7 +165,7 @@ fn changing_ids_and_reversing_the_branches_preserves_each_actions_meaning() {
                 let choices = choose(&review, side);
                 assert_eq!(
                     choices
-                        .with_candidate(|p| p.produced::<EffectivePolicy, _>(w.reports))
+                        .with_candidate(|p| p.produced::<EffectivePolicy>(w.reports))
                         .unwrap(),
                     Some(expected)
                 );
@@ -228,11 +225,11 @@ fn a_partial_draft_leaves_the_other_dispute_open_and_protection_still_binds() {
         .unwrap();
     let pin = w.actor.pin().unwrap();
     assert_eq!(
-        pin.produced::<EffectivePolicy, _>(w.reports).unwrap(),
+        pin.produced::<EffectivePolicy>(w.reports).unwrap(),
         Some(Allow)
     );
     assert_eq!(
-        pin.produced::<EffectivePolicy, _>(w.billing).unwrap(),
+        pin.produced::<EffectivePolicy>(w.billing).unwrap(),
         Some(Deny)
     );
 }
@@ -271,7 +268,7 @@ fn editing_either_rule_reopens_the_same_derived_edge() {
         assert_eq!(now.chosen_derived(reopened).unwrap(), None);
         now.choose_derived(reopened, Side::Target).unwrap();
         w.actor.branches().switch(branch).unwrap();
-        let head = w.actor.expected_head().expect("edited branch head");
+        let head = w.actor.branch_head().expect("edited branch head");
         w.actor.history().undo(&head).unwrap();
         w.actor.branches().switch(MAIN).unwrap();
     }
@@ -402,7 +399,7 @@ fn merge_review_keeps_the_receivers_derived_prerequisite() {
             .actor
             .pin()
             .unwrap()
-            .produced::<EffectivePolicy, _>(w.reports)
+            .produced::<EffectivePolicy>(w.reports)
             .unwrap();
         assert_eq!(action, Some(if expected == 1 { Allow } else { Deny }));
     }

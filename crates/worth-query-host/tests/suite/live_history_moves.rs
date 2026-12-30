@@ -87,12 +87,12 @@ fn a_change_stream_delivers_undo_redo_and_a_branch_switch_as_deltas() {
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(kinds(stream.poll().unwrap()), [(a.id(), moved_x())]);
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
@@ -140,13 +140,13 @@ fn a_live_page_delivers_undo_redo_and_a_branch_switch_as_deltas() {
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', a.id()), ('+', d.id())]);
     assert_eq!(live.folded().unwrap().sum, 2, "the undo moved the fold");
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     assert_eq!(rows(live.poll().unwrap()), [('-', d.id()), ('+', a.id())]);
     assert_eq!(live.folded().unwrap().sum, 9);
@@ -173,8 +173,10 @@ fn undo_redo_offers_a_new_generation_even_at_the_same_commit() {
     insert(&s, "a", 1);
     let mut d = s.live_display().unwrap();
     install(&mut d);
-    s.history().undo(d.shown().unwrap().head()).unwrap();
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history()
+        .undo(d.shown().unwrap().head().position())
+        .unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     let offer = offered(&mut d);
     let old = d.shown().unwrap();
     assert_eq!(offer.shown().pin().commit(), old.pin().commit());

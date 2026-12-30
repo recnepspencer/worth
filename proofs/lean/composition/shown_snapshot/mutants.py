@@ -8,6 +8,11 @@ HERE = Path(__file__).resolve().parent
 DISPLAY = "ShownSnapshot.lean"
 JOB = "LatestJob.lean"
 MUTANTS = [
+    ("compare head before replay", DISPLAY, "match receipt with",
+     "if reviewed != live then .moved else match receipt with"),
+    ("ignore changed request", DISPLAY, "if saved = request then .replayed else .conflict\n  | none",
+     "if true then .replayed else .conflict\n  | none"),
+    ("accept stale review", DISPLAY, "if reviewed = live then .executed", "if true then .executed"),
     ("arm at equality", DISPLAY, "decide (now < t) then", "decide (now ≤ t) then"),
     ("collect a hidden deadline", DISPLAY, "if shown && decide", "if true && decide"),
     ("forget earlier sibling", DISPLAY, "min t (later.getD t)", "t"),

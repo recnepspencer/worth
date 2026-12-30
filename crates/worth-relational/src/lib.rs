@@ -23,6 +23,7 @@
 mod approval;
 mod authors;
 mod commit;
+mod components;
 mod constraints;
 mod derived;
 mod effects;
@@ -37,6 +38,8 @@ mod naming;
 mod pages;
 mod reader;
 mod readings;
+mod relation_fold;
+pub use relation_fold::{FoldEvidence, FoldLine, FoldNode, RelationFold};
 mod selection;
 pub use selection::FieldSelection;
 mod regions;
@@ -48,14 +51,15 @@ mod tags;
 mod view;
 mod walks;
 
-pub use approval::{ActionPlan, ApprovalOutcome, ApprovalProgress, GateReadiness};
+pub use approval::{ActionPlan, ApprovalOutcome, ApprovalProgress, CaseReview, GateReadiness};
 pub use authors::{authors_of, ReadinessReason};
 pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,
     ProtectedBranch, StagedBlobId, Tx, MAIN,
 };
+pub use components::{ComponentEdge, ComponentEdit, ComponentLink, ComponentRepair, Components};
 pub use constraints::{grant_named, ForkGrantCeiling, InitialOwner};
-pub use derived::{DepartingRow, DerivedReport};
+pub use derived::{DepartingRow, DerivedReport, ProducerDefect, Stop};
 pub use effects::record::{decode_effect, encode_effect, EffectRecord, ReplayEffects};
 pub use effects::{
     DriverOutcome, EffectIntent, EffectPayload, EffectRetry, EffectStanding, EffectState,
@@ -63,11 +67,12 @@ pub use effects::{
 };
 pub use error::{ConflictReason, Error, DEFAULT_RACE_RETRY_LIMIT};
 pub use git::{
-    transition, BranchRef, CommitKind, CommitMeta, ConflictKind, DerivedChoice, DurabilityPolicy,
-    ExpectedHeadToken, HeadWire, MergeConflict, MergeDecision, Movement, Resolutions, Sharing,
-    Side, HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
+    transition, BranchHead, BranchRef, CommitKind, CommitMeta, ConflictKind, DerivedChoice,
+    DurabilityPolicy, HeadWire, MergeConflict, MergeDecision, Movement, Resolutions, Sharing, Side,
+    HEAD_WIRE_BYTES, MAX_COMMIT_SUMMARY,
 };
 pub use indexes::{IndexQuery, KeyProbe};
+pub use kernel::{report_refusal, RefusalReport};
 pub use lifecycle::{
     CommitLifecycle, CommitStageSpec, Fence, HolderCensus, HomeLifecycle, HomeOperation,
     HomeStageSpec, ProtectionCheck, SourceRead,
@@ -85,11 +90,12 @@ pub use schema::{
     decl_numbers, ApprovalDecl, ApprovalTouch, AspectDecl, BranchPolicyDecl, ChangeInputs,
     ChangedRow, CheckReads, DependencyStep, DerivedDecl, DerivedOutput, DerivedReads,
     EdgeDirection, EmittedEndpoint, ExtractInput, Extractor, FollowHop, GateDecl, GateLanding,
-    GateRefusal, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow, InvariantRefusal,
-    InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField, ManualSides,
-    MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs, PathInputs,
-    PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema, SchemaBuilder,
-    ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced, MAX_FOLLOW_NODES,
+    GateRefusal, GroupInputs, IndexDecl, InvariantChanges, InvariantDecl, InvariantFollow,
+    InvariantRefusal, InvariantScope, InvariantSetDigest, LinkedInput, LinkedTarget, ManualField,
+    ManualSides, MergeLaw, NamingScheme, Observed, OrderProblem, OwnerEdge, PairEnd, PairInputs,
+    PathInputs, PolicyGate, Reach, RefMove, RelationDecl, RolloutPosture, RowBefore, Schema,
+    SchemaBuilder, ScopedRow, SplitLabel, StandingField, TraversalLimit, UniqueDecl, Unproduced,
+    MAX_FOLLOW_NODES,
 };
 pub use schema::{RelationEnds, SettlementStats};
 pub use tags::{branch_slot, tag_key, tagged, visible_tag};
@@ -128,10 +134,11 @@ pub use git::{
     Snapshot,
 };
 pub use indexes::text_policy;
+pub use kernel::StandingVerdict;
 pub use reader::Reader;
 pub use readings::{
-    Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey, ReadingLease, Readings,
-    ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
+    AnswerLine, Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey,
+    ReadingLease, Readings, ReadsToCompare, RecipeStamp, RecordedRead, RecordedReads, Standing,
 };
 pub use regions::RowRegions;
 mod keyed;

@@ -6,11 +6,7 @@ fn answers(s: &Session<Schedule>) -> Vec<Vec<u64>> {
     assert_eq!(pin.query(Markers).unwrap().rows().len(), rows.rows().len());
     rows.rows()
         .iter()
-        .map(|row| {
-            pin.produced::<Event, _>(row.id().unwrap())
-                .unwrap()
-                .unwrap()
-        })
+        .map(|row| pin.produced::<Event>(row.id().unwrap()).unwrap().unwrap())
         .collect()
 }
 
@@ -49,9 +45,9 @@ fn recover(workers: usize) -> Vec<u8> {
     assert_eq!(take(&events), [10]);
     let edited = answers(&s);
     assert_eq!(edited, [vec![1, 0, 30, 1], vec![1, 10, 0, 0]]);
-    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answers(&s), initial);
-    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answers(&s), edited);
     pages
 }

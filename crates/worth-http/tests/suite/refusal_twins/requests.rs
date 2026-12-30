@@ -3,7 +3,7 @@
 use serde_json::json;
 use worth_http::*;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Draft, EntityId, Error as Refused, ExpectedHeadToken, Timestamp, MAIN};
+use worth_query_host::{Draft, EntityId, Error as Refused, RunKey, Timestamp, MAIN};
 
 use super::super::bank::caller;
 
@@ -100,12 +100,7 @@ impl HttpAuthenticator for Auth {
     }
 }
 
-fn apply(
-    d: &mut Draft<'_, Twin, Edit>,
-    what: &str,
-    rows: Rows,
-    stale: &ExpectedHeadToken,
-) -> Result<(), Refused> {
+fn apply(d: &mut Draft<'_, Twin, Edit>, what: &str, rows: Rows) -> Result<(), Refused> {
     let Rows {
         shown,
         other,
@@ -114,7 +109,6 @@ fn apply(
     match what {
         "contest the table" => d.set(shown, Note::LABEL, CONTESTED)?,
         "pass the public cap" => d.set(shown, Note::LABEL, CAP + 1)?,
-        "expect a moved head" => d.expect_head(stale)?,
         "read the withheld field" => drop(d.field(shown, Note::SALARY)?),
         "expect the withheld field" => drop(d.expect_field(shown, Note::SALARY, Some(40))?),
         "take the hidden code" => d.set(shown, Note::CODE, HIDDEN_CODE)?,
@@ -143,8 +137,23 @@ fn apply(
 
 pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
     let (rows, stale) = (world.rows, world.stale);
+    let clerk = world.home.session(world.clerk.principal())?;
     let mut routes = WorthHttpRouter::<Twin>::new();
-    routes.action::<Edit, Wire>("/edit", move |d, what| Ok(apply(d, what, rows, &stale)?))?;
+    routes.action::<Edit, Wire>("/edit", move |d, what| {
+        if what == "expect a moved head" {
+            clerk
+                .act_reviewed::<super::program::Review, ()>(
+                    &stale,
+                    RunKey::unbounded([8; 32]),
+                    clerk.principal(),
+                    None,
+                    |_| Err(Refused::LiveClosed),
+                )?
+                .executed()?;
+            return Ok(());
+        }
+        Ok(apply(d, what, rows)?)
+    })?;
     routes.action::<Edit, About>("/about", move |d, _| {
         Ok(d.set(rows.other, Note::LABEL, 6)?)
     })?;

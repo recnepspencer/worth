@@ -90,7 +90,7 @@ impl Footprint {
         }
         for change in changes {
             let key = &change.key;
-            if self.reads(key) {
+            if schema.affects_groups(*key) || self.reads(key) {
                 return Ok(false);
             }
             // A constant producer need not read even its own placement.

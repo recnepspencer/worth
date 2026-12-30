@@ -19,6 +19,7 @@ mod suite {
     mod ordered_boundaries;
     mod persistent_workers;
     mod reduce;
+    mod replay;
     mod span_accounting;
     mod wave_settlement;
     mod worker_lease;

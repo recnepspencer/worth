@@ -35,6 +35,12 @@
 
 #![forbid(unsafe_code)]
 
+// Share one macro module in ordinary builds. Each standalone Verus root
+// mounts the same file when verified outside this crate.
+#[macro_use]
+#[path = "../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
+
 mod clock;
 mod codec;
 mod error;
@@ -47,6 +53,7 @@ pub use footprint::{
 mod scalar;
 mod schema;
 mod secrets;
+mod summary;
 mod value;
 
 pub use clock::{Clock, ManualClock, MonotonicInstant, SystemClock};
@@ -69,5 +76,9 @@ pub use secrets::{
     reveal_secret, rotate_secret, seal_secret, CipherSuite, DataKey, KeyProvider, KeyVersion,
     KmsScope, LocalKmsProvider, MasterKey, PreparedSeal, RevealedSecret, SecretBinding,
     SecretDigest, SecretEnvelope, SecretField, SecretInput, SecretSummary,
+};
+pub use summary::{
+    summary_wire_bound, ExactSum, FoldDisclosure, FoldLaw, FoldMode, Reduced, WorthSummary,
+    MAX_SUMMARY_BYTES,
 };
 pub use value::{Value, ValueKind};

@@ -28,9 +28,9 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Action, Declares, DetailOf, EndRef, Entity, EntityRef, NoDetail, OpenOf, PairProducer,
-    Producer, ProgramDecl, Settled, WorthAction, WorthEntity, WorthPairProducer, WorthProducer,
-    WorthProgram, WorthSettledRow,
+    Action, Declares, DetailOf, EndRef, Entity, NoDetail, OpenOf, PairProducer, Producer,
+    ProgramDecl, Settled, WorthAction, WorthPairProducer, WorthProducer, WorthProgram,
+    WorthSettledRow,
 };
 use worth_relational::{InitialOwner, Unproduced};
 use worth_store::{DirectoryMode, Media, StoreSource};
@@ -103,6 +103,7 @@ struct Bindings {
     producers: ProducerRegistry,
     rules: RuleRegistry,
     schedules: ScheduleRegistry,
+    cases: crate::home::Cases,
 }
 
 /// Registrations lent to a domain crate by [`HomeBuilder::part`]. The part
@@ -279,15 +280,15 @@ registrations! {
     #[must_use]
     pub fn produce<W, E>(
         mut self,
-        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, EntityRef<E>) -> Result<W::Output, Unproduced>
+        produce: impl Fn(&mut ProducerReads<'_, '_, '_>, E::Ref) -> Result<W::Output, Unproduced>
             + Send
             + Sync
             + 'static,
     ) -> Self
     where
         W: WorthProducer,
-        E: WorthEntity,
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        E: worth_query_decl::WorthSubject,
+        P: Declares<Producer, W> + Declares<Entity, E::Input>,
     {
         self.bindings().producers.register::<W, E>(produce);
         self
@@ -300,7 +301,7 @@ registrations! {
         mut self,
         produce: impl Fn(
                 &mut ProducerReads<'_, '_, '_>,
-                EntityRef<E>,
+                E::Ref,
                 &mut crate::RowSet<W>,
             ) -> Result<W::Output, Unproduced>
             + Send
@@ -309,11 +310,45 @@ registrations! {
     ) -> Self
     where
         W: WorthProducer,
-        E: WorthEntity,
-        P: Declares<Producer, W> + Declares<Entity, E>,
+        E: worth_query_decl::WorthSubject,
+        P: Declares<Producer, W> + Declares<Entity, E::Input>,
     {
         self.bindings().producers
             .register_rows::<W, E>(Production::Rows, produce);
+        self
+    }
+
+    /// Install the producer for one action's declared approval case.
+    /// The callback receives only the declared reads, subject and canonical input.
+    #[must_use]
+    pub fn approval_case<A, C>(
+        mut self,
+        produce: impl Fn(&crate::Confined<'_, P>, crate::EntityId, &A) -> Result<crate::CaseOutput<C>, Error>
+            + Send + Sync + 'static,
+    ) -> Self
+    where
+        A: WorthAction + worth_query_decl::WorthRow,
+        C: worth_query_decl::WorthEntity,
+        P: Declares<Action, A> + 'static,
+    {
+        let cases = &mut self.bindings().cases;
+        let name = A::ACTION.name();
+        let Some((_, decl)) = A::ACTION.approval_case().filter(|(row, _)| *row == std::any::TypeId::of::<C>()) else {
+            cases.invalid = Some(name);
+            return self;
+        };
+        let run: crate::home::CaseProducer = Arc::new(move |core, view, action, slots, check| {
+            let input = A::from_slots(slots)?;
+            let fenced = crate::home::Fenced {
+                posture: view.posture()?.into(),
+                view: view.with_deadlines(None),
+            };
+            crate::PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
+                .evaluate_case(decl, action, slots, check, |reads, id| produce(reads, id, &input))
+        });
+        if cases.producers.insert(name, (A::ACTION, run)).is_some() {
+            cases.invalid = Some(name);
+        }
         self
     }
 
@@ -328,7 +363,7 @@ registrations! {
         handler: impl Fn(&mut Draft<'_, P, A>, &Occurrence) -> Result<(), Error> + Send + Sync + 'static,
     ) -> Self
     where
-        A: WorthAction,
+        A: WorthAction<Basis = worth_query_decl::Latest>,
         P: Declares<Action, A> + 'static,
     {
         self.bindings().schedules.register::<P, A>(handler);
@@ -354,7 +389,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             (&self.bindings.producers, &self.bindings.rules),
-            self.bindings.schedules,
+            (self.bindings.schedules, self.bindings.cases),
             self.owner?,
         )
     }

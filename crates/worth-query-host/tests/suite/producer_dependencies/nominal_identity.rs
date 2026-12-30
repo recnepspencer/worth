@@ -221,7 +221,7 @@ fn file(home: &Home<Desk>) -> Result<Option<i64>, Error> {
             Ok(drawer)
         })
         .and_then(Acted::executed)?;
-    session.pin()?.produced::<Heaviest, _>(drawer)
+    session.pin()?.produced::<Heaviest>(drawer)
 }
 
 #[test]

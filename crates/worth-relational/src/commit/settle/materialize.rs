@@ -98,7 +98,7 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            if declared.keyed() && !declared.has_children() {
+            if declared.keyed() && declared.occupancy.is_none() && !declared.has_children() {
                 emissions::materialize(tx, declared, entity, placement, emitted, names)?;
             }
             let key = aspect_key(placement, entity, aspect);

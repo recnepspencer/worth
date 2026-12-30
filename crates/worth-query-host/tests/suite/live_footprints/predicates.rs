@@ -243,13 +243,13 @@ fn history_moves_rebind_the_predicate_and_reject_the_old_branch_cursor() {
     fresh(&page, &editor, 1);
     editor
         .history()
-        .undo(&editor.expected_head().unwrap())
+        .undo(&editor.branch_head().unwrap())
         .unwrap();
     page.poll();
     fresh(&page, &editor, 1);
     editor
         .history()
-        .redo(&editor.expected_head().unwrap())
+        .redo(&editor.branch_head().unwrap())
         .unwrap();
     page.poll();
     fresh(&page, &editor, 1);
