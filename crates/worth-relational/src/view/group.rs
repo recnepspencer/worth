@@ -1,5 +1,5 @@
 //! A whole class must be visible at both endpoints before reading any measure.
-use super::{posture_of, DisclosedLookup, ReadView};
+use super::{posture_of, DisclosedLookup, MemoDeadline, ReadView};
 use crate::derived::{Read, Target};
 use crate::kernel::{follow_output, DeadlineSource};
 use crate::rows::in_range;
@@ -31,6 +31,16 @@ impl ReadView {
         let Some((number, _)) = self.schema.producer(output) else {
             return Ok(());
         };
+        self.record_deadline(MemoDeadline::Output(entity, output))?;
+        if self.deadlines.is_none() {
+            return Ok(());
+        }
+        // Only the output belongs to the recording. Dependencies reached
+        // through it are selected afresh on every replay.
+        let selected = Self {
+            deadline_sources: None,
+            ..self.share()
+        };
         let head = self
             .root
             .derived
@@ -48,7 +58,7 @@ impl ReadView {
                             pending.push(*target);
                         }
                     }
-                    Read::Region { region } => self.region_deadlines(region)?,
+                    Read::Region { region } => selected.region_deadlines(region)?,
                     Read::Row { .. } | Read::Range(_) => {}
                 }
                 Ok(())
@@ -68,22 +78,50 @@ impl ReadView {
         let Extent::Reduction(owner, key) = &region.extent else {
             return Ok(());
         };
-        let aspect = region.lane.aspect();
-        let mut members = Vec::new();
-        if self
-            .schema
-            .deadlines()
-            .contains_key(&self.schema.aspect(aspect)?.table())
-        {
-            self.selected.snapshot.indexes.reduced(
+        self.collect_selected(std::iter::once(*owner))?;
+        self.group_deadline(*owner, region.lane.aspect(), key)
+    }
+
+    pub(super) fn group_deadline(
+        &self,
+        owner: EntityId,
+        aspect: worth_id::SchemaAspectId,
+        key: &[u8],
+    ) -> Result<(), Error> {
+        let Some(display) = &self.deadlines else {
+            return Ok(());
+        };
+        let table = self.schema.aspect(aspect)?.table();
+        let Some(&deadline) = self.schema.deadlines().get(&table) else {
+            return Ok(());
+        };
+        // Every member is co-disclosed with this owner. As for the scalar,
+        // all inputs must be visible. The deadline can be withheld separately.
+        let plan = self.schema.reduction(aspect)?;
+        let visible = self.disclose(|rights| {
+            let DisclosedLookup::Visible(at) = self.locate_in(owner, rights)? else {
+                return Ok(false);
+            };
+            for &field in plan.sources.iter().chain([&deadline]) {
+                let access = rights.row(at.row(), &self.shape(field)?)?;
+                if access.field_access(0) != FieldAccess::Observed {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        })?;
+        if visible {
+            let end = self.selected.snapshot.indexes.group_deadline(
                 &self.schema,
                 self.schema.group_slot(aspect)?,
-                *owner,
+                owner,
                 key,
-                Some(&mut members),
+                display.sample.map(|time| time.unix_micros()),
             )?;
+            let mut next = display.next.lock().map_err(|_| Error::Poisoned)?;
+            *next = crate::kernel::earliest(*next, end);
         }
-        self.collect_selected(std::iter::once(*owner).chain(members))
+        Ok(())
     }
 
     /// Compare the branch movements at the read and release fences, including ABA.
@@ -164,16 +202,18 @@ impl ReadView {
                     return Err(Error::SnapshotStale(origin.commit()));
                 }
             }
-            let mut members = Vec::new();
-            let track = origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table);
-            let bytes = origin.selected.snapshot.indexes.reduced(
-                &self.schema,
-                position,
-                owner,
-                &crate::indexes::key_bytes(key)?,
-                track.then_some(&mut members),
-            )?;
-            origin.collect_selected(std::iter::once(owner).chain(members))?;
+            let key = crate::indexes::key_bytes(key)?;
+            let bytes =
+                origin
+                    .selected
+                    .snapshot
+                    .indexes
+                    .reduced(&self.schema, position, owner, &key)?;
+            origin.collect_selected(std::iter::once(owner))?;
+            if origin.tracks_deadlines() && self.schema.deadlines().contains_key(&table) {
+                origin.group_deadline(owner, *aspect, &key)?;
+                origin.record_deadline(MemoDeadline::Group(owner, *aspect, key))?;
+            }
             Ok(decode_admitted(&bytes, DecodeBudget::STORED)?)
         })
     }

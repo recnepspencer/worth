@@ -16,14 +16,15 @@ impl ReductionSlot {
         // touching a cold tree. The immutable member id stays the same.
         let mut rows = crate::schema::ReductionRows::new();
         for change in changes {
+            let [prior, next] = change.deadlines;
             let (old, new) = rows.entry(change.key.entity()).or_default();
             if let Some(fields) = change.before
-                && old.replace(fields).is_some()
+                && old.replace((fields, prior)).is_some()
             {
                 return Err(Error::Corrupt("duplicate old member"));
             }
             if let Some(fields) = change.after
-                && new.replace(fields).is_some()
+                && new.replace((fields, next)).is_some()
             {
                 return Err(Error::Corrupt("duplicate new member"));
             }
@@ -50,10 +51,20 @@ impl IndexSet {
         position: usize,
         owner: EntityId,
         key: &[u8],
-        members: Option<&mut Vec<EntityId>>,
     ) -> Result<Vec<u8>, Error> {
         schema.record_reduction_read();
-        self.reduction(schema, position)?.read(owner, key, members)
+        self.reduction(schema, position)?.read(owner, key)
+    }
+    pub(crate) fn group_deadline(
+        &self,
+        schema: &Schema,
+        position: usize,
+        owner: EntityId,
+        key: &[u8],
+        sample: Option<i64>,
+    ) -> Result<Option<i64>, Error> {
+        self.reduction(schema, position)?
+            .deadline(owner, key, sample)
     }
     pub(crate) fn group_total(
         &self,

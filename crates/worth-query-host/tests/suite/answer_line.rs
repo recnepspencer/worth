@@ -52,6 +52,21 @@ impl WorthQuestion for LengthOf {
 #[worth(producer = "inspection.measure", evaluation = fresh, question = LengthOf, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby), publishes = Part::EVIDENCE)]
 pub struct Measure;
 
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "inspection.batch")]
+pub struct Batch {
+    subject: Row,
+    parts: Vec<Row>,
+}
+impl WorthQuestion for Batch {
+    fn about(&self) -> Option<EntityId> {
+        Some(self.subject.id())
+    }
+}
+#[derive(WorthProducer)]
+#[worth(producer = "inspection.batch_length", evaluation = fresh, question = Batch, output = u64, uses(Measure), publishes = Part::EVIDENCE)]
+pub struct BatchLength;
+
 /// Reading a relation also observes its ends, so they live apart from the
 /// part that stores the evidence.
 #[derive(WorthSchema)]
@@ -84,7 +99,7 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part, Station], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links],
+    name: "inspection", entities: [Part, Station], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links, BatchLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -122,6 +137,15 @@ fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
                 assert!(c.probe_ids::<Nearby>(&beside)?.is_empty());
             }
             Ok(c.field(asked.part, Part::LENGTH)?.present().unwrap())
+        })
+        .recipe::<BatchLength>(|c, batch| {
+            let mut total = 0;
+            for &part in &batch.parts {
+                total += crate::suite::one_job::answered(
+                    c.ask::<Measure>(&LengthOf { part, alone: true })?,
+                );
+            }
+            Ok(total)
         })
         .recipe::<Links>(|c, _| {
             let nowhere = EntityRef::<Station>::keyed(SCOPE, b"nowhere");
@@ -466,4 +490,33 @@ fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
         .merge_branch(source, Some(review.digest()), None)
         .unwrap();
     assert_eq!(verdict(&s, &mut line), Retired);
+}
+
+#[test]
+fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
+    let cost = |count| {
+        let (_home, s, subject) = world(&RamDisk::new(), clock());
+        let parts: Vec<_> = edit(&s, |d| (0..count).map(|_| d.insert(part())).collect());
+        let question = Batch { subject, parts };
+        let (answer, mut line) = recorded::<BatchLength>(&s.pin().unwrap(), &question);
+        assert_eq!(answer, count * 7);
+        publish(&s, subject, answer, &line);
+        let measure = |line: &mut AnswerLine| {
+            let (status, cost) = check(&s, line, 1_000_000).unwrap();
+            assert_eq!(status, Current);
+            cost
+        };
+        let mut one = line.clone();
+        let first = measure(&mut one);
+        edit(&s, |d| d.set(subject, Part::COLOR, 3));
+        let delta = measure(&mut line) - first;
+        edit(&s, |d| {
+            d.set(question.parts[count as usize - 1], Part::LENGTH, 8)
+        });
+        assert_eq!(verdict(&s, &mut line), Retired);
+        delta
+    };
+    let single = cost(1);
+    assert!(single > 1);
+    assert_eq!(single, cost(50));
 }

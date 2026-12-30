@@ -60,7 +60,7 @@ pub use class_owner::ClassOwner;
 pub use commit_meta::DisclosedCommit;
 pub use diff::{AspectChange, RowDiff};
 pub use diff_scope::reached;
-pub use fields::{disclosable, DisclosedFields};
+pub use fields::{disclosable, DisclosedFields, MemoDeadline};
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
 pub use landing::{LandedEdge, LandedOwner, LandedRow, Landing};
@@ -100,7 +100,7 @@ pub struct ReadView {
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
     deadlines: Option<Arc<fields::Deadlines>>,
-    deadline_rows: Option<Arc<fields::DeadlineRows>>,
+    deadline_sources: Option<Arc<fields::DeadlineSources>>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
     held: Option<(Holder, Arc<SnapshotPin>)>,
 }
@@ -127,7 +127,7 @@ impl ReadView {
             entered: self.entered.clone(),
             aspects_read: self.aspects_read.clone(),
             deadlines: self.deadlines.clone(),
-            deadline_rows: self.deadline_rows.clone(),
+            deadline_sources: self.deadline_sources.clone(),
             held: self.held.clone(),
         }
     }
@@ -192,7 +192,7 @@ impl ReadView {
             entered: Arc::default(),
             aspects_read: Arc::default(),
             deadlines: None,
-            deadline_rows: None,
+            deadline_sources: None,
             held: None,
         })
     }

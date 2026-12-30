@@ -2,7 +2,7 @@
 use super::stored::{Demand, Input};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use worth_id::{CommitId, Derivation, Domain, EntityId};
+use worth_id::{CommitId, Derivation, Domain};
 use worth_relational::RecordedReads;
 use worth_value::Value;
 
@@ -17,7 +17,7 @@ pub(crate) struct Cached {
     pub(crate) value: Arc<Value>,
     pub(crate) reads: Arc<RecordedReads>,
     pub(crate) witnesses: Arc<BTreeSet<Witness>>,
-    pub(crate) deadline_rows: Arc<BTreeSet<EntityId>>,
+    pub(crate) deadline_sources: Arc<BTreeSet<worth_relational::MemoDeadline>>,
     pub(crate) inputs: Arc<BTreeSet<Input>>,
     pub(crate) demand: Demand,
 }
@@ -47,7 +47,7 @@ impl Cached {
             value: self.value.clone(),
             reads: self.reads.clone(),
             witnesses: self.witnesses.clone(),
-            deadline_rows: self.deadline_rows.clone(),
+            deadline_sources: self.deadline_sources.clone(),
             inputs: self.inputs.clone(),
             demand: self.demand,
         }
@@ -63,9 +63,17 @@ impl Cached {
     pub(crate) fn units(&self) -> usize {
         self.reads.units()
             + self.direct.as_ref().map_or(0, |own| {
-                own.deadlines.len() + own.witnesses.iter().map(Witness::units).sum::<usize>()
+                own.deadlines
+                    .iter()
+                    .map(worth_relational::MemoDeadline::units)
+                    .sum::<usize>()
+                    + own.witnesses.iter().map(Witness::units).sum::<usize>()
             })
-            + self.deadline_rows.len()
+            + self
+                .deadline_sources
+                .iter()
+                .map(worth_relational::MemoDeadline::units)
+                .sum::<usize>()
             + self.witnesses.iter().map(Witness::units).sum::<usize>()
             + Input::units(self.inputs.len())
     }

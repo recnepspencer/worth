@@ -169,6 +169,11 @@ impl Work {
         self.cancellation.is_cancelled()
     }
 
+    /// Listen for this work's stop while blocked outside the executor.
+    pub fn cancellation(&self) -> &CancellationToken {
+        &self.cancellation
+    }
+
     /// Refuses once the requester has stopped the request, latching the
     /// stop so the work answers it from then on.
     pub fn checkpoint(&self) -> Result<(), Error> {
@@ -177,13 +182,11 @@ impl Work {
     }
 
     fn observe_stop(&self) -> Result<(), Error> {
-        let stop = match self.stopped.get() {
-            Some(stop) => stop,
-            None => match self.cancellation.stopped() {
-                Some(stop) => self.latch(stop),
-                None => return Ok(()),
-            },
+        let Some(stop) = kernel::checkpoint_stop(self.stopped.get(), self.cancellation.stopped())
+        else {
+            return Ok(());
         };
+        self.stopped.set(Some(stop));
         self.refusals.record(Some(stop));
         Err(stop)
     }
@@ -421,14 +424,6 @@ impl Work {
         if self.exceeded.get().is_none() {
             self.exceeded.set(refusal);
         }
-    }
-
-    /// Latches `stop` unless an earlier stop is latched, and answers the
-    /// first.
-    fn latch(&self, stop: Error) -> Error {
-        let (latched, first) = kernel::latch(self.stopped.get(), stop);
-        self.stopped.set(latched);
-        first
     }
 }
 

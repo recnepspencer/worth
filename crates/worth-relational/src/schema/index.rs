@@ -75,6 +75,7 @@ impl Extractor {
 pub(crate) struct IndexDispatch {
     slots: BTreeMap<SchemaAspectId, Vec<usize>>,
     prefix: BTreeMap<SchemaAspectId, BTreeSet<SchemaAspectId>>,
+    timed: BTreeMap<SchemaAspectId, Vec<SchemaAspectId>>,
     owned: BTreeMap<SchemaAspectId, Vec<SchemaAspectId>>,
 }
 
@@ -92,6 +93,9 @@ impl IndexDispatch {
                 // A reduction consumes the settled projection itself. Feeding
                 // its individual inputs would expose a partial member.
                 if index.group_slot().is_some() {
+                    if let Some(&deadline) = catalog.deadlines.get(&index.table()) {
+                        dispatch.timed.entry(deadline).or_default().push(aspect);
+                    }
                     dispatch.prefix.entry(aspect).or_default().insert(aspect);
                     continue;
                 }
@@ -136,6 +140,14 @@ impl super::Schema {
         source: SchemaAspectId,
     ) -> Option<&BTreeSet<SchemaAspectId>> {
         self.index_dispatch().prefix.get(&source)
+    }
+
+    // A deadline updates the measure without changing its scalar inputs.
+    pub(crate) fn timed_groups(&self, aspect: SchemaAspectId) -> &[SchemaAspectId] {
+        self.index_dispatch()
+            .timed
+            .get(&aspect)
+            .map_or(&[], Vec::as_slice)
     }
 
     pub(crate) fn owned_indexes(&self, owner: SchemaAspectId) -> &[SchemaAspectId] {

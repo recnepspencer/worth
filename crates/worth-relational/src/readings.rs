@@ -36,7 +36,12 @@ pub struct ReadingKey {
     principal: EntityId,
     purpose: Option<worth_authz::PurposeId>,
 }
+type AudienceKey = (RecipeKey, EntityId, Option<worth_authz::PurposeId>);
 impl ReadingKey {
+    fn audience_key(self) -> AudienceKey {
+        (self.recipe, self.principal, self.purpose)
+    }
+
     pub fn new(recipe: [u8; 32], posture: [u8; 32], view: &ReadView) -> Self {
         let audience = view.audience();
         Self {
@@ -285,6 +290,10 @@ impl Readings {
         }
         b.subscribe(node, &mut value, reads);
         b.nodes.insert(node, value);
+        b.by_audience
+            .entry(key.audience_key())
+            .or_default()
+            .insert(node);
         b.variants.entry(key).or_default().push_back(node);
         Ok(ReadingLease {
             id,
@@ -390,10 +399,11 @@ impl Readings {
             let Some(b) = self.branches.get(&branch) else {
                 continue;
             };
-            for (&node, n) in &b.nodes {
-                if n.key.recipe == key.recipe
-                    && n.key.principal == key.principal
-                    && n.key.purpose == key.purpose
+            let Some(variants) = b.by_audience.get(&key.audience_key()) else {
+                continue;
+            };
+            for &node in variants {
+                if let Some(n) = b.nodes.get(&node)
                     && n.live.load(Ordering::Acquire)
                     && (n.basis == tip
                         || matches!(

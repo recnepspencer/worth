@@ -276,8 +276,7 @@ impl DerivedState {
                     let lane = Lane::of(aspect, owner);
                     RowRegion::select(view, lane, query, limit, output, &mut probes)
                 };
-                let reduce =
-                    |slot, owner, key: &[u8]| indexes.reduced(&schema, slot, owner, key, None);
+                let reduce = |slot, owner, key: &[u8]| indexes.reduced(&schema, slot, owner, key);
                 reader
                     .with_probe(&reduce, &mut probe)
                     .evaluate(&producer, spec)?

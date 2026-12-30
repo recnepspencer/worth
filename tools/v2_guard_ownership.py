@@ -75,7 +75,7 @@ def entrances(item):
             yield "observed"
         if c.name == "next_wake" and c.args:
             yield "next_wake"
-        if c.name == "acquire" and c.kind == "fn" and len(c.args) == 2:
+        if c.name == "acquire" and c.kind == "fn" and (len(c.args) == 2 or "MemoStore" in c.path):
             yield "acquire"
 
 

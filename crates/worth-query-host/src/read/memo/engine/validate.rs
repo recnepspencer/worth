@@ -166,7 +166,7 @@ impl Engine<'_> {
         if save
             && let Some(revision) = check.stored
             && cached.witnesses == old.witnesses
-            && cached.deadline_rows == old.deadline_rows
+            && cached.deadline_sources == old.deadline_sources
         {
             // The row already says all of this.
             let mut memo = self.memo().lock().map_err(Error::from)?;

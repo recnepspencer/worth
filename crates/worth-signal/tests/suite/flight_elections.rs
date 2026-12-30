@@ -24,6 +24,13 @@ fn wait(table: &mut Table, key: &'static str, waiter: u32) -> Landing<u64> {
     landing
 }
 
+// These callers stay until the leader ends the flight and its wait edges.
+fn outcome(landing: Landing<u64>) -> Option<u64> {
+    landing
+        .wait_cancellable(&worth_exec::uncancellable_token(), || {})
+        .unwrap()
+}
+
 fn refused(table: &mut Table, key: &'static str, waiter: u32) -> bool {
     matches!(table.join(&key, waiter), Err(Error::WaitCycle))
 }
@@ -34,7 +41,7 @@ fn one_caller_leads_and_every_waiter_receives_its_outcome() {
     let ticket = lead(&mut table, "a", 0);
     let landings: Vec<_> = (1..16).map(|id| wait(&mut table, "a", id)).collect();
     table.land(ticket, Some(7));
-    assert!(landings.into_iter().all(|l| l.wait() == Some(7)));
+    assert!(landings.into_iter().all(|l| outcome(l) == Some(7)));
     // Nothing is held past the landing.
     let again = lead(&mut table, "a", 1);
     table.land(again, None);
@@ -46,11 +53,11 @@ fn a_landing_with_no_outcome_lets_one_waiter_lead_and_the_rest_wait_for_it() {
     let ticket = lead(&mut table, "a", 0);
     let (first, second) = (wait(&mut table, "a", 1), wait(&mut table, "a", 2));
     table.land(ticket, None);
-    assert_eq!((first.wait(), second.wait()), (None, None));
+    assert_eq!((outcome(first), outcome(second)), (None, None));
     let retry = lead(&mut table, "a", 1);
     let second = wait(&mut table, "a", 2);
     table.land(retry, Some(3));
-    assert_eq!(second.wait(), Some(3));
+    assert_eq!(outcome(second), Some(3));
 }
 
 #[test]
@@ -61,7 +68,7 @@ fn a_leader_that_unwinds_wakes_its_waiters_and_one_of_them_leads() {
         let unwound = catch_unwind(AssertUnwindSafe(|| {
             let _ticket = lead(&mut table.lock().unwrap(), "a", 0);
             let landing = wait(&mut table.lock().unwrap(), "a", 1);
-            s.spawn(|| tx.send(landing.wait()).unwrap());
+            s.spawn(|| tx.send(outcome(landing)).unwrap());
             panic!("the leader is gone");
         }));
         assert!(unwound.is_err());
@@ -73,7 +80,7 @@ fn a_leader_that_unwinds_wakes_its_waiters_and_one_of_them_leads() {
     let retry = lead(&mut table, "a", 2);
     let landing = wait(&mut table, "a", 1);
     table.land(retry, Some(9));
-    assert_eq!(landing.wait(), Some(9));
+    assert_eq!(outcome(landing), Some(9));
     table.land(other, None);
 }
 
@@ -86,7 +93,7 @@ fn a_ticket_ends_only_the_flight_it_leads() {
     table.land(foreign, Some(1));
     let late = wait(&mut table, "a", 3);
     table.land(ticket, Some(2));
-    assert_eq!((landing.wait(), late.wait()), (Some(2), Some(2)));
+    assert_eq!((outcome(landing), outcome(late)), (Some(2), Some(2)));
 }
 
 #[test]
@@ -104,9 +111,9 @@ fn a_wait_that_closes_a_cycle_is_refused_and_leaves_the_others_waiting() {
     // The refused caller waits for nothing: another may wait for it.
     let bystander = wait(&mut table, "c", 3);
     table.land(c, Some(3));
-    assert_eq!((second.wait(), bystander.wait()), (Some(3), Some(3)));
+    assert_eq!((outcome(second), outcome(bystander)), (Some(3), Some(3)));
     table.land(b, Some(2));
-    assert_eq!(first.wait(), Some(2));
+    assert_eq!(outcome(first), Some(2));
     table.land(a, Some(1));
 }
 
@@ -122,13 +129,13 @@ fn a_workers_wait_counts_as_a_wait_of_every_parent_above_it() {
     let landing = wait(&mut table, "held", 2);
     assert!(refused(&mut table, "parent", 9), "the parent waits for 9");
     table.land(holder, Some(1));
-    assert_eq!(landing.wait(), Some(1));
+    assert_eq!(outcome(landing), Some(1));
     table.leave(2);
     table.leave(1);
     // Off the parent's work, the thread is one more waiter.
     let landing = wait(&mut table, "parent", 2);
     table.land(parent, Some(4));
-    assert_eq!(landing.wait(), Some(4));
+    assert_eq!(outcome(landing), Some(4));
 }
 
 #[test]
@@ -141,7 +148,7 @@ fn a_worker_may_wait_for_what_its_parent_began_after_handing_out_the_work() {
     let sibling = lead(&mut table, "sibling", 0);
     let landing = wait(&mut table, "sibling", 1);
     table.land(sibling, Some(5));
-    assert_eq!(landing.wait(), Some(5));
+    assert_eq!(outcome(landing), Some(5));
 }
 
 #[test]
@@ -164,7 +171,7 @@ fn the_host_reading_trace_replays_on_the_election_table() {
     table.land(first, None);
     assert_eq!(
         steps.next(),
-        Some(("unwind", usize::from(waiting.wait().is_some())))
+        Some(("unwind", usize::from(outcome(waiting).is_some())))
     );
     table.land(other, None);
     let slots = ["save-a", "save-b"].map(|key| lead(&mut table, key, 1));
@@ -173,4 +180,28 @@ fn the_host_reading_trace_replays_on_the_election_table() {
         table.land(slot, Some(1));
     }
     assert_eq!(steps.collect::<Vec<_>>(), [("drop", 0), ("full", 2)]);
+}
+
+#[test]
+fn cancellation_removes_only_the_abandoned_wait_even_after_re_election() {
+    let mut table = Table::new();
+    let a = lead(&mut table, "a", 1);
+    let b = lead(&mut table, "b", 2);
+    let old = wait(&mut table, "a", 2);
+    assert!(refused(&mut table, "b", 1));
+    let source = worth_exec::CancellationSource::new();
+    source.cancel();
+    let result = old.wait_cancellable(&source.token(), || table.unwait(&"a", 2, &old));
+    assert_eq!(result, Err(worth_exec::Error::Cancelled));
+    let reverse = wait(&mut table, "b", 1);
+    table.unwait(&"b", 1, &reverse);
+    table.land(a, Some(1));
+    let next = lead(&mut table, "a", 1);
+    let current = wait(&mut table, "a", 2);
+    table.unwait(&"a", 2, &old);
+    table.unwait(&"a", 3, &current);
+    assert!(refused(&mut table, "b", 1));
+    table.land(next, Some(2));
+    assert_eq!(outcome(current), Some(2));
+    table.land(b, None);
 }

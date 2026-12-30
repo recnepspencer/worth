@@ -30,6 +30,7 @@ OWNERSHIP_CASES = [
      "audit_publications(&self.chain)?; Ok(self.chain.point(inclusive)?)", ISSUE),
     plant("new caller", "fn extend(h: &Home) { h.drive_effects(); }"),
     plant("memo flight caller", "fn join(store: &MemoStore, k: Key) { MemoStore::acquire(store, k); }"),
+    plant("cancellable memo flight caller", "fn join(store: &MemoStore, k: Key) { MemoStore::acquire(store, k, cancel); }"),
     plant("new daemon caller", "fn service(d: &mut Daemon) { d.pump(); }"),
     plant("bypass installed publication", "fn reply(r: Receipt) { CommitOutcome::Committed(r); }"),
     ("stale inventory entry", "tools/v2_guard_ownership.txt", "crates/", "gone/", "remove stale ownership"),

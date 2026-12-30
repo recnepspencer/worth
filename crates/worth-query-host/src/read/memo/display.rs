@@ -121,7 +121,7 @@ impl<Q: DisplayProducer> DisplayQuestion<Q> {
                 });
             }
         };
-        let until = deadline(shown, &cached.deadline_rows)?;
+        let until = deadline(shown, &cached.deadline_sources)?;
         bind(pinned, &cached)?;
         let (claim, ticket, stop) = self
             .pool
@@ -227,7 +227,7 @@ impl Question {
                 }
             }
         };
-        let until = deadline(shown, &input.deadline_rows)?;
+        let until = deadline(shown, &input.deadline_sources)?;
         let shown_still = pinned.origin().exists(subject)?;
         if !crate::kernel::can_carry(unchanged && shown_still, until == self.until) {
             return Ok(false);
@@ -251,9 +251,12 @@ fn covered(settled: Settled) -> Result<Arc<Cached>, Error> {
 
 // A sibling's deadline must not restart this question. Validation must
 // not arm an offer with rows left behind by a changed predicate either.
-fn deadline<P>(shown: &Shown<P>, rows: &BTreeSet<EntityId>) -> Result<Option<Timestamp>, Error> {
+fn deadline<P>(
+    shown: &Shown<P>,
+    rows: &BTreeSet<worth_relational::MemoDeadline>,
+) -> Result<Option<Timestamp>, Error> {
     let selected = shown.pin().pinned()?.origin().for_display(shown.as_of());
-    selected.collect_selected(rows.iter().copied())?;
+    selected.collect_deadlines(rows)?;
     Ok(selected.next_deadline()?)
 }
 
@@ -267,7 +270,7 @@ fn bind(pinned: &Pinned, input: &Cached) -> Result<(), Error> {
     if !origin.rely_on_witnesses(read)? {
         return Err(Error::ReleaseUnavailable);
     }
-    origin.collect_selected(input.deadline_rows.iter().copied())?;
+    origin.collect_deadlines(&input.deadline_sources)?;
     release(pinned, None)
 }
 

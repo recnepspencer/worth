@@ -28,15 +28,39 @@ pub type DisclosedFields = (RowRef, Vec<DisclosedOptional<Arc<[Value]>>>);
 
 /// Shared only by the reads of one offer, including parallel and nested demands.
 pub(super) struct Deadlines {
-    sample: Option<Timestamp>,
-    next: Mutex<Option<i64>>,
+    pub(super) sample: Option<Timestamp>,
+    pub(super) next: Mutex<Option<i64>>,
+}
+
+/// A disclosed selection to resample at the current commit. Outputs can
+/// change which addresses they read without changing their scalar.
+#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+pub enum MemoDeadline {
+    Row(EntityId),
+    Output(EntityId, SchemaAspectId),
+    Group(EntityId, SchemaAspectId, Vec<u8>),
+}
+
+impl MemoDeadline {
+    pub fn units(&self) -> usize {
+        match self {
+            Self::Row(_) | Self::Output(..) => 1,
+            Self::Group(_, _, key) => 1 + key.len().div_ceil(64),
+        }
+    }
 }
 
 /// Per producer, independent of the offer shared by the whole demand tree.
 /// One extra identity marks overflow and makes the answer ineligible for reuse.
-pub(super) struct DeadlineRows {
+pub(super) struct DeadlineSources {
     limit: usize,
-    rows: Mutex<BTreeSet<EntityId>>,
+    held: Mutex<RecordedDeadlines>,
+}
+
+#[derive(Default)]
+struct RecordedDeadlines {
+    units: usize,
+    sources: BTreeSet<MemoDeadline>,
 }
 
 impl ReadView {
@@ -69,26 +93,26 @@ impl ReadView {
             return self.for_answer();
         }
         Arc::new(Self {
-            deadline_rows: Some(Arc::new(DeadlineRows {
+            deadline_sources: Some(Arc::new(DeadlineSources {
                 limit,
-                rows: Mutex::default(),
+                held: Mutex::default(),
             })),
             ..self.separate_answer()
         })
     }
 
     /// Finish a confined producer after its last parallel read has joined.
-    pub fn take_deadline_rows(&self) -> Result<BTreeSet<EntityId>, Error> {
-        match &self.deadline_rows {
-            Some(record) => Ok(std::mem::take(
-                &mut *record.rows.lock().map_err(|_| Error::Poisoned)?,
-            )),
+    pub fn take_deadline_sources(&self) -> Result<BTreeSet<MemoDeadline>, Error> {
+        match &self.deadline_sources {
+            Some(record) => {
+                Ok(std::mem::take(&mut *record.held.lock().map_err(|_| Error::Poisoned)?).sources)
+            }
             None => Ok(BTreeSet::new()),
         }
     }
 
     pub(super) fn tracks_deadlines(&self) -> bool {
-        self.deadlines.is_some() || self.deadline_rows.is_some()
+        self.deadlines.is_some() || self.deadline_sources.is_some()
     }
 
     /// Candidate and validation reads share disclosure, but only the final
@@ -96,7 +120,7 @@ impl ReadView {
     pub fn for_candidates(&self) -> Option<Self> {
         self.tracks_deadlines().then(|| Self {
             deadlines: None,
-            deadline_rows: None,
+            deadline_sources: None,
             ..self.share()
         })
     }
@@ -124,6 +148,44 @@ impl ReadView {
         Ok(())
     }
 
+    pub(super) fn record_deadline(&self, source: MemoDeadline) -> Result<(), Error> {
+        if let Some(record) = &self.deadline_sources {
+            let mut held = record.held.lock().map_err(|_| Error::Poisoned)?;
+            let units = source.units();
+            if held.units <= record.limit && held.sources.insert(source) {
+                held.units += units;
+            }
+        }
+        Ok(())
+    }
+
+    /// Re-disclose every dependency under this view, including the current
+    /// selected inputs of equal-valued outputs.
+    pub fn collect_deadlines(&self, sources: &BTreeSet<MemoDeadline>) -> Result<(), Error> {
+        if self.deadlines.is_none() {
+            return Ok(());
+        }
+        for source in sources {
+            match source {
+                MemoDeadline::Row(row) => {
+                    self.exists(*row)?;
+                }
+                MemoDeadline::Output(row, aspect) => {
+                    if crate::kernel::follow_output(
+                        self.tracks_reductions(),
+                        crate::kernel::DeadlineSource::Memo,
+                    ) {
+                        self.get(*row, *aspect)?;
+                    }
+                }
+                MemoDeadline::Group(owner, aspect, key) => {
+                    self.group_deadline(*owner, *aspect, key)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn collect_deadline(
         &self,
         disclosure: &Disclosure<'_>,
@@ -136,12 +198,7 @@ impl ReadView {
         let Some(&aspect) = self.schema.deadlines().get(&row.entity().table()) else {
             return Ok(());
         };
-        if let Some(record) = &self.deadline_rows {
-            let mut rows = record.rows.lock().map_err(|_| Error::Poisoned)?;
-            if rows.len() <= record.limit {
-                rows.insert(row.entity());
-            }
-        }
+        self.record_deadline(MemoDeadline::Row(row.entity()))?;
         let Some(d) = &self.deadlines else {
             return Ok(());
         };

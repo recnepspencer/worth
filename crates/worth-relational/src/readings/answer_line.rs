@@ -152,13 +152,13 @@ impl ReadView {
         &self,
         evidence: Cell,
         reads: Arc<RecordedReads>,
-        deadline_rows: impl Iterator<Item = EntityId>,
+        deadline_sources: &std::collections::BTreeSet<crate::MemoDeadline>,
     ) -> Result<AnswerLine, Error> {
         if self.is_candidate() {
             return Err(Error::ForeignView);
         }
         let deadlines = self.with_deadlines(None);
-        deadlines.collect_selected(deadline_rows)?;
+        deadlines.collect_deadlines(deadline_sources)?;
         Ok(self.resume_answer_line(
             evidence,
             reads,
@@ -273,14 +273,11 @@ impl ReadView {
         };
         // The commit was metered as it sealed; its writer waits on nothing.
         let moved = before.relation_epoch != step.commit.relation_epoch;
-        for reads in std::iter::once(&line.reads).chain(below) {
-            let routes = Held::recording(reads);
-            let crossed = step.crossed(self, before, &routes, |_| Ok(()))?;
-            if !line_seals(stamped, crossed, line_epoch(moved, reads.whole_relation())) {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+        let below = Below::of(below);
+        let own = Held::recording(&line.reads);
+        let (direct, given) = step.crossed(self, before, &own, &below.routes, |_| Ok(()))?;
+        let epoch = line_epoch(moved, line.reads.whole_relation() || below.whole);
+        Ok(line_seals(stamped, direct || given, epoch))
     }
 
     fn walk_answer<E: From<Error>>(
@@ -343,18 +340,15 @@ impl ReadView {
             let rests = |below: &Option<Below>| whole || below.as_ref().is_some_and(|b| b.whole);
             let epoch = line_epoch(moved, rests(&below));
             let source = origin == LineOrigin::Source;
-            let crossed = |held: &Held| -> Result<bool, Error> {
-                let forced = source || epoch != LineEpoch::Same || retired;
-                Ok(!forced
-                    && step.crossed(self, &before, held, |rows| {
-                        Ok(work.charge(rows, ChargedBytes::ZERO)?)
-                    })?)
+            let (own, given) = if source || epoch != LineEpoch::Same || retired {
+                (false, false)
+            } else {
+                let own = routes.get_or_insert_with(|| Held::recording(&line.reads));
+                let given = below.as_ref().ok_or(Error::StalePlan)?;
+                step.crossed(self, &before, own, &given.routes, |rows| {
+                    Ok(work.charge(rows, ChargedBytes::ZERO)?)
+                })?
             };
-            let own = crossed(routes.get_or_insert_with(|| Held::recording(&line.reads)))?;
-            let mut given = false;
-            for held in below.iter().flat_map(|b| &b.routes) {
-                given = given || crossed(held)?;
-            }
             let own = line_owes(retired, epoch, source, own);
             let asked = line.reads.asked();
             let given = asked && line_owes(retired, epoch, source, given);
@@ -430,16 +424,18 @@ impl ReadView {
 /// What the answers a line was given rest on at one commit.
 #[derive(Default)]
 struct Below {
-    routes: Vec<Held>,
+    routes: Held,
     whole: bool,
 }
 
 impl Below {
     fn of(reads: &[Arc<RecordedReads>]) -> Self {
-        Self {
-            routes: reads.iter().map(|reads| Held::recording(reads)).collect(),
-            whole: reads.iter().any(|reads| reads.whole_relation()),
+        let mut result = Self::default();
+        for read in reads {
+            result.routes.include(read);
+            result.whole |= read.whole_relation();
         }
+        result
     }
 }
 
@@ -451,8 +447,10 @@ impl HistoryStep {
         view: &ReadView,
         before: &CommitNode,
         routes: &Held,
+        below: &Held,
         charge: impl Fn(u64) -> Result<(), Error>,
-    ) -> Result<bool, Error> {
+    ) -> Result<(bool, bool), Error> {
+        let mut crossed = (false, false);
         let rows = (&before.snapshot.rows, &self.commit.snapshot.rows);
         for page in self.writes.chunks(64) {
             charge(usize_to_u64(page.len()))?;
@@ -465,11 +463,10 @@ impl HistoryStep {
                     phase: w.phase,
                 });
             }
-            if routes.crossed(view.schema(), rows, &changes)? {
-                return Ok(true);
-            }
+            let hits = routes.crossed(below, view.schema(), rows, &changes)?;
+            crossed = crate::kernel::line_crossings(crossed, hits);
         }
-        Ok(false)
+        Ok(crossed)
     }
 }
 
@@ -493,6 +490,8 @@ impl crate::Tx {
         if let Some(end) = line.deadline {
             self.require_before(end);
         }
+        let below = Below::of(&below);
+        let own = Held::recording(&line.reads);
         self.answer_checks.push(Arc::new(move |tx, snapshot, work| {
             let changes = tx.rows.changes()?;
             let moved = !crate::commit::keeps_epoch(&tx.schema, &changes);
@@ -505,13 +504,13 @@ impl crate::Tx {
                 },
                 None => false,
             };
+            let whole_relation = line.reads.whole_relation() || below.whole;
             let mut crossed = false;
-            let mut whole_relation = false;
-            for reads in std::iter::once(&line.reads).chain(&below) {
-                work.charge(usize_to_u64(reads.units()), ChargedBytes::ZERO)?;
-                whole_relation |= reads.whole_relation();
-                let sides = (tx.rows.base(), rows);
-                crossed = crossed || Held::recording(reads).crossed(&tx.schema, sides, &changes)?;
+            for page in changes.chunks(64) {
+                work.charge(usize_to_u64(page.len()), ChargedBytes::ZERO)?;
+                let (direct, given) =
+                    own.crossed(&below.routes, &tx.schema, (tx.rows.base(), rows), page)?;
+                crossed |= direct || given;
             }
             if !line_seals(stamped, crossed, line_epoch(moved, whole_relation)) {
                 return Err(Error::AskedThenChanged);

@@ -284,13 +284,21 @@ impl Slot {
     /// Writes `saves` as one batch, once no producer callback of the caller
     /// is running. Every claim is held until the batch is written, and a
     /// slot a concurrent writer already filled is left as it is.
-    pub(super) fn save(pinned: &Pinned, mut saves: Saves) -> Result<(), Error> {
+    pub(super) fn save(
+        pinned: &Pinned,
+        mut saves: Saves,
+        work: &worth_exec::Work,
+    ) -> Result<(), Error> {
         let mut claims = Vec::new();
         let mut writes = Vec::new();
         'slots: while let Some((binding, save)) = saves.0.pop_first() {
             let slot = &save.slot;
             let claim = loop {
-                match MemoStore::acquire(&pinned.core.memo, FlightKey::Save(binding))? {
+                match MemoStore::acquire(
+                    &pinned.core.memo,
+                    FlightKey::Save(binding),
+                    work.cancellation(),
+                )? {
                     Lookup::Lead(claim) => break claim,
                     Lookup::Landed(Landed::Saved(at, batch)) if at == pinned.commit() => {
                         // The same atomic write covered these slots too. Do

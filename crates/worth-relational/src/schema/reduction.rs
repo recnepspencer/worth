@@ -18,7 +18,7 @@ pub(crate) type Group = (EntityId, i64);
 pub(crate) type Contribution = ((EntityId, i64, EntityId), i64);
 pub(crate) type GroupEdit = (Option<Contribution>, Option<Contribution>);
 pub(crate) type Total = (u64, i128);
-type Root = TreeWire<Vec<u8>>;
+type Root = (TreeWire<Vec<u8>>, TreeWire<Vec<u8>>);
 
 /// A pure, typed conversion from declared local fields to a member summary.
 // v2-guard: law-trait
@@ -188,41 +188,90 @@ impl<S: WorthSummary> PageCodec for Folded<Leaf<S>> {
 
 type Members<S> =
     PTree<Member, Leaf<S>, Folded<Leaf<S>>, PagedTreeStore<Member, Leaf<S>, Folded<Leaf<S>>>>;
-struct Tree<R: ReductionSource>(Members<R::Summary>);
+// The scalar may be noncommutative and must stay in application order.
+// Fold deadlines in time order in the same slot. A display can then
+// exclude an expired prefix without visiting it or dropping later wakes.
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct Earliest(Option<i64>);
+impl WorthBinaryValue for Earliest {
+    const FINGERPRINT: worth_value::TypeFingerprint = Option::<i64>::FINGERPRINT;
+    const MIN_WIRE_BYTES: usize = 1;
+    fn encode(&self, out: &mut worth_value::ColumnWriter) -> Result<(), worth_value::Error> {
+        self.0.encode(out)
+    }
+    fn decode(input: &mut worth_value::ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        Option::decode(input).map(Self)
+    }
+}
+impl WorthSummary for Earliest {
+    const MAX_WIRE_BYTES: usize = 9;
+    fn empty() -> Self {
+        Self(None)
+    }
+    fn combine(&self, later: &Self) -> Self {
+        Self(crate::kernel::earliest(self.0, later.0))
+    }
+    fn samples() -> Vec<Self> {
+        vec![Self(None), Self(Some(i64::MIN)), Self(Some(i64::MAX))]
+    }
+    fn valid_length(&self, members: u64) -> bool {
+        self.0.is_some() == (members > 0)
+    }
+}
 
+type DeadlineKey = ((EntityId, Vec<u8>), (i64, EntityId));
+type DeadlineLeaf = Leaf<Earliest>;
+type Deadlines = PTree<
+    DeadlineKey,
+    DeadlineLeaf,
+    Folded<DeadlineLeaf>,
+    PagedTreeStore<DeadlineKey, DeadlineLeaf, Folded<DeadlineLeaf>>,
+>;
+struct Tree<R: ReductionSource>(Members<R::Summary>, Deadlines);
+
+type Image<'a> = (&'a [Value], Option<i64>);
 pub(crate) type Rows<'a> =
-    std::collections::BTreeMap<EntityId, (Option<&'a [Value]>, Option<&'a [Value]>)>;
+    std::collections::BTreeMap<EntityId, (Option<Image<'a>>, Option<Image<'a>>)>;
 pub(crate) trait Index: Send + Sync {
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<Root, Error>;
     fn apply(&self, plan: &ReductionPlan, changes: Rows<'_>) -> Result<Arc<dyn Index>, Error>;
     fn staged(&self, changes: Vec<GroupEdit>) -> Result<Arc<dyn Index>, Error>;
     fn total(&self, group: Group) -> Result<Total, Error>;
-    fn read(
+    fn read(&self, owner: EntityId, key: &[u8]) -> Result<Vec<u8>, Error>;
+    fn deadline(
         &self,
         owner: EntityId,
         key: &[u8],
-        members: Option<&mut Vec<EntityId>>,
-    ) -> Result<Vec<u8>, Error>;
+        sample: Option<i64>,
+    ) -> Result<Option<i64>, Error>;
 }
 
 impl<R: ReductionSource> Tree<R> {
     fn open(root: Root, input: &mut Incoming<'_>) -> Result<Arc<dyn Index>, Error> {
-        Ok(Arc::new(Self(take_tree(root, input)?)))
+        Ok(Arc::new(Self(
+            take_tree(root.0, input)?,
+            take_tree(root.1, input)?,
+        )))
     }
-    fn edited(&self, edits: Vec<Edit<Member, Leaf<R::Summary>>>) -> Result<Arc<dyn Index>, Error> {
+    fn edited(
+        &self,
+        edits: Vec<Edit<Member, Leaf<R::Summary>>>,
+        deadlines: Deadlines,
+    ) -> Result<Arc<dyn Index>, Error> {
         let tree = self.0.edit_batch(edits)?;
         if !tree.is_empty() {
             tree.summary().validate_length(tree.len())?;
         }
-        Ok(Arc::new(Self(tree)))
+        Ok(Arc::new(Self(tree, deadlines)))
     }
 }
 
 impl<R: ReductionSource> Index for Tree<R> {
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<Root, Error> {
-        put_tree(&self.0, out)
+        Ok((put_tree(&self.0, out)?, put_tree(&self.1, out)?))
     }
     fn apply(&self, plan: &ReductionPlan, changes: Rows<'_>) -> Result<Arc<dyn Index>, Error> {
+        let mut timers = Vec::new();
         let mut removes = Vec::new();
         let mut puts = Vec::new();
         for (id, (before, after)) in changes {
@@ -239,14 +288,32 @@ impl<R: ReductionSource> Index for Tree<R> {
                     .collect::<Result<_, _>>()?;
                 Ok::<_, Error>(Member(owner, key, order, id))
             };
-            let old = before.map(member).transpose()?;
-            let new = after.map(member).transpose()?;
+            let timer = |(fields, end): Image<'_>| -> Result<_, Error> {
+                end.map(|time| Ok((plan.address(fields)?, (time, id))))
+                    .transpose()
+            };
+            let prior = before.map(timer).transpose()?.flatten();
+            let next = after.map(timer).transpose()?.flatten();
+            if prior != next {
+                if let Some(k) = prior {
+                    timers.push(Edit::Remove(k));
+                }
+                if let Some(k) = next {
+                    let (_, (end, _)) = k;
+                    timers.push(Edit::Put(k, Leaf(Earliest(Some(end)))));
+                }
+            }
+            if before.map(|i| i.0) == after.map(|i| i.0) {
+                continue;
+            }
+            let old = before.map(|i| member(i.0)).transpose()?;
+            let new = after.map(|i| member(i.0)).transpose()?;
             if old != new
                 && let Some(key) = old
             {
                 removes.push(Edit::Remove(key));
             }
-            if let (Some(key), Some(fields)) = (new, after) {
+            if let (Some(key), Some((fields, _))) = (new, after) {
                 let values = fields
                     .get(plan.prefix()..)
                     .ok_or(Error::Corrupt("reduction leaf"))?;
@@ -256,7 +323,7 @@ impl<R: ReductionSource> Index for Tree<R> {
             }
         }
         removes.extend(puts);
-        self.edited(removes)
+        self.edited(removes, self.1.edit_batch(timers)?)
     }
     fn staged(&self, changes: Vec<GroupEdit>) -> Result<Arc<dyn Index>, Error> {
         let member = |(owner, bucket, id)| {
@@ -281,7 +348,7 @@ impl<R: ReductionSource> Index for Tree<R> {
                 ));
             }
         }
-        self.edited(edits)
+        self.edited(edits, self.1.clone())
     }
     fn total(&self, (owner, bucket): Group) -> Result<Total, Error> {
         let pair = R::SIGNED.ok_or(Error::Schema("not a signed reduction"))?;
@@ -290,17 +357,26 @@ impl<R: ReductionSource> Index for Tree<R> {
             .range_summary(range(owner, &key_bytes(&[Value::Int(bucket)])?))?;
         pair(&result.value().0).ok_or(Error::AggregateOverflow)
     }
-    fn read(
+    fn read(&self, owner: EntityId, key: &[u8]) -> Result<Vec<u8>, Error> {
+        encode(&self.0.range_summary(range(owner, key))?.value().0)
+    }
+    fn deadline(
         &self,
         owner: EntityId,
         key: &[u8],
-        members: Option<&mut Vec<EntityId>>,
-    ) -> Result<Vec<u8>, Error> {
-        if let Some(ids) = members {
-            self.0
-                .visit(range(owner, key), |_| true, |k, _| ids.push(k.3))?;
-        }
-        encode(&self.0.range_summary(range(owner, key))?.value().0)
+        sample: Option<i64>,
+    ) -> Result<Option<i64>, Error> {
+        let Some(start) = crate::kernel::first_deadline(sample) else {
+            return Ok(None);
+        };
+        let first = EntityId::new(worth_id::TableId::new(0), 0, 0);
+        let mut end = key.to_vec();
+        end.push(0);
+        let from = ((owner, key.to_vec()), (start, first));
+        let to = ((owner, end), (i64::MIN, first));
+        let summary = self.1.range_summary(from..to)?;
+        let Leaf(Earliest(end)) = summary.value();
+        Ok(*end)
     }
 }
 
@@ -309,7 +385,7 @@ impl<R: ReductionSource> Index for Tree<R> {
 pub(crate) struct ReductionSlot {
     pub(crate) binding: [u8; 32],
     root: Root,
-    link: Option<PageRef>,
+    links: Vec<PageRef>,
     tree: OnceLock<Arc<dyn Index>>,
 }
 impl ReductionSlot {
@@ -320,19 +396,27 @@ impl ReductionSlot {
         unit: &str,
     ) -> Result<[u8; 32], Error> {
         let hash = schema.index_binding(Derivation::new(Domain::Declarations), aspect)?;
-        Ok(schema.group_binding(hash, position, aspect, unit)?.finish())
+        let mut binding = schema.group_binding(hash, position, aspect, unit)?;
+        // Even a group with no current end must reject a pre-deadline
+        // checkpoint that never maintained the time-ordered fold.
+        if let Some(deadline) = schema.deadlines().get(&schema.aspect(aspect)?.table()) {
+            binding = binding
+                .framed(b"valid_until")
+                .fixed(&deadline.get().to_le_bytes());
+        }
+        Ok(binding.finish())
     }
-    pub(crate) fn new(binding: [u8; 32], root: Root, link: Option<PageRef>) -> Self {
+    pub(crate) fn new(binding: [u8; 32], root: Root, links: Vec<PageRef>) -> Self {
         Self {
             binding,
             root,
-            link,
+            links,
             tree: OnceLock::new(),
         }
     }
     pub(crate) fn attach(&self, plan: &ReductionPlan, pages: &Pages) -> Result<(), Error> {
         if self.tree.get().is_none() {
-            let mut input = Incoming::new(pages, self.link.into_iter().collect());
+            let mut input = Incoming::new(pages, self.links.clone());
             let tree = (plan.open)(self.root.clone(), &mut input)?;
             input.finish()?;
             drop(self.tree.set(tree));
@@ -351,8 +435,8 @@ impl ReductionSlot {
         self.attach(plan, pages)?;
         Ok(Self {
             binding: self.binding,
-            root: None,
-            link: None,
+            root: (None, None),
+            links: Vec::new(),
             tree: OnceLock::from(self.index()?.apply(plan, changes)?),
         })
     }
@@ -360,7 +444,7 @@ impl ReductionSlot {
         if let Some(tree) = self.tree.get() {
             return tree.wire(out);
         }
-        if let Some(link) = self.link {
+        for &link in &self.links {
             out.link(link);
         }
         Ok(self.root.clone())
