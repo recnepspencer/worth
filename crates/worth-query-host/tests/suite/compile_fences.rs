@@ -25,7 +25,8 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 79] = [
+const CHECK_ONLY_UI_FILES: [&str; 81] = [
+    "manual_display_deadline.rs",
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
@@ -66,6 +67,7 @@ const CHECK_ONLY_UI_FILES: [&str; 79] = [
     "forge_evidence.rs",
     "forge_publication.rs",
     "forge_review_conflicts.rs",
+    "forge_clock_fields.rs",
     "forge_time.rs",
     "forged_chunk_frame.rs",
     "forged_settled_ref.rs",

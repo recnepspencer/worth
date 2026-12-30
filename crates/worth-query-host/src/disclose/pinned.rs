@@ -223,6 +223,10 @@ impl Pinned {
         }
     }
 
+    pub(crate) fn origin(&self) -> &ReadView {
+        &self.origin
+    }
+
     /// Recheck the disclosure of the originally offered view
     /// at the same clock sample that judges the bundle's earliest deadline.
     pub(crate) fn release_offer(
@@ -307,7 +311,8 @@ impl Pinned {
         let mut current = self.current.write()?;
         let fenced = self.is_attempt() || self.core.rel.fences(&current.view)?;
         if current.posture != posture || !fenced {
-            let Fenced { posture, view } = self.refenced(&current.view)?;
+            let Fenced { posture, mut view } = self.refenced(&current.view)?;
+            view.inherit_deadlines(&current.view);
             let retired = std::mem::replace(&mut current.view, Arc::new(view));
             self.disclosed_before
                 .fetch_add(retired.rows_disclosed(), Ordering::Relaxed);

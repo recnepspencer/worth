@@ -4,17 +4,31 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use worth_value::{Clock, Timestamp};
 
-pub(super) struct Accepted(Timestamp);
+pub(super) struct Accepted {
+    at: Timestamp,
+    below_floor: bool,
+}
 
 impl Accepted {
     pub(super) fn timestamp(self) -> Timestamp {
-        self.0
+        self.at
+    }
+
+    /// A clamped reading preserves visibility but cannot prove a live
+    /// deadline if the source has fallen behind a recorded transition.
+    pub(super) fn publication(self) -> Result<Timestamp, Error> {
+        if self.below_floor {
+            Err(Error::TimeUnavailable)
+        } else {
+            Ok(self.at)
+        }
     }
 }
 
 pub(super) struct AuthorityClock {
     source: Arc<dyn Clock>,
     latest: AtomicI64,
+    covered: AtomicI64,
 }
 
 impl AuthorityClock {
@@ -22,6 +36,7 @@ impl AuthorityClock {
         Self {
             source,
             latest: AtomicI64::new(floor),
+            covered: AtomicI64::new(floor),
         }
     }
 
@@ -32,7 +47,14 @@ impl AuthorityClock {
             .map_err(|_| Error::TimeUnavailable)?
             .unix_micros();
         let previous = self.latest.fetch_max(wall, Ordering::SeqCst);
-        Ok(Accepted(Timestamp::from_unix_micros(wall.max(previous))))
+        Ok(Accepted {
+            at: Timestamp::from_unix_micros(wall.max(previous)),
+            below_floor: wall < self.covered.load(Ordering::SeqCst),
+        })
+    }
+
+    pub(super) fn cover(&self, floor: i64) {
+        self.covered.fetch_max(floor, Ordering::SeqCst);
     }
 
     /// The latest reading, without sampling.

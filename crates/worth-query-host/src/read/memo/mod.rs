@@ -221,6 +221,11 @@ impl<P> PinnedSnapshot<P> {
             let below = |cached: &_, from| {
                 nested::below(pinned, &disclosure, (slot.as_ref(), decl), cached, from)
             };
+            // A value memo carries no proof of which deadlines were disclosed.
+            // Re-evaluate the whole demand tree on an offer and keep it local.
+            if disclosure.view.display_sample().is_some() {
+                break (disclosure, None);
+            }
             let lookup = (due.is_none() && !decl.requires_fresh_occurrence())
                 .then(|| MemoStore::acquire(memo, FlightKey::Produce(key)))
                 .transpose()?;

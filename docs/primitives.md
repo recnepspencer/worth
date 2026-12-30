@@ -465,6 +465,7 @@ previously published bytes on retry.
 | Merge decisions | `worth-query-host/src/read/history.rs::PinnedSnapshot::why_merged` | `ReadView::why_merged` and `git/decision.rs::MergeSides::resolve` over all merge bases. |
 | Conditional actions | `worth-query-host/src/write/preconditions.rs::Draft::expect_head` | `ReadView::branch_head` obtains the token and speculative status from the authorized root. `Session::expected_head` allows previews. `durable_expected_head` and `durable_head_pin` require a durable branch. Both fresh and keyed drafts use `Tx::expect_head` on their opening reference and `Home::commit_with` at publication. The fresh shortcuts `act_expected` and `try_act_expected` use the same draft check. |
 | Conditional branch deletion | `worth-query-host/src/session/branches.rs::SessionBranches::delete_expected` | Deletes a named branch by ID only while its head token and its `ExpectedSharingToken` (`Session::expected_sharing`, the range stamp of the grants on the branch itself) still match. `worth-relational/src/view/branch_condition.rs::require_branch_unmoved` decides both inside `worth-home/src/noted.rs::Home::delete_branch_expected`, on the root the deletion publishes onto. Deletion by name runs the same reducer without the condition. A grant moves no head, so sharing is its own token and survives the branch's own commits. A protection change moves the generation in the head token. Changes to who belongs to a granted group are not the branch's sharing. Branch IDs are never reused, so a branch that took the name is never reached. |
+| Declared deadlines | `worth-query-decl/src/decl/entity.rs::EntityDecl`, `worth-relational/src/view/fields.rs::ReadView`, `worth-home/src/clock.rs::AuthorityClock` | A branch entity's `valid_until` field feeds the ordered index and the disclosed offer. The verified `deadline_meet` keeps the earliest applicable instant. The writer binds its sample to the WAL record and recovery restores the floor. A wall reading below that floor cannot authorize timed publication. Reads remain available at the clamped time. |
 | Action deadlines | `worth-query-host/src/write/leases.rs::Draft::require_before` | `Draft::now` reads the home's clock inside the attempt. `require_before` refuses with `Error::LeaseChanged` once a deadline has passed, then folds it into `Tx::require_before`, the lease deadline `Home::commit_with` and `Session::preview_act` judge again under the writer lane or preview fence. The earliest deadline wins. A retry opens a fresh transaction, so it reads the clock and arms the deadline again. |
 | Action replies | `worth-query-host/src/write/outcome.rs::Acted` | `Acted::Withheld` means the caller cannot receive the outcome. The edit may already have committed. `executed()` returns `Error::ReleaseUnavailable`. Never retry a fresh action on this signal. |
 | Action publication stamp | `worth-query-host/src/write/outcome.rs::Committed::stamp` | The writer's durably reserved recovery epoch and the relational receipt's WAL position identify the same publication as the keyed row stamp read by `Home::run_with_key`. |
@@ -652,8 +653,22 @@ Poll immediately after changing branch or purpose.
 4. If a sibling fails, call `withdrawn()?` and clear on withdrawal.
    Otherwise leave the old bundle intact and retry. The same outstanding
    offer keeps its key and time. Once all reads succeed, consume the
-   `Offer` with `accept(offer, earliest_deadline)?`. Swap the whole bundle
+   `Offer` with `display.accept(offer)?`. Swap the whole bundle
    only on `Accepted::Shown`. Clear on `Withdrawn` and retry on `Superseded`.
+
+A disclosed row contributes its `#[worth(valid_until)]` timestamp only
+when the field is visible and the timestamp is strictly after `as_of()`.
+A deadline crossed while reading supersedes the offer. Once accepted,
+the first poll at or beyond that instant offers a fresh sample. Reading
+the expired row again cannot rearm it. Read every sibling on that new
+offer, even if its output compares equal. A value memo alone cannot
+establish which deadlines the computation observed, so displays in
+programs with deadlines evaluate those demands on the offered pin.
+
+Use `shown.select(|candidates, as_of| ...)` for alternatives. Its borrowed
+snapshot shares the pin and sample. Only the selected row contributes to
+the enclosing offer. Reading a row independently through `shown.pin()`
+still counts, even if a later reduction chooses another row.
 
 The cursor owes every disclosed movement until acceptance. Hidden commits
 leave an idle display quiet but may invalidate its conditional command token.

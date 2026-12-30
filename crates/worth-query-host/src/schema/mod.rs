@@ -185,6 +185,9 @@ impl Lowered {
             builder = aspects
                 .into_iter()
                 .fold(builder.table(decl.table()), |b, a| b.aspect(a));
+            if let Some((field, _)) = decl.deadline() {
+                builder = builder.valid_until(decl.table(), layout.aspect_of(usize::from(field))?);
+            }
             // Assembly gave every declared table its own id.
             layouts.insert(decl.table(), layout);
         }

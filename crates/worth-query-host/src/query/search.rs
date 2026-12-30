@@ -62,13 +62,15 @@ pub(crate) fn search<E>(
         limit
     };
     pinned.read(|view| {
-        let mut ranked = view.rank(aspect, &terms, window)?;
+        let candidates = view.display_sample().map(|sample| view.for_display(sample));
+        let source = candidates.as_ref().unwrap_or(view);
+        let mut ranked = source.rank(aspect, &terms, window)?;
         if let Some(cut) = limit.checked_sub(1).and_then(|last| ranked.get(last)) {
             let cut = cut.score();
             ranked.retain(|hit| hit.score() >= cut);
         }
         let ids: Vec<_> = ranked.iter().map(|hit| hit.row().entity()).collect();
-        let mut rows: BTreeMap<_, _> = entities(view, layout, &ids)?
+        let mut rows: BTreeMap<_, _> = entities(source, layout, &ids)?
             .into_iter()
             .map(|row| (row.entity(), row))
             .collect();
@@ -92,7 +94,8 @@ pub(crate) fn search<E>(
                 (right.score.cmp(&left.score)).then_with(|| order.compare_keys(left_key, right_key))
             });
         }
-        let hits = hits.into_iter().take(limit).map(|(_, hit)| hit).collect();
+        let hits: Vec<_> = hits.into_iter().take(limit).map(|(_, hit)| hit).collect();
+        view.collect_selected(hits.iter().map(|hit| hit.row.entity()))?;
         Ok(hits)
     })
 }

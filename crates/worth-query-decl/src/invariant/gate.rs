@@ -115,6 +115,7 @@ enum Decide {
     /// Every row of the scope standing after the movement satisfies the
     /// boolean expression over the entity's fields.
     Expression(&'static str),
+    Current,
 }
 
 /// A declared gate with its steps behind plain function pointers, as a branch policy lists it.
@@ -132,6 +133,19 @@ pub struct BranchGateDecl {
 }
 
 impl BranchGateDecl {
+    /// Require every standing deadline of E to be strictly in the future.
+    pub const fn current<E: WorthEntity>() -> Self {
+        Self {
+            name: E::ROW_NAME,
+            subject: E::ENTITY,
+            prepare: Prepare::Typed(|_| Ok(InvariantScope::Changed)),
+            decide: Decide::Current,
+            follows: Vec::new,
+            reasons: &["expired"],
+            bypass: None,
+        }
+    }
+
     pub const fn of<G: WorthGate>() -> Self {
         Self {
             name: G::NAME,
@@ -203,7 +217,13 @@ impl BranchGateDecl {
             ));
         }
         let filter = match self.decide {
-            Decide::Typed(_) => None,
+            Decide::Current if entity.deadline().is_none() => {
+                return Err(Error::invalid(
+                    self.name,
+                    "current requires a valid_until field",
+                ))
+            }
+            Decide::Typed(_) | Decide::Current => None,
             Decide::Expression(source) => Some(entity.admit_expression(self.name, source)?),
         };
         Ok(LoweredGate {
@@ -237,6 +257,21 @@ impl LoweredGate {
         reads: super::CheckReads<'_>,
     ) -> Result<(), Violation> {
         match (self.decl.decide, &self.filter) {
+            (Decide::Current, _) => {
+                let unavailable = || Violation::new("missing deadline index");
+                let (_, index) = self.decl.subject.deadline().ok_or_else(unavailable)?;
+                let lookup = reads.lookups.ok_or_else(unavailable)?;
+                let expired = crate::IndexProbe::Successor {
+                    key: vec![crate::Value::Timestamp(crate::Timestamp::MIN)],
+                    inclusive: true,
+                    upper: Some(vec![crate::Value::Timestamp(landing.now)]),
+                };
+                if (lookup.probe)(index, None, &expired)?.is_empty() {
+                    Ok(())
+                } else {
+                    Err(Violation::new("gate refused").with_reason("expired"))
+                }
+            }
             (Decide::Typed(check), _) => check(landing, scope, rows, reads),
             (Decide::Expression(_), Some(filter)) => {
                 // A row the movement deleted stands nowhere to hold it.

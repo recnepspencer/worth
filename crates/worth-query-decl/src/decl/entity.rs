@@ -144,6 +144,7 @@ pub struct EntityDecl {
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
+    deadline: Option<(u16, &'static str)>,
     witnessed: bool,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
@@ -179,11 +180,22 @@ impl EntityDecl {
             one_of: &[],
             owner: None,
             indexes: &[],
+            deadline: None,
             witnessed: false,
             isolated: false,
             disclosed: None,
             principal: false,
         }
+    }
+
+    /// The exclusive validity boundary and its ordered index.
+    pub const fn valid_until(mut self, field: u16, index: &'static str) -> Self {
+        self.deadline = Some((field, index));
+        self
+    }
+
+    pub const fn deadline(&self) -> Option<(u16, &'static str)> {
+        self.deadline
     }
 
     /// Each authored row is disclosed through all of its witnesses.

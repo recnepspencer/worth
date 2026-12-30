@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use worth_query_decl::{WorthAction, WorthProgram};
+use worth_query_decl::{Declares, Entity, EntityRef, WorthAction, WorthEntity, WorthProgram};
 
 use super::Draft;
 use crate::{Error, Home, LeaseGrant, PrincipalId, Timestamp};
@@ -42,6 +42,40 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     /// On MAIN, release a generation without erasing its high-water mark.
     pub fn release_lease(&mut self, subject: PrincipalId, generation: u64) -> Result<(), Error> {
         Ok(self.tx.release_lease(subject, generation)?)
+    }
+
+    /// Rely on this row's declared deadline, now and at publication.
+    /// An absent optional deadline imposes no time limit.
+    pub fn rely_on_valid<E: WorthEntity>(&mut self, row: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        let declared = self
+            .core
+            .program
+            .entity(E::ROW_NAME)
+            .filter(|e| **e == E::ENTITY)
+            .ok_or(Error::Undeclared { name: E::ROW_NAME })?;
+        let (field, _) = declared.deadline().ok_or(Error::unsupported(
+            E::ROW_NAME,
+            "reliance requires valid_until",
+        ))?;
+        let slots = self
+            .fields()?
+            .read_slots((E::ENTITY.table(), row.id()), &[usize::from(field)])?
+            .ok_or(Error::NotFound(row.id()))?;
+        match slots.as_slice() {
+            [Some(worth_value::Value::Timestamp(end))] => self.require_before(*end),
+            [None]
+                if declared
+                    .field_decls()
+                    .get(usize::from(field))
+                    .is_some_and(|f| f.shape().is_optional()) =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::LeaseChanged),
+        }
     }
 
     /// The home's clock, read afresh. Rely on a reading only through

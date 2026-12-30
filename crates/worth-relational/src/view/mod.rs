@@ -98,6 +98,7 @@ pub struct ReadView {
     entered: Arc<AtomicU64>,
     /// Aspects field reads on this view and its clones have disclosed.
     aspects_read: Arc<AtomicU64>,
+    deadlines: Option<Arc<fields::Deadlines>>,
     /// Counts the view (and each clone) as a pinned snapshot of its home.
     held: Option<(Holder, Arc<SnapshotPin>)>,
 }
@@ -123,6 +124,7 @@ impl ReadView {
             disclosed: self.disclosed.clone(),
             entered: self.entered.clone(),
             aspects_read: self.aspects_read.clone(),
+            deadlines: self.deadlines.clone(),
             held: self.held.clone(),
         }
     }
@@ -186,6 +188,7 @@ impl ReadView {
             disclosed: Arc::default(),
             entered: Arc::default(),
             aspects_read: Arc::default(),
+            deadlines: None,
             held: None,
         })
     }
@@ -363,7 +366,17 @@ impl ReadView {
 
     /// Whether `entity` exists and the audience may see it.
     pub fn exists(&self, entity: EntityId) -> Result<bool, Error> {
-        Ok(matches!(self.locate(entity)?, DisclosedLookup::Visible(_)))
+        if self.deadlines.is_none() || !self.schema.deadlines().contains_key(&entity.table()) {
+            return Ok(matches!(self.locate(entity)?, DisclosedLookup::Visible(_)));
+        }
+        self.disclose(|disclosure| {
+            let DisclosedLookup::Visible(at) = self.locate_in(entity, disclosure)? else {
+                return Ok(false);
+            };
+            let bundle = self.rows().bundle(&at.key(crate::rows::PRESENCE))?;
+            self.collect_deadline(disclosure, at.row(), bundle.as_deref())?;
+            Ok(true)
+        })
     }
 
     /// Whether the audience may see `entity` placed in `scope`, whether or

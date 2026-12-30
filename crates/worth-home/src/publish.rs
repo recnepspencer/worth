@@ -159,7 +159,7 @@ impl Home {
             return if maintenance {
                 Ok(self.shared.clock.maintenance_floor())
             } else {
-                let at = movement.check(self.now()?)?;
+                let at = movement.check(self.shared.clock.sample()?.publication()?)?;
                 if let Some((actor, ability)) = movement.branch {
                     worth_relational::require_branch_right(
                         base,
@@ -179,7 +179,10 @@ impl Home {
         {
             return Ok(self.shared.clock.maintenance_floor());
         }
-        let at = prepared.check_fresh(|| self.now(), action.lease_deadline)?;
+        let at = prepared.check_fresh(
+            || self.shared.clock.sample()?.publication(),
+            action.lease_deadline,
+        )?;
         movement.check(at)?;
         Ok(at.unix_micros())
     }
