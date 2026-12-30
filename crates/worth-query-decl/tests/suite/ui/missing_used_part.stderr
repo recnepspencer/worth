@@ -1,0 +1,76 @@
+error[E0277]: `Cad` does not contain `part_model::Model`
+ --> tests/suite/ui/missing_used_part.rs:4:1
+  |
+4 | / worth_program! {
+5 | |     pub struct Cad;
+6 | |     name: "cad.app",
+7 | |     parts: [Assembly],
+8 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+9 | | }
+  | |_^ unsatisfied trait bound
+  |
+  = note: list `part_model::Model` in the program's parts or the part's uses
+help: the trait `PartAt<part_model::Model>` is not implemented for `Cad`
+      but trait `PartAt<Assembly>` is implemented for it
+ --> tests/suite/ui/missing_used_part.rs:4:1
+  |
+4 | / worth_program! {
+5 | |     pub struct Cad;
+  | |__________________^
+  = help: for that trait implementation, expected `Assembly`, found `part_model::Model`
+  = note: required for `Cad` to implement `worth_query_decl::program::listed::sealed::Has<part_model::Model>`
+  = note: required for `Cad` to implement `Contains<part_model::Model>`
+  = note: required for `worth_query_decl::Member<part_model::Model>` to implement `worth_query_decl::program::listed::sealed::Included<Cad>`
+  = note: 3 redundant requirements hidden
+  = note: required for `(((worth_query_decl::Member<Assembly>, worth_query_decl::Member<part_model::Model>),),)` to implement `worth_query_decl::program::listed::sealed::Included<Cad>`
+  = note: required for `worth_query_decl::Member<Assembly>` to implement `worth_query_decl::program::listed::sealed::Complete<Cad>`
+  = note: 3 redundant requirements hidden
+  = note: required for `(((worth_query_decl::Member<Cad>, worth_query_decl::Member<Assembly>),),)` to implement `worth_query_decl::program::listed::sealed::Complete<Cad>`
+note: required by a bound in `WorthProgram`
+ --> src/program/mod.rs
+  |
+  | pub trait WorthProgram:
+  |           ------------ required by a bound in this trait
+  |     ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthProgram`
+  = note: `WorthProgram` is a "sealed trait", because to implement it you also need to implement `worth_query_decl::program::listed::sealed::Complete`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
+  = help: the following types implement the trait:
+            ()
+            worth_query_decl::Member<M>
+            (A,)
+            (A, B)
+            (A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P)
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Cad` does not contain `part_model::Model`
+ --> tests/suite/ui/missing_used_part.rs:5:16
+  |
+5 |     pub struct Cad;
+  |                ^^^ unsatisfied trait bound
+  |
+  = note: list `part_model::Model` in the program's parts or the part's uses
+help: the trait `PartAt<part_model::Model>` is not implemented for `Cad`
+      but trait `PartAt<Assembly>` is implemented for it
+ --> tests/suite/ui/missing_used_part.rs:4:1
+  |
+4 | / worth_program! {
+5 | |     pub struct Cad;
+  | |__________________^
+  = help: for that trait implementation, expected `Assembly`, found `part_model::Model`
+  = note: required for `Cad` to implement `worth_query_decl::program::listed::sealed::Has<part_model::Model>`
+  = note: required for `Cad` to implement `Contains<part_model::Model>`
+  = note: required for `worth_query_decl::Member<part_model::Model>` to implement `worth_query_decl::program::listed::sealed::Included<Cad>`
+  = note: 3 redundant requirements hidden
+  = note: required for `(((worth_query_decl::Member<Assembly>, worth_query_decl::Member<part_model::Model>),),)` to implement `worth_query_decl::program::listed::sealed::Included<Cad>`
+  = note: required for `worth_query_decl::Member<Assembly>` to implement `worth_query_decl::program::listed::sealed::Complete<Cad>`
+  = note: 3 redundant requirements hidden
+  = note: required for `(((worth_query_decl::Member<Cad>, worth_query_decl::Member<Assembly>),),)` to implement `worth_query_decl::program::listed::sealed::Complete<Cad>`
+note: required by a bound in `PARTS`
+ --> src/program/mod.rs
+  |
+  |     ProgramScope<Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthProgram::PARTS`
+...
+  |     const PARTS: ProgramParts = Self::OWN;
+  |           ----- required by a bound in this associated constant
+  = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -146,6 +146,14 @@ impl Lowered {
                 .into_iter()
                 .fold(builder.table(decl.table()), |b, a| b.aspect(a));
             // Assembly gave every declared table its own id.
+            if let Some((field, value)) = decl.frozen_when()? {
+                builder = builder.frozen_when(
+                    decl.table(),
+                    layout.aspect_of(field)?,
+                    value,
+                    crate::kernel::member_guard,
+                );
+            }
             layouts.insert(decl.table(), layout);
         }
         let settling = coverage::settling(program.parts(), &layouts)?;

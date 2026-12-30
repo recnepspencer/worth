@@ -52,6 +52,7 @@ every_variant! {
     Error::Unsupported { .. } => Error::Unsupported { item: "i", why: "w" },
     Error::Undeclared { .. } => Error::Undeclared { name: "n" },
     Error::NotFound(_) => Error::NotFound(SUBJECT),
+    Error::Frozen { .. } => Error::Frozen { owner: SUBJECT },
     Error::Cursor(_) => Error::Cursor(CursorRefusal::Forged),
     Error::Invariant { .. } => Error::Invariant { rule: "r", message: "m".into() },
     Error::HeadMoved { .. } => Error::HeadMoved { branch: MAIN },

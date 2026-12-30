@@ -142,6 +142,7 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
 | `WorthSchema` principal entity | the program's principals are rows of this table: `register_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
+| `WorthSchema` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
 | `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
 | `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
@@ -286,6 +287,15 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 ```
+
+**Programs across crates.** Use `worth_part! { pub struct Projects; entities: [Project] }`
+in the crate that defines `Project`. A second crate can declare
+`worth_part! { pub struct Scheduling; uses: [Projects], entities: [Task] }`.
+List both in `worth_program!` with `parts: [Projects, Scheduling]` and remove
+those entities from the direct list. Each part sees its own declarations
+and the parts it names in `uses`. The program must list every dependency
+explicitly. Each declaration list follows part order, then direct items.
+The program still owns the name, version and branch authorization.
 
 **Invariants.**
 

@@ -1,0 +1,21 @@
+{
+  "imports": ["FrozenClass"],
+  "theorems": [
+    {
+      "name": "FrozenClass.frozen_class_is_constant",
+      "type": "open FrozenClass in ∀ (w : WriteKind) (a b : Image) (root : Nat), Step w a b → (a.frozen root = true ∨ b.frozen root = true) → Constant a b root"
+    },
+    {
+      "name": "FrozenClass.leaving_the_state_changes_nothing_else",
+      "type": "open FrozenClass in ∀ (w : WriteKind) (a b : Image) (root : Nat), Step w a b → a.frozen root = true → b.frozen root = false → Constant a b root"
+    },
+    {
+      "name": "FrozenClass.disclosed_child_constant",
+      "type": "open FrozenClass ClassOwnerProjection in ∀ (w : WriteKind) (a b : Image) (root table row : Nat) (slot : Slot) (k : Nat → Kind), Projected k a.rows root row → Step w a b → a.frozen root = true → a.content table row slot = b.content table row slot"
+    },
+    {
+      "name": "FrozenClass.write_vector",
+      "type": "open FrozenClass in outcomes = [false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, false, true]"
+    }
+  ]
+}
