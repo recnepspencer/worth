@@ -47,12 +47,16 @@ impl Tx {
         }
         let limit = self.opening_root().graph.limits.class_move_children;
         let mut members = vec![entity];
-        for via in classes.vias_into(entity.table()) {
-            let count = self.rows.count(&in_range(entity, via))?;
-            if count > limit - usize_to_u64(members.len() - 1) {
-                return Err(Error::ClassMoveLimit { entity, limit });
+        let mut next = 0;
+        while let Some(&parent) = members.get(next) {
+            next += 1;
+            for via in classes.vias_into(parent.table()) {
+                let count = self.rows.count(&in_range(parent, via))?;
+                if count > limit - usize_to_u64(members.len() - 1) {
+                    return Err(Error::ClassMoveLimit { entity, limit });
+                }
+                members.extend(sources(&mut self.rows, parent, via)?);
             }
-            members.extend(sources(&mut self.rows, entity, via)?);
         }
         Ok(members)
     }

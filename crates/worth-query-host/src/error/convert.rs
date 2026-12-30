@@ -22,6 +22,7 @@ impl From<worth_relational::Error> for Error {
             Rel::LeaseChanged => Self::LeaseChanged,
             Rel::ReleaseUnavailable => Self::ReleaseUnavailable,
             Rel::ForeignView => Self::ForeignView,
+            Rel::Frozen { owner } => Self::Frozen { owner },
             Rel::UnknownEntity(entity) => Self::NotFound(entity),
             Rel::ProducerStageCycle => Self::ProducerStageCycle,
             Rel::Producer(reason) => Self::ProducerRefused {
