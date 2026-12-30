@@ -398,6 +398,11 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if touches(changed, SPLIT_INPUTS):
+        if "relational" not in verus:
+            verus.append("relational")
+        if "relational" not in quint:
+            quint.append("relational split-lineage")
     if touches(changed, CUTOFF_INPUTS):
         for project in ("HostSoundness", "composition/asked_answers"):
             if project not in lean:
@@ -406,11 +411,6 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
             verus.append("query_host")
         if "host" not in quint:
             quint.append("host child-cutoff")
-    if touches(changed, SPLIT_INPUTS):
-        if "relational" not in verus:
-            verus.append("relational")
-        if "relational" not in quint:
-            quint.append("relational split-lineage")
     return lean, verus, quint
 
 
