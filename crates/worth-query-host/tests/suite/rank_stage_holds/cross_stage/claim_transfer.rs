@@ -344,6 +344,7 @@ mod separate_waves {
         let arrival = studs.rows()[0].id().unwrap();
         let moved = studs.rows()[1].id().unwrap();
         assert_ne!(arrival, old);
+        assert_eq!(moved == old, renewable);
         assert_eq!(after.name_of(arrival.id()).unwrap(), None);
         assert_eq!(after.name_of(moved.id()).unwrap(), Some(name));
     }

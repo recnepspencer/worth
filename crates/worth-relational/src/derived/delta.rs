@@ -74,6 +74,18 @@ impl DerivedDelta {
             journal: Journal::Explicit,
         }
     }
+    /// After a history move lost the cached graph, a changed request still
+    /// travels in the journal. Never publish a partial graph as a full head.
+    pub(crate) fn emissions(&self, target: Target) -> Option<crate::schema::Emissions> {
+        let index = self
+            .changes
+            .binary_search_by_key(&target, |(t, _)| *t)
+            .ok()?;
+        let (_, (_, after)) = self.changes.get(index)?;
+        let (_, settled) = after.as_ref()?;
+        settled.value.as_ref().ok().map(|(_, rows)| rows.clone())
+    }
+
     pub(crate) fn explicit(&self) -> bool {
         self.journal != Journal::Implicit && self.has_changes()
     }

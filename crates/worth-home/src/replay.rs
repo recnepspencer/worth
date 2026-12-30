@@ -236,6 +236,8 @@ impl Home {
         tx.record_movement(CommitKind::GestureAdopt);
         tx.set_advance(Advancing {
             advance: Advance::GestureAdopt,
+            // The fenced gesture head supplies import history. Adoption
+            // publishes only the parent branch's net change.
             merge_source: None,
             adopts: Some((gesture, from)),
         })?;

@@ -59,6 +59,7 @@ pub(super) fn slot_key(
     let OwnershipRow {
         key,
         settled: merge,
+        ..
     } = OwnershipRow::decode(cell)?;
     let local = (at.item().table().get(), key.clone());
     settled.extend(merge.map(|merge| (at.item(), Standing { at, key, merge })));
@@ -101,7 +102,15 @@ impl Pending {
         let stood = stood.filter(|stood| (stood.at, &stood.key) == (at, &key));
         let settled = stood.as_ref().map(|stood| stood.merge.clone());
         self.settled.extend(stood.map(|stood| (child, stood)));
-        tx.rows.put(at, OwnershipRow { key, settled }.cell())
+        tx.rows.put(
+            at,
+            OwnershipRow {
+                key,
+                settled,
+                keyed: Default::default(),
+            }
+            .cell(),
+        )
     }
 
     pub(super) fn unclaimed_slot(
@@ -418,12 +427,21 @@ impl Pending {
         }
         for &row in gone.keys() {
             for edge in incident(&mut tx.rows, row)? {
-                if anonymous(tx, edge.kind)
-                    && gone.contains_key(&edge.from)
-                    && gone.contains_key(&edge.to)
-                {
-                    tx.drop_edge(edge)?;
+                if !anonymous(tx, edge.kind) {
+                    continue;
                 }
+                if let Some(writer) = tx.schema.link_emitter(edge.kind) {
+                    let (_, out) = tx
+                        .schema
+                        .link_anchor(tx.schema.relation(edge.kind)?, writer)?;
+                    let anchor = if out { edge.from } else { edge.to };
+                    if !crate::kernel::sweep_permits_unlink(false, gone.contains_key(&anchor)) {
+                        continue;
+                    }
+                } else if !gone.contains_key(&edge.from) || !gone.contains_key(&edge.to) {
+                    continue;
+                }
+                tx.drop_edge(edge)?;
             }
         }
         for &row in gone.keys() {

@@ -142,6 +142,9 @@ impl DerivedDecl {
                 .u64(key.schema_digest())
                 .fixed(&[u8::from(k.digest.is_some()), u8::from(k.owner_life)]);
         }
+        if self.references() && !self.links.is_empty() {
+            hash = hash.framed(b"keyed-edge-associations-v1");
+        }
         hash = hash.u64(worth_id::usize_to_u64(self.targets.len()));
         for t in &self.targets {
             hash = hash.fixed(&t.get().to_le_bytes());

@@ -164,6 +164,12 @@ impl Pending {
             return Ok(None);
         }
         boundary.outputs = Some(outputs);
+        // A loan already released its old claim. The lender can still
+        // wake on an earlier rank and omit the slot in its replacement.
+        for (writer, _) in self.lent.keys() {
+            let pool = (writer.aspect(), owner_of(tx, writer.entity())?);
+            contenders.insert((pool, writer.entity()), true);
+        }
         // A pending arrival may still wake the opening holder, even
         // without a departure in this wave. Include both sides of the transfer.
         self.cohort

@@ -66,7 +66,32 @@ order that the caller can observe on both heads wins. An entirely hidden
 failure gives the ordinary read denial. Probing an address polls for
 cancellation without debiting the caller for private work.
 
+A key belongs to its disclosure owner. Transferring its full address to
+a sibling subject, even across ranks, preserves the holder’s slot and
+generation. After the last name wake and claim movement, settlement
+compares the opening and final placements, owners, keys and lives. It
+opens the native incidence ranges of departing holders. The same rule
+covers a deleted authored endpoint. A clean posting that still requests
+a withdrawn lot refuses the transaction with `BrokenReference` and
+`Withdrawn`, even when a renewable name keeps the lot ID alive. The
+posting callback stays asleep. Its writer may explicitly replace or
+withdraw the request in the same transaction.
+
+Preview and landing settle the same merged candidate. An existing
+request can come from either opening head. Concurrent fresh holders of
+one address use the target ID after the import checks both bases and
+the inverse mapping. Authored fields and their edges follow that mapping.
+A computed failure refuses settlement. Only a competing authored field
+opens a choice, and changing its origin or life reopens the question.
+
 ### WAL receipts and recovery
+
+Replay applies each delta to its actual parent and checks departures
+against both images. It also resolves changed producer roles from the
+persisted complete sets and compares the resulting fields, adjacency and
+key associations with the stored rows. Checkpoints retain these requests
+and the ownership records needed by the next delta. No producer callback
+is needed to verify a replayed binding.
 
 Signed merge uses the existing branch lanes and one transaction delta.
 The target publication, approval account, action rows, attachment claims,

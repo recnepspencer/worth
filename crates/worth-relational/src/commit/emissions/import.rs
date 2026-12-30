@@ -3,7 +3,11 @@
 //! and resolve ancestor slots first, scanning each target writer once.
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
-use crate::constraints::preview_sees;
+use crate::constraints::{preview_sees, Occupant};
+use crate::kernel::{
+    accepted_correspondence, classify_import, correspondence_step, fresh_correspondence,
+    import_source, transport, Bridge, Correspondence, ImportLife, TransportDecision,
+};
 use crate::lifecycle::Transition;
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
@@ -13,7 +17,11 @@ use crate::rows::{
     OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use std::sync::Arc;
+
+mod search;
+use search::{Pair, Point, Search};
+use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 #[derive(Clone, Default)]
 pub struct Remap {
@@ -29,6 +37,11 @@ pub struct Remap {
     origins: BTreeMap<EntityId, EntityId>,
     source_keys: BTreeMap<RowKey, RowKey>,
     hidden: BTreeSet<EntityId>,
+    /// Incoming addresses which have a different, uncertified target life.
+    /// Keep the original ids for the normal disclosure-aware withdrawal pass.
+    pub(super) divergent: BTreeMap<EntityId, ImportLife>,
+    /// Retained target lives whose occupied base the source withdrew.
+    pub(super) withdrawn_on_source: BTreeSet<EntityId>,
 }
 
 impl Tx {
@@ -70,6 +83,7 @@ impl Tx {
         &mut self,
         keys: &BTreeSet<RowKey>,
         (bases, source): (&[RowSpace], &RowSpace),
+        selected: Option<CommitId>,
     ) -> Result<(), Error> {
         if !self.schema.derived().iter().any(|d| d.keyed()) {
             return Ok(());
@@ -78,6 +92,7 @@ impl Tx {
         self.imported.bases = bases.to_vec();
         self.imported.drafted = Drafted::read(keys, (self.rows.base(), source), &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
+        let mut incoming = crate::rows::Draft::new(source.clone());
         for mut id in references(keys, source)? {
             let mut chain = Vec::new();
             while !self.imported.ids.contains_key(&id) {
@@ -110,14 +125,65 @@ impl Tx {
                     e.insert(previous(self, writer)?);
                 }
                 let local = (child.table().get(), slot);
-                let held = writers
+                let mut held = writers
                     .get(&writer)
                     .and_then(|set| set.get(&local))
                     .copied();
+                if held.is_none() && self.schema.address(child.table()).is_some() {
+                    let from = crate::constraints::occupant(&self.schema, &mut incoming, child)?
+                        .ok_or(Error::Corrupt("missing source holder"))?;
+                    held = crate::constraints::address_holder(
+                        &self.schema,
+                        &mut self.rows,
+                        from.at,
+                        from.owner,
+                        child.table(),
+                        &local.1,
+                    )?;
+                }
                 self.import_slot((bases, source), writer, local, child, held)?;
             }
         }
-        self.imported.ids.retain(|id, target| id != target);
+        let mut inverse = BTreeSet::new();
+        let mut history = Correspondences::new(
+            &self.base.graph,
+            self.base_head(),
+            import_source(
+                self.advancing.merge_source,
+                selected,
+                self.advancing.adopts.map(|(_, head)| head),
+            ),
+        );
+        for (&child, &target) in &self.imported.ids {
+            let unique = inverse.insert(target);
+            if !unique {
+                return Err(Error::Corrupt("non-injective emitted import"));
+            }
+            if child == target || self.schema.address(child.table()).is_none() {
+                continue;
+            }
+            let original = crate::constraints::occupant(&self.schema, &mut incoming, child)?
+                .ok_or(Error::Corrupt("missing imported holder"))?;
+            let local = crate::constraints::occupant(&self.schema, &mut self.rows, target)?;
+            let address = ImportAddress {
+                schema: &self.schema,
+                original: &original,
+                target,
+            };
+            let claim = crate::kernel::Transport {
+                claimed: address.holder(self.rows.base())? == Some(target),
+                inverse: unique,
+            };
+            let eligible = crate::kernel::same_life(original.compare(local.as_ref()), Some(claim));
+            let life = history.classify(&address, eligible)?;
+            if transport(life, false) == TransportDecision::Ignore {
+                self.imported.divergent.insert(child, life);
+            }
+        }
+        self.imported.withdrawn_on_source = history.withdrawn_on_source;
+        self.imported
+            .ids
+            .retain(|id, target| id != target && !self.imported.divergent.contains_key(id));
         let ids = self.imported.ids.iter();
         self.imported.origins = ids.map(|(&id, &target)| (target, id)).collect();
         Ok(())
@@ -179,6 +245,184 @@ impl Tx {
     }
 }
 
+/// Reconstruct a previously accepted pairing from retained merge parents.
+/// Each bridge needs independent births or a certificate for its own
+/// parents, including all bases of that earlier reconciliation.
+struct ImportAddress<'a> {
+    schema: &'a crate::Schema,
+    original: &'a Occupant,
+    target: EntityId,
+}
+
+impl ImportAddress<'_> {
+    fn holder(&self, rows: &RowSpace) -> Result<Option<EntityId>, Error> {
+        let prior = self.original;
+        let key = prior
+            .key
+            .as_ref()
+            .ok_or(Error::Corrupt("missing source key"))?;
+        crate::constraints::address_holder(
+            self.schema,
+            &mut crate::rows::Draft::new(rows.clone()),
+            prior.at,
+            prior.owner,
+            prior.id.table(),
+            key,
+        )
+    }
+}
+
+struct Correspondences<'a> {
+    graph: &'a crate::git::CommitGraph,
+    target: CommitId,
+    source: Option<CommitId>,
+    bases: BTreeMap<(CommitId, CommitId), Vec<CommitId>>,
+    prior: BTreeMap<Vec<CommitId>, Arc<BTreeSet<EntityId>>>,
+    withdrawn_on_source: BTreeSet<EntityId>,
+    remaining: usize,
+}
+
+impl<'a> Correspondences<'a> {
+    fn new(graph: &'a crate::git::CommitGraph, target: CommitId, source: Option<CommitId>) -> Self {
+        Self {
+            graph,
+            target,
+            source,
+            bases: BTreeMap::new(),
+            prior: BTreeMap::new(),
+            withdrawn_on_source: BTreeSet::new(),
+            remaining: graph.limits.history_visits,
+        }
+    }
+
+    fn merge_bases(&mut self, left: CommitId, right: CommitId) -> Result<Vec<CommitId>, Error> {
+        let entry = self.bases.entry((left.min(right), left.max(right)));
+        let bases = match entry {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(
+                self.graph
+                    .advance_with_budget(left, right, &mut self.remaining)?
+                    .1,
+            ),
+        };
+        Ok(bases.clone())
+    }
+
+    fn node(&mut self, id: CommitId) -> Result<Arc<crate::git::CommitNode>, Error> {
+        self.remaining = self
+            .remaining
+            .checked_sub(1)
+            .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
+        self.graph.get(id)
+    }
+
+    /// Directory writes record every placement since the empty root.
+    /// A base set is sorted by CommitGraph. Cache its prior addressable
+    /// IDs across all keys in this import, including holders since deleted.
+    fn prior_placements(
+        &mut self,
+        schema: &crate::Schema,
+        bases: Vec<CommitId>,
+    ) -> Result<Arc<BTreeSet<EntityId>>, Error> {
+        if let Some(prior) = self.prior.get(&bases) {
+            return Ok(Arc::clone(prior));
+        }
+        let mut prior = BTreeSet::new();
+        let mut seen: BTreeSet<_> = bases.iter().copied().collect();
+        let mut pending = bases.to_vec();
+        while let Some(id) = pending.pop() {
+            let node = self.node(id)?;
+            for write in node.writes.load()?.iter() {
+                let entity = write.key.entity();
+                if write.present
+                    && write.key == directory_key(entity)
+                    && schema.address(entity.table()).is_some()
+                {
+                    prior.insert(entity);
+                }
+            }
+            pending.extend(node.parents.iter().copied().filter(|p| seen.insert(*p)));
+        }
+        let prior = Arc::new(prior);
+        self.prior.insert(bases, Arc::clone(&prior));
+        Ok(prior)
+    }
+
+    fn classify(
+        &mut self,
+        address: &ImportAddress<'_>,
+        eligible: bool,
+    ) -> Result<ImportLife, Error> {
+        let evidence = match self.source {
+            Some(from) if eligible => Some(self.compare(address, from)?),
+            _ => None,
+        };
+        Ok(classify_import(eligible, evidence))
+    }
+
+    fn search(&mut self, address: &ImportAddress<'_>, pair: Pair) -> Result<Search, Error> {
+        let ((left, _), (right, _)) = pair;
+        let bases = self.merge_bases(left, right)?;
+        let mut required = BTreeSet::new();
+        let mut empty = Vec::new();
+        for &id in &bases {
+            if let Some(holder) = address.holder(&self.node(id)?.snapshot.rows)? {
+                required.insert((id, holder));
+            } else {
+                empty.push(id);
+            }
+        }
+        Ok(Search::new(
+            pair,
+            required,
+            self.prior_placements(address.schema, empty)?,
+            !bases.is_empty(),
+        ))
+    }
+
+    fn compare(&mut self, address: &ImportAddress<'_>, from: CommitId) -> Result<Bridge, Error> {
+        let heads = ((self.target, address.target), (from, address.original.id));
+        let mut search = self.search(address, heads)?;
+        // Only strictly older parents can suspend a search. Keep the
+        // recursion off the native stack. Certificates are address-local.
+        let mut suspended = Vec::new();
+        let mut bridges = BTreeMap::new();
+        loop {
+            if let Some(decision) = search.decision() {
+                if let Some((outer, pair)) = suspended.pop() {
+                    bridges.insert(pair, decision);
+                    search = outer;
+                    continue;
+                }
+                // Only the outer comparison can withdraw a target posting.
+                if matches!(decision, Bridge::Unrelated) && search.withdrawn_on_source() {
+                    self.withdrawn_on_source.insert(address.target);
+                }
+                return Ok(decision);
+            }
+            if let Some(pair) = search.visit(&bridges, |id| self.parents(address, id))? {
+                suspended.push((search, pair));
+                search = self.search(address, pair)?;
+            }
+        }
+    }
+
+    fn parents(
+        &mut self,
+        address: &ImportAddress<'_>,
+        id: CommitId,
+    ) -> Result<(Option<Point>, Option<Point>), Error> {
+        let node = self.node(id)?;
+        let mut parent = |id: &CommitId| -> Result<_, Error> {
+            let rows = &self.node(*id)?.snapshot.rows;
+            Ok(address.holder(rows)?.map(|holder| (*id, holder)))
+        };
+        let first = node.parents.first().map(&mut parent).transpose()?.flatten();
+        let second = node.parents.get(1).map(parent).transpose()?.flatten();
+        Ok((first, second))
+    }
+}
+
 /// A reused key is another occurrence only if the source retired the old
 /// holder and the target still has that exact occurrence at every base. The
 /// source of a revert may predate the holder instead, and the holder may
@@ -237,7 +481,10 @@ fn superseded(
 fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<EntityId>, Error> {
     let mut refs = BTreeSet::new();
     for key in keys {
-        if key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE {
+        if key.cluster() == SystemCluster::Emissions.id()
+            && key.aspect() != PRESENCE
+            && key.item() != crate::rows::NO_ITEM
+        {
             refs.insert(key.item());
         } else if let Some(edge) = Edge::from_row_or_name(key) {
             refs.extend([edge.from, edge.to]);

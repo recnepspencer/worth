@@ -1,6 +1,7 @@
 //! Review choices belong to a reader and two specific branch heads.
 mod decisions;
 mod landing;
+mod references;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{

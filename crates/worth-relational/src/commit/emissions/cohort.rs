@@ -5,7 +5,9 @@ use super::{
     erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
-use crate::kernel::{admit_references, contested_claim, ReferenceAdmission};
+use crate::kernel::{
+    admit_references, contested_claim, transport, ReferenceAdmission, TransportDecision,
+};
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
 use crate::schema::EmittedEndpoint;
 use std::collections::{BTreeMap, BTreeSet};
@@ -136,6 +138,100 @@ impl Cohort {
             .or_insert(error);
     }
 
+    pub(in crate::commit) fn judge_departures(
+        &mut self,
+        tx: &mut Tx,
+        work: &Work,
+        state: Option<&crate::derived::DerivedState>,
+    ) -> Result<(), Error> {
+        if tx.imported.divergent.is_empty()
+            && !tx.schema.derived().iter().any(|d| !d.links.is_empty())
+        {
+            return self.judge(tx);
+        }
+        let changes = tx.rows.changes()?;
+        let affected = crate::constraints::affected_holders(&tx.schema, &changes);
+        let target = (
+            tx.rows.base().clone(),
+            affected,
+            &tx.imported.withdrawn_on_source,
+        );
+        let none = BTreeSet::new();
+        self.judge_authored_imports(tx, &changes);
+        let imported = tx
+            .imported
+            .source
+            .as_ref()
+            .filter(|_| !tx.imported.divergent.is_empty())
+            .map(|rows| {
+                (
+                    rows.clone(),
+                    tx.imported.divergent.keys().copied().collect(),
+                    &none,
+                )
+            });
+        for (head, ids, withdrawn) in std::iter::once(target).chain(imported) {
+            let mut opening = crate::rows::Draft::new(head);
+            for failure in crate::constraints::withdrawn(
+                &tx.schema,
+                &mut opening,
+                &mut tx.rows,
+                (ids, withdrawn),
+                Some(work),
+                |n, id| {
+                    state.map_or(Ok(None), |s| {
+                        s.current_or_backing_emissions(crate::derived::Target::root(n, id))
+                    })
+                },
+            )? {
+                let broken = failure.broken;
+                self.refuse(
+                    failure.table,
+                    broken.subject,
+                    failure.output,
+                    broken.field,
+                    Error::BrokenReference(broken),
+                );
+            }
+        }
+        self.judge(tx)
+    }
+
+    fn judge_authored_imports(&mut self, tx: &Tx, changes: &[crate::rows::RowChange]) {
+        // Authored bound fields have already followed the selected merge
+        // votes. Only surviving writes to a divergent ID need a refusal.
+        if !tx.imported.divergent.is_empty() {
+            for change in changes {
+                let key = change.key;
+                let subject = key.entity();
+                if key.bundled()
+                    && !tx.schema.emitted(subject.table())
+                    && tx
+                        .schema
+                        .links(subject.table())
+                        .iter()
+                        .any(|(_, field, _)| *field == key.aspect())
+                    && let Some(id) = change.after.as_ref().and_then(crate::rows::named)
+                    && let Some(&life) = tx.imported.divergent.get(&id)
+                    && transport(life, true) == TransportDecision::Refuse
+                {
+                    self.refuse(
+                        subject.table(),
+                        subject,
+                        key.aspect(),
+                        "link",
+                        Error::BrokenReference(crate::BrokenReference {
+                            subject,
+                            row: "authored",
+                            field: "link",
+                            breach: crate::ReferenceBreach::Withdrawn,
+                        }),
+                    );
+                }
+            }
+        }
+    }
+
     fn judge(&mut self, tx: &mut Tx) -> Result<(), Error> {
         let mut hidden = false;
         for ((_, subject, output, _), error) in std::mem::take(&mut self.refusals) {
@@ -183,6 +279,12 @@ impl Cohort {
             .filter(|(w, b)| running(w, b))
             .map(|(w, b)| (w.aspect(), b.owner))
             .collect();
+        let mut loans = BTreeSet::new();
+        for (lender, local) in names.lent.keys() {
+            if !self.replacing(*lender) {
+                loans.insert((owner_of(tx, lender.entity())?, lender.aspect(), local));
+            }
+        }
         let closed = self.ranked.iter().filter(|(w, b)| !running(w, b));
         for (&writer, batch) in self.batches.iter().chain(closed) {
             for local in batch.rows.rows.keys() {
@@ -211,7 +313,8 @@ impl Cohort {
                 } else {
                     None
                 };
-                if contested_claim(other.is_some(), replacing) {
+                let outstanding = loans.contains(&(batch.owner, writer.aspect(), local));
+                if contested_claim(other.is_some() || outstanding, replacing) {
                     conflicts.insert((writer, table));
                     if let Some(other) = other {
                         conflicts.insert((other, table));
@@ -223,6 +326,7 @@ impl Cohort {
         // must never become a second, spurious miss on a referrer.
         let mut missing = Vec::new();
         for (&writer, batch) in &self.batches {
+            let mut opening = links::Opening::default();
             let (_, decl) = schema
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing emitter"))?;
@@ -230,7 +334,9 @@ impl Cohort {
                 let rel = schema.relation(kind)?;
                 for (left, right) in links::pairs(&batch.rows, kind, rel.from(), rel.linked_field())
                 {
-                    for (table, end) in [(rel.from(), left), (rel.to(), right)] {
+                    for (table, end, local) in
+                        [(rel.from(), &left, &right), (rel.to(), &right, &left)]
+                    {
                         let EmittedEndpoint::Keyed(key) = end else {
                             continue;
                         };
@@ -252,7 +358,7 @@ impl Cohort {
                             pending && (boundary.runs(pool) || ranked && boundary.keeps(pool));
                         let present = if held {
                             false
-                        } else if arrivals.contains_key(&(batch.owner, table, &key)) {
+                        } else if arrivals.contains_key(&(batch.owner, table, key)) {
                             true
                         } else if let Some(child) = address_holder(
                             &schema,
@@ -260,7 +366,7 @@ impl Cohort {
                             batch.at,
                             batch.owner,
                             table,
-                            &key,
+                            key,
                         )? {
                             let subject = source(tx, child)?
                                 .ok_or(Error::Corrupt("missing holder source"))?
@@ -284,7 +390,13 @@ impl Cohort {
                                 .iter()
                                 .find(|k| k.table == anchor)
                                 .map_or(field, |k| k.name);
-                            missing.push((writer, anchor, row, field));
+                            let breach =
+                                if opening.requested(tx, writer, kind, local, (table, key))? {
+                                    crate::ReferenceBreach::Withdrawn
+                                } else {
+                                    crate::ReferenceBreach::Missing
+                                };
+                            missing.push((writer, anchor, row, field, breach));
                         }
                     }
                 }
@@ -307,7 +419,7 @@ impl Cohort {
             );
         }
         if let ReferenceAdmission::Refuse(_) = decisions {
-            for (writer, table, row, field) in missing {
+            for (writer, table, row, field, breach) in missing {
                 let subject = writer.entity();
                 self.refuse(
                     table,
@@ -318,7 +430,7 @@ impl Cohort {
                         row,
                         field,
                         subject,
-                        breach: crate::ReferenceBreach::Missing,
+                        breach,
                     }),
                 );
             }
@@ -358,20 +470,28 @@ impl Cohort {
                 .producer(writer.aspect())
                 .ok_or(Error::Corrupt("missing writer"))?;
             let current = previous(tx, writer)?;
-            let mut lookup = |tx: &mut Tx, table, key: &worth_value::InlineBytes| {
-                if requests.is_multiple_of(1024) {
-                    work.checkpoint()?;
-                }
-                requests += 1;
-                let Some(at) = locate(&mut tx.rows, writer.entity())? else {
-                    return Err(Error::Corrupt("unplaced writer"));
+            let mut lookup =
+                |draft: &mut crate::rows::Draft, table, key: &worth_value::InlineBytes| {
+                    if requests.is_multiple_of(1024) {
+                        work.checkpoint()?;
+                    }
+                    requests += 1;
+                    let Some(at) = locate(draft, writer.entity())? else {
+                        return Err(Error::Corrupt("unplaced writer"));
+                    };
+                    let holder = address_holder(&schema, draft, at, owner, table, key)?;
+                    admission =
+                        admit_references(admission, requests, usize::from(holder.is_some()), false);
+                    Ok(holder)
                 };
-                let holder = address_holder(&schema, &mut tx.rows, at, owner, table, key)?;
-                admission =
-                    admit_references(admission, requests, usize::from(holder.is_some()), false);
-                Ok(holder)
-            };
-            let diff = links::resolve(tx, decl, writer.entity(), &current, &rows, &mut lookup)?;
+            let diff = links::resolve(
+                (&schema, &mut tx.rows),
+                decl,
+                writer.entity(),
+                &current,
+                &rows,
+                &mut lookup,
+            )?;
             for &(table, field, _) in &diff.missing {
                 let row = decl
                     .keys

@@ -88,6 +88,33 @@ MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_rights.rs",
     "packages/worth-workshop/tests/suite/merge_candidates.rs",
 )
+REFERENCE_INPUTS = (
+    "crates/worth-relational/src/commit/emissions",
+    "crates/worth-relational/src/commit/settle",
+    "crates/worth-relational/src/commit/stage.rs",
+    "crates/worth-relational/src/commit/tx_graph.rs",
+    "crates/worth-relational/src/constraints/cascade.rs",
+    "crates/worth-relational/src/constraints/links.rs",
+    "crates/worth-relational/src/constraints/withdrawal.rs",
+    "crates/worth-relational/src/constraints/unique.rs",
+    "crates/worth-relational/src/kernel/withdrawal.rs",
+    "crates/worth-relational/src/derived/children.rs",
+    "crates/worth-relational/src/rows/codec/emission.rs",
+    "crates/worth-relational/src/schema/derived.rs",
+    "crates/worth-relational/src/view/merge_question.rs",
+    "crates/worth-relational/tests/suite/frozen_emissions.rs",
+    "crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs",
+    "crates/worth-query-host/tests/suite/crash_recovery.rs",
+    "crates/worth-query-host/tests/suite/keyed_outputs/",
+    "crates/worth-query-host/tests/suite/merge_review_drafts/references.rs",
+    "crates/worth-query-host/tests/suite/stock_ledger",
+    "courts/cad-graph-court/tests/suite/reference_scaling.rs",
+    "crates/worth-query-host/tests/suite/merge_review_drafts/references/",
+    "proofs/quint/relational/ImportCorrespondence.qnt",
+    "proofs/quint/relational/import_correspondence.itf.json",
+    "proofs/quint/relational/ReferenceHistory.qnt",
+    "proofs/quint/relational/reference_history.itf.json",
+)
 RANKED_COHORT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/boundary.rs",
     "crates/worth-relational/src/commit/emissions/boundary/writers.rs",
@@ -175,7 +202,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
-    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage"),
+    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "split-lineage", "import-correspondence"),
     "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {
@@ -388,17 +415,21 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
                        for source in composition_sources(project)]
             if touches(changed, sources):
                 lean.append(project)
+    references = touches(changed, REFERENCE_INPUTS)
+    if references:
+        lean.extend(p for p in ("relational", "composition/reference_cohort", "merge_candidate") if p not in lean)
     lean.sort()
     ranked = touches(changed, RANKED_COHORT_INPUTS)
     split = touches(changed, SPLIT_INPUTS)
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items()
-             if every_kernel or touches(changed, read) or ((ranked or split) and name == "relational")]
+             if every_kernel or touches(changed, read) or ((ranked or split or references) and name == "relational")]
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items()
-             if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")]
+             if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")
+             or (references and track in ("host", "relational"))]
     if split and "relational" not in quint:
         quint.append("relational split-lineage")
     return lean, verus, quint
