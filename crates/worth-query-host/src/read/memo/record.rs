@@ -1,11 +1,11 @@
 //! Resolve the installed declarations while recording, never during a clean hit.
 use super::predicates::Probe;
-use super::{keys, Confined, Error, Pinned};
+use super::{Confined, Error, Pinned};
 use crate::memo::stored::{producer, stamp};
-use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, TableId};
+use std::collections::BTreeSet;
+use worth_id::EntityId;
 use worth_query_decl::{IndexProbe, ProducerDecl, WorthProjection, WorthRow};
-use worth_relational::{ReadSession, RecordedRead as Read, RecordedReads};
+use worth_relational::{FieldSelection, ReadSession, RecordedRead as Read, RecordedReads};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, Value};
 
 pub(super) fn installed(pinned: &Pinned, reads: &RecordedReads) -> bool {
@@ -19,43 +19,64 @@ pub(super) fn direct(
     pinned: &Pinned,
     decl: ProducerDecl,
     rows: Option<&[EntityId]>,
-) -> Result<(), Error> {
+) {
     session.recipe(stamp(decl));
-    let program = &pinned.core.program;
-    let mut tables = BTreeMap::<TableId, BTreeSet<_>>::new();
-    if let Some(fields) = decl.memo_footprint() {
-        for field in fields.fields() {
-            let (table, aspect) = keys::field_aspect(pinned, field.row(), field.index())?;
-            tables.entry(table).or_default().insert(aspect);
-        }
-    } else {
-        for name in decl.read_set() {
-            if let Some(entity) = program.entity(name) {
-                tables.entry(entity.table()).or_default();
-            }
-        }
-        if rows.is_none() {
-            for r in program.relations() {
-                if decl.read_set().contains(&r.name()) {
-                    session.observe(Read::Relation {
-                        relation: r.kind().get(),
-                    });
-                }
-            }
-        }
-    }
     if let Some(rows) = rows {
         for &row in rows {
-            let aspects = tables.get(&row.table()).cloned().unwrap_or_default();
-            session.observe(Read::Row { row, aspects });
+            session.observe(Read::Row {
+                row,
+                aspects: FieldSelection::Fields(BTreeSet::new()),
+            });
         }
-    } else {
-        for (table, aspects) in tables {
-            session.observe(Read::Table { table, aspects });
+    } else if decl.memo_footprint().is_none() {
+        // An explicit whole-table reading subscribes to all authored rows.
+        let program = &pinned.core.program;
+        for name in decl.read_set() {
+            if let Some(entity) = program.entity(name) {
+                session.observe(Read::Table {
+                    table: entity.table(),
+                    aspects: FieldSelection::Whole,
+                    outputs: BTreeSet::new(),
+                });
+            }
+        }
+        for r in program.relations() {
+            if decl.read_set().contains(&r.name()) {
+                session.observe(Read::Relation {
+                    relation: r.kind().get(),
+                });
+            }
         }
     }
-    Ok(())
 }
+
+impl<P> Confined<'_, P> {
+    pub(super) fn observe_whole(&self, row: EntityId) {
+        self.observe_row(row, FieldSelection::Whole);
+        self.record_row(row);
+    }
+
+    fn observe_row(&self, row: EntityId, aspects: FieldSelection) {
+        self.call
+            .evidence
+            .borrow_mut()
+            .observe(&self.snapshot.pinned, Read::Row { row, aspects });
+    }
+
+    pub(super) fn observe_fields(&self, row: EntityId, fields: &[usize]) -> Result<(), Error> {
+        let layout = self.snapshot.pinned()?.core.lowered.layout(row.table())?;
+        self.admit_row(layout.name, row)?;
+        self.admit_fields(layout.name, fields)?;
+        let aspects = fields
+            .iter()
+            .map(|&i| layout.aspect_of(i))
+            .collect::<Result<_, _>>()?;
+        self.observe_row(row, FieldSelection::Fields(aspects));
+        self.record(row, fields.iter().copied());
+        Ok(())
+    }
+}
+
 // Keep the unpartitioned operand in its original single-value format.
 pub(super) fn spatial_operands(name: &'static str, probe: &IndexProbe) -> Result<Vec<u8>, Error> {
     let (key, area) = crate::read::pairs::spatial_selection(name, probe)?;
@@ -85,12 +106,7 @@ pub(super) fn predicate(
             else {
                 return Err(Error::Undeclared { name: index });
             };
-            // Pair selection depends only on membership. A probe returning
-            // the rows of this same index needs their entire projection.
-            let layout = core.lowered.layout(table)?;
-            let projected = projection
-                .cloned()
-                .unwrap_or_else(|| layout.slots.iter().map(|s| s.aspect).collect());
+            let projected = projection.clone();
             if session.covers_areas(index, table, &projected) {
                 return Ok(());
             }
@@ -118,13 +134,13 @@ pub(super) fn predicate(
                 projected,
             });
         }
-        Probe::Query(selector) => {
+        Probe::Query(selector, projected) => {
             let (_, layout) = core.lowered.registered_query(&core.program, selector)?;
             session.observe(Read::Query {
                 selector,
                 table: layout.table,
                 operands,
-                projected: BTreeSet::new(),
+                projected: projected.clone(),
             });
         }
     }
@@ -153,6 +169,7 @@ impl<P> Confined<'_, P> {
             .iter()
             .map(|&i| layout.aspect_of(i))
             .collect::<Result<_, _>>()?;
+        let projected = FieldSelection::Fields(projected);
         let sources = sources.collect::<BTreeSet<_>>().into_iter().collect();
         let mut evidence = self.call.evidence.borrow_mut();
         for row in targets {

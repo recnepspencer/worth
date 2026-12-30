@@ -16,11 +16,7 @@ impl<P> Confined<'_, P> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let row = pinned.core.lowered.layout(entity.table())?.name;
-            if self.dynamic {
-                self.admit_source(row, self.fields.is_none())?;
-            } else {
-                self.admit(row, Some(entity))?;
-            }
+            self.admit(row, entity)?;
             self.call
                 .evidence
                 .borrow_mut()
