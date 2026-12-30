@@ -249,6 +249,7 @@ def main(argv: list[str]) -> int:
     jobs = options.jobs
     selected = replica_rows() if options.replica else rows()
     table = [row for row in selected if options.part in (None, part_of(row))]
+    table = run_batch.ci_shard(table, lambda row: row[3])
     print("| Mode | Module | Property | Result | Checker (samples, steps) |\n|---|---|---|---|---|")
     outcomes = run_batch.outcomes([row[3] for row in table], max(1, jobs))
     passed = [report(row, outcome) for row, outcome in zip(table, outcomes)]

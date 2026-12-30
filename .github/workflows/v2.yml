@@ -89,8 +89,12 @@ jobs:
         if: steps.selftest.outputs.run == 'true'
         run: python3 -B tools/v2_guard_selftest.py
 
-  rust:
-    name: Format, clippy and Tier-1 tests
+  rust-checks:
+    name: Rust ${{ matrix.task }}
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [lint, '1/4', '2/4', '3/4', '4/4']
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,6 +102,7 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: taiki-e/install-action@v2
+        if: matrix.task != 'lint'
         with:
           tool: cargo-nextest
       - uses: actions/cache@v4
@@ -106,24 +111,46 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-v2-debug-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          # Keep a lint-only build from winning the immutable test cache.
+          key: ${{ runner.os }}-v2-${{ matrix.task == 'lint' && 'lint' || 'debug' }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
           # A Cargo.lock edit starts from the newest debug cache instead of a
           # cold dependency build.
-          restore-keys: ${{ runner.os }}-v2-debug-
+          restore-keys: |
+            ${{ runner.os }}-v2-${{ matrix.task == 'lint' && 'lint' || 'debug' }}-
+            ${{ runner.os }}-v2-debug-
       - name: Format
+        if: matrix.task == 'lint'
         run: cargo fmt --all --check
       - name: Clippy
+        if: matrix.task == 'lint'
         run: cargo clippy --workspace --all-targets -- -D warnings
       - uses: actions/setup-node@v4
+        if: matrix.task != 'lint'
         with:
           node-version: '24'
       - name: Install TypeScript for the HTTP client round trip
+        if: matrix.task != 'lint'
         run: npm install -g typescript@7.0.2
       - name: Tier-1 suites
+        if: matrix.task != 'lint'
         # The DST court runs once, optimized, in the release courts job.
-        run: cargo nextest run --workspace --exclude dst-court
+        env:
+          PARTITION: ${{ matrix.task }}
+        run: cargo nextest run --workspace --exclude dst-court --partition "hash:$PARTITION"
       - name: Doc-tests
+        if: matrix.task == 'lint'
         run: cargo test --workspace --doc
+
+  rust:
+    name: Format, clippy and Tier-1 tests
+    needs: rust-checks
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every Rust check and partition
+        env:
+          RESULT: ${{ needs.rust-checks.result }}
+        run: test "$RESULT" = success
 
   release-courts:
     name: Release courts (perf and DST)

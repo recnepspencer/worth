@@ -1,0 +1,80 @@
+"""Exercise the CI selector and compare sharded calls with the unfiltered suites."""
+from collections import Counter
+import os
+import re
+import subprocess
+import sys
+import unittest
+from unittest.mock import patch
+
+import proof_scope as scope
+
+sys.path.insert(0, str(scope.ROOT / "tools/quint"))
+import run_batch
+
+
+class ProofScope(unittest.TestCase):
+    def test_only_appending_registrations_can_narrow_selector_changes(self):
+        old = 'QUINT_PARTS: dict = {"store": ("one",)}\n'
+        added = 'QUINT_PARTS: dict = {"store": ("one", "two")}\n'
+        self.assertEqual(scope.registrations_only(old, added), ["store"])
+        for change in [added + "def select(): pass", added.replace("one", "other"), ""]:
+            self.assertIsNone(scope.registrations_only(old, change))
+        self.assertIsNone(scope.registrations_only(added, old))
+        selector = "tools/proof_scope.py"
+        versions = [subprocess.CompletedProcess([], 0, stdout=src) for src in (old, added)]
+        with patch.object(subprocess, "run", side_effect=versions):
+            self.assertEqual(scope.select_diff([selector, "proofs/lean/merge_candidate/mutants.py"],
+                                               "base", "head"), (["merge_candidate"], [], ["store"]))
+        self.assertEqual(scope.select(["tools/proof_scope.py"]), scope.select(None))
+        self.assertEqual(scope.select([scope.WORKFLOW_INPUTS[0]], ("store",)), scope.select(None))
+
+    def test_scoped_edits_keep_cross_project_and_rust_triggers(self):
+        self.assertEqual(scope.select(["README.md"]), ([], [], []))
+        self.assertEqual(scope.select(["proofs/lean/merge_candidate/mutants.py"]),
+                         (["merge_candidate"], [], []))
+        self.assertIn("HostSoundness", scope.select([scope.MEMO_SELECTION_INPUTS[0]])[0])
+        self.assertEqual(scope.select([scope.SPLIT_INPUTS[0]])[2], ["relational split-lineage"])
+        for project in scope.lean_projects():
+            for source in scope.composition_sources(project):
+                self.assertIn(project, scope.select([source.relative_to(scope.ROOT).as_posix()])[0])
+
+    def test_lean_batches_cover_all_projects_and_host_mutants(self):
+        projects = scope.lean_projects()
+        jobs = scope.lean_jobs(projects)
+        self.assertCountEqual(projects, [p for job in jobs if job["shard"] == 1
+                                         for p in job["projects"].split(",")])
+        mutants = scope.load_tool("host_mutations", "proofs/lean/HostSoundness/host_mutations.py").MUTANTS
+        assigned = [m for job in jobs if job["projects"] == "HostSoundness"
+                    for m in mutants[job["shard"] - 1::job["shards"]]]
+        self.assertCountEqual(assigned, mutants)
+
+    def test_quint_matrix_preserves_every_argument_and_multiplicity(self):
+        workflow = (scope.ROOT / scope.WORKFLOW_INPUTS[0]).read_text()
+        batches = {name: run_batch.parse_calls(body) for name, body in re.findall(
+            r"if: matrix.track == '([^']+)'\n(?:(?!      - name:).)*?run_batch.py <<'EOF'\n(.*?)\n          EOF",
+            workflow, re.S)}
+        for track, path in scope.QUINT_RUNNERS.items():
+            suite = scope.load_tool(track, path)
+            rows = suite.rows()
+            parts = ({part: [r for r in rows if suite.part_of(r) == part] for part in suite.PARTS}
+                     if track == "host" else suite.partition(rows))
+            self.assertCountEqual(rows, [r for part in parts.values() for r in part])
+            for part, table in parts.items():
+                batches[f"{track} {part}"] = [r[3] for r in table]
+        jobs = scope.quint_jobs(list(scope.QUINT_TRACKS))
+        self.assertEqual(set(batches), {job["track"] for job in jobs})
+        self.assertTrue(scope.QUINT_SHARDS.keys() <= batches.keys())
+        assigned = Counter()
+        for job in jobs:
+            name = job["track"]
+            env = {"QUINT_" + k.upper(): str(v) for k, v in job.items()}
+            with patch.dict(os.environ, env):
+                calls = run_batch.ci_shard(batches[name], lambda args: args)
+            assigned.update((name, tuple(args)) for args in calls)
+        expected = Counter((name, tuple(args)) for name, calls in batches.items() for args in calls)
+        self.assertEqual(assigned, expected)
+
+
+if __name__ == "__main__":
+    unittest.main()
