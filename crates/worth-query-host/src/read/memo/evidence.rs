@@ -22,6 +22,7 @@ pub(super) struct Evidence {
     pub(super) completed: Option<Arc<worth_relational::RecordedReads>>,
     pub(super) witnesses: Arc<BTreeSet<Witness>>,
     witness_units: usize,
+    deadline_rows: Arc<BTreeSet<EntityId>>,
     /// Direct causal inputs, recorded only while the call is traced.
     pub(super) inputs: Arc<BTreeSet<Input>>,
     /// The finished reading itself, and what it demanded.
@@ -38,12 +39,14 @@ impl Evidence {
     pub(super) fn account(&mut self, pinned: &Pinned) {
         let total = self.session.units()
             + self.witness_units
+            + self.deadline_rows.len()
             + Input::units(self.inputs.len())
             + Demand::units(self.demands.len());
         if !self.incomplete && !self.recording.resize(&pinned.core.memo, total) {
             self.incomplete = true;
             self.session = Default::default();
             self.witnesses = Default::default();
+            self.deadline_rows = Default::default();
             self.inputs = Default::default();
             self.demands = Default::default();
             self.recording = Default::default();
@@ -112,6 +115,9 @@ impl Evidence {
             self.session.include(&demand.session.finish());
         }
         drop(demand.recording);
+        if !demand.deadline_rows.is_empty() {
+            Arc::make_mut(&mut self.deadline_rows).extend(demand.deadline_rows.iter().copied());
+        }
         if !demand.inputs.is_empty() {
             Arc::make_mut(&mut self.inputs).extend(demand.inputs.iter().copied());
         }
@@ -123,16 +129,32 @@ impl Evidence {
             self.witness(pinned, witness);
         }
     }
-    pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) {
+    /// Replay only the returned answer. Its row identities survive changes
+    /// to unprojected deadlines and to the display's sample.
+    pub(super) fn hit(&mut self, cached: &Cached, view: Arc<ReadView>) -> Result<(), Error> {
+        view.collect_selected(cached.deadline_rows.iter().copied())?;
         self.completed = Some(cached.reads.clone());
         self.witnesses = cached.witnesses.clone();
+        self.deadline_rows = cached.deadline_rows.clone();
         self.inputs = cached.inputs.clone();
         self.demand = Some(cached.demand);
         self.cached.push(view);
+        Ok(())
     }
-    pub(super) fn computed(&mut self, pinned: &Pinned, own: Vec<Arc<ReadView>>) {
+    pub(super) fn computed(
+        &mut self,
+        pinned: &Pinned,
+        own: Vec<Arc<ReadView>>,
+    ) -> Result<(), Error> {
         for view in &own {
             self.incomplete |= head_decides(view);
+            if !self.incomplete {
+                let rows = view.take_deadline_rows()?;
+                if !rows.is_empty() {
+                    Arc::make_mut(&mut self.deadline_rows).extend(rows);
+                    self.account(pinned);
+                }
+            }
             for (entity, scope, needed) in view.witnesses_read() {
                 self.witness(
                     pinned,
@@ -145,6 +167,7 @@ impl Evidence {
             }
         }
         self.views.extend(own);
+        Ok(())
     }
 
     /// The finished reading that answered `value`, unless it took in more
@@ -164,6 +187,7 @@ impl Evidence {
             value: Arc::new(value),
             reads: Arc::new(std::mem::take(&mut self.session).finish()),
             witnesses: self.witnesses.clone(),
+            deadline_rows: self.deadline_rows.clone(),
             inputs: self.inputs.clone(),
             demand,
             demands: Demands::Named(self.demands.clone()),

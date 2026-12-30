@@ -138,9 +138,14 @@ pub(crate) fn run_reading<E>(
     call: QueryCall<'_>,
 ) -> Result<(QueryPage<E>, (PageRead, Vec<SchemaAspectId>)), Error> {
     again(|| {
-        let matcher = Matcher::new(pinned, call.decl, &call.params)?;
-        pinned.release_after(&matcher.view, || {
+        let mut matcher = Matcher::new(pinned, call.decl, &call.params)?;
+        let view = matcher.view.clone();
+        if let Some(candidates) = view.for_candidates() {
+            matcher.view = candidates.into();
+        }
+        pinned.release_after(&view, || {
             let (page, read) = page(pinned, &call, &matcher)?;
+            view.collect_selected(page.rows().iter().map(DisclosedEntity::entity))?;
             Ok((page, (read, matcher.aspects()?)))
         })
     })

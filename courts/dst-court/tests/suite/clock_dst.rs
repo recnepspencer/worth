@@ -9,8 +9,10 @@
 //! nor, across a crash, earlier than the last instant a durable write
 //! carried, so a lapsed grant or elevation never resurrects; the reader sees the sealed item exactly
 //! while some grant or elevation the model installed is unexpired at that
-//! clock, through a fresh read and a fresh pin alike; and a delayed write
-//! lands exactly when its grant still stood at the fence.
+//! clock, through a fresh read and a fresh pin alike. While the wall is
+//! below the durable floor, elevations and delayed writes must refuse
+//! with REL_TIME_UNAVAILABLE. Otherwise a delayed write lands exactly
+//! when its grant still stood at the fence.
 //!
 //! The home latches what it observed in memory while open, and durably
 //! only with a write, a checkpoint or a clean close: reads write nothing.
@@ -48,11 +50,19 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
     for step in 0..steps {
         let op = Op::draw(&mut rng);
         trace.op(step, op);
-        let applied = ops::apply(&mut world, op, step)
-            .unwrap_or_else(|error| panic!("{op} refused: {}", error.spec().code));
+        // Delayed first durably installs a one-second grant at the
+        // observed instant, even when the subsequent write is refused.
+        if matches!(op, Op::Delayed { .. }) {
+            durable = observed;
+        }
+        let result = ops::apply(&mut world, op, step);
+        // A late write advances the wall inside its transaction. Judge
+        // rollback at the fence, after that advance.
+        let wall = world.clock.now_micros();
+        let rolled_back = wall < durable;
         let now = world.now();
         trace.note(format!(
-            "home clock {now}, observed {observed}, durable {durable}"
+            "wall {wall}, home clock {now}, observed {observed}, durable {durable}"
         ));
         let floor = match op {
             Op::Restart { crash: true, .. } => durable,
@@ -63,37 +73,27 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
             "monotone authority clock: {op} took the home clock from {floor} back to {now}"
         );
         observed = now;
-        match (op, &applied) {
-            (
-                Op::Grant { .. }
-                | Op::Elevate { .. }
-                | Op::Write
-                | Op::Restart { crash: false, .. },
-                _,
-            ) => {
+        let applied = if rolled_back && matches!(op, Op::Delayed { .. } | Op::Elevate { .. }) {
+            let Err(error) = result else {
+                panic!("{op} did not refuse below the covered clock floor");
+            };
+            assert_eq!(error.spec().code, "REL_TIME_UNAVAILABLE", "{op}");
+            Applied::Nothing
+        } else {
+            result.unwrap_or_else(|error| panic!("{op} refused: {}", error.spec().code))
+        };
+        match applied {
+            Applied::Until(until) => {
+                windows.push(until);
                 durable = now;
             }
-            (
-                _,
-                Applied::Delayed {
-                    landed,
-                    before,
-                    after,
-                    ..
-                },
-            ) => {
-                durable = if *landed { *after } else { *before };
-            }
-            _ => {}
-        }
-        match applied {
-            Applied::Until(until) => windows.push(until),
             Applied::Delayed {
                 late,
                 landed,
                 before,
                 after,
             } => {
+                durable = if landed { after } else { before };
                 // Granted for one second from `before`; nothing moves the
                 // clock after the write's own step, so `after` is the
                 // instant its fence decided at.
@@ -108,6 +108,9 @@ fn simulate(seed: u64, steps: usize, trace: &mut Trace) {
                     landed || late,
                     "a write whose grant stood at its fence was refused"
                 );
+            }
+            Applied::Nothing if matches!(op, Op::Write | Op::Restart { crash: false, .. }) => {
+                durable = now;
             }
             Applied::Nothing => {}
         }

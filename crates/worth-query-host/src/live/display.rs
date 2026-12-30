@@ -2,6 +2,9 @@
 //! acceptance pays its debt. A dropped offer keeps both its pin and time.
 use std::sync::Arc;
 
+use crate::home::Fenced;
+use crate::PreviewSnapshot;
+use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
 use worth_relational::ExpectedHeadToken;
 use worth_value::Timestamp;
 
@@ -37,6 +40,37 @@ impl<P> Shown<P> {
     pub fn as_of(&self) -> Timestamp {
         self.as_of
     }
+    /// Reduce alternatives at this offer's sample. Only the selected row
+    /// contributes its deadline. Independent sibling reads remain armed.
+    pub fn select<E: WorthEntity>(
+        &self,
+        choose: impl FnOnce(&PreviewSnapshot<'_, P>, Timestamp) -> Result<Option<EntityRef<E>>, Error>,
+    ) -> Result<Option<EntityRef<E>>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        let candidates = self.fresh_pin()?;
+        let selected = choose(&PreviewSnapshot::lend(&candidates), self.as_of)?;
+        if let Some(row) = selected {
+            self.pin.view(row)?;
+        }
+        Ok(selected)
+    }
+
+    fn fresh_pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+        let pinned = self.pin.pinned()?;
+        let (posture, view) = pinned.disclosed()?;
+        let fenced = Fenced {
+            posture,
+            view: view.for_display(self.as_of),
+        };
+        Ok(PinnedSnapshot::from_view(
+            &pinned.core,
+            fenced,
+            pinned.reader,
+        ))
+    }
+
     pub fn view(&self) -> &ViewKey {
         &self.view
     }
@@ -178,8 +212,9 @@ impl<P> LiveDisplay<P> {
     fn sample(&self, as_of: Timestamp) -> Result<Shown<P>, Error> {
         let core = self.changes.cursor.core();
         let reader = self.changes.cursor.reader();
-        let view = core.open_view(self.changes.cursor.branch(), reader, None)?;
+        let mut view = core.open_view(self.changes.cursor.branch(), reader, None)?;
         let (head, _) = core.release_through(&view.view, || view.view.branch_head())?;
+        view.view = view.view.for_display(as_of);
         Ok(Shown {
             head,
             pin: PinnedSnapshot::from_view(core, view, reader),
@@ -201,7 +236,14 @@ impl<P> LiveDisplay<P> {
             return Ok(DisplayFrame::Quiet);
         }
         let shown = match &self.offered {
-            Some(prior) => prior.clone(),
+            // A dropped sibling batch must not donate its losing deadlines
+            // to a retry. Retain the exact offered identity and sample.
+            Some(prior) => Arc::new(Shown {
+                head: prior.head,
+                pin: prior.fresh_pin()?,
+                as_of: prior.as_of,
+                view: prior.view.clone(),
+            }),
             None => Arc::new(self.sample(now)?),
         };
         let change = match self.shown() {
@@ -217,21 +259,23 @@ impl<P> LiveDisplay<P> {
     }
 
     /// Install only the exact state read, with the earliest sibling deadline.
-    pub fn accept(&mut self, offer: Offer<P>, until: Option<Timestamp>) -> Result<Accepted, Error> {
+    pub fn accept(&mut self, offer: Offer<P>) -> Result<Accepted, Error> {
         if self.withdrawn()? {
             return Ok(Accepted::Withdrawn);
         }
         if !self
             .offered
             .as_ref()
-            .is_some_and(|s| Arc::ptr_eq(s, &offer.shown))
+            .is_some_and(|s| s.view == offer.shown.view)
         {
             return Ok(Accepted::Superseded);
         }
+        let pinned = offer.shown.pin.pinned()?;
+        let until = pinned.origin().next_deadline()?;
         let deadline = until.into_iter().chain(self.deadline).min();
         // The cursor just invalidated any disclosed supersession. A later
         // commit remains queued for the next poll, even after delivered().
-        match offer.shown.pin.pinned()?.release_offer(deadline) {
+        match pinned.release_offer(deadline) {
             Ok(()) => {}
             Err(Error::ReleaseUnavailable) => {
                 if self.withdrawn()? {

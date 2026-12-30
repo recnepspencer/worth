@@ -49,6 +49,7 @@ pub(super) struct Batch {
     pub(super) reply: super::provider::ReplyExpiry,
     /// Whether `steps` begins with the open's deferred incarnation.
     opening: bool,
+    floor: i64,
 }
 impl Batch {
     pub(super) fn new(home: &Home, writer: &Writer, maintenance: bool) -> Result<Self, Error> {
@@ -69,6 +70,7 @@ impl Batch {
             maintenance,
             reply: Default::default(),
             opening: false,
+            floor: i64::MIN,
         };
         if writer.opening.is_some() {
             batch.open(home)?;
@@ -95,7 +97,8 @@ impl Batch {
         let at = self.next(home)?;
         let mut next = (*self.root).clone();
         splice(&mut next, &mut prepared.staged, at)?;
-        let bytes = prepared.log.finish(home.shared.clock.maintenance_floor())?;
+        self.floor = home.shared.clock.maintenance_floor();
+        let bytes = prepared.log.finish(self.floor)?;
         self.push(
             home,
             prepared.staged,
@@ -135,8 +138,9 @@ impl Batch {
         // The decision point. Release all revision locks before any I/O.
         let clock = home.check_publication_time(
             action,
-            &self.root,
+            (&self.root, &next),
             &prepared.validity,
+            &self.reply,
             self.maintenance,
             prepared.staged.touches_home(),
         )?;
@@ -187,6 +191,7 @@ impl Batch {
             (next, at),
             (bytes, prepared.named),
         )?;
+        self.floor = clock;
         Ok(Some(Change {
             head,
             at,
@@ -350,6 +355,9 @@ impl Batch {
                 )));
             }
         };
+        // The accepted WAL prefix is now binding for subsequent writers.
+        // Its final record carries the greatest sample of this cut.
+        home.shared.clock.cover(self.floor);
         // The incarnation holds its LSN now. No later cut repeats it.
         writer.opening = None;
         let sync = self

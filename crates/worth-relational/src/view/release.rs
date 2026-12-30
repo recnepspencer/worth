@@ -76,10 +76,14 @@ impl ReadView {
         if self.observed.is_none() {
             return self.clone();
         }
-        Arc::new(Self {
-            observed: Some(Arc::default()),
+        Arc::new(self.separate_answer())
+    }
+
+    pub(super) fn separate_answer(&self) -> Self {
+        Self {
+            observed: self.observed.as_ref().map(|_| Arc::default()),
             ..self.share()
-        })
+        }
     }
 
     /// A hidden crossing may make validation reread visible partners.
@@ -88,6 +92,8 @@ impl ReadView {
     pub(crate) fn for_validation(&self) -> Self {
         Self {
             disclosed: Arc::default(),
+            deadlines: None,
+            deadline_rows: None,
             ..self.share()
         }
     }

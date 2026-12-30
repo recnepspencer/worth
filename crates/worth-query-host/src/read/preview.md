@@ -1,4 +1,7 @@
-The settled head lent by [`Session::preview_act`](crate::Session::preview_act)
+A borrowed read of a single snapshot. During [selection](crate::Shown::select)
+it shows the offered commit for comparing alternatives at the display sample.
+
+For writes it shows the settled head lent by [`Session::preview_act`](crate::Session::preview_act)
 or [`MergeReview::with_candidate`](crate::MergeReview::with_candidate) for
 the call alone. That head was never published: it reads as a
 [`PinnedSnapshot`] does, yet it is no snapshot of the home. It cannot be

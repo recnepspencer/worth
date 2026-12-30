@@ -1,0 +1,11 @@
+use worth_relational::Error;
+use worth_value::Timestamp;
+
+// Even the parent of the clock module cannot manufacture a sample.
+#[path = "../../../../worth-home/src/clock.rs"]
+mod clock;
+
+fn main() {
+    let wall = Timestamp::from_unix_micros(10);
+    let _ = clock::Accepted { at: wall, below_floor: false };
+}

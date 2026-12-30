@@ -81,11 +81,23 @@ pub struct GateDecl {
     follows: Vec<InvariantFollow>,
     bypass: Bypass,
     prepare: GatePrepare,
+    current: bool,
     check: GateCheck,
     reasons: &'static [&'static str],
 }
 
 impl GateDecl {
+    /// The built-in current gate observes time only when a deadline stands.
+    /// Other callbacks and scope selectors may consult the clock unconditionally.
+    pub fn current(mut self) -> Self {
+        self.current = true;
+        self
+    }
+
+    pub fn is_current(&self) -> bool {
+        self.current
+    }
+
     pub fn table(&self) -> TableId {
         self.table
     }
@@ -130,6 +142,7 @@ impl GateDecl {
             follows: Vec::new(),
             bypass: Bypass::Never,
             prepare: Arc::new(prepare),
+            current: false,
             check: Arc::new(check),
             reasons: &[],
         }

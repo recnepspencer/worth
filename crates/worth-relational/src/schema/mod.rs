@@ -66,6 +66,7 @@ struct Catalog {
     profile_binding: Option<[u8; 32]>,
     tables: BTreeSet<TableId>,
     authored_witnesses: BTreeSet<TableId>,
+    deadlines: BTreeMap<TableId, SchemaAspectId>,
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
     identified_by_aspect: BTreeMap<SchemaAspectId, u32>,
@@ -143,6 +144,10 @@ impl Schema {
     /// Every declared aspect, in id order.
     pub(crate) fn aspect_ids(&self) -> impl Iterator<Item = SchemaAspectId> + '_ {
         self.0.aspects.keys().copied()
+    }
+
+    pub(crate) fn deadlines(&self) -> &BTreeMap<TableId, SchemaAspectId> {
+        &self.0.deadlines
     }
 
     pub(crate) fn has_table(&self, table: TableId) -> bool {
@@ -256,6 +261,12 @@ impl SchemaBuilder {
     /// Bind the host's checked program name. Direct schemas default to unnamed.
     pub fn program_name(mut self, name: &'static str) -> Self {
         self.0.program_name = Some(name);
+        self
+    }
+
+    /// Register the single-field timestamp aspect whose disclosure carries validity.
+    pub fn valid_until(mut self, table: TableId, aspect: SchemaAspectId) -> Self {
+        self.0.deadlines.insert(table, aspect);
         self
     }
 

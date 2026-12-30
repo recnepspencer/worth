@@ -17,7 +17,7 @@ is one coalesced drain. extra records disclosed movement outside those inputs
 token without changing any observations. A rights identity includes branch,
 reader and visible authority. Crossing it ends the accepted interval.
 The iff concerns ordinary polls of an accepted display, excluding explicit
-renewal and initial/reset offers. The caller supplies the minimum deadline,
+renewal and initial/reset offers. The offer collects the earliest future disclosed deadline. The caller
 installs only after successful acceptance and keys jobs by the exact view.
 The job projection composes StoppedAttempt with LatestJob's ticket contract.
 Unmodeled Rust paths: scheduling between polls, callback honesty, memo storage,
@@ -27,7 +27,20 @@ A later commit remains for the next drain. The publication function models
 installation of settled outputs on a fixed base, including its token.
 LiveSettled may mutate held state before Demand::poll's
 late checked_wake error. The display never invokes Demand or LiveSettled.
+Deadline assumptions and mechanical link: collect models ReadView::collect_deadline
+(crates/worth-relational/src/view/fields.rs) and deadline_meet
+(crates/worth-relational/src/kernel/deadline.rs).
+AuthorityExpiry.qnt's unchanged grants and fresh proof bound are summarized by
+authority. Home::check_publication_time (crates/worth-home/src/publish.rs) samples
+AuthorityClock (crates/worth-home/src/clock.rs) after draft reliance.
+Observations::check_fresh (crates/worth-relational/src/commit/observations.rs) checks the bound.
+Time is translated to nonnegative offsets. The draft sample summarizes the
+open's latest reading. WAL recovery supplies floor. Clock hardware, logging,
+and selection criteria are outside this model. The deadline vector exercises
+equality, hidden cells, late publication and rollback mutants.
 Rust witnesses:
+  crates/worth-query-host/tests/suite/valid_until.rs::deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery
+  crates/worth-home/tests/suite/quint_traces/authority_expiry.rs::a_request_lands_only_on_a_right_in_force_when_it_is_published
   crates/worth-query-host/tests/suite/live_frames.rs::supplier_accepts_the_same_frame_across_a_hidden_commit
   crates/worth-query-host/tests/suite/live_frames.rs::row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings
   crates/worth-query-host/tests/suite/live_frames.rs::edge_only_commit_changes_the_neighbor_producer
@@ -498,5 +511,76 @@ theorem skipped_witness :
     (prior {} [⟨{commit := 9}, true, false⟩]).last.commit = 0 ∧
     poll {} [⟨{version := 2}, true, false⟩] 0 none = .offered ∧
     poll {} [⟨{commit := 2}, false, false⟩] 0 none = .quiet := by decide
+
+/-- Offsets from the first display sample. Visibility includes both the
+row and field verdict. A reduction contributes only its selected readout. -/
+def collect (now : Nat) : List (Bool × Nat) → Option Nat
+  | [] => none
+  | (shown, t) :: rest =>
+    let later := collect now rest
+    if shown && decide (now < t) then some (min t (later.getD t)) else later
+
+theorem hidden_deadline_is_quiet (now t : Nat) (xs : List (Bool × Nat)) :
+    collect now ((false, t) :: xs) = collect now xs := by
+  simp [collect]
+
+theorem wake_is_after_now (now : Nat) (xs : List (Bool × Nat)) :
+    ∀ t ∈ collect now xs, now < t := by
+  induction xs with
+  | nil => simp [collect]
+  | cons x xs ih =>
+    rcases x with ⟨shown, t⟩
+    rw [collect]
+    by_cases h : shown && decide (now < t)
+    · have ht : now < t := by simpa using (Bool.and_eq_true_iff.mp h).2
+      simp only [h, ↓reduceIte]
+      cases e : collect now xs with
+      | none => simp [ht]
+      | some b =>
+        have hb := ih b (by simp [e])
+        simp <;> omega
+    · simpa [h] using ih
+
+theorem deadlineMin (now bound : Nat) (xs : List (Bool × Nat)) :
+    (collect now xs).any (· ≤ bound) = true ↔
+    ∃ t, (true, t) ∈ xs ∧ now < t ∧ t ≤ bound := by
+  induction xs with
+  | nil => simp [collect]
+  | cons x xs ih =>
+    rcases x with ⟨shown, t⟩
+    have step : (∃ u, (true, u) ∈ (shown, t) :: xs ∧ now < u ∧ u ≤ bound) ↔
+        (shown = true ∧ now < t ∧ t ≤ bound) ∨ (collect now xs).any (· ≤ bound) = true := by
+      rw [ih]
+      simp only [List.mem_cons, Prod.mk.injEq, or_and_right, exists_or]
+      grind
+    rw [step, collect]
+    cases shown <;> cases collect now xs <;> by_cases h : now < t <;>
+      simp [h] <;> omega
+
+/-- AuthorityExpiry.lands supplies the exclusive authority boundary.
+The same writer sample must also clear the draft's relied deadline. -/
+def lands (draft wall floor authority deadline : Nat) : Bool :=
+  decide (draft < deadline ∧ floor ≤ wall ∧ max draft wall < authority ∧
+    max draft wall < deadline)
+
+theorem clockFloor (draft wall floor authority deadline : Nat) (rolledBack : wall < floor) :
+    lands draft wall floor authority deadline = false := by
+  simp [lands, Nat.not_le.mpr rolledBack]
+
+theorem relied_deadline_binds_the_seal (draft wall floor authority deadline : Nat)
+    (ok : lands draft wall floor authority deadline = true) :
+    floor ≤ wall ∧ max draft wall < min authority deadline := by
+  simp [lands] at ok
+  omega
+
+def deadlineVector : List Nat := [2, 0, 0, 1, 0, 0, 0, 0]
+
+def deadlineTrace : List Nat :=
+  [(collect 0 [(true, 4), (true, 2)]).getD 0,
+   (collect 2 [(true, 2)]).getD 0, (collect 0 [(false, 1)]).getD 0,
+   (lands 1 1 0 9 2).toNat, (lands 2 2 0 9 2).toNat, (lands 3 3 0 9 2).toNat,
+   (lands 1 2 0 9 2).toNat, (lands 1 0 1 9 2).toNat]
+
+theorem deadlines_conform : deadlineTrace = deadlineVector := by decide
 
 end ShownSnapshot

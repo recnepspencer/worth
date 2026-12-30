@@ -211,6 +211,11 @@ pub(super) fn compare(
     old: &ReadView,
     selection: &ReadsToCompare,
 ) -> Result<bool, Error> {
+    let validation = disclosure.view.for_candidates().map(|view| MemoDisclosure {
+        posture: disclosure.posture,
+        view: Arc::new(view),
+    });
+    let disclosure = validation.as_ref().unwrap_or(disclosure);
     let reads = recorded.reads();
     let page = pinned.core.config.engine.memo_policy().diff_page_size();
     let mut columns = Columns::default();

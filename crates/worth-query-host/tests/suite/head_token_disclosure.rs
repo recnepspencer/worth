@@ -82,7 +82,7 @@ fn a_refused_conditional_action_can_renew_a_silently_moved_token() {
     d.renew();
     let next = offered(&mut d);
     assert_eq!(*next.shown().head(), s.expected_head().unwrap());
-    assert_eq!(d.accept(next, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.accept(next).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
 
@@ -110,6 +110,6 @@ fn undo_at_a_silently_moved_head_refuses_until_the_display_renews() {
     display.renew();
     let next = offered(&mut display);
     assert_eq!(*next.shown().head(), moved);
-    assert_eq!(display.accept(next, None).unwrap(), Accepted::Shown);
+    assert_eq!(display.accept(next).unwrap(), Accepted::Shown);
     assert_eq!(*display.shown().unwrap().head(), moved);
 }
