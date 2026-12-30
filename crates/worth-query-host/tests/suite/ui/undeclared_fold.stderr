@@ -1,21 +1,3 @@
-error[E0308]: mismatched types
-  --> tests/suite/ui/undeclared_fold.rs:22:22
-   |
-22 |         ExactSum::of(node.mass)
-   |         ------------ ^^^^^^^^^ expected `i64`, found `u64`
-   |         |
-   |         arguments to this function are incorrect
-   |
-note: associated function defined here
-  --> $WORKSPACE/crates/worth-value/src/summary.rs
-   |
-   |     pub fn of(amount: i64) -> Self {
-   |            ^^
-help: you can convert a `u64` to an `i64` and panic if the converted value doesn't fit
-   |
-22 |         ExactSum::of(node.mass.try_into().unwrap())
-   |                               ++++++++++++++++++++
-
 error[E0277]: declare folds(Weight) on Loose
   --> tests/suite/ui/undeclared_fold.rs:42:15
    |

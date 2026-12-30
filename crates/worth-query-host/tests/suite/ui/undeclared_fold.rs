@@ -7,7 +7,7 @@ use worth_query_host::Confined;
 #[derive(WorthSchema)]
 #[worth(entity = "frame.part")]
 pub struct Part {
-    pub mass: u64,
+    pub mass: i64,
 }
 
 #[derive(WorthSchema)]

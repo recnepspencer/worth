@@ -38,7 +38,7 @@ desk built this way; section 11 walks through it.
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
     Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
-    WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    NoRefusal, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -451,8 +451,17 @@ pub struct Plan {}
 #[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
+#[derive(Clone, WorthBinaryValue)]
+#[worth(namespace = "pm.task_selection")]
+#[repr(u8)]
+pub enum TaskSelection {
+    AllVisible = 1,
+}
+impl WorthQuestion for TaskSelection {}
+
 #[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, output = u64, reads(Task::NUMBER))]
+#[worth(producer = "pm.task_count", evaluation = fresh, question = TaskSelection,
+        output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
 #[derive(WorthBranch)]
@@ -472,7 +481,19 @@ worth_program! {
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
+
+fn count_tasks(
+    reads: &worth_query_host::Confined<'_, Planner, TaskCount>,
+    selection: &TaskSelection,
+) -> Result<u64, worth_query_host::Demanded<NoRefusal>> {
+    match selection {
+        TaskSelection::AllVisible => Ok(reads.query_all(Tasks)?.len() as u64),
+    }
+}
 ```
+
+Install `count_tasks` once on each builder that opens `Planner`. A reader
+can then call `pin.ask::<TaskCount>(&TaskSelection::AllVisible)?`.
 
 **Programs across crates.** Give each domain a part, an installer and a
 small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
@@ -691,6 +712,7 @@ impl WorthRule for ProjectCap {
 
 let cap = Arc::new(tenant.task_cap);
 let (home, _) = Home::<Planner>::builder(media, config)
+    .recipe::<TaskCount>(count_tasks)
     .bind_invariant::<ProjectCap>(move |_, tasks| match tasks.iter().count() > *cap {
         true => Err(Violation::new("project over its task cap")),
         false => Ok(()),
@@ -808,7 +830,9 @@ use worth_query_host::{
 
 let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
 let config = HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([7; 32]));
-let (home, _report) = Home::<Planner>::open(RamMedia::new(&RamDisk::new()), config)?;
+let (home, _report) = Home::<Planner>::builder(RamMedia::new(&RamDisk::new()), config)
+    .recipe::<TaskCount>(count_tasks)
+    .open()?;
 
 let governance = home.governance();
 let ada = governance.register_principal(b"ada")?;
@@ -3268,7 +3292,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   ```rust
   #[derive(WorthProducer)]
-  #[worth(producer = "bank.price", evaluation = fresh, output = u64,
+  #[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Property>, output = u64,
           reads(Property::SIZE), memo(Property::SIZE))]
   pub struct Price;
 
@@ -3280,14 +3304,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       #[worth(answer)] pub value: Option<u64>,
   }
 
-  impl AnswerQuestion<Bank> for Price {
-      type Subject = Property;
-
-      fn evaluate(r: &Confined<'_, Bank>, lot: EntityRef<Property>) -> Result<u64, Error> {
-          let size = r.field(lot, Property::SIZE)?.present().ok_or(Error::NotFound(lot.id()))?;
+  let (home, _) = Home::<Bank>::builder(media, config)
+      .recipe::<Price>(|reads, lot| {
+          let size = reads.field(*lot, Property::SIZE)?.present()
+              .ok_or(Error::NotFound(lot.id()))?;
           Ok(2 * size)
-      }
-  }
+      })
+      .open()?;
   ```
 
   Register both entities and the producer in the program. Declare
@@ -3320,6 +3343,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   as `Standing::Open` until somebody supplies the value:
 
   ```rust
+  #[derive(WorthProducer)]
+  #[worth(producer = "floor.inspect", evaluation = fresh, question = EntityRef<Part>,
+          output = u64, refusal = Refused, reads(Part::SIZE), memo(Part::SIZE))]
+  pub struct Inspect;
+
   #[derive(WorthSchema)]
   #[worth(entity = "floor.inspection", answers = Inspect)]
   pub struct Inspection {
@@ -3328,7 +3356,12 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       #[worth(answer = person)] pub measured: Option<u64>,
   }
 
-  let home = Home::<Floor>::builder(media, config)
+  let (home, _) = Home::<Floor>::builder(media, config)
+      .recipe::<Inspect>(|reads, part| {
+          let size = reads.field(*part, Part::SIZE)?.present()
+              .ok_or(Error::NotFound(part.id()))?;
+          Ok(size)
+      })
       .admit_answer::<Inspection>(|asked, measured, _parts, work| {
           work.charge(1, ChargedBytes::new(0))?;
           if measured > asked {
@@ -4758,7 +4791,8 @@ durable ledger below for provider operations that must survive restart.
   let report = check_provider(
       &bench,
       run, // new for each run if the provider remembers keys
-      |media, config| Ok(Home::<Planner>::open(media, config)?.0),
+      |media, config| Ok(Home::<Planner>::builder(media, config)
+          .recipe::<TaskCount>(count_tasks).open()?.0),
       |home, number| enqueue_notice(home, number),
   )?;
   assert!(report.conforms(), "{:?}", report.findings);
