@@ -216,6 +216,10 @@ impl Pending {
         tx.rows.delete(writer.with_item(child))
     }
 
+    pub(in crate::commit) fn has_unclaimed(&self) -> bool {
+        !self.unclaimed.is_empty()
+    }
+
     /// Sweep authored links only for final departures. Keep reclaimable
     /// rows and their linked neighbors together until the pool settles.
     pub(in crate::commit) fn sweep(

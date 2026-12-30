@@ -1,0 +1,265 @@
+//! A standing ranked key can change hands after a same-rank prerequisite.
+//! Frozen rows that refer to it can themselves have authored links.
+use super::claim_transfer::{NewStud, Stud, Studs};
+use super::*;
+use worth_query_host::Error;
+
+#[derive(WorthSchema)]
+#[worth(entity="assembly.member",disclosed_with=Frame,via=frame)]
+pub struct Member {
+    pub frame: EntityRef<Frame>,
+    pub position: u64,
+    pub bias: u64,
+}
+
+#[derive(WorthProducer)]
+#[worth(producer="assembly.scout",evaluation=fresh,output=u64,reads(Member,Tag),
+    required,emits(Tag),rank=Member::POSITION,owner=Member::FRAME)]
+pub struct Scout;
+
+#[derive(WorthProducer)]
+#[worth(producer="assembly.scouted_layout",evaluation=fresh,output=u64,reads(Member,Tag,Stud),
+    required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+pub struct ScoutedLayout;
+
+#[derive(WorthAction)]
+#[worth(action = "assembly.edit", writes(Frame, Member))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Scouted;
+    name:"assembly.scouted",
+    entities:[Frame,Member,Stud,Tag],
+    indexes:[Sizes],
+    actions:[Edit],
+    producers:[Scout,ScoutedLayout],
+    queries:[Studs,Tags],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+fn member(frame: EntityRef<Frame>, position: u64) -> Member {
+    Member {
+        frame,
+        position,
+        bias: 0,
+    }
+}
+
+#[test]
+fn a_same_rank_prerequisite_can_wake_the_holder_to_release_its_key() {
+    scout_tag(4);
+}
+
+#[test]
+fn a_contest_remains_when_the_same_rank_prerequisite_misses() {
+    scout_tag(5);
+}
+
+fn scout_tag(length: u64) {
+    let trace = Arc::new(Mutex::new(Vec::new()));
+    let scouting = trace.clone();
+    let layouts = trace.clone();
+    let home = Home::<Scouted>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Scout, Member>(move |r, id, rows| {
+            if r.field(id, Member::POSITION)? == 1 {
+                let length = r.field(id, Member::BIAS)?;
+                scouting.lock().unwrap().push(("scout", length));
+                if length != 0 {
+                    rows.put(
+                        PlanKey::word("tag"),
+                        NewTag {
+                            key: text("tag"),
+                            length,
+                        },
+                    )?;
+                }
+            }
+            Ok(0)
+        })
+        .produce_rows::<ScoutedLayout, Member>(move |r, id, rows| {
+            let position = r.field(id, Member::POSITION)?;
+            layouts.lock().unwrap().push(("layout", position));
+            let claims = if position == 0 {
+                r.field(id, Member::BIAS)? != 0
+            } else {
+                let frame = r.field(id, Member::FRAME)?;
+                r.probe_owned::<Sizes>(frame, &at_length(4))?.is_empty()
+            };
+            if claims {
+                rows.put(PlanKey::word("s"), NewStud { position })?;
+            }
+            Ok(position)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let ((first, second), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            Ok((d.insert(member(frame, 0))?, d.insert(member(frame, 1))?))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let holder = || {
+        let pin = s.pin().unwrap();
+        let studs = pin.query(Studs).unwrap();
+        assert_eq!(studs.rows().len(), 1);
+        pin.get(studs.rows()[0].id().unwrap())
+            .unwrap()
+            .unwrap()
+            .position
+    };
+    assert_eq!(holder(), 1);
+    let head = s.pin().unwrap().commit();
+    trace.lock().unwrap().clear();
+    let result = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(first, Member::BIAS, 1)?;
+            d.set(second, Member::BIAS, length)
+        })
+        .and_then(Acted::executed);
+    let mut events = trace.lock().unwrap();
+    events.dedup();
+    if length == 4 {
+        result.unwrap();
+        assert_eq!(holder(), 0);
+        assert_eq!(*events, [("layout", 0), ("scout", 4), ("layout", 1)]);
+    } else {
+        assert!(
+            matches!(result,Err(Error::ContestedKey{row:"assembly.stud",subject}) if subject==first.id())
+        );
+        assert_eq!(s.pin().unwrap().commit(), head);
+        assert_eq!(holder(), 1);
+        assert_eq!(*events, [("layout", 0), ("scout", 5)]);
+    }
+}
+
+#[derive(WorthSchema)]
+#[worth(entity="assembly.note",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
+pub struct Note {
+    pub frame: EntityRef<Frame>,
+    pub number: u64,
+    #[worth(link=About)]
+    pub stud: EntityRef<Stud>,
+}
+
+#[derive(WorthSchema)]
+#[worth(relation="assembly.about",from=Note,to=Stud,max_out=1,on_delete=block)]
+pub struct About;
+
+#[derive(WorthSchema)]
+#[worth(relation="assembly.bookmark",from=Frame,to=Note,on_delete=detach)]
+pub struct Bookmark;
+
+#[derive(WorthQuery)]
+#[worth(query="assembly.notes",from=Note,public,order_by(number))]
+pub struct Notes;
+
+#[derive(WorthProducer)]
+#[worth(producer="assembly.layout",evaluation=fresh,output=u64,reads(Member),
+    required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+pub struct Layout;
+
+#[derive(WorthProducer)]
+#[worth(producer="assembly.annotate",evaluation=fresh,output=u64,reads(Frame),
+    required,emits(Note),targets(Stud))]
+pub struct Annotate;
+
+#[derive(WorthAction)]
+#[worth(action = "assembly.mark", writes(Frame, Member, Bookmark))]
+pub struct Mark {}
+
+worth_program! {
+    pub struct Annotated;
+    name:"assembly.annotated",
+    entities:[Frame,Member,Stud,Note],
+    relations:[About,Bookmark],
+    actions:[Mark],
+    producers:[Layout,Annotate],
+    queries:[Notes,Studs],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn withdrawing_a_frozen_referrer_detaches_its_authored_link() {
+    withdraw(false);
+}
+
+#[test]
+fn a_departure_at_final_close_detaches_even_when_the_target_is_republished() {
+    withdraw(true);
+}
+
+fn withdraw(republish: bool) {
+    let home = Home::<Annotated>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Layout, Member>(|r, id, rows| {
+            let position = r.field(id, Member::BIAS)?;
+            rows.put(PlanKey::word("s"), NewStud { position })?;
+            Ok(position)
+        })
+        .produce_rows::<Annotate, Frame>(|r, id, rows| {
+            let revision = r.field(id, Frame::REVISION)?;
+            for (key, number) in [("n1", 1), ("n2", 2)] {
+                if number > revision {
+                    let stud = rows.target::<Stud>(PlanKey::word("s"))?.into();
+                    rows.put(PlanKey::word(key), NewNote { number, stud })?;
+                }
+            }
+            Ok(revision)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let ((frame, subject), _) = s
+        .act::<Mark, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            Ok((frame, d.insert(member(frame, 0))?))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = s.pin().unwrap();
+    let notes = pin.query(Notes).unwrap();
+    assert_eq!(notes.rows().len(), 2);
+    let first = notes.rows()[0].id().unwrap();
+    let second = notes.rows()[1].id().unwrap();
+    let stud = pin.query(Studs).unwrap().rows()[0].id().unwrap();
+    s.act::<Mark, _>(Run::Fresh, who, None, |d| {
+        d.relate::<Bookmark>(frame, first)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let marked = || {
+        s.pin()
+            .unwrap()
+            .neighbors::<Bookmark>(frame, 2)
+            .unwrap()
+            .rows()
+            .map(|row| row.id().unwrap())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(marked(), [first]);
+    s.act::<Mark, _>(Run::Fresh, who, None, |d| {
+        if republish {
+            d.set(subject, Member::BIAS, 1)?;
+        }
+        d.set(frame, Frame::REVISION, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    assert!(marked().is_empty());
+    let after = s.pin().unwrap();
+    let notes = after.query(Notes).unwrap();
+    assert_eq!(notes.rows().len(), 1);
+    assert_eq!(notes.rows()[0].id().unwrap(), second);
+    assert_eq!(after.get(second).unwrap().unwrap().stud, stud);
+    assert_eq!(
+        after.get(stud).unwrap().unwrap().position,
+        u64::from(republish)
+    );
+}

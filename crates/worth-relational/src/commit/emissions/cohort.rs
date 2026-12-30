@@ -5,6 +5,7 @@ use super::{
     erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
+use crate::derived::wave::OrderKey;
 use crate::kernel::{admit_references, ReferenceAdmission};
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
 use crate::schema::EmittedEndpoint;
@@ -77,7 +78,7 @@ impl Cohort {
         tx: &mut Tx,
         work: &Work,
         boundary: &Boundary,
-        earliest: &BTreeMap<u64, u64>,
+        earliest: &BTreeMap<u64, OrderKey>,
         writers: &mut BTreeSet<(PoolKey, EntityId)>,
     ) -> Result<(), Error> {
         let mut index = 0usize;
@@ -166,6 +167,12 @@ impl Cohort {
         // rank in the same pool can still give up an opening claim.
         let running =
             |writer: &RowKey, batch: &Batch| boundary.keeps((writer.aspect(), batch.owner));
+        let deferred: BTreeSet<_> = self
+            .ranked
+            .iter()
+            .filter(|(w, b)| running(w, b))
+            .map(|(w, b)| (w.aspect(), b.owner))
+            .collect();
         let closed = self.ranked.iter().filter(|(w, b)| !running(w, b));
         for (&writer, batch) in self.batches.iter().chain(closed) {
             for local in batch.rows.rows.keys() {
@@ -219,11 +226,13 @@ impl Cohort {
                         let output = schema
                             .emitter(table)
                             .ok_or(Error::Corrupt("missing reference producer"))?;
-                        // A ranked writer releases its values before its
-                        // address is final. Even a hit can still transfer.
+                        // A pending ranked proposal can transfer even a hit.
+                        // A stable hit needs no provisional wait, but a miss
+                        // must still allow the first round of name wakes.
                         let pool = (output, batch.owner);
-                        let held = schema.ranked_stage(output).is_some() && boundary.keeps(pool);
-                        let running = held || boundary.runs(pool);
+                        let ranked = schema.ranked_stage(output).is_some();
+                        let held = ranked && (boundary.runs(pool) || deferred.contains(&pool));
+                        let running = boundary.runs(pool) || ranked && boundary.keeps(pool);
                         let present = if held {
                             false
                         } else if arrivals.contains_key(&(batch.owner, table, &key)) {

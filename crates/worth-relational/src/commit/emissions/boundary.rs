@@ -81,9 +81,9 @@ impl Pending {
         for entry in state.settling(schema, rows, sees) {
             let (node, subject, decl) = entry?;
             if matches!(decl.order, Order::Ranked { .. }) {
-                let rank = state.item(schema, rows, node)?.0;
-                let first = earliest.entry(state.partition(node)?).or_insert(rank);
-                *first = (*first).min(rank);
+                let order = order_of(decl, state.item(schema, rows, node)?.0);
+                let first = earliest.entry(state.partition(node)?).or_insert(order);
+                *first = (*first).min(order);
             }
             if decl.emits.is_empty() {
                 continue;
@@ -117,15 +117,16 @@ impl Pending {
             let Some(at) = rows.placement(subject)? else {
                 continue;
             };
-            let Some(&rank) = earliest.get(&at.cluster) else {
+            let Some(&first) = earliest.get(&at.cluster) else {
                 continue;
             };
-            if rank >= crate::indexes::rank_of(schema, rows, subject)? {
+            let Some((number, decl)) = schema.producer(key.0) else {
+                continue;
+            };
+            // A prerequisite at this same rank can still fill a probe.
+            if first >= order_of(decl, crate::indexes::rank_of(schema, rows, subject)?) {
                 continue;
             }
-            let Some((number, _)) = schema.producer(key.0) else {
-                continue;
-            };
             // A cold holder may be outside this edit's cone, or loaded
             // only for its output. Neither proves it read no region.
             if let Some(node) = state.node_of(crate::derived::Target::root(number, subject)) {

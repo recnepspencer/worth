@@ -66,14 +66,20 @@ impl Stages<'_> {
         if self.pending(tx)? {
             return Ok(Some(true));
         }
-        self.advance(tx, |tx, _| {
+        let sweep = |tx: &mut Tx, names: &mut Pending| {
             names.sweep(tx, &last)?;
             tx.detach_unplaced()
-        })?;
+        };
+        self.advance(tx, |tx, _| sweep(tx, names))?;
         if self.pending(tx)? {
             return Ok(Some(false));
         }
         self.advance(tx, |tx, s| names.close(tx, &last, s.work))?;
+        // A frozen set waiting for a ranked claim can first withdraw
+        // rows in this close. Sweep those links before declaring idle.
+        if names.has_unclaimed() {
+            self.advance(tx, |tx, _| sweep(tx, names))?;
+        }
         Ok(self.pending(tx)?.then_some(true))
     }
 
