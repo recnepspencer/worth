@@ -26,6 +26,7 @@ mod suite {
     mod lean_vectors;
     mod marked_nodes;
     mod node_lifecycle;
+    mod observed_cutoff;
     mod paced_requests;
     mod paged_edge_vectors;
     mod parallel_waves;
@@ -48,7 +49,6 @@ mod suite {
     mod storage_faults;
     mod temporal_gates;
     mod tick_spans;
-    mod tolerance;
     mod wave_faults;
     mod wave_replay;
 }

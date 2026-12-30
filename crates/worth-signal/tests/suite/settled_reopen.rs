@@ -1,5 +1,4 @@
-//! Cold reopen of what a graph remembers beyond its reads: the anchor a
-//! tolerance band is measured from, an output cut off early, a history
+//! Cold reopen of projection stamps, an output cut off early, a history
 //! node's previous output, and an open `When` gate. Parts that would start
 //! a node clean when its graph could not have settled it are refused with
 //! nothing changed.
@@ -13,7 +12,7 @@ use worth_signal::{
 
 use crate::{serial, set_inputs};
 
-/// Inputs `level` and `gate`; `smooth` follows `level` within 5 and
+/// Inputs `level` and `gate`; `smooth` groups `level` by tens and
 /// `coarse` reads it; `sign` is the sign of `level` and
 /// `signed` reads it; `history` sums every `level` it saw; `gated` doubles
 /// `level` while `gate` is set. `runs` counts derived evaluations.
@@ -44,7 +43,7 @@ impl Ledger {
             Ok(*reads.get(level)?)
         });
         let smooth = graph
-            .add(smooth.within(|now: &i64, then: &i64| (now - then).abs() < 5))
+            .add(smooth.observed_by(|a, b| a.div_euclid(10) == b.div_euclid(10)))
             .expect("smooth");
         let run = tick();
         let coarse = graph
@@ -136,9 +135,7 @@ impl Ledger {
         self.runs()
     }
 
-    /// Commits that move every kind of remembered state: the first is
-    /// beyond tolerance of the anchor 5 but not of the last output 8, so a
-    /// reopen that lost the anchor would not move `smooth`'s tolerant stamp.
+    /// The first edit crosses a decade, moving both stamps.
     pub fn steps(&self) -> Vec<Vec<(NodeId, i64)>> {
         vec![
             vec![(self.level, 11)],
@@ -150,8 +147,7 @@ impl Ledger {
     }
 }
 
-/// A ledger settled at 5, then moved to 8 at revision 1: within tolerance,
-/// so `smooth` keeps its anchor 5 and `sign` cuts off.
+/// Moving from 5 to 8 changes only the exact value of smooth.
 pub fn exporting() -> (Graph<u64, i64>, Ledger) {
     let mut graph = Graph::new();
     let ledger = Ledger::declare(&mut graph);
@@ -164,7 +160,7 @@ pub fn exporting() -> (Graph<u64, i64>, Ledger) {
 }
 
 #[test]
-fn anchors_cutoffs_history_and_gates_survive_a_cold_reopen() {
+fn projection_cutoffs_history_and_gates_survive_a_cold_reopen() {
     let (mut live, ledger) = exporting();
     let parts = live.export_settled();
     assert_eq!(parts.nodes.len(), 8);
@@ -181,12 +177,12 @@ fn anchors_cutoffs_history_and_gates_survive_a_cold_reopen() {
         let runs = ledger.step(&mut live, seq, &writes);
         assert_eq!(reopened.step(&mut cold, seq, &writes), runs, "commit {seq}");
         assert_eq!(reopened.values(&cold), ledger.values(&live), "commit {seq}");
-        let tolerant = |graph: &Graph<u64, i64>, smooth| {
-            graph.explain(smooth).expect("explain").tolerant_changed_at
+        let observed = |graph: &Graph<u64, i64>, smooth| {
+            graph.explain(smooth).expect("explain").observed_changed_at
         };
         assert_eq!(
-            tolerant(&cold, reopened.smooth),
-            tolerant(&live, ledger.smooth),
+            observed(&cold, reopened.smooth),
+            observed(&live, ledger.smooth),
             "commit {seq}"
         );
     }
@@ -226,7 +222,7 @@ fn parts_no_graph_could_have_settled_are_refused_with_nothing_changed() {
                 let read = SettledRead::Node {
                     node: p.nodes[signed].node,
                     seen: p.nodes[signed].changed,
-                    tolerant: false,
+                    observed: false,
                 };
                 p.nodes[sign].reads = vec![read];
             }),

@@ -38,8 +38,7 @@ impl std::ops::Deref for Settled {
 pub struct Settlement {
     pub(super) value: Produced,
     pub(super) changed: Stamp,
-    pub(super) tolerant: Stamp,
-    pub(super) anchor: Option<Produced>,
+    pub(super) observed: Stamp,
     pub(super) reads: Vec<Read>,
     /// Dynamic child `(key, payload)` for keyed child targets; `None` for roots.
     pub(super) child: Option<(InlineBytes, InlineBytes)>,
@@ -236,8 +235,7 @@ impl DerivedState {
         Some(Settled(Arc::new(Settlement {
             value: node.value?.clone(),
             changed: node.changed,
-            tolerant: node.changed_beyond_tolerance,
-            anchor: node.anchor.cloned(),
+            observed: node.observed,
             reads,
             child: self.child_spec(node.node),
         })))
@@ -262,8 +260,7 @@ impl DerivedState {
             },
             value: Some(settled.value.clone()),
             changed: settled.changed,
-            changed_beyond_tolerance: settled.tolerant,
-            anchor: settled.anchor.clone(),
+            observed: settled.observed,
             reads,
         })
     }
@@ -275,8 +272,7 @@ impl Settled {
         Self(Arc::new(Settlement {
             value: self.value.clone(),
             changed: self.changed,
-            tolerant: self.tolerant,
-            anchor: self.anchor.clone(),
+            observed: self.observed,
             reads: Vec::new(),
             child: self.child.clone(),
         }))

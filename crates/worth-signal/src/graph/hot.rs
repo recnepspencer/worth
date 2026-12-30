@@ -1,5 +1,5 @@
 //! The per-node fields scheduling touches on every pass, kept apart from
-//! the cold slot (output, anchor, reads, gate and lifecycle metadata) in
+//! the cold slot (output, reads, gate and lifecycle metadata) in
 //! their own pages: verifying a read, pushing a change and ordering the
 //! frontier read only these small entries. Marks live beside them in their
 //! own verified pages.
@@ -10,18 +10,18 @@ use worth_ptree::RegionLaw;
 use crate::graph::bounds::{GraphKey, GraphRow, GraphStore, GraphValue};
 use crate::graph::Graph;
 
-/// When a node's output last changed: exactly, and beyond its tolerance.
+/// When a node's output last changed: in full and under its projection.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct ChangeStamps {
     pub(super) exact: Stamp,
-    pub(super) tolerant: Stamp,
+    pub(super) observed: Stamp,
 }
 
 impl ChangeStamps {
     pub(super) fn at(stamp: Stamp) -> Self {
         Self {
             exact: stamp,
-            tolerant: stamp,
+            observed: stamp,
         }
     }
 }
@@ -33,13 +33,13 @@ impl ChangeStamps {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(super) struct Brought {
     pub(super) exact: bool,
-    pub(super) tolerant: bool,
+    pub(super) observed: bool,
 }
 
 impl Brought {
     pub(super) const WHOLE: Self = Self {
         exact: true,
-        tolerant: true,
+        observed: true,
     };
 }
 

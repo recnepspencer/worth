@@ -57,7 +57,7 @@ pub(super) fn check_classes(
             continue;
         };
         check_entity(classes, draft, &mut checked, entity, at)?;
-        if placed.moved.contains(&entity) {
+        if placed.moved.contains(&entity) && classes.class_of(entity.table()).is_some() {
             check_children(classes, draft, entity, at)?;
         }
     }
@@ -112,7 +112,7 @@ fn check_entity(
                     return Err(refuse(GraphBreach::SamePartition, entity));
                 }
             }
-            Some(target)
+            Some(class_root(classes, draft, target, at)?)
         }
         None => classes.class_of(entity.table()).map(|_| entity),
     };
@@ -137,6 +137,23 @@ fn check_entity(
         true => Err(refuse(GraphBreach::SamePartition, entity)),
         false => Ok(()),
     }
+}
+
+/// Follow the unique inherited edges to the root on this side of a change.
+/// Each lookup records the via range and the parent's placement.
+pub(crate) fn class_root(
+    classes: &CoDisclosure,
+    draft: &mut Draft,
+    mut entity: EntityId,
+    at: DirectoryRow,
+) -> Result<EntityId, Error> {
+    while let Some(child) = classes.child(entity.table()) {
+        entity = owner_of(draft, entity, child.via, at)?;
+        if entity.table() != child.owner {
+            return Err(refuse(GraphBreach::SamePartition, entity));
+        }
+    }
+    Ok(entity)
 }
 
 /// The owner child `entity` points at through `via`, refused unless it
@@ -166,9 +183,6 @@ fn check_children(
     entity: EntityId,
     at: DirectoryRow,
 ) -> Result<(), Error> {
-    if classes.child(entity.table()).is_some() || classes.class_of(entity.table()).is_none() {
-        return Ok(());
-    }
     for via in classes.vias_into(entity.table()) {
         for child in sources(draft, entity, via)? {
             same_placement(child, require(draft, child)?, at)?;

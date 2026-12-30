@@ -37,9 +37,9 @@ pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local, Occurrence,
-    Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure, RowStore, Standing,
-    StoredDerivedOutput, Terminal,
+    row_layout, scalar, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local,
+    Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
+    RowStore, Standing, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, Unproduced};
 pub(crate) use worth_schema::{contribution, ActionSubject, CoDisclosure, PartitionRule};
@@ -66,6 +66,8 @@ struct Catalog {
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
     identified_by_aspect: BTreeMap<SchemaAspectId, u32>,
+    /// Reverse lookup of the schema's parent-to-child ownership relations.
+    owned_by: BTreeMap<TableId, (TableId, u32)>,
     dispatch: Arc<IndexDispatch>,
     links: BTreeMap<TableId, Vec<(u32, SchemaAspectId, bool)>>,
     unique: Vec<UniqueDecl>,
@@ -89,6 +91,7 @@ struct Catalog {
     policy: RebacPolicy,
     /// The co-disclosure classes, shared with every derived producer.
     classes: Arc<CoDisclosure>,
+    freezes: BTreeMap<TableId, disclosure::Freeze>,
     schemes: Vec<NamingScheme>,
     /// Every branch policy a protection may name, by id.
     policies: BTreeMap<BranchPolicyId, BranchPolicyDecl>,
@@ -347,6 +350,7 @@ impl SchemaBuilder {
 fn validate(catalog: &Catalog) -> Result<(), Error> {
     worth_schema::validate_schemes(&catalog.schemes, &catalog.tables)?;
     (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
+    disclosure::validate_freezes(catalog)?;
     worth_schema::validate_shapes(
         &catalog.tables,
         &catalog.aspects,

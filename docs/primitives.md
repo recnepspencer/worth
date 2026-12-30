@@ -223,7 +223,7 @@ external computations. `OnceFlightTable` shares an attempt with its waiters.
 | Derived heads | `worth-relational/src/derived/heads.rs::{DerivedHeads, BranchDerived}`, `worth-relational/src/derived/edge_store.rs::PagedEdgeStore` | One unified paged representation (`PartsTree`, `PagedEdgeStore`, `FootprintIndex`) shared across fresh, post-checkpoint, and post-undo heads; no `Live`/`Cold` split exists. |
 | Dynamic keyed child nodes | `worth-relational/src/derived/children.rs::DerivedState::reconcile_children`, `worth-relational/src/derived/target.rs::Target` | Parent nodes publish keyed `(key -> payload)` child membership; each child is its own tracked `worth-signal` node (`Target(decl, entity, child_slot)`) that invalidates, early-cuts off, persists, and retires independently in `O(1)` without replaying sibling reads. Only the children emit: a row or link their root emits refuses the commit. |
 | Keyed producer ownership | `worth-relational/src/commit/emissions.rs` | Complete sets per writer and subject. Branch ownership rows bind exact table-local keys to stable entity IDs, and carry rank from the root. |
-| Output settlement | `worth-relational/src/commit/settle.rs::settle_derived`, `worth-relational/src/commit/settle/ready.rs::OrderedReady` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob) using an incremental `O(N log N)` ordered ready set fed from `Stages::ready_entered` and `DerivedState::departed`, whose measured work is `DerivedReport::scheduler_visits`, moving unique claims atomically. |
+| Output settlement | `worth-relational/src/commit/settle.rs::settle_derived`, `worth-relational/src/commit/settle/ready.rs::OrderedReady` | Settles and materializes a transaction's outputs (and a merge preview's, storing no blob) using an incremental `O(N log N)` ordered ready set fed from `Stages::ready_entered` and `DerivedState::departed`, whose measured work is `DerivedReport::scheduler_visits`, moving unique claims atomically. `DerivedState::declare` uses `Signal::observed_by(same_scalar)` for output keys. Scalar and evaluated formula reads follow the scalar stamp. A change to emitted rows alone advances the exact stamp and still publishes rows, indexes and names. Every successful evaluation replaces its recorded reads, even on equal output. Settled layout 8 stores both stamps and each read's selector across checkpoint and replay. |
 | Watch footprints | `worth-relational/src/view/footprint.rs::WatchFootprint` | The tables, aspects and home records a live reader depends on, with at most one selector per table. A selector narrows wake scheduling only, and tables without one still wake on any row. The fields compared by a view diff stay intact. |
 | Live predicate routing | `worth-home/src/live/range.rs::Live::matched` | `BranchRoutes::replace` posts each interest once per selected table, by branch, table, reader, source and posture, and once per table it reads whole. Union the destinations touched by either disclosed row image with those whole-table interests, widen uncertain positions and cover stale postures. The [release fence](live-query-fanout.md) still decides delivery. |
 | Disclosure reach | `worth-relational/src/view/diff_scope.rs::reached` | The one walk from changed rows to the entities whose disclosure they could decide. Inheritance and path edges are followed backwards on both sides of the change. A conflict rule reaches only the entity its relation starts at. View diffs, regrounded settled rows and live posture checks share it, each with its own cap. |
@@ -669,6 +669,17 @@ evidence. A socket may retain credit and a write offset. Votes, durable
 prefixes and provider acknowledgements have independent physical owners.
 Only the publication or disclosure boundary can release an answer. A cached
 readiness flag grants no permission.
+
+A live class can freeze its authored contents. Declare
+`#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]`
+on the root. Follow `disclosed_with` and `owned_by` transitively from each
+changed row or outgoing edge source to find that root. Persistent names
+belong to their holder or edge source. A new child or relation inherits
+the rule without an application inventory. Inspect
+`program.frozen_members::<Item>()?` for authored tables, outgoing relations
+and incoming “where used” links. Incoming links, independent analyses and
+derived recomputation remain writable under their usual rules. Retain a
+commit pin for the historical version.
 
 Freeze the current exceptions until removal. Do not introduce a replacement
 status enum, claim row, retry queue, polling controller or callback registry.

@@ -84,6 +84,10 @@ pub enum Error {
     },
     /// Invalid creation-only governance configuration.
     InvalidInitialOwner(&'static str),
+    /// An authored member changed across a frozen class boundary.
+    Frozen {
+        owner: EntityId,
+    },
     /// Moving this owner would exceed the aggregate child budget.
     ClassMoveLimit {
         entity: EntityId,
@@ -331,6 +335,7 @@ impl fmt::Display for Error {
             Self::ReservedCluster(c) => write!(f, "cluster {c} is reserved; application clusters lie below {}", crate::rows::RESERVED_CLUSTERS),
             Self::InvalidInitialOwner(why) => write!(f, "invalid initial owner: {why}"),
             Self::Schema(what) => write!(f, "schema: {what}"),
+            Self::Frozen { owner } => write!(f, "the class owned by {owner} is frozen"),
             Self::ClassMoveLimit { entity, limit } => write!(f, "moving {entity} exceeds the class move limit of {limit} children"),
             Self::Law { law, entity } => write!(f, "the {} law refused the write at {entity}; read the relation's declared laws", law.name()),
             Self::OneOf { entity } => write!(f, "{entity} would hold two aspects of one exclusive group; delete the other first"),

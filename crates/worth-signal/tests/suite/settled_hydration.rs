@@ -270,7 +270,7 @@ fn malformed_parts_are_refused_with_nothing_changed() {
         (
             Box::new(move |p| {
                 p.nodes[price].changed = stamp(1);
-                p.nodes[price].changed_beyond_tolerance = stamp(1);
+                p.nodes[price].observed = stamp(1);
             }),
             invalid(live.total),
         ),

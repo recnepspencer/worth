@@ -218,29 +218,35 @@ fn an_extension_stands_on_hydrated_outputs_until_they_change_here() {
     assert_eq!(output(&mut moved, down), 8);
 }
 
-/// A lazy reader of key 5, tolerating moves below 5, and one of its output.
-fn tolerant_chain() -> (CellGraph, SourceId, NodeId, NodeId) {
+/// One exact and one projected reader of a lazy producer.
+fn observed_chain() -> (CellGraph, SourceId, NodeId, NodeId, NodeId) {
     let (mut graph, source) = source_of_fifty();
-    let near = row_reader(source).within(|then: &i64, now: &i64| (then - now).abs() < 5);
+    let near = row_reader(source)
+        .observed_by(|a, b| a / 10 == b / 10)
+        .produces(source, 6, |v, stamp| {
+            Some(crate::Cell {
+                value: v / 10,
+                stamp,
+            })
+        });
     let near = graph.add(near.lazy()).expect("near");
-    let above = over_cells(move |reads| Ok(*reads.get(near)? + 1)).lazy();
+    let above = over_cells(move |reads| Ok(reads.row(source, &6)?.unwrap().value)).lazy();
     let above = graph.add(above).expect("above");
-    (graph, source, near, above)
+    let exact = graph
+        .add(over_cells(move |reads| Ok(*reads.get(near)?)).lazy())
+        .unwrap();
+    (graph, source, near, above, exact)
 }
 
 #[test]
-fn an_extension_after_a_move_within_tolerance_refuses_exact_readers_and_admits_tolerant_ones() {
-    let (mut exporter, _, near, above) = tolerant_chain();
-    assert_eq!(output(&mut exporter, above), 51);
+fn extension_after_a_sibling_edit_refuses_only_exact_readers() {
+    let (mut exporter, _, near, above, exact) = observed_chain();
+    assert_eq!(output(&mut exporter, above), 5);
+    assert_eq!(output(&mut exporter, exact), 50);
     let parts = exporter.export_settled();
-    let exact = part(&parts, above);
-    let mut about = exact.clone();
-    let [SettledRead::Node { tolerant, .. }] = &mut about.nodes[0].reads[..] else {
-        panic!("one node read")
-    };
-    *tolerant = true;
+    let about = part(&parts, above);
     let moved_to = |value| {
-        let (mut graph, source, ..) = tolerant_chain();
+        let (mut graph, source, ..) = observed_chain();
         let brought = part(&parts, near);
         graph.hydrate_settled_subset(brought).expect("hydrate");
         produce(&mut graph, source, value);
@@ -249,41 +255,32 @@ fn an_extension_after_a_move_within_tolerance_refuses_exact_readers_and_admits_t
     };
 
     let mut close = moved_to(53);
-    refuse_extension(&mut close, exact, above, "exact");
+    refuse_extension(&mut close, part(&parts, exact), exact, "exact");
     close.extend_settled(about.clone()).expect("extend");
-    assert_eq!(close.peek(above).expect("peek"), Some(&51));
-    refuse_extension(&mut moved_to(60), about, above, "beyond tolerance");
+    assert_eq!(close.peek(above).expect("peek"), Some(&5));
+    refuse_extension(&mut moved_to(60), about, above, "different projection");
 }
 
 #[test]
-fn stating_the_reads_of_a_held_output_refuses_another_value_or_tolerance_anchor() {
-    let (mut exporter, _, near, _) = tolerant_chain();
+fn stating_the_reads_of_a_held_output_refuses_another_value_or_observed_stamp() {
+    let (mut exporter, _, near, ..) = observed_chain();
     assert_eq!(output(&mut exporter, near), 50);
     let whole = part(&exporter.export_settled(), near);
-    assert_eq!(
-        (whole.nodes[0].value, whole.nodes[0].anchor),
-        (Some(50), Some(50))
-    );
+    assert_eq!(whole.nodes[0].value, Some(50));
     assert!(matches!(
         whole.nodes[0].reads[..],
         [SettledRead::Row { .. }]
     ));
 
-    let (mut cold, ..) = tolerant_chain();
+    let (mut cold, ..) = observed_chain();
     let mut held = whole.clone();
     held.nodes[0].reads.clear();
     cold.extend_settled(held).expect("hold");
     let mut value = whole.clone();
     value.nodes[0].value = Some(51);
-    let mut anchor = whole.clone();
-    anchor.nodes[0].anchor = Some(48);
-    let mut unanchored = whole.clone();
-    unanchored.nodes[0].anchor = None;
-    let others = [
-        ("value", value),
-        ("anchor", anchor),
-        ("no anchor", unanchored),
-    ];
+    let mut stamp = whole.clone();
+    stamp.nodes[0].observed = worth_id::Stamp::ZERO;
+    let others = [("value", value), ("observed stamp", stamp)];
     for (on, other) in others {
         refuse_extension(&mut cold, other, near, on);
     }

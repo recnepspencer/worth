@@ -17,10 +17,8 @@ use worth_query_decl::{
     EntityDecl, FieldDecl, FieldId, Formula, ManualCondition, MergeLaw, SetMembers, WorthEntity,
     WorthRow,
 };
-use worth_relational::{
-    AspectDecl, ManualField, ManualSides, RelationDecl, SchemaBuilder, UniqueDecl,
-};
-use worth_value::{GraphLaw, TypeFingerprint, ValueKind};
+use worth_relational::{AspectDecl, ManualField, ManualSides, SchemaBuilder, UniqueDecl};
+use worth_value::{TypeFingerprint, ValueKind};
 
 use super::ids::{aspect_id, field_aspect_id};
 use super::projection::Projection;
@@ -301,15 +299,7 @@ impl EntityLayout {
             builder = builder.derived(key.key.clone().settled_into(key.aspect));
         }
         if let (Some(owner), Some(parent)) = (self.owner, parent) {
-            let relation = RelationDecl::new(owner.relation, parent, self.table).laws(&[
-                GraphLaw::NoSelfEdge,
-                GraphLaw::Owned,
-                GraphLaw::Cardinality {
-                    max_out: None,
-                    max_in: Some(1),
-                },
-            ]);
-            builder = builder.relation(relation);
+            builder = builder.owned_by(self.table, parent, owner.relation);
         }
         builder
     }

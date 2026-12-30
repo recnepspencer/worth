@@ -88,7 +88,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
     ///
     /// A caller that knows what a commit reaches can start a node with no
     /// reads, for its output alone. No commit marks it, so the caller must
-    /// name it here again, with the same output and tolerance anchor and
+    /// name it here again, with the same output and stamps and
     /// with the reads it settled on, before it commits a change to any of
     /// them. Reads that lead back to the node through what this graph
     /// evaluated since are refused.
@@ -189,8 +189,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
         let node = settled.node;
         self.check(node)?;
         let invalid = Err(Error::InvalidSettled { node }.into());
-        let ordered =
-            settled.changed_beyond_tolerance <= settled.changed && settled.changed <= revision;
+        let ordered = settled.observed <= settled.changed && settled.changed <= revision;
         if settled.shape != self.shape(node.index()) {
             return invalid;
         }
@@ -239,7 +238,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             .is_some_and(|predicate| predicate.value.is_some_and(holds));
         let read_first = matches!(
             settled.reads.first(),
-            Some(SettledRead::Node { node, tolerant: false, .. }) if *node == predicate
+            Some(SettledRead::Node { node, observed: false, .. }) if *node == predicate
         );
         match open && read_first {
             true => Ok(()),
@@ -258,11 +257,11 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             SettledRead::Node {
                 node,
                 seen,
-                tolerant,
+                observed,
             } => {
                 let shown = self
                     .standing_of(*node, standing)
-                    .is_some_and(|stands| stands.shown_at(*seen, *tolerant));
+                    .is_some_and(|stands| stands.shown_at(*seen, *observed));
                 match shown && *node != reader {
                     true => Ok(()),
                     false => invalid,
@@ -324,9 +323,6 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
                 if slot.prior().is_some() {
                     slot.gates().prior = None;
                 }
-                if settled.anchor.is_some() || slot.anchor().is_some() {
-                    slot.gates().anchor = settled.anchor;
-                }
                 slot.evaluated = true;
                 slot.held = false;
                 slot.recompute = false;
@@ -335,7 +331,7 @@ impl<K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: RegionLaw>
             if let Some(hot) = self.branch.hot.get_mut(node) {
                 hot.stamps = ChangeStamps {
                     exact: settled.changed,
-                    tolerant: settled.changed_beyond_tolerance,
+                    observed: settled.observed,
                 };
                 hot.brought = Brought::WHOLE;
                 hot.forwarded = false;
@@ -353,11 +349,11 @@ pub(super) fn dep_of<K, G: RegionLaw>(read: SettledRead<K, G>) -> Dep<K, G> {
         SettledRead::Node {
             node,
             seen,
-            tolerant,
+            observed,
         } => Dep::Node {
             node: node.index(),
             seen,
-            tolerant,
+            observed,
         },
         SettledRead::Row { source, key, seen } => Dep::Row {
             source: source.index(),

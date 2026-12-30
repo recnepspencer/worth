@@ -243,6 +243,7 @@ def adjudicated : List (String × Ruling) := [
   ("HOST_SPECULATIVE_BRANCH", .branch),
   ("MERGE_WALK_BUDGET_EXHAUSTED", .branch), ("MERGE_NO_COMMON_ANCESTOR", .branch),
   -- What the caller is shown.
+  ("REL_FROZEN", .shown),
   ("REL_UNKNOWN_NAME", .shown), ("REL_NAMING", .shown), ("REL_EFFECT_CANNOT_REWIND", .shown),
   ("REL_EFFECT_ALREADY_SENT", .shown), ("REL_LEASE_CHANGED", .shown),
   ("REL_OBSERVATION_UNAVAILABLE", .shown), ("HOST_OBSERVATION_UNAVAILABLE", .shown),

@@ -212,6 +212,22 @@ impl Home {
                 )
             }
         };
+        if !up_to_date
+            && conflicts.is_empty()
+            && derived.is_empty()
+            && !unassignable
+            && let Some((_, candidate)) = &draft
+        {
+            schema.check_frozen_preview(
+                head,
+                candidate,
+                fast_forward.then_some(&inputs.source_keys),
+                |key| match views {
+                    Some((into, from)) => ReadView::merge_choice_visible(&[into, from], key),
+                    None => Ok(true),
+                },
+            )?;
+        }
         // Disclosed landings judge protected changes inside landing_onto,
         // while both sides' disclosure decisions are available.
         if reader.is_none()

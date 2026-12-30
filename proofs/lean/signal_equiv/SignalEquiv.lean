@@ -51,6 +51,15 @@ the same way by `crates/worth-signal/tests/suite/lean_scheduler_vectors.rs`.
 System guarantee: settling a commit whose write set covers every changed
 input gives exactly the from-scratch evaluation (`settle_equals_scratch`).
 
+Projection guarantee: observed_cutoff_is_scratch includes a second change
+at the same stamp. The observation is an equivalence class identifier, e.g.
+the scalar returned by the caller of Reads::producer_value. Purity and respect
+for equivalence are caller obligations. Change::settle and Graph::push_moved in
+crates/worth-signal/src/graph/apply.rs implement the equality and force cases.
+The same-revision test in crates/worth-signal/tests/suite/observed_cutoff.rs::same_revision_refresh_obeys_the_recorded_projection and
+the composition condition vector exercise both cases. Mutants drop the force
+or suppress the observed change. This projection lemma excludes held values.
+
 Assumptions:
   A1 Only nodes whose recorded reads touch a written key are revisited: the
      reverse indexes seeding the dirty cone
@@ -917,5 +926,26 @@ recomputed (1) or stayed clean (0). -/
 def resubscribeVector : List (Nat × Nat) := [(7, 1), (7, 1), (7, 0), (9, 1), (9, 0)]
 
 theorem resubscribe_vector : resubscribeReplay = resubscribeVector := by decide
+
+
+/-- The old stamp can equal now. Graph::push_moved then forces readers of
+    the changed projection, independently of changes to the full output. -/
+def projectionStamp (previous now old new : Nat) : Nat :=
+  if old = new then previous else now
+
+def projectionRuns (previous now old new : Nat) : Bool :=
+  let forced := old != new && previous == now
+  projectionStamp previous now old new != previous || forced
+
+def readProjected (previous now old new : Nat) (reader : Nat → Nat) : Nat :=
+  if projectionRuns previous now old new then reader new else reader old
+
+theorem observed_cutoff_is_scratch (previous now old new : Nat) (reader : Nat → Nat) :
+    readProjected previous now old new reader = reader new ∧
+    (projectionRuns previous now old new = true ↔ old ≠ new) := by
+  by_cases eq : old = new <;> by_cases rev : previous = now <;>
+    simp_all [readProjected, projectionRuns, projectionStamp, Ne.symm]
+
+#print axioms observed_cutoff_is_scratch
 
 end SignalEquiv

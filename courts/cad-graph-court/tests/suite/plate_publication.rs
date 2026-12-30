@@ -319,10 +319,49 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     let part = stock(&s);
     let areas: Vec<_> = (0..20).map(|at| (at, hole(at))).collect();
     let holes = drill(&s, part, &areas);
-    // The cavity keeps its label, so the tally it wakes answers as before,
-    // while its strips go on to reach their neighbours and the ledger.
-    let to = square(8.5, 0.5, 2.);
-    let report = relocate(&s, holes[1], to);
+    let diagnostics = home.diagnostics();
+    let tally = || {
+        diagnostics
+            .settlement_stats::<Tally>(Some(part.id()))
+            .unwrap()
+    };
+    let before = tally();
+    let total = || {
+        s.pin()
+            .unwrap()
+            .produced::<Tally, _>(part)
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(total(), 210); // The twenty labels are 1 through 20.
+
+    // Moving the cavity changes the strips but preserves Trim's label.
+    // Tally verifies its reads without executing, even as Finish and Ledger run.
+    let ledger = || {
+        diagnostics
+            .settlement_stats::<Ledger>(Some(part.id()))
+            .unwrap()
+            .executions
+    };
+    let prior = ledger();
+    let report = relocate(&s, holes[1], square(8.5, 0.5, 2.));
     assert!(report.settlement_waves > 2, "{report:?}");
-    assert_eq!(report.cut_off, 1, "{report:?}");
+    assert_eq!(report.verified, 1, "{report:?}");
+    assert_eq!(report.cut_off, 0, "{report:?}");
+    assert_eq!(tally().executions, before.executions);
+    assert_eq!(ledger(), prior + 1);
+    assert_eq!(total(), 210);
+
+    // Swapping two labels changes both scalar inputs but preserves their sum.
+    // This time Tally must execute and cut off its equal answer exactly once.
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
+        d.set(holes[0], Feature::POSITION, 2)?;
+        d.set(holes[1], Feature::POSITION, 1)
+    })
+    .and_then(Acted::executed)
+    .unwrap();
+    let after = tally();
+    assert_eq!(after.executions, before.executions + 1);
+    assert_eq!(after.early_cutoffs, before.early_cutoffs + 1);
+    assert_eq!(total(), 210);
 }
