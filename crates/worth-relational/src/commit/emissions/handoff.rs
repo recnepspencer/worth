@@ -16,10 +16,28 @@ use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::InlineBytes;
 
+/// Only a named sibling needs the pool's final departure set to confirm
+/// a split or merge. Keep this evidence with the choice that established it.
+#[derive(Clone, Copy)]
+pub(super) enum Candidate {
+    NamedSibling(EntityId),
+    Direct(EntityId),
+}
+
 struct Sibling {
     reserved: bool,
     named: bool,
     continues: bool,
+}
+
+impl Sibling {
+    fn candidate(&self, child: EntityId) -> Candidate {
+        if self.named {
+            Candidate::NamedSibling(child)
+        } else {
+            Candidate::Direct(child)
+        }
+    }
 }
 
 type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
@@ -208,10 +226,11 @@ impl Pending {
         child: EntityId,
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
-    ) -> Result<Option<EntityId>, Error> {
+    ) -> Result<Option<Candidate>, Error> {
         let departures = self.pools.get(&pool).map(|p| &p.departing);
         let s = self.sibling(tx, pool, child, local, plan, departures)?;
-        Ok(crate::kernel::ranked_loan(s.reserved, s.named, s.continues).then_some(child))
+        Ok(crate::kernel::ranked_loan(s.reserved, s.named, s.continues)
+            .then_some(s.candidate(child)))
     }
 
     /// A writer can reclaim its own slot after omitting it for one wave.
@@ -223,7 +242,7 @@ impl Pending {
         local: &Local,
         plan: Option<&PlannedName<crate::naming::NameSpec>>,
         departures: Option<&Departing>,
-    ) -> Result<Option<EntityId>, Error> {
+    ) -> Result<Option<Candidate>, Error> {
         let pool = (writer.aspect(), owner);
         let departures = departures.or_else(|| self.pools.get(&pool).map(|p| &p.departing));
         let Some(prior) = departures.and_then(|rows| rows.get(local)) else {
@@ -239,7 +258,7 @@ impl Pending {
                     return Ok(None);
                 }
             }
-            return Ok(Some(child));
+            return Ok(Some(Candidate::Direct(child)));
         }
         if tx.schema.address(worth_id::TableId::new(local.0)).is_some() {
             for &child in prior.values() {
@@ -250,7 +269,7 @@ impl Pending {
                     s.named,
                     s.continues,
                 ) {
-                    return Ok(Some(child));
+                    return Ok(Some(s.candidate(child)));
                 }
             }
         }
@@ -453,8 +472,12 @@ impl Pending {
                 gone.extend(self.unclaimed.extract_if(rows, |_, _| true));
             }
         }
-        for key in &boundary.running {
-            if let Some(pool) = self.pools.get(key) {
+        // A waiting sibling can still take any departure in its pool. Its
+        // own close decides, and the next sweep takes what that leaves.
+        for (key, pool) in &self.pools {
+            if boundary.includes(key.0)
+                && (boundary.running.contains(key) || pool.awaits_siblings())
+            {
                 for child in pool.departing.values().flat_map(BTreeMap::values) {
                     self.unclaimed.extend(gone.remove_entry(child));
                 }

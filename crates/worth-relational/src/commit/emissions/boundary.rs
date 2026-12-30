@@ -2,7 +2,7 @@
 //! departures while their pool may still run. Splits, merges and births
 //! that need a later handoff wait without blocking readers.
 use super::landing::Landed;
-use super::names::{birth_name, complete_split, Pool};
+use super::names::{birth_name, complete_split, Pool, Set};
 use super::{Error, Pending, Settled, Tx};
 use crate::constraints::preview_sees;
 use crate::derived::{signal, DerivedState};
@@ -43,6 +43,15 @@ impl Boundary {
 
     pub(super) fn keeps(&self, key: PoolKey) -> bool {
         crate::kernel::pool_waits(self.provisional, self.runs(key))
+    }
+
+    /// Names that settle in a recursive ranked group can still wake one of
+    /// its own later writers, so its first round of wakes is not final.
+    fn binds(&self, schema: &Schema, key: PoolKey) -> bool {
+        let cuts = schema
+            .producer(key.0)
+            .is_some_and(|(_, d)| schema.needs_rank_cuts(d.group));
+        crate::kernel::pool_binds(self.runs(key), self.provisional, cuts)
     }
 
     /// Keep all departures until the first round of wakes.
@@ -114,7 +123,16 @@ impl Pending {
             }
             for (&key, pool) in self.for_output(output) {
                 *visits += 1;
-                if writers.pools.contains_key(&key) {
+                // A different producer in the recursive partition can
+                // still wake the writer of a later parent.
+                let can_wake = || {
+                    pool.plans
+                        .values()
+                        .filter_map(|set| set.delayed.as_ref())
+                        .filter_map(|wait| wait.sibling_partition())
+                        .any(|partition| writers.first(d.group, partition).is_some())
+                };
+                if writers.pools.contains_key(&key) || can_wake() {
                     boundary.running.insert(key);
                     for &subject in pool.ranks.keys() {
                         *visits += 1;
@@ -244,6 +262,18 @@ impl Pending {
         tx: &mut Tx,
         boundary: &Boundary,
     ) -> Result<(), Error> {
+        let keys: Vec<_> = match &boundary.outputs {
+            Some(outputs) => outputs
+                .iter()
+                .flat_map(|&output| self.for_output(output).map(|(&key, _)| key))
+                .collect(),
+            None => self.pools.keys().copied().collect(),
+        };
+        for &key in &keys {
+            if boundary.binds(&tx.schema, key) {
+                self.bind_siblings(tx, key)?;
+            }
+        }
         for ((writer, local), loan) in &self.lent {
             if !boundary.includes(writer.aspect()) {
                 continue;
@@ -265,12 +295,9 @@ impl Pending {
             }
         }
         let mut pools = BTreeMap::new();
-        if let Some(outputs) = &boundary.outputs {
-            for &output in outputs {
-                let keys: Vec<_> = self.for_output(output).map(|(&k, _)| k).collect();
-                for key in keys {
-                    pools.extend(self.pools.remove_entry(&key));
-                }
+        if boundary.outputs.is_some() {
+            for key in keys {
+                pools.extend(self.pools.remove_entry(&key));
             }
         } else {
             pools = std::mem::take(&mut self.pools);
@@ -312,7 +339,7 @@ impl Pending {
                 pool.apply(tx, (key.0, keep), &landed, &self.settled)?;
                 // Live successors consume their parents in apply. Only now
                 // can a renewable root choose its occurrence and holder.
-                if pool.plans.values().any(|set| set.renewals.is_some()) {
+                if pool.plans.values().any(|set| set.delayed.is_some()) {
                     pool.bind_renewals(tx, self)?;
                     processed.extend(pool.rows());
                     if keep {
@@ -389,6 +416,9 @@ impl Pool {
         let mut inputs = BTreeMap::<_, Vec<_>>::new();
         let mut waiting: Vec<_> = later.plans.keys().copied().collect();
         for (&subject, set) in self.plans.iter().chain(&later.plans) {
+            if set.awaits_pool() {
+                waiting.push(subject);
+            }
             let (rows, plans) = (&set.rows, &set.plans);
             for (local, plan) in plans {
                 let Some(&id) = rows.get(local) else { continue };
@@ -431,6 +461,11 @@ impl Pool {
             }
         }
         Ok(())
+    }
+
+    /// Whether a sibling transfer still waits for the pool's departures.
+    pub(super) fn awaits_siblings(&self) -> bool {
+        self.plans.values().any(Set::awaits_pool)
     }
 
     fn is_empty(&self) -> bool {

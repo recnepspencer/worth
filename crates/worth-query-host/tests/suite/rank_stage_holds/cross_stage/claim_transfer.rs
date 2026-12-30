@@ -287,8 +287,10 @@ mod separate_waves {
             Earlier,
             Later,
             Together,
+            LoanBeforeSupplier,
+            ReleaseBeforeSupplier,
         }
-        use Order::{Earlier, Later, Together};
+        use Order::{Earlier, Later, LoanBeforeSupplier, ReleaseBeforeSupplier, Together};
 
         const SPLIT: &str = "k:1<q#1 n:2<q#2";
         const MERGE: &str = "k:1<a+b";
@@ -334,6 +336,38 @@ mod separate_waves {
         }
 
         #[test]
+        fn split_loan_waits_for_the_last_rank_to_release_the_parent() {
+            exchange(LoanBeforeSupplier, "q:3=old", SPLIT, "q:4=new", SPLIT);
+        }
+
+        #[test]
+        fn released_sides_wait_for_the_last_rank_to_release_the_parent() {
+            exchange(ReleaseBeforeSupplier, "q:3=old", SPLIT, "q:4=new", SPLIT);
+        }
+
+        #[test]
+        fn merge_loan_waits_for_the_last_rank_to_release_the_parents() {
+            exchange(
+                LoanBeforeSupplier,
+                "a:3=a b:4=b",
+                MERGE,
+                "a:5=c b:6=d",
+                MERGE,
+            );
+        }
+
+        #[test]
+        fn released_merge_waits_for_the_last_rank_to_release_the_parents() {
+            exchange(
+                ReleaseBeforeSupplier,
+                "a:3=a b:4=b",
+                MERGE,
+                "a:5=c b:6=d",
+                MERGE,
+            );
+        }
+
+        #[test]
         fn split_sides_do_not_supply_a_missing_parent() {
             exchange(Together, "q:3=old", SPLIT, "", "k:1<p#1 n:2<p#2");
         }
@@ -363,13 +397,14 @@ mod separate_waves {
             let (arrival, original, supplier) = match order {
                 Earlier => (0, 1, 0),
                 Later => (1, 0, 1),
-                Together => (0, 1, 2),
+                Together | LoanBeforeSupplier => (0, 1, 2),
+                ReleaseBeforeSupplier => (1, 0, 2),
             };
             let disk = RamDisk::new();
             let home = Home::<Mounting>::builder(RamMedia::new(&disk), config())
                 .footprint(Member::POSITION, move |rank| {
                     Footprint::Keys(vec![match order {
-                        Earlier | Later => 0,
+                        Earlier | Later | LoanBeforeSupplier | ReleaseBeforeSupplier => 0,
                         Together => rank,
                     }])
                 })
@@ -632,6 +667,198 @@ mod separate_waves {
                 after.resolve_name(name, NameSelection::Exact).unwrap(),
                 ResolvedName::Retired { .. }
             ));
+        }
+    }
+}
+
+#[test]
+fn recursive_cuts_wait_for_a_later_split_parent() {
+    recursive_exchange(Wake::Edit, "q:3=old", "k:1<q#1 n:2<q#2", "q:4=new");
+}
+
+#[test]
+fn recursive_cuts_wait_for_later_merge_parents() {
+    recursive_exchange(Wake::Edit, "a:3=a b:4=b", "k:1<a+b", "a:5=c b:6=d");
+}
+
+#[test]
+fn recursive_cuts_wait_for_a_supplier_woken_by_an_earlier_raise() {
+    recursive_exchange(Wake::Raise, "q:3=old", "k:1<q#1 n:2<q#2", "q:4=new");
+    recursive_exchange(Wake::Raise, "a:3=a b:4=b", "k:1<a+b", "a:5=c b:6=d");
+}
+
+#[test]
+fn recursive_cuts_wait_for_a_supplier_woken_by_a_settling_name() {
+    recursive_exchange(Wake::Name, "q:3=old", "k:1<q#1 n:2<q#2", "q:4=new");
+    recursive_exchange(Wake::Name, "a:3=a b:4=b", "k:1<a+b", "a:5=c b:6=d");
+}
+
+#[test]
+fn recursive_cuts_keep_a_siblings_holders_when_no_parent_leaves() {
+    for wake in [Wake::Edit, Wake::Raise, Wake::Name] {
+        recursive_exchange(wake, "q:3=old", "k:1<q#1 n:2<q#2", "");
+        recursive_exchange(wake, "a:3=a b:4=b", "k:1<a+b", "");
+    }
+}
+
+/// What makes the last rank drop the parents it supplies.
+#[derive(Clone, Copy, PartialEq)]
+enum Wake {
+    Edit,
+    Raise,
+    /// The retirement of a sibling's name, seen only once names settle.
+    Name,
+}
+
+fn recursive_exchange(
+    wake: Wake,
+    roots: &'static str,
+    children: &'static str,
+    parents: &'static str,
+) {
+    let watch = Arc::new(Mutex::new(None));
+    let watched = watch.clone();
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Layout, Member>(move |r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (1, 0) => roots,
+                (1, 1) | (0, 2) => children,
+                (2, 1) if wake == Wake::Raise => {
+                    let frame = r.field(id, Member::FRAME)?;
+                    if has_peg(r, frame, 4)? {
+                        ""
+                    } else {
+                        parents
+                    }
+                }
+                (2, 1) => parents,
+                (2, 3) if retired(r, *watched.lock().unwrap())? == Some(false) => parents,
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            let beacon = match (r.field(id, Member::POSITION)?, step) {
+                (1, 0 | 1) if wake == Wake::Name => "z:9=z",
+                (1, 2) if wake == Wake::Name => "z:9!",
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, beacon, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise, Member>(move |r, id, rows| {
+            if wake == Wake::Raise
+                && r.field(id, Member::POSITION)? == 1
+                && r.field(id, Member::BIAS)? == 2
+            {
+                rows.put(
+                    PlanKey::word("p"),
+                    NewPeg {
+                        key: text("p"),
+                        length: 4,
+                    },
+                )?;
+            }
+            Ok(0)
+        })
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (members, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            let member = |position| Member {
+                frame,
+                position,
+                plan: text(""),
+                pegs: text(""),
+                host: None,
+                after: None,
+                bias: 0,
+            };
+            Ok([
+                d.insert(member(0))?,
+                d.insert(member(1))?,
+                d.insert(member(2))?,
+            ])
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let advance = |step| {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            // With an indirect wake, no edit schedules the supplier at
+            // step 2. Only its probe or the name it watches can.
+            for (rank, member) in members.into_iter().enumerate() {
+                if wake != Wake::Edit && rank == 2 && step == 2 {
+                    continue;
+                }
+                d.set(member, Member::BIAS, step)?;
+            }
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+    };
+    advance(1);
+    if wake == Wake::Name {
+        let settled = s.pin().unwrap();
+        let beacon = settled.query(Studs).unwrap().rows().last().unwrap().id();
+        *watch.lock().unwrap() = settled.name_of(beacon.unwrap().id()).unwrap();
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(members[2], Member::BIAS, 3)
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    }
+    let before = s.pin().unwrap();
+    let mut inputs = Vec::new();
+    let mut prior = Vec::new();
+    for row in before.query(Studs).unwrap().rows() {
+        let id = row.id().unwrap();
+        let position = before.row(id).unwrap().position;
+        if position == 9 {
+            continue;
+        }
+        if position > 2 {
+            inputs.push(before.name_of(id.id()).unwrap().unwrap());
+        }
+        prior.push(id.id());
+    }
+    assert_eq!(inputs.len(), parents.split_whitespace().count());
+    advance(2);
+    let after = s.pin().unwrap();
+    let mut ids: Vec<_> = after
+        .query(Studs)
+        .unwrap()
+        .rows()
+        .iter()
+        .map(|row| row.id().unwrap())
+        .filter(|&id| after.row(id).unwrap().position != 9)
+        .map(|id| id.id())
+        .collect();
+    assert_eq!(ids.len(), children.split_whitespace().count());
+    ids.sort();
+    if inputs.is_empty() {
+        prior.sort();
+        assert_eq!(ids, prior);
+        return;
+    }
+    assert!(ids.iter().all(|id| !prior.contains(id)));
+    for name in inputs {
+        match after
+            .resolve_name(name, NameSelection::AllDescendants)
+            .unwrap()
+        {
+            ResolvedName::Exact(id) => assert_eq!(ids, [id]),
+            ResolvedName::Plural(mut live) => {
+                live.sort();
+                assert_eq!(ids, live);
+            }
+            ResolvedName::Retired { .. } | ResolvedName::Ambiguous { .. } => {
+                panic!("new parent lost its successors")
+            }
         }
     }
 }

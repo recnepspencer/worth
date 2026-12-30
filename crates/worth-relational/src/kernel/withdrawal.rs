@@ -136,6 +136,21 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// The absence of a parent's departure proves that a sibling continues
+    /// its split or merge only once no writer can still add one. A running
+    /// pool has such a writer. A provisional close can wake one when the
+    /// group reads its own names, which only recursive rank cuts allow.
+    pub(crate) fn pool_binds(running: bool, provisional: bool, cuts: bool) -> (bind: bool);
+    ensures {
+        bind <==> !running && !(provisional && cuts),
+        running ==> !bind,
+        provisional && cuts ==> !bind,
+        !running && !provisional ==> bind,
+    }
+    body { !running && !(provisional && cuts) }
+}
+
+verus_fn! {
     /// A sibling can restate a split or merge only when the entire
     /// origin matches and no parent key supplies a new life in this pool.
     pub(crate) fn sibling_continues(same_origin: bool, parent_departing: bool) -> (retain: bool);

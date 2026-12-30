@@ -1,6 +1,7 @@
 //! A subject restores a split from one parent life or none. Other
 //! subjects can hold a replacement parent, but their children provide
 //! no evidence about which history this subject meant.
+use super::handoff::Candidate;
 use super::names::{Departing, Set};
 use super::{Error, Local, Owned, Pending, Tx};
 use crate::kernel::{missing_side, resolve_split, SplitCandidate, SplitResolution, SplitSide};
@@ -15,7 +16,7 @@ use worth_schema::SplitKey;
 use worth_value::PersistentNameId;
 
 // An unclaimed live row needs no revival.
-type Returns = BTreeMap<Local, (EntityId, Option<Record>)>;
+type Returns = BTreeMap<Local, (Candidate, Option<Record>)>;
 
 /// The same opening slots for every writer, even after a parent departs.
 fn opening_slots(tx: &mut Tx, writer: RowKey, owner: EntityId) -> Result<BTreeSet<Local>, Error> {
@@ -122,7 +123,7 @@ impl Split {
                     .remove(&PersistentNameId::from_bytes(parent))
                     .ok_or(Error::Corrupt("missing split history"))?;
                 for (_, local, id, record) in history.children.into_values() {
-                    returning.insert(local, (id, Some(record)));
+                    returning.insert(local, (Candidate::Direct(id), Some(record)));
                 }
                 Ok(())
             }
@@ -156,8 +157,8 @@ impl Pending {
                 self.left(tx, (writer, owner), local, Some(plan), departures)?
             };
             if !missing_side(present, left.is_some(), imported) {
-                if let Some(id) = left {
-                    returning.insert(local.clone(), (id, None));
+                if let Some(candidate) = left {
+                    returning.insert(local.clone(), (candidate, None));
                 }
                 continue;
             }

@@ -71,8 +71,13 @@ holder’s slot and generation across ranks when the holder is unreserved
 and either unnamed or continuing its name. A split must repeat the same
 writer, parent key and typed side. A minted merge records the key of each
 parent in persistent name order, so the same writer can restate the exact
-set after the parents retire. If any subject in the pool supplies a departing
-parent under one of those keys, the plan consumes that life on fresh holders.
+set after the parents retire. A ranked sibling’s split or merge waits with
+the writer’s delayed requests until the pool has all its departures. A
+recursive rank cut keeps the request pending while another producer in the
+partition can still wake a supplier, and through the first round of wakes
+from settled names. The pool’s final close then chooses the holders before
+binding renewable roots. If any subject supplies a departing parent under one
+of those keys by then, the plan consumes that life on fresh holders.
 
 After the last name wake and claim movement, settlement
 compares the opening and final placements, owners, keys and lives. It
