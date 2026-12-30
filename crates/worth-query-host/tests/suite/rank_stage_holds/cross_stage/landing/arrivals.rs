@@ -32,6 +32,16 @@ fn a_row_unchanged_since_one_merge_base_cannot_supply_an_arrival() {
     land(Change::CrissCross);
 }
 
+#[test]
+fn a_restamped_row_kept_from_one_merge_base_cannot_supply_an_arrival() {
+    land(Change::ReverseCrissCross);
+}
+
+#[test]
+fn picking_a_merge_that_restamped_a_note_cannot_bring_back_its_endpoint() {
+    land(Change::PickRestamped);
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Change {
     Merge,
@@ -40,6 +50,8 @@ enum Change {
     MergeRemoval,
     PickRemoval,
     CrissCross,
+    ReverseCrissCross,
+    PickRestamped,
 }
 
 fn land(change: Change) {
@@ -57,7 +69,8 @@ fn land(change: Change) {
             .and_then(Acted::executed)
             .unwrap();
     };
-    let draft = if change == Change::CrissCross {
+    let crossed = matches!(change, Change::CrissCross | Change::ReverseCrissCross);
+    let draft = if crossed {
         // Fork before z exists. Main changes the frame (base one), while
         // the draft gains z (base two). Merge the original heads both ways.
         let draft = branches.create("plans").unwrap();
@@ -83,12 +96,15 @@ fn land(change: Change) {
         assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
     }
 
-    // The fixed placement keeps z unchanged on the source. Main drops it
+    // The fixed placement keeps z unchanged on the source. The target drops it
     // by clearing the override, so only the landing runs the new plan.
     let plan = |d: &mut worth_query_host::Draft<'_, Authored, Annotate>| {
         d.set(first, Member::PLAN, text("t:2"))?;
         if remove {
             d.unrelate::<Note>(frame, original)?;
+        }
+        if change == Change::PickRestamped {
+            d.relate::<Note>(frame, original)?;
         }
         if change == Change::Note {
             d.set(last, Member::PLAN, text("z:9"))?;
@@ -132,7 +148,29 @@ fn land(change: Change) {
         } else {
             branches.create("plans").unwrap()
         };
-        branches.switch(draft).unwrap();
+        // Main took z from the draft at a new stamp. The draft still
+        // holds the original write. Exercise each as the incoming side.
+        let (from, into) = if change == Change::ReverseCrissCross {
+            (MAIN, draft)
+        } else {
+            (draft, MAIN)
+        };
+        branches.switch(from).unwrap();
+        let with_note = if change == Change::PickRestamped {
+            let with_note = branches.create("with-note").unwrap();
+            branches.switch(with_note).unwrap();
+            s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.relate::<Note>(frame, original))
+                .and_then(Acted::executed)
+                .unwrap();
+            branches.switch(from).unwrap();
+            // Advance one branch so the two edge writes have different stamps.
+            s.act::<Annotate, _>(Run::Fresh, who, None, |d| d.set(frame, Frame::REVISION, 1))
+                .and_then(Acted::executed)
+                .unwrap();
+            Some(with_note)
+        } else {
+            None
+        };
         s.act::<Annotate, _>(Run::Fresh, who, None, plan)
             .and_then(Acted::executed)
             .unwrap();
@@ -142,18 +180,26 @@ fn land(change: Change) {
                 .unwrap(),
             original
         );
+        if let Some(with_note) = with_note {
+            // Both sides added the same Note, so the merge's first
+            // parent already had the edge that the merge restamps.
+            branches.switch(with_note).unwrap();
+            assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
+            branches.merge_branch(from, None, None).unwrap();
+            assert!(s.pin().unwrap().edge::<Note>(frame, original).unwrap());
+        }
         let source = s.pin().unwrap();
         if remove {
             assert!(!source.edge::<Note>(frame, original).unwrap());
         }
-        branches.switch(MAIN).unwrap();
+        branches.switch(into).unwrap();
         retire();
-        if change == Change::PickRemoval {
+        if matches!(change, Change::PickRemoval | Change::PickRestamped) {
             branches.cherry_pick(source.commit()).unwrap();
-        } else if change == Change::CrissCross {
+        } else if crossed {
             use worth_query_host::{LandingOutcome, Side};
-            assert_eq!(branches.divergence(draft).unwrap().bases.len(), 2);
-            let review = branches.review(draft).unwrap();
+            assert_eq!(branches.divergence(from).unwrap().bases.len(), 2);
+            let review = branches.review(from).unwrap();
             let conflicts = review.field_conflicts();
             assert_eq!(conflicts.len(), 1, "{conflicts:?}");
             assert_eq!(conflicts[0].is(Member::BIAS), Some(last));
@@ -165,7 +211,7 @@ fn land(change: Change) {
                 LandingOutcome::Landed { .. }
             ));
         } else {
-            branches.merge_branch(draft, None, None).unwrap();
+            branches.merge_branch(from, None, None).unwrap();
         }
     }
 
@@ -173,7 +219,7 @@ fn land(change: Change) {
     steps.dedup();
     // A reviewed merge can also run the probe during preview.
     let wave = [Step::Original, Step::Empty, Step::Original];
-    if change == Change::CrissCross {
+    if crossed {
         assert!(steps.starts_with(&wave), "{steps:?}");
     } else {
         assert_eq!(steps, wave);

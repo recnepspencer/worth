@@ -30,6 +30,7 @@ pub use history::CommitKind;
 pub use history::{commit_id, CommitGraph, CommitNode, RelationalLimits, Snapshot};
 pub(crate) use history::{kind_of, kind_tag};
 pub use holders::{reconcile_holders, restore_name, settle_dead_name};
+pub(crate) use laws::{kept, law_of};
 pub(crate) use manual::ManualMerge;
 pub use merge::{merge_rows, MergeOutcome, MergeSides};
 pub use merge::{ConflictKind, DerivedChoice, MergeConflict, Resolutions, Side};

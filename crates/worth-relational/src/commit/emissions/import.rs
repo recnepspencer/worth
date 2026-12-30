@@ -4,6 +4,7 @@
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
+use crate::git::{kept, law_of};
 use crate::kernel::{reached_by_source, source_arrival};
 use crate::lifecycle::Transition;
 use crate::naming::{
@@ -85,7 +86,7 @@ impl Tx {
         let mut writers = BTreeMap::<RowKey, Owned>::new();
         // Resolve source chains first. Otherwise a target-only reference
         // can cache an ancestor in ids before a source write reaches it.
-        let refs = references(keys, source_keys, (bases, source))?;
+        let refs = references(&self.schema, keys, source_keys, (bases, source))?;
         let arriving = refs.iter().filter(|(_, reached)| **reached);
         let remapped = refs.iter().filter(|(_, reached)| !**reached);
         for (&start, &from_source) in arriving.chain(remapped) {
@@ -253,6 +254,7 @@ fn superseded(
 /// child whose own slot has not changed. A removed edge still needs its
 /// endpoints translated, but cannot establish their ownership.
 fn references(
+    schema: &crate::Schema,
     keys: &BTreeSet<RowKey>,
     patch: &BTreeSet<RowKey>,
     (bases, source): (&[RowSpace], &RowSpace),
@@ -265,9 +267,12 @@ fn references(
             continue;
         }
         let row = source.get(key)?;
+        // A merge can restamp a kept cell. Only the declared merge law
+        // can tell whether that stamp represents a new assertion.
+        let law = law_of(schema, key);
         let mut differs = true;
         for base in bases {
-            if row == base.get(key)? {
+            if kept(law, &base.get(key)?, &row, true) {
                 differs = false;
                 break;
             }
