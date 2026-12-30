@@ -1858,6 +1858,37 @@ refusal, compare `error.gate()` with `Some(BranchGateDecl::of::<MyGate>().id())`
 Use `error.spec().gate_reason` for a declared public rule tag. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
+### Declare an exclusive deadline
+
+Declare one `#[worth(valid_until)]` field on a branch entity. Its type is
+`Timestamp` or `Option<Timestamp>`. An absent optional value has no deadline.
+
+```rust
+#[derive(WorthSchema)]
+#[worth(entity = "orders.quote")]
+pub struct Quote {
+    pub price: u64,
+    #[worth(valid_until)]
+    pub expires: Timestamp,
+}
+```
+
+The quote is valid while `now < expires`. You can still inspect and renew it
+after expiry. Keyed record expiry (`RecordExpiry`) is a separate deletion
+policy and cannot be combined with this declaration.
+
+- In an action, call `draft.rely_on_valid(quote)?` for the row you use.
+  The draft checks disclosure and time. Publication checks the earliest
+  relied deadline again, including after a prepared preview. Expiry
+  returns `Error::LeaseChanged`. A clock below the durable floor withholds
+  timed publication until the wall clock catches up.
+- For an unconditional prerequisite, put `BranchGateDecl::current::<Term>()`
+  in the branch policy's gates. It probes the candidate's ordered deadline
+  index on every movement, including changes to other tables. Renewing or
+  removing the expired row can make the candidate eligible again.
+- When any one alternative suffices, select one row and rely on that row
+  alone. A blanket current gate would require every alternative to stand.
+
 ### Persistent entity names and typed splits
 
 A branch entity can have a persistent name. List its scheme in the program's
@@ -3217,8 +3248,12 @@ match live.poll()? {
   to unsubscribe.
 - **A screen with several sources.** Open `session.live_display()?` and
   schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
-  Read all siblings from the offered pin, then accept the offer with their
-  earliest deadline. See [Show one bundle from one pin](primitives.md#show-one-bundle-from-one-pin).
+  Read all siblings from the offered pin and call `display.accept(offer)?`.
+  The display arms the earliest future disclosed deadline automatically.
+  To compare alternatives use `offer.shown().select(|pin, as_of| ...)`
+  and return `Ok(Some(winner))` with a typed entity reference, or `Ok(None)`.
+  Use the supplied sample for eligibility. The winner contributes its
+  deadline even if the displayed value is unchanged. See [Show one bundle from one pin](primitives.md#show-one-bundle-from-one-pin).
 - **Change streams.** `session.changes()?` compares disclosed rows between polls
   (`Frame<u64, Vec<RowChange>>`). A stream that falls behind gets `Reset`.
   That poll resumes at the head and rearms `on_dirty` for the next

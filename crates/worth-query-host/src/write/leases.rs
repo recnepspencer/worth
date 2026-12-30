@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use worth_query_decl::{WorthAction, WorthProgram};
+use worth_id::EntityId;
+use worth_query_decl::{
+    Declares, Entity, EntityDecl, EntityRef, ProgramScope, WorthAction, WorthEntity, WorthProgram,
+};
 
 use super::Draft;
 use crate::{Error, Home, LeaseGrant, PrincipalId, Timestamp};
@@ -50,7 +53,17 @@ impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
     }
 }
 
-impl<P: worth_query_decl::ProgramScope, A: WorthAction> Draft<'_, P, A> {
+impl<P: ProgramScope, A: WorthAction> Draft<'_, P, A> {
+    /// Rely on this row's declared deadline, now and at publication.
+    /// An absent optional deadline imposes no time limit.
+    #[inline]
+    pub fn rely_on_valid<E: WorthEntity>(&mut self, row: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.rely_on_valid(row.id(), E::ROW_NAME, &E::ENTITY)
+    }
+
     /// The home's clock, read afresh. Rely on a reading only through
     /// [`Self::require_before`]: a commit may seal later.
     #[inline]
@@ -67,6 +80,39 @@ impl<P: worth_query_decl::ProgramScope, A: WorthAction> Draft<'_, P, A> {
 }
 
 impl crate::write::DraftCore<'_> {
+    fn rely_on_valid(
+        &mut self,
+        row: EntityId,
+        name: &'static str,
+        expected: &EntityDecl,
+    ) -> Result<(), Error> {
+        let declared = self
+            .core
+            .program
+            .entity(name)
+            .filter(|e| *e == expected)
+            .ok_or(Error::Undeclared { name })?;
+        let (field, _) = declared
+            .deadline()
+            .ok_or(Error::unsupported(name, "reliance requires valid_until"))?;
+        let slots = self
+            .fields()?
+            .read_slots((declared.table(), row), &[usize::from(field)])?
+            .ok_or(Error::NotFound(row))?;
+        match slots.as_slice() {
+            [Some(worth_value::Value::Timestamp(end))] => self.require_before(*end),
+            [None]
+                if declared
+                    .field_decls()
+                    .get(usize::from(field))
+                    .is_some_and(|f| f.shape().is_optional()) =>
+            {
+                Ok(())
+            }
+            _ => Err(Error::LeaseChanged),
+        }
+    }
+
     pub(super) fn now(&self) -> Result<Timestamp, Error> {
         self.core.now()
     }

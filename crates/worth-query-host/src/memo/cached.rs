@@ -2,7 +2,7 @@
 use super::stored::{Demand, Input};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use worth_id::CommitId;
+use worth_id::{CommitId, EntityId};
 use worth_relational::RecordedReads;
 use worth_value::Value;
 
@@ -18,6 +18,7 @@ pub(crate) struct Cached {
     pub(crate) value: Arc<Value>,
     pub(crate) reads: Arc<RecordedReads>,
     pub(crate) witnesses: Arc<BTreeSet<Witness>>,
+    pub(crate) deadline_rows: Arc<BTreeSet<EntityId>>,
     pub(crate) inputs: Arc<BTreeSet<Input>>,
     pub(crate) demand: Demand,
     pub(crate) demands: Demands,
@@ -62,6 +63,7 @@ impl Cached {
             value: self.value.clone(),
             reads: self.reads.clone(),
             witnesses: self.witnesses.clone(),
+            deadline_rows: self.deadline_rows.clone(),
             inputs: self.inputs.clone(),
             demand: self.demand,
             demands: self.demands.clone(),
@@ -77,6 +79,7 @@ impl Cached {
     }
     pub(crate) fn units(&self) -> usize {
         self.reads.units()
+            + self.deadline_rows.len()
             + self.witnesses.iter().map(Witness::units).sum::<usize>()
             + Input::units(self.inputs.len())
             + Demand::units(self.demands.named().map_or(0, BTreeSet::len))

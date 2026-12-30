@@ -3,7 +3,7 @@ error[E0382]: use of moved value: `offer`
   |
 2 | fn twice<P>(d: &mut LiveDisplay<P>, offer: Offer<P>) {
   |                                     ----- move occurs because `offer` has type `Offer<P>`, which does not implement the `Copy` trait
-3 |     let _ = d.accept(offer, None);
+3 |     let _ = d.accept(offer);
   |                      ----- value moved here
-4 |     let _ = d.accept(offer, None);
+4 |     let _ = d.accept(offer);
   |                      ^^^^^ value used here after move

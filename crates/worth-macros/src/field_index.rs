@@ -18,6 +18,7 @@ const FORMS: &str = "ordered, unique, unique_global, interval = end, spatial, mu
 #[derive(Default)]
 pub(crate) struct FieldIndexes {
     pub(crate) indexes: Vec<TokenStream>,
+    deadline: Option<TokenStream>,
     pub(crate) unique: Vec<TokenStream>,
 }
 
@@ -28,13 +29,36 @@ impl FieldIndexes {
         if indexes.is_empty() {
             return TokenStream::new();
         }
-        quote!(.indexes(&[#(#indexes),*]))
+        let deadline = &self.deadline;
+        quote!(.indexes(&[#(#indexes),*]) #deadline)
     }
 }
 
-/// Takes every `index(..)` entry off `fields`; `uniqueness` is whether the
-/// row is an entity, the only row with unique constraints.
-pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<FieldIndexes> {
+fn timestamp(ty: &syn::Type) -> bool {
+    matches!(ty, syn::Type::Path(p) if p.path.segments.last().is_some_and(|s| s.ident == "Timestamp"))
+}
+
+fn check_deadline(ty: &syn::Type) -> Result<()> {
+    if timestamp(ty) {
+        return Ok(());
+    }
+    if let syn::Type::Path(path) = ty
+        && let Some(segment) = path.path.segments.last()
+        && segment.ident == "Option"
+        && let syn::PathArguments::AngleBracketed(args) = &segment.arguments
+        && let Some(syn::GenericArgument::Type(inner)) = args.args.first()
+        && timestamp(inner)
+    {
+        return Ok(());
+    }
+    Err(Error::new_spanned(
+        ty,
+        "valid_until requires Timestamp or Option<Timestamp>",
+    ))
+}
+
+/// Only entities can declare unique constraints and validity deadlines.
+pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<FieldIndexes> {
     let mut declared = FieldIndexes::default();
     let declared_entries: Vec<_> = fields
         .iter_mut()
@@ -77,7 +101,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
                 continue;
             }
             let kind = match (key.as_str(), &form.value) {
-                ("unique" | "unique_global", Value::Flag) if !uniqueness => {
+                ("unique" | "unique_global", Value::Flag) if !entity => {
                     return Err(Error::new(
                         form.span(),
                         "uniqueness is declared on entity fields",
@@ -147,6 +171,27 @@ pub(crate) fn take(row: &str, fields: &mut [Field], uniqueness: bool) -> Result<
             declared.indexes.push(quote! {
                 ::worth_query_decl::IndexDecl::new(#name, #row, ::worth_query_decl::IndexKind::#kind)
             });
+        }
+        if let Some(slot) = fields.get_mut(index)
+            && slot.attrs.flag("valid_until")?
+        {
+            if !entity {
+                return Err(Error::new(ident.span(), "valid_until belongs to a branch entity and cannot be combined with RecordExpiry"));
+            }
+            if declared.deadline.is_some() {
+                return Err(Error::new(
+                    ident.span(),
+                    "an entity declares one valid_until deadline",
+                ));
+            }
+            check_deadline(&ty)?;
+            let key = format!("{row}.{field}.ordered");
+            if modifier("ordered").is_none() {
+                declared.indexes.push(quote! {
+                    ::worth_query_decl::IndexDecl::new(#key, #row, ::worth_query_decl::IndexKind::Ordered { fields: &[#at] })
+                });
+            }
+            declared.deadline = Some(quote!(.valid_until(#at, #key)));
         }
         if let Some(entry) = modifier("ties")
             && !seen.iter().any(|key| key == "bm25")

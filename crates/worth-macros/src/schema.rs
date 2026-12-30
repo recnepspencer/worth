@@ -11,7 +11,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::field_index::{self, FieldIndexes};
 use crate::fields::{emit_row, named_fields, persisted, position, Field};
 
-const ENTITY_KEYS: &str = "entity, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal";
+const ENTITY_KEYS: &str = "entity, structural, emitted_key, local_key, version, scope, unique(..), unique_global(..), owned_by, key, one_of(group = [..]), partition_isolated, witnessed, disclosed_with, via, frozen_when(FIELD = State::Variant), view, new, principal (use valid_until on a timestamp field)";
 const RELATION_KEYS: &str = "relation, version, from, to, acyclic, no_self_edge, unique_edge, symmetric, same_partition, cross_context, max_out, max_in, min_reachability, on_delete, deny_on(..), target_ability, identifiable";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {

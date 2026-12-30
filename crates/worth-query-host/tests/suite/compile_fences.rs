@@ -31,8 +31,9 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 112] = [
+const CHECK_ONLY_UI_FILES: [&str; 114] = [
     "undeclared_target.rs",
+    "manual_display_deadline.rs",
     "structural_text_field.rs",
     "structural_text_alias.rs",
     "structural_stored_blob.rs",
@@ -98,6 +99,7 @@ const CHECK_ONLY_UI_FILES: [&str; 112] = [
     "forge_evidence.rs",
     "forge_publication.rs",
     "forge_review_conflicts.rs",
+    "forge_clock_fields.rs",
     "forge_time.rs",
     "forged_chunk_frame.rs",
     "forged_settled_ref.rs",

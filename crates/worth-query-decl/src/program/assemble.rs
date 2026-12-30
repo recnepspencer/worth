@@ -138,6 +138,20 @@ pub(super) fn check_rows(catalog: &Catalog<'_>) -> Result<(), Error> {
     let mut grouped = BTreeSet::new();
     for entity in parts.entities {
         check_fields(catalog, entity.name(), entity.scope(), entity.field_decls())?;
+        if let Some((at, index)) = entity.deadline() {
+            let timestamp = entity.field_decls().get(usize::from(at)).is_some_and(|f| {
+                f.identity() == <crate::Timestamp as crate::FieldType>::IDENTITY
+                    || f.identity() == <Option<crate::Timestamp> as crate::FieldType>::IDENTITY
+            });
+            let ordered = entity.index_decls().iter().any(|i| {
+                i.name() == index
+                    && i.on() == entity.name()
+                    && matches!(i.kind(), crate::IndexKind::Ordered { fields } if fields == [at])
+            });
+            if entity.scope() != RowScope::Branch || !timestamp || !ordered {
+                return Err(Error::invalid(entity.name(), "valid_until requires an ordered Timestamp or Option<Timestamp> on a branch entity"));
+            }
+        }
         check_unique(entity)?;
         let mut groups = BTreeSet::new();
         for group in entity.one_of_decls() {

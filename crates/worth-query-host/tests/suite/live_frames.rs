@@ -204,7 +204,7 @@ pub(super) fn offered<P>(display: &mut LiveDisplay<P>) -> Offer<P> {
 
 pub(super) fn install<P>(display: &mut LiveDisplay<P>) {
     let offer = offered(display);
-    assert_eq!(display.accept(offer, None).unwrap(), Accepted::Shown);
+    assert_eq!(display.accept(offer).unwrap(), Accepted::Shown);
 }
 
 pub(super) fn vector(name: &str) -> Vec<u64> {
@@ -247,7 +247,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
         vector("rowsVector")
     );
     edit(&s, row, Part::X, 2);
-    assert_eq!(d.accept(skipped, None).unwrap(), Accepted::Superseded);
+    assert_eq!(d.accept(skipped).unwrap(), Accepted::Superseded);
     let held = offered(&mut d);
     let DisplayChange::Step(step) = held.change() else {
         panic!("step")
@@ -268,8 +268,8 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     assert_eq!(retry.shown().view(), next.view());
     assert_eq!(retry.shown().as_of(), next.as_of());
     assert_eq!(retry.shown().pin().view(row).unwrap().x, 2);
-    assert_eq!(d.accept(retry, None).unwrap(), Accepted::Shown);
-    assert_eq!(d.accept(held, None).unwrap(), Accepted::Superseded);
+    assert_eq!(d.accept(retry).unwrap(), Accepted::Shown);
+    assert_eq!(d.accept(held).unwrap(), Accepted::Superseded);
     assert_eq!(schedule(d.shown().unwrap(), row), 2);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
@@ -312,7 +312,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
     assert!(step.rows().is_empty());
     assert_eq!(step.edges().len(), 1);
     let linked = count(offer.shown());
-    assert_eq!(d.accept(offer, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
     edit(&s, |w| w.unrelate::<Contact>(a, b));
     assert!(matches!(hidden.poll().unwrap(), DisplayFrame::Quiet));
     let removed = offered(&mut d);
@@ -320,7 +320,7 @@ fn edge_only_commit_changes_the_neighbor_producer() {
         [before, linked, count(removed.shown())].as_slice(),
         vector("edgesVector")
     );
-    assert_eq!(d.accept(removed, None).unwrap(), Accepted::Shown);
+    assert_eq!(d.accept(removed).unwrap(), Accepted::Shown);
     assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
 }
 
@@ -329,12 +329,9 @@ fn an_offer_cannot_cross_displays() {
     let (_home, s) = editor_home();
     let (mut a, mut b) = (s.live_display().unwrap(), s.live_display().unwrap());
     let own = offered(&mut b);
-    assert_eq!(
-        b.accept(offered(&mut a), None).unwrap(),
-        Accepted::Superseded
-    );
+    assert_eq!(b.accept(offered(&mut a)).unwrap(), Accepted::Superseded);
     assert!(b.shown().is_none());
-    assert_eq!(b.accept(own, None).unwrap(), Accepted::Shown);
+    assert_eq!(b.accept(own).unwrap(), Accepted::Shown);
 }
 
 #[test]
@@ -399,7 +396,7 @@ fn supplier_accepts_the_same_frame_across_a_hidden_commit() {
         if write {
             insert(&editor, "hidden", 7, 1);
         }
-        assert_eq!(display.accept(offer, None).unwrap(), Accepted::Shown);
+        assert_eq!(display.accept(offer).unwrap(), Accepted::Shown);
         let shown = display.shown().unwrap();
         assert_eq!(shown.view(), &key);
         assert_eq!(shown.head(), &head);

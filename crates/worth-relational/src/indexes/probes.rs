@@ -41,6 +41,23 @@ impl IndexSet {
         }
     }
 
+    /// Check the candidate tree's count without enumerating the table.
+    pub(crate) fn has_deadlines(
+        &self,
+        schema: &Schema,
+        table: worth_id::TableId,
+    ) -> Result<bool, Error> {
+        let Some(&aspect) = schema.deadlines().get(&table) else {
+            return Err(Error::Schema("current gate missing deadline"));
+        };
+        match self.slot(schema, aspect, |decl| {
+            *decl == IndexDecl::Ordered { aspect, field: 0 }
+        })? {
+            Some(IndexSlot::Ordered(index)) => Ok(!index.0.is_empty()),
+            _ => Err(Error::Schema("current gate missing ordered index")),
+        }
+    }
+
     pub(crate) fn corpus(
         &self,
         schema: &Schema,

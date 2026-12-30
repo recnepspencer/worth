@@ -125,7 +125,34 @@ pub struct Validity {
     pub branch: Option<(worth_authz::Audience, worth_authz::Ability)>,
 }
 
+impl GateFence {
+    /// Check the actual candidate under the writer, since even an unchanged
+    /// table may now carry a prerequisite absent when the draft began.
+    pub fn depends_on_time(
+        &self,
+        schema: &crate::Schema,
+        base: &super::DbRoot,
+        next: &super::DbRoot,
+    ) -> Result<bool, Error> {
+        let branch = self.landing.target;
+        let policy = schema
+            .branch_policy(base.protection(branch)?.policy())?
+            .ok_or(Error::HeadMoved { branch })?;
+        let indexes = &next.head(branch)?.snapshot.indexes;
+        for gate in policy.gates() {
+            if !gate.is_current() || indexes.has_deadlines(schema, gate.table())? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}
+
 impl Validity {
+    pub fn has_deadline(&self) -> bool {
+        self.until.is_some()
+    }
+
     pub fn retain(&mut self, until: Option<Timestamp>) {
         self.until = self.until.into_iter().chain(until).min();
     }
@@ -138,13 +165,14 @@ impl Validity {
 }
 
 impl Observations {
+    pub(super) fn has_deadline(&self) -> bool {
+        !self.slots.is_empty()
+            || self.validity.has_deadline()
+            || self.fresh_until.is_some()
+            || self.probe_boundary.get().is_some()
+    }
     pub(crate) fn is_empty(&self) -> bool {
-        self.slots.is_empty()
-            && self.validity.gates.is_none()
-            && self.validity.until.is_none()
-            && self.validity.branch.is_none()
-            && self.fresh_until.is_none()
-            && self.probe_boundary.get().is_none()
+        !self.has_deadline() && self.validity.gates.is_none() && self.validity.branch.is_none()
     }
     /// Lock once per slot in channel/subject order. Sample the authority
     /// clock after acquiring the last lock, including any wait in the age.

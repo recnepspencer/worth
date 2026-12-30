@@ -201,6 +201,7 @@ mod suite {
     mod unchanged_projections;
     mod unique_rollout;
     mod unrestricted_disclosure;
+    mod valid_until;
     mod whole_table_readings;
     mod wide_rows;
     mod witnessed_rows;

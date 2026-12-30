@@ -358,6 +358,7 @@ impl Home {
             None => store.checkpoint(&[top], lsn)?,
         };
         let opened = open_manifest(&base.pages, top, &self.shared.declarations, None)?;
+        self.shared.clock.cover(opened.manifest.authority_clock);
         let derived = opened.derived.into();
         let cold = DbRoot {
             home_rows: opened.home_rows,

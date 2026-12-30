@@ -8,6 +8,11 @@ HERE = Path(__file__).resolve().parent
 DISPLAY = "ShownSnapshot.lean"
 JOB = "LatestJob.lean"
 MUTANTS = [
+    ("arm at equality", DISPLAY, "decide (now < t) then", "decide (now ≤ t) then"),
+    ("collect a hidden deadline", DISPLAY, "if shown && decide", "if true && decide"),
+    ("forget earlier sibling", DISPLAY, "min t (later.getD t)", "t"),
+    ("judge only the draft", DISPLAY, "max draft wall < deadline)", "draft < deadline)"),
+    ("trust rolled back clock", DISPLAY, "floor ≤ wall ∧ max draft wall < authority", "True ∧ max draft wall < authority"),
     ("suppress empty row diffs", DISPLAY, "debt a es > 0 ||",
      "(debt a es > 0 && decide (base.inputs.rows ≠ current.inputs.rows)) ||"),
     ("omit rows", DISPLAY, "rowWake a.table b.table ||", "false ||"),

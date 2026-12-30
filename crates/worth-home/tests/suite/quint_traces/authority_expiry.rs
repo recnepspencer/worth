@@ -79,6 +79,7 @@ impl Asked {
 }
 
 struct World {
+    relied: bool,
     clock: Arc<Turning>,
     home: Home,
     node: EntityId,
@@ -105,6 +106,7 @@ impl World {
         })
         .unwrap();
         let mut world = Self {
+            relied: false,
             clock,
             home,
             node,
@@ -161,7 +163,9 @@ impl World {
         let mut tx = self.home.begin(branch, Some(ACTOR.into())).unwrap();
         tx.put(self.node, LABEL, vec![text("part"), Value::Int(rank)])
             .unwrap();
-        if proof != NEVER {
+        if self.relied && proof != NEVER {
+            tx.require_before(instant(proof));
+        } else if proof != NEVER {
             let position = Arc::new(ObservationRevision::new("position", ACTOR, 1));
             tx.require_observation(&position, instant(proof)).unwrap();
         }
@@ -259,7 +263,16 @@ fn publishing_reading(kind: &str) -> usize {
 
 #[test]
 fn a_request_lands_only_on_a_right_in_force_when_it_is_published() {
+    // Replay the same proof expiry independently through the two fences.
+    // Either must reject an advance at the last publication sample.
+    for relied in [false, true] {
+        replay_authority_expiry(relied);
+    }
+}
+
+fn replay_authority_expiry(relied: bool) {
     let mut world = World::new();
+    world.relied = relied;
     let write = |world: &mut World, proof| world.ask_commit("commit", MAIN, proof);
     // Not begun.
     let asked = write(&mut world, NEVER);

@@ -28,6 +28,9 @@ impl Prepared {
     pub fn gate_fence(&self) -> Option<&super::GateFence> {
         self.observations.validity.gates.as_deref()
     }
+    pub fn has_deadline(&self) -> bool {
+        self.observations.has_deadline()
+    }
     pub fn unobserved(&self) -> bool {
         self.observations.is_empty()
     }
@@ -80,7 +83,12 @@ impl Tx {
     /// Seals the commit only strictly before `deadline`: the earliest
     /// deadline relied upon wins, judged under the writer lane.
     pub fn require_before(&mut self, deadline: Timestamp) {
-        self.lease_deadline = Some(self.lease_deadline.map_or(deadline, |at| at.min(deadline)));
+        self.lease_deadline = crate::kernel::deadline_meet(
+            self.lease_deadline.map(Timestamp::unix_micros),
+            deadline.unix_micros(),
+            None,
+        )
+        .map(Timestamp::from_unix_micros);
     }
     pub fn requires_clock(&self) -> bool {
         self.authority.requires_clock()
