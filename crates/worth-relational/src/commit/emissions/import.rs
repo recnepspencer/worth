@@ -3,7 +3,8 @@
 //! and resolve ancestor slots first, scanning each target writer once.
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
-use crate::constraints::preview_sees;
+use crate::constraints::{preview_sees, Occupant};
+use crate::kernel::{transport, ImportLife, TransportDecision};
 use crate::lifecycle::Transition;
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
@@ -13,7 +14,7 @@ use crate::rows::{
     OwnershipRow, RowKey, RowRead, RowSpace, StoredCell, SystemCluster, PRESENCE,
 };
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{CommitId, EntityId, SchemaAspectId};
 
 #[derive(Clone, Default)]
 pub struct Remap {
@@ -31,7 +32,7 @@ pub struct Remap {
     hidden: BTreeSet<EntityId>,
     /// Incoming addresses which have a different, uncertified target life.
     /// Keep the original ids for the normal disclosure-aware withdrawal pass.
-    pub(super) divergent: BTreeSet<EntityId>,
+    pub(super) divergent: BTreeMap<EntityId, ImportLife>,
 }
 
 impl Tx {
@@ -134,6 +135,7 @@ impl Tx {
             }
         }
         let mut inverse = BTreeSet::new();
+        let mut history = Correspondences::new(&self.base.graph);
         for (&child, &target) in &self.imported.ids {
             let unique = inverse.insert(target);
             if !unique {
@@ -145,39 +147,31 @@ impl Tx {
             let original = crate::constraints::occupant(&self.schema, &mut incoming, child)?
                 .ok_or(Error::Corrupt("missing imported holder"))?;
             let local = crate::constraints::occupant(&self.schema, &mut self.rows, target)?;
-            let mut fresh = !bases.is_empty();
-            for base in bases {
-                let key = original
-                    .key
-                    .as_ref()
-                    .ok_or(Error::Corrupt("missing source key"))?;
-                let mut prior = crate::rows::Draft::new(base.clone());
-                fresh = crate::kernel::fresh_at_base(
-                    fresh,
-                    base.placement(child)?.is_some(),
-                    base.placement(target)?.is_some(),
-                    crate::constraints::address_holder(
-                        &self.schema,
-                        &mut prior,
-                        original.at,
-                        original.owner,
-                        child.table(),
-                        key,
-                    )?
-                    .is_some(),
-                );
-            }
-            let transport = crate::kernel::Transport {
-                fresh,
+            let address = ImportAddress {
+                schema: &self.schema,
+                original: &original,
+                target,
+            };
+            let claim = crate::kernel::Transport {
+                claimed: address.holder(self.rows.base())? == Some(target),
                 inverse: unique,
             };
-            if !crate::kernel::same_life(original.compare(local.as_ref()), Some(transport)) {
-                self.imported.divergent.insert(child);
+            let eligible = crate::kernel::same_life(original.compare(local.as_ref()), Some(claim));
+            let fresh = address.fresh(bases)?;
+            let life = ImportLife {
+                fresh_at_bases: fresh,
+                accepted_merge_correspondence: eligible
+                    && !fresh
+                    && history.accepted(&address, self.base_head(), self.advancing.merge_source)?,
+                target_life_retired: !eligible,
+            };
+            if transport(life, false) == TransportDecision::Ignore {
+                self.imported.divergent.insert(child, life);
             }
         }
         self.imported
             .ids
-            .retain(|id, target| id != target && !self.imported.divergent.contains(id));
+            .retain(|id, target| id != target && !self.imported.divergent.contains_key(id));
         let ids = self.imported.ids.iter();
         self.imported.origins = ids.map(|(&id, &target)| (target, id)).collect();
         Ok(())
@@ -230,15 +224,121 @@ impl Tx {
     /// Refuses a commit that leaves a superseded row in its slot. Only a
     /// writer that runs hands a slot over, and unchanged inputs wake none.
     pub(in crate::commit) fn require_handovers(&mut self) -> Result<(), Error> {
-        if !self.imported.divergent.is_empty() {
-            return Err(Error::Naming("divergent emitted reference life"));
-        }
         for slot in &self.imported.superseded {
             if self.rows.contains(slot)? {
                 return Err(Error::Naming("divergent emitted names"));
             }
         }
         Ok(())
+    }
+}
+
+/// Reconstruct a previously accepted pairing from retained merge parents.
+/// A merge which merely ignored an unused rebirth is not evidence: both
+/// IDs and the address must have been absent at that merge's bases.
+struct ImportAddress<'a> {
+    schema: &'a crate::Schema,
+    original: &'a Occupant,
+    target: EntityId,
+}
+
+impl ImportAddress<'_> {
+    fn holder(&self, rows: &RowSpace) -> Result<Option<EntityId>, Error> {
+        let prior = self.original;
+        let key = prior
+            .key
+            .as_ref()
+            .ok_or(Error::Corrupt("missing source key"))?;
+        crate::constraints::address_holder(
+            self.schema,
+            &mut crate::rows::Draft::new(rows.clone()),
+            prior.at,
+            prior.owner,
+            prior.id.table(),
+            key,
+        )
+    }
+
+    fn fresh(&self, bases: &[RowSpace]) -> Result<bool, Error> {
+        let mut fresh = !bases.is_empty();
+        for base in bases {
+            fresh = crate::kernel::extend_freshness(
+                fresh,
+                base.placement(self.original.id)?.is_some(),
+                base.placement(self.target)?.is_some(),
+                self.holder(base)?.is_some(),
+            );
+        }
+        Ok(fresh)
+    }
+}
+
+struct Correspondences<'a> {
+    graph: &'a crate::git::CommitGraph,
+    bases: BTreeMap<CommitId, Vec<RowSpace>>,
+    remaining: usize,
+}
+
+impl<'a> Correspondences<'a> {
+    fn new(graph: &'a crate::git::CommitGraph) -> Self {
+        Self {
+            graph,
+            bases: BTreeMap::new(),
+            remaining: graph.limits.history_visits,
+        }
+    }
+
+    fn merge_bases(
+        &mut self,
+        merge: CommitId,
+        parents: (CommitId, CommitId),
+    ) -> Result<&[RowSpace], Error> {
+        Ok(match self.bases.entry(merge) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => {
+                let rows = self
+                    .graph
+                    .merge_bases(parents.0, parents.1)?
+                    .into_iter()
+                    .map(|id| Ok(self.graph.get(id)?.snapshot.rows.clone()))
+                    .collect::<Result<_, Error>>()?;
+                entry.insert(rows)
+            }
+        })
+    }
+
+    fn accepted(
+        &mut self,
+        address: &ImportAddress<'_>,
+        into: CommitId,
+        from: Option<CommitId>,
+    ) -> Result<bool, Error> {
+        let Some(from) = from else { return Ok(false) };
+        let (local, incoming) = (address.target, address.original.id);
+        // On a back-merge the branch that accepted the pair is the source.
+        for (head, kept, other) in [(into, local, incoming), (from, incoming, local)] {
+            let mut node = self.graph.get(head)?;
+            while let Some(&first) = node.parents.first() {
+                self.remaining = self
+                    .remaining
+                    .checked_sub(1)
+                    .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
+                let parent = self.graph.get(first)?;
+                if address.holder(&parent.snapshot.rows)? != Some(kept) {
+                    break;
+                }
+                if let [_, second] = node.parents.as_slice()
+                    && address.holder(&self.graph.get(*second)?.snapshot.rows)? == Some(other)
+                {
+                    let bases = self.merge_bases(node.id, (first, *second))?;
+                    if address.fresh(bases)? {
+                        return Ok(true);
+                    }
+                }
+                node = parent;
+            }
+        }
+        Ok(false)
     }
 }
 

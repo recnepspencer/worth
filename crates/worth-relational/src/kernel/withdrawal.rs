@@ -19,7 +19,9 @@ verus_items! {
 
     #[derive(Clone, Copy)]
     pub(crate) struct Transport {
-        pub(crate) fresh: bool,
+        /// The exact address claim and inverse identity are necessary for
+        /// import. The ancestry decision is made separately by transport.
+        pub(crate) claimed: bool,
         pub(crate) inverse: bool,
     }
 }
@@ -29,7 +31,7 @@ verus! {
     pub(crate) open spec fn continuous(l: Life, import: Option<Transport>) -> bool {
         l.opening && l.placed && l.table && l.scope && l.owner && l.key &&
         ((l.slot && l.generation) ||
-            (!l.slot && (import matches Some(t) && t.fresh && t.inverse)))
+            (!l.slot && (import matches Some(t) && t.claimed && t.inverse)))
     }
 }
 
@@ -40,7 +42,7 @@ verus_fn! {
         let identity = if l.slot {
             l.generation
         } else {
-            matches!(import, Some(t) if t.fresh && t.inverse)
+            matches!(import, Some(t) if t.claimed && t.inverse)
         };
         l.opening && l.placed && l.table && l.scope && l.owner && l.key && identity
     }
@@ -146,11 +148,85 @@ verus_fn! {
     body { table && released && scope && owner }
 }
 
+verus_items! {
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum Affected { Entity, Item, Neither }
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct HolderChange {
+        pub(crate) before: bool,
+        pub(crate) directory: bool,
+        pub(crate) removed: bool,
+        pub(crate) emitted: bool,
+        pub(crate) owner_edge: bool,
+        pub(crate) emissions: bool,
+        pub(crate) presence: bool,
+        pub(crate) item: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub(crate) enum TransportDecision { Remap, Ignore, Refuse }
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct ImportLife {
+        pub(crate) fresh_at_bases: bool,
+        pub(crate) accepted_merge_correspondence: bool,
+        pub(crate) target_life_retired: bool,
+    }
+}
+
 verus_fn! {
-    /// Every common base must be free of both IDs and the address.
-    pub(crate) fn fresh_at_base(prior: bool, incoming: bool, local: bool, occupied: bool) -> (fresh: bool);
+    /// Ownership changes identify the child in the item column. Directory,
+    /// source and outgoing disclosure rows identify it in the entity column.
+    pub(crate) fn affected_holder(c: HolderChange) -> (which: Affected);
+    ensures {
+        which == Affected::Entity <==> c.before && (
+            (c.directory && (c.removed || c.emitted)) || c.owner_edge ||
+            (c.emissions && c.presence)),
+        which == Affected::Item <==> c.before && c.emissions && !c.presence && c.item &&
+            !c.owner_edge && !(c.directory && (c.removed || c.emitted)),
+    }
+    body {
+        if !c.before {
+            Affected::Neither
+        } else if c.owner_edge || (c.emissions && c.presence) || (c.directory && (c.emitted || c.removed)) {
+            Affected::Entity
+        } else if c.emissions && c.item {
+            Affected::Item
+        } else {
+            Affected::Neither
+        }
+    }
+}
+
+verus_fn! {
+    /// A common base holding either ID or the address is not a fresh fork.
+    pub(crate) fn extend_freshness(prior: bool, incoming: bool, local: bool, occupied: bool) -> (fresh: bool);
     ensures { fresh == (prior && !incoming && !local && !occupied), }
     body { prior && !(occupied || local || incoming) }
+}
+
+verus_fn! {
+    /// Resolve identity before importing fields. Only final surviving
+    /// dependents turn an uncertified correspondence into a refusal.
+    pub(crate) fn transport(l: ImportLife, has_surviving_dependent: bool) -> (action: TransportDecision);
+    ensures {
+        action == TransportDecision::Remap <==> !l.target_life_retired &&
+            (l.fresh_at_bases || l.accepted_merge_correspondence),
+        action == TransportDecision::Refuse <==> has_surviving_dependent &&
+            (l.target_life_retired || (!l.fresh_at_bases && !l.accepted_merge_correspondence)),
+        action == TransportDecision::Ignore <==> !has_surviving_dependent &&
+            (l.target_life_retired || (!l.fresh_at_bases && !l.accepted_merge_correspondence)),
+    }
+    body {
+        if (l.fresh_at_bases || l.accepted_merge_correspondence) && !l.target_life_retired {
+            TransportDecision::Remap
+        } else if has_surviving_dependent {
+            TransportDecision::Refuse
+        } else {
+            TransportDecision::Ignore
+        }
+    }
 }
 
 verus_fn! {

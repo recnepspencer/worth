@@ -11,9 +11,10 @@ the opening holder and admits all requests before release. Assumptions:
 fresh ids are injective, full addresses compare exactly. No merge transport,
 WAL bytes or scheduling modeled. Mutants drop retention or the barrier.
 Withdrawal and reachability: crates/worth-relational/src/constraints/withdrawal.rs::withdrawn
-projects opening incidence and final claims onto Role. Naturals encode full
+and affected_holders project directory, placement, owner and ownership writes
+onto Delta and opening incidence and final claims onto Role. Naturals encode full
 addresses and generational lives. Atomic head selection is an environment
-assumption. Mutants ignore changed keys, stopped attempts and missing edges.
+assumption. Mutants drop ownership deltas, ignore changed keys, stopped attempts and missing edges.
   crates/worth-query-host/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
 Rust witnesses:
   crates/worth-query-host/tests/suite/merge_review_drafts/references.rs::independent_births_keep_the_target_lot
@@ -188,42 +189,100 @@ theorem bindings : publish [(a,0),(b,1)] [b,a] = some bindVector ∧
     [resolve [(a,0)] a, resolve [(a,0),(a,1)] a, resolve [(a,0)] {a with owner := 2}].map Option.isSome = claimsVector ∧
     publish [(a,0)] [b,a] = none := by decide
 
--- One opening reverse incidence. A new request is checked at binding.
+-- A holder is indexed by its opening generational ID. Changes to the
+-- ownership slot carry its child ID, not the writer's ID.
+structure Holder where
+  placement : Nat
+  owner : Nat
+  key : Nat
+  life : Option Nat
+  deriving DecidableEq
+
+inductive Delta where
+  | placement (id scope : Nat)
+  | ownerEdge (id owner : Nat)
+  | ownership (writer child key : Nat)
+  | directory (id : Nat) (life : Option Nat)
+  | unrelated (id : Nat)
+  deriving DecidableEq
+
+def applyRow (id : Nat) (h : Holder) : Delta → Holder
+  | .placement i v => if id = i then {h with placement := v} else h
+  | .ownerEdge i v => if id = i then {h with owner := v} else h
+  | .ownership _ i v => if id = i then {h with key := v} else h
+  | .directory i v => if id = i then {h with life := v} else h
+  | .unrelated _ => h
+
+def affected : Delta → Option Nat
+  | .placement i _ | .ownerEdge i _ | .directory i _ => some i
+  | .ownership _ child _ => some child
+  | .unrelated _ => none
+
+def affected_holders (ds : List Delta) := (ds.filterMap affected).eraseDups
+
+theorem changed_covered (ds : List Delta) (id : Nat) (h : Holder)
+    (lost : ds.foldl (applyRow id) h ≠ h) : id ∈ affected_holders ds := by
+  simp only [affected_holders, List.mem_eraseDups]
+  induction ds generalizing h with
+  | nil => exact False.elim (lost rfl)
+  | cons d ds ih =>
+    by_cases hit : affected d = some id
+    · exact List.mem_filterMap.mpr ⟨d, by simp, hit⟩
+    have same : applyRow id h d = h := by
+      cases d <;> simp_all [applyRow, affected, eq_comm]
+    rw [List.foldl_cons, same] at lost
+    obtain ⟨x, hx, e⟩ := List.mem_filterMap.mp (ih h lost)
+    exact List.mem_filterMap.mpr ⟨x, List.mem_cons_of_mem _ hx, e⟩
+
 structure Role where
   target : Nat
-  requested : Nat
-  occupant : Option (Nat × Nat)
+  opening : Holder
   survives : Bool
   replaced : Bool
   deriving DecidableEq
 
-def changed (r : Role) := decide (r.occupant ≠ some (r.target, r.requested))
+def changed (ds : List Delta) (r : Role) :=
+  decide (ds.foldl (applyRow r.target) r.opening ≠ r.opening)
 def clean (r : Role) := r.survives && !r.replaced
-def judged (rs : List Role) := (rs.filter changed).filter clean
-def oracle (rs : List Role) := rs.filter fun r =>
-  r.survives && !r.replaced && decide (r.occupant ≠ some (r.target, r.requested))
+def incidence (rs : List Role) (id : Nat) := rs.filter (fun r => r.target == id)
+def judged (ds : List Delta) (rs : List Role) :=
+  ((affected_holders ds).flatMap (incidence rs)).filter (fun r => clean r && changed ds r)
+def oracle (ds : List Delta) (rs : List Role) := rs.filter fun r =>
+  r.survives && !r.replaced && decide (ds.foldl (applyRow r.target) r.opening ≠ r.opening)
 
-theorem clean_survivor_covered (rs : List Role) (r : Role) (member : r ∈ rs)
+theorem clean_survivor_covered (ds : List Delta) (rs : List Role) (r : Role) (member : r ∈ rs)
     (live : r.survives) (held : r.replaced = false)
-    (lost : r.occupant ≠ some (r.target, r.requested)) : r ∈ judged rs := by
-  simp [judged, clean, changed, live, held, lost, member]
+    (lost : ds.foldl (applyRow r.target) r.opening ≠ r.opening) : r ∈ judged ds rs := by
+  have hit := changed_covered ds r.target r.opening lost
+  simp [judged, incidence, clean, changed, live, held, lost, member, hit]
 
-theorem withdrawal_exact (rs : List Role) : judged rs = oracle rs := by
-  simp [judged, oracle, List.filter_filter, clean, changed]
+-- The incidence index visits holders in ID order. Compare sets of failures
+-- independently of the enumeration order of the full-scan oracle.
+theorem withdrawal_exact (ds : List Delta) (rs : List Role) (r : Role) :
+    r ∈ judged ds rs ↔ r ∈ oracle ds rs := by
+  simp only [oracle, List.mem_filter, Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq]
+  constructor
+  · simp [judged, incidence, clean, changed]
+    grind
+  · rintro ⟨mem, ⟨live, held⟩, lost⟩
+    exact clean_survivor_covered ds rs r mem live held lost
 
-def posted : Role := ⟨1, 7, some (1,7), true, false⟩
-def withdrawn := { posted with occupant := none }
+def posted : Role := ⟨1, ⟨0, 2, 7, some 1⟩, true, false⟩
+def removed : List Delta := [.directory 1 none]
+def casesOfWithdrawal : List (List Delta × Role) :=
+  [(removed, posted), ([.ownership 9 1 8], posted), ([.directory 1 (some 2)], posted),
+   ([.unrelated 1], posted), (removed, {posted with survives := false}),
+   (removed, {posted with replaced := true})]
 def withdrawVector : List Nat := [1,1,1,0,0,0]
 theorem withdrawal_cases :
-    [withdrawn, {posted with occupant := some (1,8)}, {posted with occupant := some (2,7)},
-     posted, {withdrawn with survives := false}, {withdrawn with replaced := true}].map
-      (fun r => (judged [r]).length) = withdrawVector := by decide
+    casesOfWithdrawal.map (fun (ds,r) => (judged ds [r]).length) = withdrawVector := by decide
 
 inductive Action where
   | edit | fork | reserve | consume | bind | deny | stop | preview | land
   | revoke | undo | crash | restore | replay
   deriving DecidableEq
 structure Image where
+  changes : List Delta
   roles : List Role
   fields : List Nat
   forward : List Nat
@@ -233,15 +292,15 @@ structure Image where
   stopped : Bool
   deriving DecidableEq
 
-def initial : Image := ⟨[],[],[],[],[],[],false⟩
+def initial : Image := ⟨[],[],[],[],[],[],[],false⟩
 def safe (h : Image) : Prop :=
   publish h.holders h.requests = some h.fields ∧ h.fields = h.forward ∧
-  h.forward = h.reverse ∧ oracle h.roles = [] ∧ h.stopped = false
+  h.forward = h.reverse ∧ (∀ r, r ∉ oracle h.changes h.roles) ∧ h.stopped = false
 
 def install (op : Action) (old next : Image) : Image :=
   if op ∈ [.bind,.land,.undo,.restore,.replay] ∧ !next.stopped ∧
       publish next.holders next.requests = some next.fields ∧ next.fields = next.forward ∧
-      next.forward = next.reverse ∧ judged next.roles = []
+      next.forward = next.reverse ∧ (∀ r, r ∉ judged next.changes next.roles)
   then next else old
 
 inductive Reachable : Image → Prop where
@@ -259,7 +318,7 @@ theorem reachable_safe (h : Image) (seen : Reachable h) : safe h := by
       exact ⟨ok.2.2.1, ok.2.2.2.1, ok.2.2.2.2.1, ok.2.2.2.2.2, by simpa using ok.2.1⟩
     · exact ih
 
-def pair : Image := ⟨[posted],[1,0],[1,0],[1,0],[b,a],[(a,0),(b,1)],false⟩
+def pair : Image := ⟨[],[posted],[1,0],[1,0],[1,0],[b,a],[(a,0),(b,1)],false⟩
 theorem pair_reachable : Reachable pair := by
   have h : install .land initial pair = pair := by decide
   exact h ▸ Reachable.step Reachable.start .land pair

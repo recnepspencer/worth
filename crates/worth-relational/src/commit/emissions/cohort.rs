@@ -5,7 +5,9 @@ use super::{
     erase_unclaimed, links, materialize, previous, source, Boundary, Emissions, Error, Pending, Tx,
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
-use crate::kernel::{admit_references, contested_claim, ReferenceAdmission};
+use crate::kernel::{
+    admit_references, contested_claim, transport, ReferenceAdmission, TransportDecision,
+};
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
 use crate::schema::EmittedEndpoint;
 use std::collections::{BTreeMap, BTreeSet};
@@ -131,19 +133,28 @@ impl Cohort {
         work: &Work,
         state: Option<&crate::derived::DerivedState>,
     ) -> Result<(), Error> {
-        if !tx.schema.derived().iter().any(|d| !d.links.is_empty()) {
+        if tx.imported.divergent.is_empty()
+            && !tx.schema.derived().iter().any(|d| !d.links.is_empty())
+        {
             return self.judge(tx);
         }
         let changes = tx.rows.changes()?;
         let affected = crate::constraints::affected_holders(&tx.schema, &changes);
-        let target = (tx.rows.base().clone(), affected);
+        let target = (tx.rows.base().clone(), affected, false);
+        self.judge_authored_imports(tx, &changes);
         let imported = tx
             .imported
             .source
             .as_ref()
             .filter(|_| !tx.imported.divergent.is_empty())
-            .map(|rows| (rows.clone(), tx.imported.divergent.clone()));
-        for (head, ids) in std::iter::once(target).chain(imported) {
+            .map(|rows| {
+                (
+                    rows.clone(),
+                    tx.imported.divergent.keys().copied().collect(),
+                    true,
+                )
+            });
+        for (head, ids, source) in std::iter::once(target).chain(imported) {
             let mut opening = crate::rows::Draft::new(head);
             for failure in crate::constraints::withdrawn(
                 &tx.schema,
@@ -157,6 +168,12 @@ impl Cohort {
                     })
                 },
             )? {
+                if source
+                    && let Some(&life) = tx.imported.divergent.get(&failure.target)
+                    && transport(life, true) != TransportDecision::Refuse
+                {
+                    continue;
+                }
                 let broken = failure.broken;
                 self.refuse(
                     failure.table,
@@ -168,6 +185,41 @@ impl Cohort {
             }
         }
         self.judge(tx)
+    }
+
+    fn judge_authored_imports(&mut self, tx: &Tx, changes: &[crate::rows::RowChange]) {
+        // Authored bound fields have already followed the selected merge
+        // votes. Only surviving writes to a divergent ID need a refusal.
+        if !tx.imported.divergent.is_empty() {
+            for change in changes {
+                let key = change.key;
+                let subject = key.entity();
+                if key.bundled()
+                    && !tx.schema.emitted(subject.table())
+                    && tx
+                        .schema
+                        .links(subject.table())
+                        .iter()
+                        .any(|(_, field, _)| *field == key.aspect())
+                    && let Some(id) = change.after.as_ref().and_then(crate::rows::named)
+                    && let Some(&life) = tx.imported.divergent.get(&id)
+                    && transport(life, true) == TransportDecision::Refuse
+                {
+                    self.refuse(
+                        subject.table(),
+                        subject,
+                        key.aspect(),
+                        "link",
+                        Error::BrokenReference(crate::BrokenReference {
+                            subject,
+                            row: "authored",
+                            field: "link",
+                            breach: crate::ReferenceBreach::Withdrawn,
+                        }),
+                    );
+                }
+            }
+        }
     }
 
     fn judge(&mut self, tx: &mut Tx) -> Result<(), Error> {

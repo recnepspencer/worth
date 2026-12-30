@@ -1,9 +1,10 @@
 {
   "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "ReferenceAdmission", "ReferenceCohort"],
   "theorems": [
-    {"name": "ReferenceCohort.clean_survivor_covered", "type": "open ReferenceCohort in ∀ (rs : List Role) (r : Role), r ∈ rs → r.survives = true → r.replaced = false → r.occupant ≠ some (r.target,r.requested) → r ∈ judged rs"},
-    {"name": "ReferenceCohort.withdrawal_exact", "type": "open ReferenceCohort in ∀ rs, judged rs = oracle rs"},
-    {"name": "ReferenceCohort.withdrawal_cases", "type": "open ReferenceCohort in [withdrawn, {posted with occupant := some (1,8)}, {posted with occupant := some (2,7)}, posted, {withdrawn with survives := false}, {withdrawn with replaced := true}].map (fun r => (judged [r]).length) = withdrawVector"},
+    {"name": "ReferenceCohort.changed_covered", "type": "open ReferenceCohort in ∀ (ds : List Delta) (id : Nat) (h : Holder), ds.foldl (applyRow id) h ≠ h → id ∈ affected_holders ds"},
+    {"name": "ReferenceCohort.clean_survivor_covered", "type": "open ReferenceCohort in ∀ (ds : List Delta) (rs : List Role) (r : Role), r ∈ rs → r.survives = true → r.replaced = false → ds.foldl (applyRow r.target) r.opening ≠ r.opening → r ∈ judged ds rs"},
+    {"name": "ReferenceCohort.withdrawal_exact", "type": "open ReferenceCohort in ∀ ds rs r, r ∈ judged ds rs ↔ r ∈ oracle ds rs"},
+    {"name": "ReferenceCohort.withdrawal_cases", "type": "open ReferenceCohort in casesOfWithdrawal.map (fun (ds,r) => (judged ds [r]).length) = withdrawVector"},
     {"name": "ReferenceCohort.reachable_safe", "type": "open ReferenceCohort in ∀ h, Reachable h → safe h"},
     {"name": "ReferenceCohort.pair_reachable", "type": "open ReferenceCohort in Reachable pair"},
     {"name": "ReferenceCohort.quotient_acyclic_iff_schedule", "type": "open ReferenceCohort in ∀ (vertices : List Nat) (rep : Nat → Nat) (strict : Edge), (∀ x y, strict x y → x ∈ vertices) → (Acyclic (contracted rep strict) ↔ ∃ rank : Nat → Nat, ∀ x y, strict x y → rank (rep x) < rank (rep y))"},

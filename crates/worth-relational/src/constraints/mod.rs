@@ -34,7 +34,7 @@ mod scoped;
 mod unique;
 mod withdrawal;
 mod witnessed;
-pub(crate) use withdrawal::{affected_holders, anchor_slot, occupant, withdrawn};
+pub(crate) use withdrawal::{affected_holders, anchor_slot, occupant, withdrawn, Occupant};
 
 use std::collections::BTreeSet;
 

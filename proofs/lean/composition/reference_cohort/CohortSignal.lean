@@ -19,12 +19,14 @@ structure Outcome where
   deriving DecidableEq
 
 def settle (base next : Image) (checks : List Role) : Outcome :=
-  if checks.isEmpty then ⟨next, []⟩ else ⟨base, checks⟩
+  -- Project the failure set into the same canonical order on both paths.
+  let failures := next.roles.filter fun r => decide (r ∈ checks)
+  if failures.isEmpty then ⟨next, []⟩ else ⟨base, failures⟩
 
-def warm (base next : Image) := settle base next (judged next.roles)
-def cold (base next : Image) := settle base next (oracle next.roles)
+def warm (base next : Image) := settle base next (judged next.changes next.roles)
+def cold (base next : Image) := settle base next (oracle next.changes next.roles)
 theorem warm_equals_cold (base next : Image) : warm base next = cold base next := by
-  simp [warm, cold, withdrawal_exact]
+  simp [warm, cold, settle, withdrawal_exact]
 
 def restore (base next raw : Image) : Option Image :=
   if (warm base next).image = raw ∧ (warm base next).refusals = [] then some raw else none
@@ -40,7 +42,7 @@ theorem restore_sound (base next raw out : Image) (ok : restore base next raw = 
 
 def historyVector : List Nat := [0,1,0,1,0]
 theorem history :
-    [pair, {pair with roles := [withdrawn]}, pair, {pair with roles := [withdrawn]}, pair].map
+    [pair, {pair with changes := removed}, pair, {pair with changes := removed}, pair].map
      (fun h => (warm pair h).refusals.length) = historyVector ∧
     restore initial pair pair = some pair ∧ restore initial pair initial = none := by decide
 end CohortSignal

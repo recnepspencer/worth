@@ -98,34 +98,38 @@ pub(super) fn emitted_address(
 }
 
 pub(crate) fn affected_holders(schema: &Schema, changes: &[RowChange]) -> BTreeSet<EntityId> {
-    let mut ids = BTreeSet::new();
-    for change in changes.iter().filter(|c| c.before.is_some()) {
-        let key = change.key;
-        if key == directory_key(key.entity())
-            && (change.after.is_none() || schema.emitted(key.entity().table()))
-        {
-            ids.insert(key.entity());
-        } else if key.cluster() == SystemCluster::Emissions.id() {
-            if key.item() != crate::rows::NO_ITEM || key.aspect() == PRESENCE {
-                ids.insert(if key.aspect() == PRESENCE {
-                    key.entity()
-                } else {
-                    key.item()
-                });
+    use crate::kernel::{affected_holder, Affected, HolderChange};
+    changes
+        .iter()
+        .filter_map(|change| {
+            let key = change.key;
+            let table = key.entity().table();
+            let owner_edge = crate::rows::Edge::from_out_row(&key).is_some_and(|edge| {
+                schema
+                    .classes()
+                    .child(table)
+                    .is_some_and(|class| class.via == edge.kind)
+            });
+            match affected_holder(HolderChange {
+                before: change.before.is_some(),
+                directory: key == directory_key(key.entity()),
+                removed: change.after.is_none(),
+                emitted: schema.emitted(table),
+                owner_edge,
+                emissions: key.cluster() == SystemCluster::Emissions.id(),
+                presence: key.aspect() == PRESENCE,
+                item: key.item() != crate::rows::NO_ITEM,
+            }) {
+                Affected::Entity => Some(key.entity()),
+                Affected::Item => Some(key.item()),
+                Affected::Neither => None,
             }
-        } else if let Some(edge) = crate::rows::Edge::from_out_row(&key)
-            && schema
-                .classes()
-                .child(edge.from.table())
-                .is_some_and(|class| class.via == edge.kind)
-        {
-            ids.insert(edge.from);
-        }
-    }
-    ids
+        })
+        .collect()
 }
 
 pub(crate) struct Withdrawal {
+    pub(crate) target: EntityId,
     pub(crate) table: TableId,
     pub(crate) output: SchemaAspectId,
     pub(crate) broken: BrokenReference,
@@ -329,6 +333,7 @@ pub(crate) fn withdrawn(
                         .find(|k| k.table == table)
                         .map_or(field, |k| k.name);
                     failures.push(Withdrawal {
+                        target,
                         table,
                         output: decl.output,
                         broken: BrokenReference {

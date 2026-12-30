@@ -58,6 +58,20 @@ fn withdrawal_against_a_new_posting_refuses_both_merge_directions() {
 
 #[test]
 fn independent_births_keep_the_target_lot() {
+    independent_births(None);
+}
+
+#[test]
+fn repeated_import_keeps_the_accepted_correspondence() {
+    independent_births(Some(false));
+}
+
+#[test]
+fn back_merge_inverts_the_accepted_correspondence() {
+    independent_births(Some(true));
+}
+
+fn independent_births(back: Option<bool>) {
     let disk = RamDisk::new();
     let home = open(&disk, config(), &Default::default());
     let who = principal(&home, "clerk", OWNER);
@@ -115,22 +129,49 @@ fn independent_births_keep_the_target_lot() {
         .unwrap();
     drop((s, home));
     let home = open(&disk, config(), &Default::default());
-    let pin = home.session(who).unwrap().pin().unwrap();
+    let s = home.session(who).unwrap();
+    let mut expected = ids[1];
+    if let Some(reverse) = back {
+        let branches = s.branches();
+        branches.switch(draft).unwrap();
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
+            .unwrap();
+        let source = if reverse {
+            expected = ids[0];
+            MAIN
+        } else {
+            branches.switch(MAIN).unwrap();
+            draft
+        };
+        let review = branches.review(source).unwrap();
+        assert!(review.conflicts().is_empty(), "{review:?}");
+        branches
+            .merge_branch(source, Some(review.digest()), None)
+            .unwrap();
+        assert_eq!(s.pin().unwrap().row(book).unwrap().year, 2027);
+    }
+    let pin = s.pin().unwrap();
     assert_eq!(pin.query(Lots).unwrap().rows().len(), 1);
     let allocation = assigned.unwrap();
-    assert_eq!(pin.row(allocation).unwrap().lot, ids[1]);
-    assert!(pin.edge::<Assigned>(allocation, ids[1]).unwrap());
+    assert_eq!(pin.row(allocation).unwrap().lot, expected);
+    assert!(pin.edge::<Assigned>(allocation, expected).unwrap());
     let posts = pin.query(Postings).unwrap();
     assert_eq!(posts.rows().len(), 2);
     for p in posts.rows() {
         let id = p.id().unwrap();
-        assert_eq!(pin.row(id).unwrap().lot, Some(ids[1]));
-        assert!(pin.edge::<Debit>(id, ids[1]).unwrap());
+        assert_eq!(pin.row(id).unwrap().lot, Some(expected));
+        assert!(pin.edge::<Debit>(id, expected).unwrap());
     }
     assert_eq!(
-        pin.neighbors_in::<Debit>(ids[1], 3).unwrap().steps().len(),
+        pin.neighbors_in::<Debit>(expected, 3)
+            .unwrap()
+            .steps()
+            .len(),
         2
     );
+    if back.is_some() {
+        return;
+    }
     use crate::suite::lean_vectors::{definition, numbers};
     let accepted = u64::from(pin.row(allocation).unwrap().lot == ids[1]);
     let stale = stale_posting(false);
@@ -333,4 +374,142 @@ fn an_unchanged_allocation_reopens_if_the_selected_lots_origin_moves() {
     branches.switch(MAIN).unwrap();
     let mut current = branches.review(draft).unwrap();
     assert_eq!(current.carry(&old).unwrap().fields.len(), 1);
+}
+
+#[test]
+fn an_unreferenced_target_rebirth_does_not_block_a_merge() {
+    unreferenced_rebirth(false, false);
+}
+
+#[test]
+fn an_unreferenced_source_rebirth_does_not_block_a_merge() {
+    unreferenced_rebirth(true, false);
+}
+
+#[test]
+fn a_hidden_rebirth_is_absent_from_review() {
+    unreferenced_rebirth(false, true);
+}
+
+fn unreferenced_rebirth(on_source: bool, hidden: bool) {
+    use crate::suite::fixture::VIEWER;
+    use worth_query_host::{Grant, GrantTarget, Rights};
+    let home = open(&RamDisk::new(), config(), &Default::default());
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let ((book, receipt, other), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            Ok((
+                book,
+                d.insert(ReceiptRow {
+                    book,
+                    number: 7,
+                    active: true,
+                })?,
+                d.insert(Book { year: 2020 })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let draft = branches.create("receipt").unwrap();
+    branches
+        .switch(if on_source { draft } else { MAIN })
+        .unwrap();
+    for active in [false, true] {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(receipt, ReceiptRow::ACTIVE, active)
+        })
+        .unwrap();
+    }
+    branches
+        .switch(if on_source { MAIN } else { draft })
+        .unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(other, Book::YEAR, 2021))
+        .unwrap();
+    branches.switch(MAIN).unwrap();
+    let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
+        .id()
+        .unwrap();
+    if hidden {
+        let gov = home.governance();
+        gov.grant(&Grant::deny(
+            gov.grant_id(b"book"),
+            who,
+            Rights::of(VIEWER),
+            GrantTarget::Entity(book.id()),
+        ))
+        .unwrap();
+        assert!(!s.pin().unwrap().exists(lot).unwrap());
+    }
+    let review = branches.review(draft).unwrap();
+    assert!(review.conflicts().is_empty());
+    assert!(review.landed_edges().unwrap().is_empty());
+    if hidden {
+        assert_eq!(review.landed().unwrap().len(), 1);
+    }
+    branches
+        .merge_branch(draft, Some(review.digest()), None)
+        .unwrap();
+    let pin = s.pin().unwrap();
+    assert_eq!(pin.row(other).unwrap().year, 2021);
+    assert_eq!(pin.exists(lot).unwrap(), !hidden);
+}
+
+#[test]
+fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
+    let home = open(&RamDisk::new(), config(), &Default::default());
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let ((book, receipt), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            Ok((
+                book,
+                d.insert(ReceiptRow {
+                    book,
+                    number: 7,
+                    active: true,
+                })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let draft = branches.create("old-lot").unwrap();
+    branches.switch(MAIN).unwrap();
+    for active in [false, true] {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(receipt, ReceiptRow::ACTIVE, active)
+        })
+        .unwrap();
+    }
+    branches.switch(draft).unwrap();
+    s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
+        .unwrap();
+    let lot = s.pin().unwrap().query(Lots).unwrap().rows()[0]
+        .id()
+        .unwrap();
+    branches.switch(MAIN).unwrap();
+    branches.merge_branch(draft, None, None).unwrap();
+    let head = s.pin().unwrap().commit();
+    branches.switch(draft).unwrap();
+    let (assignment, _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.insert(Allocation { book, lot })
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    branches.switch(MAIN).unwrap();
+    for result in [
+        branches.review(draft).map(drop),
+        branches.merge_branch(draft, None, None).map(drop),
+    ] {
+        assert!(
+            matches!(&result,Err(Error::BrokenReference(b)) if b.subject==assignment.id() && b.breach==ReferenceBreach::Withdrawn),
+            "{result:?}"
+        );
+        assert_eq!(s.pin().unwrap().commit(), head);
+    }
 }

@@ -388,7 +388,7 @@ pub(in crate::commit) fn check_replayed_requests(
     schema: &crate::Schema,
     rows: &RowSpace,
     changes: &[RowChange],
-    head: &crate::derived::BranchDerived,
+    requests_for: impl Fn(u32, EntityId) -> Result<Option<Emissions>, Error>,
 ) -> Result<(), Error> {
     if !schema
         .derived()
@@ -430,9 +430,7 @@ pub(in crate::commit) fn check_replayed_requests(
             None => subject,
         };
         let current = super::owned_rows(&mut draft, writer, &mut super::Settled::new())?;
-        let requests = head
-            .emissions(crate::derived::Target::root(number, subject))?
-            .unwrap_or_default();
+        let requests = requests_for(number, subject)?.unwrap_or_default();
         let diff = resolve(
             (schema, &mut draft),
             decl,

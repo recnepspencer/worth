@@ -364,22 +364,23 @@ fn stage_commit(
             }
         };
         if !on_original_head {
+            let requests = |n, id| {
+                let target = crate::derived::Target::root(n, id);
+                match &entry {
+                    Some(head) => head.emissions(target),
+                    None => Ok(delta.emissions(target)),
+                }
+            };
             crate::constraints::check_replayed_links(
                 schema,
                 before,
                 &snapshot.rows,
                 &changes,
-                |n, id| {
-                    entry.as_ref().map_or(Ok(None), |h| {
-                        h.emissions(crate::derived::Target::root(n, id))
-                    })
-                },
+                requests,
             )?;
+            super::emissions::check_replayed_requests(schema, &snapshot.rows, &changes, requests)?;
         }
         if let Some(head) = &mut entry {
-            if !on_original_head {
-                super::emissions::check_replayed_requests(schema, &snapshot.rows, &changes, head)?;
-            }
             head.gesture = snapshot.gesture.take();
         }
         derived_delta = delta.retain(before, &commit.writes)?;
