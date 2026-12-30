@@ -1,6 +1,6 @@
 //! Materialize independent slots first. Renewable roots and their links
 //! wait until the pool has settled every plan that consumes a parent.
-use super::names::{Departing, Pool, Set};
+use super::names::{birth_name, Departing, Inputs, Lineage, Pool, Set};
 use super::{
     birth, inherited, links, move_descendants, placement, previous, relocate, slots, witnessed,
     writers, DerivedDecl, DirectoryRow, EmissionSource, Emissions, Error, Owned, Pending, RootRank,
@@ -79,6 +79,50 @@ pub(in crate::commit) fn materialize(
     (names.lent).retain(|(from, local), _| *from != writer || rows.rows.contains_key(local));
     names.plan((writer, rank.map_or(0, |r| r.rank)), owner, set);
     Ok(())
+}
+
+impl Set {
+    /// Visit both halves of an earlier wave's complete set. The lender
+    /// image only restores fields and links and has no plans of its own.
+    pub(super) fn reserve_inputs(
+        &self,
+        tx: &mut Tx,
+        subject: EntityId,
+        replacing: bool,
+        lineage: &mut Lineage<'_>,
+        reserve: &mut impl FnMut(Inputs) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        let Self {
+            rows,
+            image: _,
+            plans,
+            renewals,
+        } = self;
+        let (bound, delayed) =
+            crate::kernel::pending_plans(replacing, !plans.is_empty(), renewals.is_some());
+        if bound {
+            for (local, plan) in plans {
+                let id = rows.get(local).copied();
+                reserve(lineage.inputs(tx, (subject, local, id), plan, |_, spec| {
+                    Ok(birth_name(spec))
+                })?)?;
+            }
+        }
+        if delayed && let Some(waiting) = renewals {
+            let context = waiting.context;
+            for (local, plan) in waiting.rows.names.iter() {
+                // A standing slot is not yet the renewal's chosen holder.
+                reserve(lineage.unbound_inputs(
+                    tx,
+                    (subject, local, None),
+                    plan,
+                    context.owner,
+                    context.at.scope,
+                )?)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Context {

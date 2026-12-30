@@ -256,3 +256,131 @@ fn ranked_refill(move_birth: bool) {
         }
     }
 }
+
+// The producer reads only its subject. The shared footprint serializes
+// the two ranks, so the first name plan must outlive its publication wave.
+mod separate_waves {
+    use super::super::ranked_targets::{Edit, Member};
+    use super::*;
+
+    #[derive(WorthProducer)]
+    #[worth(producer="assembly.mount",evaluation=fresh,output=u64,reads(Member),
+        required,emits(Stud),rank=Member::POSITION,owner=Member::FRAME)]
+    pub struct Mount;
+
+    worth_program! {
+        pub struct Mounting;
+        name:"assembly.mounting",
+        entities:[Frame,Member,Stud],
+        actions:[Edit],
+        producers:[Mount],
+        queries:[Studs],
+        naming:[AssemblyNames],
+        authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    #[test]
+    fn an_authored_birth_moves_across_ranked_waves_without_losing_its_name() {
+        refill(false);
+    }
+
+    #[test]
+    fn a_renewable_birth_moves_across_ranked_waves_without_losing_its_name() {
+        refill(true);
+    }
+
+    fn refill(renewable: bool) {
+        let home = Home::<Mounting>::builder(RamMedia::new(&RamDisk::new()), config())
+            .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+            .produce_rows::<Mount, Member>(move |r, id, rows| {
+                let rank = r.field(id, Member::POSITION)?;
+                let step = r.field(id, Member::BIAS)?;
+                if rank == 0 {
+                    let position = step + 1;
+                    let row = rows.put(PlanKey::number(position), NewStud { position })?;
+                    let occurrence = PlanKey::word("mount");
+                    let plan = if renewable {
+                        NamePlan::renewable_birth::<AssemblyNames>(&occurrence)
+                    } else {
+                        NamePlan::birth::<AssemblyNames>(&occurrence)
+                    };
+                    rows.name(row, plan)?;
+                } else if step == 1 {
+                    rows.put(PlanKey::number(1), NewStud { position: 1 })?;
+                }
+                Ok(step)
+            })
+            .open()
+            .unwrap()
+            .0;
+        let who = principal(&home, "rigger", OWNER);
+        let s = home.session(who).unwrap();
+        let (members, _) = s
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                let frame = d.insert(Frame { revision: 0 })?;
+                let member = |position| Member {
+                    frame,
+                    position,
+                    bias: 0,
+                };
+                Ok([d.insert(member(0))?, d.insert(member(1))?])
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let before = s.pin().unwrap();
+        let old = before.query(Studs).unwrap().rows()[0].id().unwrap();
+        let name = before.name_of(old.id()).unwrap().unwrap();
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            for member in members {
+                d.set(member, Member::BIAS, 1)?;
+            }
+            Ok(())
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+        let after = s.pin().unwrap();
+        let studs = after.query(Studs).unwrap();
+        assert_eq!(studs.rows().len(), 2);
+        let arrival = studs.rows()[0].id().unwrap();
+        let moved = studs.rows()[1].id().unwrap();
+        assert_ne!(arrival, old);
+        assert_eq!(after.name_of(arrival.id()).unwrap(), None);
+        assert_eq!(after.name_of(moved.id()).unwrap(), Some(name));
+    }
+}
+
+#[test]
+fn recursive_ranks_cannot_renew_before_the_pool_closes() {
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |_| Footprint::Keys(vec![0]))
+        .produce_rows::<Layout, Member>(|_, _, rows| {
+            let key = PlanKey::number(1);
+            let row = rows.put(key, NewStud { position: 1 })?;
+            rows.name(row, NamePlan::renewable_birth::<AssemblyNames>(&key))?;
+            Ok(0)
+        })
+        .produce_rows::<Raise, Member>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let before = s.pin().unwrap().commit();
+    let result = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            d.insert(Member {
+                frame,
+                position: 0,
+                plan: text(""),
+                pegs: text(""),
+                host: None,
+                after: None,
+                bias: 0,
+            })
+        })
+        .and_then(Acted::executed);
+    assert!(matches!(result, Err(Error::ProducerRefused { reason })
+        if reason.contains("disclosed terminal birth")));
+    assert_eq!(s.pin().unwrap().commit(), before);
+}

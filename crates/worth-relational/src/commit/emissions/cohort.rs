@@ -453,14 +453,12 @@ impl Pending {
                 .or_insert_with(|| (pool, pool.lineage(&self.settled)));
             for (local, plan) in batch.rows.names.iter() {
                 let id = standing.get(&(*writer, local.clone())).copied();
-                reserve(lineage.inputs(
+                reserve(lineage.unbound_inputs(
                     tx,
                     (writer.entity(), local, id),
                     plan,
-                    |tx, occurrence| {
-                        let spec = super::birth::spec(tx, batch.owner, batch.at.scope, occurrence)?;
-                        Ok(super::names::birth_name(&spec))
-                    },
+                    batch.owner,
+                    batch.at.scope,
                 )?)?;
             }
         }
@@ -468,15 +466,13 @@ impl Pending {
         // Only their latest complete sets participate in this wave.
         for ((output, _), (pool, mut lineage)) in lineages {
             for (&subject, set) in &pool.plans {
-                if replacing.contains(&ownership(subject, output)) {
-                    continue;
-                }
-                for (local, plan) in &set.plans {
-                    let id = set.rows.get(local).copied();
-                    reserve(lineage.inputs(tx, (subject, local, id), plan, |_, spec| {
-                        Ok(super::names::birth_name(spec))
-                    })?)?;
-                }
+                set.reserve_inputs(
+                    tx,
+                    subject,
+                    replacing.contains(&ownership(subject, output)),
+                    &mut lineage,
+                    &mut reserve,
+                )?;
             }
         }
         Ok(())

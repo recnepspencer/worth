@@ -328,6 +328,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "else if unclaimed {", "else if unclaimed && provisional {"),
     ("cohort close: admit a standing holder", "relational", "cohort_close.rs",
      "duplicate || matches!(prior_replacing, Some(false))", "duplicate"),
+    ("cohort close: skip an earlier wave with only renewable births", "relational", "cohort_close.rs",
+     "!replacing && bound, !replacing && renewals", "!replacing && bound, !replacing && bound && renewals"),
     ("cohort close: skip departing birth holder", "relational", "cohort_close.rs",
      "PlanInput::Birth => !named", "PlanInput::Birth => false"),
     ("cohort close: skip absorbed key", "relational", "cohort_close.rs",

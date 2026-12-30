@@ -2079,6 +2079,12 @@ split or absorbing merge consumes the name permanently, so the next
 birth starts a fresh lineage. Settlement includes consumed names brought
 in by a merge. The writer needs no history counter.
 
+A nonrecursive ranked writer can renew a root because its disclosure
+pool closes after all ranks finish. For example, rank 0 can move a
+renewable birth to a new key while rank 1 fills the old key with an
+unnamed row. The name follows the birth. Recursive ranked groups can
+read names between ranks, so they cannot use renewable births.
+
 A slot settles its kept merge once. Later commits may state the same keeper
 and absorbed keys, and nothing more is absorbed, even when another subject's
 row leaves under one of those keys. Any other plan is a new merge of rows

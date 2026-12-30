@@ -14,7 +14,7 @@ use crate::naming::{
 use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 use worth_schema::SplitKey;
 use worth_value::{InlineBytes, PersistentNameId};
 
@@ -63,6 +63,22 @@ impl Pool {
 }
 
 impl Lineage<'_> {
+    /// Project a new request or a renewal still awaiting the final lineage.
+    pub(super) fn unbound_inputs(
+        &mut self,
+        tx: &mut Tx,
+        slot: (EntityId, &Local, Option<EntityId>),
+        plan: &PlannedName,
+        owner: EntityId,
+        scope: ScopeKey,
+    ) -> Result<Inputs, Error> {
+        self.inputs(tx, slot, plan, |tx, occurrence| {
+            Ok(birth_name(&super::birth::spec(
+                tx, owner, scope, occurrence,
+            )?))
+        })
+    }
+
     /// Reservation and provisional settlement must agree on every input.
     /// Before binding we project the birth occurrence. After binding we
     /// use the exact specification already chosen for that row.

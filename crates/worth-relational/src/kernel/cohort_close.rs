@@ -65,6 +65,18 @@ verus_items! {
 }
 
 verus_fn! {
+    /// A replacement supersedes both halves of the old complete set.
+    /// An earlier wave can have only deferred roots and no bound plans.
+    pub(crate) fn pending_plans(replacing: bool, bound: bool, renewals: bool) -> (keep: (bool, bool));
+    ensures {
+        keep.0 <==> !replacing && bound,
+        keep.1 <==> !replacing && renewals,
+        !replacing && !bound && renewals ==> keep.1,
+    }
+    body { (!replacing && bound, !replacing && renewals) }
+}
+
+verus_fn! {
     /// A named split or merge output already carries its lineage. An
     /// in-place keeper can still absorb new inputs until the plan settles.
     pub(crate) fn consumes_input(role: PlanInput, named: bool, settled: bool) -> (reserve: bool);
