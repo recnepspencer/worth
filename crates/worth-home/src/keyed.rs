@@ -206,6 +206,31 @@ fn binding(
         .finish())
 }
 impl Home {
+    /// Check an ordinary action retry without claiming the key or disclosing
+    /// the receipt. Another principal or request cannot skip case evaluation.
+    pub fn answered_action(
+        &self,
+        branch: BranchId,
+        reader: Reader,
+        key: [u8; 32],
+        request: [u8; 32],
+        issued: Timestamp,
+        required: Option<(worth_authz::Ability, EntityId)>,
+    ) -> Result<bool, Error> {
+        let pass = admit::<KeyedRunOp>(&self.shared.admission)?;
+        let mut tx = self.begin_tx(&pass, branch, Some(reader))?;
+        let principal = reader.principal();
+        let decision = tx.decide_key(
+            run_key(branch, key, None),
+            principal,
+            issued,
+            binding(principal, request, &[])?,
+            required,
+            None,
+        )?;
+        Ok(matches!(decision, KeyDecision::Replayed { .. }))
+    }
+
     /// Run once under the bound principal and preconditions. Replay or conflict uses the
     /// receipt alone. Retry read conflicts and preserve the caller’s refusal type.
     pub fn run_with_key<R, E: From<Error>>(

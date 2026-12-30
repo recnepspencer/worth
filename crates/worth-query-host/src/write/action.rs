@@ -80,7 +80,7 @@ impl<'a> ActionRun<'a> {
             return Ok(run);
         }
         let view = core.open_view(branch, actor, None)?.view;
-        if matches!(mode, Run::Keyed { .. }) {
+        if mode != Run::Fresh {
             view.require_on_branch(Ability::Commit)?;
         }
         if let Some(ability) = decl.required_ability() {
@@ -107,16 +107,23 @@ impl<'a> ActionRun<'a> {
                     None => None,
                 };
                 if admission.is_none() {
-                    // Do not challenge for an obsolete case. A successful
-                    // admission leaves refresh to the actual attempt, so
-                    // replay never needs the post-commit case.
                     if let Some(plan) = approved
                         && let Some(case) = core.rel.reviewed_case(plan)?
                     {
                         core.release_after(ReleaseFence::Views(&[&view]), None, || {
-                            let current = core.refresh_case(&view, case, false)?;
-                            current.requires_step(plan.digest().to_bytes())?;
-                            Ok::<_, Error>(())
+                            let answered = match mode {
+                                Run::Fresh => false,
+                                Run::Keyed { key, request } => core.rel.answered_action(
+                                    branch,
+                                    actor,
+                                    key.raw(),
+                                    case.action()
+                                        .keyed_request(request, plan.digest().to_bytes()),
+                                    key.issued(),
+                                    run.required(),
+                                )?,
+                            };
+                            case.check_challenge(answered, || core.refresh_case(&view, case, false))
                         })?;
                     }
                     return Err(Error::StepUpRequired(subject));

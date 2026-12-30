@@ -108,12 +108,27 @@ impl CaseReview {
         Ok(())
     }
 
-    /// Only a matching plan can request or spend a step-up. A refusal
-    /// during host admission uses the same decision as the transaction.
-    pub fn requires_step(&self, expected: Digest) -> Result<bool, Error> {
-        match kernel::case_step(self.digest == expected, self.action.requires_fresh_auth()) {
+    /// A denied retry needs no post-commit projection when its receipt
+    /// already answers the request. Otherwise refresh before challenging.
+    pub fn check_challenge<E: From<Error>>(
+        &self,
+        keyed_answered: bool,
+        refresh: impl FnOnce() -> Result<Self, E>,
+    ) -> Result<(), E> {
+        let equal = !keyed_answered && refresh()?.digest == self.digest;
+        self.step(equal, keyed_answered)?;
+        Ok(())
+    }
+
+    /// Only an unanswered run reaches the transaction's spend.
+    pub(super) fn requires_step(&self, expected: Digest) -> Result<bool, Error> {
+        self.step(self.digest == expected, false)
+    }
+
+    fn step(&self, equal: bool, keyed_answered: bool) -> Result<bool, Error> {
+        match kernel::case_step(equal, self.action.requires_fresh_auth(), keyed_answered) {
             kernel::CaseStep::Stale => Err(Error::StalePlan),
-            kernel::CaseStep::Spend => Ok(true),
+            kernel::CaseStep::StepUpRequired => Ok(true),
             kernel::CaseStep::Proceed => Ok(false),
         }
     }

@@ -72,7 +72,7 @@ pub struct ReleaseEco {
 pub struct Override {}
 
 #[derive(WorthAction)]
-#[worth(action = "qms.certify", writes(Eco::RELEASED), quorum = TWO, approves = RevisionOf,
+#[worth(action = "qms.certify", writes(Eco::RELEASED, Eco::REVISION), quorum = TWO, approves = RevisionOf,
         fresh_auth(max_age_secs = 60, single_use))]
 pub struct Certify {}
 
@@ -499,4 +499,58 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
         certify(Some(&proof)),
         Err(Error::StepUpRequired(_))
     ));
+}
+
+#[test]
+fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() {
+    let r = Review::new(&RamDisk::new());
+    let id = r.eco.id();
+    let plan = r.author.preview_action(id, Certify {}).unwrap();
+    for voter in &r.qa[..2] {
+        voter.branches().approve(plan.proposal()).unwrap();
+    }
+    let issue = |nonce| {
+        issuer()
+            .issue(
+                &nonce,
+                r.author.principal(),
+                plan.proposal().intent(),
+                [GrantTarget::Entity(id)],
+            )
+            .unwrap()
+    };
+    let original = issue(73);
+    let fresh = issue(74);
+    let mut calls = 0;
+    let mut certify = |run, proof| {
+        r.author.act_approved(run, &plan, proof, |d, _| {
+            calls += 1;
+            d.set(r.eco, Eco::REVISION, 8)
+        })
+    };
+    let (_, committed) = certify(KEYED, Some(&original))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_ne!(
+        plan.digest(),
+        r.author.preview_action(id, Certify {}).unwrap().digest()
+    );
+    let unused = Run::Keyed {
+        key: RunKey::unbounded([6; 32]),
+        request: [3; 32],
+    };
+    assert_eq!(
+        certify(unused, None).unwrap_err().kind(),
+        RefusalKind::StalePlan
+    );
+    let denied = certify(KEYED, Some(&original));
+    assert!(
+        matches!(denied, Err(Error::StepUpRequired(row)) if row == id),
+        "{denied:?}"
+    );
+    assert!(matches!(
+        certify(KEYED, Some(&fresh)),
+        Ok(Acted::Replayed { stamp, .. }) if stamp == committed.stamp()
+    ));
+    assert_eq!(calls, 1);
 }

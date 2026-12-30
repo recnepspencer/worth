@@ -278,6 +278,8 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "else if whole_relation {", "else if true {"),
     ("relational: line accepts an unmarked child as the ask", "relational", "answer_line.rs",
      "if written && on_basis && original {", "if on_basis && original {"),
+    ("relational: refresh a committed retry before challenging", "relational", "approved_case.rs",
+     "if keyed_answered {", "if keyed_answered && equal {"),
     ("relational: spend before checking the refreshed case", "relational", "approved_case.rs",
      "if !equal {", "if !equal && !required {"),
     ("relational: skip required step-up", "relational", "approved_case.rs",

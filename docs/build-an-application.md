@@ -1209,11 +1209,16 @@ cannot be read fails closed with `AuthorsUnknown`.
 
 Pass the same handle throughout. Inspect it with `plan.subject()`,
 `plan.input()?` and `plan.digest()`. Use the approved input in the closure.
-A different input needs its own preview and approvals. A changed case
-returns `RefusalKind::StalePlan` before asking for or spending step-up
-authentication. Issue the proof for `plan.proposal().intent()`. A keyed retry
-of a committed request returns its original receipt. A fresh attempt
-cannot spend the plan twice, even after undo.
+A different input needs its own preview and approvals. On a fresh attempt
+or an unused key, a changed case returns `RefusalKind::StalePlan` before
+asking for or spending step-up authentication. Issue the proof for
+`plan.proposal().intent()`. A fresh attempt cannot spend the plan twice,
+even after undo.
+
+If you lose a committed reply, retry with the same plan, key and request.
+A spent proof returns `Error::StepUpRequired` even if the write changed
+the case. Supply a fresh proof for the same intent to receive
+`Acted::Replayed` with the original stamp. The write runs only once.
 
 Preview requires complete subject disclosure. Readiness is advisory.
 Check `readiness.reason` when the verdict is `Unknown`. An absent or

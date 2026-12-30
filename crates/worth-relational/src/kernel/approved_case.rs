@@ -55,23 +55,26 @@ verus_items! {
     pub(crate) enum CaseStep {
         Stale,
         Proceed,
-        Spend,
+        StepUpRequired,
     }
 }
 
 verus_fn! {
-    /// Decide whether the refreshed case permits spending a step-up.
-    pub(crate) fn case_step(equal: bool, required: bool) -> (step: CaseStep);
+    /// A receipt needs step-up to replay, independently of the current case.
+    /// Only an unanswered attempt can spend a proof on a new write.
+    pub(crate) fn case_step(equal: bool, required: bool, keyed_answered: bool) -> (step: CaseStep);
     ensures {
-        (step == CaseStep::Stale) <==> !equal,
-        (step == CaseStep::Spend) <==> equal && required,
-        (step == CaseStep::Proceed) <==> equal && !required,
+        (step == CaseStep::Stale) <==> !keyed_answered && !equal,
+        (step == CaseStep::StepUpRequired) <==> keyed_answered || (equal && required),
+        (step == CaseStep::Proceed) <==> !keyed_answered && equal && !required,
     }
     body {
-        if !equal {
+        if keyed_answered {
+            CaseStep::StepUpRequired
+        } else if !equal {
             CaseStep::Stale
         } else if required {
-            CaseStep::Spend
+            CaseStep::StepUpRequired
         } else {
             CaseStep::Proceed
         }

@@ -714,8 +714,10 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   Case evaluation runs under the current reader at preview, vote, readiness
   and execution. Each execution attempt walks each referenced answer on
   its transaction root and fences publication to that head. The earliest
-  case or answer deadline bounds the commit. A changed digest refuses
-  with `StalePlan` before a step-up challenge or spend. Branch publication
+  case or answer deadline bounds the commit. For a new execution a changed
+  digest returns `StalePlan` before a step-up challenge or spend. A matching
+  committed receipt still requires current authorization and step-up, but
+  replay never evaluates the post-commit case. Branch publication
   actions declare `branch_quorum` and use the contribution review. Signed
   branch publication keeps its own exact-head authorization.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
