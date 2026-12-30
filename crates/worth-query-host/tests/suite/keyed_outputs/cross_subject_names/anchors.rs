@@ -8,7 +8,7 @@ use super::*;
 pub struct RestsIn;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.settle", evaluation = fresh, output = u64, reads(Shelf, Warehouse), required, emits(Parcel, RestsIn))]
+#[worth(producer = "storage.settle", subject = Shelf, output = u64, emits(Parcel, RestsIn), reads(Shelf::{PARCELS, WAREHOUSE}, Warehouse::REVISION))]
 pub struct Settle;
 
 worth_program! {
@@ -32,7 +32,7 @@ fn a_deleted_shelf_lands_without_the_links_its_producer_gave_it() {
         ("w=first", false),
     ] {
         let (home, _) = Home::<Anchors>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_rows::<Settle, Shelf>(|r, id, rows| {
+            .produce_rows::<Settle>(|r, id, rows| {
                 let warehouse = r.field(id, Shelf::WAREHOUSE)?;
                 rows.link::<RestsIn>(id.into(), warehouse.into())?;
                 stow(rows, 0, r.field(id, Shelf::PARCELS)?.as_str(), false)

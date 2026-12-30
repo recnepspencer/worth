@@ -17,7 +17,7 @@ pub struct Seat {
 pub struct Fits {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64, reads(Seat, Body))]
+#[worth(producer = "cad.clearance", evaluation = fresh, output = i64, reads(Seat::DEPTH, Body::VOLUME))]
 pub struct Clearance;
 
 pub struct Positive;

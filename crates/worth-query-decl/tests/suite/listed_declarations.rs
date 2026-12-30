@@ -71,7 +71,7 @@ macro_rules! producers {
             type Output = $output;
             const PRODUCER: ProducerDecl =
                 ProducerDecl::new::<$declared>("cell.area", 1, Evaluation::Fresh)
-                    .reads(&["cell.body"]);
+                    .reads(&[worth_query_decl::Read::Field(Body::VOLUME.id())]);
         }
     )*};
 }

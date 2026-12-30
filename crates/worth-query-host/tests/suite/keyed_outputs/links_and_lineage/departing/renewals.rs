@@ -110,7 +110,7 @@ fn a_source_cannot_reuse_the_holder_of_a_root_consumed_on_the_target() {
 // split. Every whole shipment restates its renewable birth.
 fn held_whole() -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Pack, Order>(|r, id, rows| {
+        .produce_rows::<Pack>(|r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
             let package = |part| NewPackage { part, price };
@@ -140,10 +140,8 @@ fn held_whole() -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents, Package>(|r, id| {
-            Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
-        })
-        .produce::<Total, Order>(|r, id| r.field(id, Order::MODE))
+        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| r.field(id, Order::MODE))
         .open()
         .unwrap()
         .0;
@@ -249,7 +247,7 @@ fn links_join_an_ordinary_row_to_the_root_chosen_after_landing() {
 // of its first occupant. Landing has to perform both commits in one pool.
 fn live_successors(join: bool) -> World {
     let home = Home::<Shipping>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Pack, Order>(move |r, id, rows| {
+        .produce_rows::<Pack>(move |r, id, rows| {
             let mode = r.field(id, Order::MODE)?;
             let price = r.field(id, Order::PRICE)?;
             let package = |part| NewPackage { part, price };
@@ -293,10 +291,8 @@ fn live_successors(join: bool) -> World {
             }
             Ok(mode)
         })
-        .produce::<Contents, Package>(|r, id| {
-            Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec())
-        })
-        .produce::<Total, Order>(|r, id| r.field(id, Order::MODE))
+        .produce::<Contents>(|r, id| Ok(r.field(id, Package::PART)?.to_be_bytes().to_vec()))
+        .produce::<Total>(|r, id| r.field(id, Order::MODE))
         .open()
         .unwrap()
         .0;

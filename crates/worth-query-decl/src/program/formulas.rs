@@ -22,10 +22,7 @@ pub(super) fn check_formulas(
         .chain(parts.records.iter().map(|r| (r.name(), r.field_decls())))
         .chain(parts.actions.iter().map(|a| (a.name(), a.field_decls())));
     for (name, fields) in others {
-        if fields
-            .iter()
-            .any(|f| f.is_derived() || f.formula().is_some())
-        {
+        if fields.iter().any(crate::FieldDecl::is_computed) {
             return Err(Error::invalid(
                 name,
                 "derived and formula fields are an entity's",
@@ -40,8 +37,7 @@ pub(super) fn check_formulas(
             let refuse = |reason: String| {
                 Error::invalid(entity.name(), format!("field `{}`: {reason}", field.name()))
             };
-            let computed = field.is_derived() || field.formula().is_some();
-            if computed && entity.scope() != RowScope::Branch {
+            if field.is_computed() && entity.scope() != RowScope::Branch {
                 return Err(refuse(
                     "a derived or formula field is a branch row's".to_owned(),
                 ));

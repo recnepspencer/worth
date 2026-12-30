@@ -1,4 +1,4 @@
-error[E0080]: evaluation panicked: memo field belongs to a row outside reads(...)
+error[E0080]: evaluation panicked: memo field is missing from reads(...)
   --> tests/suite/ui/undeclared_memo_field.rs:11:10
    |
 11 | #[derive(WorthProducer)]

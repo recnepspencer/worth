@@ -77,16 +77,24 @@ pub(super) fn check_storage(
     for query in parts.queries {
         check_query_reads(catalog, query, filters.get(query.name()))?;
     }
-    let mut produced = BTreeMap::new();
-    for producer in parts.producers.iter().filter(|p| p.is_required()) {
-        let policy = fed(catalog, producer)?;
-        if producer.emitted().next().is_some() && policy != FieldPolicy::Open {
-            return Err(Error::invalid(
-                producer.name(),
-                "emitted row existence requires open inputs",
-            ));
+    // Strict edges and recursive earlier edges have the same disclosure
+    // law. Starting at Open, each node can acquire at most one gate before
+    // any further increase would refuse assembly.
+    let mut produced: BTreeMap<_, _> = parts
+        .producers
+        .iter()
+        .filter(|p| p.is_required())
+        .map(|p| (p.name(), FieldPolicy::Open))
+        .collect();
+    loop {
+        let mut changed = false;
+        for producer in parts.producers.iter().filter(|p| p.is_required()) {
+            let policy = fed(catalog, producer, &produced)?;
+            changed |= produced.insert(producer.name(), policy) != Some(policy);
         }
-        produced.insert(producer.name(), policy);
+        if !changed {
+            break;
+        }
     }
     Ok(produced)
 }
@@ -239,25 +247,145 @@ fn check_query_reads(
 }
 
 /// The strictest common policy of the branch fields a producer can read.
-fn fed(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<FieldPolicy, Error> {
+fn fed(
+    catalog: &Catalog<'_>,
+    producer: &ProducerDecl,
+    outputs: &BTreeMap<&str, FieldPolicy>,
+) -> Result<FieldPolicy, Error> {
     if producer.evaluation() != Evaluation::Fresh {
         return Err(Error::invalid(
             producer.name(),
             "a required producer is a pure function of what it reads; a history-dependent one is not lowered yet",
         ));
     }
-    let entities = (producer.read_set().iter())
-        .filter_map(|row| catalog.parts.entities.iter().find(|e| e.name() == *row))
-        .filter(|entity| entity.scope() == RowScope::Branch);
-    let policies = entities
-        .flat_map(EntityDecl::field_decls)
-        .map(|field| field.shape().policy());
-    FieldPolicy::fed(policies).ok_or_else(|| {
-        Error::invalid(
-            producer.name(),
-            "a secret field, or fields gated differently (sensitive and a capability, or two capabilities), never feed a produced output",
-        )
-    })
+    use crate::{FieldId, Read};
+    let invalid = || Error::invalid(producer.name(), "undeclared or mismatched producer input");
+    let relation_policy = |relation: &crate::RelationDecl| {
+        if !catalog.parts.relations.contains(relation) {
+            return Err(invalid());
+        }
+        // Assembly admits at most one field binding a given relation.
+        let link = catalog
+            .entity(producer.name(), relation.from())?
+            .field_decls()
+            .iter()
+            .find(|field| field.linked_relation() == Some(relation.name()))
+            .map(|field| field.shape().policy());
+        let payload = relation.field_decls().iter().map(|f| f.shape().policy());
+        FieldPolicy::relation_source(payload, link).ok_or_else(invalid)
+    };
+    let mut selected = BTreeMap::new();
+    let mut policies = Vec::new();
+    for (read, included) in producer.sources() {
+        if producer.rank().is_none()
+            && matches!(
+                read,
+                Read::Earlier(_) | Read::ProbesEarlier(_) | Read::UsesEarlier(..)
+            )
+        {
+            return Err(Error::invalid(
+                producer.name(),
+                "earlier inputs require rank and owner",
+            ));
+        }
+        let mut field = |id: FieldId| -> Result<(), Error> {
+            let row = catalog.entity(producer.name(), id.row())?;
+            let entries = selected
+                .entry(id.row())
+                .or_insert_with(|| vec![(false, false); row.field_decls().len()]);
+            let flags = entries.get_mut(id.index()).ok_or_else(invalid)?;
+            if included {
+                flags.1 = true;
+            } else {
+                flags.0 = true;
+            }
+            Ok(())
+        };
+        match read {
+            Read::Field(f) | Read::Earlier(f) | Read::Evaluates(f) | Read::Departing(f) => {
+                field(f)?
+            }
+            Read::Linked(link) => {
+                // A public projection can still reveal a protected path.
+                for edge in std::iter::once(link.relation()).chain(link.back()) {
+                    policies.push(relation_policy(edge)?);
+                }
+                field(link.field())?;
+            }
+            Read::Rank(rank, owner) => {
+                field(rank)?;
+                field(owner)?;
+            }
+            Read::Uses(p, _) | Read::UsesEarlier(p, _) => {
+                policies.push(*outputs.get(p).ok_or_else(invalid)?)
+            }
+            Read::Probes(i) | Read::ProbesEarlier(i) => {
+                if !catalog
+                    .parts
+                    .indexes
+                    .iter()
+                    .chain(catalog.parts.declared_indexes())
+                    .any(|index| index == i)
+                {
+                    return Err(invalid());
+                }
+                let keys = match i.kind() {
+                    IndexKind::Ordered { fields } | IndexKind::Bm25 { fields, .. } => {
+                        fields.to_vec()
+                    }
+                    IndexKind::Interval { start, end } => vec![start, end],
+                    IndexKind::Spatial { field, partition } => {
+                        std::iter::once(field).chain(partition).collect()
+                    }
+                    IndexKind::Each { field, .. } | IndexKind::Postings { field, .. } => {
+                        vec![field]
+                    }
+                    IndexKind::GroupSum {
+                        owner,
+                        bucket,
+                        amount,
+                        ..
+                    } => vec![owner, bucket, amount],
+                };
+                for key in keys {
+                    field(FieldId::new(i.on(), key))?;
+                }
+            }
+            Read::Outgoing(r) | Read::Incoming(r) | Read::Predecessor(r) | Read::Disputes(r) => {
+                policies.push(relation_policy(r)?);
+            }
+            Read::Names(s) => {
+                // Name and holder existence are open within their disclosure class.
+                if !catalog.parts.naming.contains(s) {
+                    return Err(invalid());
+                }
+            }
+            Read::Reaches(r) => {
+                if !catalog.parts.reaches.contains(r) {
+                    return Err(invalid());
+                }
+                for edge in r.along() {
+                    policies.push(relation_policy(edge)?);
+                }
+            }
+            Read::Includes(_) => return Err(invalid()),
+        }
+    }
+    for (name, positions) in selected {
+        let fields = catalog.entity(producer.name(), name)?.field_decls();
+        policies.extend(
+            fields.iter().zip(positions).map(|(f, (direct, included))| {
+                f.shape().policy().declared_source(direct, included)
+            }),
+        );
+    }
+    let emits = producer.emitted().next().is_some();
+    let refusal = if emits {
+        "emitted row existence requires open inputs"
+    } else {
+        "a secret field, or fields gated differently (sensitive and a capability, or two capabilities), never feed a produced output"
+    };
+    FieldPolicy::produced(policies, emits).ok_or_else(|| Error::invalid(producer.name(), refusal))
 }
 
 impl Catalog<'_> {

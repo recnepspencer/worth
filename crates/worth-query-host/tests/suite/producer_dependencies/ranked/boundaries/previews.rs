@@ -7,8 +7,7 @@ use worth_query_host::{
 };
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.priority", evaluation = fresh, output = u64, reads(Entry), required,
-        rank = Entry::AMOUNT, owner = Entry::ACCOUNT)]
+#[worth(producer = "ledger.priority", subject = Entry, output = u64, rank = Entry::AMOUNT, owner = Entry::ACCOUNT)]
 pub struct Priority;
 
 worth_program! {
@@ -26,7 +25,7 @@ fn preview(can_read_owner: bool, tie: bool) -> MergeReview<ByAmount> {
         .footprint(Entry::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Priority, Entry>(|r, _| Ok(r.earlier::<Entry>()?.len() as u64))
+        .produce::<Priority>(|r, _| Ok(r.earlier().subjects()?.len() as u64))
         .open()
         .unwrap()
         .0;

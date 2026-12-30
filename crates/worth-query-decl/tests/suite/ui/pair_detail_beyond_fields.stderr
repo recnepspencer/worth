@@ -1,0 +1,5 @@
+error[E0080]: evaluation panicked: a pair's detail set declares reads(Row::FIELD) alone
+  --> tests/suite/ui/pair_detail_beyond_fields.rs:29:10
+   |
+29 | #[derive(WorthPairProducer)]
+   |          ^^^^^^^^^^^^^^^^^ evaluation of `_` failed here

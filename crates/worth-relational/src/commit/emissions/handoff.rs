@@ -17,7 +17,8 @@ type Withdrawals = BTreeMap<EntityId, Vec<(RowKey, StoredCell)>>;
 
 #[derive(Clone, Default)]
 pub(in crate::commit) struct Pending {
-    pub(super) outputs: BTreeSet<SchemaAspectId>,
+    pub(in crate::commit) cohort: super::cohort::Cohort,
+    pub(in crate::commit) outputs: BTreeSet<SchemaAspectId>,
     pub(in crate::commit) visits: u64,
     pub(super) pools: BTreeMap<(SchemaAspectId, EntityId), Pool>,
     pub(super) split_openings: BTreeMap<(SchemaAspectId, EntityId), BTreeSet<Local>>,
@@ -126,9 +127,19 @@ impl Pending {
                 .get(&(writer.aspect(), owner))
                 .map(|p| &p.departing)
         });
-        let Some(child) =
-            departures.and_then(|rows| self.unclaimed_slot(rows.get(local)?, writer.entity()))
-        else {
+        let left = departures.and_then(|rows| {
+            let prior = rows.get(local)?;
+            // Only owner-addressed keys may move between subjects. Split
+            // sibling evidence still uses the requesting subject alone.
+            if !prior.contains_key(&writer.entity())
+                && tx.schema.address(worth_id::TableId::new(local.0)).is_some()
+            {
+                prior.values().find(|id| self.withdrawn(id)).copied()
+            } else {
+                self.unclaimed_slot(prior, writer.entity())
+            }
+        });
+        let Some(child) = left else {
             return Ok(None);
         };
         Ok(match (plan, held(tx, child)?) {
@@ -286,9 +297,29 @@ impl Pending {
         if !self.fresh.remove(&child) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
+        if let Some(aspect) = tx.schema.address(child.table()).and_then(|k| k.digest)
+            && let Some(at) = locate(&mut tx.rows, child)?
+        {
+            self.cohort.claims.remove(&child);
+            let key = crate::rows::aspect_key(at, child, aspect);
+            let before = tx.rows.get(&key)?;
+            crate::constraints::reclaim(
+                &tx.schema,
+                &mut tx.rows,
+                child,
+                at,
+                aspect,
+                (before.as_ref(), None),
+            )?;
+            tx.rows.delete(key)?;
+        }
         self.erasing.insert(child);
         self.unclaimed.insert(child, Vec::new());
         tx.rows.delete(writer.with_item(child))
+    }
+
+    pub(in crate::commit) fn has_unclaimed(&self) -> bool {
+        !self.unclaimed.is_empty()
     }
 
     /// Sweep authored links only for final departures. Keep reclaimable

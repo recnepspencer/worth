@@ -1,6 +1,10 @@
 {
-  "imports": ["StandingGate"],
+  "imports": ["CohortNames","CohortDisclosure","StandingGate"],
   "theorems": [
+    {"name":"CohortNames.lineage_moves_names_not_ids","type":"open ReferenceCohort CohortNames in ∀ (old : Claims) (key : Address) (mint id : Nat) (p : Plan), old key = some id → carry old key mint p = id ∧ publish [(key, carry old key mint p)] [key] = some [id] ∧ lookup [(key, carry old key mint p)] key = [id]"},
+    {"name":"CohortNames.lineage","type":"open ReferenceCohort CohortNames in [carry (fun _ => none) a 0 .birth, carry (fun _ => some 0) a 1 (.renewal 1), carry (fun _ => none) a 1 (.renewal 0), carry (fun _ => none) a 1 .birth] = lineageVector"},
+    {"name":"CohortDisclosure.twin_worlds_agree","type":"open CohortDisclosure in ∀ (xs ys : List Event), (xs.filter visible).Perm (ys.filter visible) → xs.any Event.failed = ys.any Event.failed → report xs = report ys"},
+    {"name":"CohortDisclosure.diagnostics","type":"open CohortDisclosure in [[hidden,visibleFailure],[visibleFailure,revoked],[hidden,revoked]].map (fun es => (report es).1.getD 0) = disclosureVector ∧ report [visibleFailure,hidden] = (some 3,1,true)"},
     {"name":"StandingGate.every_broken_pick_is_judged", "type":"open StandingGate in ∀ (g : Nat) (rows : List Pick) (p : Pick), p ∈ judged g rows ↔ p ∈ rows ∧ obligation g p"},
     {"name":"StandingGate.active_gate_complete", "type":"open StandingGate in ∀ (g : Nat) (rows : List Pick), judged g rows = [] ↔ ∀ p ∈ rows, ¬ obligation g p"},
     {"name":"StandingGate.vector_conforms", "type":"open StandingGate in [(judged 1 split).length, (judged 2 split).length, (judged 1 (split.drop 1)).length, (judged 1 (split.drop 2)).length] = standingGateVector"}

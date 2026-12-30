@@ -7,17 +7,17 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
         .footprint(Entry::CARRY, move |source| {
             Footprint::Keys(Vec::new()).referencing(source.filter(|_| named).map(|e| e.id()))
         })
-        .produce::<Posted, Entry>(|r, id| {
+        .produce::<Posted>(|r, id| {
             let mut amount = r.field(id, Entry::AMOUNT)?;
             if let Some(source) = r.field(id, Entry::CARRY)? {
                 // The tracked wait survives even a callback swallowing the error.
-                if let Ok(Some(prior)) = r.produced::<Posted, _>(source) {
+                if let Ok(Some(prior)) = r.earlier().output::<Posted>(source) {
                     amount += prior;
                 }
             }
             Ok(amount)
         })
-        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+        .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()?
         .0;
     let who = principal(&home, "writer", EDITOR);
@@ -49,10 +49,10 @@ fn later_layer_retries_a_read_of_an_already_materialized_sibling_output() {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
     let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Entry::POSITION, |r| Footprint::Keys(vec![r]))
-        .produce::<Posted, Entry>(|r, id| r.field(id, Entry::AMOUNT))
-        .produce::<Statement, Entry>(|r, id| {
+        .produce::<Posted>(|r, id| r.field(id, Entry::AMOUNT))
+        .produce::<Statement>(|r, id| {
             let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
-            Ok(vec![r.produced::<Posted, _>(source)?.unwrap()])
+            Ok(vec![r.output::<Posted>(source)?.unwrap()])
         })
         .open()
         .unwrap()
@@ -84,8 +84,8 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
         low: r as i64,
         high: r as i64 + 1,
     })
-    .produce::<Posted, Entry>(|r, id| r.field(id, Entry::AMOUNT))
-    .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+    .produce::<Posted>(|r, id| r.field(id, Entry::AMOUNT))
+    .produce::<Statement>(|_, _| Ok(Vec::new()))
     .open()
     .unwrap()
     .0;
@@ -139,14 +139,14 @@ fn chain(disk: &RamDisk, version: Option<u64>) -> Home<Ledger> {
         }),
     };
     builder
-        .produce::<Posted, Entry>(|r, id| {
+        .produce::<Posted>(|r, id| {
             let mut amount = r.field(id, Entry::AMOUNT)?;
             if let Some(prior) = r.field(id, Entry::CARRY)? {
-                amount += r.produced::<Posted, _>(prior)?.unwrap();
+                amount += r.earlier().output::<Posted>(prior)?.unwrap();
             }
             Ok(amount)
         })
-        .produce::<Statement, Entry>(|_, _| Ok(Vec::new()))
+        .produce::<Statement>(|_, _| Ok(Vec::new()))
         .open()
         .unwrap()
         .0
@@ -223,13 +223,13 @@ fn route(hinted: bool) -> Vec<u8> {
         builder.footprint(Entry::POSITION, |_| Footprint::All)
     };
     let home = builder
-        .produce::<Posted, Entry>(|r, id| r.field(id, Entry::AMOUNT))
-        .produce::<Statement, Entry>(move |r, id| {
+        .produce::<Posted>(|r, id| r.field(id, Entry::AMOUNT))
+        .produce::<Statement>(move |r, id| {
             log.lock().unwrap().push(r.rank()?.unwrap());
-            let mut path = vec![r.produced::<Posted, _>(id)?.unwrap()];
+            let mut path = vec![r.output::<Posted>(id)?.unwrap()];
             let mut next = r.field(id, Entry::CARRY)?;
             while let Some(hop) = next {
-                let previous = r.produced::<Statement, _>(hop)?.unwrap();
+                let previous = r.earlier().output::<Statement>(hop)?.unwrap();
                 path.push(previous[0]);
                 next = r.field(hop, Entry::CARRY)?;
             }

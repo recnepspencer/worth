@@ -151,19 +151,16 @@ impl Pair<'_> {
             return self.emit(reads, Err(UndecidedReason::Input));
         }
         let ends = (end_ref::<W::Left>(left)?, end_ref::<W::Right>(right)?);
-        let result = {
-            let mut forward = |op| direct_pair(reads, right, false, op);
-            let mut access = PairReads {
-                access: Access {
-                    inputs: self.inputs,
-                    restricted: false,
-                    read: &mut forward,
-                },
-                ends: (),
-                producer: PhantomData,
-            };
-            (run.decide)(&mut access, ends.0, ends.1)
-        };
+        let result = dispatch::evaluate(
+            &self.inputs.open,
+            Source::Pair {
+                inputs: self.inputs,
+                reads,
+                right,
+                restricted: false,
+            },
+            |access| (run.decide)(access, ends.0, ends.1),
+        );
         let answer = match result {
             Ok(answer) => Ok(answer),
             Err(error) => Err(error.into_refusal()?),
@@ -205,19 +202,16 @@ impl Pair<'_> {
     ) -> Result<(), Unproduced> {
         let (left, right) = self.ends;
         let ends = (end_ref::<W::Left>(left)?, end_ref::<W::Right>(right)?);
-        let result = {
-            let mut forward = |op| direct_pair(reads, right, true, op);
-            let mut access = PairReads {
-                access: Access {
-                    inputs: self.inputs,
-                    restricted: true,
-                    read: &mut forward,
-                },
-                ends,
-                producer: PhantomData,
-            };
-            (run.detail)(&mut access, &open)
-        };
+        let result = dispatch::evaluate(
+            &self.inputs.detail,
+            Source::Pair {
+                inputs: self.inputs,
+                reads,
+                right,
+                restricted: true,
+            },
+            |access| (run.detail)(access, ends.0, ends.1, &open),
+        );
         let detail = match result {
             Ok(val) => payload::<W>(Ok(val))?,
             Err(error) => payload::<W>(Err(error.into_refusal()?))?,
@@ -249,23 +243,4 @@ impl Pair<'_> {
             BTreeSet::from([left, right]),
         )
     }
-}
-
-fn direct_pair(
-    reads: &mut DerivedReads<'_, '_>,
-    right: EntityId,
-    restricted: bool,
-    op: ReadOp,
-) -> Result<Vec<Value>, Unproduced> {
-    Ok(match op {
-        ReadOp::Field(row, aspect) => {
-            fetch::values(reads.pair_field(right, (row, aspect), restricted)?)
-        }
-        ReadOp::Linked(from, link) => reads.pair_linked(right, from, link)?.into_iter().collect(),
-        ReadOp::Charge(units) => {
-            reads.charge(units)?;
-            Vec::new()
-        }
-        ReadOp::Class(..) | ReadOp::Denied => return Err(reads.undisclosed_link()),
-    })
 }

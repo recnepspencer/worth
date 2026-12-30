@@ -35,7 +35,7 @@ pub struct EquivPart {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "equiv.quad", evaluation = fresh, required, output = i64, reads(EquivPart))]
+#[worth(producer = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
 pub struct QuadLoad;
 
 #[derive(WorthMultikeyIndex)]
@@ -52,6 +52,10 @@ pub struct EquivClash {
     pub joint_cost: Detailed<i64>,
 }
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(reads(EquivPart::COST))]
+pub struct CheckClashDetail;
+
 #[derive(WorthPairProducer)]
 #[worth(
     pairs = "equiv.check_clash",
@@ -60,7 +64,7 @@ pub struct EquivClash {
     row = EquivClash,
     pad = 0.5,
     reads(EquivPart::LOAD, EquivPart::AREA),
-    detail_reads(EquivPart::COST)
+    detail = CheckClashDetail
 )]
 pub struct CheckClash;
 
@@ -80,10 +84,7 @@ pub struct EquivStep {
 }
 
 #[derive(WorthProducer)]
-#[worth(
-    producer = "equiv.order", evaluation = fresh, required, output = u64, reads(EquivStep),
-    rank = EquivStep::POSITION, owner = EquivStep::ROUTE
-)]
+#[worth(producer = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
 pub struct StepOrder;
 
 #[derive(WorthAction)]
@@ -118,8 +119,8 @@ fn open_equiv(
     );
     Home::<EquivProgram>::builder(RamMedia::new(disk), config)
         .footprint(EquivStep::POSITION, |at| Footprint::Keys(vec![at]))
-        .produce::<StepOrder, EquivStep>(|reads, id| reads.field(id, EquivStep::POSITION))
-        .produce::<QuadLoad, EquivPart>(move |reads, id| {
+        .produce::<StepOrder>(|reads, id| reads.field(id, EquivStep::POSITION))
+        .produce::<QuadLoad>(move |reads, id| {
             quad_runs.lock().unwrap().push(id.id());
             let load = reads.field(id, EquivPart::LOAD)?;
             Ok(load * 4)
@@ -135,9 +136,9 @@ fn open_equiv(
                     combined_load: a + b,
                 }))
             },
-            move |reads, open| {
-                let a = reads.field(reads.left(), EquivPart::COST)?;
-                let b = reads.field(reads.right(), EquivPart::COST)?;
+            move |reads, left, right, open| {
+                let a = reads.field(left, EquivPart::COST)?;
+                let b = reads.field(right, EquivPart::COST)?;
                 Ok(open.combined_load + a + b)
             },
         )

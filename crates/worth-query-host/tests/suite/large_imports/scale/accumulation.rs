@@ -40,7 +40,7 @@ panel!(Door, "ledger.door");
 panel!(Roof, "ledger.roof");
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.sum", evaluation = fresh, output = u64, reads(Wall, Door, Roof))]
+#[worth(producer = "ledger.sum", evaluation = fresh, output = u64, reads(Wall::A, Door::A, Roof::A))]
 pub struct Sum;
 
 #[derive(WorthAction)]

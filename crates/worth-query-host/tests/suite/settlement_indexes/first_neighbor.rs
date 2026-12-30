@@ -5,7 +5,7 @@ use super::*;
 #[worth(index="booking.starts",on=Booking,ordered(start))]
 pub struct ByStart;
 #[derive(WorthProducer)]
-#[worth(producer="booking.elect",evaluation=fresh,output=u64,reads(Track,Booking),required)]
+#[worth(producer="booking.elect", subject = Track, output=u64, reads(Booking::TRACK), probes(ByStart))]
 pub struct Elect;
 
 worth_program! {
@@ -25,7 +25,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
         let calls = calls.clone();
         let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
         Home::<Schedule>::builder(RamMedia::new(&disk), config().workers(policy))
-            .produce::<Elect, Track>(move |reads, track| {
+            .produce::<Elect>(move |reads, track| {
                 let probe = if predecessor {
                     IndexProbe::Predecessor {
                         key: vec![Value::Int(20)],
@@ -39,7 +39,7 @@ fn election(predecessor: bool, workers: usize, tracks: u64) -> Vec<u8> {
                         upper: Some(vec![Value::Int(10)]),
                     }
                 };
-                let hit = reads.probe_owned_first::<ByStart>(track, &probe)?;
+                let hit = reads.probe_first::<ByStart>(track, &probe)?;
                 let winner = hit.map_or(0, |row| row.id().slot());
                 calls.lock().unwrap().push(winner);
                 Ok(winner)

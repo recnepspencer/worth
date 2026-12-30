@@ -62,23 +62,23 @@ fn reopen(dir: &Path) -> Result<(), Error> {
     // from before recovery through the first reads in both fresh homes.
     let runs = Arc::new(AtomicUsize::new(0));
     let measurements = runs.clone();
-    let measure = move |reads: &mut ProducerReads<'_, '_, '_>, id| {
+    let measure = move |reads: &mut ProducerReads<'_, Diameter>, id| {
         measurements.fetch_add(1, Ordering::Relaxed);
         diameter(reads, id)
     };
     let fits = runs.clone();
-    let fit = move |reads: &mut ProducerReads<'_, '_, '_>, id| {
+    let fit = move |reads: &mut ProducerReads<'_, Clearance>, id| {
         fits.fetch_add(1, Ordering::Relaxed);
         clearance(reads, id)
     };
     let (composed, composed_report) =
         Home::<ComposedCadApp>::directory(composed_path, ExistingOnly, config())
-            .part::<ModelPart>(|b| b.produce::<Diameter, Body>(measure.clone()))
-            .part::<AssemblyPart>(|b| b.produce::<Clearance, Seat>(fit.clone()))
+            .part::<ModelPart>(|b| b.produce::<Diameter>(measure.clone()))
+            .part::<AssemblyPart>(|b| b.produce::<Clearance>(fit.clone()))
             .open()?;
     let (flat, flat_report) = Home::<FlatCadApp>::directory(flat_path, ExistingOnly, config())
-        .produce::<Diameter, Body>(measure)
-        .produce::<Clearance, Seat>(fit)
+        .produce::<Diameter>(measure)
+        .produce::<Clearance>(fit)
         .open()?;
     assert!(composed_report.from_checkpoint && flat_report.from_checkpoint);
     let drawing = Drawing {

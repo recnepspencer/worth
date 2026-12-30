@@ -75,3 +75,33 @@ fn point_dependencies_pay_for_one_row_key() {
     writeln!(std::io::stdout(), "point read bytes={bytes} row key={key}").unwrap();
     assert!(bytes <= key + 48);
 }
+
+#[test]
+fn keyed_requests_distinguish_local_keys_and_reject_malformed_wire_tags() {
+    use worth_relational::EmittedEndpoint;
+    use worth_value::{InlineBytes, WorthBinaryValue};
+    let fp = EmittedEndpoint::FINGERPRINT;
+    assert_eq!(
+        (fp.namespace(), fp.version()),
+        ("worth.emitted_endpoint", 2)
+    );
+    let key = InlineBytes::try_new(*b"key").unwrap();
+    let target = EmittedEndpoint::Keyed(key.clone());
+    let local = EmittedEndpoint::Local(key);
+    let bytes = encode_column(&target).unwrap();
+    assert_eq!(bytes.decode().unwrap(), target);
+    assert_ne!(bytes.as_bytes(), encode_column(&local).unwrap().as_bytes());
+    let mut invalid = bytes.into_vec();
+    for n in 0..invalid.len() {
+        assert!(decode_admitted::<EmittedEndpoint>(&invalid[..n], DecodeBudget::STORED).is_err());
+    }
+    invalid.push(0);
+    assert!(decode_admitted::<EmittedEndpoint>(&invalid, DecodeBudget::STORED).is_err());
+    invalid.pop();
+    assert_eq!(invalid[8], 2);
+    invalid[8] = 3;
+    assert!(matches!(
+        decode_admitted::<EmittedEndpoint>(&invalid, DecodeBudget::STORED),
+        Err(Error::NonCanonical { .. })
+    ));
+}

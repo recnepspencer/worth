@@ -31,7 +31,8 @@ pub(super) fn direct(
     } else if decl.memo_footprint().is_none() {
         // An explicit whole-table reading subscribes to all authored rows.
         let program = &pinned.core.program;
-        for name in decl.read_set() {
+        let declared = decl.whole_rows();
+        for &name in &declared {
             if let Some(entity) = program.entity(name) {
                 session.observe(Read::Table {
                     table: entity.table(),
@@ -41,7 +42,7 @@ pub(super) fn direct(
             }
         }
         for r in program.relations() {
-            if decl.read_set().contains(&r.name()) {
+            if declared.contains(&r.name()) {
                 session.observe(Read::Relation {
                     relation: r.kind().get(),
                 });

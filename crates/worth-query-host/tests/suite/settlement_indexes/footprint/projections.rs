@@ -1,5 +1,8 @@
 use super::*;
 
+mod earlier;
+mod standing;
+
 #[derive(WorthSchema)]
 #[worth(entity="formula.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Piece {
@@ -12,8 +15,7 @@ pub struct Piece {
 #[worth(index="formula.windows",on=Piece,ordered(end))]
 pub struct Ends;
 #[derive(WorthProducer)]
-#[worth(producer="formula.place",evaluation=fresh,output=u64,reads(Booking),required,
- emits(Piece),rank=Booking::POSITION,owner=Booking::TRACK)]
+#[worth(producer="formula.place", subject = Booking, output=u64, emits(Piece), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::START))]
 pub struct Place;
 worth_program! {
     pub struct Layout;
@@ -31,7 +33,7 @@ fn layout() -> (Home<Layout>, Session<Layout>, EntityRef<Booking>) {
         config().workers(ExecutionRequestPolicy::Automatic(8.try_into().unwrap())),
     )
     .footprint(Booking::POSITION, |r| Footprint::Keys(vec![r]))
-    .produce_rows::<Place, Booking>(|r, id, rows| {
+    .produce_rows::<Place>(|r, id, rows| {
         rows.put(
             Ordinal(0),
             NewPiece {

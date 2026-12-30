@@ -7,7 +7,8 @@ use crate::schema::ClassSide;
 use std::any::TypeId;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_atomic, FieldRef, FieldType, RankedFootprint, StageFootprint, WorthEntity, WorthProducer,
+    decode_atomic, FieldRef, FieldType, RankedFootprint, SettledProducer, WorthEntity,
+    WorthProducer,
 };
 
 pub(super) type Binding =
@@ -22,10 +23,10 @@ pub(super) struct Projection {
 }
 
 impl ProducerRegistry {
-    pub(crate) fn stage_footprint<W: StageFootprint>(
+    pub(crate) fn stage_footprint<W: SettledProducer<Footprint: WorthProducer>>(
         &mut self,
         version: u64,
-        extract: impl Fn(<W::Source as WorthProducer>::Output) -> RankedFootprint
+        extract: impl Fn(<W::Footprint as WorthProducer>::Output) -> RankedFootprint
             + Send
             + Sync
             + 'static,
@@ -35,12 +36,12 @@ impl ProducerRegistry {
             return;
         }
         let extract = Arc::new(extract);
-        let source = super::aspect_id(W::Source::NAME, "produced", 0);
+        let source = super::aspect_id(W::Footprint::NAME, "produced", 0);
         self.stages.insert(
             W::NAME,
             Projection {
                 consumer: TypeId::of::<W>(),
-                source: TypeId::of::<W::Source>(),
+                source: TypeId::of::<W::Footprint>(),
                 bind: Box::new(move |d| {
                     let extract = extract.clone();
                     d.footprint_versioned(source, version, move |cell| {
@@ -121,10 +122,7 @@ impl ProducerRegistry {
                 .fields
                 .get(field.index())
                 .ok_or(Error::Undeclared { name })?;
-            if source.is_derived()
-                || source.formula().is_some()
-                || source.shape().policy() != worth_authz::FieldPolicy::Open
-            {
+            if source.is_computed() || source.shape().policy() != worth_authz::FieldPolicy::Open {
                 return Err(Error::unsupported(
                     name,
                     "footprints require an open stored field",
@@ -174,8 +172,7 @@ impl ProducerRegistry {
                 return Err(Error::unsupported(name, "rank requires a disclosure owner"));
             };
             if (owner.row() == subject && via != owner.index())
-                || source.is_derived()
-                || source.formula().is_some()
+                || source.is_computed()
                 || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
             {
                 return Err(Error::unsupported(
@@ -242,8 +239,7 @@ impl Order {
                 f.shape().target() == Some(rank.row())
                     && !f.shape().is_optional()
                     && f.members().is_none()
-                    && !f.is_derived()
-                    && f.formula().is_none()
+                    && !f.is_computed()
             })
         {
             return Err(Error::unsupported(

@@ -389,6 +389,7 @@ impl SchemaBuilder {
         catalog.derived.sort_by_key(DerivedDecl::output);
         stages::bind_lookup(&mut catalog)?;
         linked::bind(&catalog)?;
+        emissions::check_references(&catalog)?;
         stages::bind(&mut catalog)?;
         validate(&catalog)?;
         // `constraints::laws` refuses an edge that leaves any other table.

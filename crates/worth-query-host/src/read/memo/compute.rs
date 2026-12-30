@@ -15,7 +15,7 @@ impl PinnedCore {
         // A required producer normally authorizes individual tracked
         // fields. A memo invocation instead grants its whole row footprint.
         if decl.is_required() && decl.memo_footprint().is_none() {
-            for &row in decl.read_set() {
+            for row in decl.read_set() {
                 if let Some(entity) = pinned.core.program.entity(row)
                     && entity.field_decls().iter().enumerate().any(|(i, f)| {
                         f.contains_label()
@@ -50,7 +50,7 @@ impl PinnedCore {
             reading: decl.name(),
             queries: reading.queries,
             dynamic: reading.dynamic,
-            reads: decl.read_set(),
+            reads: &decl.read_set(),
             rows: rows.as_deref(),
             relation: reading.relation,
             fields: decl.memo_footprint().map(|f| f.fields()),

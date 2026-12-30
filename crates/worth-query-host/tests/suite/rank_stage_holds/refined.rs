@@ -61,72 +61,51 @@ pub struct PartOf;
 pub struct Parts;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.feature", evaluation = fresh, output = u64,
-    reads(Contribution), required, emits(FeatureRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover))]
+#[worth(producer = "cut.feature", subject = Contribution, output = u64, emits(FeatureRow), rank = Contribution::POSITION, owner = Contribution::FRAME, uses_earlier(Discover), reads(Contribution::POSITION))]
 pub struct Feature;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.discover", evaluation = fresh, output = u64,
-    reads(Contribution), required, emits(Discovery),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature))]
+#[worth(producer = "cut.discover", subject = Contribution, output = u64, emits(Discovery), rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Feature), reads(Contribution::POSITION))]
 pub struct Discover;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.influence", evaluation = fresh, output = u64,
-    reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover))]
+#[worth(producer = "cut.influence", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Discover), reads(Contribution::POSITION))]
 pub struct Influence;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.instance", evaluation = fresh, output = u64,
-    reads(Contribution), required, emits(Part, PartOf),
-    rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence)]
+#[worth(producer = "cut.instance", subject = Contribution, output = u64, emits(Part, PartOf), rank = Contribution::POSITION, owner = Contribution::FRAME, footprint = Influence, reads(Contribution::POSITION), uses(Influence))]
 pub struct Instance;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.evaluate_member", evaluation = fresh, output = u64,
-    reads(Part), required, emits(ResultRow),
-    rank = Contribution::POSITION, owner = Contribution::FRAME)]
+#[worth(names(Parts), producer = "cut.evaluate_member", subject = Part, output = u64, emits(ResultRow), rank = Contribution::POSITION, owner = Contribution::FRAME, reads(Part::POSITION))]
 pub struct EvaluateMember;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.member_summary", evaluation = fresh, output = u64,
-    reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember))]
+#[worth(names(Parts), producer = "cut.member_summary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(EvaluateMember), reads(Part::POSITION), outgoing(PartOf))]
 pub struct MemberSummary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.project_member_boundary", evaluation = fresh, output = u64,
-    reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance))]
+#[worth(producer = "cut.project_member_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
 pub struct ProjectMemberBoundary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.named_support", evaluation = fresh, output = u64,
-    reads(Contribution), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance))]
+#[worth(producer = "cut.named_support", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(Instance), reads(Contribution::POSITION))]
 pub struct NamedSupport;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.project_boundary", evaluation = fresh, output = u64,
-    reads(Contribution, Part), required,
-    rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary))]
+#[worth(names(Parts), producer = "cut.project_boundary", subject = Contribution, output = u64, rank = Contribution::POSITION, owner = Contribution::FRAME, uses(MemberSummary), reads(Part::POSITION), outgoing(PartOf))]
 pub struct ProjectBoundary;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.partition", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Stud))]
+#[worth(producer = "cut.partition", subject = Frame, output = u64, emits(Stud))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.publish", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Peg))]
+#[worth(producer = "cut.publish", subject = Frame, output = u64, emits(Peg))]
 pub struct Publish;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cut.name_cell", evaluation = fresh, output = u64,
-    reads(Frame), required, emits(Tag))]
+#[worth(producer = "cut.name_cell", subject = Frame, output = u64, emits(Tag))]
 pub struct NameCell;
 
 worth_program! {
@@ -170,12 +149,15 @@ impl Overlap {
     }
 }
 
-fn checked(
-    r: &mut ProducerReads<'_, '_, '_>,
+fn checked<
+    C: worth_query_decl::ReadsNames<Parts>
+        + worth_query_decl::ReadsField<Part, { Part::POSITION.position() }>,
+>(
+    r: &mut ProducerReads<'_, C>,
     part: EntityRef<Part>,
     named: bool,
 ) -> Result<u64, Unproduced> {
-    if r.name_of(part.id())?.is_some() != named {
+    if r.name_of::<Parts>(part.id())?.is_some() != named {
         return Err(Unproduced::refused("unsettled part name"));
     }
     r.field(part, Part::POSITION)
@@ -193,11 +175,11 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
     Home::<Machining>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
         .footprint(Contribution::POSITION, extent)
         .stage_footprint::<Instance>(1, move |position| extent(position).into())
-        .produce_rows::<Feature, Contribution>(|r, id, rows| {
+        .produce_rows::<Feature>(|r, id, rows| {
             let position = r.field(id, Contribution::POSITION)?;
             if position != 0 {
-                let stock = r.earlier::<Contribution>()?[0];
-                if r.produced::<Discover, _>(stock)? != Some(0) {
+                let stock = r.earlier().subjects()?[0];
+                if r.earlier().output::<Discover>(stock)? != Some(0) {
                     return Err(Unproduced::refused("missing stock discovery"));
                 }
             }
@@ -205,15 +187,15 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.put(PlanKey::word("feature"), NewFeatureRow { position })?;
             Ok(position)
         })
-        .produce_rows::<Discover, Contribution>(|r, id, rows| {
-            let position = r.produced::<Feature, _>(id)?.unwrap();
+        .produce_rows::<Discover>(|r, id, rows| {
+            let position = r.output::<Feature>(id)?.unwrap();
 
             rows.put(PlanKey::word("discovery"), NewDiscovery { position })?;
             Ok(position)
         })
-        .produce::<Influence, Contribution>(|r, id| Ok(r.produced::<Discover, _>(id)?.unwrap()))
-        .produce_rows::<Instance, Contribution>(move |r, id, rows| {
-            let position = r.produced::<Influence, _>(id)?.unwrap();
+        .produce::<Influence>(|r, id| Ok(r.output::<Discover>(id)?.unwrap()))
+        .produce_rows::<Instance>(move |r, id, rows| {
+            let position = r.output::<Influence>(id)?.unwrap();
 
             if position != 0 {
                 probe.meet();
@@ -225,25 +207,23 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             }
             Ok(position)
         })
-        .produce_rows::<EvaluateMember, Part>(move |r, id, rows| {
+        .produce_rows::<EvaluateMember>(move |r, id, rows| {
             let position = checked(r, id, named)?;
 
             rows.put(PlanKey::word("result"), NewResultRow { position })?;
             Ok(position)
         })
-        .produce::<MemberSummary, Contribution>(move |r, id| {
-            let part = r.neighbors::<PartOf>(id)?[0];
+        .produce::<MemberSummary>(move |r, id| {
+            let part = r.outgoing::<PartOf>(id)?[0];
             checked(r, part, named)
         })
-        .produce::<ProjectMemberBoundary, Contribution>(|r, id| {
-            Ok(r.produced::<Instance, _>(id)?.unwrap())
+        .produce::<ProjectMemberBoundary>(|r, id| Ok(r.output::<Instance>(id)?.unwrap()))
+        .produce::<NamedSupport>(|r, id| Ok(r.output::<Instance>(id)?.unwrap()))
+        .produce::<ProjectBoundary>(move |r, id| {
+            let part = r.outgoing::<PartOf>(id)?[0];
+            Ok(checked(r, part, named)? + r.output::<MemberSummary>(id)?.unwrap())
         })
-        .produce::<NamedSupport, Contribution>(|r, id| Ok(r.produced::<Instance, _>(id)?.unwrap()))
-        .produce::<ProjectBoundary, Contribution>(move |r, id| {
-            let part = r.neighbors::<PartOf>(id)?[0];
-            Ok(checked(r, part, named)? + r.produced::<MemberSummary, _>(id)?.unwrap())
-        })
-        .produce_rows::<Partition, Frame>(|_, _, rows| {
+        .produce_rows::<Partition>(|_, _, rows| {
             let slot = rows.put(
                 PlanKey::word("one"),
                 NewStud {
@@ -254,7 +234,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.name(slot, NamePlan::birth::<StudNames>(&PlanKey::word("one")))?;
             Ok(1)
         })
-        .produce_rows::<Publish, Frame>(|_, _, rows| {
+        .produce_rows::<Publish>(|_, _, rows| {
             let slot = rows.put(
                 PlanKey::word("one"),
                 NewPeg {
@@ -265,7 +245,7 @@ fn machining(named: bool, probe: Arc<Overlap>) -> Home<Machining> {
             rows.name(slot, NamePlan::birth::<PegNames>(&PlanKey::word("one")))?;
             Ok(1)
         })
-        .produce_rows::<NameCell, Frame>(|_, _, rows| {
+        .produce_rows::<NameCell>(|_, _, rows| {
             let slot = rows.put(
                 PlanKey::word("one"),
                 NewTag {

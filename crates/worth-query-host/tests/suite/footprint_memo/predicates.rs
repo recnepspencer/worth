@@ -41,11 +41,11 @@ pub struct Low {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.measure", evaluation = fresh, output = u64, reads(Solid))]
+#[worth(producer = "shop.measure", evaluation = fresh, output = u64, reads(Solid::AREA))]
 pub struct Measure;
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.height_only", evaluation = fresh, output = u64, reads(Solid), memo(Solid::HEIGHT))]
+#[worth(producer = "shop.height_only", evaluation = fresh, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
 pub struct OnlyHeight;
 
 #[derive(WorthAction)]

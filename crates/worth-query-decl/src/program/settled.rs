@@ -184,12 +184,15 @@ mod sealed {
     use super::*;
     // v2-guard: law-trait
     pub trait Reference<R> {
+        const ROW: EntityDecl;
         type Handle: FieldType + Copy + Ord + Send + Sync + 'static;
     }
     impl<E: WorthEntity> Reference<E> for () {
+        const ROW: EntityDecl = E::ENTITY;
         type Handle = EntityRef<E>;
     }
     impl<R: WorthSettledRow> Reference<R> for Settled {
+        const ROW: EntityDecl = *R::SETTLED.layout();
         type Handle = SettledRef<R>;
     }
     // v2-guard: law-trait
@@ -200,12 +203,14 @@ mod sealed {
 /// The row kind fixes the only handle an end may use.
 // v2-guard: law-trait
 pub trait JoinEnd: WorthRow + sealed::End {
+    const END: EntityDecl;
     type Ref: FieldType + Copy + Ord + Send + Sync + 'static;
 }
 impl<R: WorthRow> JoinEnd for R
 where
     R::Kind: sealed::Reference<R>,
 {
+    const END: EntityDecl = <R::Kind as sealed::Reference<R>>::ROW;
     type Ref = <R::Kind as sealed::Reference<R>>::Handle;
 }
 

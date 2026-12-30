@@ -27,12 +27,15 @@ fn disclosed(case: Case) -> String {
             Footprint::Keys(vec![r])
         }
     })
-    .produce_rows::<Pocket, Booking>(|r, id, rows| {
+    .produce_rows::<Pocket>(|r, id, rows| {
         let track = r.field(id, Booking::TRACK)?;
         let area = r.field(id, Booking::AREA)?;
         let mut answer = r.rank()?.unwrap();
         if answer == 2 {
-            for span in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(area).unwrap())? {
+            for span in r
+                .earlier()
+                .probe::<Areas>(track, &IndexProbe::overlapping(area).unwrap())?
+            {
                 answer += r.field(span, Span::LABEL)?;
             }
         }

@@ -11,7 +11,7 @@ Assumptions:
     crates/worth-relational/src/commit/emissions/witnessed.rs, mutated below.
   - `decide` is handed two ends and no count, so nothing it returns can
     depend on a third part: crates/worth-query-host/src/produce/pairs.rs
-    (`PairReads` has no probe), and
+    (a pair set grants no probe), and
     crates/worth-relational/src/schema/producer_reads/pair.rs refuses a read
     of a row with another witness. Its reads are open fields.
   - `detail` alone reads the restricted field, and its failure is a value of

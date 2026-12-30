@@ -3,7 +3,7 @@ use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthReads, WorthSchema,
 };
 use worth_query_host::{
     Acted, BranchProtection, Home, IndexProbe, ProducerReads, RamDisk, RamMedia, Run, Value, MAIN,
@@ -49,15 +49,18 @@ pub struct Positions;
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(producer="example.scatter", evaluation=fresh, output=bool, required,
-        reads(Contribution,Definition), emits(Proposal))]
+#[worth(producer="example.scatter", subject=Contribution, output=bool,
+        reads(Contribution::{DEFINITION, LEFT}, Definition::ACTIVE), emits(Proposal))]
 pub struct Scatter;
+/// Every way a proposal finds the others in its bucket.
+#[derive(WorthReads)]
+#[worth(reads(Proposal::{DEFINITION, POSTING, AREA}), probes(Intervals, Starts, Areas, Positions, Tags))]
+pub struct Bucket;
 #[derive(WorthProducer)]
-#[worth(producer="example.shared", evaluation=fresh, output=bool, required, reads(Definition,Proposal))]
+#[worth(producer="example.shared", subject=Proposal, output=bool, reads(Proposal::POSTING), includes(Bucket))]
 pub struct Shared;
 #[derive(WorthProducer)]
-#[worth(producer="example.agreement", evaluation=fresh, output=bool, required,
-        reads(Definition,Proposal), uses(Shared))]
+#[worth(producer="example.agreement", subject=Proposal, output=bool, includes(Bucket), uses(Shared))]
 pub struct Agreement;
 #[derive(WorthAction)]
 #[worth(action = "example.edit", writes(Contribution, Definition))]
@@ -71,7 +74,7 @@ pub struct Other {
     pub rank: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer="example.extra", evaluation=fresh, output=u64, reads(Other), required,
+#[worth(producer="example.extra", subject=Other, output=u64, reads(Other::RANK),
         rank=Other::RANK, owner=Other::DEFINITION)]
 pub struct Extra;
 
@@ -95,24 +98,22 @@ enum Probe {
 }
 
 fn review(probe: Probe) {
-    let peers = move |r: &mut ProducerReads<'_, '_, '_>, id: EntityRef<Proposal>| {
+    let peers = move |r: &mut ProducerReads<'_, Bucket>, id: EntityRef<Proposal>| {
         let owner = r.field(id, Proposal::DEFINITION)?;
         let posting = r.field(id, Proposal::POSTING)?;
         match probe {
-            Probe::Interval => {
-                r.probe_owned::<Intervals>(owner, &IndexProbe::Stab(Value::Int(posting)))
-            }
-            Probe::Ordered => r.probe_owned::<Starts>(
+            Probe::Interval => r.probe::<Intervals>(owner, &IndexProbe::Stab(Value::Int(posting))),
+            Probe::Ordered => r.probe::<Starts>(
                 owner,
                 &IndexProbe::pred([Value::Int(posting), Value::UInt(2)]),
             ),
             Probe::Position => {
-                r.probe_owned::<Positions>(owner, &IndexProbe::pred([Value::Int(posting + 1)]))
+                r.probe::<Positions>(owner, &IndexProbe::pred([Value::Int(posting + 1)]))
             }
-            Probe::Tag => r.probe_owned::<Tags>(owner, &IndexProbe::Exact(Value::Int(posting))),
+            Probe::Tag => r.probe::<Tags>(owner, &IndexProbe::Exact(Value::Int(posting))),
             Probe::Spatial => {
                 let area = r.field(id, Proposal::AREA)?;
-                r.probe_owned::<Areas>(owner, &IndexProbe::overlapping_in(1u64, area).unwrap())
+                r.probe::<Areas>(owner, &IndexProbe::overlapping_in(1u64, area).unwrap())
             }
         }
     };
@@ -123,8 +124,8 @@ fn review(probe: Probe) {
         .footprint(Other::RANK, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Extra, Other>(|r, id| r.field(id, Other::RANK))
-        .produce_rows::<Scatter, Contribution>(|r, id, rows| {
+        .produce::<Extra>(|r, id| r.field(id, Other::RANK))
+        .produce_rows::<Scatter>(|r, id, rows| {
             let left = r.field(id, Contribution::LEFT)?;
             let def = r.field(id, Contribution::DEFINITION)?;
             // The right proposal moves from 9 to 7 only when both edits meet.
@@ -150,17 +151,17 @@ fn review(probe: Probe) {
             }
             Ok(true)
         })
-        .produce::<Shared, Proposal>(move |r, id| {
-            let shared = peers(r, id)?.len() > 1;
+        .produce::<Shared>(move |r, id| {
+            let shared = peers(&mut r.scoped(), id)?.len() > 1;
             let posting = r.field(id, Proposal::POSTING)?;
             runs.lock().unwrap().push((posting, shared));
             Ok(shared)
         })
-        .produce::<Agreement, Proposal>(move |r, id| {
-            let members = peers(r, id)?;
+        .produce::<Agreement>(move |r, id| {
+            let members = peers(&mut r.scoped(), id)?;
             for &peer in &members {
                 assert_eq!(
-                    r.produced::<Shared, _>(peer)?,
+                    r.output::<Shared>(peer)?,
                     Some(members.len() > 1),
                     "all members must agree on the current bucket"
                 );

@@ -111,7 +111,7 @@ impl WorthBranchPolicy for StudyRelease {
 }
 
 #[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "pick.inspect", evaluation = fresh, output = u64, reads(Usage, Face, Model))]
+#[worth(producer = "pick.inspect", evaluation = fresh, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces))]
 pub struct Inspect;
 
 #[derive(WorthAction)]

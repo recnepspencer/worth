@@ -31,7 +31,7 @@ pub struct Instalment {
 #[worth(relation="bank.next",from=Instalment,to=Instalment,max_out=1,on_delete=block)]
 pub struct Next;
 #[derive(WorthProducer)]
-#[worth(producer="bank.schedule",evaluation=fresh,output=u64,reads(Loan),required,emits(Instalment))]
+#[worth(producer="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
 pub struct Schedule;
 #[derive(WorthAction)]
 #[worth(action = "bank.issue", writes(Loan))]
@@ -52,7 +52,7 @@ worth_program! {
 
 fn open(disk: &RamDisk, shuffled: bool) -> Home<Lending> {
     Home::<Lending>::builder(RamMedia::new(disk), config())
-        .produce_rows::<Schedule, Loan>(move |reads, loan, rows| {
+        .produce_rows::<Schedule>(move |reads, loan, rows| {
             let months = reads.field(loan, Loan::MONTHS)?;
             let mut order: Vec<_> = (0..months).collect();
             if shuffled {
@@ -116,7 +116,7 @@ fn ring(months: u64, shuffled: bool) -> (ApprovalDigest, Vec<EntityRef<Instalmen
 
 #[test]
 fn keyed_outputs_resolve_shuffled_rings() {
-    for months in [1, 2, 1000] {
+    for months in [1, 2, 3, 1000] {
         assert_eq!(ring(months, false), ring(months, true));
     }
 }
@@ -139,7 +139,7 @@ fn a_recyclable_loan_cannot_supply_the_life_of_a_target() {
 #[test]
 fn unresolved_forward_target_refuses_the_whole_batch() {
     let (home, _) = Home::<Lending>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Schedule, Loan>(|_, loan, rows| {
+        .produce_rows::<Schedule>(|_, loan, rows| {
             let next = rows.target::<Instalment>(InstalmentKey { loan, month: 2 })?;
             rows.put(
                 InstalmentKey { loan, month: 1 },
@@ -160,10 +160,17 @@ fn unresolved_forward_target_refuses_the_whole_batch() {
         .and_then(Acted::executed)
         .err()
         .unwrap();
-    let reason = format!("{error:?}");
-    for detail in ["bank.schedule", "bank.instalment", "next"] {
-        assert!(reason.contains(detail), "{reason}");
-    }
+    let worth_query_host::Error::BrokenReference(b) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(
+        (b.row, b.field, b.breach),
+        (
+            "bank.instalment",
+            "next",
+            worth_query_host::ReferenceBreach::Missing
+        )
+    );
     assert_eq!(session.pin().unwrap().commit(), before);
 }
 
@@ -173,7 +180,7 @@ fn put_and_target_reject_another_live_loans_key_even_if_caught() {
         let origin = std::sync::Arc::new(std::sync::OnceLock::new());
         let remembered = origin.clone();
         let (home, _) = Home::<Lending>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_rows::<Schedule, Loan>(move |_, loan, rows| {
+            .produce_rows::<Schedule>(move |_, loan, rows| {
                 let key = InstalmentKey { loan, month: 0 };
                 let next = rows.target::<Instalment>(key)?;
                 if let Some(&other) = remembered.get() {

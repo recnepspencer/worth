@@ -21,24 +21,30 @@ fn edit(workers: usize, first: u64) -> ([i64; 3], usize) {
             }
         })
         .stage_footprint::<Machine>(1, |b| Footprint::Keys(vec![b.min()[0] as u64]).into())
-        .produce::<Place, Booking>(move |r, id| {
+        .produce::<Place>(move |r, id| {
             let rank = r.rank()?.unwrap();
             let mut x = r.field(id, Booking::END)?;
             if rank == dependent {
-                x += r.produced::<Machine, _>(*read.get().unwrap())?.unwrap() as i64;
+                x += r
+                    .earlier()
+                    .output::<Machine>(*read.get().unwrap())?
+                    .unwrap() as i64;
             }
             log.lock().unwrap().push(rank);
             Ok(area(if rank == 0 { x as f64 + 20. } else { x as f64 }))
         })
-        .produce_rows::<Machine, Booking>(|r, id, rows| {
+        .produce_rows::<Machine>(|r, id, rows| {
             let rank = r.rank()?.unwrap();
-            let b = r.produced::<Place, _>(id)?.unwrap();
+            let b = r.output::<Place>(id)?.unwrap();
             if rank == 0 {
                 return Ok(b.min()[0] as u64 - 20);
             }
             let track = r.field(id, Booking::TRACK)?;
             let mut label = rank;
-            for hit in r.probe_earlier::<Areas>(track, &IndexProbe::overlapping(b).unwrap())? {
+            for hit in r
+                .earlier()
+                .probe::<Areas>(track, &IndexProbe::overlapping(b).unwrap())?
+            {
                 label += r.field(hit, Span::LABEL)?;
             }
             rows.put(
@@ -150,12 +156,10 @@ pub struct Line {
     pub position: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer="shop.offset",evaluation=fresh,output=u64,reads(Line),required,
- rank=Line::POSITION,owner=Line::SHEET)]
+#[worth(producer="shop.offset", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 #[derive(WorthProducer)]
-#[worth(producer="shop.dimension",evaluation=fresh,output=u64,reads(Line),required,
- rank=Line::POSITION,owner=Line::SHEET,footprint=Offset)]
+#[worth(producer="shop.dimension", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, footprint=Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {
@@ -177,15 +181,15 @@ fn two_independent_authored_chains_advance_together_at_each_depth() {
         let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
         let home =
             Home::<Workshop>::builder(RamMedia::new(&RamDisk::new()), config().workers(policy))
-                .produce::<Offset, Line>(|r, id| r.field(id, Line::POSITION))
-                .produce::<Dimension, Line>(|r, id| Ok(r.produced::<Offset, _>(id)?.unwrap()))
+                .produce::<Offset>(|r, id| r.field(id, Line::POSITION))
+                .produce::<Dimension>(|r, id| Ok(r.output::<Offset>(id)?.unwrap()))
                 .footprint(Line::POSITION, |at| Footprint::Keys(vec![at]))
                 .stage_footprint::<Dimension>(1, |at| Footprint::Keys(vec![at]).into())
                 .footprint(Booking::START, move |key| {
                     projected.layers.fetch_add(1, SeqCst);
                     Footprint::Keys(vec![key as u64])
                 })
-                .produce_rows::<Pocket, Booking>(move |r, _, _| {
+                .produce_rows::<Pocket>(move |r, _, _| {
                     let rank = r.rank()?.unwrap();
                     log.calls.lock().unwrap().push(rank);
                     if workers > 1 {

@@ -119,6 +119,21 @@ impl DerivedReads<'_, '_> {
         Ok(Some(place))
     }
 
+    /// A strict point read cannot take the equal-rank exception even
+    /// when its field supplier has already settled. Withheld and missing
+    /// rows remain indistinguishable.
+    pub fn require_earlier(&mut self, id: EntityId) -> Result<(), Unproduced> {
+        let Some(position) = self.position else {
+            return Err(self.out_of_order());
+        };
+        if self.disclosed_with_subject(id)?
+            && let Some(place) = self.placement(id)?
+        {
+            self.check_rank(id, place, Some(position.level))?;
+        }
+        Ok(())
+    }
+
     pub(super) fn check_rank(
         &mut self,
         id: EntityId,

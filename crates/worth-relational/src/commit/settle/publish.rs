@@ -105,7 +105,7 @@ impl Publication<'_> {
                     }
                 }
             }
-            materialize(tx, &mut s.state, &touched, self.names, canonical)
+            materialize(tx, &mut s.state, &touched, self.names, canonical, s.work)
         })?;
         Ok(true)
     }

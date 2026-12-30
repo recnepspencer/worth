@@ -31,7 +31,7 @@ pub struct Part {
 pub struct Nearby;
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part), memo(Part::LENGTH, Part::AREA))]
+#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part::{LENGTH, AREA}), probes(Nearby), memo(Part::LENGTH, Part::AREA))]
 pub struct Measure;
 
 #[derive(WorthSchema)]
@@ -39,7 +39,7 @@ pub struct Measure;
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, output = u64, reads(Link))]
+#[worth(producer = "inspection.links", evaluation = fresh, output = u64, outgoing(Link), incoming(Link))]
 pub struct Links;
 
 #[derive(WorthAction)]

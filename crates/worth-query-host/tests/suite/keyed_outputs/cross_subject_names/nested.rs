@@ -27,11 +27,11 @@ pub struct CaseNames;
 pub struct AllCases;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.encase", evaluation = fresh, output = u64, reads(Shelf), required, emits(Case))]
+#[worth(producer = "storage.encase", subject = Shelf, output = u64, emits(Case), reads(Shelf::PARCELS))]
 pub struct Encase;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.fill", evaluation = fresh, output = u64, reads(Case), required, emits(Parcel))]
+#[worth(producer = "storage.fill", subject = Case, output = u64, emits(Parcel), reads(Case::KEY))]
 pub struct Fill;
 
 #[derive(WorthAction)]
@@ -55,14 +55,14 @@ worth_program! {
 
 fn open_cases() -> Home<Cases> {
     Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce_rows::<Encase, Shelf>(|r, id, rows| {
+        .produce_rows::<Encase>(|r, id, rows| {
             for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
                 let slot = rows.put(PlanKey::word(key), NewCase { key: text(key) })?;
                 rows.name(slot, NamePlan::birth::<CaseNames>(&PlanKey::word(origin)))?;
             }
             Ok(0)
         })
-        .produce_rows::<Fill, Case>(|r, id, rows| {
+        .produce_rows::<Fill>(|r, id, rows| {
             let key = r.field(id, Case::KEY)?;
             let slot = rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
             rows.name(
@@ -129,14 +129,14 @@ fn an_imported_tag_waits_for_its_endpoint_in_a_later_terminal_stage() {
     for renewable in [false, true] {
         check_restored_cases(|| {
             Home::<Cases>::builder(RamMedia::new(&RamDisk::new()), config())
-                .produce_rows::<Encase, Shelf>(|r, id, rows| {
+                .produce_rows::<Encase>(|r, id, rows| {
                     for (key, origin) in entries(r.field(id, Shelf::PARCELS)?.as_str(), false) {
                         let slot = rows.put(PlanKey::word(key), NewCase { key: text(key) })?;
                         rows.name(slot, NamePlan::birth::<CaseNames>(&PlanKey::word(origin)))?;
                     }
                     Ok(0)
                 })
-                .produce_rows::<Fill, Case>(move |r, id, rows| {
+                .produce_rows::<Fill>(move |r, id, rows| {
                     let key = r.field(id, Case::KEY)?;
                     let slot = rows.put(PlanKey::word("inside"), NewParcel { shelf: 0, key })?;
                     let plan = if renewable {

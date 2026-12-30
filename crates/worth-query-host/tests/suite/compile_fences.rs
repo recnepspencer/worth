@@ -7,6 +7,7 @@
 //! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
 //! control forces `cargo build`.
 
+pub(super) mod declared;
 mod positive_controls;
 mod reach;
 #[test]
@@ -33,8 +34,20 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 129] = [
+const CHECK_ONLY_UI_FILES: [&str; 141] = [
     "summary_without_eq.rs",
+    "producer_current_as_earlier.rs",
+    "producer_earlier_as_current.rs",
+    "producer_forged_capability.rs",
+    "producer_helper_exceeds_set.rs",
+    "producer_registration_doors.rs",
+    "producer_undeclared_field.rs",
+    "producer_undeclared_history.rs",
+    "producer_undeclared_name.rs",
+    "producer_undeclared_output.rs",
+    "producer_undeclared_probe.rs",
+    "producer_undeclared_relation.rs",
+    "undeclared_target.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
     "bare_name_field.rs",

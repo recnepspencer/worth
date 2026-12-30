@@ -319,6 +319,14 @@ pub(crate) fn emit_row(
         }
     }
     let idents: Vec<_> = fields.iter().map(|field| &field.ident).collect();
+    let diagnostic = format!(
+        "whole-row reads({ty}) is unavailable. Declare reads({ty}::{{{}}})",
+        idents
+            .iter()
+            .map(|id| id.to_string().to_uppercase())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     Ok(quote! {
         const _: () = { let _ = <#ty as ::worth_query_decl::WorthRow>::FIELDS; };
         impl ::worth_query_decl::WorthRow for #ty {
@@ -337,6 +345,10 @@ pub(crate) fn emit_row(
         #[allow(dead_code)]
         impl #ty {
             #(#handles)*
+            #[doc(hidden)]
+            pub const fn __require_field() {
+                ::core::panic!("{}", #diagnostic)
+            }
         }
         #(#writable)*
     })

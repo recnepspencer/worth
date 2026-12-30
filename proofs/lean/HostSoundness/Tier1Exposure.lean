@@ -6,7 +6,7 @@ and its refusal when the program is assembled
 (`crates/worth-query-decl/src/program/storage.rs`, `fed`), its admission in
 `crates/worth-query-host/src/produce/mod.rs` (`ProducerRegistry::output`,
 `ProducerRegistry::admit`), and the reads it is confined to
-(`crates/worth-query-host/src/produce/reads.rs`, `ProducerReads::layout`).
+(`crates/worth-query-host/src/produce/reads.rs`, `Evaluation::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
 (`FieldPolicy::fed` in `crates/worth-authz/src/disclosure/derived.rs`,
@@ -37,7 +37,7 @@ Assumptions:
      declaration refuses (`fed`, crates/worth-query-decl/src/program/storage.rs).
      Mutant: the refusal is dropped (`secret_downgrade_leaks` shows the leak).
   A3 A producer reads only its subject row and rows disclosed with the same
-     owner (`ProducerReads::layout`,
+     owner (`Evaluation::layout`,
      crates/worth-query-host/src/produce/reads.rs, refusing "a row other than its
      subject"). Every viewer of the subject sees those rows too, so the model's
      one subject row stands for its whole co-disclosure class. Mutant: the
@@ -52,7 +52,7 @@ Modeled Rust paths:
   crates/worth-query-decl/src/program/storage.rs: check_storage, fed
   crates/worth-query-host/src/produce/mod.rs: ProducerRegistry::output,
     ProducerRegistry::admit
-  crates/worth-query-host/src/produce/reads.rs: ProducerReads::layout
+  crates/worth-query-host/src/produce/reads.rs: Evaluation::layout
   crates/worth-authz/src/disclosure/derived.rs: FieldPolicy::fed, FieldPolicy::strictest
   crates/worth-authz/src/kernel/policy_fold.rs: stricter, strictest, feed
 

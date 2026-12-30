@@ -153,8 +153,7 @@ pub(super) fn check(
             .iter()
             .copied()
             .chain(p.emitted())
-            .chain(p.upstream().iter().chain(p.earlier_outputs()).copied())
-            .chain(p.coupled_with().iter().copied())
+            .chain(p.upstream().iter().chain(&p.earlier_outputs()).copied())
             .chain(p.footprint_source())
             .chain(p.linked_inputs().iter().map(|i| i.end()))
         {
@@ -272,6 +271,12 @@ fn explicit_labels(
 /// Memo reads without a field footprint include the complete declared row.
 /// Required producers instead check individual tracked fields at evaluation.
 fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
+    if !p.label_fields().is_empty() && !p.target_set().is_empty() {
+        return Err(Error::invalid(
+            p.name(),
+            "a labels reader cannot declare targets",
+        ));
+    }
     for &id in p.label_fields() {
         if !is_label(catalog, id)
             || !(p.read_set().contains(&id.row())
@@ -314,7 +319,7 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
             check(id)?;
         }
     } else if !p.is_required() {
-        for &row in p.read_set() {
+        for row in p.read_set() {
             for (i, field) in fields(catalog, row).iter().enumerate() {
                 if field.contains_label() {
                     let index = u16::try_from(i)

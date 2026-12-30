@@ -1,5 +1,5 @@
 error: labels(Entity::FIELD) requires fields and cannot be combined with targets(...)
- --> tests/suite/ui/label_reader_targets.rs:7:22
+ --> tests/suite/ui/label_reader_targets.rs:6:68
   |
-7 |         reads(List), labels(List::TITLE), targets(List))]
-  |                      ^^^^^^
+6 | #[worth(producer = "stock.read", evaluation = fresh, output = u64, labels(List::TITLE), targets(List), reads(List::TITLE))]
+  |                                                                    ^^^^^^

@@ -47,9 +47,13 @@ pub struct Feature {
 #[worth(relation = "model.source", from = Feature, to = Workspace, max_out = 1, cross_context)]
 pub struct Source;
 
+#[derive(worth_query_decl::WorthReads)]
+#[worth(linked_keyed(Source, Parameter::NOTE))]
+pub struct AttemptClaims;
+type Attempt = crate::suite::Unlisted<AttemptClaims>;
+
 #[derive(WorthProducer)]
-#[worth(producer = "model.evaluate", evaluation = fresh, output = u64, required,
-    reads(Feature), linked_keyed(Source, Parameter::EXPRESSION))]
+#[worth(includes(Attempt), producer = "model.evaluate", subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
 pub struct Evaluate;
 
 #[derive(WorthAction)]
@@ -75,7 +79,7 @@ type Calls = Arc<Mutex<Vec<EntityId>>>;
 fn open(disk: &RamDisk, calls: &Calls) -> Home<Model> {
     let calls = calls.clone();
     Home::<Model>::builder(RamMedia::new(disk), config())
-        .produce::<Evaluate, Feature>(move |reads, id| {
+        .produce::<Evaluate>(move |reads, id| {
             calls.lock().unwrap().push(id.id());
             let mut key = reads.field(id, Feature::BINDING)?;
             if key.as_str().is_empty() {
@@ -316,8 +320,12 @@ fn merge_and_revert(change: BranchEdit, merged: [u64; 2], reverted: [u64; 2]) {
 #[test]
 fn a_caught_undeclared_field_read_refuses_even_when_the_name_is_missing() {
     let home = Home::<Model>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Evaluate, Feature>(|reads, id| {
-            let note = reads.linked_keyed::<Source, _, _, _>(id, b"missing", Parameter::NOTE);
+        .produce::<Evaluate>(|reads, id| {
+            let note = reads.scoped::<Attempt>().linked_keyed::<Source, _, _, _>(
+                id,
+                b"missing",
+                Parameter::NOTE,
+            );
             Ok(note.ok().flatten().unwrap_or_default())
         })
         .open()

@@ -12,6 +12,8 @@ mod extract;
 mod formula;
 mod index;
 mod linked;
+mod read;
+pub use read::Read;
 mod producer;
 mod projection;
 mod query;
@@ -39,9 +41,9 @@ pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaRead, FormulaRefusal};
 pub use index::{ClassChild, GroupIndex, IndexDecl, IndexKind, WorthIndex};
-pub use linked::LinkedInput;
+pub use linked::{LinkedInput, WorthLink};
 pub use producer::{
-    Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint, WorthProducer,
+    Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, WorthProducer,
 };
 pub use projection::WorthProjection;
 pub use query::{

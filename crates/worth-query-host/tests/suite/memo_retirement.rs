@@ -45,20 +45,20 @@ pub struct Sized {
 type Sheet = InlineBytes;
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.render", evaluation = fresh, output = Sheet, reads(Plate))]
+#[worth(producer = "press.render", evaluation = fresh, output = Sheet, reads(Plate::SIZE))]
 pub struct Render;
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.render", version = 2, evaluation = fresh, output = Sheet, reads(Plate))]
+#[worth(producer = "press.render", version = 2, evaluation = fresh, output = Sheet, reads(Plate::SIZE))]
 pub struct RevisedRender;
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.weigh", evaluation = fresh, output = i64, reads(Plate))]
+#[worth(producer = "press.weigh", evaluation = fresh, output = i64, reads(Plate::SIZE))]
 pub struct Weigh;
 
 /// Weighs the rendered sheet, so its memo depends on the render's.
 #[derive(WorthProducer)]
-#[worth(producer = "press.quote", evaluation = fresh, output = i64, reads(Plate))]
+#[worth(producer = "press.quote", evaluation = fresh, output = i64, reads(Plate::SIZE))]
 pub struct Quote;
 
 macro_rules! press {

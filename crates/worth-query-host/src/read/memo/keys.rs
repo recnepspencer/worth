@@ -130,13 +130,14 @@ pub(super) fn footprint(
         }
         None => {
             let mut key = key.u64(0);
+            let declared = decl.whole_rows();
             for relation in pinned.core.program.relations() {
-                if decl.read_set().contains(&relation.name()) {
+                if declared.contains(&relation.name()) {
                     let kind = relation.kind().get();
                     key = key.u64(u64::from(kind)).fixed(&[0; 32]);
                 }
             }
-            let tables: BTreeSet<_> = (decl.read_set().iter())
+            let tables: BTreeSet<_> = (declared.iter())
                 .filter_map(|name| pinned.core.program.entity(name))
                 .map(|entity| entity.table())
                 .collect();

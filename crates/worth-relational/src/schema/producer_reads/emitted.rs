@@ -21,6 +21,8 @@ pub(crate) struct Emissions {
     pub(crate) disputes: Option<Arc<BTreeSet<Alternatives>>>,
     pub(crate) links: Option<Arc<BTreeSet<Link>>>,
     pub(crate) names: Frozen<Local, PlannedName>,
+    // The aspect id uses its canonical u32 width, as in Fields.
+    pub(crate) bound: Frozen<(Local, u32), EmittedEndpoint>,
 }
 
 impl Emissions {
@@ -30,18 +32,20 @@ impl Emissions {
             && self.links.is_none()
             && self.disputes.is_none()
             && self.names.is_empty()
+            && self.bound.is_empty()
     }
 }
 
 impl WorthBinaryValue for Emissions {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 6);
-    const MIN_WIRE_BYTES: usize = 20;
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 7);
+    const MIN_WIRE_BYTES: usize = 24;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.children)?;
         out.write(&self.rows)?;
         out.write(self.links.as_deref().unwrap_or(&BTreeSet::new()))?;
         out.write(self.disputes.as_deref().unwrap_or(&BTreeSet::new()))?;
-        out.write(&self.names)
+        out.write(&self.names)?;
+        out.write(&self.bound)
     }
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         Ok(Self {
@@ -56,6 +60,7 @@ impl WorthBinaryValue for Emissions {
                 (!disputes.is_empty()).then(|| Arc::new(disputes))
             },
             names: input.read()?,
+            bound: input.read()?,
         })
     }
 }

@@ -73,14 +73,12 @@ pub struct Flags;
 /// Writes the runner's flag from the line, or from the previous runner's
 /// name in a relay through the flags, naming nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "relay.signal", evaluation = fresh, output = u64, reads(Line, Runner), reads_earlier(Baton),
-        required, emits(Flag), rank = Runner::LEG, owner = Runner::LINE)]
+#[worth(names(BatonNames), producer = "relay.signal", subject = Runner, output = u64, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}), reads_earlier(Baton::LINE))]
 pub struct Signal;
 
 /// Carries the leg's baton, named while the previous leg's name lives.
 #[derive(WorthProducer)]
-#[worth(producer = "relay.carry", evaluation = fresh, output = u64, reads(Line, Runner, Baton, Flag),
-        required, emits(Baton), rank = Runner::LEG, owner = Runner::LINE)]
+#[worth(names(BatonNames), producer = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
 pub struct Carry;
 
 #[derive(WorthAction)]
@@ -115,8 +113,11 @@ fn leg_of(names: &Names, leg: u64) -> (Option<EntityName>, Option<EntityRef<Flag
     (previous.copied(), legs.flags.get(at).copied())
 }
 
-fn retired(r: &mut ProducerReads<'_, '_, '_>, name: EntityName) -> Result<bool, Unproduced> {
-    let resolved = r.resolve_name(name, NameSelection::Exact)?;
+fn retired(
+    r: &mut ProducerReads<'_, impl worth_query_decl::ReadsNames<BatonNames>>,
+    name: EntityName,
+) -> Result<bool, Unproduced> {
+    let resolved = r.resolve_name::<BatonNames>(name, NameSelection::Exact)?;
     Ok(matches!(resolved, ResolvedName::Retired { .. }))
 }
 
@@ -127,7 +128,7 @@ fn open(names: &Names) -> Home<Relay> {
         .footprint(Runner::LEG, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Signal, Runner>(move |r, runner, rows| {
+        .produce_rows::<Signal>(move |r, runner, rows| {
             let (line, leg) = (
                 r.field(runner, Runner::LINE)?,
                 r.field(runner, Runner::LEG)?,
@@ -139,7 +140,7 @@ fn open(names: &Names) -> Home<Relay> {
             rows.put(Ordinal(0), NewFlag { leg, raised })?;
             Ok(u64::from(raised))
         })
-        .produce_rows::<Carry, Runner>(move |r, runner, rows| {
+        .produce_rows::<Carry>(move |r, runner, rows| {
             let (line, leg) = (
                 r.field(runner, Runner::LINE)?,
                 r.field(runner, Runner::LEG)?,

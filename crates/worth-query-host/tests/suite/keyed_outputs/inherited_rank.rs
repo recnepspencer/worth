@@ -30,17 +30,16 @@ pub struct Charge {
     pub customer: worth_query_decl::EntityRef<Customer>,
 }
 #[derive(WorthProducer)]
-#[worth(producer="ordered.bill",evaluation=fresh,output=u64,reads(Line),required,emits(Charge))]
+#[worth(producer="ordered.bill", subject = Line, output=u64, emits(Charge), rank=Order::POSITION, owner=Order::CUSTOMER, reads(Line::PRICE))]
 pub struct Bill;
 #[derive(WorthProducer)]
-#[worth(producer="ordered.tax",evaluation=fresh,output=u64,reads(Charge),required)]
+#[worth(producer="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
 pub struct Tax;
 #[derive(WorthQuery)]
 #[worth(query="ordered.charges",from=Charge,public,order_by(total))]
 pub struct Charges;
 #[derive(WorthProducer)]
-#[worth(producer = "ordered.itemize", evaluation = fresh, output = u64, reads(Order), required,
-        emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
+#[worth(producer = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
 pub struct Ranked;
 
 worth_program! {
@@ -63,7 +62,7 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
         .footprint(Order::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce_rows::<Ranked, Order>(|_, _, rows| {
+        .produce_rows::<Ranked>(|_, _, rows| {
             rows.put(
                 Ordinal(0),
                 NewLine {
@@ -74,11 +73,11 @@ fn authored_reorders_reach_multiple_levels_of_constant_rows() {
             )?;
             Ok(1)
         })
-        .produce_rows::<Bill, Line>(|_, _, rows| {
+        .produce_rows::<Bill>(|_, _, rows| {
             rows.put(Ordinal(0), NewCharge { total: 6 })?;
             Ok(6)
         })
-        .produce::<Tax, Charge>(|r, _| {
+        .produce::<Tax>(|r, _| {
             r.rank()?
                 .ok_or_else(|| Unproduced::refused("missing root position"))
         })

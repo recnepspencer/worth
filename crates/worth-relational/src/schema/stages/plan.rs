@@ -194,6 +194,7 @@ impl Plan {
             }
         }
         let mut graph = Graph::new();
+        let mut targets = Graph::new();
         let mut kinds = BTreeMap::new();
         for d in &c.derived {
             let kind = match d.order {
@@ -222,6 +223,32 @@ impl Plan {
             };
             kinds.insert(d.output, kind);
             graph.insert(d.output, d.dependencies(c)?);
+            for &table in &d.targets {
+                let step = Step {
+                    reader: d.output,
+                    writer: *c
+                        .emitted
+                        .get(&table)
+                        .ok_or(Error::Schema("missing target emitter"))?,
+                    observed: crate::Observed::Names(table),
+                    reach: Reach::Settled,
+                };
+                targets.entry(d.output).or_default().insert(step);
+            }
+        }
+        // Only mutual identity paths contract. They impose no order between
+        // groups and never override a coincident settled name dependency.
+        let mut identities = BTreeSet::new();
+        for cohort in components(&targets) {
+            for reader in &cohort {
+                for &step in targets.get(reader).into_iter().flatten() {
+                    if cohort.contains(&step.writer)
+                        && graph.entry(*reader).or_default().insert(step)
+                    {
+                        identities.insert(step);
+                    }
+                }
+            }
         }
         let components = components(&graph);
         let mut ids = BTreeMap::new();
@@ -244,7 +271,7 @@ impl Plan {
                 }
                 let count = counts.entry(v).or_insert(0usize);
                 for &e in graph.get(&v).into_iter().flatten() {
-                    if !set.contains(&e.writer) {
+                    if !set.contains(&e.writer) || identities.contains(&e) {
                         continue;
                     }
                     if kind == GroupKind::Complete {

@@ -37,6 +37,15 @@ pub struct PathInputs {
     pub fields: BTreeSet<SchemaAspectId>,
 }
 
+#[derive(Clone)]
+pub(crate) struct EmissionKey {
+    pub(crate) table: TableId,
+    pub(crate) name: &'static str,
+    pub(crate) fingerprint: worth_value::TypeFingerprint,
+    pub(crate) digest: Option<SchemaAspectId>,
+    owner_life: bool,
+}
+
 /// One tier-one materialized output.
 #[derive(Clone)]
 pub struct DerivedDecl {
@@ -55,7 +64,9 @@ pub struct DerivedDecl {
     pub(crate) group: usize,
     pub(crate) level: u16,
     pub(crate) emits: Vec<TableId>,
-    pub(super) keys: Vec<(TableId, worth_value::TypeFingerprint, bool, bool)>,
+    pub(crate) keys: Vec<EmissionKey>,
+    pub(crate) targets: BTreeSet<TableId>,
+    pub(crate) reference_fields: std::collections::BTreeMap<u32, &'static str>,
     pub(crate) links: Vec<u32>,
     pub(super) linked_inputs: Vec<LinkedInput>,
     pub(crate) witnessed: bool,
@@ -93,12 +104,31 @@ impl DerivedDecl {
     #[must_use]
     pub fn emission_key(
         mut self,
-        table: TableId,
-        key: worth_value::TypeFingerprint,
-        wide: bool,
+        (table, name): (TableId, &'static str),
+        fingerprint: worth_value::TypeFingerprint,
+        digest: Option<SchemaAspectId>,
         owner_life: bool,
     ) -> Self {
-        self.keys.push((table, key, wide, owner_life));
+        self.keys.push(EmissionKey {
+            table,
+            name,
+            fingerprint,
+            digest,
+            owner_life,
+        });
+        self.keys.sort_by_key(|key| key.table);
+        self
+    }
+
+    #[must_use]
+    pub fn targets(mut self, table: TableId) -> Self {
+        self.targets.insert(table);
+        self
+    }
+
+    #[must_use]
+    pub fn reference_field(mut self, kind: u32, field: &'static str) -> Self {
+        self.reference_fields.insert(kind, field);
         self
     }
 
@@ -113,16 +143,25 @@ impl DerivedDecl {
                 hash = hash.fixed(&field.get().to_le_bytes());
             }
         }
-        for (table, key, wide, owner_life) in &self.keys {
+        hash = hash.u64(worth_id::usize_to_u64(self.keys.len()));
+        for k in &self.keys {
+            let key = k.fingerprint;
             hash = hash
-                .fixed(b"emission-key-v1")
-                .fixed(&table.get().to_le_bytes())
+                .fixed(&k.table.get().to_le_bytes())
                 .framed(key.namespace().as_bytes())
                 .fixed(&key.version().to_le_bytes())
                 .u64(key.schema_digest())
-                .fixed(&[u8::from(*wide), u8::from(*owner_life)]);
+                .fixed(&[u8::from(k.digest.is_some()), u8::from(k.owner_life)]);
+        }
+        hash = hash.u64(worth_id::usize_to_u64(self.targets.len()));
+        for t in &self.targets {
+            hash = hash.fixed(&t.get().to_le_bytes());
         }
         hash
+    }
+
+    pub(crate) fn references(&self) -> bool {
+        !self.targets.is_empty() || self.keys.iter().any(|k| k.digest.is_some())
     }
 
     pub fn emission_tables(&self) -> &[TableId] {
@@ -193,6 +232,8 @@ impl DerivedDecl {
             level: 0,
             emits: Vec::new(),
             keys: Vec::new(),
+            targets: BTreeSet::new(),
+            reference_fields: std::collections::BTreeMap::new(),
             links: Vec::new(),
             linked_inputs: Vec::new(),
             witnessed: false,
@@ -301,6 +342,14 @@ impl Schema {
                 .classes()
                 .class_of(table)
                 .is_some_and(|owner| self.0.key_owners.contains(&owner))
+    }
+
+    pub(crate) fn address(&self, table: TableId) -> Option<&EmissionKey> {
+        self.producer(self.emitter(table)?)?
+            .1
+            .keys
+            .iter()
+            .find(|key| key.table == table && key.digest.is_some())
     }
 
     pub(crate) fn emitter(&self, table: TableId) -> Option<SchemaAspectId> {

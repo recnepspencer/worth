@@ -1,21 +1,21 @@
 //! A terminal stage reads only ranked rows and strictly earlier stages.
 use super::*;
 
-fn pieces(r: &mut ProducerReads<'_, '_, '_>, track: EntityRef<Track>) {
-    let _caught = r.probe_owned::<PieceWindows>(track, &IndexProbe::Stab(Value::Int(10)));
+fn pieces(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
+    let _caught = r.probe::<PieceWindows>(track, &IndexProbe::Stab(Value::Int(10)));
 }
-fn first_piece(r: &mut ProducerReads<'_, '_, '_>, track: EntityRef<Track>) {
-    let _caught = r.probe_owned_first::<PieceStarts>(track, &IndexProbe::succ([Value::Int(0)]));
+fn first_piece(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
+    let _caught = r.probe_first::<PieceStarts>(track, &IndexProbe::succ([Value::Int(0)]));
 }
-fn near_pieces(r: &mut ProducerReads<'_, '_, '_>, track: EntityRef<Track>) {
+fn near_pieces(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
     let area = IndexProbe::overlapping(area(0.1)).unwrap();
-    let _caught = r.probe_owned::<PieceAreas>(track, &area);
+    let _caught = r.probe::<PieceAreas>(track, &area);
 }
-fn first_bucket(r: &mut ProducerReads<'_, '_, '_>, track: EntityRef<Track>) {
-    let _caught = r.probe_owned_first::<BucketTimes>(track, &IndexProbe::succ([Value::Int(0)]));
+fn first_bucket(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
+    let _caught = r.probe_first::<BucketTimes>(track, &IndexProbe::succ([Value::Int(0)]));
 }
-fn all_buckets(r: &mut ProducerReads<'_, '_, '_>, track: EntityRef<Track>) {
-    let _caught = r.probe_owned::<BucketTimes>(track, &IndexProbe::succ([Value::Int(0)]));
+fn all_buckets(r: &mut ProducerReads<'_, AttemptReads>, track: EntityRef<Track>) {
+    let _caught = r.probe::<BucketTimes>(track, &IndexProbe::succ([Value::Int(0)]));
 }
 
 /// The first change that runs `writer` must refuse and publish nothing,
@@ -50,7 +50,7 @@ fn refused(plan: &Plan, (writer, attempt): (Writer, Attempt)) {
         let before = s.pin().unwrap().commit();
         let result = change(2, true);
         assert!(
-            matches!(&result, Err(Error::ProducerRefused { reason }) if reason.contains("strict predecessor order")),
+            matches!(&result, Err(Error::ProducerRefused { reason }) if &**reason == "undeclared producer input"),
             "{writer:?} {foreign:?}: {result:?}"
         );
         assert_eq!(s.pin().unwrap().commit(), before);
@@ -70,17 +70,17 @@ fn a_caught_probe_of_the_same_terminal_stage_still_refuses() {
 
 /// Follows the caps of one piece by link, output, row and back again.
 fn walk_caps(
-    r: &mut ProducerReads<'_, '_, '_>,
+    r: &mut ProducerReads<'_, AttemptReads>,
     track: EntityRef<Track>,
 ) -> Result<Vec<i64>, Unproduced> {
     let mut times = Vec::new();
     let next = IndexProbe::succ([Value::Int(0)]);
-    if let Some(piece) = r.probe_owned_first::<PieceStarts>(track, &next)? {
-        for cap in r.neighbors::<Capped>(piece)? {
-            assert_eq!(r.neighbors_in::<Capped>(cap)?, [piece]);
+    if let Some(piece) = r.probe_first::<PieceStarts>(track, &next)? {
+        for cap in r.outgoing::<Capped>(piece)? {
+            assert_eq!(r.incoming::<Capped>(cap)?, [piece]);
             times.push(r.field(cap, Cap::TIME)?);
         }
-        assert_eq!(r.produced::<Seal, _>(piece)?, Some(times.len() as u64));
+        assert_eq!(r.output::<Seal>(piece)?, Some(times.len() as u64));
     }
     times.sort_unstable();
     Ok(times)
@@ -107,10 +107,10 @@ fn links_and_outputs_follow_the_same_stage_order_as_probes() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="loop.forward",evaluation=fresh,output=u64,reads(Piece),required,emits(Cap))]
+#[worth(producer="loop.forward", subject = Piece, output=u64, emits(Cap))]
 pub struct Forward;
 #[derive(WorthProducer)]
-#[worth(producer="loop.back",evaluation=fresh,output=u64,reads(Cap),required,emits(Piece))]
+#[worth(producer="loop.back", subject = Cap, output=u64, emits(Piece), reads(Cap::TIME))]
 pub struct Back;
 #[derive(WorthAction)]
 #[worth(action = "loop.edit", writes(Track))]
@@ -128,8 +128,8 @@ worth_program! {
 fn stages_cannot_order_two_writers_that_emit_each_others_subjects() {
     {
         let opened = Home::<Loop>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce_rows::<Forward, Piece>(|_, _, _| Ok(0))
-            .produce_rows::<Back, Cap>(|_, _, _| Ok(0))
+            .produce_rows::<Forward>(|_, _, _| Ok(0))
+            .produce_rows::<Back>(|_, _, _| Ok(0))
             .open();
         assert!(matches!(opened, Err(Error::ProducerOrder{ref path,..}) if path.len()==2));
     }

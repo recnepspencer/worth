@@ -16,6 +16,7 @@ pub(crate) type Local = (u32, InlineBytes);
 pub enum EmittedEndpoint {
     Local(InlineBytes),
     Live(EntityId),
+    Keyed(InlineBytes),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -39,6 +40,7 @@ pub(super) struct Building {
     pub(super) children: BTreeMap<InlineBytes, InlineBytes>,
     pub(super) rows: BTreeMap<Local, super::Fields>,
     links: BTreeSet<super::emitted::Link>,
+    bound: BTreeMap<(Local, u32), EmittedEndpoint>,
     pub(super) disputes: BTreeSet<super::emitted::Alternatives>,
     pub(super) names: BTreeMap<Local, PlannedName>,
 }
@@ -51,18 +53,23 @@ impl Building {
             rows: self.rows.into(),
             links: (!self.links.is_empty()).then(|| std::sync::Arc::new(self.links)),
             names: self.names.into(),
+            bound: self.bound.into(),
         }
     }
 }
 
 impl WorthBinaryValue for EmittedEndpoint {
     const FINGERPRINT: TypeFingerprint =
-        TypeFingerprint::__derived_new("worth.emitted_endpoint", 1);
+        TypeFingerprint::__derived_new("worth.emitted_endpoint", 2);
     const MIN_WIRE_BYTES: usize = 5;
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         match self {
             Self::Local(key) => {
                 out.write_tag_u8(0);
+                out.write(key)
+            }
+            Self::Keyed(key) => {
+                out.write_tag_u8(2);
                 out.write(key)
             }
             Self::Live(id) => {
@@ -75,6 +82,7 @@ impl WorthBinaryValue for EmittedEndpoint {
         match input.read_tag_u8()? {
             0 => Ok(Self::Local(input.read()?)),
             1 => Ok(Self::Live(input.read()?)),
+            2 => Ok(Self::Keyed(input.read()?)),
             _ => Err(Error::NonCanonical {
                 reason: "unknown emitted endpoint",
             }),
@@ -261,6 +269,7 @@ impl DerivedReads<'_, '_> {
             .relation(kind)
             .map_err(|_| Unproduced::refused("unknown link"))?;
         let (a, b) = (relation.from(), relation.to());
+        let bound = relation.linked_field();
         if self.schema.link_emitter(kind) != Some(self.output) {
             return Err(Unproduced::refused("undeclared emitted link"));
         }
@@ -269,13 +278,30 @@ impl DerivedReads<'_, '_> {
                 EmittedEndpoint::Local(k) => {
                     self.emitted.rows.contains_key(&(table.get(), k.clone()))
                 }
+                EmittedEndpoint::Keyed(_) => {
+                    self.schema.producer(self.output).is_some_and(|(_, d)| {
+                        !matches!(d.order, crate::Order::Ranked { .. })
+                            && (d.targets.contains(&table)
+                                || d.keys
+                                    .iter()
+                                    .any(|k| k.table == table && k.digest.is_some()))
+                    })
+                }
                 EmittedEndpoint::Live(id) => id.table() == table && self.exists(*id)?,
             };
             if !valid {
                 return Err(Unproduced::refused("unavailable emitted endpoint"));
             }
         }
-        if !self.emitted.links.insert((kind, (from, to))) {
+        if let Some((aspect, _)) = bound {
+            let EmittedEndpoint::Local(key) = from else {
+                return Err(Unproduced::refused("a bound field requires a local source"));
+            };
+            let slot = ((a.get(), key), aspect.get());
+            if self.emitted.bound.insert(slot, to).is_some() {
+                return Err(Unproduced::refused("duplicate bound endpoint"));
+            }
+        } else if !self.emitted.links.insert((kind, (from, to))) {
             return Err(Unproduced::refused("duplicate emitted link"));
         }
         self.emission_failed = false;

@@ -1,15 +1,15 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.length",evaluation=fresh,output=u64,reads(Track),required)]
+#[worth(producer="calendar.length", subject = Track, output=u64, reads(Track::SUPPORT))]
 pub struct Length;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.allocate",evaluation=fresh,output=u64,reads(Track),uses(Length),required,emits(Span))]
+#[worth(producer="calendar.allocate", subject = Track, output=u64, uses(Length), emits(Span), reads(Track::SUPPORT))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.count",evaluation=fresh,output=u64,reads(Track,Span),required)]
+#[worth(producer="calendar.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 
 #[derive(WorthAction)]
@@ -28,9 +28,9 @@ worth_program! {
 
 fn calendar() -> Session<Calendar> {
     let home = Home::<Calendar>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<Length, Track>(|reads, id| Ok(reads.field(id, Track::SUPPORT)? * 2))
-        .produce_rows::<Allocate, Track>(|reads, track, rows| {
-            let length = reads.produced::<Length, _>(track)?.unwrap_or_default();
+        .produce::<Length>(|reads, id| Ok(reads.field(id, Track::SUPPORT)? * 2))
+        .produce_rows::<Allocate>(|reads, track, rows| {
+            let length = reads.output::<Length>(track)?.unwrap_or_default();
             rows.put(
                 Ordinal(0),
                 NewSpan {
@@ -42,8 +42,8 @@ fn calendar() -> Session<Calendar> {
             )?;
             Ok(length)
         })
-        .produce::<Count, Track>(|reads, id| {
-            let hits = reads.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?;
+        .produce::<Count>(|reads, id| {
+            let hits = reads.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(7)))?;
             // A later wake must not mask an early read of the empty partition.
             assert_eq!(hits.len(), 1);
             Ok(hits.len() as u64)
@@ -85,15 +85,15 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
 pub struct BookingStarts;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.length",evaluation=fresh,output=u64,reads(Booking),required)]
+#[worth(producer="authored.length", subject = Booking, output=u64, reads(Booking::{END, START}))]
 pub struct BookingLength;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.allocate",evaluation=fresh,output=u64,reads(Booking),uses(BookingLength),required,emits(Span))]
+#[worth(producer="authored.allocate", subject = Booking, output=u64, uses(BookingLength), emits(Span), reads(Booking::START))]
 pub struct AllocateFromBooking;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.count",evaluation=fresh,output=u64,reads(Track,Span),required)]
+#[worth(producer="authored.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct CountSpans;
 
 #[derive(WorthAction)]
@@ -113,11 +113,11 @@ worth_program! {
 #[test]
 fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
     let home = Home::<AuthoredIndexed>::builder(RamMedia::new(&RamDisk::new()), config())
-        .produce::<BookingLength, Booking>(|reads, id| {
+        .produce::<BookingLength>(|reads, id| {
             Ok((reads.field(id, Booking::END)? - reads.field(id, Booking::START)?) as u64)
         })
-        .produce_rows::<AllocateFromBooking, Booking>(|reads, id, rows| {
-            let length = reads.produced::<BookingLength, _>(id)?.unwrap_or_default();
+        .produce_rows::<AllocateFromBooking>(|reads, id, rows| {
+            let length = reads.output::<BookingLength>(id)?.unwrap_or_default();
 
             let start = reads.field(id, Booking::START)?;
             rows.put(
@@ -131,8 +131,8 @@ fn authored_indexed_child_scalar_feeds_an_unranked_emitter() {
             )?;
             Ok(length)
         })
-        .produce::<CountSpans, Track>(|reads, id| {
-            let hits = reads.probe_owned::<Windows>(id, &IndexProbe::Stab(Value::Int(12)))?;
+        .produce::<CountSpans>(|reads, id| {
+            let hits = reads.probe::<Windows>(id, &IndexProbe::Stab(Value::Int(12)))?;
             assert_eq!(hits.len(), 1);
             Ok(hits.len() as u64)
         })
@@ -163,16 +163,18 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
         .footprint(Booking::POSITION, |rank| {
             worth_query_decl::Footprint::Keys(vec![rank])
         })
-        .produce::<Early, Booking>(|r, id| {
+        .produce::<Early>(|r, id| {
             let track = r.field(id, Booking::TRACK)?;
-            let hits = r.probe_earlier::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?;
+            let hits = r
+                .earlier()
+                .probe::<Windows>(track, &IndexProbe::Stab(Value::Int(5)))?;
             let mut total = 0;
             for span in hits {
-                total += r.field(span, Span::LABEL)?;
+                total += r.earlier().field(span, Span::LABEL)?;
             }
             Ok(total)
         })
-        .produce_rows::<Assign, Booking>(|r, id, rows| {
+        .produce_rows::<Assign>(|r, id, rows| {
             let label = r.field(id, Booking::POSITION)?;
             rows.put(
                 Ordinal(0),
@@ -185,9 +187,9 @@ fn an_early_probe_sees_later_stage_spans_only_from_lower_ranks() {
             )?;
             Ok(label)
         })
-        .produce::<Check, Booking>(|_, _| Ok(0))
-        .produce::<Resolve, Marker>(|_, _| Ok(Vec::new()))
-        .produce::<Total, Marker>(|_, _| Ok(0))
+        .produce::<Check>(|_, _| Ok(0))
+        .produce::<Resolve>(|_, _| Ok(Vec::new()))
+        .produce::<Total>(|_, _| Ok(0))
         .open()
         .unwrap()
         .0;

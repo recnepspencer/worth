@@ -15,12 +15,11 @@ pub struct Seat {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
-        reads(Seat, Body), uses(Diameter), required)]
+#[worth(producer = "cad.clearance", subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
 pub struct Clearance;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.quote", evaluation = fresh, output = Vec<u8>, reads(Body))]
+#[worth(producer = "cad.quote", evaluation = fresh, output = Vec<u8>, reads(Body::COST))]
 pub struct Quote;
 
 worth_part! {
@@ -31,12 +30,12 @@ worth_part! {
 }
 
 pub fn clearance(
-    reads: &mut ProducerReads<'_, '_, '_>,
+    reads: &mut ProducerReads<'_, Clearance>,
     seat: EntityRef<Seat>,
 ) -> Result<i64, Unproduced> {
     let body = reads.field(seat, Seat::BODY)?;
     let diameter = reads
-        .produced::<Diameter, _>(body)?
+        .output::<Diameter>(body)?
         .ok_or_else(|| Unproduced::refused("missing diameter"))?;
     reads
         .field(seat, Seat::BORE)?
@@ -45,7 +44,7 @@ pub fn clearance(
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
-    builder.produce::<Clearance, Seat>(clearance)
+    builder.produce::<Clearance>(clearance)
 }
 
 pub struct AssemblyRead {

@@ -25,7 +25,7 @@ pub struct FiledIn;
 
 /// A doc's size as its reader sees it.
 #[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", evaluation = fresh, output = i64, reads(Doc))]
+#[worth(producer = "drive.seen_size", evaluation = fresh, output = i64, reads(Doc::SIZE))]
 pub struct SeenSize;
 
 /// Every doc its reader may see.

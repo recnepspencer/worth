@@ -32,7 +32,7 @@ fn memo_declarations_and_projections_can_name_the_row_read() {
     }
 
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.codes", evaluation = fresh, output = u64, reads(Item), memo(Item::SKU))]
+    #[worth(producer = "stock.codes", evaluation = fresh, output = u64, memo(Item::SKU), reads(Item::SKU))]
     pub struct Codes;
 
     fn project<P: Declares<Entity, Item>>(

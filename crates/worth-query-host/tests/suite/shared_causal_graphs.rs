@@ -37,7 +37,7 @@ pub struct Hole {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.weigh", evaluation = fresh, output = u64, reads(Plate), required)]
+#[worth(producer = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
 pub struct Weigh;
 
 #[derive(WorthAction)]
@@ -73,7 +73,7 @@ impl World {
         let runs = Arc::new(AtomicUsize::new(0));
         let weighed = runs.clone();
         let home = Home::<Press>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<Weigh, Plate>(move |r, plate| {
+            .produce::<Weigh>(move |r, plate| {
                 weighed.fetch_add(1, Ordering::SeqCst);
                 Ok(r.field(plate, Plate::WIDTH)?.unsigned_abs())
             })

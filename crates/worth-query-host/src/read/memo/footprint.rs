@@ -138,7 +138,7 @@ pub(super) struct ConfinedCore<'s> {
     pub(super) queries: bool,
     pub(super) dynamic: bool,
     pub(super) reading: &'static str,
-    pub(super) reads: &'static [&'static str],
+    pub(super) reads: &'s [&'static str],
     pub(super) relation: Option<&'static str>,
     /// The named rows as [`Reading::named_rows`] orders them.
     pub(super) rows: Option<&'s [EntityId]>,

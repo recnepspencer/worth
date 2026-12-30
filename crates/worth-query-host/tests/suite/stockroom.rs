@@ -68,13 +68,11 @@ pub struct Titles;
 pub struct Lines;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.fits", evaluation = fresh, output = bool, required,
-        reads(PickLine), uses(Display), linked(PicksFrom, Bin::CAPACITY))]
+#[worth(producer = "stock.fits", subject = PickLine, output = bool, uses(Display), linked(PicksFrom, Bin::CAPACITY), reads(PickLine::{QUANTITY, TITLE}))]
 pub struct Fits;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.display", evaluation = fresh, output = bool, required,
-        reads(PickLine), labels(PickLine::TITLE))]
+#[worth(producer = "stock.display", subject = PickLine, output = bool, labels(PickLine::TITLE), reads(PickLine::TITLE))]
 pub struct Display;
 
 #[derive(WorthAction)]
@@ -95,20 +93,20 @@ worth_program! {
 
 fn open(disk: &RamDisk, calls: Arc<AtomicUsize>) -> Home<Stockroom> {
     Home::<Stockroom>::builder(RamMedia::new(disk), config())
-        .produce::<Fits, PickLine>(move |reads, line| {
+        .produce::<Fits>(move |reads, line| {
             calls.fetch_add(1, Ordering::Relaxed);
             let quantity = reads.field(line, PickLine::QUANTITY)?;
             if quantity == 0 {
                 // An attempted undeclared display read must refuse this edit.
                 reads.field(line, PickLine::TITLE)?;
             } else if quantity == 1 {
-                reads.produced::<Display, _>(line)?;
+                reads.output::<Display>(line)?;
             }
             Ok(reads
                 .linked_field::<PicksFrom, _, _>(line, Bin::CAPACITY)?
                 .is_some_and(|n| quantity <= n))
         })
-        .produce::<Display, PickLine>(|reads, line| {
+        .produce::<Display>(|reads, line| {
             Ok(reads
                 .field(line, PickLine::TITLE)?
                 .as_str()
@@ -412,13 +410,11 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
     }
 
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.prior", evaluation = fresh, output = bool, required,
-            reads(Slot), rank = Slot::POSITION, owner = Slot::LIST)]
+    #[worth(producer = "stock.prior", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST)]
     struct Prior;
 
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.next", evaluation = fresh, output = bool, required,
-            reads(Slot), rank = Slot::POSITION, owner = Slot::LIST, uses_earlier(Prior))]
+    #[worth(producer = "stock.next", subject = Slot, output = bool, rank = Slot::POSITION, owner = Slot::LIST, uses_earlier(Prior))]
     struct Next;
 
     let parts =
@@ -431,10 +427,16 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
     .unwrap();
 
     // An imported producer with the same name can read an ordinary class.
-    const IMPORT: worth_query_decl::ProducerDecl = Prior::PRODUCER.reads(&["stock.vendor"]);
-    let error = ProgramDecl::assemble("stock", 1, &parts.producers(&[Next::PRODUCER, IMPORT]))
-        .unwrap_err()
-        .to_string();
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.prior", subject = payloads::Vendor, output = bool, reads(payloads::Vendor::NAME))]
+    struct Imported;
+    let error = ProgramDecl::assemble(
+        "stock",
+        1,
+        &parts.producers(&[Next::PRODUCER, Imported::PRODUCER]),
+    )
+    .unwrap_err()
+    .to_string();
     assert!(
         error
             .contains("stock.pick_list -> stock.slot -> stock.next -> stock.prior -> stock.vendor"),
@@ -446,8 +448,7 @@ fn structural_closure_follows_outputs_from_earlier_ranks() {
 fn a_structural_link_cannot_read_a_private_projection() {
     use worth_query_decl::WorthRelation;
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.spy", evaluation = fresh, output = bool, required,
-            reads(PickLine), linked(PicksFrom, Bin::PRIVATE_COUNT))]
+    #[worth(producer = "stock.spy", subject = PickLine, output = bool, linked(PicksFrom, Bin::PRIVATE_COUNT), reads(PickLine::{QUANTITY, TITLE}))]
     struct Spy;
     let parts = ProgramParts::new()
         .entities(&[PickList::ENTITY, PickLine::ENTITY, Bin::ENTITY])

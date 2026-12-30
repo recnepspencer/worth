@@ -21,8 +21,7 @@ pub struct Member;
 #[worth(relation="pick.before",from=Task,to=Task)]
 pub struct Before;
 #[derive(WorthProducer)]
-#[worth(producer="pick.slot", evaluation=fresh, output=u64, reads(Task), required,
-rank=Task::RANK, owner=Task::ORDER, footprint=global("ordered plan"))]
+#[worth(producer="pick.slot", subject = Task, output=u64, rank=Task::RANK, owner=Task::ORDER, footprint=global("ordered plan"))]
 pub struct Slot;
 #[derive(WorthReach)]
 #[worth(reach="pick.path", over=Task, along(Before), rows=4, edges=6)]
