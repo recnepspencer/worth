@@ -350,7 +350,7 @@ impl ProducerRegistry {
             .flat_map(|p| p.emitted())
             .filter_map(|name| program.entity(name).map(|e| e.table()))
             .collect();
-        let earlier_tables = decl.earlier_tables(|name| {
+        let earlier_read = decl.earlier_reads(|name| {
             program
                 .entity(name)
                 .is_some_and(|row| emitted_tables.contains(&row.table()))
@@ -387,37 +387,50 @@ impl ProducerRegistry {
                 Reach::Settled,
             ));
         }
-        // Ranked feedback through a relation written downstream observes
-        // earlier ranks only. Same-rank reads would close a dependency cycle.
         for input in rows {
             let own = decl.emitted().any(|table| table == input);
             if own && decl.rank().is_none() {
                 continue;
             }
-            let feedback = decl.rank().is_some()
-                && self.registered.values().any(|writer| {
-                    writer.decl.rank().is_some()
-                        && (writer.decl.upstream().contains(&name)
-                            || writer.decl.footprint_source() == Some(name))
-                        && writer.decl.emitted().any(|table| table == input)
-                        && program.parts().relations.iter().any(|r| r.name() == input)
-                });
-            let reach = if own || feedback || earlier_tables.contains(&input) {
-                Reach::EarlierRanks
-            } else {
-                Reach::Settled
-            };
             if let Some(row) = program.entity(input)
                 && let Some(layout) = read.layouts.get(&row.table())
             {
-                observations.push((Observed::Names(row.table()), reach));
-                for id in layout
-                    .slots
+                let reach = |derived_input| {
+                    if earlier_read(input, derived_input) {
+                        Reach::EarlierRanks
+                    } else {
+                        Reach::Settled
+                    }
+                };
+                observations.push((Observed::Names(row.table()), reach(false)));
+                // The writer can supply a prefix before an unrelated formula
+                // settles. Follow each declared field to its own supplier.
+                let rank = decl
+                    .rank()
+                    .into_iter()
+                    .flat_map(|(rank, owner)| [rank, owner]);
+                for field in read
+                    .fields
                     .iter()
-                    .map(|slot| slot.aspect)
-                    .chain(layout.evaluated.values().copied())
+                    .copied()
+                    .chain(rank)
+                    .filter(|f| f.row() == input)
                 {
-                    observations.push((Observed::Aspect(id), reach));
+                    let id = layout.aspect_of(field.index())?;
+                    let computed = layout.derivations.contains_key(&field.index())
+                        || layout.evaluated.contains_key(&field.index());
+                    observations.push((Observed::Aspect(id), reach(computed)));
+                }
+                for clause in &manifest {
+                    if let Read::Evaluates(field) = clause
+                        && field.row() == input
+                    {
+                        let id = layout
+                            .evaluated
+                            .get(&field.index())
+                            .ok_or(Error::unsupported(input, "a formula field"))?;
+                        observations.push((Observed::Aspect(*id), reach(true)));
+                    }
                 }
                 for (_, i) in read
                     .indexes
@@ -429,7 +442,7 @@ impl ProducerRegistry {
                         | IndexPlan::Interval { aspect, .. }
                         | IndexPlan::Spatial { aspect, .. }
                         | IndexPlan::Postings { aspect, .. } => {
-                            observations.push((Observed::Index(aspect), reach))
+                            observations.push((Observed::Index(aspect), reach(i.derived_input)))
                         }
                         IndexPlan::GroupSum { .. } | IndexPlan::Text { .. } => {}
                     }
@@ -437,6 +450,20 @@ impl ProducerRegistry {
             } else if let Some(relation) =
                 program.parts().relations.iter().find(|r| r.name() == input)
             {
+                // Feedback through a downstream relation is strict so a
+                // same-rank reader cannot wait for its own result.
+                let feedback = decl.rank().is_some()
+                    && self.registered.values().any(|writer| {
+                        writer.decl.rank().is_some()
+                            && (writer.decl.upstream().contains(&name)
+                                || writer.decl.footprint_source() == Some(name))
+                            && writer.decl.emitted().any(|table| table == input)
+                    });
+                let reach = if own || feedback {
+                    Reach::EarlierRanks
+                } else {
+                    Reach::Settled
+                };
                 observations.push((
                     Observed::Edges {
                         relation: relation.kind().get(),

@@ -260,15 +260,18 @@ impl ProducerDecl {
         }
     }
 
-    /// Emitted tables observed only at earlier ranks. An earlier output
-    /// has its own ranked dependency even when its subject is authored.
-    pub fn earlier_tables(&self, emitted: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    /// Classify observations by row name and whether their supplier needs
+    /// a derived value. Names use the row writer directly. An earlier
+    /// producer output has a separate edge from its subject's fields.
+    pub fn earlier_reads(&self, emitted: impl Fn(&str) -> bool) -> impl Fn(&str, bool) -> bool {
         #[derive(Default)]
         struct RankInputs {
             field: bool,
             probe: bool,
             output: bool,
             current: bool,
+            own: bool,
+            emitted: bool,
         }
         let mut tables = std::collections::BTreeMap::<_, RankInputs>::new();
         self.visit_inputs(|input, _| match input {
@@ -291,19 +294,26 @@ impl ProducerDecl {
             | Read::Departing(_)
             | Read::Includes(_) => {}
         });
-        tables
-            .into_iter()
-            .filter_map(|(table, reads)| {
+        if self.rank.is_some() {
+            for name in self.emitted() {
+                tables.entry(name).or_default().own = true;
+            }
+        }
+        for (name, reads) in &mut tables {
+            reads.emitted = emitted(name);
+        }
+        move |row, derived_input| {
+            tables.get(row).is_some_and(|reads| {
                 crate::kernel::earlier_only(
                     reads.field,
                     reads.probe,
                     reads.output,
                     reads.current,
-                    emitted(table),
+                    reads.own,
+                    crate::kernel::ranked_supplier(reads.emitted, derived_input),
                 )
-                .then_some(table)
             })
-            .collect()
+        }
     }
 
     /// Explicitly serialize this stage across ranks in its partition.

@@ -49,7 +49,7 @@ KERNELS: dict[str, tuple[str, int]] = {
     "relational": ("crates/worth-relational/src/kernel/mod.rs", 88),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 22),
     "authz": ("crates/worth-authz/src/kernel/mod.rs", 57),
-    "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 1),
+    "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 2),
     "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 6),
 }
 

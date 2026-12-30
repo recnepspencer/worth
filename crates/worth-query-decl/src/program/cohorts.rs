@@ -80,10 +80,10 @@ pub(super) fn contract(catalog: &Catalog<'_>) -> Result<BTreeMap<Name, Name>, Er
                 .into_iter()
                 .chain(l.back().map(|b| b.name()))
         });
-        let earlier = p.earlier_tables(|name| owners.contains_key(name));
+        let earlier = p.earlier_reads(|name| owners.contains_key(name));
         for name in p.read_set().iter().copied().chain(linked) {
             if let Some(&writer) = owners.get(name)
-                && !earlier.contains(&name)
+                && !earlier(name, false)
                 && !(p.rank().is_some() && p.name() == writer)
             {
                 strict.push((p.name(), writer, name));

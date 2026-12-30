@@ -9,15 +9,27 @@ use vstd::prelude::*;
 mod verus_macros;
 
 verus_fn! {
-    /// Only emitted rows depend on their writer's earlier ranks. An
-    /// authored projection must settle before a reader filters its hits.
-    pub(crate) fn earlier_only(
-        field: bool, probe: bool, output: bool, current: bool, emitted: bool,
-    ) -> (prefix: bool);
+    /// Stored emissions and their fixed projections inherit the writer's
+    /// rank. Computed values still depend on a complete formula group.
+    pub(crate) fn ranked_supplier(emitted: bool, derived_input: bool) -> (ranked: bool);
     ensures {
-        prefix <==> emitted && !current && (field || probe || output),
+        ranked <==> emitted && !derived_input,
     }
     body {
-        emitted && (field || probe || output) && !current
+        emitted && !derived_input
+    }
+}
+
+verus_fn! {
+    /// A ranked writer sees its own prior emissions. Other readers must
+    /// wait for current inputs, even beside an earlier observation.
+    pub(crate) fn earlier_only(
+        field: bool, probe: bool, output: bool, current: bool, own: bool, ranked_supplier: bool,
+    ) -> (prefix: bool);
+    ensures {
+        prefix <==> ranked_supplier && (own || (!current && (field || probe || output))),
+    }
+    body {
+        ranked_supplier && (own || (field || probe || output) && !current)
     }
 }

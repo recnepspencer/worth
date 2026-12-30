@@ -127,8 +127,10 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
     const OUTPUT: Read = Read::UsesEarlier(Running::NAME, Entry::ROW_NAME);
     let emitted = |row: &str| row == Entry::ROW_NAME;
     for producer in [Count::PRODUCER, Count::PRODUCER.reads(&[OUTPUT])] {
-        assert_eq!(producer.earlier_tables(emitted), [Entry::ROW_NAME]);
-        assert!(producer.earlier_tables(|_| false).is_empty());
+        let earlier = producer.earlier_reads(emitted);
+        assert!(earlier(Entry::ROW_NAME, false));
+        assert!(!earlier(Entry::ROW_NAME, true));
+        assert!(!producer.earlier_reads(|_| false)(Entry::ROW_NAME, false));
     }
     for producer in [
         Count::PRODUCER.reads(&[OUTPUT, CURRENT]),
@@ -138,7 +140,7 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
         Count::PRODUCER.reads(&[EARLIER, AMOUNT]),
         Count::PRODUCER.reads(&[AMOUNT, EARLIER]),
     ] {
-        assert!(producer.earlier_tables(emitted).is_empty());
+        assert!(!producer.earlier_reads(emitted)(Entry::ROW_NAME, false));
     }
 }
 
