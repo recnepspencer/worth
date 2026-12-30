@@ -139,7 +139,7 @@ fn told_through(costs: [i64; 3]) -> (Vec<String>, usize) {
         let page = near(&reader.pin().unwrap(), ids[0]);
         assert_eq!((page.0.len(), page.1.len()), (1, 0));
         let (read, work) = job
-            .run(|ctx| Ok(near(&ctx.snapshot(), ids[0]).0.len()))
+            .run(|ctx| Ok(near(ctx.snapshot(), ids[0]).0.len()))
             .unwrap();
         told.push(format!(
             "{page:?} {:?} {read} {work:?}",

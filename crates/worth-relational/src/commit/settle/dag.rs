@@ -267,7 +267,7 @@ impl Publication<'_> {
             let writer = state.item(&schema, &before, upstream)?;
             let reader = state.item(&schema, &before, node)?;
             let discovered = &mut prefix.discovered;
-            discovered.record(writer, reader, Some(target), work)?;
+            discovered.record(writer, reader, target, work)?;
             self.require_order(discovered, work)?;
             prefix.active = None;
             retry = true;

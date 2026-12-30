@@ -191,13 +191,13 @@ fn present<T: std::fmt::Debug>(val: Disclosed<T>) -> T {
     }
 }
 
+/// The load and price each clashing pair shows.
+type PairCosts = BTreeMap<(EntityId, EntityId), (i64, Disclosed<Detailed<i64, NoRefusal>>)>;
+
 fn snapshot_state(
     session: &Session<EquivProgram>,
     ids: &[EntityRef<EquivPart>],
-) -> (
-    Vec<(i64, i64)>,
-    BTreeMap<(EntityId, EntityId), (i64, Disclosed<Detailed<i64, NoRefusal>>)>,
-) {
+) -> (Vec<(i64, i64)>, PairCosts) {
     let pin = session.pin().unwrap();
     let mut scalars = Vec::with_capacity(ids.len());
     let mut pairs = BTreeMap::new();

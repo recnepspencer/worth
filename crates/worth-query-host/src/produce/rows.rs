@@ -14,10 +14,11 @@ pub use worth_query_decl::{Endpoint, Slot, Target};
 use worth_relational::{DerivedReads, EmittedEndpoint, ProducerDefect};
 use worth_value::InlineBytes;
 
-use super::{refusal::codec, Evaluation, ProducerStop};
+use super::{
+    refusal::{codec, Engine},
+    Evaluation, ProducerStop,
+};
 
-/// What the engine makes of one emission.
-type Engine<T> = Result<T, worth_relational::ProducerStop>;
 type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Engine<()>>;
 
 /// Births use an authored occurrence. Split and merge inputs are keys of

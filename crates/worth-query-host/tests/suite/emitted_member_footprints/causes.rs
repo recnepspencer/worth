@@ -53,7 +53,7 @@ fn causal_emitted_fields_follow_their_writer_across_reopen_and_disclosure() {
             let home = builder(&disk)
                 .produce_rows::<Layout>(move |r, id, rows| {
                     count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    Ok(layout(r, id, rows)?)
+                    layout(r, id, rows)
                 })
                 .produce::<Trace>(|_, _| Ok(0))
                 .open()

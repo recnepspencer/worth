@@ -3,6 +3,9 @@
 use worth_query_decl::ProducerRefusal;
 use worth_relational::ProducerDefect;
 
+/// What the engine under a callback answers.
+pub(super) type Engine<T> = Result<T, worth_relational::ProducerStop>;
+
 /// Ends a callback the platform could not give an answer. Every read hands
 /// one out and the settlement keeps why, so catching it changes nothing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

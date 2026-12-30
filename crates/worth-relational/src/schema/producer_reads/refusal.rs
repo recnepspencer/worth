@@ -269,13 +269,14 @@ impl DerivedReads<'_, '_> {
 
     /// An error of the engine under a read: an interruption keeps its kind.
     pub(super) fn fault(&mut self, error: crate::Error, defect: ProducerDefect) -> ProducerStop {
-        match error {
-            crate::Error::Store(fault) => self.unavailable(fault),
-            crate::Error::CorruptBlob { chunk } => {
-                self.unavailable(worth_store::Error::ChunkCorrupt { chunk })
-            }
-            crate::Error::Exec(stop) => self.fail(Fault::Stopped(stop)),
-            _ => self.defect(defect),
+        if let crate::Error::Exec(stop) = error {
+            self.fail(Fault::Stopped(stop))
+        } else if let crate::Error::Store(fault) = error {
+            self.unavailable(fault)
+        } else if let crate::Error::CorruptBlob { chunk } = error {
+            self.unavailable(worth_store::Error::ChunkCorrupt { chunk })
+        } else {
+            self.defect(defect)
         }
     }
 

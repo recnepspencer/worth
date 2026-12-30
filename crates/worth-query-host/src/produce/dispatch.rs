@@ -2,7 +2,7 @@
 //! submit operations to the same dispatch closure.
 mod fields;
 mod manifest;
-use super::{pairs, paths, Departing, Evaluation, ProducerStop, Unproduced};
+use super::{pairs, paths, refusal::Engine, Departing, Evaluation, ProducerStop, Unproduced};
 pub(super) use manifest::Manifest;
 use manifest::ReadOp as Op;
 use std::{cell::Cell, marker::PhantomData, rc::Rc, sync::Arc};
@@ -12,9 +12,6 @@ use worth_query_decl::{
     WorthReadSet, WorthRelation,
 };
 use worth_relational::{DerivedReads, EntityName, NameSelection, ProducerDefect, ResolvedName};
-
-/// What the engine under a read answers.
-type Engine<T> = Result<T, worth_relational::ProducerStop>;
 
 pub(super) enum Source<'a, 'p, 'r, 'g> {
     Ordinary(&'a mut Evaluation<'p, 'r, 'g>),
@@ -91,11 +88,13 @@ pub(super) fn evaluate<C, T, R>(
                 Source::Ordinary(r) if matches!(op, Op::Linked(..)) => {
                     r.reads.borrow_mut().undisclosed_link()
                 }
-                source => source.refuse(match (declared, disclosed) {
-                    (false, _) => ProducerDefect::Undeclared,
-                    (true, false) => ProducerDefect::OutsideClass,
-                    (true, true) => ProducerDefect::OutOfOrder,
-                }),
+                Source::Ordinary(_) | Source::Pair { .. } | Source::Path { .. } => {
+                    source.refuse(match (declared, disclosed) {
+                        (false, _) => ProducerDefect::Undeclared,
+                        (true, false) => ProducerDefect::OutsideClass,
+                        (true, true) => ProducerDefect::OutOfOrder,
+                    })
+                }
             })
         } else {
             let earlier = match (&mut source, row.filter(|_| op.earlier())) {

@@ -325,7 +325,8 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let visible = refusal(&s)?;
         match expected {
             Some(reason) => assert!(
-                matches!(&visible, Error::ProducerRefused(refused) if refused.of::<Geometry>().unwrap()? == reason),
+                matches!(&visible, Error::ProducerRefused(refused)
+                    if matches!(refused.of::<Geometry>(), Some(Ok(told)) if told == reason)),
                 "{visible:?}"
             ),
             None => assert!(matches!(visible, Error::ReleaseUnavailable), "{visible:?}"),

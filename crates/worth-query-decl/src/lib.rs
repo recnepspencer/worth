@@ -47,6 +47,12 @@
 //! ```
 #![forbid(unsafe_code)]
 
+// Share one macro module in ordinary builds. Each standalone Verus root
+// mounts the same file when verified outside this crate.
+#[macro_use]
+#[path = "../../../tools/verus/verus_macros.rs"]
+mod verus_macros;
+
 mod decl;
 mod error;
 mod field;
@@ -70,9 +76,6 @@ mod program;
 mod refusal;
 pub use refusal::{NoRefusal, ProducerRefusal};
 mod row;
-#[macro_use]
-#[path = "../../../tools/verus/verus_macros.rs"]
-mod verus_macros;
 mod verdict;
 pub use verdict::{CheckVerdict, Verdict};
 mod reduction;

@@ -1,11 +1,11 @@
 //! The row image owned by one terminal writer before replacement.
-use super::{refusal::codec, Evaluation, ProducerStop};
+use super::{
+    refusal::{codec, Engine},
+    Evaluation, ProducerStop,
+};
 use crate::schema::EntityLayout;
 use worth_query_decl::{EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
 use worth_relational::{DepartingRow, EntityLineage, ProducerDefect};
-
-/// What the engine under a read answers.
-type Engine<T> = Result<T, worth_relational::ProducerStop>;
 use worth_value::Value;
 
 /// One prior slot. Its key is local to this subject and table. The entity

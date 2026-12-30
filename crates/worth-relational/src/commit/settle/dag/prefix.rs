@@ -52,7 +52,7 @@ impl Publication<'_> {
             let writer = state.item(schema, rows, other)?;
             if writer.0 < reader.0 {
                 // Retry the refused node once, even for an existing edge.
-                discovered.record(writer, reader, None, work)?;
+                discovered.follow(writer, reader, work)?;
                 pending = true;
             }
         }
