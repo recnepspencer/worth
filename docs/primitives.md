@@ -663,11 +663,12 @@ readiness flag grants no permission.
 
 A live class can freeze its authored contents. Declare
 `#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]`
-on the root. Follow `disclosed_with` transitively from each changed row or
-outgoing edge source to find that root. A new child or relation inherits
+on the root. Follow `disclosed_with` and `owned_by` transitively from each
+changed row or outgoing edge source to find that root. Persistent names
+belong to their holder or edge source. A new child or relation inherits
 the rule without an application inventory. Inspect
-`program.frozen_members::<Item>()?` for tables, outgoing relations and
-incoming “where used” links. Incoming links, independent analyses and
+`program.frozen_members::<Item>()?` for authored tables, outgoing relations
+and incoming “where used” links. Incoming links, independent analyses and
 derived recomputation remain writable under their usual rules. Retain a
 commit pin for the historical version.
 

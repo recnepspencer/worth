@@ -8,7 +8,10 @@ use worth_id::EntityId;
 
 use super::{identified, FieldReader, Tx};
 use crate::constraints::class_root;
-use crate::rows::{aspect_key, directory_key, locate, Draft, Edge, LoggedWrite, RowKey, RowSpace};
+use crate::rows::{
+    aspect_key, directory_key, locate, sources, Draft, Edge, LoggedWrite, RowKey, RowSpace,
+    SystemCluster,
+};
 use crate::{Error, Schema};
 
 impl Tx {
@@ -22,8 +25,10 @@ impl Tx {
             &mut parent,
             &mut self.rows,
             keys,
-            &mut self.home,
-            self.authority.account_principal(),
+            self.authority
+                .account_principal()
+                .map(|actor| (&mut self.home, actor)),
+            |_| Ok(true),
         )?;
         // A rebase must preserve every pre-commit placement, via and state.
         self.rows.adopt(parent.into_reads());
@@ -45,12 +50,43 @@ impl Schema {
         if !self.has_freezes() {
             return Ok(());
         }
+        let mut facts = Draft::new(home.clone());
         self.check_classes_frozen(
             &mut Draft::new(head.clone()),
             &mut Draft::new(source.clone()),
             keys.iter().copied(),
-            &mut Draft::new(home.clone()),
-            actor,
+            actor.map(|actor| (&mut facts, actor)),
+            |_| Ok(true),
+        )
+    }
+
+    /// A preview shares the landing predicate, restricted to changes and
+    /// owners observable in the reader's two pinned views. A fast-forward
+    /// carries the source delta instead of staged writes.
+    pub fn check_frozen_preview(
+        &self,
+        head: &RowSpace,
+        draft: &Draft,
+        forward: Option<&BTreeSet<RowKey>>,
+        visible: impl Fn(&RowKey) -> Result<bool, Error>,
+    ) -> Result<(), Error> {
+        if !self.has_freezes() {
+            return Ok(());
+        }
+        let changes;
+        let keys = match forward {
+            Some(keys) => keys,
+            None => {
+                changes = draft.changes()?.iter().map(|change| change.key).collect();
+                &changes
+            }
+        };
+        self.check_classes_frozen(
+            &mut Draft::new(head.clone()),
+            &mut draft.fork(),
+            keys.iter().copied(),
+            None,
+            visible,
         )
     }
 
@@ -59,8 +95,8 @@ impl Schema {
         parent: &mut Draft,
         candidate: &mut Draft,
         keys: impl Iterator<Item = RowKey>,
-        home: &mut Draft,
-        actor: Option<Audience>,
+        mut writer: Option<(&mut Draft, Audience)>,
+        visible: impl Fn(&RowKey) -> Result<bool, Error>,
     ) -> Result<(), Error> {
         let mut touched = BTreeMap::<EntityId, bool>::new();
         for key in keys {
@@ -68,11 +104,17 @@ impl Schema {
                 continue;
             }
             let row = key.entity();
-            let edge = Edge::from_out_row(&key);
-            if edge.is_none() && !key.bundled() && key != directory_key(row) {
-                continue;
-            }
-            if parent.peek(&key)? == candidate.peek(&key)? {
+            // Lineage records are keyed by name digest. Their holder
+            // indexes identify both sides of a preserve, split or retirement.
+            let holder = key.cluster() == SystemCluster::NameHolders.id();
+            let edge = Edge::from_row_or_name(&key);
+            if key.cluster() == SystemCluster::RelationIn.id()
+                || (holder && self.emitted(row.table()))
+                || edge.is_some_and(|e| self.emitted_link(e.kind))
+                || (edge.is_none() && !holder && !key.bundled() && key != directory_key(row))
+                || parent.peek(&key)? == candidate.peek(&key)?
+                || !visible(&key)?
+            {
                 continue;
             }
             for side in [&mut *parent, &mut *candidate] {
@@ -82,6 +124,9 @@ impl Schema {
             }
         }
         for (owner, changed) in touched {
+            if !visible(&directory_key(owner))? {
+                continue;
+            }
             let rule = self
                 .freeze(owner.table())
                 .ok_or(Error::Schema("missing class freeze"))?;
@@ -93,7 +138,7 @@ impl Schema {
                 Ok(state.as_ref().and_then(|cell| cell.field(0)) == Some(&rule.variant))
             };
             if !(rule.guard)(frozen(parent)?, frozen(candidate)?, changed) {
-                if let Some(audience) = actor {
+                if let Some((home, audience)) = writer.as_mut() {
                     let visible_side = if locate(parent, owner)?.is_some() {
                         parent
                     } else {
@@ -105,7 +150,7 @@ impl Schema {
                         rows: visible_side,
                         home,
                         schema: self,
-                        audience,
+                        audience: *audience,
                     };
                     if !reader.visible(owner)? {
                         return Err(Error::ReleaseUnavailable);
@@ -139,10 +184,29 @@ impl Schema {
         let Some(rule) = self.freeze(member.table()) else {
             return Ok(None);
         };
-        let Some(at) = locate(side, member)? else {
-            return Ok(None);
-        };
-        let owner = class_root(self.classes(), side, member, at)?;
+        let mut owner = member;
+        loop {
+            let Some(at) = locate(side, owner)? else {
+                return Ok(None);
+            };
+            owner = class_root(self.classes(), side, owner, at)?;
+            let Some((table, kind)) = self.owned_by(owner.table()) else {
+                break;
+            };
+            // owned_by points from parent to child, unlike disclosed_with.
+            // It need not share a cluster. Track the inverse edge on each side.
+            let parents = sources(side, owner, kind)?;
+            let [parent] = parents.as_slice() else {
+                return Err(Error::Law {
+                    law: worth_value::GraphBreach::Cardinality,
+                    entity: owner,
+                });
+            };
+            if parent.table() != table {
+                return Err(Error::Schema("invalid ownership endpoint"));
+            }
+            owner = *parent;
+        }
         let state_only = row == owner && key.bundled() && key.aspect() == rule.state;
         Ok(Some((owner, !state_only)))
     }

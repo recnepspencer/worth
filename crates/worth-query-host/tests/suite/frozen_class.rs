@@ -5,10 +5,11 @@ use super::fixture::{config, principal, OWNER};
 use super::lean_vectors::{definition, items, vector};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthSchema,
+    WorthBinaryValue, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, EntityId, Error, Home, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Draft, EntityId, Error, Home, NameInput, NamingBatch, RamDisk, RamMedia, Run, Session,
+    MAIN,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]
@@ -61,17 +62,52 @@ pub struct Rating {
     pub score: u32,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(namespace = "catalog.roles")]
+#[repr(u16)]
+pub enum Role {
+    Part = 1,
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
+#[worth(namespace = "catalog.ordinal", role = Role)]
+pub struct Ordinal {
+    index: u32,
+}
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "catalog.sections", entity = Section, role = Role, split(Part = Ordinal))]
+pub struct Sections;
+
+#[derive(WorthNamingScheme)]
+#[worth(scheme = "catalog.notes", entity = Note, role = Role)]
+pub struct Notes;
+
+#[derive(WorthSchema)]
+#[worth(entity = "catalog.finish", owned_by = Item, key = slot)]
+pub struct Finish {
+    pub slot: u16,
+}
+
+#[derive(WorthSchema)]
+#[worth(entity = "catalog.look", owned_by = Finish, key = slot)]
+pub struct Look {
+    pub slot: u16,
+    pub gloss: u16,
+}
+
 #[derive(WorthAction)]
 #[worth(
     action = "catalog.edit",
-    writes(Item, Section, Note, Analysis, Uses, Cites, Rating)
+    writes(Item, Section, Note, Analysis, Uses, Cites, Rating, Finish, Look)
 )]
 pub struct Edit {}
 
 worth_program! {
     pub struct Catalog;
     name: "catalog",
-    entities: [Item, Section, Note, Analysis],
+    entities: [Item, Section, Note, Analysis, Finish, Look],
+    naming: [Sections, Notes],
     relations: [Cites, Uses, Rating],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -130,10 +166,113 @@ fn frozen<T>(result: Result<T, Error>, id: EntityId) {
 }
 
 #[test]
+fn persistent_names_cannot_change_while_a_class_is_frozen() {
+    let home = open(&RamDisk::new());
+    let s = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let a = edit(&s, create).unwrap();
+    let b = edit(&s, create).unwrap();
+    let c = edit(&s, create).unwrap();
+    let (named, parent, unnamed) = edit(&s, |w| {
+        let named = w.name_entity(a.note, "catalog.notes", b"first")?.0;
+        let parent = w.name_entity(a.section, "catalog.sections", b"parent")?.0;
+        let unnamed = w.insert(Note {
+            section: a.section,
+            number: 2,
+        })?;
+        Ok((named, parent, unnamed))
+    })
+    .unwrap();
+    let mut batch = NamingBatch::new();
+    batch.preserve(NameInput::Existing(named), b.note.id());
+    let parts = [
+        (Ordinal { index: 1 }, b.section),
+        (Ordinal { index: 2 }, c.section),
+    ];
+    state(&s, &a, ItemState::Released);
+    let before = s.pin().unwrap().commit();
+    frozen(edit(&s, |w| w.rename(&batch)), a.item.id());
+    frozen(
+        edit(&s, |w| {
+            w.split_entity::<Sections, _>(parent, Role::Part, &parts)
+        }),
+        a.item.id(),
+    );
+    frozen(
+        edit(&s, |w| w.name_entity(unnamed, "catalog.notes", b"second")),
+        a.item.id(),
+    );
+    assert_eq!(s.pin().unwrap().commit(), before);
+    state(&s, &a, ItemState::Draft);
+    edit(&s, |w| w.rename(&batch)).unwrap();
+    assert_eq!(s.pin().unwrap().name_of(b.note.id()).unwrap(), Some(named));
+    edit(&s, |w| {
+        w.split_entity::<Sections, _>(parent, Role::Part, &parts)
+    })
+    .unwrap();
+    edit(&s, |w| w.name_entity(unnamed, "catalog.notes", b"second")).unwrap();
+}
+
+#[test]
+fn a_name_only_change_is_checked_in_previews_and_at_landing() {
+    for forward in [true, false] {
+        let home = open(&RamDisk::new());
+        let s = home.session(principal(&home, "editor", OWNER)).unwrap();
+        let rows = edit(&s, create).unwrap();
+        let branches = s.branches();
+        if forward {
+            state(&s, &rows, ItemState::Released);
+        }
+        let feature = branches.create("name").unwrap();
+        branches.switch(feature).unwrap();
+        if forward {
+            state(&s, &rows, ItemState::Draft);
+        }
+        edit(&s, |w| w.name_entity(rows.note, "catalog.notes", b"new")).unwrap();
+        branches.switch(MAIN).unwrap();
+        if !forward {
+            state(&s, &rows, ItemState::Released);
+        }
+        let before = s.pin().unwrap().commit();
+        frozen(branches.preview_merge(feature, None), rows.item.id());
+        frozen(
+            branches.merge_branch(feature, None, None, None),
+            rows.item.id(),
+        );
+        assert_eq!(s.pin().unwrap().commit(), before);
+        assert_eq!(s.pin().unwrap().name_of(rows.note.id()).unwrap(), None);
+    }
+}
+
+#[test]
+fn owned_finishes_and_their_looks_follow_the_item_state() {
+    let home = open(&RamDisk::new());
+    let s = home.session(principal(&home, "editor", OWNER)).unwrap();
+    let a = edit(&s, create).unwrap();
+    let b = edit(&s, create).unwrap();
+    let (finish, look) = edit(&s, |w| {
+        let finish = w.insert_owned(a.item, Finish { slot: 1 })?;
+        Ok((finish, w.insert_owned(finish, Look { slot: 1, gloss: 10 })?))
+    })
+    .unwrap();
+    state(&s, &a, ItemState::Released);
+    let before = s.pin().unwrap().commit();
+    frozen(edit(&s, |w| w.set(look, Look::GLOSS, 20)), a.item.id());
+    frozen(edit(&s, |w| w.reparent(finish, b.item)), a.item.id());
+    frozen(
+        edit(&s, |w| w.insert_owned(a.item, Finish { slot: 2 })),
+        a.item.id(),
+    );
+    assert_eq!(s.pin().unwrap().commit(), before);
+    state(&s, &a, ItemState::Draft);
+    edit(&s, |w| w.set(look, Look::GLOSS, 20)).unwrap();
+    assert_eq!(s.pin().unwrap().row(look).unwrap().gloss, 20);
+}
+
+#[test]
 fn released_item_beside_drafts() {
     let program = ProgramDecl::of::<Catalog>().unwrap();
     assert_eq!(program.frozen_members::<Item>().unwrap(),
-        "Frozen tables: catalog.item, catalog.note, catalog.section\nFrozen outgoing relations: catalog.cites, catalog.rating\nWritable incoming relations (where used): catalog.uses");
+        "Frozen tables: catalog.finish, catalog.item, catalog.look, catalog.note, catalog.section\nFrozen outgoing relations: catalog.cites, catalog.rating\nWritable incoming relations (where used): catalog.uses");
     let disk = RamDisk::new();
     let home = open(&disk);
     let who = principal(&home, "editor", OWNER);
@@ -284,6 +423,15 @@ fn movement(path: &str, outgoing: bool, released: bool) -> bool {
         edit(&s, |w| w.set(a.analysis, Analysis::SCORE, 7)).unwrap();
     }
     let before = head();
+    if matches!(path, ".forward" | ".merge") {
+        let preview = branches.preview_merge(feature, None);
+        if released {
+            frozen(preview, a.item.id());
+        } else {
+            assert_eq!(preview.unwrap().fast_forward(), path == ".forward");
+        }
+        assert_eq!(head(), before);
+    }
     let result = match path {
         ".action" => change(),
         ".forward" | ".merge" => branches.merge_branch(feature, None, None, None).map(drop),
@@ -473,5 +621,44 @@ mod recovery {
         let result = Home::<Revised>::open(RamMedia::new(&disk), config());
         assert!(matches!(result, Err(Error::Relational(inner))
             if matches!(*inner, worth_relational::Error::Schema("incompatible index or derived declarations"))));
+    }
+}
+
+mod projection {
+    use super::*;
+    use worth_query_decl::WorthProducer;
+
+    #[derive(WorthSchema)]
+    #[worth(entity = "catalog.label", disclosed_with = Item)]
+    pub struct Label {
+        pub item: EntityRef<Item>,
+        pub text: u32,
+    }
+
+    #[derive(WorthSchema)]
+    #[worth(relation = "catalog.shows", from = Item, to = Label)]
+    pub struct Shows;
+
+    #[derive(WorthProducer)]
+    #[worth(producer = "catalog.render", evaluation = fresh, output = u32, required,
+        reads(Item), emits(Label, Shows))]
+    pub struct Render;
+
+    worth_program! {
+        pub struct Display;
+        name: "catalog.display",
+        entities: [Item, Label, Section],
+        relations: [Shows],
+        producers: [Render],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    }
+
+    #[test]
+    fn inspection_omits_emitted_tables_and_links() {
+        let program = ProgramDecl::of::<Display>().unwrap();
+        let report = program.frozen_members::<Item>().unwrap();
+        assert!(report.contains("catalog.section"));
+        assert!(!report.contains("catalog.label"));
+        assert!(!report.contains("catalog.shows"));
     }
 }

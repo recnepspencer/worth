@@ -54,6 +54,22 @@ pub(crate) struct Freeze {
 }
 
 impl super::SchemaBuilder {
+    /// Declare the owning relation for an owned_by child. An ordinary
+    /// relation may cascade with GraphLaw::Owned without being the
+    /// entity's declared parent (for example, a tree within one table).
+    pub fn owned_by(mut self, child: TableId, parent: TableId, kind: u32) -> Self {
+        use worth_value::GraphLaw;
+        self.0.owned_by.insert(child, (parent, kind));
+        self.relation(super::RelationDecl::new(kind, parent, child).laws(&[
+            GraphLaw::NoSelfEdge,
+            GraphLaw::Owned,
+            GraphLaw::Cardinality {
+                max_out: None,
+                max_in: Some(1),
+            },
+        ]))
+    }
+
     pub fn frozen_when(
         mut self,
         root: TableId,
@@ -74,6 +90,33 @@ impl super::SchemaBuilder {
 }
 
 pub(super) fn validate_freezes(catalog: &super::Catalog) -> Result<(), Error> {
+    if catalog.freezes.is_empty() {
+        return Ok(());
+    }
+    // Each co-disclosure chain is already acyclic. An ownership edge may
+    // attach one such chain below another, so check the joins as well.
+    for (&child, &(parent, kind)) in &catalog.owned_by {
+        let relation = catalog
+            .relations
+            .get(&kind)
+            .ok_or(Error::UnknownRelation(kind))?;
+        if catalog.classes.child(child).is_some()
+            || !relation.owned()
+            || (relation.from(), relation.to()) != (parent, child)
+        {
+            return Err(Error::Schema(
+                "a frozen class requires a unique ownership path",
+            ));
+        }
+        let mut at = child;
+        let mut seen = std::collections::BTreeSet::new();
+        while let Some(&(parent, _)) = catalog.owned_by.get(&at) {
+            if !seen.insert(at) {
+                return Err(Error::Schema("ownership forms a cycle"));
+            }
+            at = catalog.classes.class_of(parent).unwrap_or(parent);
+        }
+    }
     for (&root, rule) in &catalog.freezes {
         let aspect = catalog
             .aspects
@@ -81,6 +124,7 @@ pub(super) fn validate_freezes(catalog: &super::Catalog) -> Result<(), Error> {
             .ok_or(Error::UnknownAspect(rule.state))?;
         if aspect.table() != root
             || catalog.classes.child(root).is_some()
+            || catalog.owned_by.contains_key(&root)
             || catalog.emitted.contains_key(&root)
             || catalog.derived_by_output.contains_key(&rule.state)
             || !matches!(rule.variant, worth_value::Value::Bytes(_))
@@ -96,9 +140,15 @@ pub(super) fn validate_freezes(catalog: &super::Catalog) -> Result<(), Error> {
 
 impl Schema {
     pub(crate) fn freeze(&self, table: TableId) -> Option<&Freeze> {
-        self.0
-            .freezes
-            .get(&self.classes().class_of(table).unwrap_or(table))
+        let mut root = self.classes().class_of(table).unwrap_or(table);
+        while let Some((parent, _)) = self.owned_by(root) {
+            root = self.classes().class_of(parent).unwrap_or(parent);
+        }
+        self.0.freezes.get(&root)
+    }
+
+    pub(crate) fn owned_by(&self, child: TableId) -> Option<(TableId, u32)> {
+        self.0.owned_by.get(&child).copied()
     }
 
     pub(crate) fn has_freezes(&self) -> bool {

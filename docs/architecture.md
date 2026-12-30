@@ -503,8 +503,11 @@ Home binds the root, state field and encoded variant to the declaration
 fingerprint. Relational checks the effective authored delta after settlement
 for actions, merges, cherry-picks and reverts. A fast-forward checks the
 receiving head against the proposed tip under the same writer fence.
-For each changed row and outgoing relation, including identified payloads,
-the check follows the source’s `disclosed_with` chain on both sides.
+Fast-forward and three-way previews check the changes and owners visible
+to the reader. Each changed row and outgoing relation, including identified
+payloads and persistent names, follows its source’s ownership chain on both
+sides. A `disclosed_with` child points to its parent. An `owned_by` child
+follows the inverse owning edge and can occupy a separate cluster.
 If either image of the root is frozen, only its state may change within
 that class. Thawing and editing therefore require separate commits.
 The check records the parent state and ownership reads for rebase.

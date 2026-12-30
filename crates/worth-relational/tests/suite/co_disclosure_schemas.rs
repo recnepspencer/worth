@@ -1,7 +1,7 @@
 //! A schema whose policy or relation laws could disclose a class apart is
 //! refused when it is built: a `via` that is not one same-scope,
 //! same-cluster, non-detaching edge to the owner the policy inherits
-//! through; an owner that is itself a child; a table declared twice; and a
+//! through; an ownership cycle; a table declared twice; and a
 //! policy rule over a disclosing ability that reads a class table's
 //! relations or fields, or inherits out of a child by another relation. A
 //! rule over writes alone leaves the class valid.
@@ -135,7 +135,7 @@ fn nested_ownership_is_acyclic_and_single_parent() {
     let lawful_class = || with_via(via(&lawful()), inherited());
     assert!(
         !refused(sheets(lawful_class())),
-        "an owner disclosed with another table"
+        "a sheet may own cells while disclosed with a loose row"
     );
     let cycle = sheets(lawful_class())
         .relation(RelationDecl::new(TAGGED, LOOSE, CELL).laws(&lawful()))

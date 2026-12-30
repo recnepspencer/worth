@@ -66,6 +66,8 @@ struct Catalog {
     aspects: Arc<BTreeMap<SchemaAspectId, AspectDecl>>,
     relations: BTreeMap<u32, RelationDecl>,
     identified_by_aspect: BTreeMap<SchemaAspectId, u32>,
+    /// Reverse lookup of the schema's parent-to-child ownership relations.
+    owned_by: BTreeMap<TableId, (TableId, u32)>,
     dispatch: Arc<IndexDispatch>,
     links: BTreeMap<TableId, Vec<(u32, SchemaAspectId, bool)>>,
     unique: Vec<UniqueDecl>,
@@ -346,9 +348,9 @@ impl SchemaBuilder {
 }
 
 fn validate(catalog: &Catalog) -> Result<(), Error> {
-    disclosure::validate_freezes(catalog)?;
     worth_schema::validate_schemes(&catalog.schemes, &catalog.tables)?;
     (catalog.classes).validate(&catalog.relations, &catalog.aspects, &catalog.policy)?;
+    disclosure::validate_freezes(catalog)?;
     worth_schema::validate_shapes(
         &catalog.tables,
         &catalog.aspects,

@@ -5,6 +5,8 @@ Modeled Rust paths:
   crates/worth-relational/src/commit/seal.rs calls Tx::check_frozen after
   settlement and merge readmission for actions, merges, cherry-picks and reverts.
   crates/worth-home/src/merge_gate.rs::Home::admit_on_head checks fast-forwards.
+  crates/worth-home/src/merge_preview.rs::Home::reviewed uses the same predicate
+  on observable changes in a forward or settled three-way preview.
   crates/worth-relational/src/commit/frozen.rs::Schema::check_classes_frozen
   folds changes by root. An effective difference is a pair of unequal optional
   cells. Grouping by disjunction is equivalent to requiring every cell to pass.
@@ -13,8 +15,19 @@ Assumptions:
   The via forest is acyclic (crates/worth-schema/src/disclosure.rs::CoDisclosure::validate).
   The tracked walk in crates/worth-relational/src/constraints/disclosure.rs::class_root
   finds the unique via on each side. Member includes each ancestor depth.
+  The parent function normalizes disclosed_with edges and inverse owned_by
+  edges. The combined paths are acyclic and single-parent as checked by
+  crates/worth-relational/src/schema/disclosure.rs::validate_freezes.
+  Projected models the disclosed_with portion of those paths only.
   The authored change set includes placement and outgoing edges, including
   payload-only edits resolved by crates/worth-relational/src/commit/identified.rs::row_edge.
+  Persistent names are content. A field slot includes the entity name holder
+  (NameHolders) and an outgoing slot includes the source's edge name holder
+  (EdgeNames). The representation distinguishes an absent edge, an unnamed
+  edge and each named edge. Birth, retirement, preserve and split change a
+  holder index even when no ordinary field or edge changes. The digest-keyed
+  lineage record is redundant for that decision. Producer-emitted names,
+  tables and links are excluded with the derived outputs.
   The state slot represents the root's one encoded enum. Other fields and
   presence are data. An edge belongs to its source. Unrelated rows, incoming
   links and derived outputs do not enter this class's authored contents.
@@ -26,6 +39,10 @@ assumed. The projection lemma only uses visible owner paths.
 Rust witnesses:
   crates/worth-query-host/tests/suite/frozen_class.rs::every_write_kind_matches_the_frozen_class_vector
   crates/worth-query-host/tests/suite/frozen_class.rs::released_item_beside_drafts
+  crates/worth-query-host/tests/suite/frozen_class.rs::persistent_names_cannot_change_while_a_class_is_frozen
+  crates/worth-query-host/tests/suite/frozen_class.rs::a_name_only_change_is_checked_in_previews_and_at_landing
+  crates/worth-home/tests/suite/named_edge_authority.rs::a_frozen_class_guards_edge_names_at_the_source_only
+  crates/worth-query-host/tests/suite/frozen_class.rs::owned_finishes_and_their_looks_follow_the_item_state
   crates/worth-query-host/tests/suite/frozen_class.rs::hidden_thaw_cannot_edit_or_refreeze_in_one_commit
   crates/worth-relational/tests/suite/co_disclosure_schemas.rs::nested_ownership_is_acyclic_and_single_parent
 -/

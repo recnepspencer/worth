@@ -57,6 +57,15 @@ fn check_principal(catalog: &Catalog<'_>, principal: &EntityDecl) -> Result<(), 
     Ok(())
 }
 
+// Ownership and co-disclosure have different placement rules, but both
+// carry a declared freeze. Assembly checks the combined path for cycles.
+fn parent_of(entity: &EntityDecl) -> Option<&'static str> {
+    entity
+        .disclosure_owner()
+        .map(|c| c.owner())
+        .or_else(|| entity.owner().map(|o| o.parent()))
+}
+
 fn check_class(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> {
     if entity.is_witnessed()
         && (entity.scope() != RowScope::Branch
@@ -99,11 +108,11 @@ fn check_class(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> 
     }
     let mut ancestor = owner;
     let mut seen = std::collections::BTreeSet::from([entity.table()]);
-    while let Some(parent) = ancestor.disclosure_owner() {
+    while let Some(parent) = parent_of(ancestor) {
         if !seen.insert(ancestor.table()) {
             return refuse("co-disclosure ownership forms a cycle");
         }
-        ancestor = catalog.entity(entity.name(), parent.owner())?;
+        ancestor = catalog.entity(entity.name(), parent)?;
     }
     if entity.owner().is_some() {
         return refuse(
@@ -132,12 +141,21 @@ impl crate::ProgramDecl {
                 "expected a registered frozen_when root",
             ));
         }
-        let mut tables = std::collections::BTreeSet::from([root.name()]);
-        for entity in self.parts().entities {
+        let parts = self.parts();
+        let emitted: std::collections::BTreeSet<_> = parts
+            .producers
+            .iter()
+            .flat_map(crate::ProducerDecl::emitted)
+            .collect();
+        let mut tables = std::collections::BTreeSet::new();
+        for entity in parts.entities {
+            if emitted.contains(entity.name()) {
+                continue;
+            }
             let mut ancestor = entity;
-            while let Some(class) = ancestor.disclosure_owner() {
+            while let Some(parent) = parent_of(ancestor) {
                 ancestor = self
-                    .entity(class.owner())
+                    .entity(parent)
                     .ok_or_else(|| Error::invalid(entity.name(), "missing class owner"))?;
             }
             if ancestor == root {
@@ -146,7 +164,10 @@ impl crate::ProgramDecl {
         }
         let mut outgoing = Vec::new();
         let mut incoming = Vec::new();
-        for relation in self.parts().relations {
+        for relation in parts.relations {
+            if emitted.contains(relation.name()) {
+                continue;
+            }
             if tables.contains(relation.from()) {
                 outgoing.push(relation.name());
             } else if tables.contains(relation.to()) {
