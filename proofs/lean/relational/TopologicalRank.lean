@@ -1,5 +1,11 @@
 /- Assumptions & Code-Path Map
-System guarantees: accepted, rejects_cycle, zero_writes and deterministic.
+System guarantees: added_edges_preserve_order, accepted,
+Delta::rises reads both endpoint ranks. The branch receipt supplies Valid
+for this exact family before the delta. touched invalidates that premise
+on rank and membership writes (rank_edit_forces_rebuild). Rust controls:
+crates/worth-query-host/tests/suite/stockroom/pick_order.rs::edge_only_repair_reads_two_ranks_at_every_owner_size
+and crates/worth-query-host/tests/suite/topological_ranks.rs::equal_ranks_follow_entity_order_after_eligible_predecessors.
+Other guarantees: rejects_cycle, zero_writes and deterministic.
 Modeled Rust paths: crates/worth-relational/src/commit/topological.rs
 settle_topological_ranks and Graph::ordered test completeness (missing,
 collision mutants) and strict precedence (non-strict mutant). Graph::order selects the least ready
@@ -285,4 +291,24 @@ theorem witnesses :
     (settle nodes ((1,2)::(2,1)::base) prior).isNone = true ∧
     (settle nodes [(2,2)] prior).isNone = true ∧
     fast [0] [] (fun _ => none) = false := by decide +kernel
+
+def reusable (marker rankWrite memberWrite : Bool) (added : Edges) (r : Rank) :=
+  marker && !rankWrite && !memberWrite && added.all fun e => decide (r e.1 < r e.2)
+
+theorem rank_edit_forces_rebuild (marker moved : Bool) (added : Edges) (r : Rank) :
+    reusable marker true moved added r = false := by simp [reusable]
+
+theorem added_edges_preserve_order (xs : List Nat) (old kept added : Edges) (r : Rank)
+    (valid : Valid xs old r) (subset : ∀ e ∈ kept, e ∈ old)
+    (pass : reusable true false false added r = true) :
+    Valid xs (kept ++ added) r := by
+  simp only [reusable, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at pass
+  intro u hu v hv
+  obtain ⟨distinct, ordered⟩ := valid u hu v hv
+  refine ⟨distinct, ?_⟩
+  intro h
+  rcases List.mem_append.mp h with h | h
+  · exact ordered (subset _ h)
+  · exact pass.2 (u,v) h
+
 end TopologicalRank

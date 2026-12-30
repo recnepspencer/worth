@@ -286,6 +286,48 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
         let produced = self.produced_in(state, (low, high), part)?;
         let (seen, count) = merge_rows(&state.rows, (low, high), &produced, &mut each)
             .map_err(|error| self.fail(error))?;
+        self.record_range(source, low, high, part, seen);
+        Ok(count)
+    }
+
+    /// Stop visiting an authored range at the first decisive row. Track
+    /// the entire predicate, including a miss. A produced key requires
+    /// the ordinary overlay scan and cannot be silently read as authored.
+    pub fn scan_authored_while(
+        &mut self,
+        source: SourceId,
+        range: RangeInclusive<&K>,
+        mut each: impl FnMut(&mut Self, &K, &R) -> Result<bool, Pending>,
+    ) -> Result<(), Pending> {
+        let state = self.source(source)?;
+        let (low, high) = range.into_inner();
+        if !self.produced_in(state, (low, high), None)?.is_empty() {
+            return Err(Pending(Wait::Unavailable));
+        }
+        let seen = state
+            .rows
+            .range_summary(low..=high)
+            .map_err(|e| self.fail(e))?;
+        self.record_range(source, low, high, None, seen);
+        let mut answer = Ok(true);
+        state
+            .rows
+            .visit_while(low..=high, false, |key, row| {
+                answer = each(self, key, row);
+                answer == Ok(true)
+            })
+            .map_err(|e| self.fail(e))?;
+        answer.map(|_| ())
+    }
+
+    fn record_range(
+        &mut self,
+        source: SourceId,
+        low: &K,
+        high: &K,
+        part: Option<&K>,
+        seen: CountAndMaxStamp,
+    ) {
         let keys = match self.deps.previous() {
             Some(Dep::Range { keys, .. })
                 if &keys.low == low && &keys.high == high && keys.part.as_ref() == part =>
@@ -303,7 +345,6 @@ impl<'g, K: GraphKey, V: GraphValue, R: GraphRow, N: GraphStore<K, R>, G: Region
             keys,
             seen,
         });
-        Ok(count)
     }
 
     /// The produced rows in `low..=high` alike `part` if one is named, in
