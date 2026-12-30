@@ -253,7 +253,7 @@ impl Slot {
         decl: ProducerDecl,
     ) -> Result<Option<Cached>, Error> {
         let revision = pinned.core.memo.lock()?.backing.revision;
-        let Some(cached) = self.row(pinned, decl)? else {
+        let Some(cached) = self.row(pinned, decl, None)? else {
             return Ok(None);
         };
         let valid = self.stands(pinned, &cached)?;
@@ -268,8 +268,13 @@ impl Slot {
         Ok(valid.then_some(cached))
     }
 
-    /// The row in this slot, at whatever commit it was computed.
-    fn row(&self, pinned: &Pinned, decl: ProducerDecl) -> Result<Option<Cached>, Error> {
+    /// Read a slot, optionally requiring the frame whose cost was recorded.
+    fn row(
+        &self,
+        pinned: &Pinned,
+        decl: ProducerDecl,
+        offer: Option<&stored::GestureOffer>,
+    ) -> Result<Option<Cached>, Error> {
         let program = &pinned.core.program;
         pinned.core.readings.lock()?.durable_lookups += 1;
         stored::decode(
@@ -277,6 +282,7 @@ impl Slot {
             (self.id(), OUTPUT),
             program,
             self.demand,
+            offer,
             (
                 stored::generation(program, decl, pinned.core.config.query.default_page_size),
                 stored::stamp(decl),
@@ -299,7 +305,7 @@ impl Slot {
         save: &Cached,
     ) -> Result<Option<CommitId>, Error> {
         let retirement = pinned.core.memo.lock()?.backing.retirement;
-        let Some(cached) = self.row(pinned, decl)? else {
+        let Some(cached) = self.row(pinned, decl, None)? else {
             return Ok(None);
         };
         let stands = self.stands(pinned, &cached)?;

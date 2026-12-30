@@ -64,6 +64,9 @@ impl GestureSlots {
                 demand: slot.demand,
                 target: destination.binding,
                 children: save.cached.demands.clone(),
+                at: pinned.commit(),
+                units: save.cached.units(),
+                bytes: save.cached.answer_bytes(),
             },
         );
         if self.offers.len() > pinned.core.config.engine.memo_policy().max_entries().get() {
@@ -125,59 +128,92 @@ impl Adoption {
         if !target.shares_gesture_authority(source)? {
             return Ok(());
         }
-        let mut candidates = Vec::new();
-        for offer in self.offers {
-            if offer.source != self.source.posture.bytes()
-                || offer.parent != disclosure.posture.bytes()
-                || offer.epoch != target.relation_epoch()
-            {
-                continue;
-            }
-            if let Ok(Some(save)) = offer.validate(&pinned, &disclosure, source) {
-                candidates.push((offer, save));
-            }
-        }
-
-        // A persisted parent must bring its entire demand tree. Only a
-        // child already staged under its own parent-branch key counts.
-        let mut staged = BTreeSet::new();
-        let mut saves = Saves::default();
-        while !candidates.is_empty() {
-            let before = staged.len();
+        // Order by child bindings alone. Every completed batch leaves only
+        // metadata behind, so independent trees never compete for staging.
+        let limit = core.config.engine.memo_policy().max_resident_bytes();
+        let mut promoted = BTreeMap::new();
+        let mut pending = self.offers;
+        while !pending.is_empty() {
+            let before = promoted.len();
             let mut waiting = Vec::new();
-            for (offer, save) in candidates {
+            for offer in pending {
+                if offer.source != self.source.posture.bytes()
+                    || offer.parent != disclosure.posture.bytes()
+                    || offer.epoch != target.relation_epoch()
+                {
+                    continue;
+                }
                 let Some(children) = offer.children.named() else {
                     continue;
                 };
-                if children.iter().all(|child| staged.contains(&child.binding)) {
-                    staged.insert(offer.demand.binding);
-                    saves.stage(save.slot, save.decl, &disclosure, save.cached);
-                } else {
-                    waiting.push((offer, save));
+                if children
+                    .iter()
+                    .any(|child| !promoted.contains_key(&child.binding))
+                {
+                    waiting.push(offer);
+                } else if offer.fits(&promoted, limit)
+                    && offer.promote(&pinned, &disclosure, source).unwrap_or(false)
+                {
+                    promoted.insert(offer.demand.binding, offer);
                 }
             }
-            if staged.len() == before {
+            if promoted.len() == before {
                 break;
             }
-            candidates = waiting;
+            pending = waiting;
         }
-        Slot::save(&pinned, saves)
+        Ok(())
     }
 }
 
 impl GestureOffer {
-    fn validate(
+    /// Count each distinct descendant once even when several paths share it.
+    fn fits(&self, promoted: &BTreeMap<MemoBinding, Self>, mut remaining: usize) -> bool {
+        let mut seen = BTreeSet::from([self.demand.binding]);
+        let mut stack = vec![self];
+        while let Some(offer) = stack.pop() {
+            let Some(left) = remaining.checked_sub(offer.bytes) else {
+                return false;
+            };
+            remaining = left;
+            let Some(children) = offer.children.named() else {
+                return false;
+            };
+            for child in children {
+                let Some(saved) = promoted.get(&child.binding) else {
+                    return false;
+                };
+                if seen.insert(child.binding) {
+                    stack.push(saved);
+                }
+            }
+        }
+        true
+    }
+
+    /// All children already have parent slots. Save this row as one batch,
+    /// holding the reservation through validation and publication only.
+    fn promote(
         &self,
         pinned: &Pinned,
         disclosure: &MemoDisclosure,
         source: &worth_relational::ReadView,
-    ) -> Result<Option<Save>, Error> {
+    ) -> Result<bool, Error> {
         let Some(decl) = stored::producer(&pinned.core.program, self.demand.producer) else {
-            return Ok(None);
+            return Ok(false);
+        };
+        let Some(_charge) =
+            pinned
+                .core
+                .memo
+                .lock()?
+                .reserve(self.units, self.bytes, &mut Default::default())
+        else {
+            return Ok(false);
         };
         let slot = Slot::of(self.demand, disclosure.clone());
-        let Some(mut cached) = slot.row(pinned, decl)? else {
-            return Ok(None);
+        let Some(mut cached) = slot.row(pinned, decl, Some(self))? else {
+            return Ok(false);
         };
         // The last frame can differ from the frame that saved this slot.
         let old = source.settled_over(cached.from)?;
@@ -192,15 +228,14 @@ impl GestureOffer {
             )?
             || disclosure.relying(pinned, &cached)?.is_none()
         {
-            return Ok(None);
+            return Ok(false);
         }
         cached.demand.binding = self.target;
         cached.from = disclosure.commit();
         let slot = Slot::of(cached.demand, disclosure.clone());
-        Ok(Some(Save {
-            slot,
-            decl,
-            cached: Arc::new(cached),
-        }))
+        let mut saves = Saves::default();
+        saves.stage(slot, decl, disclosure, Arc::new(cached));
+        Slot::save(pinned, saves)?;
+        disclosure.current(pinned)
     }
 }

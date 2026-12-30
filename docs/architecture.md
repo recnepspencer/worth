@@ -870,7 +870,10 @@ Inspection never publishes a revision or wakes subscribers.
   keys. Only after successful adoption does it compare the saved observations
   against the landed head under the same reader, purpose, effective authority
   and relation epoch. It rechecks witnesses and saves complete demand trees
-  under the parent's own keys. Cancellation discards the offers. A missing
+  under the parent's own keys. It checks each tree against the resident byte
+  budget and reserves one answer at a time, children first. Whole-relation
+  observations require identical branch postures and safely miss on adoption.
+  Cancellation discards the offers. A missing
   row, changed input or failed cache write costs a miss and leaves the
   adoption receipt unchanged.
 - `Home::fork_environment` names a durable preview of the captured session

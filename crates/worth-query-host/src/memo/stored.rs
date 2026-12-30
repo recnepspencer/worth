@@ -56,6 +56,23 @@ pub(crate) struct GestureOffer {
     pub(crate) demand: Demand,
     pub(crate) target: MemoBinding,
     pub(crate) children: Demands,
+    pub(crate) at: CommitId,
+    pub(crate) units: usize,
+    pub(crate) bytes: usize,
+}
+
+impl GestureOffer {
+    /// A replacement must not borrow a reservation for a smaller spill.
+    fn matches(&self, cell: &StoredCell) -> bool {
+        let bytes = match cell.field(4) {
+            Some(Value::Bytes(value)) => Some(value.as_bytes().len()),
+            _ => cell
+                .slot(4)
+                .and_then(|slot| usize::try_from(slot.spill()?.blob().length()).ok()),
+        };
+        bytes == Some(self.bytes)
+            && matches!(cell.field(2), Some(Value::Bytes(at)) if at.as_bytes() == self.at.to_bytes())
+    }
 }
 
 impl Demand {
@@ -105,13 +122,13 @@ pub(crate) fn decode(
     slot: (EntityId, SchemaAspectId),
     program: &ProgramDecl,
     demand: Demand,
+    offer: Option<&GestureOffer>,
     (expected, root): ([u8; 32], RecipeStamp),
 ) -> Result<Option<Cached>, Error> {
-    let Some(row) = home.memo(
-        slot.0,
-        slot.1,
-        |cell| matches!(cell.field(3),Some(Value::Bytes(bytes)) if bytes.as_bytes()==expected),
-    )?
+    let Some(row) = home.memo(slot.0, slot.1, |cell| {
+        matches!(cell.field(3), Some(Value::Bytes(bytes)) if bytes.as_bytes() == expected)
+            && offer.is_none_or(|offer| offer.matches(cell))
+    })?
     else {
         return Ok(None);
     };
