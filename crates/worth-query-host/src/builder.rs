@@ -103,6 +103,7 @@ struct Bindings {
     producers: ProducerRegistry,
     rules: RuleRegistry,
     schedules: ScheduleRegistry,
+    cases: crate::home::Cases,
 }
 
 /// Registrations lent to a domain crate by [`HomeBuilder::part`]. The part
@@ -317,6 +318,40 @@ registrations! {
         self
     }
 
+    /// Install the producer for one action's declared approval case.
+    /// The callback receives only the declared reads, subject and canonical input.
+    #[must_use]
+    pub fn approval_case<A, C>(
+        mut self,
+        produce: impl Fn(&crate::Confined<'_, P>, crate::EntityId, &A) -> Result<crate::CaseOutput<C>, Error>
+            + Send + Sync + 'static,
+    ) -> Self
+    where
+        A: WorthAction + worth_query_decl::WorthRow,
+        C: WorthEntity,
+        P: Declares<Action, A> + 'static,
+    {
+        let cases = &mut self.bindings().cases;
+        let name = A::ACTION.name();
+        let Some((_, decl)) = A::ACTION.approval_case().filter(|(row, _)| *row == std::any::TypeId::of::<C>()) else {
+            cases.invalid = Some(name);
+            return self;
+        };
+        let run: crate::home::CaseProducer = Arc::new(move |core, view, action, slots, check| {
+            let input = A::from_slots(slots)?;
+            let fenced = crate::home::Fenced {
+                posture: view.posture()?.into(),
+                view: view.with_deadlines(None),
+            };
+            crate::PinnedSnapshot::<P>::side(core, fenced, view.audience().into())
+                .evaluate_case(decl, action, slots, check, |reads, id| produce(reads, id, &input))
+        });
+        if cases.producers.insert(name, (A::ACTION, run)).is_some() {
+            cases.invalid = Some(name);
+        }
+        self
+    }
+
     /// Registers `handler` as what declared action `A` does each time a
     /// schedule defined with [`Draft::schedule`] fires it: one commit, as
     /// the principal that defined the schedule, writing only the rows `A`
@@ -354,7 +389,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
             self.source,
             self.config,
             (&self.bindings.producers, &self.bindings.rules),
-            self.bindings.schedules,
+            (self.bindings.schedules, self.bindings.cases),
             self.owner?,
         )
     }

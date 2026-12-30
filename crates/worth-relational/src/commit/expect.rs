@@ -56,6 +56,11 @@ impl Tx {
     /// A fenced attempt may neither rebase nor retry on a different head.
     pub fn head_fenced(&self) -> bool {
         self.head_fence != HeadFence::Unset
+            || self
+                .governed
+                .action
+                .as_ref()
+                .is_some_and(|q| q.case.is_some())
     }
     /// Commits only if `entity`'s newest row the writer observes on the head this action read is
     /// stamped `stamp` (`None`: the entity does not exist or is hidden), as

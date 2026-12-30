@@ -90,7 +90,8 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         P: Declares<Action, A>,
     {
         let decl = A::ACTION;
-        if self.door.proof.is_some()
+        if decl.approval_case().is_some()
+            || self.door.proof.is_some()
             || self.door.intent.source_pinned
             || write::sends_effects(&decl)
         {

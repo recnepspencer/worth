@@ -1,0 +1,253 @@
+//! Each evaluation is evidence for one disclosure and publication root.
+//! Only the canonical result travels across roots in the vote table.
+use super::{ActionPlan, ApprovalProgress, GateReadiness, ReadinessReason};
+use crate::{
+    kernel, ApprovalRow, AuthorityPosture, DbRoot, Error, ExpectedHeadToken, ReadView,
+    StandingVerdict,
+};
+use worth_authz::{ApprovalDiscard, Audience, FreshAuthProof};
+use worth_id::{derive, Domain, EntityId};
+use worth_value::{encode_column, Timestamp, Value};
+
+type Digest = [u8; 32];
+
+#[derive(Clone)]
+pub struct CaseReview {
+    input: Vec<Option<Value>>,
+    action: ActionPlan,
+    digest: Digest,
+    fields: Vec<Digest>,
+    names: Vec<Option<&'static str>>,
+    head: ExpectedHeadToken,
+    posture: AuthorityPosture,
+    principal: EntityId,
+    deadline: Option<Timestamp>,
+    answers: Option<Vec<StandingVerdict>>,
+}
+
+impl std::fmt::Debug for CaseReview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CaseReview").finish_non_exhaustive()
+    }
+}
+
+impl CaseReview {
+    pub fn input(&self) -> &[Option<Value>] {
+        &self.input
+    }
+    pub fn home(&self) -> worth_id::HomeId {
+        self.head.home
+    }
+    pub fn deadline(&self) -> Option<Timestamp> {
+        self.deadline
+    }
+    pub fn intent(&self) -> Digest {
+        derive(
+            Domain::ActionPlan,
+            &[
+                b"case-spend",
+                &self.head.home.to_bytes(),
+                &self.head.branch.get().to_le_bytes(),
+                &self.digest,
+            ],
+        )
+    }
+    pub fn digest(&self) -> Digest {
+        self.digest
+    }
+    pub fn action(&self) -> ActionPlan {
+        self.action
+    }
+    pub fn vote_fields(&self) -> &[Digest] {
+        &self.fields
+    }
+
+    fn check(
+        &self,
+        root: &DbRoot,
+        actor: Audience,
+        policy: &worth_authz::RebacPolicy,
+    ) -> Result<(), Error> {
+        if !same_principal(actor.principal(), self.principal)
+            || root.reference(actor.branch())?.token(root.home) != self.head
+            || crate::posture_of(root, policy, actor, root.head(actor.branch())?.as_ref())?
+                != self.posture
+        {
+            return Err(Error::StalePlan);
+        }
+        Ok(())
+    }
+
+    pub(super) fn fence(
+        &self,
+        tx: &mut crate::Tx,
+        proof: Option<&FreshAuthProof>,
+    ) -> Result<(), Error> {
+        let actor = tx.audience()?;
+        self.check(&tx.base, actor, tx.schema.policy())?;
+        if proof.is_some_and(|p| !same_principal(actor.principal(), p.principal())) {
+            return Err(Error::StalePlan);
+        }
+        tx.retain_boundary(self.deadline);
+        Ok(())
+    }
+
+    pub(super) fn check_vote(
+        &self,
+        root: &DbRoot,
+        actor: Audience,
+        schema: &crate::Schema,
+        expected: Digest,
+    ) -> Result<(), Error> {
+        self.check(root, actor, schema.policy())?;
+        if self.digest != expected || self.deadline.is_some_and(|end| actor.at() >= end) {
+            return Err(Error::StalePlan);
+        }
+        Ok(())
+    }
+
+    pub(super) fn seal(&self, expected: Digest) -> Result<crate::commit::CaseSeal, Error> {
+        Ok(crate::commit::CaseSeal {
+            equal: self.digest == expected,
+            answers: self.answers.clone().ok_or(Error::StalePlan)?,
+            deadline: self.deadline,
+        })
+    }
+
+    pub(super) fn explain(
+        &self,
+        view: &ReadView,
+        expected: Digest,
+        progress: &mut ApprovalProgress,
+    ) -> Result<(), Error> {
+        if progress.verdict == GateReadiness::Unknown {
+            return Ok(());
+        }
+        if self
+            .answers
+            .as_ref()
+            .is_some_and(|answers| answers.contains(&StandingVerdict::ForeignLine))
+        {
+            progress.verdict = GateReadiness::Unknown;
+            progress.reason = Some(ReadinessReason::CaseUnavailable);
+        } else if self.deadline.is_some_and(|end| view.audience.at() >= end) {
+            progress.verdict = GateReadiness::Fail;
+            progress.reason = Some(ReadinessReason::CaseExpired);
+        } else if self
+            .answers
+            .as_ref()
+            .is_some_and(|answers| answers.iter().any(|v| *v != StandingVerdict::Current))
+        {
+            progress.verdict = GateReadiness::Fail;
+            progress.reason = Some(ReadinessReason::AnswerNotCurrent);
+        } else if !progress.met() {
+            for (who, why) in &progress.discarded {
+                if *why != ApprovalDiscard::PlanChanged {
+                    continue;
+                }
+                let Some(Value::Entity(who)) = who.value() else {
+                    continue;
+                };
+                let key = self.action.key(view.branch).with_item(*who);
+                let Some(row) = view.root.home_rows.get(&key)? else {
+                    continue;
+                };
+                let prior = ApprovalRow::decode(row.cell())?;
+                let changed = self.changed_field(&prior.fields);
+                progress.reason = Some(changed.map_or(
+                    ReadinessReason::CaseUnavailable,
+                    ReadinessReason::CaseChanged,
+                ));
+                if changed.is_none() {
+                    progress.verdict = GateReadiness::Unknown;
+                }
+                return Ok(());
+            }
+        }
+        // New signatures on a replacement must never make the old plan ready.
+        if expected != self.digest && progress.reason.is_none() {
+            progress.verdict = GateReadiness::Unknown;
+            progress.reason = Some(ReadinessReason::CaseUnavailable);
+            progress.approvers.clear();
+        }
+        Ok(())
+    }
+
+    fn changed_field(&self, prior: &[Digest]) -> Option<&'static str> {
+        if prior.len() != self.fields.len() || prior.first()? != self.fields.first()? {
+            return None;
+        }
+        self.fields
+            .iter()
+            .zip(prior)
+            .zip(&self.names)
+            .find_map(|((a, b), name)| (a != b).then_some(*name))
+            .flatten()
+    }
+}
+
+fn same_principal(actor: EntityId, owner: EntityId) -> bool {
+    kernel::case_principal(
+        u128::from_le_bytes(actor.to_le_bytes()),
+        u128::from_le_bytes(owner.to_le_bytes()),
+    )
+}
+
+impl ReadView {
+    /// The input commitment already frames action name, action version,
+    /// canonical input and subject. Field commitments are diagnostic only.
+    pub fn review_case(
+        &self,
+        action: ActionPlan,
+        input: &[Option<Value>],
+        producer: (&'static str, u16),
+        output: (Vec<Option<Value>>, Vec<Option<&'static str>>),
+        references: (Vec<Digest>, Option<Vec<StandingVerdict>>, Option<Timestamp>),
+    ) -> Result<CaseReview, Error> {
+        self.action_subject(action.subject)?
+            .ok_or(Error::UnknownEntity(action.subject))?;
+        let (values, names) = output;
+        let (ids, answers, deadline) = references;
+        if names.len() != values.len() || answers.as_ref().is_some_and(|a| a.len() != ids.len()) {
+            return Err(Error::StalePlan);
+        }
+        let producer = derive(
+            Domain::ActionPlan,
+            &[b"case", producer.0.as_bytes(), &producer.1.to_le_bytes()],
+        );
+        let encoded = encode_column(&values)?;
+        let mut output = worth_id::Derivation::new(Domain::ActionPlan).framed(encoded.as_bytes());
+        for id in ids {
+            output = output.fixed(&id);
+        }
+        let parts = kernel::case_frames(
+            action.input,
+            producer,
+            output.finish(),
+            self.commit().to_bytes(),
+        );
+        let mut plan = worth_id::Derivation::new(Domain::ActionPlan).framed(b"approved-case");
+        for part in parts {
+            plan = plan.fixed(&part);
+        }
+        let mut fields = vec![derive(Domain::ActionPlan, &[&action.input, &producer])];
+        for value in &values {
+            fields.push(derive(
+                Domain::ActionPlan,
+                &[encode_column(value)?.as_bytes()],
+            ));
+        }
+        Ok(CaseReview {
+            input: input.to_vec(),
+            action,
+            digest: plan.finish(),
+            fields,
+            names: std::iter::once(None).chain(names).collect(),
+            head: self.branch_head()?.0,
+            posture: self.posture()?,
+            principal: self.audience.principal(),
+            deadline: self.next_deadline()?.into_iter().chain(deadline).min(),
+            answers,
+        })
+    }
+}

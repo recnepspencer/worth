@@ -8,13 +8,15 @@ use crate::view::HistoryStep;
 use crate::{AuthorityPosture, Error, ReadView, Reader, StandingVerdict, StoredCell};
 use std::sync::Arc;
 use worth_exec::{ChargedBytes, Work};
-use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeId, SchemaAspectId};
+use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, HomeId, SchemaAspectId, Stamp};
 use worth_value::Timestamp;
 
 type Cell = (EntityId, SchemaAspectId);
 type Fence = (BranchId, AuthorityPosture, Option<CommitId>);
 
+#[derive(Clone)]
 struct Checked {
+    asking: Stamp,
     through: CommitId,
     fence: Fence,
     retired: bool,
@@ -22,6 +24,7 @@ struct Checked {
 
 /// The immutable question and at most one expendable checked prefix.
 /// No view, snapshot pin, branch state or clock sample survives in the hint.
+#[derive(Clone)]
 pub struct AnswerLine {
     home: HomeId,
     reader: Reader,
@@ -34,6 +37,40 @@ pub struct AnswerLine {
 }
 
 impl AnswerLine {
+    /// Identify the actual asking write, including what it observed.
+    /// This identity never follows the head or the checked prefix.
+    pub fn reference(&self) -> Result<([u8; 32], Option<Timestamp>), Error> {
+        let checked = self.checked.as_ref().ok_or(Error::StalePlan)?;
+        if checked.retired {
+            return Err(Error::StalePlan);
+        }
+        let mut hash = worth_id::Derivation::new(worth_id::Domain::ActionPlan)
+            .framed(b"answer")
+            .fixed(&self.home.to_bytes())
+            .u64(self.branch.get())
+            .u64(checked.asking.epoch().get().into())
+            .u64(checked.asking.seq().get())
+            .fixed(&self.evidence.0.to_le_bytes())
+            .u64(self.evidence.1.get().into());
+        for r in self.reads.recipes() {
+            hash = hash
+                .framed(r.name.as_bytes())
+                .u64(r.version.into())
+                .framed(r.output.0.as_bytes())
+                .u64(r.output.1.into())
+                .u64(r.schema);
+        }
+        let mut fields = Vec::new();
+        for read in self.reads.reads() {
+            read.encode(&mut fields)?;
+        }
+        Ok((
+            hash.framed(worth_value::encode_column(&fields)?.as_bytes())
+                .finish(),
+            self.deadline,
+        ))
+    }
+
     /// Evict the acceleration hint. The next inspection walks the full line.
     pub fn evict(&mut self) {
         self.checked = None;
@@ -95,16 +132,17 @@ impl ReadView {
         }
         work.checkpoint().map_err(Error::from)?;
         let sample = now()?.unix_micros();
-        if let Some(retired) = retired {
+        if let Some((retired, asking)) = retired {
             line.checked = Some(Checked {
                 through: self.commit(),
+                asking,
                 fence,
                 retired,
             });
         }
         Ok(line_verdict(
             retired.is_some(),
-            retired.unwrap_or(false),
+            retired.is_some_and(|(changed, _)| changed),
             sample,
             line.deadline.map(|d| d.unix_micros()),
         ))
@@ -117,7 +155,7 @@ impl ReadView {
         fence: Fence,
         work: &Work,
         unchanged: &mut impl FnMut(&RecordedReads, &ReadView, ReadView) -> Result<bool, E>,
-    ) -> Result<Option<bool>, E> {
+    ) -> Result<Option<(bool, Stamp)>, E> {
         let mut history = self.history();
         let mut retired = false;
         let mut routes = None;
@@ -130,7 +168,7 @@ impl ReadView {
                     retired,
                 )
             {
-                return Ok(Some(joined));
+                return Ok(Some((joined, check.asking)));
             }
             if id == line.asked_on {
                 break;
@@ -162,14 +200,22 @@ impl ReadView {
                 work.charge(usize_to_u64(line.reads.units()), ChargedBytes::ZERO)
                     .map_err(Error::from)?;
                 let old = self.historical_view(before);
-                let new = self.historical_view(step.commit);
+                let new = self.historical_view(step.commit.clone());
                 !unchanged(&line.reads, &old, new)?
             } else {
                 false
             };
             retired = line_step(retired, differs);
             if origin == LineOrigin::Asking {
-                return Ok(Some(retired));
+                let rows = &step.commit.snapshot.rows;
+                let (entity, aspect) = line.evidence;
+                let Some(at) = rows.placement(entity)? else {
+                    break;
+                };
+                let Some(asking) = rows.get(&aspect_key(at, entity, aspect))? else {
+                    break;
+                };
+                return Ok(Some((retired, asking.stamp())));
             }
         }
         Ok(None)

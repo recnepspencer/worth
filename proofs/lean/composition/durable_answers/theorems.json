@@ -1,7 +1,8 @@
 {
   "imports": [
     "FrozenClass",
-    "AnswerLine"
+    "AnswerLine",
+    "ApprovedCase"
   ],
   "theorems": [
     {
@@ -51,6 +52,22 @@
     {
       "name": "AnswerLine.line_vector",
       "type": "open AnswerLine in outcomes = lineVector ∧ lineVector = [0, 0, 1, 1, 3, 1, 1, 0, 0, 1, 0, 2, 2]"
+    },
+    {
+      "name": "ApprovedCase.approved_case_is_landed_case",
+      "type": "open ApprovedCase in ∀ (a : Key) (b : Basis) (s : List Nat) (ps : List AnswerLine.Line) (now published : Nat), admitted a b s ps now published = true → a = key b ∧ published = b.head"
+    },
+    {
+      "name": "ApprovedCase.unrelated_edit_keeps_votes",
+      "type": "open ApprovedCase in ∀ (a : Key) (b : Basis) (s : List Nat) (head color : Nat), votes a { b with head, color } s = votes a b s"
+    },
+    {
+      "name": "ApprovedCase.approved_release_rests_on_current_answers",
+      "type": "open ApprovedCase in ∀ (a : Key) (b : Basis) (s : List Nat) (ps : List AnswerLine.Line) (now published : Nat), admitted a b s ps now published = true → now < b.deadline ∧ ∀ p ∈ ps, AnswerLine.verdict p now 100 = .current"
+    },
+    {
+      "name": "ApprovedCase.case_vector",
+      "type": "open ApprovedCase in outcomes = caseVector ∧ caseVector = [1, 1, 0, 0, 0, 0, 1]"
     }
   ]
 }

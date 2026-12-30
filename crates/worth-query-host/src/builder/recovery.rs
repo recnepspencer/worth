@@ -27,13 +27,20 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self.bindings.schedules.admit()?;
         let (program, lowered, config) = self.archived()?;
         let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
-        let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
+        let core = Core::attach(
+            rel,
+            program,
+            Arc::new(lowered),
+            self.config,
+            self.bindings.cases,
+        )?;
         Ok(IsolatedHome::new(core))
     }
 
     /// The program as a home that runs none of its handlers installs it.
     fn archived(&self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
         let program = ProgramDecl::of::<P>()?;
+        self.bindings.cases.admit(&program)?;
         let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
         let config = (self.config.relational()).archive_program(program.name(), program.version());
         Ok((program, lowered, config))
@@ -83,7 +90,13 @@ impl<P: WorthProgram> HomeBuilder<P> {
         source: VerifiedPrefix<'_>,
     ) -> Result<(IsolatedHome<P>, RestoreReport), Error> {
         let program = self.isolated_program()?;
-        let (core, report) = restore(self.source, self.config, program, (source, self.later))?;
+        let (core, report) = restore(
+            self.source,
+            self.config,
+            program,
+            self.bindings.cases,
+            (source, self.later),
+        )?;
         Ok((IsolatedHome::new(core), report))
     }
 
@@ -97,7 +110,13 @@ impl<P: WorthProgram> HomeBuilder<P> {
         } = self.isolated_program()?;
         let rel =
             worth_home::Home::open_isolated(self.source, lowered.schema.clone(), config, identity)?;
-        let core = Core::attach(rel, program, Arc::new(lowered), self.config)?;
+        let core = Core::attach(
+            rel,
+            program,
+            Arc::new(lowered),
+            self.config,
+            self.bindings.cases,
+        )?;
         Ok(IsolatedHome::new(core))
     }
 
@@ -127,6 +146,7 @@ fn restore(
     destination: StoreSource,
     home: HomeConfig,
     recovery: RecoveryProgram,
+    cases: crate::home::Cases,
     (source, later): (VerifiedPrefix<'_>, LaterAuthority),
 ) -> Result<(Arc<Core>, RestoreReport), Error> {
     let RecoveryProgram {
@@ -154,7 +174,7 @@ fn restore(
         destination_epoch: rel.epoch().get(),
         release: identity.2,
     };
-    let core = Core::attach(rel, program, Arc::new(lowered), home)?;
+    let core = Core::attach(rel, program, Arc::new(lowered), home, cases)?;
     Ok((core, report))
 }
 

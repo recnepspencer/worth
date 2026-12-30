@@ -235,7 +235,10 @@ impl Default for Publication {
 }
 #[derive(Clone, Debug)]
 pub(crate) enum Operation {
-    Action(ActionPlan),
+    Action(
+        ActionPlan,
+        Option<std::sync::Arc<worth_relational::CaseReview>>,
+    ),
     Branch(Publication, Resolutions),
 }
 
@@ -256,8 +259,22 @@ impl ApprovalProposal {
         Self {
             subject: action.subject(branch),
             digest,
-            operation: Operation::Action(action),
+            operation: Operation::Action(action, None),
         }
+    }
+    pub fn case_deadline(&self) -> Option<worth_value::Timestamp> {
+        self.reviewed_case()
+            .and_then(worth_relational::CaseReview::deadline)
+    }
+    pub(crate) fn reviewed_case(&self) -> Option<&worth_relational::CaseReview> {
+        match &self.operation {
+            Operation::Action(_, case) => case.as_deref(),
+            Operation::Branch(..) => None,
+        }
+    }
+    pub fn with_case(mut self, case: worth_relational::CaseReview) -> Self {
+        self.operation = Operation::Action(case.action(), Some(std::sync::Arc::new(case)));
+        self
     }
     pub(crate) fn merge_source(&self) -> Result<(BranchMergePair, CommitId), Error> {
         match self.subject {
@@ -273,7 +290,7 @@ impl ApprovalProposal {
     pub(crate) fn publication(&self) -> Result<&Publication, Error> {
         match &self.operation {
             Operation::Branch(publication, _) => Ok(publication),
-            Operation::Action(_) => Err(Error::StalePlan),
+            Operation::Action(..) => Err(Error::StalePlan),
         }
     }
     pub fn subject(&self) -> ApprovalSubject {
@@ -283,6 +300,9 @@ impl ApprovalProposal {
         self.digest
     }
     pub fn intent(&self) -> IntentDigest {
-        IntentDigest::new(self.digest.to_bytes())
+        IntentDigest::new(
+            self.reviewed_case()
+                .map_or(self.digest.to_bytes(), worth_relational::CaseReview::intent),
+        )
     }
 }

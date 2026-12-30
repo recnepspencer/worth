@@ -22,6 +22,7 @@ mod verus_macros;
 
 mod admission;
 mod answer_line;
+mod approved_case;
 mod cascade;
 mod deadline;
 mod idempotency;
@@ -37,6 +38,7 @@ pub use answer_line::StandingVerdict;
 pub(crate) use answer_line::{
     checked_prefix, line_origin, line_step, line_verdict, line_write, LineOrigin,
 };
+pub(crate) use approved_case::{admit_case, case_frames, case_principal};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
 pub(crate) use deadline::deadline_meet;
 pub use idempotency::ReconcileOutcome;

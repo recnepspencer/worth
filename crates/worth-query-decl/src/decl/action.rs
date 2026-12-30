@@ -58,6 +58,15 @@ pub struct ActionDecl {
     fresh_auth: Option<AuthChallengePolicy>,
     required_ability: Option<Ability>,
     approval: Option<ApprovalRule>,
+    case: Option<CaseDecl>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct CaseDecl {
+    row: std::any::TypeId,
+    name: &'static str,
+    version: u16,
+    reads: &'static [&'static str],
 }
 
 impl ActionDecl {
@@ -71,6 +80,7 @@ impl ActionDecl {
             fresh_auth: None,
             required_ability: None,
             approval: None,
+            case: None,
         }
     }
 
@@ -116,6 +126,30 @@ impl ActionDecl {
             )),
             ..self
         }
+    }
+
+    /// Bind the quorum to a typed case row. The row name and version
+    /// identify the producer. Its implementation is installed at open.
+    pub const fn approves<C: crate::WorthEntity>(mut self, reads: &'static [&'static str]) -> Self {
+        self.case = Some(CaseDecl {
+            row: std::any::TypeId::of::<C>(),
+            name: C::ROW_NAME,
+            version: C::VERSION,
+            reads,
+        });
+        self
+    }
+
+    pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::ProducerDecl)> {
+        let case = self.case?;
+        let producer = crate::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(
+            case.name,
+            case.version,
+            crate::Evaluation::Fresh,
+        )
+        .reads(case.reads)
+        .require_fresh_occurrence();
+        Some((case.row, producer))
     }
 
     /// Allow an audited bypass of the declared quorum.

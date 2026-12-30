@@ -672,7 +672,7 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   reads, on that branch alone.
 - **Action approvals.** A declared `quorum` uses the same `QuorumExpr`,
   tally and bypass rules as a merge. A typed `ActionPlan<A>` keeps the
-  subject, canonical input and digest together. The `ApprovalDigest` binds the home,
+  subject, canonical input and digest together. By default the `ApprovalDigest` binds the home,
   branch, action name and version, subject id, canonical input and ordered
   stored subject fields. Preview, approval and execution require complete
   subject disclosure before digest comparison. A withheld field and an
@@ -682,6 +682,15 @@ session.act::<A, _>(run, subject, proof, |draft| { ... })? // -> Acted<R>
   reader's counts or discards. `ReadinessReason` distinguishes hidden
   accounts from missing author evidence. Each write reports only the
   submitting principal's vote through `ApprovalOutcome`.
+- **Case approvals.** For an action with a declared case, the digest binds
+  action name and version, subject id, canonical input, case name and
+  version, and canonical case output including ordered answer identities.
+  The vote account and single-use spend remain scoped to Home and branch.
+  Case evaluation runs under the current reader at preview, vote, readiness
+  and execution. Each execution attempt walks each referenced answer on
+  its transaction root and fences publication to that head. The earliest
+  case or answer deadline bounds the commit. The signed branch publication
+  path keeps its own exact-head authorization.
 - **Approval lifetime.** Home-tier `Approvals` holds one replaceable row per
   branch, action, subject and approver in a separate key range from merges.
   Before each write attempt, `ActionRun::seal` checks the digest and counts

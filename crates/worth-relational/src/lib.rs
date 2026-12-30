@@ -48,7 +48,7 @@ mod tags;
 mod view;
 mod walks;
 
-pub use approval::{ActionPlan, ApprovalOutcome, ApprovalProgress, GateReadiness};
+pub use approval::{ActionPlan, ApprovalOutcome, ApprovalProgress, CaseReview, GateReadiness};
 pub use authors::{authors_of, ReadinessReason};
 pub use commit::{
     CommitStage, DelegatedChange, FieldReader, FieldWrites, FreshAuthSpend, ObservationRevision,

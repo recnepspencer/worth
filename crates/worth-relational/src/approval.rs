@@ -1,6 +1,9 @@
 //! One action input bound to the committed subject. Approval reads, grant
 //! reads, subject reads and the single-use nonce join the same writer fence.
 
+mod case;
+pub use case::CaseReview;
+
 use crate::{
     authors::authors_of,
     commit::{ActionQuorum, DbRoot, Tx},
@@ -99,6 +102,12 @@ impl ActionPlan {
             digest,
         }
     }
+    pub fn name(&self) -> &'static str {
+        self.name
+    }
+    pub fn entity(&self) -> EntityId {
+        self.subject
+    }
     pub fn rule(&self) -> ApprovalDecl {
         self.rule
     }
@@ -191,6 +200,7 @@ impl ReadView {
         &self,
         plan: &ActionPlan,
         expected: [u8; 32],
+        case: Option<&CaseReview>,
     ) -> Result<ApprovalProgress, Error> {
         let Some(subject) = self.action_subject(plan.subject)? else {
             return Ok(ApprovalProgress {
@@ -200,17 +210,36 @@ impl ReadView {
                 discarded: Vec::new(),
             });
         };
-        let row = plan.verify(self.root.home, self.branch, self.rows(), subject, expected)?;
+        let (row, current_digest, nonce) = if let Some(case) = case {
+            (subject.0.row(), case.digest(), case.intent())
+        } else {
+            (
+                plan.verify(self.root.home, self.branch, self.rows(), subject, expected)?,
+                expected,
+                expected,
+            )
+        };
         let (authors, history) = plan.authors(&self.root, self.branch)?;
         let rules = [(plan.rule.id(), plan.rule.quorum())];
-        self.approval_progress(plan.key(self.branch), expected, history, true, |current| {
-            let request = ActionApprovalRequest::new(self.audience, row, current, &authors, &rules);
-            let facts = Facts::new(&self.root.home_rows, self.rows());
-            let auth = BranchAuthorization::all_from(self.schema.policy().clone());
-            let progress = auth.quorum_progress(&facts, &request);
-            facts.settle()?;
-            Ok(progress?)
-        })
+        let mut progress = self.approval_progress(
+            plan.key(self.branch),
+            current_digest,
+            history,
+            Some(nonce),
+            |current| {
+                let request =
+                    ActionApprovalRequest::new(self.audience, row, current, &authors, &rules);
+                let facts = Facts::new(&self.root.home_rows, self.rows());
+                let auth = BranchAuthorization::all_from(self.schema.policy().clone());
+                let progress = auth.quorum_progress(&facts, &request);
+                facts.settle()?;
+                Ok(progress?)
+            },
+        )?;
+        if let Some(case) = case {
+            case.explain(self, expected, &mut progress)?;
+        }
+        Ok(progress)
     }
     /// Tally only observable candidates. A hidden account cannot change
     /// the verdict, the number of signers, or a discard reason.
@@ -219,7 +248,7 @@ impl ReadView {
         key: RowKey,
         expected: [u8; 32],
         history: Option<ReadinessReason>,
-        single_use: bool,
+        nonce: Option<[u8; 32]>,
         tally: impl FnOnce(&[EntityId]) -> Result<QuorumProgress, Error>,
     ) -> Result<ApprovalProgress, Error> {
         let reader = self.audience.principal();
@@ -232,12 +261,11 @@ impl ReadView {
             current.retain(|id| *id == reader);
             stale.retain(|id| *id == reader);
         }
-        let spent = single_use
-            && self
-                .root
-                .home_rows
-                .get(&action_nonce_key(expected))?
-                .is_some();
+        let spent = if let Some(nonce) = nonce {
+            self.root.home_rows.get(&action_nonce_key(nonce))?.is_some()
+        } else {
+            false
+        };
         let progress = tally(&current)?;
         self.disclose_progress(progress, stale, visible, spent, history)
     }
@@ -284,17 +312,28 @@ impl Tx {
         &mut self,
         plan: &ActionPlan,
         expected: [u8; 32],
+        case: Option<&CaseReview>,
+        proof: Option<&worth_authz::FreshAuthProof>,
     ) -> Result<(), Error> {
         let branch = self.branch;
         let subject = self.action_subject(plan.subject)?;
-        let row = plan.verify(self.base.home, branch, self.rows.base(), subject, expected)?;
-        self.spend_nonce(action_nonce_key(expected), Error::ActionPlanSpent)?;
+        let (row, nonce) = if let Some(case) = case {
+            case.fence(self, proof)?;
+            (subject.0.row(), case.intent())
+        } else {
+            (
+                plan.verify(self.base.home, branch, self.rows.base(), subject, expected)?,
+                expected,
+            )
+        };
+        self.spend_nonce(action_nonce_key(nonce), Error::ActionPlanSpent)?;
         let (candidates, _) =
             self.with_facts(|facts| approvals_at(facts.home_rows(), plan.key(branch), expected))??;
         let quorum = ActionQuorum {
             row,
             rule: plan.rule,
             candidates,
+            case: case.map(|c| c.seal(expected)).transpose()?,
             authors: plan.authors(&self.base, branch)?.0,
         };
         self.decide_action_quorum(&quorum)?;
@@ -338,6 +377,7 @@ impl ActionPlan {
         schema: &crate::Schema,
         actor: Audience,
         expected: [u8; 32],
+        case: Option<&CaseReview>,
     ) -> Result<(RowKey, ApprovalOutcome), Error> {
         let branch = actor.branch();
         let approver = actor.principal();
@@ -356,8 +396,16 @@ impl ActionPlan {
                 Ok((subject, placement.cluster))
             });
         facts.settle()?;
-        let row = self.verify(root.home, branch, rows, eligible?, expected)?;
-        if root.home_rows.get(&action_nonce_key(expected))?.is_some() {
+        let (row, nonce) = if let Some(case) = case {
+            case.check_vote(root, actor, schema, expected)?;
+            (eligible?.0.row(), case.intent())
+        } else {
+            (
+                self.verify(root.home, branch, rows, eligible?, expected)?,
+                expected,
+            )
+        };
+        if root.home_rows.get(&action_nonce_key(nonce))?.is_some() {
             return Err(Error::ActionPlanSpent);
         }
         // Only this vote can influence the receipt, even when the

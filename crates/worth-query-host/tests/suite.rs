@@ -22,6 +22,7 @@ mod suite {
     mod answer_line;
     mod approval_trigger_identity;
     mod approvals_declared_later;
+    mod approved_case;
     mod approved_publication;
     mod atomic_branch_records;
     mod atomic_governance;
