@@ -1,7 +1,7 @@
 //! Ordered map and reduce: speculative in parallel, settled serially.
 
 use crate::speculate::speculate;
-use crate::work::{Attempt, Event, Work};
+use crate::work::{Event, Work};
 use crate::Error;
 
 impl Work {
@@ -16,8 +16,8 @@ impl Work {
     /// An evaluator that unwinds returns [`Error::WorkerPanicked`] at its index.
     /// Under a parallel policy the calling thread runs items too, with as
     /// many helpers as the request's workers have spare. An item may nest
-    /// operations of its own: nested maps run inline on the
-    /// current worker, without spawning threads or waiting for a permit.
+    /// operations of its own. Nested maps share idle helpers with their
+    /// siblings and keep making progress locally when the team is full.
     pub fn map_ordered<T, R, E, F>(&self, items: &[T], map: F) -> Result<Vec<R>, E>
     where
         T: Sync,
@@ -42,7 +42,7 @@ impl Work {
     /// Once every run ahead has ended, and the items before it have settled,
     /// `stands` answers whether an item's run may count. It is asked in item
     /// order, only about runs the budget admits, and always about the first
-    /// item when any ran ahead. `true` settles the run. After `false` the
+    /// item of a speculative run. `true` settles the run. After `false` the
     /// item runs again, alone, and its earlier charges are dropped. `stands`
     /// cannot capture the parent work: `Work` is not `Sync`.
     pub fn map_ordered_checked<T, R, E, F>(
@@ -179,22 +179,43 @@ impl Work {
             self.checkpoint()?;
         }
         let _level = self.events.open(Event::Ordered);
-        let mut speculated = self.speculate_map(items, &|work, item| evaluate(work, state, item));
+        let workers = self.policy().max_workers().get().min(items.len());
+        let mut ahead = None;
         let spawner = self.spawner().ordered_child();
         let mut settled = Vec::with_capacity(items.len());
         let mut longest = 0;
         for (index, item) in items.iter().enumerate() {
-            // Entry admitted item zero on this exact allowance, so its charges
-            // and even its refusal hold. Sample cancellation only at the
-            // next serial boundary, never between evaluation and adoption.
+            // Sample cancellation only at a serial boundary, never between
+            // evaluation and adoption.
             if index != 0 {
                 self.checkpoint()?;
             }
-            let attempt = speculated
-                .get_mut(index)
-                .and_then(Option::take)
+            // A sibling may have finished since the last item. Start at
+            // most one speculative run, on the still-unsettled suffix.
+            let first = ahead.is_none();
+            if workers > 1
+                && first
+                && let Some(pending) = items.get(index..)
+                && let Some(helpers) = self.lease().take(workers.min(pending.len()) - 1)
+            {
+                let attempts = speculate(
+                    pending,
+                    &|work, item| evaluate(work, state, item),
+                    helpers,
+                    self.remaining(),
+                    &spawner,
+                    self.policy(),
+                );
+                ahead = Some(attempts.into_iter());
+            }
+            let attempt = ahead
+                .as_mut()
+                .and_then(Iterator::next)
+                .flatten()
                 .filter(|a| {
-                    (index == 0 || a.holds_under(self.remaining()))
+                    // The first attempt started on this exact allowance,
+                    // even when earlier items ran inline. Its refusal holds.
+                    (first || a.holds_under(self.remaining()))
                         && !conflicts(index, item, &settled, a.result.as_ref().ok())
                 })
                 .unwrap_or_else(|| {
@@ -210,26 +231,6 @@ impl Work {
             settled.push(staged?);
         }
         Ok(settled)
-    }
-
-    /// Speculative attempts of `items` on the helpers the lease can spare
-    /// now, or none when the policy is serial or no helper is spare.
-    fn speculate_map<T, R, E, F>(&self, items: &[T], map: &F) -> Vec<Option<Attempt<R, E>>>
-    where
-        T: Sync,
-        R: Send,
-        E: Send,
-        F: Fn(&Work, &T) -> Result<R, E> + Sync,
-    {
-        if self.in_ordered_batch {
-            return Vec::new();
-        }
-        let workers = self.policy().max_workers().get().min(items.len());
-        let Some(helpers) = self.lease().take(workers.saturating_sub(1)) else {
-            return Vec::new();
-        };
-        let (allowance, spawner) = (self.remaining(), self.spawner().ordered_child());
-        speculate(items, map, &helpers, allowance, &spawner, self.policy())
     }
 
     /// Combines the items pairwise, level by level, in a tree whose shape

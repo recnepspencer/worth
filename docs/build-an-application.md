@@ -1528,7 +1528,7 @@ worker pool of their own.
 The home worker policy bounds the batch. Use `view.work()` for nested
 calculations. Pure kernel libraries can take `&worth_exec::Work` directly.
 The host re-exports this type as `Work`. Pass the callback's child to
-`map_ordered` so nested maps stay on their current worker and share the
+`map_ordered` so nested maps can borrow idle workers and share the
 request's budget, cancellation token and worker lease. Simultaneous outer
 maps share the Home's worker limit, including their calling threads. Idle
 requests hold no slots.

@@ -109,27 +109,77 @@ fn a_ceiling_met_inside_a_nested_map_answers_the_serial_refusal() {
 }
 
 #[test]
-fn nested_kernel_maps_stay_on_the_dispatching_worker_in_order() {
+fn saturated_waves_preserve_every_leaf_and_the_serial_meter_prefix() {
+    use worth_exec::{Reading, Usage};
+
+    let outer: Vec<u64> = (0..257).collect();
+    let expected: Vec<u64> = (0..257 * 3 * 5).collect();
+    for width in 2..=8 {
+        let policy = ExecutionRequestPolicy::Automatic(width.try_into().unwrap());
+        for limit in [917, 257 * 3 * 5] {
+            let work = issue_root_work(
+                policy,
+                crate::budget(Some(limit), None),
+                uncancellable_token(),
+            );
+            let gate = std::sync::Barrier::new(width);
+            let answer = work.map_ordered(&outer, |parent, &a| {
+                // Saturate every slot before any worker submits its children.
+                if a < width as u64 {
+                    gate.wait();
+                }
+                parent.map_ordered(&[0, 1, 2], |middle, &b| {
+                    middle.map_ordered(&[0, 1, 2, 3, 4], |leaf, &c| {
+                        let unit = Usage {
+                            units: 1,
+                            bytes: ChargedBytes::new(3),
+                        };
+                        let reading = Reading::of_meter(unit, unit)?;
+                        leaf.lend(|_| (reading, (a * 3 + b) * 5 + c))
+                    })
+                })
+            });
+            if limit == 917 {
+                let stop = Error::WorkCeilingReached { ceiling: limit };
+                assert_eq!(answer, Err(stop));
+                assert_eq!(work.first_stop(), Some(stop));
+            } else {
+                assert_eq!(answer.unwrap().concat().concat(), expected);
+                assert_eq!(work.first_stop(), None);
+            }
+            assert_eq!(work.ledger().work_units(), limit);
+            assert_eq!(work.ledger().charged_bytes().get(), 3 * limit);
+            assert_eq!(work.ledger().span_units(), 1);
+        }
+    }
+}
+
+#[test]
+fn cancellation_seen_by_an_inner_helper_survives_swallowed_results() {
+    use worth_exec::CancellationSource;
+    let source = CancellationSource::new();
     let work = issue_root_work(
-        ExecutionRequestPolicy::Automatic(8.try_into().unwrap()),
+        ExecutionRequestPolicy::Automatic(3.try_into().unwrap()),
         unbounded_budget(),
-        uncancellable_token(),
+        source.token(),
     );
-    let pair = std::sync::Barrier::new(2);
-    let output = work
-        .map_ordered(&[2, 1], |child, &a| {
-            let worker = std::thread::current().id();
-            pair.wait();
-            let values = child.map_ordered(&[3, 2, 1], |_, &b| {
-                assert_eq!(std::thread::current().id(), worker);
-                Ok::<_, Error>(10 * a + b)
-            })?;
-            Ok::<_, Error>((worker, values))
-        })
-        .unwrap();
-    assert_ne!(output[0].0, output[1].0);
-    assert_eq!(output[0].1, [23, 22, 21]);
-    assert_eq!(output[1].1, [13, 12, 11]);
+    let gate = std::sync::Barrier::new(2);
+    let answer = work.map_ordered(&[()], |parent, ()| {
+        let result = parent.map_ordered(&[0, 1], |leaf, &i| {
+            leaf.charge(1, ChargedBytes::ZERO)?;
+            gate.wait();
+            if i == 0 {
+                source.cancel();
+                assert_eq!(leaf.checkpoint(), Err(Error::Cancelled));
+            }
+            Ok::<_, Error>(())
+        });
+        assert_eq!(result, Err(Error::Cancelled));
+        Ok::<_, Error>(())
+    });
+    assert_eq!(answer, Err(Error::Cancelled));
+    assert_eq!(work.first_stop(), Some(Error::Cancelled));
+    assert_eq!(work.ledger().work_units(), 1);
 }
 
 #[test]
@@ -205,4 +255,44 @@ fn cancelling_a_waiting_root_does_not_wait_for_the_active_batch() {
             })
             .unwrap();
     });
+}
+
+#[test]
+fn a_saturated_map_recruits_a_finished_sibling_for_its_remaining_items() {
+    use std::sync::Barrier;
+    use std::thread;
+    use worth_exec::SharedWorkers;
+
+    let team = SharedWorkers::new(ExecutionRequestPolicy::Automatic(3.try_into().unwrap()));
+    let root = || team.issue_root_work(unbounded_budget(), uncancellable_token());
+    let caller = thread::current().id();
+    let full = Barrier::new(3);
+    let release = Barrier::new(3);
+    let together = Barrier::new(2);
+    let workers = root()
+        .map_ordered(&[(); 3], |outer, _| {
+            full.wait();
+            if thread::current().id() != caller {
+                release.wait();
+                return Ok::<_, Error>(Vec::new());
+            }
+            outer.map_ordered(&[0, 1, 2], |_, &index| {
+                if index == 0 {
+                    // Both helpers are busy at entry. Join the team from a
+                    // different thread to witness a slot actually being returned.
+                    thread::scope(|scope| {
+                        let waiter = scope.spawn(|| root().run_admitted(|| Ok::<_, Error>(())));
+                        release.wait();
+                        waiter.join().unwrap().unwrap();
+                    });
+                } else {
+                    together.wait();
+                }
+                Ok(thread::current().id())
+            })
+        })
+        .unwrap()
+        .concat();
+    assert_eq!(workers[0], caller);
+    assert_ne!(workers[1], workers[2]);
 }
