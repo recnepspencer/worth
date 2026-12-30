@@ -1,121 +1,15 @@
+use super::fixtures::*;
 use fund_workbench::*;
-use std::num::NonZeroU64;
-use std::sync::Arc;
-use worth_query_decl::{Answer, CheckVerdict, EntityRef, Label, Reduced, SpatialBox};
-use worth_query_host::{
-    Ability, CancellationSource, CursorKey, EntityId, Error, ExecutionBudget, Grant, GrantTarget,
-    Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session,
-    Timestamp, MAIN,
-};
 
-type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
-type User = Session<FundProgram>;
+use std::sync::Arc;
+use worth_query_decl::{Answer, CheckVerdict, Label, Reduced, SpatialBox};
+use worth_query_host::{CancellationSource, Error, Home, ManualClock, RamDisk, Run, Timestamp};
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
     open_at(
         disk,
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
     )
-}
-fn open_at(disk: &RamDisk, clock: Arc<ManualClock>) -> Result<Home<FundProgram>> {
-    let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]));
-    Ok(
-        install(Home::<FundProgram>::builder(RamMedia::new(disk), config))
-            .open()?
-            .0,
-    )
-}
-fn user(home: &Home<FundProgram>, name: &str, private: bool) -> Result<User> {
-    let g = home.governance();
-    let who = g.register_principal(name.as_bytes())?;
-    let mut abilities = vec![
-        Ability::Read,
-        Ability::Write,
-        Ability::Merge,
-        Ability::Delete,
-        Ability::Approve,
-    ];
-    if private {
-        abilities.push(Ability::ReadSensitive);
-    }
-    for (label, target) in [
-        ("rows", GrantTarget::Scope(ScopeKey::DEFAULT)),
-        ("branch", GrantTarget::Branch(MAIN)),
-    ] {
-        if label == "branch" {
-            abilities.extend([Ability::Enter, Ability::Fork, Ability::Commit]);
-        }
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-{label}").as_bytes()),
-            who,
-            Rights::of(&abilities),
-            target,
-        ))?;
-    }
-    Ok(home.session(who)?)
-}
-struct Market {
-    fund: EntityRef<Fund>,
-    desk: EntityRef<DeskAccount>,
-    buyer: EntityRef<DeskAccount>,
-    book: EntityRef<Book>,
-}
-fn market(s: &User) -> Result<Market> {
-    Ok(s.act::<OpenFund, _>(Run::Fresh, s.principal(), None, |d| {
-        let fund = d.insert(Fund {
-            name: Label::new("Capital")?,
-        })?;
-        let desk = d.insert(Desk {
-            kind: DeskKind::Trading,
-            fund,
-            name: Label::new("Alpha")?,
-            alpha_cents: 500,
-        })?;
-        let buyer = d.insert(Desk {
-            kind: DeskKind::Trading,
-            fund,
-            name: Label::new("Beta")?,
-            alpha_cents: 0,
-        })?;
-        let desk = d.insert(DeskAccount { desk })?;
-        let buyer = d.insert(DeskAccount { desk: buyer })?;
-        let book = d.insert(Book {
-            desk,
-            limit_cents: 10_000,
-            watch: SpatialBox::new([0., 90.], [30., 110.])?,
-        })?;
-        Ok(Market {
-            fund,
-            desk,
-            buyer,
-            book,
-        })
-    })?
-    .executed()?
-    .0)
-}
-fn order(
-    s: &User,
-    desk: EntityRef<DeskAccount>,
-    ticket: u64,
-    value_cents: i64,
-) -> Result<EntityRef<Trade>> {
-    Ok(s.act::<TradeOrder, _>(Run::Fresh, desk.id(), None, |d| {
-        let trade = d.insert(Trade {
-            desk,
-            rank: ticket,
-            ticket,
-            value_cents,
-            allocation: Allocation::Fill,
-            risk_bucket: SpatialBox::new([5., 98.], [20., 102.])?,
-            note: Label::new("opening fill")?,
-            mark: 100,
-        })?;
-        d.relate::<Membership>(trade, desk)?;
-        Ok(trade)
-    })?
-    .executed()?
-    .0)
 }
 #[test]
 fn moving_a_lot_outside_the_watch_box_preserves_net_exposure() -> Result {
@@ -150,13 +44,6 @@ fn moving_a_lot_outside_the_watch_box_preserves_net_exposure() -> Result {
     );
     Ok(())
 }
-fn budget() -> ExecutionBudget {
-    ExecutionBudget::bounded(
-        NonZeroU64::new(1_000_000).unwrap_or(NonZeroU64::MIN),
-        NonZeroU64::new(16 << 20).unwrap_or(NonZeroU64::MIN),
-    )
-}
-
 #[test]
 fn hedge_requires_a_choice_after_split_and_consolidation() -> Result {
     let h = open(&RamDisk::new())?;
@@ -304,16 +191,7 @@ fn cyclic_swap_and_grounded_netting() -> Result {
     let h = open(&RamDisk::new())?;
     let s = user(&h, "lead", true)?;
     let m = market(&s)?;
-    let (first, _) = s
-        .act::<Swap, _>(Run::Fresh, m.desk.id(), None, |d| {
-            d.insert(FxSwap {
-                desk: m.desk,
-                number: 7,
-                pay_cents: -900,
-                receive_cents: 1000,
-            })
-        })?
-        .executed()?;
+    let first = swap(&s, &m)?;
     let pin = s.pin()?;
     let pay = pin
         .query(Payments)?
@@ -342,51 +220,7 @@ fn cyclic_swap_and_grounded_netting() -> Result {
         (after.row(pay)?.cents, after.row(receive)?.cents),
         (-800, 995)
     );
-    let ((a, b, c), _) = s
-        .act::<Net, _>(Run::Fresh, m.fund.id(), None, |d| {
-            let mut party = |name, grounded| {
-                d.insert(Clearinghouse {
-                    fund: m.fund,
-                    name: Label::new(name)?,
-                    grounded,
-                })
-            };
-            let a = party("A", false)?;
-            let b = party("B", false)?;
-            let c = party("CCP", true)?;
-            for (posted, received) in [(a, b), (b, c)] {
-                d.insert(CollateralLink {
-                    fund: m.fund,
-                    posted,
-                    received,
-                    active: true,
-                })?;
-            }
-            Ok((a, b, c))
-        })?
-        .executed()?;
-    let pin = s.pin()?;
-    let cluster = pin
-        .component_of::<NettingCluster>(a)?
-        .ok_or("missing cluster")?;
-    assert!(pin.component_of::<NettingCluster>(b)? == Some(cluster));
-    assert!(pin.component_of::<NettingCluster>(c)?.is_none());
-    assert_eq!(pin.produced::<Counterparties>(&cluster)?, Some(2));
-    Ok(())
-}
-
-fn quote(s: &User, m: &Market) -> Result<EntityRef<DealerQuote>> {
-    Ok(s.act::<Allocate, _>(Run::Fresh, m.desk.id(), None, |d| {
-        d.insert(DealerQuote {
-            desk: m.desk,
-            currency: Label::new("EUR")?,
-            fx_micros: 1_200_000,
-            spread: 100,
-            expires_at: Timestamp::from_unix_micros(9_000_000),
-        })
-    })?
-    .executed()?
-    .0)
+    netting(&s, &m)
 }
 
 #[test]
@@ -397,43 +231,19 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     let m = market(&s)?;
     let t = order(&s, m.desk, 1, 5000)?;
     let q = quote(&s, &m)?;
-    let leaf = s.pin()?.row(m.desk)?.desk;
-    let (root, _) = s
-        .act::<OpenFund, _>(Run::Fresh, m.fund.id(), None, |d| {
-            let mut node = |name, kind| {
-                d.insert(Desk {
-                    kind,
-                    fund: m.fund,
-                    name: Label::new(name)?,
-                    alpha_cents: 0,
-                })
-            };
-            Ok((
-                node("Fund", DeskKind::Fund)?,
-                node("Growth", DeskKind::SubFund)?,
-                node("Income", DeskKind::SubFund)?,
-            ))
-        })?
-        .executed()?;
-    let (root, l, r) = root;
-    let (portfolio, _) = s
-        .act::<Allocate, _>(Run::Fresh, root.id(), None, |d| {
-            for (parent, child) in [(root, l), (root, r), (l, leaf), (r, leaf)] {
-                d.relate::<Owns>(parent, child)?;
-            }
-            let portfolio = d.insert(Portfolio { root })?;
-            d.relate::<Prices>(portfolio, q)?;
-            let later = d.insert(DealerQuote {
-                desk: m.buyer,
-                currency: Label::new("CHF")?,
-                fx_micros: 1_123_000,
-                spread: 80,
-                expires_at: Timestamp::from_unix_micros(12_000_000),
-            })?;
-            d.relate::<Prices>(portfolio, later)?;
-            Ok(portfolio)
-        })?
-        .executed()?;
+    let portfolio = diamond(&s, &m, q)?;
+    let root = s.pin()?.row(portfolio)?.root;
+    s.act::<Allocate, _>(Run::Fresh, root.id(), None, |d| {
+        let later = d.insert(DealerQuote {
+            desk: m.buyer,
+            currency: Label::new("CHF")?,
+            fx_micros: 1_123_000,
+            spread: 80,
+            expires_at: Timestamp::from_unix_micros(12_000_000),
+        })?;
+        d.relate::<Prices>(portfolio, later)
+    })?
+    .executed()?;
     let fold = |s: &User| {
         s.compute_job(budget(), CancellationSource::new().token())?
             .run(|job| {
@@ -517,7 +327,6 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     }
     Ok(())
 }
-mod external;
 
 #[test]
 fn cancellation_restores_lot_and_rebooking_changes_the_partition() -> Result {

@@ -58,9 +58,9 @@ pub use math::{
 };
 
 pub use close::{
-    begin_period, close_period, request_signoff, sign, AccountingPeriod, CloseAccountingPeriod,
-    CloseCaseOf, PeriodState, RecordRiskSignoff, RenamePeriod, RiskSignoff, SignoffBasis,
-    SignoffQuestion, TWO_OFFICERS,
+    begin_period, close_period, request_signoff, sign, AccountingPeriod, AnnotatePeriod,
+    CloseAccountingPeriod, CloseCaseOf, PeriodNote, PeriodState, RecordRiskSignoff, RenamePeriod,
+    RiskSignoff, SignoffBasis, SignoffQuestion, TWO_OFFICERS,
 };
 pub use graph::{
     preview_trade, stage_trade, Allocate, Blotter, Clearinghouse, CollateralLink, Counterparties,
@@ -73,10 +73,10 @@ pub use program::{install, FundProgram, OpenFund};
 pub use settlement::{
     cancel_trade, precede, rebook, reinstate_trade, Allocation, Book, BookExposure, BookHedge,
     ByDesk, CancelledTrade, CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav,
-    Exposure, Fill, Fund, Hedge, LimitBreach, LotKey, LotNames, LotRole, MarginCallActive,
-    Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions, Precedes, RiskBuckets,
-    RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade, TradeOrder, TradeSettle,
-    WithinLimits,
+    Exposure, Fill, Fund, Hedge, LimitBreach, LimitedPartner, LotKey, LotNames, LotRole,
+    MarginCallActive, Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions,
+    Precedes, RiskBuckets, RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade,
+    TradeOrder, TradeSettle, WithinLimits,
 };
 pub use var::{
     request_var, Calibrate, Calibration, ComputeIntradayVarJob, ComputeVarJob, Mandate, RequestVar,

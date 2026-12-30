@@ -297,3 +297,55 @@ fn an_empty_portfolio_risks_nothing() -> Outcome {
     assert_eq!((risk.es_99_cents, risk.mean_pnl_cents), (0, 0));
     Ok(())
 }
+
+/// Independent reference for the external worker fixture. Draw the stream
+/// sequentially with libm and price the two correlated deltas directly.
+/// All rounded losses and their sums in these small books are exact in f64.
+pub(super) fn reference_losses(
+    net: i64,
+    paths: usize,
+    risk: &fund_workbench::VarSummary,
+) -> Result<Vec<f64>, Box<dyn Error>> {
+    let mut state = 7;
+    let mut losses = Vec::with_capacity(paths);
+    let scale = (10.0_f64 / 252.0).sqrt();
+    let equity = -real(net)? * 0.2 * scale;
+    let fx = 50_000.0 * 0.1 * scale;
+    for _ in 0..paths {
+        let uniform = (top_bits(splitmix(&mut state))? + 1.) / 2_f64.powi(53);
+        let angle = TAU * top_bits(splitmix(&mut state))? / 2_f64.powi(53);
+        let radius = (-2. * uniform.ln()).sqrt();
+        let x = radius * angle.cos();
+        let y = radius * angle.sin();
+        losses.push(
+            (equity * x).round_ties_even() + (fx * (x + 3_f64.sqrt() * y) / 2.).round_ties_even(),
+        );
+        // The standard stream reserves 32 draws per path.
+        for _ in 2..32 {
+            splitmix(&mut state);
+        }
+    }
+    losses.sort_by(f64::total_cmp);
+    assert_eq!(
+        real(risk.var_95_cents)?,
+        *losses.get(paths * 95 / 100 - 1).ok_or("95th percentile")?
+    );
+    assert_eq!(
+        real(risk.var_99_cents)?,
+        *losses.get(paths * 99 / 100 - 1).ok_or("99th percentile")?
+    );
+    let tail = losses.get(paths * 99 / 100..).ok_or("tail")?;
+    let mean = |values: &[f64]| -> Result<f64, Box<dyn Error>> {
+        Ok(
+            (values.iter().sum::<f64>() / f64::from(u32::try_from(values.len())?))
+                .round_ties_even(),
+        )
+    };
+    assert_eq!(real(risk.es_99_cents)?, mean(tail)?);
+    assert_eq!(real(risk.mean_pnl_cents)?, -mean(&losses)?);
+    assert_eq!(
+        real(i64::try_from(risk.total_loss_cents)?)?,
+        losses.iter().sum::<f64>()
+    );
+    Ok(losses)
+}
