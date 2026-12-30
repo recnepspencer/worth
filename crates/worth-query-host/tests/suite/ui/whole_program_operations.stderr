@@ -1,0 +1,147 @@
+error[E0277]: the trait bound `NotAProgram: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:11:18
+   |
+11 |     let _ = home.close();
+   |                  ^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `NotAProgram`
+  --> tests/suite/ui/whole_program_operations.rs:3:1
+   |
+ 3 | struct NotAProgram;
+   | ^^^^^^^^^^^^^^^^^^
+note: required by a bound in `worth_query_host::Home::<P>::close`
+  --> src/home/mod.rs
+   |
+   |     pub fn close(&self) -> Result<(), Error>
+   |            ----- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram,
+   |            ^^^^^^^^^^^^ required by this bound in `Home::<P>::close`
+
+error[E0599]: the method `cherry_pick` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:13:22
+   |
+ 3 | struct NotAProgram;
+   | ------------------ doesn't satisfy `NotAProgram: WorthProgram`
+...
+13 |     let _ = branches.cherry_pick(commit);
+   |                      ^^^^^^^^^^^ method cannot be called on `SessionBranches<'_, NotAProgram>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `NotAProgram: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | pub trait WorthProgram: 'static {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: the method `revert_commit` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:14:22
+   |
+ 3 | struct NotAProgram;
+   | ------------------ doesn't satisfy `NotAProgram: WorthProgram`
+...
+14 |     let _ = branches.revert_commit(commit);
+   |                      ^^^^^^^^^^^^^ method cannot be called on `SessionBranches<'_, NotAProgram>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `NotAProgram: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | pub trait WorthProgram: 'static {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: the method `reapply_undone_merge` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:15:22
+   |
+ 3 | struct NotAProgram;
+   | ------------------ doesn't satisfy `NotAProgram: WorthProgram`
+...
+15 |     let _ = branches.reapply_undone_merge(commit);
+   |                      ^^^^^^^^^^^^^^^^^^^^ method cannot be called on `SessionBranches<'_, NotAProgram>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `NotAProgram: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | pub trait WorthProgram: 'static {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: the method `approve` exists for struct `SessionBranches<'_, NotAProgram>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:16:22
+   |
+ 3 | struct NotAProgram;
+   | ------------------ doesn't satisfy `NotAProgram: WorthProgram`
+...
+16 |     let _ = branches.approve(proposal);
+   |                      ^^^^^^^ method cannot be called on `SessionBranches<'_, NotAProgram>` due to unsatisfied trait bounds
+   |
+   = note: the following trait bounds were not satisfied:
+           `NotAProgram: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | pub trait WorthProgram: 'static {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: the trait bound `NotAProgram: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:17:22
+   |
+17 |     let _ = branches.create("fork");
+   |                      ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `NotAProgram`
+  --> tests/suite/ui/whole_program_operations.rs:3:1
+   |
+ 3 | struct NotAProgram;
+   | ^^^^^^^^^^^^^^^^^^
+note: required by a bound in `SessionBranches::<'s, P>::create`
+  --> src/session/branches.rs
+   |
+   |     pub fn create(&self, name: &str) -> Result<BranchId, Error>
+   |            ------ required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::WorthProgram,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SessionBranches::<'s, P>::create`
+
+error[E0277]: the trait bound `NotAProgram: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:18:21
+   |
+18 |     let _ = session.governance();
+   |                     ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `NotAProgram`
+  --> tests/suite/ui/whole_program_operations.rs:3:1
+   |
+ 3 | struct NotAProgram;
+   | ^^^^^^^^^^^^^^^^^^
+note: required by a bound in `Session::<P>::governance`
+  --> src/session/mod.rs
+   |
+   |     pub fn governance(&self) -> DelegatedGovernance<'_, P>
+   |            ---------- required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::WorthProgram,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::governance`
+
+error[E0277]: the trait bound `NotAProgram: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:19:21
+   |
+19 |     let _ = session.history();
+   |                     ^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `NotAProgram`
+  --> tests/suite/ui/whole_program_operations.rs:3:1
+   |
+ 3 | struct NotAProgram;
+   | ^^^^^^^^^^^^^^^^^^
+note: required by a bound in `Session::<P>::history`
+  --> src/session/mod.rs
+   |
+   |     pub fn history(&self) -> SessionUndo<'_, P>
+   |            ------- required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::WorthProgram,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `Session::<P>::history`

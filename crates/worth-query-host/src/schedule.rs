@@ -149,13 +149,18 @@ impl Core {
 
 impl<P> Home<P> {
     /// Primaries start running. Separate environment Homes start paused.
+    #[inline]
     pub fn schedule_posture(&self) -> Result<SchedulePosture, Error> {
         self.core.require_open()?;
         Ok(self.core.rel.schedule_posture()?)
     }
 
     /// Changes timer admission durably without enabling any provider.
-    pub fn set_schedule_posture(&self, posture: SchedulePosture) -> Result<Receipt, Error> {
+    #[inline]
+    pub fn set_schedule_posture(&self, posture: SchedulePosture) -> Result<Receipt, Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
         self.core.require_open()?;
         Ok(self.core.rel.set_schedule_posture(posture)?)
     }
@@ -169,21 +174,43 @@ impl<P> Home<P> {
     /// A bare branch returns the first recoverable error only when no firing
     /// landed. Supply a [`ScheduleTick`] to receive each failed schedule and
     /// its cause separately from the receipts. Fatal errors stop the turn.
+    #[inline]
     pub fn tick_schedules<'a>(
         &self,
         tick: impl Into<ScheduleTick<'a, Error>>,
-    ) -> Result<Vec<Fired>, Error> {
+    ) -> Result<Vec<Fired>, Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
+        self.schedules.tick(&self.core, tick.into())
+    }
+
+    /// A new schedule needs an immediate tick to persist its origin.
+    /// Otherwise return the first outstanding occurrence on `branch`.
+    #[inline]
+    pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
         self.core.require_open()?;
-        let mut tick = tick.into();
-        let _ticking = self.core.begin_tick(tick.branch)?;
+        Ok(self.core.rel.next_wake(branch)?)
+    }
+}
+
+impl ScheduleRegistry {
+    fn tick(
+        &self,
+        core: &Arc<Core>,
+        mut tick: ScheduleTick<'_, Error>,
+    ) -> Result<Vec<Fired>, Error> {
+        core.require_open()?;
+
+        let _ticking = core.begin_tick(tick.branch)?;
         let (fault, mut first) = (Fault::default(), None);
         let run = |id, tx: &mut Tx, occurrence: &Occurrence| {
-            self.run_schedule(&fault, id, tx, occurrence)
+            self.run_schedule(core, &fault, id, tx, occurrence)
         };
         let branch = tick.branch;
         let mut report =
             |id, error| Core::report_schedule(&mut tick, (&fault, &mut first), id, error);
-        let fired = (self.core.rel)
+        let fired = (core.rel)
             .fire_due(Firing {
                 tick: ScheduleTick {
                     branch,
@@ -204,24 +231,17 @@ impl<P> Home<P> {
     /// on this call's stack, and the spine sees only its cause.
     fn run_schedule(
         &self,
+        core: &Arc<Core>,
         fault: &Fault,
         id: u64,
         tx: &mut Tx,
         occurrence: &Occurrence,
     ) -> Result<(), worth_relational::Error> {
-        let handler = (self.schedules.handler(&self.core, id))
-            .ok_or(worth_relational::Error::UnknownAction(id))?;
-        let run = || handler(&self.core, tx, occurrence);
+        let handler = (self.handler(core, id)).ok_or(worth_relational::Error::UnknownAction(id))?;
+        let run = || handler(core, tx, occurrence);
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(run))
             .unwrap_or_else(|_| Err(worth_exec::Error::WorkerPanicked { index: 0 }.into()))
             .map_err(|error| schedule_fault(fault, id, error))
-    }
-
-    /// A new schedule needs an immediate tick to persist its origin.
-    /// Otherwise return the first outstanding occurrence on `branch`.
-    pub fn next_wake(&self, branch: BranchId) -> Result<Option<Tick>, Error> {
-        self.core.require_open()?;
-        Ok(self.core.rel.next_wake(branch)?)
     }
 }
 

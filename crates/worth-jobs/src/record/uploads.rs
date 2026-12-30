@@ -78,7 +78,10 @@ impl JobRun {
         Ok(())
     }
 
-    pub(crate) fn release_uploads<P>(&mut self, d: &mut GovernanceTx<'_, P>) -> Result<(), Error> {
+    pub(crate) fn release_uploads<P: worth_query_decl::WorthProgram>(
+        &mut self,
+        d: &mut GovernanceTx<'_, P>,
+    ) -> Result<(), Error> {
         if !self.uploads.as_bytes().is_empty() {
             let owner = self.authority()?.agent();
             for ticket in JobBlobs::read(self)?.0 {

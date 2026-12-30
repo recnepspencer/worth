@@ -1,21 +1,20 @@
-use super::{Call, Confined, Error, MemoDisclosure, PinnedSnapshot, Reading, WorthProducer};
+use super::{Call, ConfinedCore, Error, MemoDisclosure, PinnedCore, Reading};
 use std::sync::Arc;
 use worth_exec::Refusals;
 use worth_query_decl::encode_atomic;
-impl<P> PinnedSnapshot<P> {
-    pub(super) fn compute<W: WorthProducer, F: From<Error>>(
+impl PinnedCore {
+    pub(super) fn compute<O: worth_query_decl::WorthBinaryValue, F: From<Error>>(
         &self,
+        decl: worth_query_decl::ProducerDecl,
         disclosure: &MemoDisclosure,
         reading: Reading<'_>,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>,
+        produce: &mut super::Compute<'_, O, F>,
         call: &mut Call,
-    ) -> Result<(worth_value::Value, W::Output), F> {
-        let decl = W::PRODUCER;
+    ) -> Result<(worth_value::Value, O), F> {
         let pinned = &self.pinned;
         let snapshot = Self {
             pinned: Arc::new(pinned.for_producer(disclosure.posture, &disclosure.view)),
             refusals: self.refusals.clone(),
-            program: self.program,
         };
         let rows = reading.named_rows();
         let evidence = call.evidence.get_mut();
@@ -23,7 +22,7 @@ impl<P> PinnedSnapshot<P> {
             super::record::direct(&mut evidence.session, pinned, decl, rows.as_deref())?;
             evidence.account(pinned);
         }
-        let confined = Confined {
+        let confined = ConfinedCore {
             root: self,
             call,
             snapshot: &snapshot,
@@ -39,7 +38,7 @@ impl<P> PinnedSnapshot<P> {
         let before = refused();
         let settlement = &pinned.core.lowered.settlement;
         let produced = settlement
-            .confine(F::from, || produce(&confined))
+            .confine(F::from, || produce(confined))
             .and_then(|output| Ok((encode_atomic(&output).map_err(Error::from)?, output)));
         let incomplete = refused() != before;
         if incomplete && let Some(stop) = self.refusals.as_ref().and_then(Refusals::stop) {

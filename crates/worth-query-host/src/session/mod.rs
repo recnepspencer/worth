@@ -78,25 +78,61 @@ use crate::{
 /// publisher prepares and consumes the stage. After losing a reply, use
 /// [`Self::signed_merge_status`] with the original ticket and digest.
 pub struct Session<P> {
+    pub(crate) inner: SessionCore,
+    program: PhantomData<fn() -> P>,
+}
+
+pub(crate) struct SessionCore {
     pub(crate) core: Arc<Core>,
     _hold: SessionHold,
     actor: Reader,
     standing: Arc<Mutex<Standing>>,
     moves: std::sync::OnceLock<worth_signal::SharedWindow<BranchId>>,
     pub(crate) watches: Arc<Mutex<Watches>>,
-    program: PhantomData<fn() -> P>,
 }
 
 impl<P> Home<P> {
     /// Read the selected journal and the earliest access boundary of
     /// every branch name the inspector can display.
+    #[inline]
     pub fn inspection_revision(&self, session: &Session<P>) -> Result<InspectionRevision, Error> {
-        if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
+        self.core.inspection_revision(&session.inner)
+    }
+    /// A session acting and reading as `principal` on the main branch.
+    /// Every read and write it makes is authorized for `principal` alone.
+    #[inline]
+    pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
+        Ok(Session {
+            inner: self.core.session(principal)?,
+            program: PhantomData,
+        })
+    }
+}
+
+impl Core {
+    fn session(self: &Arc<Self>, principal: EntityId) -> Result<SessionCore, Error> {
+        self.require_open()?;
+        let hold = self.rel.hold_session()?;
+        Ok(SessionCore {
+            watches: Arc::default(),
+            standing: Arc::new(Mutex::new(Standing::on(self, MAIN))),
+            moves: std::sync::OnceLock::new(),
+            core: self.clone(),
+            _hold: hold,
+            actor: Reader::new(principal),
+        })
+    }
+
+    fn inspection_revision(
+        self: &std::sync::Arc<Self>,
+        session: &crate::session::SessionCore,
+    ) -> Result<InspectionRevision, Error> {
+        if !std::sync::Arc::ptr_eq(self, &session.core) {
             return Err(Error::ForeignView);
         }
-        self.core.require_open()?;
+        self.require_open()?;
         let branch = session.branch()?;
-        let view = self.core.open_view(branch, session.reader(), None)?;
+        let view = self.open_view(branch, session.reader(), None)?;
         let (catalog, until) = worth_home::HomeRecords::inspection_catalog(&view.view)?;
         Ok(InspectionRevision {
             catalog,
@@ -106,27 +142,13 @@ impl<P> Home<P> {
             until,
         })
     }
-    /// A session acting and reading as `principal` on the main branch.
-    /// Every read and write it makes is authorized for `principal` alone.
-    pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
-        self.core.require_open()?;
-        let hold = self.core.rel.hold_session()?;
-        Ok(Session {
-            watches: Arc::default(),
-            standing: Arc::new(Mutex::new(Standing::on(&self.core, MAIN))),
-            moves: std::sync::OnceLock::new(),
-            core: self.core.clone(),
-            _hold: hold,
-            actor: Reader::new(principal),
-            program: PhantomData,
-        })
-    }
 }
 
 impl<P> Session<P> {
     /// The principal this session reads and acts as.
+    #[inline]
     pub fn principal(&self) -> EntityId {
-        self.actor.principal()
+        self.inner.principal()
     }
     /// The same session acting for `purpose`. An allow grant or path rule bound to a purpose
     /// opens only while the session acts for it, and never a right to change a row, a head or a
@@ -136,58 +158,281 @@ impl<P> Session<P> {
     /// purpose. Existing handles retain their opening purpose, except displays,
     /// which withdraw on the next poll and follow the session's new reader.
     #[must_use]
+    #[inline]
     pub fn with_purpose(mut self, purpose: Option<PurposeId>) -> Self {
+        self.inner.set_purpose(purpose);
+        self
+    }
+    /// The purpose this session acts for, if any.
+    #[inline]
+    pub fn purpose(&self) -> Option<PurposeId> {
+        self.inner.purpose()
+    }
+    /// The principal acting for the session's purpose: who every read and
+    /// write of the session is authorized for.
+    #[inline]
+    pub(crate) fn reader(&self) -> Reader {
+        self.inner.reader()
+    }
+    /// The program the home serves: its declarations, never its rows.
+    #[inline]
+    pub fn program(&self) -> &worth_query_decl::ProgramDecl {
+        self.inner.program()
+    }
+    /// The branch this session reads and commits on.
+    #[inline]
+    pub fn branch(&self) -> Result<BranchId, Error> {
+        self.inner.branch()
+    }
+    /// Whether the principal may enter `branch`; a branch that does not
+    /// exist is as unreadable as one it may not enter.
+    #[inline]
+    pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
+        self.inner.readable(branch)
+    }
+    /// Where the session stands, for a live handle to follow it onto the branch it switches to;
+    /// once the session is gone, the handle stays on the branch it stood on last.
+    #[inline]
+    pub(crate) fn standing(&self) -> Weak<Mutex<Standing>> {
+        self.inner.standing()
+    }
+    /// Follow this session's selection even when neither branch is edited.
+    #[inline]
+    pub fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
+        self.inner.branch_moves()
+    }
+    /// A cursor follows a specific session, even among identical audiences.
+    #[inline]
+    pub fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
+        self.inner.follows(moves)
+    }
+    /// Moves the session to where `target` already stands, so the branch
+    /// cannot be retired on the way.
+    #[inline]
+    pub(crate) fn settle(&self, target: Standing) -> Result<(), Error> {
+        self.inner.settle(target)
+    }
+
+    /// A competing session switch must not be overwritten by a late redo.
+    #[inline]
+    fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
+        self.inner.settle_from(target, from)
+    }
+    /// The one write door: runs declared action `A` on `subject` on the session's branch,
+    /// writing through `write` only what `A` declares. `A` is admitted first: refused on a
+    /// speculative branch when it sends an external effect, and with the fresh `proof` it
+    /// demands (issued for [`action_intent`](crate::action_intent)) spent in its own commit.
+    /// `run` says whether the call commits anew ([`Run::Fresh`]) or at most once per idempotency
+    /// key ([`Run::Keyed`]); a commit another landed before reruns `write` on the new head only
+    /// when that commit moved a row `write` read. [`Draft::expect_head`] disables rebasing and
+    /// retry for that attempt.
+    #[inline]
+    pub fn act<A: WorthAction, R>(
+        &self,
+        run: Run,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        self.try_act(run, subject, proof, write)
+    }
+    /// [`Session::act`] whose writes may refuse with the application's own error `E`: a refusal
+    /// `write` raises lands nothing, rolling the draft back, and comes back as raised; a refusal
+    /// of the front door comes back through `E`'s `From<Error>`. Name `E` where the call is
+    /// made, `session.try_act::<A, _, AppError>(..)`.
+    #[inline]
+    pub fn try_act<A: WorthAction, R, E: From<Error>>(
+        &self,
+        run: Run,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    ) -> Result<Acted<R>, E>
+    where
+        P: Declares<Action, A>,
+    {
+        let target = (self.branch()?, self.inner.actor);
+        let claim = (subject, proof);
+        crate::write::act(&self.inner.core, target, claim, None, run, &mut write, None)
+    }
+    /// The current head and movement generation for a conditional action.
+    /// Includes previews. Use [`Self::durable_expected_head`] for sign-off.
+    #[inline]
+    pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
+        self.inner.head_token()
+    }
+    /// Who the session's branch is shared with now, for
+    /// [`SessionBranches::delete_expected`]. The session's own commits leave
+    /// it standing; any grant on the branch made or revoked since does not.
+    #[inline]
+    pub fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
+        self.inner.expected_sharing()
+    }
+    /// Runs one fresh action only at the supplied head. A concurrent move
+    /// returns [`Error::HeadMoved`] without rebasing or retrying the draft.
+    #[inline]
+    pub fn act_expected<A: WorthAction, R>(
+        &self,
+        expected: ExpectedHeadToken,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        self.try_act_expected(expected, subject, proof, write)
+    }
+    /// [`Self::act_expected`] with the application's own refusal type.
+    #[inline]
+    pub fn try_act_expected<A: WorthAction, R, E: From<Error>>(
+        &self,
+        expected: ExpectedHeadToken,
+        subject: EntityId,
+        proof: Option<&FreshAuthProof>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
+    ) -> Result<Acted<R>, E>
+    where
+        P: Declares<Action, A>,
+    {
+        self.try_act(Run::Fresh, subject, proof, |draft| {
+            draft.expect_head(&expected)?;
+            write(draft)
+        })
+    }
+    /// The one read door: pins the session's branch head as the principal observes it. Every
+    /// typed read is a [`PinnedSnapshot`]'s, answered from the one commit it pinned.
+    #[inline]
+    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
+        self.inner.pin().map(PinnedSnapshot::from_inner)
+    }
+    /// [Unrestricted read disclosure](PinnedSnapshot::has_unrestricted_read_disclosure)
+    /// on this session's current branch. A principal unable to enter answers false.
+    #[inline]
+    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+        self.inner.has_unrestricted_read_disclosure()
+    }
+    /// Pins `branch`'s head as the principal observes it, leaving the session where it stands:
+    /// [`Session::pin`] of another branch, admitted as [`SessionBranches::switch`] admits a move
+    /// there. A branch the principal may not enter refuses exactly as one the home does not
+    /// hold.
+    #[inline]
+    pub fn pin_branch(&self, branch: BranchId) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::head(&self.inner.core, branch, self.reader())
+    }
+    /// Whether the principal may exercise `ability` on `target` now, for drawing a control
+    /// enabled; each door still decides when it runs. A branch target is decided by its branch
+    /// grants and the protection and preconditions its door also checks, a delete also needing
+    /// the session to find the branch as it reads; a row or scope target on the session's branch
+    /// by the row grants, once the principal may enter the branch to read or commit to it to
+    /// change rows (a write also needing the branch open to direct writes). The abilities that only
+    /// disclose (and domain abilities) are decided for the session's purpose, every other one as
+    /// for none. A branch or row the principal may not see answers `false` exactly as one that
+    /// does not exist.
+    #[inline]
+    pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
+        self.inner.can(ability, target)
+    }
+    /// Pins `commit` of the session's branch history as the principal may observe it now: what
+    /// [`Session::pin`] would have pinned had it been taken there, disclosed under the authority
+    /// that stands today. A commit not in the branch's history refuses.
+    #[inline]
+    pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
+        PinnedSnapshot::at(&self.inner.core, self.branch()?, self.reader(), commit)
+    }
+    #[inline]
+    pub fn branches(&self) -> SessionBranches<'_, P> {
+        SessionBranches::new(self)
+    }
+    #[inline]
+    pub fn blobs(&self) -> SessionBlobs<'_, P> {
+        SessionBlobs::new(self)
+    }
+    /// The history tree: undo, redo, line checkout and bookmarks.
+    #[inline]
+    pub fn history(&self) -> SessionUndo<'_, P>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
+        SessionUndo::new(self)
+    }
+    #[inline]
+    pub fn secrets(&self) -> SessionSecrets<'_, P> {
+        SessionSecrets::new(self)
+    }
+    /// The grants and memberships the principal changes on its own authority: delegating what it
+    /// holds, revoking what it protects or delegated, and managing the groups it protects.
+    #[inline]
+    pub fn governance(&self) -> DelegatedGovernance<'_, P>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
+        DelegatedGovernance::new(self)
+    }
+}
+
+impl SessionCore {
+    fn set_purpose(&mut self, purpose: Option<PurposeId>) {
         self.actor = self.actor.for_purpose(purpose);
         self.standing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .purpose = purpose;
-        self
     }
-    /// The purpose this session acts for, if any.
-    pub fn purpose(&self) -> Option<PurposeId> {
+
+    pub(super) fn require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
+        self.core.require_open()?;
+        self.core.require(branch, self.reader(), ability)
+    }
+    fn pin(&self) -> Result<crate::read::PinnedCore, Error> {
+        crate::read::PinnedCore::head(&self.core, self.branch()?, self.reader())
+    }
+
+    pub(crate) fn principal(&self) -> EntityId {
+        self.actor.principal()
+    }
+
+    pub(crate) fn purpose(&self) -> Option<PurposeId> {
         self.actor.purpose()
     }
-    /// The principal acting for the session's purpose: who every read and
-    /// write of the session is authorized for.
+
     pub(crate) fn reader(&self) -> Reader {
         self.actor
     }
-    /// The program the home serves: its declarations, never its rows.
-    pub fn program(&self) -> &worth_query_decl::ProgramDecl {
+
+    fn program(&self) -> &worth_query_decl::ProgramDecl {
         &self.core.program
     }
-    /// The branch this session reads and commits on.
-    pub fn branch(&self) -> Result<BranchId, Error> {
+
+    pub(crate) fn branch(&self) -> Result<BranchId, Error> {
         Ok(self.standing.lock()?.branch())
     }
-    /// Whether the principal may enter `branch`; a branch that does not
-    /// exist is as unreadable as one it may not enter.
+
     pub(crate) fn readable(&self, branch: BranchId) -> Result<bool, Error> {
         Ok(self.core.try_open_view(branch, self.actor, None)?.is_some())
     }
-    /// Where the session stands, for a live handle to follow it onto the branch it switches to;
-    /// once the session is gone, the handle stays on the branch it stood on last.
+
     pub(crate) fn standing(&self) -> Weak<Mutex<Standing>> {
         Arc::downgrade(&self.standing)
     }
-    /// Follow this session's selection even when neither branch is edited.
-    pub fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
+
+    fn branch_moves(&self) -> worth_signal::DeliveryCursor<BranchId> {
         self.moves
             .get_or_init(|| worth_signal::SharedWindow::new(std::num::NonZeroUsize::MIN))
             .cursor()
     }
-    /// A cursor follows a specific session, even among identical audiences.
-    pub fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
+
+    fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool {
         self.moves.get().is_some_and(|window| window.owns(moves))
     }
-    /// Moves the session to where `target` already stands, so the branch
-    /// cannot be retired on the way.
+
     pub(crate) fn settle(&self, target: Standing) -> Result<(), Error> {
         self.settle_from(target, None)
     }
 
-    /// A competing session switch must not be overwritten by a late redo.
     fn settle_from(&self, target: Standing, from: Option<BranchId>) -> Result<(), Error> {
         let branch = target.branch();
         let mut standing = self.standing.lock()?;
@@ -208,47 +453,8 @@ impl<P> Session<P> {
         }
         Ok(())
     }
-    /// The one write door: runs declared action `A` on `subject` on the session's branch,
-    /// writing through `write` only what `A` declares. `A` is admitted first: refused on a
-    /// speculative branch when it sends an external effect, and with the fresh `proof` it
-    /// demands (issued for [`action_intent`](crate::action_intent)) spent in its own commit.
-    /// `run` says whether the call commits anew ([`Run::Fresh`]) or at most once per idempotency
-    /// key ([`Run::Keyed`]); a commit another landed before reruns `write` on the new head only
-    /// when that commit moved a row `write` read. [`Draft::expect_head`] disables rebasing and
-    /// retry for that attempt.
-    pub fn act<A: WorthAction, R>(
-        &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        self.try_act(run, subject, proof, write)
-    }
-    /// [`Session::act`] whose writes may refuse with the application's own error `E`: a refusal
-    /// `write` raises lands nothing, rolling the draft back, and comes back as raised; a refusal
-    /// of the front door comes back through `E`'s `From<Error>`. Name `E` where the call is
-    /// made, `session.try_act::<A, _, AppError>(..)`.
-    pub fn try_act<A: WorthAction, R, E: From<Error>>(
-        &self,
-        run: Run,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
-    where
-        P: Declares<Action, A>,
-    {
-        let target = (self.branch()?, self.actor);
-        let claim = (subject, proof);
-        crate::write::act(&self.core, target, claim, None, run, &mut write, None)
-    }
-    /// The current head and movement generation for a conditional action.
-    /// Includes previews. Use [`Self::durable_expected_head`] for sign-off.
-    pub fn expected_head(&self) -> Result<ExpectedHeadToken, Error> {
+
+    fn head_token(&self) -> Result<ExpectedHeadToken, Error> {
         self.core.require_open()?;
         let head = self.core.open_view(self.branch()?, self.reader(), None)?;
         let (token, _) = self
@@ -256,98 +462,21 @@ impl<P> Session<P> {
             .release_through(&head.view, || head.view.branch_head())?;
         Ok(token)
     }
-    /// Who the session's branch is shared with now, for
-    /// [`SessionBranches::delete_expected`]. The session's own commits leave
-    /// it standing; any grant on the branch made or revoked since does not.
-    pub fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
+
+    fn expected_sharing(&self) -> Result<ExpectedSharingToken, Error> {
         self.core.require_open()?;
         let head = self.core.open_view(self.branch()?, self.reader(), None)?;
         self.core
             .release_through(&head.view, || head.view.branch_sharing())
     }
-    /// Runs one fresh action only at the supplied head. A concurrent move
-    /// returns [`Error::HeadMoved`] without rebasing or retrying the draft.
-    pub fn act_expected<A: WorthAction, R>(
-        &self,
-        expected: ExpectedHeadToken,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        self.try_act_expected(expected, subject, proof, write)
-    }
-    /// [`Self::act_expected`] with the application's own refusal type.
-    pub fn try_act_expected<A: WorthAction, R, E: From<Error>>(
-        &self,
-        expected: ExpectedHeadToken,
-        subject: EntityId,
-        proof: Option<&FreshAuthProof>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, E>,
-    ) -> Result<Acted<R>, E>
-    where
-        P: Declares<Action, A>,
-    {
-        self.try_act(Run::Fresh, subject, proof, |draft| {
-            draft.expect_head(&expected)?;
-            write(draft)
-        })
-    }
-    /// The one read door: pins the session's branch head as the principal observes it. Every
-    /// typed read is a [`PinnedSnapshot`]'s, answered from the one commit it pinned.
-    pub fn pin(&self) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, self.branch()?, self.reader())
-    }
-    /// [Unrestricted read disclosure](PinnedSnapshot::has_unrestricted_read_disclosure)
-    /// on this session's current branch. A principal unable to enter answers false.
-    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+
+    fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         self.core.require_open()?;
-        PinnedSnapshot::<P>::unrestricted_read(&self.core, self.branch()?, self.reader())
+        crate::read::PinnedCore::unrestricted_read(&self.core, self.branch()?, self.reader())
     }
-    /// Pins `branch`'s head as the principal observes it, leaving the session where it stands:
-    /// [`Session::pin`] of another branch, admitted as [`SessionBranches::switch`] admits a move
-    /// there. A branch the principal may not enter refuses exactly as one the home does not
-    /// hold.
-    pub fn pin_branch(&self, branch: BranchId) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::head(&self.core, branch, self.reader())
-    }
-    /// Whether the principal may exercise `ability` on `target` now, for drawing a control
-    /// enabled; each door still decides when it runs. A branch target is decided by its branch
-    /// grants and the protection and preconditions its door also checks, a delete also needing
-    /// the session to find the branch as it reads; a row or scope target on the session's branch
-    /// by the row grants, once the principal may enter the branch to read or commit to it to
-    /// change rows (a write also needing the branch open to direct writes). The abilities that only
-    /// disclose (and domain abilities) are decided for the session's purpose, every other one as
-    /// for none. A branch or row the principal may not see answers `false` exactly as one that
-    /// does not exist.
-    pub fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
+
+    fn can(&self, ability: Ability, target: GrantTarget) -> Result<bool, Error> {
         self.core
             .may(self.reader(), || self.branch(), ability, target)
-    }
-    /// Pins `commit` of the session's branch history as the principal may observe it now: what
-    /// [`Session::pin`] would have pinned had it been taken there, disclosed under the authority
-    /// that stands today. A commit not in the branch's history refuses.
-    pub fn pin_at(&self, commit: CommitId) -> Result<PinnedSnapshot<P>, Error> {
-        PinnedSnapshot::at(&self.core, self.branch()?, self.reader(), commit)
-    }
-    pub fn branches(&self) -> SessionBranches<'_, P> {
-        SessionBranches::new(self)
-    }
-    pub fn blobs(&self) -> SessionBlobs<'_, P> {
-        SessionBlobs::new(self)
-    }
-    /// The history tree: undo, redo, line checkout and bookmarks.
-    pub fn history(&self) -> SessionUndo<'_, P> {
-        SessionUndo::new(self)
-    }
-    pub fn secrets(&self) -> SessionSecrets<'_, P> {
-        SessionSecrets::new(self)
-    }
-    /// The grants and memberships the principal changes on its own authority: delegating what it
-    /// holds, revoking what it protects or delegated, and managing the groups it protects.
-    pub fn governance(&self) -> DelegatedGovernance<'_, P> {
-        DelegatedGovernance::new(self)
     }
 }

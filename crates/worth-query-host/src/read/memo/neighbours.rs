@@ -6,6 +6,62 @@ use worth_query_decl::{
 };
 use worth_relational::EdgeDirection;
 impl<P> Confined<'_, P> {
+    /// Outgoing neighbor identities only, without reading any row fields.
+    #[inline]
+    pub fn neighbors<R: WorthRelation>(
+        &self,
+        from: EntityRef<R::From>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::To>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors::<R>(from, rows)
+    }
+
+    /// Incoming neighbor identities only, in entity order.
+    #[inline]
+    pub fn neighbors_in<R: WorthRelation>(
+        &self,
+        to: EntityRef<R::To>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::From>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_in::<R>(to, rows)
+    }
+
+    #[inline]
+    pub fn neighbors_many<R, M>(
+        &self,
+        sources: &[EntityRef<R::From>],
+        rows: usize,
+    ) -> Result<NeighborBatch<R::From, M>, Error>
+    where
+        R: WorthRelation,
+        M: WorthProjection<Of = R::To>,
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_many::<R, M>(sources, rows)
+    }
+
+    #[inline]
+    pub fn neighbors_in_many<R, M>(
+        &self,
+        sources: &[EntityRef<R::To>],
+        rows: usize,
+    ) -> Result<NeighborBatch<R::To, M>, Error>
+    where
+        R: WorthRelation,
+        M: WorthProjection<Of = R::From>,
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_in_many::<R, M>(sources, rows)
+    }
+}
+
+impl super::ConfinedCore<'_> {
     /// Adjacency requires the declared relation and both endpoint tables.
     /// The whole-table footprint tracks the relation's visible adjacency.
     fn admit_relation<R: WorthRelation>(
@@ -44,27 +100,19 @@ impl<P> Confined<'_, P> {
         self.admit(R::To::ROW_NAME, None)
     }
 
-    /// Outgoing neighbor identities only, without reading any row fields.
-    pub fn neighbors<R: WorthRelation>(
+    fn neighbors<R: WorthRelation>(
         &self,
         from: EntityRef<R::From>,
         rows: usize,
-    ) -> Result<Vec<EntityRef<R::To>>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Vec<EntityRef<R::To>>, Error> {
         self.neighbor_ids::<R, _>(from.id(), EdgeDirection::Out, rows)
     }
 
-    /// Incoming neighbor identities only, in entity order.
-    pub fn neighbors_in<R: WorthRelation>(
+    fn neighbors_in<R: WorthRelation>(
         &self,
         to: EntityRef<R::To>,
         rows: usize,
-    ) -> Result<Vec<EntityRef<R::From>>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Vec<EntityRef<R::From>>, Error> {
         self.neighbor_ids::<R, _>(to.id(), EdgeDirection::In, rows)
     }
 
@@ -107,7 +155,7 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    pub fn neighbors_many<R, M>(
+    fn neighbors_many<R, M>(
         &self,
         sources: &[EntityRef<R::From>],
         rows: usize,
@@ -115,12 +163,11 @@ impl<P> Confined<'_, P> {
     where
         R: WorthRelation,
         M: WorthProjection<Of = R::To>,
-        P: Declares<Relation, R>,
     {
         self.batch::<R, _, M>(sources, EdgeDirection::Out, rows)
     }
 
-    pub fn neighbors_in_many<R, M>(
+    fn neighbors_in_many<R, M>(
         &self,
         sources: &[EntityRef<R::To>],
         rows: usize,
@@ -128,7 +175,6 @@ impl<P> Confined<'_, P> {
     where
         R: WorthRelation,
         M: WorthProjection<Of = R::From>,
-        P: Declares<Relation, R>,
     {
         self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
     }

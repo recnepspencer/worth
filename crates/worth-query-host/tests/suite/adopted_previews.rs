@@ -113,7 +113,7 @@ fn open<P: WorthProgram>(disk: &RamDisk, config: HomeConfig) -> Home<P> {
     Home::<P>::open(RamMedia::new(disk), config).unwrap().0
 }
 
-fn session<P>(home: &Home<P>, name: &str) -> Session<P> {
+fn session<P: WorthProgram>(home: &Home<P>, name: &str) -> Session<P> {
     home.session(principal(
         home,
         name,

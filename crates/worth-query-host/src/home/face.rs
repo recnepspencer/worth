@@ -5,11 +5,12 @@ use worth_query_decl::{Behind, FaceOf, WorthProgram};
 use super::Home;
 use crate::{Error, IsolatedHome};
 
-impl<P> Home<P> {
+impl<P: WorthProgram> Home<P> {
     /// This open home as `Q`, the program `P` is the public face of. Only
     /// the crate declaring the face can say which program that is, and
     /// only one able to name `Q` can ask. Refused unless this home's
     /// program installs everything `Q` declares.
+    #[inline]
     pub fn behind<Q: WorthProgram>(&self) -> Result<Home<Q>, Error>
     where
         P: FaceOf<Behind<Q>>,
@@ -19,7 +20,7 @@ impl<P> Home<P> {
     }
 }
 
-impl<P> IsolatedHome<P> {
+impl<P: WorthProgram> IsolatedHome<P> {
     /// This snapshot as `Q`, as [`Home::behind`] does for an open home.
     pub fn behind<Q: WorthProgram>(&self) -> Result<IsolatedHome<Q>, Error>
     where

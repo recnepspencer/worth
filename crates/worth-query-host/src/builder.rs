@@ -37,6 +37,7 @@ impl<P: WorthProgram> Home<P> {
     /// there is no ungoverned door. A program declaring required producers
     /// opens through [`Home::builder`], which is given their
     /// implementations.
+    #[inline]
     pub fn open(
         media: impl Media + 'static,
         config: HomeConfig,
@@ -46,6 +47,7 @@ impl<P: WorthProgram> Home<P> {
 
     /// Inspect the durable snapshot of an existing directory. Programs
     /// with required producers use [`HomeBuilder::open_read_only`].
+    #[inline]
     pub fn open_read_only(
         path: impl Into<PathBuf>,
         config: HomeConfig,
@@ -55,6 +57,7 @@ impl<P: WorthProgram> Home<P> {
 
     /// A home on `media`, opened once it is given the implementations its
     /// program declares.
+    #[inline]
     pub fn builder(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<P> {
         HomeBuilder::new(StoreSource::Shared(Arc::new(media)), config)
     }
@@ -71,6 +74,7 @@ impl<P: WorthProgram> Home<P> {
     ///     let _opened = Home::<P>::directory(path, ExistingOnly, config).open();
     /// }
     /// ```
+    #[inline]
     pub fn directory(
         path: impl Into<PathBuf>,
         mode: DirectoryMode,

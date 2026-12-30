@@ -49,6 +49,7 @@ impl<P> Session<P> {
     /// Open live queries of this session and purpose watching `field`,
     /// in opening order. This tests the declared footprint, independent
     /// of whether any row currently matches the query.
+    #[inline]
     pub fn live_impact<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         field: FieldRef<E, T, I>,
@@ -56,6 +57,15 @@ impl<P> Session<P> {
     where
         P: Declares<Entity, E>,
     {
+        self.inner.live_impact::<E, T, I>(field)
+    }
+}
+
+impl crate::session::SessionCore {
+    fn live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Vec<LiveId>, Error> {
         self.core.open_view(self.branch()?, self.reader(), None)?;
         let table = E::ENTITY.table();
         let aspect = self.core.lowered.layout(table)?.aspect_of(field.index())?;

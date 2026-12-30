@@ -22,12 +22,13 @@ pub struct LiveStreamController<P> {
 impl<P> Session<P> {
     /// Multiplex queries on this session's current branch and purpose.
     /// Later session switches cannot retarget an existing audience.
+    #[inline]
     pub fn live_streams(&self) -> Result<LiveStreamController<P>, Error> {
         Ok(LiveStreamController {
-            core: self.core.clone(),
+            core: self.inner.core.clone(),
             branch: self.branch()?,
             reader: self.reader(),
-            watches: self.watches.clone(),
+            watches: self.inner.watches.clone(),
             queries: Mutex::default(),
             program: std::marker::PhantomData,
         })

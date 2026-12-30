@@ -1,6 +1,6 @@
 /- Assumptions & Code-Path Map
 System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
-In crates/worth-query-host/src/read/memo/dynamic.rs, Confined::track_row and
+In crates/worth-query-host/src/read/memo/dynamic.rs, ConfinedCore::track_row and
 dynamic_ids record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation
 kind and prefix length. crates/worth-query-host/src/read/memo/dependencies.rs compare compares ordered prefixes

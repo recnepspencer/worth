@@ -148,7 +148,7 @@ impl ProviderReport {
 /// home id, and so of every idempotency key: use a new one for each run
 /// against a provider that remembers keys. The homes' clock moves without
 /// waiting, so the provider answers within its own calls.
-pub fn check_provider<P: 'static, B: ProviderBench>(
+pub fn check_provider<P: worth_query_host::WorthProgram, B: ProviderBench>(
     provider: &B,
     run: u64,
     open: impl Fn(RamMedia, HomeConfig) -> Result<Home<P>, worth_query_host::Error>,

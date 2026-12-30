@@ -25,7 +25,17 @@ impl<P> Session<P> {
     /// })
     /// # }
     /// ```
+    #[inline]
     pub fn on_commit(
+        &self,
+        notify: impl Fn(CommitNotice) + Send + Sync + 'static,
+    ) -> Result<CommitWatch, Error> {
+        self.inner.on_commit(notify)
+    }
+}
+
+impl crate::session::SessionCore {
+    fn on_commit(
         &self,
         notify: impl Fn(CommitNotice) + Send + Sync + 'static,
     ) -> Result<CommitWatch, Error> {

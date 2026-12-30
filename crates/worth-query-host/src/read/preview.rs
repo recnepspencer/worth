@@ -9,6 +9,7 @@ pub struct PreviewSnapshot<'a, P> {
 }
 
 impl<'a, P> PreviewSnapshot<'a, P> {
+    #[inline]
     pub(crate) fn lend(settled: &'a PinnedSnapshot<P>) -> Self {
         Self { settled }
     }

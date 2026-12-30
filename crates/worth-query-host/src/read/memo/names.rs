@@ -12,7 +12,55 @@ use worth_relational::{EntityName, NameSelection, ResolvedName};
 impl<P> Confined<'_, P> {
     /// The disclosed name of a declared row, including a discovered row
     /// when the reading permits dynamic reads.
+    #[inline]
     pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+        self.inner.name_of(entity)
+    }
+
+    /// Follow a held name through its disclosed lineage. Requires dynamic
+    /// or whole-table reads and declared holder entities. Bind the held
+    /// name and any variable selection in the reading's inputs.
+    #[inline]
+    pub fn resolve_name(
+        &self,
+        name: EntityName,
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<EntityId>, Error> {
+        self.inner.resolve_name(name, selection)
+    }
+
+    /// Verify a stored entity name and follow its disclosed lineage under
+    /// the same read restrictions as [`Self::resolve_name`]. A withheld
+    /// root is tracked and refused exactly like an absent one.
+    #[inline]
+    pub fn resolve_stored_name(
+        &self,
+        bytes: [u8; 32],
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<EntityId>, Error> {
+        self.inner.resolve_stored_name(bytes, selection)
+    }
+
+    /// Resolve a direct child by its declared role and full typed label.
+    #[inline]
+    pub fn resolve_side<S, D>(
+        &self,
+        name: EntityName,
+        role: S::Role,
+        side: &D,
+    ) -> Result<ResolvedName<EntityId>, Error>
+    where
+        S: SplitsWith<D>,
+        S::Target: WorthEntity,
+        D: WorthNameDiscriminator<Role = S::Role>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        self.inner.resolve_side::<S, D>(name, role, side)
+    }
+}
+
+impl super::ConfinedCore<'_> {
+    fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let row = pinned.core.lowered.layout(entity.table())?.name;
@@ -46,10 +94,7 @@ impl<P> Confined<'_, P> {
         Ok(())
     }
 
-    /// Follow a held name through its disclosed lineage. Requires dynamic
-    /// or whole-table reads and declared holder entities. Bind the held
-    /// name and any variable selection in the reading's inputs.
-    pub fn resolve_name(
+    fn resolve_name(
         &self,
         name: EntityName,
         selection: NameSelection<'_>,
@@ -57,10 +102,7 @@ impl<P> Confined<'_, P> {
         self.resolve_stored_name(name.id().to_bytes(), selection)
     }
 
-    /// Verify a stored entity name and follow its disclosed lineage under
-    /// the same read restrictions as [`Self::resolve_name`]. A withheld
-    /// root is tracked and refused exactly like an absent one.
-    pub fn resolve_stored_name(
+    fn resolve_stored_name(
         &self,
         bytes: [u8; 32],
         selection: NameSelection<'_>,
@@ -84,8 +126,7 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    /// Resolve a direct child by its declared role and full typed label.
-    pub fn resolve_side<S, D>(
+    fn resolve_side<S, D>(
         &self,
         name: EntityName,
         role: S::Role,
@@ -95,7 +136,6 @@ impl<P> Confined<'_, P> {
         S: SplitsWith<D>,
         S::Target: WorthEntity,
         D: WorthNameDiscriminator<Role = S::Role>,
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
         let label = self.call.read(|| {
             self.admit_source(S::Target::ROW_NAME, true)?;

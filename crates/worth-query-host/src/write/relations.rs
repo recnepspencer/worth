@@ -24,6 +24,7 @@ type Ends<R> = (
 impl<P, A> Draft<'_, P, A> {
     /// Adds the `R` edge `from` → `to` carrying `payload`, and mints its id.
     /// Refused at commit when another edge of `R` joins `from` to `to`.
+    #[inline]
     pub fn relate_identified<R: IdentifiableRelation>(
         &mut self,
         from: EntityRef<R::From>,
@@ -34,19 +35,13 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Relation, R>,
         A: Writes<R>,
     {
-        self.visible(from.id())?;
-        self.visible(to.id())?;
-        let layout = self.core.lowered.layout(R::RELATION.table())?;
-        let edge = self
-            .field_stage()
-            .create(layout, payload.into_slots()?, None)?;
-        self.place::<R>(edge, (from.id(), to.id()))?;
-        Ok(RelationId::new(edge)?)
+        self.inner.relate_identified::<R>(from, to, payload)
     }
 
     /// Moves edge `id` to `from` → `to`, judged at commit by the relation's
     /// graph laws and the writer's rights on both new endpoints; the
     /// payload stays.
+    #[inline]
     pub fn rewire<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
@@ -57,13 +52,11 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Relation, R>,
         A: Writes<R>,
     {
-        self.endpoints(id)?;
-        self.visible(from.id())?;
-        self.visible(to.id())?;
-        self.place::<R>(id.id(), (from.id(), to.id()))
+        self.inner.rewire::<R>(id, from, to)
     }
 
     /// Sets payload field `field` of edge `id`.
+    #[inline]
     pub fn set_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: RelationId<R>,
@@ -74,13 +67,12 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Relation, R>,
         A: WritesField<R, I>,
     {
-        let layout = self.core.lowered.layout(R::RELATION.table())?;
-        self.field_stage()
-            .set_slot(layout, (id.id(), field.index()), value.write_slot()?)
+        self.inner.set_payload::<R, T, I>(id, field, value)
     }
 
     /// Clears optional payload field `field` of edge `id`: an explicit
     /// clear, which a merge keeps apart from a field never written.
+    #[inline]
     pub fn clear_payload<R: IdentifiableRelation + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
         id: RelationId<R>,
@@ -90,12 +82,11 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Relation, R>,
         A: WritesField<R, I>,
     {
-        let layout = self.core.lowered.layout(R::RELATION.table())?;
-        self.field_stage()
-            .set_slot(layout, (id.id(), field.index()), None)
+        self.inner.clear_payload::<R, T, I>(id, field)
     }
 
     /// Removes edge `id`: its row, and with it its edge.
+    #[inline]
     pub fn unrelate_identified<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
@@ -104,15 +95,13 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Relation, R>,
         A: Writes<R>,
     {
-        self.endpoints(id)?;
-        self.log.wrote(R::RELATION.name());
-        self.tx.delete(id.id())?;
-        Ok(())
+        self.inner.unrelate_identified::<R>(id)
     }
 
     /// Edge `id` as this attempt leaves it: its endpoints and payload, or
     /// `None` when absent or invisible; refused when a payload field it
     /// holds is withheld from the writer.
+    #[inline]
     pub fn edge<R: IdentifiableRelation>(
         &mut self,
         id: RelationId<R>,
@@ -120,6 +109,82 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Relation, R>,
     {
+        self.inner.edge::<R>(id)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn relate_identified<R: IdentifiableRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+        payload: R,
+    ) -> Result<RelationId<R>, Error> {
+        self.visible(from.id())?;
+        self.visible(to.id())?;
+        let layout = self.core.lowered.layout(R::RELATION.table())?;
+        let edge = self
+            .field_stage()
+            .create(layout, payload.into_slots()?, None)?;
+        self.place::<R>(edge, (from.id(), to.id()))?;
+        Ok(RelationId::new(edge)?)
+    }
+
+    pub(super) fn rewire<R: IdentifiableRelation>(
+        &mut self,
+        id: RelationId<R>,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error> {
+        self.endpoints(id)?;
+        self.visible(from.id())?;
+        self.visible(to.id())?;
+        self.place::<R>(id.id(), (from.id(), to.id()))
+    }
+
+    pub(super) fn set_payload<
+        R: IdentifiableRelation + WritableField<I>,
+        T: FieldType,
+        const I: u16,
+    >(
+        &mut self,
+        id: RelationId<R>,
+        field: FieldRef<R, T, I>,
+        value: T,
+    ) -> Result<(), Error> {
+        let layout = self.core.lowered.layout(R::RELATION.table())?;
+        self.field_stage()
+            .set_slot(layout, (id.id(), field.index()), value.write_slot()?)
+    }
+
+    pub(super) fn clear_payload<
+        R: IdentifiableRelation + WritableField<I>,
+        T: FieldType,
+        const I: u16,
+    >(
+        &mut self,
+        id: RelationId<R>,
+        field: FieldRef<R, Option<T>, I>,
+    ) -> Result<(), Error> {
+        let layout = self.core.lowered.layout(R::RELATION.table())?;
+        self.field_stage()
+            .set_slot(layout, (id.id(), field.index()), None)
+    }
+
+    pub(super) fn unrelate_identified<R: IdentifiableRelation>(
+        &mut self,
+        id: RelationId<R>,
+    ) -> Result<(), Error> {
+        self.endpoints(id)?;
+        self.log.wrote(R::RELATION.name());
+        self.tx.delete(id.id())?;
+        Ok(())
+    }
+
+    pub(super) fn edge<R: IdentifiableRelation>(
+        &mut self,
+        id: RelationId<R>,
+    ) -> Result<Option<(EntityRef<R::From>, EntityRef<R::To>, R)>, Error> {
         let fields: Vec<usize> = (0..R::FIELDS.len()).collect();
         let Some(payload) = self
             .fields()?

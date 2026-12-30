@@ -150,7 +150,7 @@ pub use worth_id::{
     HomeId, RecoveryEpoch, ScopeKey, Stamp, TableId,
 };
 pub use worth_merge::ApprovalDigest;
-pub use worth_query_decl::ProgramDecl;
+pub use worth_query_decl::{ProgramDecl, WorthProgram};
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;

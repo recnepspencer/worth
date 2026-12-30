@@ -58,12 +58,14 @@ pub struct EdgeChange {
 impl<P> PreviewSnapshot<'_, P> {
     /// Disclosed row changes from a published pin to this settled head.
     /// As after landing, the new head fences history on its branch.
+    #[inline]
     pub fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error> {
         PinnedSnapshot::diff_from(self.settled, earlier)
     }
 
     /// Disclosed link changes under the same audience and history checks
     /// as [`Self::diff_from`].
+    #[inline]
     pub fn edge_diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<EdgeChange>, Error> {
         PinnedSnapshot::edge_diff_from(self.settled, earlier)
     }
@@ -72,18 +74,37 @@ impl<P> PreviewSnapshot<'_, P> {
 impl<P> PinnedSnapshot<P> {
     /// Resolve one class hop under this pin's current disclosure fence. A
     /// missing or hidden row answers [`ClassOwner::Undisclosed`].
+    #[inline]
     pub fn class_owner(&self, id: EntityId) -> Result<ClassOwner, Error> {
-        self.pinned()?.read(|view| {
-            let owner = view.class_owners(&[id])?.into_iter().flatten().next();
-            Ok(owner.unwrap_or(ClassOwner::Undisclosed))
-        })
+        self.inner.class_owner(id)
     }
 
     /// Changes to visible endpoint pairs across commits or branches of one
     /// home for the same principal and purpose. Both pins use current rights.
     /// Rewiring a visible identified edge removes one pair and adds another.
     /// Payload changes alone appear only in [row changes](Self::diff_from).
+    #[inline]
     pub fn edge_diff_from(&self, earlier: &Self) -> Result<Vec<EdgeChange>, Error> {
+        self.inner.edge_changes(&earlier.inner)
+    }
+
+    /// Disclosed changes since `earlier`, across branches of one home
+    /// for the same principal and purpose.
+    #[inline]
+    pub fn diff_from(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {
+        self.inner.row_changes(&earlier.inner)
+    }
+}
+
+impl crate::read::PinnedCore {
+    fn class_owner(&self, id: EntityId) -> Result<ClassOwner, Error> {
+        self.pinned()?.read(|view| {
+            let owner = view.class_owners(&[id])?.into_iter().flatten().next();
+            Ok(owner.unwrap_or(ClassOwner::Undisclosed))
+        })
+    }
+
+    fn edge_changes(&self, earlier: &Self) -> Result<Vec<EdgeChange>, Error> {
         let pinned = self.pinned()?;
         let edges = pinned.snapshot_edge_diff(earlier.pinned()?)?;
         Ok(edges
@@ -99,9 +120,7 @@ impl<P> PinnedSnapshot<P> {
             .collect())
     }
 
-    /// Disclosed changes since `earlier`, across branches of one home
-    /// for the same principal and purpose.
-    pub fn diff_from(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {
+    fn row_changes(&self, earlier: &Self) -> Result<Vec<RowChange>, Error> {
         let pinned = self.pinned()?;
         pinned.snapshot_diff(earlier.pinned()?, |from, to, diffs| {
             let mut rows = RowChanges::default();

@@ -19,44 +19,230 @@ impl<P> PinnedSnapshot<P> {
     /// The current Home lease of a subject visible at MAIN's head.
     /// The reader must still be able to enter both the pinned branch
     /// and MAIN. A branch pin never rewinds Home state.
+    #[inline]
     pub fn lease(&self, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
-        let pinned = self.pinned()?;
-        let fenced = pinned
-            .core
-            .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
-        let fence = worth_home::ReleaseFence::Across(&fenced.view, crate::MAIN);
-        (pinned.core).release_after(fence, None, || Ok(fenced.view.lease(subject)?))
+        self.inner.read_across_main(|view| Ok(view.lease(subject)?))
     }
 
     /// The full row, or `None` if absent or invisible. For entities with
     /// restricted fields, use [`Self::view`].
+    #[inline]
     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.with_row(id, |row| row.map(|row| row.decode()).transpose())
+        self.inner.get::<E>(id)
     }
 
     /// The full row, or [`Error::NotFound`] if absent or invisible.
+    #[inline]
     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.get(id)?.ok_or(Error::NotFound(id.id()))
+        self.inner.row::<E>(id)
     }
 
     /// Row `id` as the reader observes it: its [`WorthEntity::View`], where
     /// each field the reader may be refused says so in its type.
     /// [`Error::NotFound`] when it does not exist or is invisible to the
     /// reader.
+    #[inline]
     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<Entity, E>,
     {
+        self.inner.view::<E>(id)
+    }
+
+    /// Whether row `id` exists and is visible to the reader.
+    #[inline]
+    pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.exists::<E>(id)
+    }
+
+    /// The newest stamp of row `id`, for an action's
+    /// [`crate::Draft::expect_stamp`]; `None`
+    /// when it is absent or invisible.
+    #[inline]
+    pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.stamp::<E>(id)
+    }
+
+    /// Aspect record `R` of row `entity` as the reader observes it; `None`
+    /// when the row holds no such aspect, [`Error::NotFound`] when the row
+    /// does not exist or is invisible to the reader.
+    #[inline]
+    pub fn aspect<R: WorthAspect>(
+        &self,
+        entity: EntityRef<R::Of>,
+    ) -> Result<Option<DisclosedEntity<R>>, Error>
+    where
+        P: Declares<Record, R>,
+    {
+        self.inner.aspect::<R>(entity)
+    }
+
+    /// Required producer `W`'s output on row `entity`, settled in the
+    /// commit the snapshot pinned; `None` before it first settles there.
+    /// [`Error::NotFound`] when the row does not exist or is invisible to
+    /// the reader, [`Error::Withheld`] when the output reads a field the
+    /// reader may not observe.
+    #[inline]
+    pub fn produced<W: WorthProducer, E: WorthEntity>(
+        &self,
+        entity: EntityRef<E>,
+    ) -> Result<Option<W::Output>, Error>
+    where
+        P: Declares<Producer, W> + Declares<Entity, E>,
+    {
+        self.inner.produced::<W, E>(entity)
+    }
+
+    /// The first page of declared query `Q`.
+    #[inline]
+    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query::<Q>(query)
+    }
+
+    /// Return all disclosed matches in query order under one release fence.
+    #[inline]
+    pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query_all::<Q>(query)
+    }
+
+    /// The page of `query` after `cursor`, disclosed afresh: a grant
+    /// revoked since the previous page already applies.
+    #[inline]
+    pub fn query_after<Q: WorthQuery>(
+        &self,
+        query: Q,
+        cursor: &Cursor,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query_after::<Q>(query, cursor)
+    }
+
+    /// A smaller page in the declared order, capped at the query's page size.
+    #[inline]
+    pub fn query_limited<Q: WorthQuery>(
+        &self,
+        query: Q,
+        after: Option<&Cursor>,
+        limit: std::num::NonZeroUsize,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query_limited::<Q>(query, after, limit)
+    }
+
+    /// The `limit` best rows of BM25 index `I` for `terms`.
+    #[inline]
+    pub fn search<I: WorthIndex<On: WorthEntity>>(
+        &self,
+        terms: &[&str],
+        limit: usize,
+    ) -> Result<Vec<Ranked<I::On>>, Error>
+    where
+        P: Declares<Index, I>,
+    {
+        self.inner.search::<I>(terms, limit)
+    }
+
+    /// The disclosed rows that index `I` answers for `probe`, in entity order.
+    #[inline]
+    pub fn probe<I: WorthIndex<On: WorthEntity>>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<Index, I>,
+    {
+        self.inner.probe::<I>(probe)
+    }
+
+    /// The persistent name `entity` holds, if it is visible and named.
+    #[inline]
+    pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+        self.inner.name_of(entity)
+    }
+
+    /// What `name` names now, through splits, merges and retirement.
+    #[inline]
+    pub fn resolve_name(
+        &self,
+        name: EntityName,
+        selection: NameSelection<'_>,
+    ) -> Result<ResolvedName<EntityId>, Error> {
+        self.inner.resolve_name(name, selection)
+    }
+
+    /// Select a direct child by its role and complete typed label, then
+    /// resolve only that child's lineage. Reusing a label on another
+    /// branch of the split cannot change this selection.
+    #[inline]
+    pub fn resolve_side<S, D>(
+        &self,
+        name: EntityName,
+        role: S::Role,
+        side: &D,
+    ) -> Result<ResolvedName<EntityId>, Error>
+    where
+        S: SplitsWith<D>,
+        S::Target: WorthEntity,
+        D: WorthNameDiscriminator<Role = S::Role>,
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        self.inner.resolve_side::<S, D>(name, role, side)
+    }
+
+    /// The entity name `bytes` encode, if the reader may see it.
+    #[inline]
+    pub fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
+        self.inner.verify_name(bytes)
+    }
+}
+
+impl crate::read::PinnedCore {
+    fn read_across_main<T>(
+        &self,
+        read: impl FnOnce(&worth_relational::ReadView) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let pinned = self.pinned()?;
+        let fenced = pinned
+            .core
+            .open_view(self.branch(), pinned.reader, Some(self.commit()))?;
+        let fence = worth_home::ReleaseFence::Across(&fenced.view, crate::MAIN);
+        (pinned.core).release_after(fence, None, || read(&fenced.view))
+    }
+
+    pub(super) fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
+        self.with_row(id, |row| row.map(|row| row.decode()).transpose())
+    }
+
+    pub(super) fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
+        self.get(id)?.ok_or(Error::NotFound(id.id()))
+    }
+
+    pub(crate) fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
         self.with_row(id, |row| row.ok_or(Error::NotFound(id.id()))?.view())
     }
 
-    /// Row `id` field by field as disclosed.
     pub(crate) fn with_row<E: WorthEntity, T>(
         &self,
         id: EntityRef<E>,
@@ -73,34 +259,18 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Whether row `id` exists and is visible to the reader.
-    pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    pub(super) fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
         self.pinned()?.read(|view| Ok(view.exists(id.id())?))
     }
 
-    /// The newest stamp of row `id`, for an action's
-    /// [`crate::Draft::expect_stamp`]; `None`
-    /// when it is absent or invisible.
-    pub fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    pub(super) fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error> {
         self.pinned()?.read(|view| Ok(view.stamp(id.id())?))
     }
 
-    /// Aspect record `R` of row `entity` as the reader observes it; `None`
-    /// when the row holds no such aspect, [`Error::NotFound`] when the row
-    /// does not exist or is invisible to the reader.
-    pub fn aspect<R: WorthAspect>(
+    pub(super) fn aspect<R: WorthAspect>(
         &self,
         entity: EntityRef<R::Of>,
-    ) -> Result<Option<DisclosedEntity<R>>, Error>
-    where
-        P: Declares<Record, R>,
-    {
+    ) -> Result<Option<DisclosedEntity<R>>, Error> {
         let pinned = self.pinned()?;
         pinned.read(|view| {
             if !view.exists(entity.id())? {
@@ -113,18 +283,10 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Required producer `W`'s output on row `entity`, settled in the
-    /// commit the snapshot pinned; `None` before it first settles there.
-    /// [`Error::NotFound`] when the row does not exist or is invisible to
-    /// the reader, [`Error::Withheld`] when the output reads a field the
-    /// reader may not observe.
-    pub fn produced<W: WorthProducer, E: WorthEntity>(
+    pub(super) fn produced<W: WorthProducer, E: WorthEntity>(
         &self,
         entity: EntityRef<E>,
-    ) -> Result<Option<W::Output>, Error>
-    where
-        P: Declares<Producer, W> + Declares<Entity, E>,
-    {
+    ) -> Result<Option<W::Output>, Error> {
         let pinned = self.pinned()?;
         pinned.read(
             |view| match read_output(pinned, view, entity.id(), W::NAME)? {
@@ -134,49 +296,35 @@ impl<P> PinnedSnapshot<P> {
         )
     }
 
-    /// The first page of declared query `Q`.
-    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    pub(super) fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error> {
         let call = QueryCall::of(&self.pinned()?.core, query, Window::First)?;
         query::run(self.pinned()?, call)
     }
 
-    /// Return all disclosed matches in query order under one release fence.
-    pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    pub(super) fn query_all<Q: WorthQuery>(
+        &self,
+        query: Q,
+    ) -> Result<Vec<DisclosedEntity<Q::From>>, Error> {
         let pinned = self.pinned()?;
         let call = QueryCall::of(&pinned.core, query, Window::All)?;
         query::run(pinned, call).map(QueryPage::into_rows)
     }
 
-    /// The page of `query` after `cursor`, disclosed afresh: a grant
-    /// revoked since the previous page already applies.
-    pub fn query_after<Q: WorthQuery>(
+    pub(super) fn query_after<Q: WorthQuery>(
         &self,
         query: Q,
         cursor: &Cursor,
-    ) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    ) -> Result<QueryPage<Q::From>, Error> {
         let call = QueryCall::of(&self.pinned()?.core, query, Window::After(cursor))?;
         query::run(self.pinned()?, call)
     }
 
-    /// A smaller page in the declared order, capped at the query's page size.
-    pub fn query_limited<Q: WorthQuery>(
+    pub(super) fn query_limited<Q: WorthQuery>(
         &self,
         query: Q,
         after: Option<&Cursor>,
         limit: std::num::NonZeroUsize,
-    ) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    ) -> Result<QueryPage<Q::From>, Error> {
         let pinned = self.pinned()?;
         let window = after.map_or(Window::First, Window::After);
         let mut call = QueryCall::of(&pinned.core, query, window)?;
@@ -184,36 +332,26 @@ impl<P> PinnedSnapshot<P> {
         query::run(pinned, call)
     }
 
-    /// The `limit` best rows of BM25 index `I` for `terms`.
-    pub fn search<I: WorthIndex<On: WorthEntity>>(
+    pub(super) fn search<I: WorthIndex<On: WorthEntity>>(
         &self,
         terms: &[&str],
         limit: usize,
-    ) -> Result<Vec<Ranked<I::On>>, Error>
-    where
-        P: Declares<Index, I>,
-    {
+    ) -> Result<Vec<Ranked<I::On>>, Error> {
         query::search(self.pinned()?, I::INDEX.name(), terms, limit)
     }
 
-    /// The disclosed rows that index `I` answers for `probe`, in entity order.
-    pub fn probe<I: WorthIndex<On: WorthEntity>>(
+    pub(super) fn probe<I: WorthIndex<On: WorthEntity>>(
         &self,
         probe: &IndexProbe,
-    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
-    where
-        P: Declares<Index, I>,
-    {
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error> {
         disclose::probe(self.pinned()?, I::INDEX.name(), probe)
     }
 
-    /// The persistent name `entity` holds, if it is visible and named.
-    pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+    pub(super) fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.pinned()?.read(|view| Ok(view.name_of(entity)?))
     }
 
-    /// What `name` names now, through splits, merges and retirement.
-    pub fn resolve_name(
+    pub(super) fn resolve_name(
         &self,
         name: EntityName,
         selection: NameSelection<'_>,
@@ -222,10 +360,7 @@ impl<P> PinnedSnapshot<P> {
             .read(|view| Ok(view.resolve(name, selection)?))
     }
 
-    /// Select a direct child by its role and complete typed label, then
-    /// resolve only that child's lineage. Reusing a label on another
-    /// branch of the split cannot change this selection.
-    pub fn resolve_side<S, D>(
+    pub(super) fn resolve_side<S, D>(
         &self,
         name: EntityName,
         role: S::Role,
@@ -235,7 +370,6 @@ impl<P> PinnedSnapshot<P> {
         S: SplitsWith<D>,
         S::Target: WorthEntity,
         D: WorthNameDiscriminator<Role = S::Role>,
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
         let lowered = &self.pinned()?.core.lowered;
         let scheme = lowered.typed_scheme::<S>()?;
@@ -244,8 +378,7 @@ impl<P> PinnedSnapshot<P> {
         self.resolve_name(name, NameSelection::TypedSide(&label))
     }
 
-    /// The entity name `bytes` encode, if the reader may see it.
-    pub fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
+    pub(super) fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
         self.pinned()?.read(|view| Ok(view.verify_name(bytes)?))
     }
 }

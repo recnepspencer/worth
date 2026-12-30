@@ -31,6 +31,7 @@ pub trait WorthEffect: WorthBinaryValue + 'static {
 
 impl<P, A> Draft<'_, P, A> {
     /// Send a typed message with fields resolved by this draft.
+    #[inline]
     pub fn send_with_inputs<E: WorthEffect>(
         &mut self,
         message: &E,
@@ -40,18 +41,20 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Effect, E>,
     {
-        self.send_bounded(message, Some(max_sends), inputs)
+        self.inner.send_with_inputs::<E>(message, max_sends, inputs)
     }
 
     /// Enqueue a typed inline message through the ordinary effect fence.
+    #[inline]
     pub fn send<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error>
     where
         P: Declares<Effect, E>,
     {
-        self.send_bounded(message, None, Vec::new())
+        self.inner.send::<E>(message)
     }
 
     /// Enqueue a typed inline message with an explicit per-effect send cap.
+    #[inline]
     pub fn send_with_limit<E: WorthEffect>(
         &mut self,
         message: &E,
@@ -60,6 +63,29 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Effect, E>,
     {
+        self.inner.send_with_limit::<E>(message, max_sends)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    fn send_with_inputs<E: WorthEffect>(
+        &mut self,
+        message: &E,
+        max_sends: u32,
+        inputs: Vec<crate::EffectInput>,
+    ) -> Result<(), Error> {
+        self.send_bounded(message, Some(max_sends), inputs)
+    }
+
+    fn send<E: WorthEffect>(&mut self, message: &E) -> Result<(), Error> {
+        self.send_bounded(message, None, Vec::new())
+    }
+
+    fn send_with_limit<E: WorthEffect>(
+        &mut self,
+        message: &E,
+        max_sends: u32,
+    ) -> Result<(), Error> {
         self.send_bounded(message, Some(max_sends), Vec::new())
     }
 
@@ -68,10 +94,7 @@ impl<P, A> Draft<'_, P, A> {
         message: &E,
         max_sends: Option<u32>,
         inputs: Vec<crate::EffectInput>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Effect, E>,
-    {
+    ) -> Result<(), Error> {
         let bytes = InlineBytes::try_new(encode_column(message)?.into_vec())?;
         self.send_effect(EffectIntent {
             destination: E::DESTINATION,
@@ -86,7 +109,7 @@ impl<P, A> Draft<'_, P, A> {
     }
 }
 
-impl<P> crate::GovernanceTx<'_, P> {
+impl<P: worth_query_decl::WorthProgram> crate::GovernanceTx<'_, P> {
     /// Release a cancelled or refused operation's input custody.
     pub fn release_effect_inputs(&mut self, id: u64) -> Result<(), Error> {
         Ok(self.tx.release_effect_inputs(id)?)
@@ -175,8 +198,9 @@ pub struct HomeWorkerBuilder<'a, P> {
     collision: bool,
 }
 
-impl<P> Home<P> {
+impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// Configure a manual or single-threaded driver on this open Home.
+    #[inline]
     pub fn worker<'a>(&self) -> HomeWorkerBuilder<'a, P> {
         HomeWorkerBuilder {
             home: self.clone(),
@@ -194,7 +218,7 @@ impl<P> Home<P> {
     }
 }
 
-impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
+impl<'a, P: worth_query_decl::WorthProgram> HomeWorkerBuilder<'a, P> {
     fn route<E: WorthEffect>(&mut self) -> &mut Route {
         let route = self
             .router
@@ -293,7 +317,7 @@ impl<'a, P: 'static> HomeWorkerBuilder<'a, P> {
     }
 }
 
-impl<P: 'static> HomeWorkerBuilder<'static, P> {
+impl<P: worth_query_decl::WorthProgram> HomeWorkerBuilder<'static, P> {
     /// Start one joinable thread. Provider calls must use bounded I/O.
     pub fn spawn(self) -> Result<RunningHomeWorker, Error> {
         self.build()?.start()
@@ -305,8 +329,9 @@ pub struct HomeEffectLedger<'h> {
     core: &'h Core,
 }
 
-impl<P> Home<P> {
+impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// The home effect ledger, for the home's trusted effect driver.
+    #[inline]
     pub fn effects(&self) -> HomeEffectLedger<'_> {
         HomeEffectLedger { core: &self.core }
     }

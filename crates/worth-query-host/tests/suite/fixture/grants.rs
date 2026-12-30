@@ -12,7 +12,11 @@ use super::SCOPE;
 /// rows and on the main branch itself, with the branch lifecycle rights
 /// they go with there: a reader may enter and fork `MAIN`, a writer may
 /// also commit to it. Rights on the branch never stand in for the rows'.
-pub fn principal<P>(home: &Home<P>, name: &str, abilities: &[Ability]) -> EntityId {
+pub fn principal<P: worth_query_decl::WorthProgram>(
+    home: &Home<P>,
+    name: &str,
+    abilities: &[Ability],
+) -> EntityId {
     let who = home
         .governance()
         .register_principal(name.as_bytes())
@@ -53,7 +57,7 @@ fn on_branch(abilities: &[Ability]) -> Vec<Ability> {
 
 /// Registers `name` able to enter `MAIN` and nothing more: it holds no
 /// right on any row.
-pub fn entrant<P>(home: &Home<P>, name: &str) -> EntityId {
+pub fn entrant<P: worth_query_decl::WorthProgram>(home: &Home<P>, name: &str) -> EntityId {
     let who = home
         .governance()
         .register_principal(name.as_bytes())
@@ -69,7 +73,7 @@ pub fn entrant<P>(home: &Home<P>, name: &str) -> EntityId {
 
 /// Grants `who` `abilities` on `target` under the grant id `label`; on a
 /// branch, with the lifecycle rights they go with there ([`on_branch`]).
-pub fn grant<P>(
+pub fn grant<P: worth_query_decl::WorthProgram>(
     home: &Home<P>,
     (label, who): (&str, EntityId),
     abilities: &[Ability],
@@ -101,7 +105,7 @@ pub const VIEWER: &[Ability] = &[Ability::Read];
 /// Writes main's first rows while it is briefly open, then closes it again
 /// as its program declares: a policy asking for approvals admits merges
 /// only, so nothing else could put them there.
-pub fn seeded<P, R>(home: &Home<P>, seed: impl FnOnce() -> R) -> R {
+pub fn seeded<P: worth_query_decl::WorthProgram, R>(home: &Home<P>, seed: impl FnOnce() -> R) -> R {
     let declared = home
         .governance()
         .protection(MAIN)

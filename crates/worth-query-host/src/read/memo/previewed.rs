@@ -4,14 +4,14 @@
 //! trusted, so whatever moved in between is a miss.
 use std::sync::Arc;
 
-use worth_query_decl::{Declares, Producer, ProducerDecl, WorthProducer};
+use worth_query_decl::{ProducerDecl, WorthBinaryValue};
 use worth_relational::{ReadingKey, ReadsToCompare};
 
 use super::persisted::Slot;
-use super::{dependencies, Call, Confined, MemoDisclosure, Reading};
+use super::{dependencies, Call, Compute, MemoDisclosure, Reading};
 use crate::disclose::Pinned;
 use crate::memo::{Answer, Answers, Cached};
-use crate::read::PinnedSnapshot;
+use crate::read::PinnedCore;
 use crate::Error;
 
 /// A released preview's answer to `key` whose reads stand here unchanged,
@@ -63,22 +63,19 @@ impl Call {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
+impl PinnedCore {
     /// Answers `reading` on an unpublished head: from a committed memo or an
     /// earlier preview that its changes leave valid, else by running it. It
     /// writes nothing, advances no branch graph and joins no flight.
-    pub(super) fn produce_unpublished<W: WorthProducer, F: From<Error>, T>(
+    pub(super) fn produce_unpublished<O: WorthBinaryValue, F: From<Error>, T>(
         &self,
         (decl, identity): (ProducerDecl, [u8; 32]),
         reading: Reading<'_>,
-        produce: Option<impl FnOnce(&Confined<'_, P>) -> Result<W::Output, F>>,
+        produce: Option<&mut Compute<'_, O, F>>,
         call: &mut Call,
-        decode: impl Fn(&Cached) -> Result<T, Error>,
-        fresh: fn(W::Output) -> T,
-    ) -> Result<Option<T>, F>
-    where
-        P: Declares<Producer, W>,
-    {
+        decode: &dyn Fn(&Cached) -> Result<T, Error>,
+        fresh: fn(O) -> T,
+    ) -> Result<Option<T>, F> {
         let pinned = &self.pinned;
         let disclosure = MemoDisclosure::capture(pinned)?;
         let key = disclosure.key(identity);
@@ -113,7 +110,7 @@ impl<P> PinnedSnapshot<P> {
         let Some(produce) = produce else {
             return Ok(None);
         };
-        let (value, output) = self.compute::<W, _>(&disclosure, reading, produce, call)?;
+        let (value, output) = self.compute(decl, &disclosure, reading, produce, call)?;
         let evidence = call.evidence.get_mut();
         if reusable && pinned.records() && !evidence.incomplete {
             let from = (disclosure.commit(), None);

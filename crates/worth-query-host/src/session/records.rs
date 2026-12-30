@@ -24,10 +24,35 @@ impl<P> Session<P> {
     /// The keyed record of `R` under `key`, as the session observes it.
     /// [`Error::AccessDenied`] for an [owned](RecordAccess::Owned) record,
     /// before anything is read: only an action declaring it reads one.
+    #[inline]
     pub fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error>
     where
         P: Declares<Record, R>,
     {
+        self.inner.record::<R>(key)
+    }
+
+    /// Whether `digest` is spent in nonce space `space`, as of the home's
+    /// latest commit; an action spends one with
+    /// [`Draft::spend_nonce`](crate::Draft::spend_nonce).
+    #[inline]
+    pub fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+        self.inner.is_nonce_spent(space, digest)
+    }
+
+    /// Home entity `id` as the session observes it; [`Error::NotFound`]
+    /// when it does not exist.
+    #[inline]
+    pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.home_row::<E>(id)
+    }
+}
+
+impl crate::session::SessionCore {
+    fn record<R: WorthRecord>(&self, key: &[Value]) -> Result<Option<DisclosedEntity<R>>, Error> {
         if R::RECORD.access() == RecordAccess::Owned {
             return Err(Error::AccessDenied {
                 record: R::ROW_NAME,
@@ -51,10 +76,7 @@ impl<P> Session<P> {
         })
     }
 
-    /// Whether `digest` is spent in nonce space `space`, as of the home's
-    /// latest commit; an action spends one with
-    /// [`Draft::spend_nonce`](crate::Draft::spend_nonce).
-    pub fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
+    fn is_nonce_spent(&self, space: &str, digest: &[u8]) -> Result<bool, Error> {
         let opened = self.admit_home()?;
         let fence = ReleaseFence::Views(&[&opened.view]);
         self.core.release_after(fence, None, || {
@@ -62,12 +84,7 @@ impl<P> Session<P> {
         })
     }
 
-    /// Home entity `id` as the session observes it; [`Error::NotFound`]
-    /// when it does not exist.
-    pub fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    fn home_row<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<DisclosedEntity<E>, Error> {
         let home = self.core.lowered.home(E::ROW_NAME)?;
         let opened = self.admit_home()?;
         let fence = ReleaseFence::Views(&[&opened.view]);

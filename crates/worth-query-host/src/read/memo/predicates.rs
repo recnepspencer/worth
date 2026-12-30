@@ -28,6 +28,7 @@ pub(super) enum Probe<'a> {
 }
 
 impl<P> Confined<'_, P> {
+    #[inline]
     pub fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
         &self,
         probe: &IndexProbe,
@@ -35,6 +36,110 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Index, I>,
     {
+        self.inner.settled::<I>(probe)
+    }
+
+    #[inline]
+    pub fn pairs_of<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Left>,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.inner.pairs_of::<W>(end)
+    }
+
+    #[inline]
+    pub fn pairs_of_right<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Right>,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.inner.pairs_of_right::<W>(end)
+    }
+
+    #[inline]
+    pub fn pairs_of_within<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Left>,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.inner.pairs_of_within::<W>(end, clearance)
+    }
+
+    /// Canonical pairs with both ends in the same disclosed spatial
+    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
+    #[inline]
+    pub fn settled_pairs_in<W: WorthPairProducer>(
+        &self,
+        probe: &IndexProbe,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error>
+    where
+        P: Declares<PairProducer, W>,
+    {
+        self.inner.settled_pairs_in::<W>(probe, clearance)
+    }
+
+    /// The first page of a declared query. A row or relation reading
+    /// must opt in with [`Reading::with_queries`](super::Reading::with_queries).
+    #[inline]
+    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query::<Q>(query)
+    }
+
+    /// Continue the same disclosed query after its authenticated cursor.
+    /// All pages depend on the same predicate, including the final page.
+    #[inline]
+    pub fn query_after<Q: WorthQuery>(
+        &self,
+        query: Q,
+        cursor: &Cursor,
+    ) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query_after::<Q>(query, cursor)
+    }
+
+    /// Return all disclosed matches in query order under one release fence.
+    #[inline]
+    pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query_all::<Q>(query)
+    }
+
+    /// Probe with [`IndexProbe::overlapping`] or [`IndexProbe::overlapping_in`]. Returns the
+    /// same disclosed rows in entity order as [`crate::PinnedSnapshot::probe`].
+    #[inline]
+    pub fn probe<I: WorthIndex>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        P: Declares<Index, I>,
+        I::On: WorthEntity,
+    {
+        self.inner.probe::<I>(probe)
+    }
+}
+
+impl super::ConfinedCore<'_> {
+    fn settled<I: WorthIndex<On: worth_query_decl::WorthSettledRow>>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<SettledPage<I::On>, Error> {
         self.call.read(|| {
             self.admit_query(I::INDEX.on())?;
             let name = I::INDEX.name();
@@ -56,48 +161,34 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    pub fn pairs_of<W: WorthPairProducer>(
+    fn pairs_of<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
+    ) -> Result<SettledPage<W::Row>, Error> {
         self.paired::<W>(PairsOf::new::<W>(Side::Left, end.to_value()?, None))
     }
 
-    pub fn pairs_of_right<W: WorthPairProducer>(
+    fn pairs_of_right<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
+    ) -> Result<SettledPage<W::Row>, Error> {
         self.paired::<W>(PairsOf::new::<W>(Side::Right, end.to_value()?, None))
     }
 
-    pub fn pairs_of_within<W: WorthPairProducer>(
+    fn pairs_of_within<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,
         clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
+    ) -> Result<SettledPage<W::Row>, Error> {
         let end = end.to_value()?;
         self.paired::<W>(PairsOf::new::<W>(Side::Left, end, Some(clearance)))
     }
 
-    /// Canonical pairs with both ends in the same disclosed spatial
-    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
-    pub fn settled_pairs_in<W: WorthPairProducer>(
+    fn settled_pairs_in<W: WorthPairProducer>(
         &self,
         probe: &IndexProbe,
         clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
+    ) -> Result<SettledPage<W::Row>, Error> {
         self.call.read(|| {
             let name = W::PAIRS.left.name();
             let operands = super::record::spatial_operands(name, probe)?;
@@ -158,33 +249,19 @@ impl<P> Confined<'_, P> {
         }
     }
 
-    /// The first page of a declared query. A row or relation reading
-    /// must opt in with [`Reading::with_queries`](super::Reading::with_queries).
-    pub fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error> {
         self.run_query(query, Window::First)
     }
 
-    /// Continue the same disclosed query after its authenticated cursor.
-    /// All pages depend on the same predicate, including the final page.
-    pub fn query_after<Q: WorthQuery>(
+    fn query_after<Q: WorthQuery>(
         &self,
         query: Q,
         cursor: &Cursor,
-    ) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    ) -> Result<QueryPage<Q::From>, Error> {
         self.run_query(query, Window::After(cursor))
     }
 
-    /// Return all disclosed matches in query order under one release fence.
-    pub fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error> {
         self.run_query(query, Window::All).map(QueryPage::into_rows)
     }
 
@@ -225,14 +302,8 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    /// Probe with [`IndexProbe::overlapping`] or [`IndexProbe::overlapping_in`]. Returns the
-    /// same disclosed rows in entity order as [`crate::PinnedSnapshot::probe`].
-    pub fn probe<I: WorthIndex>(
-        &self,
-        probe: &IndexProbe,
-    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    fn probe<I: WorthIndex>(&self, probe: &IndexProbe) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
-        P: Declares<Index, I>,
         I::On: WorthEntity,
     {
         self.call.read(|| {

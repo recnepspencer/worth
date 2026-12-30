@@ -27,12 +27,15 @@ mod sealed {
     pub trait Source<P> {
         fn source(&self, key: Key) -> &PinnedSnapshot<P>;
     }
+
     impl<P> Source<P> for PinnedSnapshot<P> {
+        #[inline]
         fn source(&self, _: Key) -> &PinnedSnapshot<P> {
             self
         }
     }
     impl<P> Source<P> for PreviewSnapshot<'_, P> {
+        #[inline]
         fn source(&self, _: Key) -> &PinnedSnapshot<P> {
             self.settled
         }

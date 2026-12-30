@@ -72,7 +72,7 @@ pub trait AdmissionWorld {
 pub trait AdmissionPluginBench {
     /// The plugin's effect driver, reached as [`check_provider`] needs.
     type Provider: ProviderBench;
-    type Program: 'static;
+    type Program: worth_query_host::WorthProgram;
     type World: AdmissionWorld;
 
     fn provider(&self) -> &Self::Provider;

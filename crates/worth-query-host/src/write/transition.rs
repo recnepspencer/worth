@@ -22,11 +22,12 @@ impl<T: ?Sized> Reads<T> for Transition {}
 impl<T: ?Sized> Writes<T> for Transition {}
 impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
 
-impl<P> Home<P> {
+impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// Runs `migrate` as one program-transition commit on `branch` as
     /// `principal`. Refused unless the home was configured with
     /// [`HomeConfig::program_transitions`](crate::HomeConfig::program_transitions)
     /// and `principal` holds that ability on `branch`.
+    #[inline]
     pub fn with_program_transition<R>(
         &self,
         principal: EntityId,

@@ -25,7 +25,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 79] = [
+const CHECK_ONLY_UI_FILES: [&str; 80] = [
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
@@ -105,6 +105,7 @@ const CHECK_ONLY_UI_FILES: [&str; 79] = [
     "undeclared_rows.rs",
     "whole_read_of_a_gated_row.rs",
     "whole_table_rows.rs",
+    "whole_program_operations.rs",
 ];
 
 #[test]

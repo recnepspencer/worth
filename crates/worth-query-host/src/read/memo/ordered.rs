@@ -5,7 +5,7 @@ use std::sync::{Mutex, PoisonError};
 use worth_exec::{BatchRun, Work};
 use worth_query_decl::{Declares, Producer, WorthProducer};
 
-use super::{Confined, Error, Evidence, Inherited, PinnedSnapshot, Reading};
+use super::{Confined, Error, Evidence, Inherited, PinnedCore, Reading};
 use crate::memo::MemoStore;
 
 /// The first refusal in demand order. Without a position the batch itself
@@ -74,7 +74,7 @@ impl Evidence {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
+impl PinnedCore {
     /// One demand of a batch, on whichever worker runs it.
     fn settle_reading<W: WorthProducer>(
         &self,
@@ -82,19 +82,17 @@ impl<P> PinnedSnapshot<P> {
         inherited: Inherited,
         reading: Reading<'_>,
         slot: &Slot,
-        produce: impl FnOnce(&Confined<'_, P>) -> Result<W::Output, Error>,
-    ) -> Result<W::Output, Error>
-    where
-        P: Declares<Producer, W>,
-    {
+        produce: impl FnOnce(super::ConfinedCore<'_>) -> Result<W::Output, Error>,
+    ) -> Result<W::Output, Error> {
         let inherited = Inherited {
             dues: inherited.dues.start(&slot.run),
             ..inherited
         };
         let (answer, mut left) = self.demand::<W, Error>(inherited, false, reading, |confined| {
+            let call = confined.call;
             let output = produce(confined);
             // Another request may have the budget this one refused.
-            confined.call.evidence.borrow_mut().incomplete |= work.refused();
+            call.evidence.borrow_mut().incomplete |= work.refused();
             let output = output?;
             unstopped(work)?;
             Ok(output)
@@ -134,6 +132,7 @@ impl<P> Confined<'_, P> {
     /// Children may run in any order and more than once, so `produce` must
     /// depend on nothing but its arguments. The parent's `Confined` cannot
     /// cross to another worker.
+    #[inline]
     pub fn produce_ordered<'d, W, T>(
         &self,
         work: &Work,
@@ -146,6 +145,21 @@ impl<P> Confined<'_, P> {
         T: Sync,
         P: Declares<Producer, W>,
     {
+        self.inner
+            .produce_ordered::<W, T>(work, demands, &reading, &|inner, work, item| {
+                produce(&Confined::new(inner), work, item)
+            })
+    }
+}
+
+impl super::ConfinedCore<'_> {
+    fn produce_ordered<'d, W: WorthProducer<Output: Send>, T: Sync>(
+        &self,
+        work: &Work,
+        demands: &'d [T],
+        reading: &dyn Fn(&'d T) -> Reading<'d>,
+        produce: &(dyn Fn(super::ConfinedCore<'_>, &Work, &T) -> Result<W::Output, Error> + Sync),
+    ) -> Result<Vec<W::Output>, Error> {
         self.call.read(|| {
             // Read on the parent's thread, where an untracked read traps.
             let demands: Vec<_> = (demands.iter().enumerate())

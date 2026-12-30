@@ -31,9 +31,24 @@ pub struct WorkspaceGesture<P> {
     program: PhantomData<fn() -> P>,
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Opens a gesture over the session's branch.
+    #[inline]
     pub fn begin_gesture(&self) -> Result<WorkspaceGesture<P>, Error> {
+        let (parent, gesture) = self.inner.begin_gesture()?;
+        Ok(WorkspaceGesture {
+            core: self.inner.core.clone(),
+            parent,
+            gesture,
+            actor: self.reader(),
+            open: true,
+            program: PhantomData,
+        })
+    }
+}
+
+impl crate::session::SessionCore {
+    fn begin_gesture(&self) -> Result<(BranchId, BranchId), Error> {
         let parent = self.branch()?;
         may_land(&self.core, parent, self.reader())?;
         let gesture = self
@@ -49,14 +64,7 @@ impl<P> Session<P> {
                 },
             );
         }
-        Ok(WorkspaceGesture {
-            core: self.core.clone(),
-            parent,
-            gesture,
-            actor: self.reader(),
-            open: true,
-            program: PhantomData,
-        })
+        Ok((parent, gesture))
     }
 }
 
@@ -100,13 +108,19 @@ impl<P> WorkspaceGesture<P> {
 
     /// Lands every gesture change on the parent as one durable commit,
     /// carrying its account in that same commit.
-    pub fn adopt(self) -> Result<Receipt, Error> {
+    pub fn adopt(self) -> Result<Receipt, Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
         self.adopt_with_summary(String::new())
     }
 
     /// Adopt with a summary visible to every branch reader, even when
     /// the changed rows are hidden. Keep private row contents out of it.
-    pub fn adopt_with_summary(mut self, summary: impl Into<String>) -> Result<Receipt, Error> {
+    pub fn adopt_with_summary(mut self, summary: impl Into<String>) -> Result<Receipt, Error>
+    where
+        P: worth_query_decl::WorthProgram,
+    {
         let mut summary = Some(summary.into());
         may_land(&self.core, self.parent, self.actor)?;
         let actor = self.actor.principal();

@@ -19,12 +19,13 @@ pub struct RefTransaction<'s, P> {
     sharing: Vec<BranchId>,
 }
 
-impl<'s, P> SessionBranches<'s, P> {
+impl<'s, P: worth_query_decl::WorthProgram> SessionBranches<'s, P> {
     /// Capture this session's target and principal for one atomic publication.
     pub fn ref_transaction(&self) -> Result<RefTransaction<'s, P>, Error> {
         let target = self.session.branch()?;
         let refs = self
             .session
+            .inner
             .core
             .rel
             .ref_transaction(target, self.session.reader());
@@ -37,10 +38,10 @@ impl<'s, P> SessionBranches<'s, P> {
     }
 }
 
-impl<P> RefTransaction<'_, P> {
+impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     /// The captured destination, only for the same open of the home.
     pub fn target_in(&self, home: &crate::Home<P>) -> Option<BranchId> {
-        std::sync::Arc::ptr_eq(&home.core, &self.door.session.core).then_some(self.target)
+        std::sync::Arc::ptr_eq(&home.core, &self.door.session.inner.core).then_some(self.target)
     }
 
     /// Open a durable immutable branch under the program's name rules.
@@ -82,7 +83,7 @@ impl<P> RefTransaction<'_, P> {
     where
         P: Declares<Record, R>,
     {
-        if !std::sync::Arc::ptr_eq(&home.core, &self.door.session.core) {
+        if !std::sync::Arc::ptr_eq(&home.core, &self.door.session.inner.core) {
             return Err(Error::BranchName { exists: false });
         }
         let layout = home.core.lowered.home(R::ROW_NAME)?.clone();
@@ -169,7 +170,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             &self.door.core().review_work(),
         )?;
         super::review::review(
-            &self.door.session.core,
+            &self.door.session.inner.core,
             reader,
             &choices,
             Default::default(),
@@ -192,7 +193,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             self.refs
                 .review_merge(source, &review.choices, lander, &self.door.intent, &work)?;
         let next = super::review::review(
-            &self.door.session.core,
+            &self.door.session.inner.core,
             self.door.session.reader(),
             &review.choices,
             review.prerequisites(),
@@ -271,27 +272,21 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     }
 }
 
-impl<P> crate::Home<P> {
+impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
     /// Deletes exact `branch` as `session` on this open Home, failing if
     /// `session` belongs to another Home or lacks `Delete` on `branch`.
+    #[inline]
     pub fn delete_branch_by_id(
         &self,
         session: &crate::Session<P>,
         branch: BranchId,
     ) -> Result<Receipt, Error> {
-        if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
-            return Err(Error::BranchName { exists: false });
-        }
-        SessionBranches::new(session).require(branch, Ability::Delete)?;
-        Ok(self.core.rel.delete_branch(
-            branch,
-            Some(session.principal()),
-            worth_home::DeleteNote::Held,
-        )?)
+        self.core.delete_branch_by_id(&session.inner, branch)
     }
 
     /// Deletes exact `branch` as `session` on this open Home and updates
     /// permanent keyed record `R` under `key` in the same atomic WAL frame.
+    #[inline]
     pub fn delete_branch_with_record<R: WorthRecord<Expiry = Permanent>>(
         &self,
         session: &crate::Session<P>,
@@ -302,13 +297,42 @@ impl<P> crate::Home<P> {
     where
         P: Declares<Record, R>,
     {
-        if !std::sync::Arc::ptr_eq(&self.core, &session.core) {
+        self.core
+            .delete_branch_with_record::<R>(&session.inner, branch, key, update)
+    }
+}
+
+impl crate::home::Core {
+    fn delete_branch_by_id(
+        self: &std::sync::Arc<Self>,
+        session: &crate::session::SessionCore,
+        branch: BranchId,
+    ) -> Result<Receipt, Error> {
+        if !std::sync::Arc::ptr_eq(self, &session.core) {
             return Err(Error::BranchName { exists: false });
         }
-        SessionBranches::new(session).require(branch, Ability::Delete)?;
-        let layout = self.core.lowered.home(R::ROW_NAME)?.clone();
+        session.require_branch(branch, Ability::Delete)?;
+        Ok(self.rel.delete_branch(
+            branch,
+            Some(session.principal()),
+            worth_home::DeleteNote::Held,
+        )?)
+    }
+
+    fn delete_branch_with_record<R: WorthRecord<Expiry = Permanent>>(
+        self: &std::sync::Arc<Self>,
+        session: &crate::session::SessionCore,
+        branch: BranchId,
+        key: &[crate::Value],
+        update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
+    ) -> Result<Receipt, Error> {
+        if !std::sync::Arc::ptr_eq(self, &session.core) {
+            return Err(Error::BranchName { exists: false });
+        }
+        session.require_branch(branch, Ability::Delete)?;
+        let layout = self.lowered.home(R::ROW_NAME)?.clone();
         let hook = crate::home::governance_record_write(layout, key, move |cur, _| update(cur))?;
-        Ok(self.core.rel.delete_branch_with_writes(
+        Ok(self.rel.delete_branch_with_writes(
             branch,
             Some(session.principal()),
             worth_home::DeleteNote::Held,

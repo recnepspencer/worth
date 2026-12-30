@@ -22,7 +22,14 @@ pub struct Changes {
 impl<P> Session<P> {
     /// A change stream over the session's branch from its head now; it
     /// follows the session onto any branch it later stands on.
+    #[inline]
     pub fn changes(&self) -> Result<Changes, Error> {
+        self.inner.changes()
+    }
+}
+
+impl crate::session::SessionCore {
+    pub(crate) fn changes(&self) -> Result<Changes, Error> {
         let (branch, reader) = (self.branch()?, self.reader());
         self.core.require_open()?;
         let cursor = LiveCursor::open(&self.core, (branch, reader), self.standing())?;

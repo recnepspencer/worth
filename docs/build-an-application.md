@@ -3096,6 +3096,13 @@ running its action again.
 
 ## 8. Branch, explore, merge
 
+A generic helper that changes branches, replays commits, casts approvals,
+or administers a home needs `P: WorthProgram` on its `Session<P>` or
+`Home<P>`. Both `worth_query_decl` and `worth_query_host` export the trait.
+For example, `session.branches().lookup(name)` needs no program bound, while
+`session.branches().create(name)` does. The caller still needs the usual
+branch rights at runtime.
+
 ### Release a reviewed merge with a declared action
 
 1. Open a ref transaction on the durable target. Add the pin and conditional

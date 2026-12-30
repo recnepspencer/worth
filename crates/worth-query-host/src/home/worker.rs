@@ -58,7 +58,7 @@ pub struct HomeWorker<'a, P> {
     _schedules: Arc<ScheduleRegistry>,
 }
 
-impl<'a, P: 'static> HomeWorker<'a, P> {
+impl<'a, P: worth_query_decl::WorthProgram> HomeWorker<'a, P> {
     pub(crate) fn new(
         home: Home<P>,
         schedules: ScheduleRegistry,
@@ -161,7 +161,7 @@ impl<'a, P: 'static> HomeWorker<'a, P> {
     }
 }
 
-impl<P: 'static> HomeWorker<'static, P> {
+impl<P: worth_query_decl::WorthProgram> HomeWorker<'static, P> {
     pub(crate) fn start(mut self) -> Result<RunningHomeWorker, Error> {
         let interrupt = self.interrupt.clone();
         let stop = interrupt.clone();
