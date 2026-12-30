@@ -26,8 +26,12 @@ impl DerivedReads<'_, '_> {
         let Some(owner) = self.subject_discloser()? else {
             return Ok(false);
         };
+        // The immediate owner may itself be disclosed with a parent.
+        if entity == owner {
+            return Ok(true);
+        }
         let Some(child) = self.schema.classes().child(entity.table()) else {
-            return Ok(entity == owner);
+            return Ok(false);
         };
         Ok(child.owner == owner.table() && self.has_edge(entity, child.via, owner)?)
     }

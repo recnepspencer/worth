@@ -159,3 +159,17 @@ fn edge(kind: u32, fields: &StoredCell) -> Option<Edge> {
         _ => None,
     }
 }
+
+/// Resolve a changed payload through its row's endpoint aspect.
+pub(super) fn row_edge(
+    schema: &crate::Schema,
+    rows: &mut Draft,
+    row: EntityId,
+) -> Result<Option<Edge>, Error> {
+    for (&aspect, &kind) in schema.identified_by_aspect() {
+        if schema.aspect(aspect)?.table() == row.table() {
+            return holding(rows, Followed { kind, aspect, row });
+        }
+    }
+    Ok(None)
+}

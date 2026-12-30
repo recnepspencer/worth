@@ -210,12 +210,10 @@ fn a_class_and_its_derived_fields_assemble() {
 }
 
 #[test]
-fn assembly_refuses_a_class_the_spine_cannot_hold() {
-    refused_as(
-        &[Account::ENTITY, SubAccount::ENTITY, Entry::ENTITY],
-        "formula.entry",
-        "an owner is disclosed with no other entity",
-    );
+fn nested_children_assemble_under_one_root() {
+    const PARTS: ProgramParts =
+        ProgramParts::new().entities(&[Account::ENTITY, SubAccount::ENTITY, Entry::ENTITY]);
+    ProgramDecl::assemble("formula.nested", 1, &PARTS).unwrap();
 }
 
 #[test]

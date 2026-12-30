@@ -132,6 +132,20 @@ impl DisclosedWith {
     }
 }
 
+/// Compare the encoded value, never the address of the derive's encoder.
+#[derive(Clone, Copy, Debug)]
+struct FrozenWhen {
+    field: u16,
+    encode: fn() -> Result<worth_value::Value, Error>,
+}
+
+impl PartialEq for FrozenWhen {
+    fn eq(&self, other: &Self) -> bool {
+        self.field == other.field && (self.encode)() == (other.encode)()
+    }
+}
+impl Eq for FrozenWhen {}
+
 /// The declaration of one entity table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EntityDecl {
@@ -148,6 +162,7 @@ pub struct EntityDecl {
     witnessed: bool,
     isolated: bool,
     disclosed: Option<DisclosedWith>,
+    freeze: Option<FrozenWhen>,
     principal: bool,
 }
 
@@ -184,6 +199,7 @@ impl EntityDecl {
             witnessed: false,
             isolated: false,
             disclosed: None,
+            freeze: None,
             principal: false,
         }
     }
@@ -233,6 +249,23 @@ impl EntityDecl {
 
     pub const fn disclosure_owner(&self) -> Option<DisclosedWith> {
         self.disclosed
+    }
+
+    #[doc(hidden)]
+    pub const fn __frozen_when(
+        mut self,
+        field: u16,
+        encode: fn() -> Result<worth_value::Value, Error>,
+    ) -> Self {
+        self.freeze = Some(FrozenWhen { field, encode });
+        self
+    }
+
+    /// State field and canonical enum column that freeze this class.
+    pub fn frozen_when(&self) -> Result<Option<(usize, worth_value::Value)>, Error> {
+        self.freeze
+            .map(|rule| Ok((usize::from(rule.field), (rule.encode)()?)))
+            .transpose()
     }
 
     /// Every entity reference a row holds names a row of its own disclosure

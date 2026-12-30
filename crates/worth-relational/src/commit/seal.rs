@@ -212,6 +212,7 @@ pub(crate) fn seal(
     {
         return Err(Error::EffectPosture { branch: tx.branch });
     }
+    tx.check_frozen(&writes)?;
     tx.retain_references(blobs, &writes, &home)?;
     let gesture = tx.gesture_evidence(settled.as_ref())?;
     let (state, report, settled, materialized) = match settled {
