@@ -10,12 +10,16 @@ use worth_query_host::{Acted, HomeBuilder, IndexProbe, Run, Value};
 #[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
 pub struct Note;
 
+#[derive(WorthSchema)]
+#[worth(relation = "rigging.anchor", from = Frame, to = Stud, on_delete = block)]
+pub struct Anchor;
+
 #[derive(WorthManagedIndex)]
 #[worth(index = "rigging.lengths", on = Peg, ordered(length))]
 pub struct Lengths;
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.annotate", writes(Frame, Member, Note))]
+#[worth(action = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
 pub struct Annotate {}
 
 #[derive(WorthProducer)]
@@ -28,7 +32,7 @@ worth_program! {
     pub struct Authored;
     name: "rigging.authored",
     entities: [Frame, Member, Stud, Peg],
-    relations: [Note],
+    relations: [Note, Anchor],
     indexes: [Lengths],
     actions: [Annotate],
     producers: [Layout, Raise],
@@ -41,7 +45,7 @@ worth_program! {
     pub struct Refined;
     name: "rigging.refined",
     entities: [Frame, Member, Stud, Peg],
-    relations: [Note],
+    relations: [Note, Anchor],
     indexes: [Lengths],
     actions: [Annotate],
     producers: [Layout, Lift],
@@ -82,7 +86,7 @@ worth_program! {
     pub struct Scouted;
     name: "rigging.scouted",
     entities: [Frame, Member, Stud, Peg, Tag],
-    relations: [Note],
+    relations: [Note, Anchor],
     indexes: [Lengths, Sizes],
     actions: [Annotate],
     producers: [Scout, ScoutedLayout, LateRaise],
@@ -95,7 +99,7 @@ worth_program! {
     pub struct ScoutedRefined;
     name: "rigging.scouted_refined",
     entities: [Frame, Member, Stud, Peg, Tag],
-    relations: [Note],
+    relations: [Note, Anchor],
     indexes: [Lengths, Sizes],
     actions: [Annotate],
     producers: [Scout, ScoutedLayout, LateLift],
@@ -109,6 +113,7 @@ enum Change {
     Retire,
     Revive,
     Move,
+    MoveUnnamed { block: bool },
     ScoutedMove,
 }
 
@@ -135,6 +140,16 @@ fn a_stage_footprint_preserves_the_link_across_a_retired_name_miss() {
 #[test]
 fn an_empty_earlier_probe_can_fill_before_the_linked_stud_leaves() {
     authored(Change::Move);
+}
+
+#[test]
+fn an_unnamed_stud_keeps_its_id_and_note_across_a_probe_miss() {
+    authored(Change::MoveUnnamed { block: false });
+}
+
+#[test]
+fn an_unnamed_stud_with_a_blocking_link_can_return_after_a_probe_miss() {
+    authored(Change::MoveUnnamed { block: true });
 }
 
 #[test]
@@ -218,6 +233,7 @@ where
         + Declares<Entity, Stud>
         + Declares<Action, Annotate>
         + Declares<Relation, Note>
+        + Declares<Relation, Anchor>
         + Declares<Producer, L>
         + Declares<Producer, W>
         + Declares<Query, Studs>
@@ -242,7 +258,7 @@ where
                         r.resolve_name(*peg.get().unwrap(), NameSelection::Exact)?,
                         ResolvedName::Exact(_)
                     ),
-                    Change::Move => {
+                    Change::Move | Change::MoveUnnamed { .. } => {
                         let at = r.field(id, Member::BIAS)?;
                         has_peg(r, frame, at)?
                     }
@@ -272,7 +288,9 @@ where
                 } else {
                     match (change, r.field(*stud.get().unwrap(), Stud::LENGTH)?) {
                         (Change::Retire, 2) | (Change::Revive, 1) => "n:3!",
-                        (Change::Move | Change::ScoutedMove, 2) => "n:4=n0",
+                        (Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove, 2) => {
+                            "n:4=n0"
+                        }
                         _ => "n:3=n0",
                     }
                 };
@@ -288,6 +306,8 @@ where
         .0;
     let who = principal(&home, "rigger", OWNER);
     let s = home.session(who).unwrap();
+    let unnamed = matches!(change, Change::MoveUnnamed { .. });
+    let block = matches!(change, Change::MoveUnnamed { block: true });
     let ((frame, first, second), _) = s
         .act::<Annotate, _>(Run::Fresh, who, None, |d| {
             let frame = d.insert(Frame { revision: 0 })?;
@@ -303,7 +323,7 @@ where
             Ok((
                 frame,
                 d.insert(member(0, "t:1=t0"))?,
-                d.insert(member(1, "s:3=s0"))?,
+                d.insert(member(1, if unnamed { "s:3" } else { "s:3=s0" }))?,
             ))
         })
         .and_then(Acted::executed)
@@ -312,13 +332,20 @@ where
     let studs = pin.query(Studs).unwrap();
     trigger.set(studs.rows()[0].id().unwrap()).unwrap();
     let linked = studs.rows()[1].id().unwrap();
+    assert_eq!(pin.name_of(linked.id()).unwrap().is_none(), unnamed);
     let n = pin.query(Pegs).unwrap().rows()[0].id().unwrap();
     name.set(pin.name_of(n.id()).unwrap().unwrap()).unwrap();
     // Subscribe the peg writer to t, so the layout change wakes it.
     s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
         d.set(first, Member::PEGS, text("watch"))?;
-        if matches!(change, Change::Move | Change::ScoutedMove) {
+        if matches!(
+            change,
+            Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove
+        ) {
             d.set(second, Member::BIAS, 3)?;
+        }
+        if block {
+            d.relate::<Anchor>(frame, linked)?;
         }
         d.relate::<Note>(frame, linked)
     })
@@ -361,4 +388,15 @@ where
         .id()
         .unwrap();
     assert_eq!((restored, links()), (linked, vec![linked]));
+    if block {
+        let pin = s.pin().unwrap();
+        let anchors = pin.neighbors::<Anchor>(frame, 2).unwrap();
+        assert_eq!(
+            anchors
+                .rows()
+                .map(|row| row.id().unwrap())
+                .collect::<Vec<_>>(),
+            [linked]
+        );
+    }
 }

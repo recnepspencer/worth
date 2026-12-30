@@ -5,6 +5,7 @@ use super::boundary::Boundary;
 use super::names::{continues, held, Departing, Pool};
 use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
+use crate::kernel::record_departure;
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
@@ -266,6 +267,11 @@ impl Pending {
         let rank = source(tx, child)?
             .and_then(|s| s.rank)
             .map_or(0, |r| r.rank);
+        // A reservation writes draft ownership before its name settles.
+        // Only the opening slot or a live name can supply a prior.
+        let at = writer.with_item(child);
+        let has_live_name = held(tx, child)?.is_some();
+        let was_committed = tx.rows.get_committed(&at)?.is_some();
         self.outputs.insert(writer.aspect());
         let pool = self.pools.entry(key).or_default();
         pool.reservations.release(child, subject)?;
@@ -280,14 +286,12 @@ impl Pending {
             pool.plans.remove(&subject);
         }
         pool.ranks.insert(subject, rank);
-        // Carry may have named a deferred row at an earlier boundary.
-        // A tentative reservation alone has no name to consume or retire.
-        if held(tx, child)?.is_some() {
+        if record_departure(has_live_name, was_committed) {
             (pool.departing.entry(local).or_default()).insert(subject, child);
         }
         self.erasing.insert(child);
         self.unclaimed.insert(child, Vec::new());
-        tx.rows.delete(writer.with_item(child))
+        tx.rows.delete(at)
     }
 
     /// Sweep authored links only for final departures. Keep reclaimable
