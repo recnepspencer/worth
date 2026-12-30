@@ -8,7 +8,7 @@ const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
 
 /// `numerator / denominator` rounded to the nearest integer, ties to even.
 /// `denominator` must be positive.
-pub(crate) fn div_half_even(numerator: i128, denominator: i128) -> Result<i128, MathError> {
+pub(super) fn div_half_even(numerator: i128, denominator: i128) -> Result<i128, MathError> {
     let quotient = numerator
         .checked_div_euclid(denominator)
         .ok_or(MathError::Overflow)?;

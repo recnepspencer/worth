@@ -51,10 +51,10 @@ mod var;
 mod worker;
 
 pub use math::{
-    compute_monte_carlo_var, convert_fx, decode_slice, encode_slice, mark_to_market, simulate_var,
-    verify_var_result, AdmissionError, Bps, Cents, CovarianceMatrix, Currency, ExposureVector,
-    FactorSensitivity, FxMicros, FxRate, Lots, MathError, Money, VarInput, VarResult,
-    VarScenarioSlice, VarSpec, VarSummary, MAX_BUCKETS, MAX_FACTORS, MAX_PATHS, SLICE_BYTES,
+    compute_monte_carlo_var, convert_fx, mark_to_market, simulate_var, verify_var_result,
+    AdmissionError, Bps, Cents, CovarianceMatrix, Currency, ExposureVector, FactorSensitivity,
+    FxMicros, FxRate, Lots, MathError, Money, VarInput, VarResult, VarScenarioSlice, VarSpec,
+    VarSummary, MAX_BUCKETS, MAX_FACTORS, MAX_PATHS,
 };
 
 pub use close::{

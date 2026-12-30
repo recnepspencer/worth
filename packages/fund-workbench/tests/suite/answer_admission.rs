@@ -4,12 +4,11 @@ use std::convert::Infallible;
 use std::error::Error;
 
 use fund_workbench::{
-    encode_slice, simulate_var, verify_var_result, AdmissionError, MathError, VarInput, VarResult,
+    simulate_var, verify_var_result, AdmissionError, MathError, VarInput, VarResult,
     VarScenarioSlice, VarSpec,
 };
 
 use super::books::{one_factor, three_factor_spec, Outcome};
-use super::slice_frames::fnv1a;
 
 /// 2,000 paths in 30 buckets of 66 or 67, so the 99% rank (1,980) is inside
 /// bucket 29 and the tail is bounded, not known.
@@ -43,10 +42,7 @@ fn forged_slice(
     forged(|answer| {
         if let Some(slice) = answer.slices.get_mut(bucket) {
             edit(slice);
-            let frame = encode_slice(slice);
-            if let Some((body, _)) = frame.split_last_chunk::<8>() {
-                slice.digest = fnv1a(body);
-            }
+            slice.digest = slice.computed_digest();
         }
     })
 }

@@ -281,6 +281,10 @@ fn close_signed_period(
     assert!(matches!(display.accept(offer)?, Accepted::Shown));
     let head = display.shown().ok_or("no head")?.head();
     let key = RunKey::unbounded([5; 32]);
+    assert!(matches!(
+        s.act_reviewed::<RecordRiskSignoff, _>(head, key, signoff.id(), None, |_| Ok(())),
+        Err(Error::Unsupported { .. })
+    ));
     sign(s, head, key, signoff)?.executed()?;
     assert!(matches!(
         sign(s, head, key, signoff)?,

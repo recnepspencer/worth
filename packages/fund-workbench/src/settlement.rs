@@ -72,6 +72,7 @@ pub struct Trade {
     pub desk: EntityRef<DeskAccount>,
     pub rank: u64,
     pub ticket: u64,
+    /// Hundredths of the desk's base currency, including for yen desks.
     pub value_cents: i64,
     pub allocation: Allocation,
     /// Maturity in days and moneyness in percent.

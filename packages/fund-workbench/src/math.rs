@@ -19,5 +19,4 @@ pub use monte_carlo::{
     compute_monte_carlo_var, simulate_var, ExposureVector, FactorSensitivity, VarInput, VarResult,
     VarSpec, VarSummary, MAX_PATHS,
 };
-pub(crate) use number::div_half_even;
-pub use slices::{decode_slice, encode_slice, VarScenarioSlice, MAX_BUCKETS, SLICE_BYTES};
+pub use slices::{VarScenarioSlice, MAX_BUCKETS};

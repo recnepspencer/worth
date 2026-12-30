@@ -1,7 +1,8 @@
 //! A fund directory contains aggregate and leaf desks. An allocation reached
 //! through both subfunds contributes twice to the parent's gross allocation.
 use crate::{
-    Desk, DeskAccount, DeskNav, Fund, FundProgram, LotKey, RiskRefusal, Trade, TradeOrder,
+    convert_fx, Cents, Currency, Desk, DeskAccount, DeskNav, Fund, FundProgram, FxMicros, FxRate,
+    LotKey, Money, RiskRefusal, Trade, TradeOrder,
 };
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
@@ -169,6 +170,8 @@ pub struct Payments;
 #[worth(entity = "fund.dealer_quote", disclosed_with = DeskAccount)]
 pub struct DealerQuote {
     pub desk: EntityRef<DeskAccount>,
+    /// Base currency of the desk (EUR, GBP, CHF, JPY or USD).
+    /// Rates quote USD per major unit. A yen desk must net to whole yen.
     pub currency: Label<64>,
     pub fx_micros: i64,
     #[worth(sensitive)]
@@ -216,8 +219,9 @@ pub struct MarkedNav {
     evaluation = fresh,
     question = EntityRef<DealerQuote>,
     output = i64,
-    reads(DealerQuote::FX_MICROS),
-    memo(DealerQuote::FX_MICROS),
+    reads(DealerQuote::{DESK, CURRENCY, FX_MICROS}),
+    labels(DealerQuote::CURRENCY),
+    reductions(DeskNav),
     refusal = RiskRefusal
 )]
 pub struct FxBandQuestion;
@@ -227,10 +231,9 @@ pub struct FxBandQuestion;
     evaluation = fresh,
     question = EntityRef<DealerQuote>,
     output = MarkedNav,
-    reads(DealerQuote::{DESK, EXPIRES_AT}),
+    reads(DealerQuote::EXPIRES_AT),
     labels(DealerQuote::CURRENCY),
     uses(FxBandQuestion),
-    reductions(DeskNav),
     refusal = RiskRefusal
 )]
 pub struct DeskMarkToMarketQuestion;
@@ -270,6 +273,30 @@ fn accepted<T>(a: Answer<T, RiskRefusal>) -> Result<T, Demanded<RiskRefusal>> {
     }
 }
 
+fn desk_mark(hundredths: i128, base: &str, micros: i64) -> Result<i64, RiskRefusal> {
+    let currency = match base {
+        "EUR" => Currency::Eur,
+        "GBP" => Currency::Gbp,
+        "CHF" => Currency::Chf,
+        "JPY" => Currency::Jpy,
+        "USD" => Currency::Usd,
+        _ => return Err(RiskRefusal::Invalid),
+    };
+    // The ledger always stores hundredths. Money takes whole yen.
+    // Refuse fractional yen instead of silently rounding the principal.
+    let scale = 10_i128.pow(2 - currency.minor_digits());
+    if hundredths % scale != 0 {
+        return Err(RiskRefusal::Invalid);
+    }
+    let amount = Cents(i64::try_from(hundredths / scale).map_err(|_| RiskRefusal::Overflow)?);
+    let rate = FxMicros::new(micros)
+        .and_then(|rate| FxRate::new(currency, Currency::Usd, rate))
+        .map_err(|_| RiskRefusal::Invalid)?;
+    let converted =
+        convert_fx(Money { amount, currency }, rate).map_err(|_| RiskRefusal::Overflow)?;
+    Ok(converted.amount.0)
+}
+
 pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
     builder
         .produce::<Counterparties>(|r, c| {
@@ -298,25 +325,22 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 .field(*q, DealerQuote::FX_MICROS)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
-            if fx <= 0 {
-                return Err(Refused(RiskRefusal::Invalid));
-            }
-            Ok(fx / 1000)
-        })
-        .recipe::<DeskMarkToMarketQuestion>(|r, q| {
-            let band = accepted(r.ask::<FxBandQuestion>(q)?)?;
             let desk = r
                 .field(*q, DealerQuote::DESK)?
                 .present()
                 .ok_or(Refused(RiskRefusal::Missing))?;
+            let base = r
+                .field(*q, DealerQuote::CURRENCY)?
+                .present()
+                .ok_or(Refused(RiskRefusal::Missing))?;
             let nav = amount(r.reduced::<DeskNav>(&GroupRef::new(desk, (desk,)))?)?;
-            let result = nav
-                .checked_mul(i128::from(band))
-                .ok_or(Refused(RiskRefusal::Overflow))?;
-            let result = crate::math::div_half_even(result, 1000)
-                .map_err(|_| Refused(RiskRefusal::Overflow))?;
+            // The band consists of all rates yielding the same USD cent.
+            // Convert the exact aggregate once, before the memo cutoff.
+            desk_mark(nav, base.as_str(), fx).map_err(Refused)
+        })
+        .recipe::<DeskMarkToMarketQuestion>(|r, q| {
             Ok(MarkedNav {
-                cents: i64::try_from(result).map_err(|_| Refused(RiskRefusal::Overflow))?,
+                cents: accepted(r.ask::<FxBandQuestion>(q)?)?,
                 expires_at: r
                     .field(*q, DealerQuote::EXPIRES_AT)?
                     .present()

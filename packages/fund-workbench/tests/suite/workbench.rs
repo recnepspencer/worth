@@ -571,3 +571,66 @@ fn cancellation_restores_lot_and_rebooking_changes_the_partition() -> Result {
     );
     Ok(())
 }
+
+#[test]
+fn desk_marks_preserve_every_rate_digit_until_the_final_cent() -> Result {
+    let home = open(&RamDisk::new())?;
+    let s = user(&home, "lead", true)?;
+    let m = market(&s)?;
+    let trade = order(&s, m.desk, 1, 100_000_000)?;
+    let q = quote(&s, &m)?;
+    // Desk balances are in hundredths. 1,000,000 hundredths of a yen
+    // is 10,000 yen, worth $66.56 at $0.006656 per yen.
+    let mut marks = Vec::new();
+    for (currency, nav, micros) in [
+        ("EUR", 100_000_000, 1_234_567),
+        ("EUR", 100_000_000, 1_234_568),
+        ("JPY", 1_000_000, 6_656),
+        ("GBP", 1_000_000, 999),
+        ("EUR", 5, 500_000),
+        ("EUR", -7, 500_000),
+    ] {
+        stage_trade(&s, trade, nav)?.adopt()?;
+        s.act::<Allocate, _>(Run::Fresh, q.id(), None, |d| {
+            d.set(q, DealerQuote::CURRENCY, Label::new(currency)?)?;
+            d.set(q, DealerQuote::FX_MICROS, micros)
+        })?
+        .executed()?;
+        let answer = s
+            .compute_job(budget(), CancellationSource::new().token())?
+            .run(|job| home.memo_writer().ask::<DeskMarkToMarketQuestion>(job, &q))?
+            .0;
+        let Answer::Answered(mark) = answer else {
+            return Err("missing desk mark".into());
+        };
+        marks.push(mark.cents);
+    }
+    assert_eq!(marks, [123_456_700, 123_456_800, 6_656, 999, 2, -4]);
+    Ok(())
+}
+
+#[test]
+fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
+    let home = open(&RamDisk::new())?;
+    let s = user(&home, "lead", true)?;
+    let m = market(&s)?;
+    let q = quote(&s, &m)?;
+    s.act::<Allocate, _>(Run::Fresh, q.id(), None, |d| {
+        d.set(q, DealerQuote::CURRENCY, Label::new("JPY")?)?;
+        d.set(q, DealerQuote::FX_MICROS, 6_656)
+    })?
+    .executed()?;
+    let mark = || -> Result<_> {
+        Ok(s.compute_job(budget(), CancellationSource::new().token())?
+            .run(|job| home.memo_writer().ask::<DeskMarkToMarketQuestion>(job, &q))?
+            .0)
+    };
+    order(&s, m.desk, 1, 50)?;
+    assert_eq!(mark()?, Answer::Declined(RiskRefusal::Invalid));
+    order(&s, m.desk, 2, 50)?;
+    assert!(matches!(
+        mark()?,
+        Answer::Answered(MarkedNav { cents: 1, .. })
+    ));
+    Ok(())
+}

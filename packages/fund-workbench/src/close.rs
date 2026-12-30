@@ -8,8 +8,8 @@ use crate::{
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder,
-    ReviewedHead, Run, RunKey, Session,
+    Acted, ActionPlan, AnswerRejection, ChargedBytes, Demanded::Refused, Derivation, Error,
+    HomeBuilder, ReviewedHead, Run, RunKey, Session,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -100,7 +100,9 @@ pub struct RiskSignoff {
 pub struct RequestSignoff {}
 #[derive(WorthAction)]
 #[worth(action = "fund.record_signoff", basis = reviewed, writes(RiskSignoff))]
-pub struct RecordRiskSignoff {}
+pub struct RecordRiskSignoff {
+    pub signoff: EntityRef<RiskSignoff>,
+}
 
 #[derive(WorthSchema)]
 #[worth(entity = "fund.close_case")]
@@ -248,16 +250,25 @@ pub fn sign(
     key: RunKey,
     signoff: EntityRef<RiskSignoff>,
 ) -> Result<Acted<()>, Error> {
-    s.act_reviewed::<RecordRiskSignoff, _>(head, key, signoff.id(), None, |d| {
-        let period = d.field(signoff, RiskSignoff::PERIOD)?.ok_or_else(blocked)?;
-        let p = d.row(period)?;
-        if p.state != PeriodState::Open {
-            return Err(blocked());
-        }
-        d.rely_on(p.run)?;
-        d.rely_on_valid(p.quote)?;
-        d.answer(signoff, true)
-    })
+    let request = Derivation::application(RecordRiskSignoff::ACTION.name())
+        .fixed(&signoff.id().to_le_bytes())
+        .finish();
+    s.act_reviewed::<RecordRiskSignoff, _>(
+        head,
+        key.with_request(request),
+        signoff.id(),
+        None,
+        |d| {
+            let period = d.field(signoff, RiskSignoff::PERIOD)?.ok_or_else(blocked)?;
+            let p = d.row(period)?;
+            if p.state != PeriodState::Open {
+                return Err(blocked());
+            }
+            d.rely_on(p.run)?;
+            d.rely_on_valid(p.quote)?;
+            d.answer(signoff, true)
+        },
+    )
 }
 
 pub fn close_period(
