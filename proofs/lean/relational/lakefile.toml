@@ -1,6 +1,6 @@
 name = "relational"
 version = "0.1.0"
-defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "GroupSubjects"]
+defaultTargets = ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "GroupSubjects", "Reduction"]
 
 [[lean_lib]]
 name = "CommitExactness"
@@ -94,3 +94,6 @@ name = "Reach"
 
 [[lean_lib]]
 name = "GroupSubjects"
+
+[[lean_lib]]
+name = "Reduction"

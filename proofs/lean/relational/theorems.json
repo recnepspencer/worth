@@ -1,11 +1,16 @@
 {
-  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "GroupSubjects"],
+  "imports": ["CommitExactness", "PersistentNaming", "TreeDiff", "EntityBundle", "FieldMerge", "FieldMergeClock", "RestampNonInterference", "TypedSplit", "GroupTree", "GroupSum", "GroupPin", "GroupVectors", "GroupFloor", "Environment", "CrissCross", "IndexFeed", "TextCorpus", "TextRanking", "IndexVectors", "FootprintDag", "Refined", "SpatialPartition", "SpatialGrid", "Discovery", "ScopedFootprint", "RegionCover", "TopologicalRank", "SettlementPlan", "ReferenceAdmission", "Reach", "GroupSubjects", "Reduction"],
   "theorems": [
     {"name":"GroupSubjects.occupancy_step_eq_cold","type":"open GroupSubjects in ∀ kept gone fresh : List Nat, step (kept ++ gone).length gone.length fresh.length = (kept ++ fresh).length"},
     {"name":"GroupSubjects.move_touches_two","type":"open GroupSubjects in ∀ old next : Nat, old ≠ next → touches old next = [old,next] ∧ (touches old next).length ≤ 2"},
     {"name":"GroupSubjects.retire_retracts_all","type":"open GroupSubjects in ∀ (n : Nat) (rows : List Nat), settle n n 0 rows = []"},
     {"name":"GroupSubjects.swap_continuous","type":"open GroupSubjects in ∀ prior added life : Nat, prior > 0 → epoch prior prior added life = life"},
     {"name":"GroupSubjects.group_vectors","type":"open GroupSubjects in [observe 0 0 1,observe 1 1 1,observe 1 0 1,observe 2 1 0,observe 1 1 0] = group_subject_vector"},
+    {"name": "Reduction.reduce_shape_independent", "type": "open Reduction in ∀ {S : Type} [Lawful S] (t u : Tree S), t.entries = u.entries → t.summary = u.summary"},
+    {"name": "Reduction.reduce_edit_eq_cold", "type": "open Reduction in ∀ {S : Type} [Lawful S] (t : Tree S) (es : List (Edit S)), (es.foldl Tree.write t).summary = foldLeaves (es.foldl applyEdit t.entries)"},
+    {"name": "Reduction.order_total", "type": "open Reduction in ∀ a b : Member, before a b ∨ before b a ∨ a = b"},
+    {"name": "Reduction.absorbing_signed_sum_not_assoc", "type": "open Reduction in ¬ (∀ a b c, naiveAbsorbingAdd (naiveAbsorbingAdd a b) c = naiveAbsorbingAdd a (naiveAbsorbingAdd b c))"},
+    {"name": "Reduction.vectors", "type": "open Reduction in (edits.foldl Tree.write (.leaf [])).summary = reduction_vector ∧ [maxSigned,1,-1] ++ (wideAdd (wideAdd (some maxSigned) (some 1)) (some (-1))).toList = signed_vector"},
     {"name": "ReferenceAdmission.closed", "type": "open ReferenceAdmission in ∀ d : Descriptor, accepts d = true ↔ ¬ escape d"},
     {"name": "ReferenceAdmission.union_table", "type": "open ReferenceAdmission in (flags.flatMap fun x => flags.map fun y => code (union x y)) = unionVector"},
     {"name": "ReferenceAdmission.admissions", "type": "open ReferenceAdmission in [accepts (imported true .label), accepts (imported true .opaque), accepts (imported false .scalar), accepts (imported true .unbound), accepts (imported true (.sequence true .scalar)), accepts (imported true (.sequence false .scalar))] = admissionVector"},

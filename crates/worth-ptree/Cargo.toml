@@ -12,6 +12,7 @@ test = false
 
 [dependencies]
 worth-id.workspace = true
+worth-value.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

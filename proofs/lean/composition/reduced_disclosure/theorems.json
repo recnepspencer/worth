@@ -1,0 +1,8 @@
+{
+  "imports": ["ReducedDisclosure"],
+  "theorems": [
+    {"name": "ReducedDisclosure.undisclosed_is_rights_only", "type": "open ReducedDisclosure Reduction in ∀ {S : Type} [Lawful S] (w v : World S), w.rights = v.rights → (release w).1.isNone = (release v).1.isNone"},
+    {"name": "ReducedDisclosure.hidden_operands_noninterference", "type": "open ReducedDisclosure Reduction in ∀ {S : Type} [Lawful S] (w v : World S), agreeOnDisclosed w v → (release w).1 = (release v).1 ∧ (release w).2 = (release v).2"},
+    {"name": "ReducedDisclosure.vectors", "type": "open ReducedDisclosure in observe true true false [] ++ observe true true false [7] ++ observe true true false [2,4,5] ++ observe true true false [99] ++ observe false true true [7] ++ observe true false true [7] ++ observe true true true [] ++ observe true true true [2,4,5] = undisclosed_vector"}
+  ]
+}
