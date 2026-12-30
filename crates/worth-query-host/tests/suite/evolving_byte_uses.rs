@@ -11,6 +11,8 @@
 #[test]
 fn byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build() {
     let cases = trybuild::TestCases::new();
+    cases.pass("tests/suite/ui/reduce_latest_movement.rs");
+    cases.compile_fail("tests/suite/ui/summary_past_wire_bound.rs");
     cases.pass("tests/suite/ui/byte_uses_of_a_canonical_field.rs");
     cases.pass("tests/suite/ui/pinned_loan.rs");
     cases.pass("tests/suite/ui/display_turn.rs");

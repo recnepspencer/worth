@@ -12,6 +12,7 @@ mod suite {
     mod clock;
     mod column_law;
     mod decode_budget;
+    mod exact_sum;
     mod fingerprint_folds;
     mod footprint;
     mod footprint_coalescing;

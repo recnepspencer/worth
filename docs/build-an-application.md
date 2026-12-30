@@ -2969,6 +2969,17 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   Read current state separately. Branch policy determines durability.
   A fresh action that wrote nothing returns `Stamp::ZERO`.
 
+### Define an ordered summary
+
+Use `worth_query_decl::WorthSummary` for a total, associative fold in key
+order. Provide an identity and 3 to 16 samples that cover extremes and ties.
+`validate_summary::<S>()` checks both identities, every sample triple and
+the declared payload bound of at most 1,024 bytes. `ExactSum<Unit>::of(i64)`
+counts members and accumulates in `i128`. Give each unit a distinct
+`WorthBinaryValue` fingerprint so stored sums cannot change units. Its `total()` returns `None` only
+when the count exceeds `u64::MAX`. In a `Reduced<S>` fold, an undisclosed
+operand withholds the entire answer.
+
 ### Read an account's pocket in cents
 
 For a bank program with an `Account` owner, put `Allocation` in the program's

@@ -12,6 +12,7 @@ mod suite {
     mod cold_reads;
     mod edit_batch;
     mod flush;
+    mod folded;
     mod intervals;
     mod load_faults;
     mod node_decode;

@@ -34,6 +34,7 @@ mod diff;
 mod edit;
 mod error;
 mod flush;
+mod folded;
 mod interval;
 mod iter;
 mod kernel;
@@ -49,6 +50,7 @@ mod tree;
 
 pub use edit::Edit;
 pub use error::Error;
+pub use folded::Folded;
 pub use interval::{Interval, IntervalEdit, IntervalIndex, IntervalSummary};
 pub use iter::Iter;
 pub use node::{Child, Link, Node, NodeBody, NodeId};

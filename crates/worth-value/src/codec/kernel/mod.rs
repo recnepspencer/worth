@@ -16,6 +16,7 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+#[cfg(verus_keep_ghost)]
 #[macro_use]
 #[path = "../../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;

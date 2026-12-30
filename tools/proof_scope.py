@@ -19,7 +19,9 @@ A proof runs when its inputs change:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
   own directory, composition source directories and `tools/lean/`. Changes to
   the merge review or its replay also select the merge_candidate contract.
-  Changes to memo selection recording or replay select HostSoundness;
+  Changes to memo selection recording or replay select HostSoundness.
+  Summary and tree rebuild inputs select relational reduction proofs,
+  and the disclosure decision selects its composition;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`. Split restoration also selects its model and kernel
   when the Rust projection or decision changes;
@@ -355,6 +357,13 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     lean = [project for project in projects
             if every_project or touches(changed, [f"{LEAN_ROOT}{project}/"])]
     if "relational" not in lean and touches(changed, (
+        "crates/worth-ptree/src/summary.rs",
+        "crates/worth-ptree/src/node.rs",
+        "crates/worth-ptree/src/rebalance.rs",
+        "crates/worth-query-decl/src/summary.rs",
+        "crates/worth-ptree/src/folded.rs",
+        "crates/worth-value/src/summary.rs",
+        "crates/worth-value/src/summary/exact_sum/",
         "crates/worth-macros/src/key.rs",
         "crates/worth-query-decl/src/key.rs",
         "crates/worth-query-decl/src/pending.rs",
@@ -362,6 +371,9 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
         "crates/worth-relational/src/commit/emissions/links.rs",
     )):
         lean.append("relational")
+    if ("composition/reduced_disclosure" not in lean
+            and "crates/worth-value/src/summary/reduced.rs" in changed):
+        lean.append("composition/reduced_disclosure")
     if touches(changed, MEMO_SELECTION_INPUTS) and "HostSoundness" not in lean:
         lean.append("HostSoundness")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:
@@ -376,6 +388,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     lean.sort()
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items() if every_kernel or touches(changed, read)]
+    if "exact_sum" not in verus and "crates/worth-value/src/summary.rs" in changed:
+        verus.append("exact_sum")
     claimed = {p.relative_to(ROOT).as_posix() for claims in QUINT_TRACKS.values() for p in track_files(claims)}
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)

@@ -3,7 +3,7 @@
 //! Every check-only `compile_fail` UI fixture lives in one `trybuild::TestCases`
 //! without `.pass()` entries, so `trybuild` runs a single parallel
 //! `cargo check --bins --keep-going` pass instead of dozens of serialized
-//! manifests and full `cargo build` passes. The three post-monomorphization
+//! manifests and full `cargo build` passes. The post-monomorphization
 //! `const assert!` fixtures stay in `evolving_byte_uses`, where a building
 //! control forces `cargo build`.
 
@@ -22,7 +22,9 @@ use std::path::Path;
 
 const SHARED_HELPER_UI_FILES: [&str; 1] = ["draft_group_read.rs"];
 
-const BUILD_UI_FILES: [&str; 6] = [
+const BUILD_UI_FILES: [&str; 8] = [
+    "summary_past_wire_bound.rs",
+    "reduce_latest_movement.rs",
     "byte_uses_of_a_canonical_field.rs",
     "pinned_loan.rs",
     "display_turn.rs",
@@ -31,7 +33,8 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 125] = [
+const CHECK_ONLY_UI_FILES: [&str; 126] = [
+    "summary_without_eq.rs",
     "reference_gate_changed_scope.rs",
     "name_in_key.rs",
     "bare_name_field.rs",
