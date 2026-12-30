@@ -1,6 +1,6 @@
 //! All reads use the offered snapshot, including the disclosure fence after IO.
 use super::matches_part;
-use crate::job::PERMIT;
+use crate::record::answer_permit;
 use crate::{family::content, kernel, Error, FamilyManifest, JobAnswered, PartIdentity};
 use std::ops::RangeBounds;
 use worth_query_decl::{
@@ -222,7 +222,9 @@ where
     R: FamilyAnswer,
     R::Part: FamilyPart<Slot = Option<BlobField<T>>, Payload = T, Permit = JobAnswered>,
     T: WorthBinaryValue + FieldType,
-    P: Declares<Entity, R::Part> + Declares<Entity, R>,
+    P: Declares<worth_query_decl::Record, crate::JobRun>
+        + Declares<Entity, R::Part>
+        + Declares<Entity, R>,
     A: Writes<R::Part>,
 {
     let manifest = admitted(draft.answer_family(owner)?, true).map_err(|_| Error::PartsMismatch)?;
@@ -230,12 +232,13 @@ where
     if !kernel::merge_coordinates(&coordinates, &coordinates) {
         return Err(Error::PartsMismatch);
     }
+    let permit = answer_permit()?;
     for (key, coordinate) in keys.iter().zip(coordinates) {
         manifest
             .entries()
             .binary_search_by_key(&coordinate, |p| p.key)
             .map_err(|_| Error::PartsMismatch)?;
-        draft.release_output_part::<R::Part, T>(&PERMIT, owner, *key)?;
+        draft.release_output_part::<R::Part, T>(&permit, owner, *key)?;
     }
     Ok(())
 }

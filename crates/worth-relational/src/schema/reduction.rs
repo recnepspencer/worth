@@ -14,8 +14,8 @@ use worth_value::{
     decode_admitted, encode_column, DecodeBudget, Value, WorthBinaryValue, WorthSummary,
 };
 
-pub(crate) type Group = (EntityId, i64);
-pub(crate) type Contribution = ((EntityId, i64, EntityId), i64);
+pub(crate) type Group = (EntityId, Vec<u8>);
+pub(crate) type Contribution = ((EntityId, Vec<u8>, EntityId), i64);
 pub(crate) type GroupEdit = (Option<Contribution>, Option<Contribution>);
 pub(crate) type Total = (u64, i128);
 type Root = (TreeWire<Vec<u8>>, TreeWire<Vec<u8>>);
@@ -62,19 +62,20 @@ impl ReductionPlan {
     pub(crate) fn prefix(&self) -> usize {
         1usize.saturating_add(self.keys).saturating_add(self.order)
     }
-    pub(crate) fn signed_sources(&self) -> Result<[SchemaAspectId; 3], Error> {
-        match self.sources.as_slice() {
-            &[a, b, c]
-                if self.signed
-                    && self.keys == 1
-                    && self.order == 0
-                    && a != b
-                    && a != c
-                    && b != c =>
-            {
-                Ok([a, b, c])
-            }
-            _ => Err(Error::Schema("expected a signed bucket reduction")),
+    pub(crate) fn signed_sources(&self) -> Result<&[SchemaAspectId], Error> {
+        if self.signed
+            && (1..=4).contains(&self.keys)
+            && self.order == 0
+            && self.sources.len() == self.keys + 2
+            && self
+                .sources
+                .iter()
+                .enumerate()
+                .all(|(i, source)| !self.sources.iter().take(i).any(|prior| prior == source))
+        {
+            Ok(&self.sources)
+        } else {
+            Err(Error::Schema("expected a signed bucket reduction"))
         }
     }
     pub(crate) fn address(&self, fields: &[Value]) -> Result<(EntityId, Vec<u8>), Error> {
@@ -236,7 +237,7 @@ pub(crate) trait Index: Send + Sync {
     fn wire(&self, out: &mut Outgoing<'_>) -> Result<Root, Error>;
     fn apply(&self, plan: &ReductionPlan, changes: Rows<'_>) -> Result<Arc<dyn Index>, Error>;
     fn staged(&self, changes: Vec<GroupEdit>) -> Result<Arc<dyn Index>, Error>;
-    fn total(&self, group: Group) -> Result<Total, Error>;
+    fn total(&self, group: &Group) -> Result<Total, Error>;
     fn read(&self, owner: EntityId, key: &[u8]) -> Result<Vec<u8>, Error>;
     fn deadline(
         &self,
@@ -326,35 +327,26 @@ impl<R: ReductionSource> Index for Tree<R> {
         self.edited(removes, self.1.edit_batch(timers)?)
     }
     fn staged(&self, changes: Vec<GroupEdit>) -> Result<Arc<dyn Index>, Error> {
-        let member = |(owner, bucket, id)| {
-            Ok::<_, Error>(Member(
-                owner,
-                key_bytes(&[Value::Int(bucket)])?,
-                Vec::new(),
-                id,
-            ))
-        };
+        let member = |(owner, key, id)| Member(owner, key, Vec::new(), id);
         let mut edits = Vec::new();
         for (old, new) in changes {
             if let Some((key, _)) = old
-                && !new.is_some_and(|(next, _)| next == key)
+                && !new.as_ref().is_some_and(|(next, _)| next == &key)
             {
-                edits.push(Edit::Remove(member(key)?));
+                edits.push(Edit::Remove(member(key)));
             }
             if let Some((key, amount)) = new {
                 edits.push(Edit::Put(
-                    member(key)?,
+                    member(key),
                     Leaf(R::leaf(&[Value::Int(amount)])?),
                 ));
             }
         }
         self.edited(edits, self.1.clone())
     }
-    fn total(&self, (owner, bucket): Group) -> Result<Total, Error> {
+    fn total(&self, (owner, key): &Group) -> Result<Total, Error> {
         let pair = R::SIGNED.ok_or(Error::Schema("not a signed reduction"))?;
-        let result = self
-            .0
-            .range_summary(range(owner, &key_bytes(&[Value::Int(bucket)])?))?;
+        let result = self.0.range_summary(range(*owner, key))?;
         pair(&result.value().0).ok_or(Error::AggregateOverflow)
     }
     fn read(&self, owner: EntityId, key: &[u8]) -> Result<Vec<u8>, Error> {

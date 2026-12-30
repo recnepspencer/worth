@@ -90,8 +90,8 @@ pub use ingress::{
     Dedupe, WebhookAdmission, WebhookConfig, WebhookMount, WebhookReceipt, WorthWebhookIngress,
 };
 pub use job::{
-    AdmissionMode, FamilyLimits, JobAnswered, JobAuthority, JobLimits, JobOptions, JobProgress,
-    StagingPolicy, ValueOf, WorthJob, MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
+    AdmissionMode, FamilyLimits, JobAuthority, JobLimits, JobOptions, JobProgress, StagingPolicy,
+    ValueOf, WorthJob, MAX_COMPLETION_BYTES, MAX_JOB_TIMEOUT, MAX_UPLOAD_BYTES,
 };
 pub use lease::{JobLeaseToken, SignedJobLease};
 pub use outbound::{OutboundSigner, OutboundWebhooks, SignedWebhook, EFFECT_HEADER};
@@ -113,3 +113,4 @@ pub use wire::{
     EventId, ProviderId, Signature, SignatureVersion, Signatures, WebhookHeaders, DEFAULT_MAX_BODY,
     DEFAULT_REPLAY_WINDOW, MAX_WEBHOOK_BODY,
 };
+pub use worth_query_decl::JobAnswered;

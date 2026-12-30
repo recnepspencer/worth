@@ -30,11 +30,11 @@ impl Schema {
 
     /// Every reduction source is a scalar on a co-disclosed child.
     /// Check its policy at the owner before even probing an empty bucket.
-    pub(crate) fn observes_sources(
+    pub(crate) fn observes_sources<'a>(
         &self,
         rights: &Disclosure<'_>,
         owner: RowRef,
-        sources: &[SchemaAspectId],
+        sources: impl IntoIterator<Item = &'a SchemaAspectId>,
     ) -> Result<bool, Error> {
         for &source in sources {
             let access = rights.row(owner, &self.aspect(source)?.shape())?;
@@ -118,7 +118,11 @@ pub(super) fn bind_floors(catalog: &mut Catalog) -> Result<(), Error> {
             .get(&aspect)
             .ok_or(Error::Schema("expected a signed reduction"))?
             .signed_sources()?;
-        if output.policies() != [worth_authz::FieldPolicy::Open; 3] {
+        if output
+            .policies()
+            .iter()
+            .any(|p| *p != worth_authz::FieldPolicy::Open)
+        {
             return Err(Error::Schema("floor requires open inputs"));
         }
         if rule.table != output.table()

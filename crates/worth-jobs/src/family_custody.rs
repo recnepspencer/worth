@@ -1,6 +1,6 @@
 //! One publisher for direct and staged families. Resolve the whole custody
 //! set in the admitting transaction, using only the question's layout.
-use crate::job::PERMIT;
+use crate::record::answer_permit;
 use crate::supply::SupplyFamily;
 use crate::uploads::{JobBlob, JobBlobs};
 use crate::{
@@ -171,8 +171,11 @@ impl JobBlobs {
         value: &ValueOf<J>,
     ) -> Result<(), Error>
     where
-        P: Declares<Entity, J::Answer> + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
+        P: crate::JobProgram
+            + Declares<Entity, J::Answer>
+            + Declares<Entity, <J::Answer as FamilyAnswer>::Part>,
     {
+        let permit = answer_permit()?;
         let pairs = self.spend(handles)?;
         let layout = <J::Answer as FamilyAnswer>::layout(&open.decode_question()?)?;
         let expected = layout
@@ -184,7 +187,7 @@ impl JobBlobs {
         let (mut attached, mut exact) = (0, true);
         for ((part, ticket), at) in pairs.into_iter().zip(layout) {
             let row = draft
-                .supply_part::<<J::Answer as FamilyAnswer>::Part>(&PERMIT, &mut open, at, ticket)?;
+                .supply_part::<<J::Answer as FamilyAnswer>::Part>(&permit, &mut open, at, ticket)?;
             exact &= matches_part(&row, owner, &part);
             attached += 1;
         }
@@ -192,7 +195,7 @@ impl JobBlobs {
             return Err(Error::PartsMismatch);
         }
         let directory = InlineBytes::try_new(encode_column(&manifest)?.into_vec())?;
-        Ok(draft.supply_answer(&PERMIT, open, value, directory)?)
+        Ok(draft.supply_answer(&permit, open, value, directory)?)
     }
 }
 

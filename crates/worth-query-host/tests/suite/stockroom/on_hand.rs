@@ -145,7 +145,7 @@ pub struct Decision {
 pub struct Expensive;
 type Cost = Reduced<ExactSum<i64>>;
 #[derive(WorthProducer)]
-#[worth(producer="stock.cost",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),reductions(StockValue),output=Cost)]
+#[worth(producer="stock.cost",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
 #[derive(WorthAction)]
@@ -157,7 +157,7 @@ pub struct Post {}
 
 worth_query_decl::worth_part! {
     pub struct Totals;
-    reductions:[OnHand,StockValue,Last,ReceiptCost,Adjustments,Reserved],
+    reductions:[OnHand,StockValue,Last,ReceiptCost,Adjustments,Reserved,ByReceipt],
 }
 worth_program! {
     pub struct Inventory;
@@ -750,5 +750,35 @@ fn a_cold_group_skips_expired_deadlines_and_drops_departed_members() -> Result<(
         assert_eq!(display.accept(offer)?, Accepted::Shown);
         assert_eq!(display.next_wake()?, Some(Timestamp::from_unix_micros(end)));
     }
+    Ok(())
+}
+
+#[derive(WorthGroup)]
+#[worth(group="stock.receipts",groups(Movement by (Movement::BIN, Movement::POSTED)))]
+pub struct Receipts;
+#[derive(WorthReduction)]
+#[worth(reduction="stock.by_receipt",group=Receipts,leaf(Movement::DELTA),summary=ExactSum<Units>)]
+pub struct ByReceipt;
+
+#[test]
+fn a_draft_reads_the_entire_tuple_before_and_after_a_move() -> Result<(), Error> {
+    let home = open(&RamDisk::new(), 1)?;
+    let (s, owner) = setup(&home)?;
+    let row = insert(&s, owner, 9, 5)?;
+    insert(&s, owner, 10, 11)?;
+    let from = Receipts::of(owner, (7, 9));
+    let to = Receipts::of(owner, (7, 10));
+    s.act::<Post, _>(Run::Fresh, s.principal(), None, |d| {
+        assert_eq!(d.reduced::<ByReceipt>(&from)?, (1, 5));
+        d.set(row, Movement::POSTED, 10)?;
+        assert_eq!(d.reduced::<ByReceipt>(&from)?, (0, 0));
+        assert_eq!(d.reduced::<ByReceipt>(&to)?, (2, 16));
+        Ok(())
+    })?
+    .executed()?;
+    let Reduced::Complete(summary) = s.pin()?.reduced::<ByReceipt>(&to)? else {
+        panic!("owner lost the group")
+    };
+    assert_eq!(summary.total(), Some((2, 16)));
     Ok(())
 }

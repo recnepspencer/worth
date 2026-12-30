@@ -9,7 +9,8 @@ from worth_app_guard.source import ATTRIBUTE, Finding
 
 DERIVE = re.compile(r"#\s*\[\s*derive\s*\(([^)]*)\)\s*\]")
 STRUCT = re.compile(r"\s*(?:pub(?:\s*\([^)]*\))?\s+)?struct\s+(\w+)[^{;(]*\{")
-OWNER = re.compile(r"\bdisclosed_with\s*=\s*(\w+)")
+ANSWER = re.compile(r"\banswers\s*=")
+OWNER = re.compile(r"\b(?:part_of|disclosed_with)\s*=\s*((?:::)?\w+(?:\s*::\s*\w+)*)")
 VIA = re.compile(r"\bvia\s*=\s*(\w+)")
 FIELD = re.compile(r"(?s)^((?:#\s*\[.*?\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?(\w+)\s*:\s*(.*)$")
 
@@ -31,6 +32,8 @@ def check(app: App):
             block = max(s.code.rfind(c, 0, d.start()) for c in ";{}") + 1
             header = s.code[block:open_]
             owner, via = OWNER.search(header), VIA.search(header)
+            answer = ANSWER.search(header)
+            owner_type = re.sub(r"\s+", "", owner[1]) if owner else None
             offset = open_ + 1
             for field in split_top(s.code[open_ + 1:matching(s.code, open_)]):
                 at = s.code.index(field, offset)
@@ -41,8 +44,10 @@ def check(app: App):
                 attrs, name, ty = parts.groups()
                 if re.search(r"\b(?:link|weak_ref)\s*=", attrs):
                     continue
-                if owner and (name == via[1] if via else
-                              re.fullmatch(r"(?:\w+::)*EntityRef\s*<\s*" + owner[1] + r"\s*>", ty)):
+                direct = re.fullmatch(r"(?:::)?(?:\w+::)*EntityRef<(.+)>", re.sub(r"\s+", "", ty))
+                if answer and direct and not re.search(r"\b(?:answer|evidence)\b", attrs):
+                    continue
+                if owner and (name == via[1] if via else direct and direct[1] == owner_type):
                     continue
                 yield Finding(s.path, s.line(at + parts.start(2)),
                               f"`{item.group(1)}.{parts.group(2)}: {' '.join(parts.group(3).split())}` "

@@ -191,7 +191,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     })});
     let check_memo = attrs.has("memo").then(|| {
         let name = &input.ident;
-        quote! { const _: () = assert!(<#name as ::worth_query_decl::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field is missing from reads(...)"); }
+        quote! { const _: () = ::core::assert!(<#name as ::worth_query_decl::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field is missing from reads(...)"); }
     });
     if let Some(entry) = attrs.take("memo")? {
         let fields = entry.names()?;

@@ -62,7 +62,7 @@ LOCAL = {
 }
 
 
-def entrances(item):
+def entrances(item, application):
     """Narrow common method names by the call shapes at their owners."""
     for c in getattr(item, "calls", ()):
         if c.name == "subscribe" and (len(c.args) == 2 or c.receiver == "rel" or "Home" in c.path):
@@ -70,6 +70,13 @@ def entrances(item):
         if c.name == "landed" and c.kind == "fn" and len(c.args) == 4:
             yield "landed"
         if c.name == "report" and c.args:
+            # Session::report(sequence, value) is a public facade. Keep
+            # the internal call shapes and all frozen identifiers covered.
+            if application and (
+                (c.kind == "method" and len(c.args) == 2)
+                or (c.path[-2:] == ("Session", "report") and len(c.args) == 3)
+            ):
+                continue
             yield "report"
         if c.name == "observed" and c.kind == "method" and len(c.args) == 1:
             yield "observed"
@@ -106,7 +113,7 @@ def each_entry(u):
         qual = "::".join((*item.module, getattr(item, "qual", item.name)))
         for line in range(item.line, item.end_line + 1):
             items[line] = qual
-        for name in entrances(item):
+        for name in entrances(item, u.rel.startswith("packages/")):
             if name not in watched:
                 yield (u.rel, qual, name), u.where(item.line)
 

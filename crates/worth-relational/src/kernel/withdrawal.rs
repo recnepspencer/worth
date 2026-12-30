@@ -137,7 +137,7 @@ verus_fn! {
 
 verus_items! {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-    pub(crate) enum TransferStep { Keep, Wait, Replace, Refuse }
+    pub(crate) enum TransferStep { Keep, Wait, Reserve, Replace, Refuse }
 }
 
 verus_fn! {
@@ -146,12 +146,19 @@ verus_fn! {
     /// Until the pool closes for good, the row can move to a fresh holder.
     /// A parent that leaves after that close has no such round, so the
     /// settlement must refuse and never keep the old lineage.
-    pub(crate) fn transfer_step(running: bool, settled: bool, parent_departing: bool)
+    /// Predicting which parents a rewrite needs before renewing births
+    /// must follow the very same released slots as the rewrite itself.
+    pub(crate) fn transfer_step<T: Sized>(running: bool, settled: bool, parent_departing: bool,
+                                          reclaiming: bool, local: T, frontier: &mut Vec<T>)
         -> (step: TransferStep);
     ensures {
+        final(frontier)@ == if parent_departing && !running && !settled {
+            old(frontier)@.push(local)
+        } else { old(frontier)@ },
         step == TransferStep::Keep <==> !parent_departing,
         step == TransferStep::Wait <==> parent_departing && running,
-        step == TransferStep::Replace <==> parent_departing && !running && !settled,
+        step == TransferStep::Reserve <==> parent_departing && !running && !settled && reclaiming,
+        step == TransferStep::Replace <==> parent_departing && !running && !settled && !reclaiming,
         step == TransferStep::Refuse <==> parent_departing && !running && settled,
     }
     body {
@@ -162,7 +169,8 @@ verus_fn! {
         } else if settled {
             TransferStep::Refuse
         } else {
-            TransferStep::Replace
+            frontier.push(local);
+            if reclaiming { TransferStep::Reserve } else { TransferStep::Replace }
         }
     }
 }

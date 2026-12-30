@@ -16,7 +16,7 @@ import re
 from worth_app_guard.app import App
 from worth_app_guard.source import Finding
 
-INTERNAL = re.compile(r"\b(__(?:(?:private|derived|Derived)\w*|(?:KeyRecord|Emission)\b))")
+INTERNAL = re.compile(r"\b(__(?:(?:private|derived|Derived)\w*|(?:KeyRecord|Emission|LinkField|LowerRow|unbound|Used|UsedQuestion)\b))")
 
 
 def check(app: App):

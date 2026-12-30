@@ -216,6 +216,18 @@ is a compile error that says which one to add.
 | `rank`, `owner` | `reads.rank()`, `reads.earlier().subjects()` |
 | `includes(Set)` | `reads.scoped::<Set>()` |
 
+For a group or component output, pass its address by reference to
+`reads.output::<P>(&address)` or `reads.earlier().output::<P>(&address)`.
+A recipe can resolve `reads.component_of::<Bundle>(member)?` and pass
+the disclosed address to `reads.produced::<P, _>(&address)` or
+`reads.check::<P>(&address)`. The recipe tracks membership changes even
+when no output exists yet. Declare `uses(P)` for the output.
+
+A recipe can combine `memo(E::FIELD)` with `reductions(R)`. The reduction
+tracks its own key, order and leaf columns. The field list still limits
+direct reads. For an open, unordered signed sum, `draft.reduced::<R>(&group)`
+includes staged edits and accepts the group's full one- to four-column key.
+
 A helper takes a named set, so it compiles once and cannot read more when
 its caller declares more. The caller includes the set and lends its reads.
 
@@ -331,7 +343,7 @@ let lot = session.pin()?.check::<CheckLot>(&ByLot::of(room, (7,)))?;
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
 evidence, which `pin.produced::<CheckCount>(room)?` returns. Return
 `Err(reason.into())` only to refuse the commit. `pin.check` takes the check's
-own subject, an entity or a group, and any other does not compile. A verdict
+own entity, group or component subject. Other subjects fail to compile. A verdict
 the reader may not see is `NotRun`. Combine several with
 `CheckVerdict::worst_of`, which answers `NotRun` for no checks at all. Only
 disclosed `Proved` evidence can supply a pass.

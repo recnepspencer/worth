@@ -137,7 +137,7 @@ pub(crate) fn declaration(
         };
         impl ::worth_query_decl::FamilyPart for #ident {
             type Owner = #owner;
-            type Permit = ::worth_jobs::JobAnswered;
+            type Permit = ::worth_query_decl::JobAnswered;
             type Key = (#(#key_types),*);
             type Metadata = (#(#metadata,)*);
             type Payload = #body;

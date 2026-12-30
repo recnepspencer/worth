@@ -55,7 +55,8 @@ mod verus_macros;
 
 mod answer;
 pub use answer::{
-    AnswerOrigin, ByJob, Computed, EvidenceRef, Person, QuestionOf, RefusalOf, WorthAnswer,
+    AnswerOrigin, ByJob, Computed, EvidenceRef, JobAnswered, Person, QuestionOf, RefusalOf,
+    WorthAnswer,
 };
 mod decl;
 mod error;
@@ -87,7 +88,7 @@ mod verdict;
 pub use verdict::{CheckVerdict, Verdict};
 mod reduction;
 pub use decl::ReductionDecl;
-pub use program::SubjectRef;
+pub use program::{SubjectAddress, SubjectRef};
 pub use reduction::{ReductionLeaf, ReductionRegistry, WorthReduction};
 mod summary;
 pub use summary::validate_summary;

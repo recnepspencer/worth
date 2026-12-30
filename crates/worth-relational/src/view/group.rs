@@ -102,13 +102,8 @@ impl ReadView {
             let DisclosedLookup::Visible(at) = self.locate_in(owner, rights)? else {
                 return Ok(false);
             };
-            for &field in plan.sources.iter().chain([&deadline]) {
-                let access = rights.row(at.row(), &self.shape(field)?)?;
-                if access.field_access(0) != FieldAccess::Observed {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+            self.schema
+                .observes_sources(rights, at.row(), plan.sources.iter().chain([&deadline]))
         })?;
         if visible {
             let end = self.selected.snapshot.indexes.group_deadline(

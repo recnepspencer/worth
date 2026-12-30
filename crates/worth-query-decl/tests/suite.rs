@@ -34,6 +34,7 @@ mod suite {
     mod invariant_scopes;
     mod ledger_program;
     mod listed_declarations;
+    mod macro_hygiene;
     mod naming_schemes;
     mod netlist_program;
     mod observed_channels;

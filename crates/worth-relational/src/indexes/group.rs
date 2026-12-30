@@ -34,6 +34,27 @@ impl ReductionSlot {
     }
 }
 impl IndexSet {
+    /// The staged view and the floor must identify a contribution by
+    /// the same complete key as the published reduction tree.
+    pub(crate) fn contribution(
+        owner: worth_id::TableId,
+        sources: &[SchemaAspectId],
+        read: impl FnMut(SchemaAspectId) -> Result<Option<crate::rows::StoredCell>, Error>,
+    ) -> Result<(Group, i64), Error> {
+        let cells = sources
+            .iter()
+            .copied()
+            .map(read)
+            .collect::<Result<Vec<_>, _>>()?;
+        let fields = cells
+            .iter()
+            .map(|cell| cell.as_ref().and_then(crate::rows::StoredCell::inline))
+            .collect::<Vec<_>>();
+        let (owner, keys, amount) =
+            crate::schema::contribution(owner, &fields).map_err(Error::Corrupt)?;
+        Ok(((owner, key_bytes(&keys)?), amount))
+    }
+
     fn reduction(
         &self,
         schema: &Schema,
@@ -70,7 +91,7 @@ impl IndexSet {
         &self,
         schema: &Schema,
         position: usize,
-        group: Group,
+        group: &Group,
     ) -> Result<Total, Error> {
         self.reduction(schema, position)?.total(group)
     }
@@ -79,32 +100,32 @@ impl IndexSet {
         schema: &Schema,
         position: usize,
         changes: Vec<GroupEdit>,
-    ) -> Result<impl Fn(Group) -> Result<Total, Error> + use<>, Error> {
+    ) -> Result<impl Fn(&Group) -> Result<Total, Error> + use<>, Error> {
         let scratch = self.reduction(schema, position)?.staged(changes)?;
-        Ok(move |group| scratch.total(group))
+        Ok(move |group: &Group| scratch.total(group))
     }
     pub(crate) fn project_group(
         (before, after): GroupEdit,
-        group: Option<Group>,
+        group: Option<&Group>,
     ) -> Option<GroupEdit> {
-        let keep =
-            |&((owner, bucket, _), _): &Contribution| group.is_none_or(|g| g == (owner, bucket));
+        let keep = |((owner, key, _), _): &Contribution| {
+            group.is_none_or(|g| g.0 == *owner && g.1 == *key)
+        };
         let before = before.filter(keep);
         let after = after.filter(keep);
         (before != after).then_some((before, after))
     }
 }
 impl IndexProbe {
-    pub(crate) fn group_seen(&self, aspect: SchemaAspectId) -> Option<(Group, (u64, i128))> {
+    pub(crate) fn group_seen(&self, aspect: SchemaAspectId) -> Option<(&Group, (u64, i128))> {
         if let Self::Group {
             aspect: a,
-            owner,
-            bucket,
+            group,
             seen,
         } = self
             && *a == aspect
         {
-            return Some(((*owner, *bucket), *seen));
+            return Some((group, *seen));
         }
         None
     }

@@ -22,7 +22,7 @@ use worth_query_host::{Draft, GrantTarget, Stamp, Supplying};
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
 use crate::intake_records::{hex, job_attempt, job_intake};
-use crate::job::PERMIT;
+use crate::record::answer_permit;
 use crate::staging::Intake;
 use crate::uploads::JobBlobs;
 use crate::{
@@ -131,16 +131,17 @@ impl<P: JobProgram> Inner<P> {
         session.branches().switch(intake.branch)?;
         let on = GrantTarget::Branch(intake.branch);
         let purpose = Some(token.purpose());
-        let acted = session.try_supply::<J::Answer, S, _, Error>(&PERMIT, fence.row, |d| {
-            if self.intakes.has_landed(intake)? {
-                return Ok(());
-            }
-            if let Some(run) = opened(d, fence)? {
-                d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
-                fence.supply(d, &run, write)?;
-            }
-            Ok(())
-        })?;
+        let acted =
+            session.try_supply::<J::Answer, S, _, Error>(&answer_permit()?, fence.row, |d| {
+                if self.intakes.has_landed(intake)? {
+                    return Ok(());
+                }
+                if let Some(run) = opened(d, fence)? {
+                    d.require_grant_stands(intake.agent, on, intake.grant, purpose)?;
+                    fence.supply(d, &run, write)?;
+                }
+                Ok(())
+            })?;
         acted.executed()?;
         Ok(())
     }

@@ -10,6 +10,10 @@ def plant(name, code):
 
 
 OWNERSHIP_CASES = [
+    ("application frozen caller", None, {"packages/bank-program/src/nested/ownership_probe.rs":
+     "fn extend(h: &Home) { h.drive_effects(); }"}, None, ISSUE),
+    ("application internal report", None, {"packages/bank-program/src/ownership_probe.rs":
+     "fn submit(core: &Core) { core.report(branch, reader, channel, seq, bytes, None)?; }"}, None, ISSUE),
     plant("new relational subscription",
           "fn open(core: &Core) { core.rel.subscribe(branch, reader)?; }"),
     ("duplicate cursor subscription", SRC + "live/cursor.rs",
@@ -19,8 +23,6 @@ OWNERSHIP_CASES = [
      "impl Home { fn extra(&self) { self.publish_group(pass, &lanes, group, wakes); } }"}, None, ISSUE),
     ("imported landing", None, {SRC + "write/ownership_probe.rs":
      "use super::act::landed;\nfn reply() { landed(core, (branch, actor), receipt, attempts)?; }"}, None, ISSUE),
-    ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
-     "fn submit(session: &Session<P>) { session.report(1, sample)?; }"}, None, ISSUE),
     plant("schedule wake", "fn alarm(home: &Home) { home.next_wake(branch)?; }"),
     ("duplicate coverage audit", SRC + "home/backup.rs",
      "audit_publications(&self.chain)",
@@ -37,6 +39,8 @@ OWNERSHIP_CASES = [
 ]
 
 OWNERSHIP_CONTROLS = [
+    ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
+     "fn submit(session: &Session<P>) { session.report(1, sample)?; Session::report(session, 2, sample)?; }"}, None, ISSUE),
     plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),
     plant("generic graph wake", "fn arm(g: &Graph, w: &Waker) { w.arm(g.next_wake()); }"),
     plant("comments and labels", 'fn label() { /* drive_effects */ let _ = "EffectState"; }'),

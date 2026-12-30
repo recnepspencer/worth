@@ -278,14 +278,14 @@ impl<C> ProducerReads<'_, C> {
     {
         self.ordinary(Op::Presence(E::ROW_NAME), Some(id.id()), |r| r.exists(id))
     }
-    pub fn output<P: SettledProducer<Subject: WorthEntity>>(
+    pub fn output<P: SettledProducer>(
         &mut self,
-        id: EntityRef<P::Subject>,
+        id: impl d::SubjectAddress<Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::Uses<P>,
     {
-        self.ordinary(Op::Output(P::NAME), Some(id.id()), |r| r.output::<P, _>(id))
+        self.ordinary(Op::Output(P::NAME), None, |r| r.output::<P>(id, false))
     }
     pub fn outgoing<R: WorthRelation>(
         &mut self,
@@ -504,16 +504,15 @@ impl<C> EarlierReads<'_, C> {
                 r.prefix::<I>(owner, probe)
             })
     }
-    pub fn output<P: SettledProducer<Subject: WorthEntity>>(
+    pub fn output<P: SettledProducer>(
         &mut self,
-        id: EntityRef<P::Subject>,
+        id: impl d::SubjectAddress<Subject = P::Subject>,
     ) -> Result<Option<P::Output>, ProducerStop>
     where
         C: d::UsesEarlier<P>,
     {
-        self.0
-            .ordinary(Op::EarlierOutput(P::NAME), Some(id.id()), |r| {
-                r.output::<P, _>(id)
-            })
+        self.0.ordinary(Op::EarlierOutput(P::NAME), None, |r| {
+            r.output::<P>(id, true)
+        })
     }
 }

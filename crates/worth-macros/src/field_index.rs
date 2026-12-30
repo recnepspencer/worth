@@ -126,7 +126,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                 }
                 ("spatial", Value::Flag) => quote!(Spatial {
                     field: const {
-                        assert!(<#ty as ::worth_query_decl::FieldType>::SHAPE.spatial_dimensions().is_some(),
+                        ::core::assert!(<#ty as ::worth_query_decl::FieldType>::SHAPE.spatial_dimensions().is_some(),
                                 "a spatial index keys a SpatialBox<D> field");
                         #at
                     }, partition: ::core::option::Option::None

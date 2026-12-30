@@ -1,6 +1,8 @@
 from worth_app_guard.cases import Case
 
 CASES = [
+    Case("hidden read and schema markers", {"src/lib.rs":
+          "use worth_query_decl::{__LinkField, __LowerRow, __unbound, __Used, __UsedQuestion};"}, errors=5),
     Case("macro internals named in code", {"src/lib.rs": (
         "use worth_query_decl::__private::Hidden;\n"
         "fn f() { let _ = worth_query_decl::__derived::check(); }\n")}, errors=2),

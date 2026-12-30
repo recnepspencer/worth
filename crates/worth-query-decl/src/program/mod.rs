@@ -103,4 +103,4 @@ pub use settled::{
 };
 
 mod address;
-pub use address::SubjectRef;
+pub use address::{SubjectAddress, SubjectRef};

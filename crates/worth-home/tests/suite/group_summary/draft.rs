@@ -45,9 +45,9 @@ fn disjoint_existing_holds_conflict_on_the_predicate_without_a_shared_write() {
         .0;
     let [first, second] = [left, right].map(|row| {
         let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
-        assert_eq!(tx.group_total(SUM, owner, 7), Ok((3, 100)));
+        assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((3, 100)));
         tx.put(row, PRICE, vec![Value::Int(-60)]).unwrap();
-        assert_eq!(tx.group_total(SUM, owner, 7), Ok((3, 40)));
+        assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((3, 40)));
         tx
     });
     assert!(home.commit(first).is_committed());
@@ -71,7 +71,7 @@ fn home_only_effect_rechecks_arrivals_departures_and_unchanged_groups() {
         let mut tx = read(&home);
         let bucket = if op == "zero" { 8 } else { 7 };
         assert_eq!(
-            tx.group_total(SUM, owner, bucket).unwrap(),
+            tx.group_total(SUM, owner, &[Value::Int(bucket)]).unwrap(),
             if bucket == 8 { (0, 0) } else { (1, 100) }
         );
         tx.enqueue_effect(intent(7));
@@ -113,7 +113,7 @@ fn an_erased_move_keeps_its_empty_base_and_member_reads() {
             .0;
         let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
         tx.put(a, BUCKET, vec![Value::Int(8)]).unwrap();
-        assert_eq!(tx.group_total(SUM, owner, 8), Ok((1, 100)));
+        assert_eq!(tx.group_total(SUM, owner, &[Value::Int(8)]), Ok((1, 100)));
         tx.put(a, BUCKET, vec![Value::Int(7)]).unwrap();
         tx.enqueue_effect(intent(8));
         home.act(MAIN, |r| match change {
@@ -142,42 +142,45 @@ fn class_and_destination_must_be_disclosed_by_committed_facts() {
     assert!(home
         .begin(MAIN, None)
         .unwrap()
-        .group_total(SUM, owner, 7)
+        .group_total(SUM, owner, &[Value::Int(7)])
         .is_err());
     let who = principal(2);
     admit(&home, who, SCOPE, &[Ability::Read, Ability::Write]);
     admit(&home, who, HIDDEN, &[Ability::Write]);
     let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     assert!(matches!(
-        tx.group_total(PRICE, owner, 7),
+        tx.group_total(PRICE, owner, &[Value::Int(7)]),
         Err(Error::Schema(_))
     ));
-    assert!(matches!(tx.group_total(SUM, row, 7), Err(Error::Schema(_))));
+    assert!(matches!(
+        tx.group_total(SUM, row, &[Value::Int(7)]),
+        Err(Error::Schema(_))
+    ));
     tx.move_scope(owner, HIDDEN).unwrap();
     assert_eq!(
-        tx.group_total(SUM, owner, 7),
+        tx.group_total(SUM, owner, &[Value::Int(7)]),
         Err(Error::UnknownEntity(owner))
     );
     drop(tx);
     admit(&home, who, HIDDEN, &[Ability::Read, Ability::Write]);
     let mut tx = home.begin(MAIN, Some(who.into())).unwrap();
     tx.move_scope(owner, HIDDEN).unwrap();
-    assert_eq!(tx.group_total(SUM, owner, 7), Ok((1, 100)));
+    assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((1, 100)));
     tx.unrelate(CELLS.via, row, owner).unwrap();
     assert!(matches!(
-        tx.group_total(SUM, owner, 7),
+        tx.group_total(SUM, owner, &[Value::Int(7)]),
         Err(Error::Law { .. })
     ));
     tx.relate(CELLS.via, row, owner).unwrap();
     tx.remove(row, PRICE).unwrap();
     assert!(matches!(
-        tx.group_total(SUM, owner, 7),
+        tx.group_total(SUM, owner, &[Value::Int(7)]),
         Err(Error::Corrupt(_))
     ));
     tx.put(row, PRICE, vec![Value::Int(4)]).unwrap();
-    assert_eq!(tx.group_total(SUM, owner, 7), Ok((1, 4)));
+    assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((1, 4)));
     tx.delete(row).unwrap();
-    assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
+    assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((0, 0)));
 }
 
 #[test]
@@ -220,7 +223,7 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
         .0;
     let mut denied = read(&home);
     assert_eq!(
-        denied.group_total(SUM, hidden, 7),
+        denied.group_total(SUM, hidden, &[Value::Int(7)]),
         Err(Error::UnknownEntity(hidden))
     );
     denied.enqueue_effect(intent(1));
@@ -228,7 +231,7 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     stale(home.commit(denied));
 
     let mut rewind = read(&home);
-    assert_eq!(rewind.group_total(SUM, owner, 7), Ok((0, 0)));
+    assert_eq!(rewind.group_total(SUM, owner, &[Value::Int(7)]), Ok((0, 0)));
     rewind.enqueue_effect(intent(2));
     home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
     home.branch_head(MAIN)
@@ -245,7 +248,7 @@ fn caught_denial_and_branch_discontinuity_still_fence_publication() {
     home.act(MAIN, |tx| lifecycle(tx, principal(1), fork))
         .unwrap();
     let mut lost = home.begin(fork, Some(principal(1).into())).unwrap();
-    assert_eq!(lost.group_total(SUM, owner, 7), Ok((0, 0)));
+    assert_eq!(lost.group_total(SUM, owner, &[Value::Int(7)]), Ok((0, 0)));
     lost.enqueue_effect(intent(3));
     home.delete_branch(fork, None, worth_home::DeleteNote::None)
         .unwrap();
@@ -312,7 +315,7 @@ fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
     let pending = spawn(move || {
         writer.run_with_key(attempt, |tx| {
             tx.expect_head(&head)?;
-            assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
+            assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((0, 0)));
             parked.samples.store(1, Ordering::SeqCst);
             parked.gate.arm();
             Ok::<_, Error>(())
@@ -329,7 +332,7 @@ fn home_recheck_rejects_authority_lost_after_the_attempt_reads() {
         Err(Error::Conflict(ConflictReason::ReadSetChanged))
     ));
     assert!(
-        matches!(home.run_with_key(run, |tx| tx.group_total(SUM, owner, 7)),
+        matches!(home.run_with_key(run, |tx| tx.group_total(SUM, owner, &[Value::Int(7)])),
         Err(Error::UnknownEntity(id)) if id == owner)
     );
 }
@@ -357,13 +360,13 @@ fn staged_grants_cannot_admit_and_expiry_after_seal_still_refuses() {
     let mut denied = read(&home);
     denied.grant(&allow).unwrap();
     assert_eq!(
-        denied.group_total(SUM, owner, 7),
+        denied.group_total(SUM, owner, &[Value::Int(7)]),
         Err(Error::UnknownEntity(owner))
     );
     drop(denied);
     home.act(MAIN, |tx| tx.grant(&allow)).unwrap();
     let mut tx = read(&home);
-    assert_eq!(tx.group_total(SUM, owner, 7), Ok((0, 0)));
+    assert_eq!(tx.group_total(SUM, owner, &[Value::Int(7)]), Ok((0, 0)));
     tx.enqueue_effect(intent(10));
     time.samples.store(0, Ordering::SeqCst);
     time.gate.arm();

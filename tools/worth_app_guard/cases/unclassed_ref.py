@@ -1,6 +1,11 @@
 from worth_app_guard.cases import Case
 
 CASES = [
+    Case("answer subject and part owner alone inherit disclosure", {"src/lib.rs": (
+        "#[derive(WorthSchema)] #[worth(answers = Cost)] struct Answer { subject: EntityRef<Line>,"
+        "#[worth(answer = job)] value: Option<EntityRef<Other>> }"
+        "#[derive(WorthSchema)] #[worth(part_of = model::Answer)] struct Part { "
+        "other: EntityRef<User>, answer: EntityRef<model::Answer> }")}, advisories=2),
     Case("an entity reference with no disclosure class", {"src/lib.rs": (
         "#[derive(WorthSchema)]\n#[worth(entity = \"shop.line\")]\n"
         "pub struct PoLine {\n    pub po: EntityRef<PurchaseOrder>,\n    pub qty: i64,\n}\n")}, advisories=1),

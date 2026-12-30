@@ -5,7 +5,7 @@ use std::time::Duration;
 use worth_query_decl::{WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow};
 use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
 
-use crate::Error;
+use crate::{Error, JobAnswered};
 
 /// Fraction of the current attempt completed, in hundredths of a percent.
 // v2-guard: plain-data
@@ -43,12 +43,6 @@ pub trait WorthJob: 'static {
     /// `#[worth(answer = job)]`.
     type Answer: WorthAnswer<Supplier = JobAnswered>;
 }
-
-/// The permit to supply an answer declared `#[worth(answer = job)]`. Only a
-/// fenced admission holds one.
-pub struct JobAnswered(());
-
-pub(crate) const PERMIT: JobAnswered = JobAnswered(());
 
 /// What a worker of kind `J` returns.
 pub type ValueOf<J> = <<J as WorthJob>::Answer as WorthAnswer>::Value;
