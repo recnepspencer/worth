@@ -6,9 +6,10 @@
 use super::import::Remap;
 use super::landing::Landed;
 use super::{Error, Local, Owned, Pending, Settled, Tx};
+use crate::kernel::{split_revival, SplitAction, SplitEvent};
 use crate::naming::{
     grammar_of, held_by, Discriminator, MergePosture, NameHolder, NameInput, NameKind, NameSpec,
-    NamingBatch, OfEntity, PersistentName,
+    NameState, NamingBatch, OfEntity, PersistentName, Record,
 };
 use crate::rows::{ownership, KeptMerge, OwnershipRow, RowKey, RowSpace};
 use crate::schema::PlannedName;
@@ -99,11 +100,27 @@ pub(super) type Departing = BTreeMap<Local, BTreeMap<EntityId, EntityId>>;
 #[derive(Clone, Default)]
 pub(super) struct Set {
     pub(super) rows: Owned,
+    /// Still retired until this exact set settles. A later wave replaces the set.
+    pub(super) revivals: BTreeMap<Local, (EntityId, Record)>,
     pub(super) plans: BTreeMap<Local, PlannedName<NameSpec>>,
     pub(super) renewals: Option<Box<super::write::Renewals>>,
 }
 
 impl Set {
+    /// Publish only reservations still backed by their exact final slot.
+    fn revive_splits(&mut self, tx: &mut Tx) -> Result<(), Error> {
+        for (local, (id, mut record)) in std::mem::take(&mut self.revivals) {
+            let pending = self.rows.get(&local) == Some(&id) && self.plans.contains_key(&local);
+            if split_revival(SplitEvent::Settle, pending) == SplitAction::Revive {
+                record.state = NameState::Live {
+                    holder: NameHolder::Entity(id),
+                };
+                tx.with_naming(|n| n.revive(record))?;
+            }
+        }
+        Ok(())
+    }
+
     /// A delayed birth occupies its slot before it has a holder.
     fn has_slot(&self, local: &Local) -> bool {
         self.rows.contains_key(local)
@@ -258,6 +275,9 @@ impl Pool {
         landed: &Landed,
         settled: &Settled,
     ) -> Result<(), Error> {
+        for set in self.plans.values_mut() {
+            set.revive_splits(tx)?;
+        }
         let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
         let mut splits: BTreeMap<(EntityId, InlineBytes), Vec<(SplitKey, EntityId)>> =

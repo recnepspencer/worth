@@ -235,7 +235,10 @@ impl Pool {
             let (rows, plans) = (&set.rows, &set.plans);
             for (local, plan) in plans {
                 let Some(&id) = rows.get(local) else { continue };
-                if landed.rows.contains(&id) || landed.merges.contains_key(&id) {
+                if set.revivals.contains_key(local)
+                    || landed.rows.contains(&id)
+                    || landed.merges.contains_key(&id)
+                {
                     continue;
                 }
                 let (wait, priors) =

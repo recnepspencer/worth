@@ -7,6 +7,7 @@ use super::{
     RowKey, Tx,
 };
 use crate::constraints::{check_shape, sync_isolated_refs};
+use crate::kernel::{split_revival, SplitAction, SplitEvent};
 use crate::rows::{aspect_key, ownership, require, source_record, PRESENCE};
 use crate::schema::{Occurrence, PlannedName};
 use std::borrow::Cow;
@@ -134,7 +135,7 @@ impl Context {
             plans,
             ..Set::default()
         };
-        self.claim(tx, names, rows, &set, departures)?;
+        self.claim(tx, names, rows, &mut set, departures)?;
         let mut old = slots(tx, writer, &mut names.settled)?;
         for (local, fields) in rows.rows.iter() {
             let place = placement(tx, TableId::new(local.0), fields, (owner, at))?;
@@ -213,13 +214,14 @@ impl Context {
         tx: &mut Tx,
         names: &mut Pending,
         rows: &Emissions,
-        set: &Set,
+        set: &mut Set,
         departures: Option<&Departing>,
     ) -> Result<(), Error> {
         let Self {
             writer, owner, at, ..
         } = self;
-        let held = previous(tx, writer)?;
+        let mut held = previous(tx, writer)?;
+        names.withdraw_splits(tx, (writer, owner), &mut held)?;
         let mut sides = names.returning_sides(tx, (writer, owner), &held, set, departures)?;
         let mut claimed = BTreeSet::new();
         for (local, fields) in rows.rows.iter() {
@@ -261,12 +263,17 @@ impl Context {
                     return Err(Error::Schema("emitted identity already exists"));
                 }
                 let place = placement(tx, child.table(), fields, (owner, at))?;
+                if let Some((_, Some(record))) = returning {
+                    // A pending child still appears in the retired index.
+                    if split_revival(SplitEvent::Claim, names.fresh.contains(&child))
+                        != SplitAction::Reserve
+                    {
+                        return Err(Error::Naming("missing prior key"));
+                    }
+                    set.revivals.insert(local.clone(), (child, record));
+                }
                 names.claim(tx, writer, child, place)?;
                 names.hold(tx, writer, local, child)?;
-                if let Some((_, Some(record))) = returning {
-                    links::disclose(tx, child, owner)?;
-                    tx.with_naming(|n| n.revive(record))?;
-                }
             }
         }
         Ok(())

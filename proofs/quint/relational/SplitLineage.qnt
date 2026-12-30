@@ -1,6 +1,7 @@
 // Assumptions & Code-Path Map
 // System guarantee. Safe combines NoCrossParentMix, NoIdentityTheft,
-// NoLiveAliasing, ReplacementStartsFresh, ExactRestoration and WaveInvariance. A unique
+// NoLiveAliasing, ReplacementStartsFresh, ExactRestoration, WaveInvariance
+// and NoLiveNameOnErasedRow. A unique
 // history can migrate. Ambiguous histories must leave both shelves alone.
 // Modeled Rust paths and assumptions
 // - Two subjects share one disclosure owner, output, table, scheme and key w.
@@ -26,9 +27,21 @@
 //   The intermediate wave has no externally visible commit. The transient
 //   unrelated output is omitted. Ghost fields remember the last decision,
 //   its pre-state obligations and the ordered two-shelf handback.
+// - For wave_restore_then_drop and wave_restore_then_rename we start with
+//   both first children retired and no competing history. The first plan
+//   reserves a,b. The second keeps a alone or rebinds both as x,y. The
+//   split_revival decision in crates/worth-relational/src/kernel/split_lineage.rs
+//   checks reservation occupancy at claim, withdrawal and settlement.
+//   crates/worth-relational/src/commit/emissions/handoff.rs::Pending::withdraw_splits
+//   releases tentative slots. crates/worth-relational/src/commit/emissions/boundary.rs::Pending::settle
+//   selects final plans. crates/worth-relational/src/commit/emissions/names.rs::Pool::apply
+//   alone revives these children. liveTwo records the name resolving to shelf 0
+//   independently of the final row. EagerWaveReviveMutant publishes both
+//   in wave one, leaking b on drop or hiding both retired names on rename.
+//   witnessWaveDrop and witnessWaveRename exercise the unmutated paths.
 // Unmodeled Rust paths include import, merges, nested splits, consumed
 // descendants, renewable ordinal allocation, disclosure changes, persistence,
-// and scheduling beyond this two-wave drop. Reset in replay opens a new Home.
+// and competing simultaneous claims and other wave schedules. Reset in replay opens a new Home.
 // ITF trace split_lineage.itf.json
 // Rust witnesses:
 //   crates/worth-query-host/tests/suite/keyed_outputs/cross_subject_names/quint_traces.rs::split_lineage_matches_committed_lives
@@ -39,11 +52,11 @@ module SplitLineage {
   type Shelf = { w: int, one: int, two: int }
   type St = { zero: Shelf, other: Shelf, first: bool, second: bool,
     refusal: int, theft: bool, exact: bool, fresh: bool, waveOk: bool,
-    pairedWave: bool, returned: bool, handback: bool, last: str }
+    liveTwo: int, renamed: bool, pairedWave: bool, returned: bool, handback: bool, last: str }
   pure val empty: Shelf = { w: 0, one: 0, two: 0 }
   pure val initial: St = { zero: empty, other: empty, first: false, second: false,
     refusal: 0, theft: false, exact: true, fresh: true, waveOk: true,
-    pairedWave: false, returned: false, handback: false, last: "reset" }
+    liveTwo: 0, renamed: false, pairedWave: false, returned: false, handback: false, last: "reset" }
   pure def pair(p: int): Shelf = { w: 0, one: p, two: p }
   pure def at(st: St, i: int): Shelf = if (i == 0) st.zero else st.other
 
@@ -61,6 +74,8 @@ module SplitLineage {
         else if (op == "restore_one") here.w == 0 and here.one == 0
         else if (op == "restore_plan") here.w == 0 and (here.one == 0 or here.two == 0)
         else if (op == "wave_drop_then_restore") here.one == 0 and here.two != 0
+        else if (op == "wave_restore_then_drop" or op == "wave_restore_then_rename")
+          i == 0 and here == empty and away == empty and st.first and not(st.second)
         else false)
   }
 
@@ -77,8 +92,11 @@ module SplitLineage {
     val here = at(st, i)
     val away = at(st, 1-i)
     val wave = op == "wave_drop_then_restore"
+    val drop = op == "wave_restore_then_drop"
+    val rename = op == "wave_restore_then_rename"
+    val tentative = drop or rename
     val split = op == "split"
-    val restore = wave or op == "restore_one" or op == "restore_plan"
+    val restore = tentative or wave or op == "restore_one" or op == "restore_plan"
     val held = if (wave) empty else here
     val left = if (wave and defect != "ignoreLeft") here else empty
     val sibling = if (held.one != 0) held.one else if (held.two != 0) held.two else left.two
@@ -103,15 +121,21 @@ module SplitLineage {
     val secondPick = if (not(perSide)) unique else if (twoA) 1 else if (twoB) 2 else 0
     val plan = { w: 0, one: if (needOne) firstPick else here.one,
       two: if (needTwo) secondPick else here.two }
-    val accepted = allow and plan.one != 0 and (op == "restore_one" or plan.two != 0)
+    // Resolve the whole opening plan. On rename the new keys must find
+    // both names in the retired index again. On drop only a survives.
+    val ready = allow and plan.one != 0 and (op == "restore_one" or plan.two != 0)
+    val published = if (tentative and ready and defect == "eager") plan else empty
+    val accepted = ready and (not(rename) or published == empty)
+    val finalPlan = if (drop) { ...plan, two: 0 } else plan
     val after = if (op == "birth") { ...empty, w: i+1 }
       else if (op == "replace_parent") { ...empty, w: 2 }
       else if (op == "suppress_side") { ...here, one: 0 }
       else if (op == "suppress_all") empty
-      else if (accepted) plan
+      else if (accepted) finalPlan
       else if (split) pair(here.w)
       else here
     val zero = if (i == 0) after else away
+    val liveTwo = if (drop and published.two != 0) published.two else zero.two
     val other = if (i == 0) away else after
     val refused = if (restore and not(accepted)) (if (fitA and fitB) 2 else 1) else 0
     // Independent single-wave oracle: an existing side 2 fixes the only
@@ -120,7 +144,10 @@ module SplitLineage {
     val legalA = canSupply(here, away, 1, st.first, op != "restore_one")
     val legalB = canSupply(here, away, 2, st.second, op != "restore_one")
     val partial = { w: 0, one: 0, two: 1 }
-    { zero: zero, other: other,
+    // The only history in the tentative-wave fixture is first. A single
+    // final plan therefore has these exact lives and no refusal.
+    val single = if (drop) { ...empty, one: 1 } else pair(1)
+    { zero: zero, other: other, liveTwo: liveTwo, renamed: rename and accepted,
       first: st.first or (split and here.w == 1),
       second: st.second or (split and here.w == 2),
       refusal: refused,
@@ -129,7 +156,8 @@ module SplitLineage {
         or (split and after != pair(here.w)),
       exact: not(restore) or refused == (if (legalA and legalB) 2 else if (legalA or legalB) 0 else 1),
       fresh: not(split) or after == pair(here.w),
-      waveOk: not(wave) or (accepted == waveCan and after == (if (waveCan) pair(here.two) else here)),
+      waveOk: if (tentative) accepted and after == single and liveTwo == single.two
+        else not(wave) or (accepted == waveCan and after == (if (waveCan) pair(here.two) else here)),
       pairedWave: wave and i == 0 and here == partial and away == empty and st.second,
       returned: op == "restore_plan" and i == 1 and here == empty and away == partial and after == pair(2),
       handback: st.returned and i == 0 and op == "restore_plan" and zero == pair(1) and other == pair(2),
@@ -146,7 +174,8 @@ module SplitLineage {
   action step = {
     nondet i = Set(0, 1).oneOf()
     nondet op = Set("birth", "split", "suppress_side", "suppress_all", "replace_parent",
-      "restore_one", "restore_plan", "wave_drop_then_restore").oneOf()
+      "restore_one", "restore_plan", "wave_drop_then_restore",
+      "wave_restore_then_drop", "wave_restore_then_rename").oneOf()
     all { allowed(s, i, op), s' = decide(s, i, op) }
   }
   val NoCrossParentMix = coherent(s.zero) and coherent(s.other)
@@ -154,16 +183,22 @@ module SplitLineage {
   val NoLiveAliasing = noAlias(s)
   val ReplacementStartsFresh = s.fresh
   val ExactRestoration = s.exact
+  val NoLiveNameOnErasedRow = s.liveTwo == s.zero.two
   val WaveInvariance = s.waveOk
+  val WaveRenameInvariance = s.last != "wave_restore_then_rename" or WaveInvariance
   val WavePairInvariance = not(s.pairedWave) or WaveInvariance
   val Safe = NoCrossParentMix and NoIdentityTheft and NoLiveAliasing
-    and ReplacementStartsFresh and WaveInvariance and ExactRestoration
+    and ReplacementStartsFresh and WaveInvariance and ExactRestoration and NoLiveNameOnErasedRow
   val witnessHandback = s.handback
   val witnessRemoteReturn = s.last == "restore_one" and s.zero == pair(1)
     and s.other.one == 2 and s.other.two == 0 and s.refusal == 0
   val witnessAmbiguous = s.refusal == 2 and s.zero.two == 1 and s.other == empty
   val witnessReplacement = s.last == "split" and s.first and s.zero == pair(2) and s.other == empty
   val witnessWave = s.last == "wave_drop_then_restore" and s.zero == pair(1) and s.other == empty and s.refusal == 0
+  val witnessWaveDrop = s.last == "wave_restore_then_drop" and s.zero == { ...empty, one: 1 }
+    and s.liveTwo == 0 and s.refusal == 0
+  val witnessWaveRename = s.last == "wave_restore_then_rename" and s.renamed
+    and s.zero == pair(1) and s.refusal == 0
   val witnessWavePair = witnessWave and s.pairedWave
   val witnessWaveSingle = witnessWave and not(s.second)
 }
@@ -176,16 +211,21 @@ module IndependentSideResolve { import SplitLineage(defect = "independent").* }
 module SkipReplacementGuard { import SplitLineage(defect = "skipGuard").* }
 module IgnoreDepartingLocalSiblingMutant { import SplitLineage(defect = "ignoreLeft").* }
 
+module EagerWaveReviveMutant { import SplitLineage(defect = "eager").* }
+
 module SplitTrace {
   import SplitLineage(defect = "").*
-  type State = { op: str, shelf: int, p: int, q: int, a: int, b: int, c: int, d: int, refusal: int, first: bool, second: bool }
+  type State = { op: str, shelf: int, p: int, q: int, a: int, b: int, c: int, d: int,
+    x: int, y: int, liveTwo: int, refusal: int, first: bool, second: bool }
   action start = init
   action replay(o: State): bool = if (o.op == "reset") start
     else all { allowed(s, o.shelf, o.op), s' = decide(s, o.shelf, o.op) }
   def matches(o: State): bool = and {
     Safe, s.last == o.op, s.refusal == o.refusal,
     s.first == o.first, s.second == o.second,
-    s.zero == { w: o.p, one: o.a, two: o.b },
+    s.liveTwo == o.liveTwo,
+    if (s.renamed) o.a == 0 and o.b == 0 and s.zero == { w: o.p, one: o.x, two: o.y }
+      else o.x == 0 and o.y == 0 and s.zero == { w: o.p, one: o.a, two: o.b },
     s.other == { w: o.q, one: o.c, two: o.d },
   }
 }

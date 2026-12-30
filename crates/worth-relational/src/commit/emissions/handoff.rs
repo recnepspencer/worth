@@ -5,6 +5,7 @@ use super::boundary::Boundary;
 use super::names::{continues, held, Departing, Pool};
 use super::{links, source, Error, Local, Tx};
 use crate::constraints::deletion_set;
+use crate::kernel::{split_revival, SplitAction, SplitEvent};
 use crate::rows::{
     incident, locate, ownership, targets, DirectoryRow, KeptMerge, OwnershipRow, RowKey, StoredCell,
 };
@@ -117,6 +118,31 @@ impl Pending {
             }
             _ => Some(child),
         })
+    }
+
+    /// Re-evaluate every tentative side together, even slots whose keys
+    /// survived. A superseded wave supplies no live sibling evidence.
+    pub(super) fn withdraw_splits(
+        &mut self,
+        tx: &mut Tx,
+        (writer, owner): (RowKey, EntityId),
+        held: &mut super::Owned,
+    ) -> Result<(), Error> {
+        let Some(set) = self
+            .pools
+            .get_mut(&(writer.aspect(), owner))
+            .and_then(|pool| pool.plans.get_mut(&writer.entity()))
+        else {
+            return Ok(());
+        };
+        for (local, (id, _)) in std::mem::take(&mut set.revivals) {
+            let pending = held.get(&local) == Some(&id);
+            if split_revival(SplitEvent::Withdraw, pending) == SplitAction::Release {
+                held.remove(&local);
+                self.depart(tx, writer, local, id)?;
+            }
+        }
+        Ok(())
     }
 
     /// Makes `child` a row of `writer` again, wherever it was.

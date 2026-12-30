@@ -106,3 +106,50 @@ fn a_departing_split_sibling_needs_no_retired_copy() {
     w.plan(&[(0, "b<w#2")]).unwrap();
     compare_split_waves(&w);
 }
+
+fn compare_pending_split(single: &str, waves: &str) {
+    let w = setup(&RamDisk::new(), &["w=first"]);
+    w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+    let b = w.name(0, "b");
+    w.plan(&[(0, "")]).unwrap();
+    w.plan(&[(0, single)]).unwrap();
+    let names = w.names();
+    let lives = parcels(&w.s);
+    let resolved = w.now(b);
+    w.plan(&[(0, "")]).unwrap();
+    w.runs.lock().unwrap().clear();
+    crated(&w, &[(0, waves)]).unwrap();
+    assert_eq!(w.runs.lock().unwrap().get(&w.shelves[0].id()), Some(&2));
+    assert_eq!(w.names(), names);
+    assert_eq!(parcels(&w.s), lives);
+    assert_eq!(w.now(b), resolved);
+}
+
+#[test]
+fn a_pending_split_can_drop_one_side_before_settlement() {
+    compare_pending_split("a<w#1", "~a<w#1 ~b<w#2 ^a<w#1");
+}
+
+#[test]
+fn a_pending_split_can_disappear_before_an_unrelated_birth() {
+    compare_pending_split("other=o", "~a<w#1 ~b<w#2 ^other=o");
+}
+
+#[test]
+fn a_pending_split_can_rename_both_slots_before_settlement() {
+    compare_pending_split("x<w#1 y<w#2", "~a<w#1 ~b<w#2 ^x<w#1 ^y<w#2");
+}
+
+#[test]
+fn a_pending_split_child_cannot_be_claimed_by_two_subjects() {
+    let w = setup(&RamDisk::new(), &["w=first", ""]);
+    w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+    let names = w.names();
+    let lives = parcels(&w.s);
+    w.plan(&[(0, "")]).unwrap();
+    w.refuse(&[(0, "a<w#1"), (1, "c<w#1")], "missing prior key");
+    assert!(w.names().is_empty());
+    w.plan(&[(0, "a<w#1 b<w#2")]).unwrap();
+    assert_eq!(w.names(), names);
+    assert_eq!(parcels(&w.s), lives);
+}

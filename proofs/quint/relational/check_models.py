@@ -163,7 +163,7 @@ TRACES.extend([
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
     (SPLIT, "Restores", (),
-     ("Handback", "RemoteReturn", "Ambiguous", "Replacement", "WavePair", "WaveSingle")),
+     ("Handback", "RemoteReturn", "Ambiguous", "Replacement", "WavePair", "WaveSingle", "WaveDrop", "WaveRename")),
     (SIGNED, "SignedMerge",
      ("DropsActionClause", "OmitsSourceFence", "PublishesSignFirst", "MovesTagLater",
       "ForgetsReceipt", "DoubleSpendsSharedProof", "AnswersLatestHead"),
@@ -246,7 +246,9 @@ def rows(groups_only: bool = False) -> list[Row]:
                              ("IndependentSideResolve", "NoCrossParentMix"),
                              ("ReuseLiveSide", "NoLiveAliasing"),
                              ("IgnoreDepartingLocalSiblingMutant", "WaveInvariance"),
-                             ("IgnoreDepartingLocalSiblingMutant", "WavePairInvariance")):
+                             ("IgnoreDepartingLocalSiblingMutant", "WavePairInvariance"),
+                             ("EagerWaveReviveMutant", "NoLiveNameOnErasedRow"),
+                             ("EagerWaveReviveMutant", "WaveRenameInvariance")):
             args = ["refute", str(SPLIT), mutant, prop, "--verify", BOUNDS[SPLIT]]
             table.append(("refute", mutant, prop, args, "refuted", f"Apalache {BOUNDS[SPLIT]} steps"))
     # Check both failure directions independently. A safety counterexample
@@ -326,7 +328,8 @@ def main(argv: list[str]) -> int:
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
         "SplitTrace": [(8, "refusal", "0"), (9, "c", "1"), (10, "a", "2"),
-                       (21, "b", "2"), (26, "a", "0"), (30, "a", "1"), (37, "c", "0")],
+                       (21, "b", "2"), (26, "a", "0"), (30, "a", "1"), (37, "c", "0"),
+                       (43, "liveTwo", "1"), (48, "x", "0"), (48, "y", "2")],
         "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
         "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],

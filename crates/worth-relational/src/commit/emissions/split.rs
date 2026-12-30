@@ -5,7 +5,7 @@ use super::names::{Departing, Set};
 use super::{Error, Local, Owned, Pending, Tx};
 use crate::kernel::{missing_side, resolve_split, SplitCandidate, SplitResolution, SplitSide};
 use crate::naming::{
-    held_record, suppressed_sides, Discriminator, NameHolder, NameState, Record, SplitOrigin,
+    held_record, suppressed_sides, Discriminator, NameHolder, Record, SplitOrigin,
 };
 use crate::rows::{ownership, sources, Draft, OwnershipRow, RowKey};
 use crate::schema::PlannedName;
@@ -62,7 +62,7 @@ impl Split {
         side: &SplitKey,
         name: PersistentNameId,
     ) -> Result<(), Error> {
-        let mut record = tx.with_naming(|n| n.disclosed(name))?;
+        let record = tx.with_naming(|n| n.disclosed(name))?;
         let [root] = record.parents.as_slice() else {
             return Err(Error::Corrupt("split side without a unique parent"));
         };
@@ -80,9 +80,6 @@ impl Split {
             let consumed = !record.successors.is_empty();
             let rank = history.children.len();
             let child = if let Some(id) = retired {
-                record.state = NameState::Live {
-                    holder: NameHolder::Entity(id),
-                };
                 history
                     .children
                     .entry(name)

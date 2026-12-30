@@ -16,7 +16,7 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
         let plans = [(shelf, plan)];
         let result = match op {
             "reset" => Ok(()),
-            "wave_drop_then_restore" => {
+            "wave_drop_then_restore" | "wave_restore_then_drop" | "wave_restore_then_rename" => {
                 w.runs.lock().unwrap().clear();
                 let outcome = waves::crated(&w, &plans);
                 assert_eq!(w.runs.lock().unwrap().get(&w.shelves[shelf].id()), Some(&2));
@@ -47,8 +47,8 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
             let key = parcel.key.as_str();
             let side = match key {
                 "w" => 0,
-                "a" | "c" => 1,
-                "b" | "d" => 2,
+                "a" | "c" | "x" => 1,
+                "b" | "d" | "y" => 2,
                 _ => panic!("unexpected parcel {key}"),
             };
             let parent = match lineage.parents.as_slice() {
@@ -82,10 +82,37 @@ fn scenario(states: &mut Vec<String>, steps: &[(&str, usize, &str)]) {
             ("b", "0/b"),
             ("c", "1/c"),
             ("d", "1/d"),
+            ("x", "0/x"),
+            ("y", "0/y"),
         ] {
             number(field, slots.remove(slot).unwrap_or(0));
         }
         assert!(slots.is_empty());
+        // Resolve every known child independently of the forward row scan.
+        // A dropped child must resolve to retirement, even after a wave held it.
+        let mut live_two = 0;
+        for (&(life, side), &(name, entity)) in &lives {
+            if side == 0 {
+                continue;
+            }
+            match pin
+                .resolve_name(name, NameSelection::AllDescendants)
+                .unwrap()
+            {
+                ResolvedName::Exact(id) => {
+                    assert_eq!(id, entity);
+                    if side == 2 && w.now(name).iter().any(|slot| slot.starts_with("0/")) {
+                        assert_eq!(live_two, 0);
+                        live_two = life;
+                    }
+                }
+                ResolvedName::Retired { .. } => {}
+                other @ (ResolvedName::Plural(_) | ResolvedName::Ambiguous { .. }) => {
+                    panic!("unexpected child resolution {other:?}")
+                }
+            }
+        }
+        number("liveTwo", live_two);
         number("refusal", refused);
         for (field, life) in [("first", 1), ("second", 2)] {
             fields.push(format!(r#""{field}": {}"#, lives.contains_key(&(life, 1))));
@@ -154,6 +181,20 @@ fn split_lineage_matches_committed_lives() {
         ]
         .concat(),
     );
+    for (op, plan) in [
+        ("wave_restore_then_drop", "~a<w#1 ~b<w#2 ^a<w#1"),
+        ("wave_restore_then_rename", "~a<w#1 ~b<w#2 ^x<w#1 ^y<w#2"),
+    ] {
+        scenario(
+            &mut states,
+            &[
+                ("birth", 0, "w=first"),
+                ("split", 0, FIRST),
+                ("suppress_all", 0, ""),
+                (op, 0, plan),
+            ],
+        );
+    }
     let trace = format!(
         "{{\n  \"#meta\": {{ \"format\": \"ITF\" }},\n  \"vars\": [\"trace\"],\n  \"states\": [\n{}\n  ]\n}}\n",
         states.join(",\n")

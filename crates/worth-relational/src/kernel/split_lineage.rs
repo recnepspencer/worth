@@ -9,6 +9,12 @@ verus_items! {
     type Life = [u8; 32];
 
     #[derive(Clone, Copy)]
+    pub(crate) enum SplitEvent { Claim, Withdraw, Settle }
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum SplitAction { Reserve, Refuse, Release, Revive, Ignore }
+
+    #[derive(Clone, Copy)]
     pub(crate) struct SplitSide {
         pub(crate) request: usize,
         pub(crate) child: usize,
@@ -26,6 +32,28 @@ verus_items! {
         NoMatch,
         Resolved(Life),
         Ambiguous,
+    }
+}
+
+// One retired holder. Claim sees pool-wide occupancy. Only the writer
+// holding the reservation can withdraw it or settle its final plan.
+verus_fn! {
+    pub(crate) fn split_revival(event: SplitEvent, pending: bool) -> (action: SplitAction);
+    ensures {
+        (action == SplitAction::Revive) <==> (event is Settle && pending),
+        (action == SplitAction::Reserve) <==> (event is Claim && !pending),
+        (action == SplitAction::Refuse) <==> (event is Claim && pending),
+        (action == SplitAction::Release) <==> (event is Withdraw && pending),
+        (action == SplitAction::Ignore) <==> (!(event is Claim) && !pending),
+    }
+    body {
+        match event {
+            SplitEvent::Claim if pending => SplitAction::Refuse,
+            SplitEvent::Claim => SplitAction::Reserve,
+            SplitEvent::Withdraw if pending => SplitAction::Release,
+            SplitEvent::Settle if pending => SplitAction::Revive,
+            SplitEvent::Withdraw | SplitEvent::Settle => SplitAction::Ignore,
+        }
     }
 }
 
