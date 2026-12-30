@@ -19,9 +19,31 @@ pub struct RecipeStamp {
     pub schema: u64,
 }
 
+impl RecipeStamp {
+    pub const MAX_QUESTION_BYTES: usize = 4096;
+
+    /// Installed questions inhabit a separate key space from callback readings.
+    pub fn question_key(self, question: &worth_value::InlineBytes) -> [u8; 32] {
+        worth_id::Derivation::new(worth_id::Domain::Memo)
+            .fixed(b"\xffasked")
+            .framed(self.name.as_bytes())
+            .u64(self.version.into())
+            .framed(self.output.0.as_bytes())
+            .u64(self.output.1.into())
+            .u64(self.schema)
+            .framed(question.as_bytes())
+            .finish()
+    }
+}
+
 /// One disclosed observation, including negative reads.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum RecordedRead {
+    Asked {
+        recipe: RecipeStamp,
+        question: worth_value::InlineBytes,
+        answer_digest: [u8; 32],
+    },
     Resolution(
         worth_value::PersistentNameId,
         crate::naming::ResolutionSelection,
@@ -184,6 +206,7 @@ fn selection_units(fields: &FieldSelection, outputs: usize) -> usize {
 impl RecordedRead {
     pub fn units(&self) -> usize {
         let bytes = match self {
+            Self::Asked { question, .. } => return 2 + question.len().div_ceil(64),
             Self::HeldName(_) => 16,
             Self::Resolution(_, selection) => {
                 32 + match selection {
@@ -236,7 +259,8 @@ impl RecordedRead {
                 partition: Some(_), ..
             }
             | Self::Pairs { .. } => Some(Category::Coverage),
-            Self::Output { .. }
+            Self::Asked { .. }
+            | Self::Output { .. }
             | Self::Resolution(..)
             | Self::HeldName(_)
             | Self::Coverage {
@@ -290,7 +314,8 @@ impl RecordedRead {
                     routes: routes.widen(),
                 });
             }
-            Self::Output { .. }
+            Self::Asked { .. }
+            | Self::Output { .. }
             | Self::Resolution(..)
             | Self::HeldName(_)
             | Self::Table { .. }
@@ -306,7 +331,7 @@ impl RecordedRead {
                 post(field(Some(*row), row.table(), *aspect));
             }
             Self::Resolution(..) | Self::HeldName(_) => post(names()),
-            Self::Area { .. } => {}
+            Self::Asked { .. } | Self::Area { .. } => {}
             Self::Query {
                 table, projected, ..
             }

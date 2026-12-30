@@ -41,7 +41,8 @@ pub use formula::{Formula, FormulaRead, FormulaRefusal};
 pub use index::{ClassChild, GroupIndex, IndexDecl, IndexKind, WorthIndex};
 pub use linked::LinkedInput;
 pub use producer::{
-    Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint, WorthProducer,
+    Answer, Emits, Evaluation, MemoFootprint, ProducerDecl, Reproducibility, StageFootprint,
+    WorthProducer, WorthQuestion, WorthRecipe,
 };
 pub use projection::WorthProjection;
 pub use query::{

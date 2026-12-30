@@ -445,3 +445,27 @@ pub trait StageFootprint: WorthProducer {
 /// A declared target of the producer's complete keyed output.
 // v2-guard: law-trait
 pub trait Emits<E>: WorthProducer {}
+
+/// Canonical inputs to an installed recipe. A question may describe a
+/// subject, but that identity grants no permission to read it.
+// v2-guard: law-trait
+pub trait WorthQuestion: WorthBinaryValue + Send + Sync + 'static {
+    fn about(&self) -> Option<worth_id::EntityId> {
+        None
+    }
+}
+
+/// A domain refusal is a deterministic answer. Platform failures travel
+/// separately through the host's Result.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Answer<T, R> {
+    Answered(T),
+    Declined(R),
+}
+
+/// Types bound to one version of a fresh producer installed on a home.
+// v2-guard: law-trait
+pub trait WorthRecipe: WorthProducer {
+    type Question: WorthQuestion;
+    type Rejection: WorthBinaryValue + 'static;
+}

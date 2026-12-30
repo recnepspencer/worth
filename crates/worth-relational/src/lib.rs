@@ -147,8 +147,8 @@ pub use lifecycle::{
     WriteRecordsOp,
 };
 pub use memo::{
-    memo_metadata, memo_row, memo_standing, MemoCursor, MemoMetadata, MemoRetired, MemoStanding,
-    MemoSweep, MemoSweepLimits, MemoWitness,
+    memo_metadata, memo_row, memo_standing, DirectDisclosure, MemoCursor, MemoMetadata,
+    MemoRetired, MemoStanding, MemoSweep, MemoSweepLimits, MemoWitness,
 };
 pub use naming::{held_by, is_lineage_row, lineage_key, validate_name_scope, NameState, Record};
 pub use pages::{put_tree, read_body, take_tree, transplant, write_body, Pages, TreeWire};

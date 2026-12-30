@@ -132,6 +132,10 @@ type Parts = [EntityRef<Part>; 3];
 
 /// `twin` runs the same program and settles no clash.
 fn open(disk: &RamDisk, twin: bool) -> Home<Yard> {
+    builder(disk, twin).open().unwrap().0
+}
+
+fn builder(disk: &RamDisk, twin: bool) -> worth_query_host::HomeBuilder<Yard> {
     Home::<Yard>::builder(RamMedia::new(disk), config())
         .produce_pairs::<Touch>(|reads, left, right| {
             let gap = reads.field(left, Part::GAP)?;
@@ -144,9 +148,6 @@ fn open(disk: &RamDisk, twin: bool) -> Home<Yard> {
             let area = everywhere();
             Ok((!twin).then_some(ClashOpen { gap, area }))
         })
-        .open()
-        .unwrap()
-        .0
 }
 
 struct World {
@@ -162,7 +163,10 @@ fn apart(twin: bool, readable: &[ScopeKey]) -> World {
 }
 
 fn on(disk: &RamDisk, twin: bool, readable: &[ScopeKey]) -> World {
-    let home = open(disk, twin);
+    enroll(open(disk, twin), readable)
+}
+
+fn enroll(home: Home<Yard>, readable: &[ScopeKey]) -> World {
     let author = entrant(&home, "author");
     let writes = &[Ability::Read, Ability::Write];
     grant(

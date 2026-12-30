@@ -74,6 +74,7 @@ every_variant! {
     Error::SnapshotStale { .. } => Error::SnapshotStale { commit: worth_id::CommitId::from_bytes([4; 32]) },
     Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
     Error::CyclicProducerDependency => Error::CyclicProducerDependency,
+    Error::QuestionTooLarge => Error::QuestionTooLarge,
     Error::Schema { .. } => Error::Schema {producer:"p", root:"r"},
     Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },

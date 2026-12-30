@@ -468,4 +468,16 @@ MUTANTS: list[tuple[str, str, str, str, str]] = [
      "(PolicyFold::Strictest(FieldPolicy::Capability(_)), FieldPolicy::Open) => left,",
      "(PolicyFold::Strictest(FieldPolicy::Capability(_)), FieldPolicy::Open) => {\n"
      "                PolicyFold::Strictest(FieldPolicy::Open)\n            }"),
+    ("query_host: digest bypasses witness fence", "query_host", "child_cutoff.rs",
+     "if stopped || !authorized {", "if stopped || (!authorized && !equal) {"),
+    ("query_host: retain stale child closure", "query_host", "child_cutoff.rs",
+     "if rebuilt { Cut::Release }", "if true { Cut::Release }"),
+    ("query_host: evicted child taken as equal", "query_host", "child_cutoff.rs",
+     "else if !settled {", "else if !settled && !equal {"),
+    ("query_host: keep asking after a change", "query_host", "child_cutoff.rs",
+     "else if equal {", "else if true {"),
+    ("query_host: store Stop as answer", "query_host", "child_cutoff.rs",
+     "        answered && children_covered\n", "        children_covered\n"),
+    ("query_host: save parent before children", "query_host", "child_cutoff.rs",
+     "        answered && children_covered\n", "        answered\n"),
 ]

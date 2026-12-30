@@ -16,6 +16,8 @@ struct Held(
 pub(super) struct Branch {
     graph: ReadingGraph,
     owners: BTreeMap<NodeId, NodeId>,
+    // Keyed by question, not lease: replacement cannot strand its parents.
+    parents: BTreeMap<ReadingKey, BTreeMap<NodeId, Vec<usize>>>,
     source: SourceId,
     pub areas: BTreeMap<worth_id::SchemaAspectId, usize>,
     pub used: u64,
@@ -28,6 +30,8 @@ pub(super) struct Branch {
 }
 pub(super) struct Node {
     pub signal: NodeId,
+    pub children: BTreeSet<ReadingKey>,
+    pub suspect: bool,
     pub key: ReadingKey,
     pub generation: u64,
     pub basis: CommitId,
@@ -57,7 +61,7 @@ impl Node {
         }
         for (_, end) in &mut self.spans {
             if end.is_none() {
-                *end = Some(position - 1);
+                *end = Some(position.saturating_sub(1));
             }
         }
         if let ReadsToCompare::Crossed(set) = &mut self.frontier {
@@ -91,6 +95,7 @@ impl Branch {
             source,
             graph,
             owners: BTreeMap::new(),
+            parents: BTreeMap::new(),
             head,
             areas: BTreeMap::new(),
             used: 0,
@@ -191,11 +196,71 @@ impl Branch {
             .map_err(signal)?;
         Ok(node)
     }
+    pub fn subscribe(&mut self, id: NodeId, node: &mut Node, reads: &RecordedReads) {
+        for (index, read) in reads.reads().iter().enumerate() {
+            let RecordedRead::Asked {
+                recipe, question, ..
+            } = read
+            else {
+                continue;
+            };
+            let child = ReadingKey {
+                recipe: RecipeKey(recipe.question_key(question)),
+                ..node.key
+            };
+            self.parents
+                .entry(child.across_placements())
+                .or_default()
+                .entry(id)
+                .or_default()
+                .push(index);
+            node.children.insert(child.across_placements());
+            if !self.candidates(&child).any(|n| {
+                self.nodes.get(n).is_some_and(|n| {
+                    !n.suspect
+                        && n.tracked.is_some()
+                        && n.spans.iter().any(|(_, end)| end.is_none())
+                })
+            }) {
+                node.suspect = true;
+                node.cross(self.position, &[index]);
+            }
+        }
+    }
+
+    // Follow each incident reverse edge once, even in diamonds and across
+    // old variants whose historical ask orders form a cycle together.
+    fn propagate(&mut self, mut queue: Vec<ReadingKey>, marked: &mut BTreeSet<NodeId>) {
+        while let Some(child) = queue.pop() {
+            let Some(parents) = self.parents.get(&child.across_placements()) else {
+                continue;
+            };
+            for (&id, indices) in parents {
+                if let Some(parent) = self.nodes.get_mut(&id) {
+                    parent.suspect = true;
+                    parent.cross(self.position, indices);
+                    if marked.insert(id) {
+                        queue.push(parent.key);
+                    }
+                }
+            }
+        }
+    }
+
     pub fn remove(&mut self, id: NodeId) -> Result<(), Error> {
         let Some(node) = self.nodes.remove(&id) else {
             return Ok(());
         };
         node.live.store(false, Ordering::Release);
+        self.propagate(vec![node.key], &mut BTreeSet::new());
+        for child in node.children {
+            if let Some(parents) = self.parents.get_mut(&child) {
+                parents.remove(&id);
+                if parents.is_empty() {
+                    self.parents.remove(&child);
+                }
+            }
+        }
         if let Some(list) = self.variants.get_mut(&node.key) {
             list.retain(|other| *other != id);
             if list.is_empty() {
@@ -324,6 +389,13 @@ impl Branch {
                     marked.insert(id);
                 }
             }
+        }
+        if !self.parents.is_empty() {
+            let queue = marked
+                .iter()
+                .filter_map(|id| self.nodes.get(id).map(|n| n.key))
+                .collect();
+            self.propagate(queue, &mut marked);
         }
         Ok(worth_id::usize_to_u64(marked.len()))
     }

@@ -1,6 +1,6 @@
 name = "host_soundness"
 version = "0.1.0"
-defaultTargets = ["FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"]
+defaultTargets = ["ChildCutoff", "FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"]
 
 [[lean_lib]]
 name = "FieldSelection"
@@ -49,3 +49,6 @@ name = "ReadingFrontier"
 
 [[lean_lib]]
 name = "ReadingDisclosure"
+
+[[lean_lib]]
+name = "ChildCutoff"

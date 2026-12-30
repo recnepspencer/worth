@@ -22,7 +22,7 @@ pub(super) struct Evidence {
     pub(super) completed: Option<Arc<worth_relational::RecordedReads>>,
     pub(super) witnesses: Arc<BTreeSet<Witness>>,
     witness_units: usize,
-    deadline_rows: Arc<BTreeSet<EntityId>>,
+    pub(super) deadline_rows: Arc<BTreeSet<EntityId>>,
     /// Direct causal inputs, recorded only while the call is traced.
     pub(super) inputs: Arc<BTreeSet<Input>>,
     /// The finished reading itself, and what it demanded.
@@ -180,6 +180,7 @@ impl Evidence {
         (from, publication): (CommitId, Option<u64>),
     ) -> Result<Option<Arc<Cached>>, Error> {
         let cached = Cached {
+            direct: None,
             identity: Default::default(),
             outside: Default::default(),
             publication,

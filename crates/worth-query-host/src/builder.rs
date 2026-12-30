@@ -395,3 +395,25 @@ impl<P: WorthProgram> HomeBuilder<P> {
         )
     }
 }
+
+registrations! {
+    /// Install the deterministic implementation of a fresh question.
+    /// Change its producer version when its meaning or its types change.
+    #[must_use]
+    pub fn recipe<W: worth_query_decl::WorthRecipe>(
+        mut self,
+        run: impl for<'a> AsyncFn(
+                crate::RecipeContext<'a, P>,
+                W::Question,
+            ) -> Result<worth_query_decl::Answer<W::Output, W::Rejection>, Error>
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self
+    where
+        P: Declares<Producer, W> + 'static,
+    {
+        self.bindings().producers.recipe::<P, W>(run);
+        self
+    }
+}

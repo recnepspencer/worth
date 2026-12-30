@@ -2680,6 +2680,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   one snapshot. With a new pin, a sort-key edit can move a row across the
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
+- **Installed questions.** Register a reusable fresh producer with
+  `builder.recipe::<W>(...)` and call `pin.ask::<W>(question)?`.
+  Use `home.ask_persisted::<W>(&pin, question)?` for durable reuse.
+  See [installed questions](memoization.md#installed-questions) for
+  ordered child validation and domain refusals.
 - **More reads.** `search` and
   `probe` use indexes. `aspect`, `stamp` and `name_of`/`resolve_name` read
   aspects, stamps and names. `produce::<W>(Reading::for_rows(b"..", &rows), |confined| ..)`

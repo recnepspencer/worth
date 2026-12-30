@@ -5,6 +5,7 @@ use super::*;
 #[derive(Default)]
 pub struct ReadSession {
     reads: BTreeSet<RecordedRead>,
+    asked: Vec<RecordedRead>,
     rows: BTreeMap<EntityId, FieldSelection>,
     tables: BTreeMap<TableId, (FieldSelection, Aspects)>,
     indexes: BTreeMap<(Name, TableId), FieldSelection>,
@@ -43,6 +44,11 @@ impl ReadSession {
 
     fn insert(&mut self, read: RecordedRead) {
         match read {
+            RecordedRead::Asked { recipe, .. } => {
+                self.recipes.insert(recipe);
+                self.units += read.units();
+                self.asked.push(read);
+            }
             RecordedRead::Row { row, aspects } => {
                 merge(&mut self.rows, row, aspects, &mut self.units)
             }
@@ -117,6 +123,10 @@ impl ReadSession {
             self.observe(read.clone());
         }
     }
+    pub(crate) fn has_recipe(&self, recipe: &RecipeStamp) -> bool {
+        self.recipes.contains(recipe)
+    }
+
     pub fn recipe(&mut self, recipe: RecipeStamp) {
         self.recipes.insert(recipe);
     }
@@ -219,7 +229,7 @@ impl ReadSession {
                 }
             }));
         RecordedReads {
-            reads: self.reads.into_iter().collect(),
+            reads: self.reads.into_iter().chain(self.asked).collect(),
             recipes: self.recipes,
             units: self.units,
             coarse: self.coarse,

@@ -174,7 +174,7 @@ fn persisting() -> Inherited {
     }
 }
 
-fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
+pub(super) fn admit(core: &Arc<Core>, pinned: &Pinned, decl: ProducerDecl) -> Result<(), Error> {
     core.require_open()?;
     if !Arc::ptr_eq(core, &pinned.core) {
         return Err(Error::unsupported(
@@ -298,7 +298,7 @@ impl Slot {
     }
 
     /// Read a slot, optionally requiring the frame whose cost was recorded.
-    fn row(
+    pub(super) fn row(
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
@@ -337,7 +337,7 @@ impl Slot {
         let Some(cached) = self.row(pinned, decl, None)? else {
             return Ok(None);
         };
-        let stands = self.stands(pinned, &cached)?;
+        let stands = cached.direct.is_none() && self.stands(pinned, &cached)?;
         let keep = stands
             || (pinned.core)
                 .try_open_view(pinned.branch(), pinned.reader, None)?
@@ -433,6 +433,8 @@ impl Slot {
                 )?;
                 writes.push((slot.id(), Some(row)));
                 claims.push((claim, binding, save));
+            } else {
+                return Err(Error::ReleaseUnavailable);
             }
         }
         if !writes.is_empty() {

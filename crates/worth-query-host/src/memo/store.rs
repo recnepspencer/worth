@@ -127,6 +127,9 @@ impl MemoStore {
         self.tick
     }
 
+    pub(crate) fn recipe_miss(&mut self) {
+        self.stats.misses += 1;
+    }
     pub(crate) fn validated_hit(&mut self) {
         self.stats.hits += 1;
     }

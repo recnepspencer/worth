@@ -339,3 +339,82 @@ fn causal_pair_matches_link_the_count_to_the_right_parts_gap() {
         );
     }
 }
+
+#[derive(Clone, worth_query_decl::WorthBinaryValue)]
+#[worth(namespace = "yard.count.clashes")]
+pub struct Count {
+    entity: EntityId,
+    parent: bool,
+}
+impl worth_query_decl::WorthQuestion for Count {}
+impl worth_query_decl::WorthRecipe for ClashCount {
+    type Question = Count;
+    type Rejection = u64;
+}
+
+#[test]
+fn equal_band_loses_its_witness_during_validation_without_a_posture_change() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    };
+    use worth_query_decl::Answer::Answered;
+    let pause = Arc::new(AtomicBool::default());
+    let (read, wait) = mpsc::channel();
+    let (resume, released) = mpsc::channel();
+    let released = Mutex::new(released);
+    let armed = pause.clone();
+    let home = builder(&RamDisk::new(), false)
+        .recipe::<ClashCount>(
+            async move |mut ctx: worth_query_host::RecipeContext<'_, Yard>, q: Count| {
+                if q.parent {
+                    return ctx.ask::<ClashCount>(Count { parent: false, ..q }).await;
+                }
+                let page = ctx.pairs_of_right::<Meet>(EntityRef::new(q.entity)?)?;
+                let count = page.complete().unwrap().len() as u64;
+                if armed.load(Ordering::SeqCst) {
+                    read.send(()).unwrap();
+                    released
+                        .lock()
+                        .unwrap()
+                        .recv_timeout(std::time::Duration::from_secs(10))
+                        .unwrap();
+                }
+                Ok(Answered(count))
+            },
+        )
+        .open()
+        .unwrap()
+        .0;
+    let world = enroll(home, &EVERYWHERE);
+    edit(&world.author, |d| meet(d, world.parts));
+    let question = Count {
+        entity: world.parts[2].id(),
+        parent: true,
+    };
+    assert_eq!(
+        world.pin().ask::<ClashCount>(question.clone()).unwrap(),
+        Answered(1)
+    );
+    edit(&world.author, |d| d.set(world.parts[2], Part::GAP, 99));
+    let posture = world.posture();
+    let pin = world.pin();
+    let before = world.home.memo_stats().unwrap();
+    let bytes = world.home.diagnostics().reading_stats().answer_bytes;
+    pause.store(true, Ordering::SeqCst);
+    std::thread::scope(|scope| {
+        let result = scope.spawn(|| pin.ask::<ClashCount>(question));
+        wait.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("crossed pair reruns before parent release");
+        world.place(1, DENIED);
+        resume.send(()).unwrap();
+        assert!(matches!(
+            result.join().unwrap(),
+            Err(Error::ReleaseUnavailable)
+        ));
+    });
+    assert_eq!(world.posture(), posture);
+    assert_eq!(world.home.memo_stats().unwrap().hits, before.hits);
+    assert_eq!(world.home.diagnostics().reading_stats().answer_bytes, bytes);
+    assert_eq!(world.home.diagnostics().reading_stats().staged, 0);
+}

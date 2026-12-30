@@ -33,6 +33,18 @@ impl Read {
     pub fn encode(&self, out: &mut Vec<Value>) -> Result<(), Error> {
         use Value::{Bool, Entity, Text, UInt};
         match self {
+            Read::Asked {
+                recipe,
+                question,
+                answer_digest,
+            } => {
+                out.extend([
+                    Text("asked".into()),
+                    Text(recipe.name.into()),
+                    Value::Bytes(question.clone()),
+                    bytes(answer_digest)?,
+                ]);
+            }
             Read::HeldName(id) => out.extend([Text("held_name".into()), Entity(*id)]),
             Read::Resolution(name, selection) => {
                 out.extend([Text("resolution".into()), Value::name(*name)]);
@@ -254,12 +266,32 @@ impl<'a> StoredReads<'a> {
 
     /// The next observation, or `None` where the fields are corrupt.
     /// `installed` answers the name a source is still declared by.
-    pub fn read(&mut self, installed: &Installed<'_>) -> Option<DecodedRead> {
+    pub fn read(
+        &mut self,
+        installed: &Installed<'_>,
+        lookup: &dyn Fn(&str) -> Option<super::RecipeStamp>,
+    ) -> Option<DecodedRead> {
         let tag = self.text()?;
         if let Some(source) = ReadSource::of(tag) {
             return self.named(installed, source);
         }
         Some(DecodedRead::Installed(match tag {
+            "asked" => {
+                let Some(recipe) = lookup(self.text()?) else {
+                    return Some(DecodedRead::Uninstalled);
+                };
+                let Value::Bytes(question) = self.next()? else {
+                    return None;
+                };
+                if question.len() > super::RecipeStamp::MAX_QUESTION_BYTES {
+                    return None;
+                }
+                Read::Asked {
+                    recipe,
+                    question: question.clone(),
+                    answer_digest: self.bytes()?.try_into().ok()?,
+                }
+            }
             "row" => Read::Row {
                 row: self.entity()?,
                 aspects: self.selection()?,
@@ -394,6 +426,11 @@ impl ReadSource {
 pub fn reads_installed(row: &StoredCell, start: usize, installed: &Installed<'_>) -> bool {
     let mut fields = (start..row.len()).map(|i| row.field(i));
     while let Some(field) = fields.next() {
+        if matches!(field, Some(Value::Text(tag)) if tag.as_ref() == "asked") {
+            // Its validated recipe stamp precedes the observations.
+            fields.next();
+            continue;
+        }
         if let Some(Value::Text(tag)) = field
             && let Some(source) = ReadSource::of(tag)
             && !matches!(fields.next(), Some(Some(Value::Text(name))) if installed(source, name).is_some())

@@ -438,3 +438,56 @@ fn tagged_table_outputs_are_canonical_and_separate_from_authored_fields() {
         ));
     }
 }
+
+#[test]
+fn asked_keeps_duplicates_in_order_through_widening_and_storage() {
+    use worth_relational::{memo_metadata, RecipeStamp};
+    use worth_value::{InlineBytes, Value};
+    let recipe = RecipeStamp {
+        name: "price",
+        version: 1,
+        output: ("band", 1),
+        schema: 7,
+    };
+    let ask = |byte, len| Read::Asked {
+        recipe,
+        question: InlineBytes::try_new(vec![byte; len]).unwrap(),
+        answer_digest: [byte; 32],
+    };
+    let asks = [ask(b'z', 64), ask(b'a', 65), ask(b'z', 64)];
+    let mut session = ReadSession::default();
+    for ask in &asks {
+        session.observe(ask.clone());
+    }
+    assert_eq!(session.units(), 3 + 4 + 3);
+    for i in 0..65537 {
+        session.observe(Read::Row {
+            row: EntityId::new(TABLE, i, 1),
+            aspects: Whole,
+        });
+    }
+    let reads = session.finish();
+    assert_eq!(reads.units(), 11);
+    assert_eq!(&reads.reads()[1..], &asks);
+    let mut wire = vec![Value::UInt(0)];
+    for read in reads.reads() {
+        read.encode(&mut wire).unwrap();
+    }
+    let decoded = memo_metadata(
+        &|name| (name == recipe.name).then_some(recipe),
+        &|_, _| None,
+        &wire,
+        Some(recipe),
+    )
+    .unwrap()
+    .unwrap();
+    let other = RecipeStamp {
+        name: "other",
+        ..recipe
+    };
+    assert!(matches!(
+        memo_metadata(&|_| Some(recipe), &|_, _| None, &wire, Some(other)),
+        Err(worth_relational::Error::Corrupt(_))
+    ));
+    assert_eq!(decoded.reads.reads(), reads.reads());
+}
