@@ -201,7 +201,8 @@ impl Home {
         let merged = self.three_way_on(
             &mut tx,
             Changes::from_bases(rows.0, rows.1),
-            &keys,
+            // Replay selects only the patch. There are no target-only keys.
+            (&keys, &keys),
             (choices, &BTreeSet::new()),
             shared,
             crate::merge_inputs::Planning::Replay(cleanup),

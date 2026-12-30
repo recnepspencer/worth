@@ -4,6 +4,7 @@
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::preview_sees;
+use crate::kernel::source_arrival;
 use crate::lifecycle::Transition;
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
@@ -20,8 +21,8 @@ pub struct Remap {
     pub(in crate::commit) source: Option<RowSpace>,
     pub(super) drafted: Drafted,
     pub(super) slots: BTreeMap<RowKey, Owned>,
-    /// Reverse index of imported slots by writer and mapped child. A
-    /// replay selects only part of its source, and a keeper can change keys.
+    /// Slots reached from source writes, by writer and mapped child.
+    /// Target-only references need remapping but give no prior ownership.
     arrived: BTreeSet<RowKey>,
     /// The slot of each row that has to make way for one in `slots`.
     superseded: Vec<RowKey>,
@@ -72,6 +73,7 @@ impl Tx {
     pub fn import_slots(
         &mut self,
         keys: &BTreeSet<RowKey>,
+        source_keys: &BTreeSet<RowKey>,
         (bases, source): (&[RowSpace], &RowSpace),
     ) -> Result<(), Error> {
         if !self.schema.derived().iter().any(|d| d.keyed()) {
@@ -81,7 +83,13 @@ impl Tx {
         self.imported.bases = bases.to_vec();
         self.imported.drafted = Drafted::read(keys, (self.rows.base(), source), &self.schema)?;
         let mut writers = BTreeMap::<RowKey, Owned>::new();
-        for mut id in references(keys, source)? {
+        // Resolve source chains first. Otherwise a target-only reference
+        // can cache an ancestor in ids before a source write reaches it.
+        let refs = references(keys, source_keys, source)?;
+        let written = refs.iter().filter(|(_, reached)| **reached);
+        let target_only = refs.iter().filter(|(_, reached)| !**reached);
+        for (&start, &from_source) in written.chain(target_only) {
+            let mut id = start;
             let mut chain = Vec::new();
             while !self.imported.ids.contains_key(&id) {
                 if !preview_sees(self.previewer.as_ref(), id)? {
@@ -117,7 +125,7 @@ impl Tx {
                     .get(&writer)
                     .and_then(|set| set.get(&local))
                     .copied();
-                self.import_slot((bases, source), writer, local, child, held)?;
+                self.import_slot((bases, source), writer, local, child, held, from_source)?;
             }
         }
         self.imported.ids.retain(|id, target| id != target);
@@ -133,6 +141,7 @@ impl Tx {
         local: Local,
         child: EntityId,
         held: Option<EntityId>,
+        from_source: bool,
     ) -> Result<(), Error> {
         let named = self.schema.disclosed_output(child.table());
         let name = source_name(source, child)?;
@@ -166,7 +175,9 @@ impl Tx {
             .entry(writer)
             .or_default()
             .insert(local, mapped);
-        self.imported.arrived.insert(writer.with_item(mapped));
+        if from_source {
+            self.imported.arrived.insert(writer.with_item(mapped));
+        }
         self.imported.ids.insert(child, mapped);
         Ok(())
     }
@@ -238,17 +249,29 @@ fn superseded(
     Ok(true)
 }
 
-fn references(keys: &BTreeSet<RowKey>, source: &RowSpace) -> Result<BTreeSet<EntityId>, Error> {
-    let mut refs = BTreeSet::new();
+fn references(
+    keys: &BTreeSet<RowKey>,
+    source_keys: &BTreeSet<RowKey>,
+    source: &RowSpace,
+) -> Result<BTreeMap<EntityId, bool>, Error> {
+    let mut refs = BTreeMap::new();
     for key in keys {
+        let source_written = source_keys.contains(key);
+        let mut record = |id| {
+            let reached = refs.entry(id).or_default();
+            *reached = source_arrival(*reached, source_written);
+        };
         if key.cluster() == SystemCluster::Emissions.id() && key.aspect() != PRESENCE {
-            refs.insert(key.item());
+            record(key.item());
         } else if let Some(edge) = Edge::from_row_or_name(key) {
-            refs.extend([edge.from, edge.to]);
+            record(edge.from);
+            record(edge.to);
         } else if (key.bundled() || is_lineage_row(key))
             && let Some(row) = source.get(key)?
         {
-            refs.extend(row.cell().entities());
+            for id in row.cell().entities() {
+                record(id);
+            }
         }
     }
     Ok(refs)

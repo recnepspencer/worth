@@ -1,5 +1,6 @@
 //! Main lacks the last stud. A merge brings it and its authored link,
 //! then earlier raises change which slot the last layout emits.
+mod arrivals;
 mod replay;
 
 use super::*;

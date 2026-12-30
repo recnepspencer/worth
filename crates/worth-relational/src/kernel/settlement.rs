@@ -23,6 +23,20 @@ verus_fn! {
 }
 
 verus_fn! {
+    /// A target-only key cannot bring a snapshot row into the landing
+    /// or cancel a reference already seen in a source write.
+    pub(crate) fn source_arrival(already_reached: bool, source_written: bool) -> (arrives: bool);
+    ensures {
+        already_reached ==> arrives,
+        source_written ==> arrives,
+        arrives ==> source_written || already_reached,
+    }
+    body {
+        already_reached || source_written
+    }
+}
+
+verus_fn! {
     /// A live name, an opening slot or a completed wave supplies a prior.
     /// A tentative placement alone cannot supply one.
     pub(crate) fn record_departure(
