@@ -1,8 +1,8 @@
 //! Only the structural rank comparison may inspect a candidate beyond
 //! the target. No point read of a later producer or its payload is made.
-use crate::derived::ProducerDefect;
 use super::{DerivedReads, Fault, ProducerStop};
 use crate::rows::{aspect_key, out_key, RowKey};
+use crate::schema::ProducerDefect;
 use crate::schema::{EdgeDirection, TopologicalRank};
 use crate::TraversalLimit;
 use std::ops::RangeInclusive;

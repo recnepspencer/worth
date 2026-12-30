@@ -7,7 +7,7 @@ use crate::naming::{
     Record,
 };
 use crate::rows::{aspect_key, locate, out_key, ownership, Draft, OwnershipRow};
-use crate::schema::{DerivedReads, Holder, Incoming, Standing, Terminal, ProducerStop};
+use crate::schema::{DerivedReads, Holder, Incoming, ProducerStop, Standing, Terminal};
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId, TableId};

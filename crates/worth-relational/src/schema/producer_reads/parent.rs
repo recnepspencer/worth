@@ -1,9 +1,9 @@
 //! Reads of the opening head fence publication but never subscribe a
 //! producer to its own writes. Workers read independent drafts and return
 //! only their observations to the committing transaction.
-use crate::derived::ProducerDefect;
 use super::{DerivedReads, Local, PlannedName, ProducerStop, Unproduced};
 use crate::rows::{ownership, Draft, ReadCheck, ReadSet, RowKey, RowSpace};
+use crate::schema::ProducerDefect;
 use crate::schema::{DerivedDecl, DerivedOutput};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;

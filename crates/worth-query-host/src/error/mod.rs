@@ -3,17 +3,20 @@
 
 mod convert;
 mod kind;
+mod refused;
 mod spec;
 mod unknown;
 
 use std::fmt;
 
 use worth_id::{BranchId, CommitId, EntityId};
+use worth_relational::Stop;
 
 pub(crate) use unknown::Unknown;
 pub use worth_id::RefusalKind;
 
 pub use kind::CursorRefusal;
+pub use refused::RefusedProducer;
 
 /// Why a front-door operation refused.
 #[derive(Clone, Debug)]
@@ -156,9 +159,21 @@ pub enum Error {
     /// The canonical encoding of a question exceeds 4096 bytes.
     QuestionTooLarge,
     /// A required producer refused the inputs a commit gave it, so the
-    /// whole commit was refused.
-    ProducerRefused {
-        reason: Box<str>,
+    /// whole commit was refused. [`RefusedProducer::of`] opens the evidence.
+    ProducerRefused(Box<RefusedProducer>),
+    /// A producer broke its declaration or the platform's contract, which no
+    /// change of the batch answers. `producer` is the row for a field the
+    /// platform derives.
+    ProducerDefect {
+        producer: &'static str,
+        subject: EntityId,
+        defect: crate::ProducerDefect,
+    },
+    /// The formula of a derived field has no value over the committed row.
+    DerivedField {
+        row: &'static str,
+        field: &'static str,
+        cause: worth_query_decl::FormulaCause,
     },
     /// No receipt answers a keyed run's key, and the key was issued before
     /// the retention watermark: a retired receipt may have, so the run is
@@ -259,7 +274,9 @@ impl fmt::Display for Error {
             Self::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
             Self::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
             Self::ProducerOrder {problem, path} => write!(f, "producer order {problem:?}: {path:?}"),
-            Self::ProducerRefused { reason } => write!(f, "a required producer refused the commit: {reason}"),
+            Self::ProducerRefused(refused) => write!(f, "required producer `{}` refused the commit over {}; read its reason with RefusedProducer::of", refused.producer(), refused.subject()),
+            Self::ProducerDefect { producer, subject, defect } => write!(f, "producer `{producer}` broke its contract over {subject}: {defect:?}"),
+            Self::DerivedField { row, field, cause } => write!(f, "the derived field `{row}.{field}` has no value: {cause}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
             Self::OutsideFootprint { reading, row } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
@@ -304,15 +321,17 @@ impl std::error::Error for Error {
 }
 
 impl Error {
-    /// The execution stop this refusal is, apart from any domain refusal.
-    pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
+    /// What interrupted the attempt before it had an answer, apart from any
+    /// refusal: a request cancelled, timed out or over budget, or storage
+    /// that could not be read.
+    pub fn interruption(&self) -> Option<Stop> {
         if let Self::Exec(error) = self {
-            return Some(error.stop());
+            return Some(Stop::Execution(error.stop()));
         }
         if let Self::Relational(error) = self {
-            return error.stop();
+            return error.interruption();
         }
-        None
+        matches!(self, Self::Store(_)).then_some(Stop::Storage)
     }
 
     pub(crate) fn unsupported(item: &'static str, why: &'static str) -> Self {

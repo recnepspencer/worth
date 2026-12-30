@@ -1,9 +1,9 @@
 //! Path traversal records the global membership region and follows single
 //! inward edges. Only witnessed producers may traverse across classes.
-use crate::derived::ProducerDefect;
 use super::{DerivedReads, ProbeRows, ProducerStop};
 use crate::rows::{aspect_key, out_range};
 use crate::schema::IndexQuery;
+use crate::schema::ProducerDefect;
 use std::sync::Arc;
 use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;

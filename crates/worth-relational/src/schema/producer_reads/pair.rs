@@ -7,8 +7,8 @@ use worth_id::{EntityId, SchemaAspectId};
 use worth_value::Value;
 
 use super::{DerivedReads, ProducerStop};
-use crate::derived::ProducerDefect;
 use crate::rows::{decode_witnesses, out_range, witness_list};
+use crate::schema::ProducerDefect;
 use crate::schema::{IndexQuery, LinkedInput, PairInputs};
 
 impl DerivedReads<'_, '_> {

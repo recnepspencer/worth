@@ -2,7 +2,7 @@
 mod point;
 mod predecessor;
 
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::Value;
 

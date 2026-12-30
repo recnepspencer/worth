@@ -252,9 +252,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
         }
     });
-    let check = check.map(|(pass, _)| {
-        quote!(impl ::worth_query_decl::WorthCheck for #ident { type Pass = #pass; })
-    });
+    let check = check.map(
+        |(pass, _)| quote!(impl ::worth_query_decl::WorthCheck for #ident { type Pass = #pass; }),
+    );
     Ok(quote! {
         #reads
         #binding

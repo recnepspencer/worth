@@ -448,16 +448,16 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 impl Error {
-    /// The execution stop this refusal is, apart from any domain refusal:
-    /// a cancelled, timed-out or over-budget derived settlement is a stop,
-    /// never [`Error::ProducerRefused`].
-    pub fn stop(&self) -> Option<worth_exec::ExecutionStop> {
+    /// What interrupted the attempt before it had an answer, apart from any
+    /// refusal: a stopped derived settlement is an interruption, never
+    /// [`Error::ProducerRefused`].
+    pub fn interruption(&self) -> Option<crate::Stop> {
         if let Self::Stage { cause, .. } = self {
-            return cause.stop();
+            return cause.interruption();
         }
-        let Self::Exec(error) = self else {
-            return None;
-        };
-        Some(error.stop())
+        if let Self::Exec(error) = self {
+            return Some(crate::Stop::Execution(error.stop()));
+        }
+        matches!(self, Self::Store(_)).then_some(crate::Stop::Storage)
     }
 }

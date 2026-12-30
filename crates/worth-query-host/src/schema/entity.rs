@@ -306,7 +306,7 @@ impl EntityLayout {
         {
             let unique = UniqueDecl::new(key.aspect, 0);
             builder = builder.unique(if global { unique.global() } else { unique });
-            builder = builder.derived(key.key.clone().settled_into(key.aspect));
+            builder = builder.derived(key.key.clone().settled_into(self.name, key.aspect));
         }
         if let (Some(owner), Some(parent)) = (self.owner, parent) {
             builder = builder.owned_by(self.table, parent, owner.relation);

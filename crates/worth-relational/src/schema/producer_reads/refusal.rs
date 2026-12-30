@@ -4,10 +4,13 @@
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, WorthBinaryValue};
+use worth_value::{
+    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, InlineBytes,
+    TypeFingerprint, WorthBinaryValue,
+};
 
 use super::{DerivedReads, Pending};
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 
 /// Ends a callback without an answer. The evaluation keeps the reason a
 /// read gives, whatever the callback makes of this.
@@ -59,13 +62,21 @@ impl Refusal {
     pub fn decode<R: WorthBinaryValue>(&self) -> Result<R, worth_value::Error> {
         decode_admitted(self.0.as_bytes(), DecodeBudget::STORED)
     }
+}
 
-    /// The framed column, for a store that keeps it unopened.
-    pub fn column(&self) -> &InlineBytes {
-        &self.0
+/// A store keeps the framed column unopened.
+impl WorthBinaryValue for Refusal {
+    const FINGERPRINT: TypeFingerprint =
+        TypeFingerprint::__derived_new("worth.producer_refusal", 1)
+            .__derived_field("column", InlineBytes::FINGERPRINT);
+    const MIN_WIRE_BYTES: usize = InlineBytes::MIN_WIRE_BYTES;
+
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
+        out.write(&self.0)
     }
 
-    pub(crate) fn admit(column: InlineBytes) -> Result<Self, worth_value::Error> {
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, worth_value::Error> {
+        let column: InlineBytes = input.read()?;
         if column.as_bytes().len() > Self::MAXIMUM_BYTES {
             return Err(worth_value::Error::OutOfRange {
                 what: "producer refusal bytes",
@@ -213,6 +224,15 @@ impl DerivedReads<'_, '_> {
     /// catches the stop.
     pub fn defect(&mut self, defect: ProducerDefect) -> ProducerStop {
         self.fail(Fault::Defect(defect))
+    }
+
+    /// Latches a defect found beside the reads, so that catching its stop
+    /// changes nothing.
+    pub fn hold(&mut self, stop: ProducerStop) -> ProducerStop {
+        match stop.0 {
+            Cause::Defect(defect) => self.defect(defect),
+            Cause::Latched | Cause::Local(_) => stop,
+        }
     }
 
     /// Stops the callback for what the evaluation already holds.

@@ -1,7 +1,7 @@
 //! Point dependencies have a schema-known writer, but their rank is
 //! readable only after the row passes disclosure.
 
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 use worth_id::{EntityId, SchemaAspectId, TableId};
 
 use super::{authored_rank, DerivedReads, Position, ProducerStop};

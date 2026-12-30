@@ -66,11 +66,10 @@ impl PathDecl {
 }
 
 // v2-guard: law-trait
-pub trait WorthPathProducer: crate::WorthReadSet + Sized + 'static {
-    const NAME: &'static str;
+pub trait WorthPathProducer:
+    super::settled::WitnessedProducer + crate::WorthReadSet + Sized
+{
     const PATHS: PathDecl;
-    /// Why the callback leaves a step undecided.
-    type Refusal: crate::ProducerRefusal;
     type Root: WorthEntity;
     type Container: WorthEntity;
     type Step: WorthEntity;

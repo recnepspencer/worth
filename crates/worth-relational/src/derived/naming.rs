@@ -2,7 +2,7 @@
 //! holder table before reading lineage, including for retired holders.
 //! Withheld successors expose only liveness, preserving split ambiguity.
 
-use super::ProducerDefect;
+use crate::schema::ProducerDefect;
 use worth_id::{EntityId, TableId};
 use worth_value::PersistentNameId;
 
@@ -44,8 +44,7 @@ impl LineageSource for Tracked<'_, '_, '_> {
         let Some(gate) = self.0.tracked(&gate_key(scope, name))? else {
             return Ok(None);
         };
-        let held =
-            gate_table(&gate).map_err(|_| self.0.defect(ProducerDefect::Codec))?;
+        let held = gate_table(&gate).map_err(|_| self.0.defect(ProducerDefect::Codec))?;
         if let Some(table) = held {
             (self.1)(table).map_err(|d| self.0.defect(d))?;
         }

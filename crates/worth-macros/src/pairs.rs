@@ -49,15 +49,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 == <#detail as ::worth_query_decl::WorthReadSet>::FIELDS.len(),
             "a pair's detail set declares reads(Row::FIELD) alone"
         );
-        impl ::worth_query_decl::WorthPairProducer for #ident {
+        impl ::worth_query_decl::WitnessedProducer for #ident {
             const NAME: &'static str = #name;
+            type Refusal = #refusal;
+        }
+        impl ::worth_query_decl::WorthPairProducer for #ident {
             const PAIRS: ::worth_query_decl::PairDecl = ::worth_query_decl::PairDecl::new::<Self>()
                 .with_version(#version) #pad
                 .reads(&[#(#reads.id()),*])
                 .labels(&[#(#labels.id()),*])
                 .detail_reads(<#detail as ::worth_query_decl::WorthReadSet>::FIELDS)
                 .linked(&[#(#linked),*]);
-            type Refusal = #refusal;
             type Detail = #detail;
             type Left = <#left as ::worth_query_decl::WorthIndex>::On;
             type Right = <#right as ::worth_query_decl::WorthIndex>::On;

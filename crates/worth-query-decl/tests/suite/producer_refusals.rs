@@ -1,7 +1,7 @@
 use worth_query_decl::{
-    __DerivedFieldMarker, decode_admitted, encode_column, CheckVerdict, DecodeBudget, Detailed,
-    FormulaCause, NoRefusal, ProducerRefusal, SettledProducer, StoredField, ValueError, Verdict,
-    WorthBinaryValue, WorthCheck, WorthProducer, WorthSchema,
+    decode_admitted, encode_column, CheckVerdict, DecodeBudget, Detailed, FormulaCause, NoRefusal,
+    ProducerRefusal, SettledProducer, StoredField, ValueError, Verdict, WorthBinaryValue,
+    WorthCheck, WorthProducer, WorthSchema,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -195,30 +195,53 @@ fn a_check_stores_its_verdict_and_refuses_with_its_reason() {
 /// cannot smuggle a reference or opaque bytes into a structural row.
 #[test]
 fn a_verdict_is_classified_by_its_proof_and_its_reason() {
-    use worth_query_decl::{__DerivedKind, EntityRef, InlineBytes, References, Structural};
-    fn structural<T: __DerivedFieldMarker>() -> bool {
-        <T::Storage as __DerivedKind>::NESTED
+    use worth_query_decl::{
+        EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, WorthEntity,
+    };
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.list", structural)]
+    struct List {
+        count: u64,
     }
-    const fn references<T: __DerivedFieldMarker>() -> References {
-        T::CONTENT.references
+    #[derive(WorthSchema)]
+    #[worth(entity = "stock.line", disclosed_with = List)]
+    struct Line {
+        list: EntityRef<List>,
     }
-    fn nested<T: __DerivedFieldMarker<Storage = Structural>>() {}
-    nested::<Verdict<i64, u8>>();
-    assert!(structural::<Verdict<i64, u32>>());
-    assert!(!structural::<Verdict<InlineBytes<8>, u32>>());
-    assert!(!structural::<Verdict<u32, InlineBytes<8>>>());
-    assert!(!structural::<Verdict<u32, EntityRef<Account>>>());
+    #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
+    #[worth(namespace = "stock.miscounted", structural)]
+    enum Miscounted {
+        #[worth(say = "the count is off by {by}")]
+        Off { by: u64 },
+    }
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.counted", subject = Line, check(pass = u64, fail = Miscounted), reads(Line::LIST))]
+    struct Counted;
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.labelled", subject = Line, check(pass = String, fail = Miscounted), reads(Line::LIST))]
+    struct Labelled;
+    #[derive(WorthProducer)]
+    #[worth(producer = "stock.held", subject = Line, check(pass = u64, fail = HoldRefusal), reads(Line::LIST))]
+    struct Held;
+    let parts = ProgramParts::new().entities(&[Line::ENTITY, List::ENTITY]);
+    let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));
+    assemble(&[Counted::PRODUCER]).unwrap();
+    for ordinary in [&[Labelled::PRODUCER], &[Held::PRODUCER]] {
+        let error = assemble(ordinary).unwrap_err().to_string();
+        assert!(error.contains("non-structural producer output"), "{error}");
+    }
+    fn references<T>() -> References
+    where
+        Detailed<T, HoldRefusal>: StoredField,
+    {
+        FieldDecl::of::<Detailed<T, HoldRefusal>>("evidence").references()
+    }
     assert_eq!(references::<Verdict<i64, HoldRefusal>>(), References::None);
-    assert_eq!(
+    let entities = [
         references::<Verdict<EntityRef<Account>, u32>>(),
-        References::Entities
-    );
-    assert_eq!(
         references::<Verdict<u32, EntityRef<Account>>>(),
-        References::Entities
-    );
-    fn field<T: StoredField>() {}
-    field::<Detailed<Verdict<i64, HoldRefusal>, HoldRefusal>>();
+    ];
+    assert_eq!(entities, [References::Entities; 2]);
 }
 
 #[test]

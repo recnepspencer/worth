@@ -1,9 +1,9 @@
 //! The row set is part of the settled value and participates in equality.
 //! Numeric table and aspect ids are stored in their canonical wire widths.
 
-use crate::derived::ProducerDefect;
 use super::{DerivedReads, ProducerStop};
 use crate::rows::{StoredCell, PRESENCE};
+use crate::schema::ProducerDefect;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_value::{
@@ -213,8 +213,8 @@ impl DerivedReads<'_, '_> {
         row.extend(witnesses.map(|list| (PRESENCE.get(), list)));
         for (aspect, values) in fields {
             // Classified as it is captured, like every field a row stores.
-            let values = StoredCell::from_values(values)
-                .map_err(|_| ProducerDefect::InvalidEmission)?;
+            let values =
+                StoredCell::from_values(values).map_err(|_| ProducerDefect::InvalidEmission)?;
             if aspect == PRESENCE
                 || self.schema.produces(aspect)
                 || row.insert(aspect.get(), values).is_some()
@@ -248,8 +248,7 @@ impl DerivedReads<'_, '_> {
         role: u16,
         side: &D,
     ) -> Result<crate::SplitLabel, ProducerStop> {
-        (self.schema.split_label(scheme, role, side))
-            .map_err(|_| ProducerDefect::Codec.into())
+        (self.schema.split_label(scheme, role, side)).map_err(|_| ProducerDefect::Codec.into())
     }
 
     pub fn emit_link(
@@ -376,7 +375,11 @@ impl DerivedReads<'_, '_> {
         self.plan(table, key, PlannedName::Split(parent, label.into_key()))
     }
 
-    pub fn emit_retirement(&mut self, table: TableId, key: InlineBytes) -> Result<(), ProducerStop> {
+    pub fn emit_retirement(
+        &mut self,
+        table: TableId,
+        key: InlineBytes,
+    ) -> Result<(), ProducerStop> {
         self.plan(table, key, PlannedName::Retire)
     }
 

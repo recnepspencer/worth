@@ -4,9 +4,9 @@ use super::settled::output;
 use super::{
     dispatch::{self, Manifest, Source},
     fetch::{self, exact},
-    ProducerReads,
+    ProducerReads, Unproduced,
 };
-use super::{refusal, Install, Layouts, LoweredIndexes, ProducerRegistry};
+use super::{refusal::codec, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
     schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate},
     Error,
@@ -17,10 +17,10 @@ use std::{
 };
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    EntityRef, IndexDecl, OpenOf, PathDecl, ProgramDecl, SettledKey, WorthEntity, WorthIndex,
-    WorthPathProducer, WorthSettledRow,
+    EntityRef, IndexDecl, OpenOf, PathDecl, ProgramDecl, SettledKey, WitnessedProducer,
+    WorthEntity, WorthIndex, WorthPathProducer, WorthSettledRow,
 };
-use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, Unproduced};
+use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerStop};
 use worth_value::Value;
 
 /// The current step, its decided parent, and the ordered route including this step.
@@ -46,7 +46,10 @@ pub enum Below<C: WorthEntity> {
     Stop,
 }
 
-type Decide<W> = dyn Fn(&mut ProducerReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
+type Decide<W> = dyn Fn(
+        &mut ProducerReads<'_, W>,
+        PathStep<'_, W>,
+    ) -> Result<Option<Reached<W>>, Unproduced<<W as WitnessedProducer>::Refusal>>
     + Send
     + Sync;
 pub(super) struct Inputs {
@@ -65,7 +68,10 @@ pub(super) struct Inputs {
 impl ProducerRegistry {
     pub(crate) fn paths<W: WorthPathProducer>(
         &mut self,
-        decide: impl Fn(&mut ProducerReads<'_, W>, PathStep<'_, W>) -> Result<Option<Reached<W>>, Unproduced>
+        decide: impl Fn(
+                &mut ProducerReads<'_, W>,
+                PathStep<'_, W>,
+            ) -> Result<Option<Reached<W>>, Unproduced<W::Refusal>>
             + Send
             + Sync
             + 'static,
@@ -182,7 +188,7 @@ impl Inputs {
         visible: &mut BTreeSet<EntityId>,
         witness: EntityId,
         probe: &worth_query_decl::IndexProbe,
-    ) -> Result<Vec<EntityRef<I::On>>, Unproduced> {
+    ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let Some((decl, index)) = self.indexes.get(I::INDEX.name()) else {
             return Err(reads.undisclosed_link());
         };
@@ -195,16 +201,14 @@ impl Inputs {
             .get(&index.table)
             .ok_or_else(|| reads.undisclosed_link())?;
         if !decl.labels_declared(layout.fields, self.path.labels) {
-            return Err(Unproduced::refused(
-                "declare labels(Entity::FIELD) for a label index probe",
-            ));
+            return Err(ProducerDefect::Undeclared.into());
         }
         let (aspect, query) = match (index.plan, probe) {
             (IndexPlan::Ordered { aspect, .. }, worth_query_decl::IndexProbe::Exact(v)) => {
                 (aspect, exact(v)?)
             }
             _ => {
-                let p = Predicate::new(decl.name(), index.plan, probe).map_err(refusal)?;
+                let p = Predicate::new(decl.name(), index.plan, probe).map_err(codec)?;
                 (p.aspect, p.query)
             }
         };
@@ -213,7 +217,7 @@ impl Inputs {
             .into_iter()
             .map(|id| {
                 visible.insert(id);
-                EntityRef::new(id).map_err(refusal)
+                Ok(EntityRef::new(id).map_err(codec)?)
             })
             .collect()
     }

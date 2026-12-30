@@ -80,6 +80,8 @@ mod reach;
 mod refusal;
 
 /// A domain refusal with bounded binary evidence and a message per variant.
+/// `#[worth(structural)]` admits it to the checks of a structural class,
+/// which then holds no opaque evidence.
 #[proc_macro_derive(ProducerRefusal, attributes(worth))]
 pub fn producer_refusal(input: TokenStream) -> TokenStream {
     emit(refusal::derive(parse_macro_input!(input as DeriveInput)))

@@ -8,7 +8,7 @@ use worth_value::Value;
 
 use super::{DerivedOutput, DerivedReads, LinkedInput, Order, RelationDecl, Schema, Unproduced};
 use super::{Fault, Observed, Reach};
-use crate::derived::{ProducerLabel, RefusedProducer};
+use super::{ProducerLabel, RefusedProducer};
 use crate::Error;
 
 type Producer = Arc<

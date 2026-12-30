@@ -133,8 +133,8 @@ pub use program::{
     ReadsDeparting, ReadsEarlierField, ReadsField, ReadsIncoming, ReadsLinked, ReadsNames,
     ReadsOutgoing, ReadsPredecessor, ReadsPresence, Record, Reduces, Reduction, Relation,
     RowWriter, Rule, Scalar, ScopeKind, Settled, SettledDecl, SettledKey, SettledProducer,
-    SettledRef, Targets, Uses, UsesEarlier, ValueRange, WorthCheck, WorthPairProducer, WorthPart,
-    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
+    SettledRef, Targets, Uses, UsesEarlier, ValueRange, WitnessedProducer, WorthCheck,
+    WorthPairProducer, WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,

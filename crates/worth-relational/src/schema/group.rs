@@ -1,7 +1,7 @@
 //! A measured projection is a reserved output, never an application callback.
 use super::ReductionPlan;
 use super::{Catalog, DerivedDecl, DerivedOutput, IndexDecl, Schema, SchemaBuilder};
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 use crate::Error;
 use std::sync::Arc;
 use worth_id::{usize_to_u64, Derivation, SchemaAspectId, TableId};

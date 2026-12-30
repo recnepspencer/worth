@@ -1,7 +1,7 @@
 //! Alternative authored edges are part of the producer answer, including
 //! answers reused from an earlier rehearsal. Reporting never writes an edge.
-use crate::derived::ProducerDefect;
 use super::{DerivedReads, ProducerStop};
+use crate::schema::ProducerDefect;
 use worth_id::EntityId;
 
 impl DerivedReads<'_, '_> {

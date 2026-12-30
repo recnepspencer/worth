@@ -17,7 +17,7 @@ use super::state::{DerivedState, Target};
 use crate::pages::{Incoming, Outgoing, PageCodec, PagedTreeStore};
 use crate::regions::RowRegion;
 use crate::rows::{RowKey, StoredCell};
-use crate::schema::{Author, Fault, Produced, ProducerFailure, Refusal, StoredDerivedOutput};
+use crate::schema::{Author, Fault, Produced, ProducerFailure, StoredDerivedOutput};
 use crate::Error;
 
 /// Every target of a head with its settled state, on pages.
@@ -95,7 +95,7 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
             };
             out.write_tag_u8(2);
             out.write(&(author.subject, author.output.get()))?;
-            out.write(refusal.column())
+            out.write(refusal)
         }
         Ok((StoredDerivedOutput::Absent, rows)) => {
             if rows.is_empty() {
@@ -131,7 +131,7 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
                     subject,
                     output: SchemaAspectId::new(output),
                 },
-                fault: Fault::Refused(Refusal::admit(input.read()?)?),
+                fault: Fault::Refused(input.read()?),
             })
         }
         3 => Ok((StoredDerivedOutput::Absent, Default::default())),

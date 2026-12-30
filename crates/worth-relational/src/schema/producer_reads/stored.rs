@@ -1,7 +1,7 @@
 //! Stored producer inputs and outputs. Track placement once per entity,
 //! materialize spilled fields on demand and classify each returned output.
 
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 use std::sync::Arc;
 
 use worth_id::EntityId;

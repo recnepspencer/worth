@@ -7,6 +7,8 @@ mod derived;
 pub use dependency::{DependencyStep, Observed, OrderProblem, Reach};
 mod disclosure;
 mod emissions;
+mod failure;
+pub use failure::{ProducerDefect, ProducerLabel, RefusedProducer, Stop};
 mod group;
 mod reduction;
 pub(crate) use reduction::{
@@ -46,8 +48,8 @@ pub use invariant::{InvariantChanges, InvariantDecl};
 pub use linked::{LinkedInput, LinkedTarget};
 pub use pairs::{PairEnd, PairInputs};
 pub(crate) use producer_reads::{
-    row_layout, scalar, Children, Emissions, EmittedRows, Fields, Holder, Incoming, Local,
-    Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure, Author, Fault,
+    row_layout, scalar, Author, Children, Emissions, EmittedRows, Fault, Fields, Holder, Incoming,
+    Local, Occurrence, Opened, Parent, Parents, PlannedName, ProbeRows, Produced, ProducerFailure,
     RowStore, Standing, StoredDerivedOutput, Terminal,
 };
 pub use producer_reads::{DerivedReads, EmittedEndpoint, ProducerStop, Refusal, Unproduced};

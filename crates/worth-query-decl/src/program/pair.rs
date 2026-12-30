@@ -81,11 +81,10 @@ impl PairDecl {
 }
 
 // v2-guard: law-trait
-pub trait WorthPairProducer: crate::WorthReadSet + Sized + 'static {
-    const NAME: &'static str;
+pub trait WorthPairProducer:
+    super::settled::WitnessedProducer + crate::WorthReadSet + Sized
+{
     const PAIRS: PairDecl;
-    /// Why `decide` leaves a pair undecided.
-    type Refusal: crate::ProducerRefusal;
     type Detail: crate::WorthReadSet;
     type Left: JoinEnd;
     type Right: JoinEnd;

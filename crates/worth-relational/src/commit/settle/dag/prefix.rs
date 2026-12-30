@@ -5,7 +5,7 @@
 use super::front::{Front, Moved};
 use super::{preview_sees, Error, NodeId, Observes, Order, Publication, Stages, Work};
 use crate::commit::settle::ready::Ranked;
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 use crate::schema::{Author, Fault, ProducerFailure};
 use std::ops::Bound::{Excluded, Unbounded};
 

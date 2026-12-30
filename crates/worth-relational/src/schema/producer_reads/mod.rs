@@ -19,8 +19,8 @@ mod rank;
 mod reach;
 mod refusal;
 mod stored;
-pub use refusal::{ProducerStop, Refusal, Unproduced};
 pub(crate) use refusal::{Author, Fault, ProducerFailure};
+pub use refusal::{ProducerStop, Refusal, Unproduced};
 pub(crate) use stored::StoredDerivedOutput;
 
 use std::collections::BTreeMap;
@@ -35,11 +35,11 @@ use worth_ptree::CountAndMaxStamp;
 
 use self::logical::LogicalRows;
 use super::{DerivedDecl, Schema};
-use crate::derived::ProducerDefect;
 use crate::pages::{PagedTreeStore, Pages};
 use crate::rows::{
     aspect_key, DirectoryRow, RowKey, RowVersion, Scope, StoredCell, NO_ITEM, RESERVED_CLUSTERS,
 };
+use crate::schema::ProducerDefect;
 
 /// The paged row tree a producer reads.
 pub(crate) type RowStore = PagedTreeStore<RowKey, RowVersion, CountAndMaxStamp>;
@@ -343,7 +343,9 @@ impl DerivedReads<'_, '_> {
     pub fn group_subject(&mut self) -> Result<(EntityId, Vec<Value>, Vec<EntityId>), ProducerStop> {
         let subject = self.subject;
         let groups = self.schema.groups();
-        let group = groups.map(|(_, g)| g).find(|g| g.table() == subject.table());
+        let group = groups
+            .map(|(_, g)| g)
+            .find(|g| g.table() == subject.table());
         let (Some(group), Some(owner)) = (group, self.subject_discloser()?) else {
             return Err(self.defect(ProducerDefect::MissingRow));
         };

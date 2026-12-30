@@ -11,12 +11,14 @@ use worth_query_decl::{
     WorthNamingScheme, WorthProducer,
 };
 pub use worth_query_decl::{Endpoint, Slot, Target};
-use worth_relational::{DerivedReads, EmittedEndpoint, Unproduced};
+use worth_relational::{DerivedReads, EmittedEndpoint, ProducerDefect};
 use worth_value::InlineBytes;
 
-use super::{refusal, Evaluation};
+use super::{refusal::codec, Evaluation, ProducerStop};
 
-type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced>>;
+/// What the engine makes of one emission.
+type Engine<T> = Result<T, worth_relational::ProducerStop>;
+type ApplyName = Box<dyn FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Engine<()>>;
 
 /// Births use an authored occurrence. Split and merge inputs are keys of
 /// rows of the same table that leave this producer's output in the commit:
@@ -57,7 +59,7 @@ impl<E: EmittedEntity> NamePlan<E> {
             for id in origins {
                 reads.admit_origin(id)?;
             }
-            let occurrence = occurrence.map_err(refusal)?;
+            let occurrence = occurrence.map_err(codec)?;
             if renewable {
                 reads.emit_renewable_birth(table, key, scheme, occurrence)
             } else {
@@ -68,7 +70,7 @@ impl<E: EmittedEntity> NamePlan<E> {
 
     fn plan(
         scheme: Option<NamingSchemeDecl>,
-        apply: impl FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Result<(), Unproduced> + 'static,
+        apply: impl FnOnce(&mut DerivedReads<'_, '_>, InlineBytes) -> Engine<()> + 'static,
     ) -> Self {
         Self {
             scheme,
@@ -86,7 +88,7 @@ impl<E: EmittedEntity> NamePlan<E> {
         let parent = parent.encode_key();
         let rule = (worth_id::name_id("scheme", S::SCHEME.name()), role.tag());
         Self::plan(Some(S::SCHEME), move |reads, key| {
-            let parent = parent.map_err(refusal)?;
+            let parent = parent.map_err(codec)?;
             reads.emit_split(E::ENTITY.table(), key, parent, rule, &side)
         })
     }
@@ -123,10 +125,10 @@ impl<E: EmittedEntity> NamePlan<E> {
         let keys = distinct(&[std::slice::from_ref(&keeper), absorbed].concat(), 1);
         let keeper = keeper.encode_key();
         Self::plan(None, move |reads, key| {
-            let (keeper, mut keys) = (keeper.map_err(refusal)?, keys?);
+            let (keeper, mut keys) = (keeper.map_err(codec)?, keys?);
             keys.remove(&keeper);
             if keys.is_empty() && keeper == key {
-                return Err(Unproduced::refused("a merge needs distinct prior keys"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
             reads.emit_merge_keeping(E::ENTITY.table(), key, keeper, keys)
         })
@@ -134,11 +136,11 @@ impl<E: EmittedEntity> NamePlan<E> {
 }
 
 /// A transfer needs just the keeper. A fresh merge needs two inputs.
-fn distinct(keys: &[impl WorthKey], minimum: usize) -> Result<BTreeSet<InlineBytes>, Unproduced> {
+fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<InlineBytes>> {
     let found: Result<BTreeSet<_>, _> = keys.iter().map(WorthKey::encode_key).collect();
-    let found = found.map_err(refusal)?;
+    let found = found.map_err(codec)?;
     if found.len() != keys.len() || found.len() < minimum {
-        return Err(Unproduced::refused("a merge needs distinct prior keys"));
+        return Err(ProducerDefect::InvalidEmission.into());
     }
     Ok(found)
 }
@@ -150,7 +152,7 @@ struct Image {
 
 /// The current subject's rows, ordered by table and exact key.
 pub struct RowSet<'a, W: WorthProducer> {
-    admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Result<(), Unproduced>,
+    admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Engine<()>,
     owner: worth_id::EntityId,
     rows: BTreeMap<(TableId, InlineBytes), Image>,
     batch: Arc<()>,
@@ -160,40 +162,30 @@ pub struct RowSet<'a, W: WorthProducer> {
         EmittedEndpoint,
     )>,
     names: BTreeMap<(TableId, InlineBytes), (Option<NamingSchemeDecl>, ApplyName)>,
-    failed: std::cell::Cell<bool>,
+    /// The first emission that failed. The callback cannot catch it.
+    failed: std::cell::Cell<Option<worth_relational::ProducerStop>>,
     writer: PhantomData<fn() -> W>,
 }
 
 impl<'a, W: WorthProducer> RowSet<'a, W> {
-    fn address<E: EmittedEntity>(&self, key: &E::Key) -> Result<InlineBytes, Unproduced> {
-        let mut admitted = Ok(());
-        key.visit_authored_origins(&mut |table, id| {
-            if admitted.is_ok() {
-                admitted = (self.admit)(table, id);
-            }
-        });
-        admitted?;
-        key.encode_key().map_err(refusal)
-    }
-
     /// Address an owner-keyed output before its holder has been allocated.
     pub fn target<T: EmittedEntity<Reach = OwnerKeyed>>(
         &self,
         key: T::Key,
-    ) -> Result<Target<T>, Unproduced>
+    ) -> Result<Target<T>, ProducerStop>
     where
         W: Targets<T>,
     {
-        if self.failed.replace(true)
-            || W::PRODUCER.rank().is_some()
-            || !(W::PRODUCER.emitted().any(|e| e == T::ROW_NAME)
-                || W::PRODUCER.target_set().contains(&T::ENTITY))
-        {
-            return Err(Unproduced::refused("undeclared or ranked reference"));
-        }
-        let key = self.address::<T>(&key)?;
-        self.failed.set(false);
-        Ok(Target::__new(key, self.batch.clone()))
+        let answer = self.standing().and_then(|()| {
+            if W::PRODUCER.rank().is_some()
+                || !(W::PRODUCER.emitted().any(|e| e == T::ROW_NAME)
+                    || W::PRODUCER.target_set().contains(&T::ENTITY))
+            {
+                return Err(ProducerDefect::Undeclared.into());
+            }
+            Ok(Target::__new(self.address::<T>(&key)?, self.batch.clone()))
+        });
+        self.keep(answer)
     }
 
     /// Add one complete pending row. Omitted rows leave this subject's set.
@@ -201,42 +193,28 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         &mut self,
         key: <N::Entity as EmittedEntity>::Key,
         row: N,
-    ) -> Result<Slot<N::Entity>, Unproduced>
+    ) -> Result<Slot<N::Entity>, ProducerStop>
     where
         W: Emits<N::Entity>,
     {
-        self.begin(
-            <N::Entity as worth_query_decl::WorthRow>::ROW_NAME,
-            "undeclared emitted table",
-        )?;
-        let address = self.address::<N::Entity>(&key)?;
-        let entity = &N::Entity::ENTITY;
-        let slots = row.__slots(self.owner).map_err(refusal)?;
-        let at = (entity.table(), address.clone());
-        if self.rows.insert(at, Image { entity, slots }).is_some() {
-            return Err(Unproduced::refused(format!(
-                "{}: duplicate emitted row key for {}",
-                W::NAME,
-                entity.name()
-            )));
-        }
-        self.failed.set(false);
-        Ok(Slot::__new(key, Target::__new(address, self.batch.clone())))
+        let answer = self.standing().and_then(|()| self.place(key, row));
+        self.keep(answer)
     }
 
     pub fn link<R: UnboundRelation>(
         &mut self,
         a: Endpoint<R::From>,
         b: Endpoint<R::To>,
-    ) -> Result<(), Unproduced>
+    ) -> Result<(), ProducerStop>
     where
         W: Emits<R>,
     {
-        self.begin(R::RELATION.name(), "undeclared emitted relation")?;
-        let from = self.endpoint(a.__value())?;
-        let to = self.endpoint(b.__value())?;
+        let ends = self.standing().and_then(|()| {
+            emits::<W>(R::RELATION.name())?;
+            Ok((self.endpoint(a.__value())?, self.endpoint(b.__value())?))
+        });
+        let (from, to) = self.keep(ends)?;
         self.links.push((R::RELATION, from, to));
-        self.failed.set(false);
         Ok(())
     }
 
@@ -244,62 +222,88 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
         &mut self,
         row: Slot<E>,
         plan: NamePlan<E>,
-    ) -> Result<(), Unproduced>
+    ) -> Result<(), ProducerStop>
     where
         W: Emits<E>,
     {
-        if self.failed.replace(true)
-            || plan.scheme.is_some_and(|s| s.entity() != E::ROW_NAME)
-            || self
-                .names
-                .insert(
-                    (
-                        E::ENTITY.table(),
-                        row.__address(&self.batch)
-                            .ok_or_else(|| Unproduced::refused("foreign slot"))?,
-                    ),
-                    (plan.scheme, plan.apply),
-                )
-                .is_some()
-        {
-            self.failed.set(true);
-            return Err(Unproduced::refused("invalid or duplicate emitted name"));
-        }
-        self.failed.set(false);
-        Ok(())
-    }
-    /// The set stays failed unless the emission of `target` completes.
-    fn begin(&self, target: &str, undeclared: &'static str) -> Result<(), Unproduced> {
-        if self.failed.replace(true) {
-            return Err(Unproduced::refused("a previous emission failed"));
-        }
-        if !W::PRODUCER.emitted().any(|decl| decl == target) {
-            return Err(Unproduced::refused(undeclared));
-        }
-        Ok(())
+        let answer = self.standing().and_then(|()| {
+            let key = row.__address(&self.batch);
+            let at = (
+                E::ENTITY.table(),
+                key.ok_or(ProducerDefect::InvalidEmission)?,
+            );
+            let named = (plan.scheme, plan.apply);
+            if plan.scheme.is_some_and(|s| s.entity() != E::ROW_NAME)
+                || self.names.insert(at, named).is_some()
+            {
+                return Err(ProducerDefect::InvalidEmission.into());
+            }
+            Ok(())
+        });
+        self.keep(answer)
     }
 
-    fn endpoint(&self, e: PendingValue) -> Result<EmittedEndpoint, Unproduced> {
-        match e {
-            PendingValue::Requested(address) => address
-                .__address(&self.batch)
-                .map(|(_, key)| EmittedEndpoint::Keyed(key))
-                .ok_or_else(|| Unproduced::refused("foreign target")),
-            PendingValue::Local(address) => address
-                .__address(&self.batch)
-                .map(|(_, key)| EmittedEndpoint::Local(key))
-                .ok_or_else(|| Unproduced::refused("foreign slot")),
-            PendingValue::Live(name, id) if W::PRODUCER.read_set().contains(&name) => {
-                Ok(EmittedEndpoint::Live(id))
-            }
-            PendingValue::Live(..) | PendingValue::Field(_) => Err(Unproduced::refused(
-                "foreign slot or undeclared live endpoint",
-            )),
-        }
+    fn standing(&self) -> Engine<()> {
+        self.failed.get().map_or(Ok(()), Err)
     }
+
+    fn keep<T>(&self, answer: Engine<T>) -> Result<T, ProducerStop> {
+        answer.map_err(|stop| {
+            let first = self.failed.get().unwrap_or(stop);
+            self.failed.set(Some(first));
+            ProducerStop(first)
+        })
+    }
+
+    fn place<N: PendingRow>(
+        &mut self,
+        key: <N::Entity as EmittedEntity>::Key,
+        row: N,
+    ) -> Engine<Slot<N::Entity>> {
+        let entity = &N::Entity::ENTITY;
+        emits::<W>(entity.name())?;
+        let address = self.address::<N::Entity>(&key)?;
+        let slots = row.__slots(self.owner);
+        let slots = slots.map_err(|_| ProducerDefect::InvalidEmission)?;
+        let at = (entity.table(), address.clone());
+        if self.rows.insert(at, Image { entity, slots }).is_some() {
+            return Err(ProducerDefect::InvalidEmission.into());
+        }
+        Ok(Slot::__new(key, Target::__new(address, self.batch.clone())))
+    }
+
+    fn address<E: EmittedEntity>(&self, key: &E::Key) -> Engine<InlineBytes> {
+        let mut admitted = Ok(());
+        key.visit_authored_origins(&mut |table, id| {
+            if admitted.is_ok() {
+                admitted = (self.admit)(table, id);
+            }
+        });
+        admitted?;
+        Ok(key.encode_key().map_err(codec)?)
+    }
+
+    /// A slot or target of another callback, or an undeclared live row, is
+    /// no endpoint of this set.
+    fn endpoint(&self, e: PendingValue) -> Result<EmittedEndpoint, ProducerDefect> {
+        let endpoint = match e {
+            PendingValue::Requested(address) => {
+                (address.__address(&self.batch)).map(|(_, key)| EmittedEndpoint::Keyed(key))
+            }
+            PendingValue::Local(address) => {
+                (address.__address(&self.batch)).map(|(_, key)| EmittedEndpoint::Local(key))
+            }
+            PendingValue::Live(name, id) if W::PRODUCER.read_set().contains(&name) => {
+                Some(EmittedEndpoint::Live(id))
+            }
+            PendingValue::Live(..) | PendingValue::Field(_) => None,
+        };
+        endpoint.ok_or(ProducerDefect::InvalidEmission)
+    }
+
     pub(super) fn new(
         owner: worth_id::EntityId,
-        admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Result<(), Unproduced>,
+        admit: &'a dyn Fn(TableId, worth_id::EntityId) -> Engine<()>,
     ) -> Self {
         Self {
             owner,
@@ -308,15 +312,18 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             links: Vec::new(),
             names: BTreeMap::new(),
             batch: Arc::new(()),
-            failed: std::cell::Cell::new(false),
+            failed: std::cell::Cell::new(None),
             writer: PhantomData,
         }
     }
 
-    pub(super) fn finish(mut self, reads: &mut Evaluation<'_, '_, '_>) -> Result<(), Unproduced> {
-        if self.failed.get() {
-            return Err(Unproduced::refused("invalid emitted row set"));
-        }
+    /// The stop of the first emission that failed, whatever the callback
+    /// made of it.
+    pub(super) fn failure(&self) -> Option<worth_relational::ProducerStop> {
+        self.failed.get()
+    }
+
+    pub(super) fn finish(mut self, reads: &mut Evaluation<'_, '_, '_>) -> Engine<()> {
         let mut engine = reads.reads.borrow_mut();
         for ((table, key), image) in std::mem::take(&mut self.rows) {
             let Image { entity, slots } = image;
@@ -324,11 +331,11 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                 .inputs
                 .emitted
                 .get(&table)
-                .ok_or_else(|| Unproduced::refused("unknown emitted table"))?;
+                .ok_or(ProducerDefect::InvalidEmission)?;
             if slots.len() != layout.slots.len()
                 || reads.inputs.declared.get(&table) != Some(entity)
             {
-                return Err(Unproduced::refused("wrong emitted row layout"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
             let mut fields = Vec::new();
             for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(slots) {
@@ -339,7 +346,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                             .as_ref()
                             .map(|v| slot.cell(v))
                             .transpose()
-                            .map_err(refusal)?
+                            .map_err(codec)?
                             .unwrap_or_default();
                         fields.push((slot.aspect, cell));
                     }
@@ -349,28 +356,33 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                             .emission_relations
                             .iter()
                             .find(|r| Some(r.name()) == field.linked_relation())
-                            .ok_or_else(|| Unproduced::refused("unknown bound relation"))?;
+                            .ok_or(ProducerDefect::InvalidEmission)?;
                         let to = self.endpoint(endpoint)?;
                         self.links
                             .push((*relation, EmittedEndpoint::Local(key.clone()), to));
                     }
-                    None => return Err(Unproduced::refused("missing emitted field")),
+                    None => return Err(ProducerDefect::InvalidEmission.into()),
                 }
             }
             engine.emit(table, key, fields)?;
         }
         for (link, from, to) in self.links {
             if !reads.inputs.emission_relations.contains(&link) {
-                return Err(Unproduced::refused("unknown emitted relation"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
             engine.emit_link(link.kind().get(), from, to)?;
         }
         for ((_, key), (scheme, apply)) in self.names {
             if scheme.is_some_and(|s| !reads.inputs.naming.contains(&s)) {
-                return Err(Unproduced::refused("unknown naming scheme"));
+                return Err(ProducerDefect::InvalidEmission.into());
             }
             apply(&mut engine, key)?;
         }
         Ok(())
     }
+}
+
+fn emits<W: WorthProducer>(target: &str) -> Result<(), ProducerDefect> {
+    let declared = W::PRODUCER.emitted().any(|name| name == target);
+    declared.then_some(()).ok_or(ProducerDefect::Undeclared)
 }

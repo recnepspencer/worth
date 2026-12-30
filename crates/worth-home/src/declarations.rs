@@ -131,7 +131,7 @@ impl Declarations {
                     u8::from(decl.observes_departures()),
                     u8::from(decl.is_formula()),
                 ])
-                .fixed(b"refusal-text-v1");
+                .fixed(b"typed-refusal-v2");
             hash = match decl.order() {
                 Order::Unranked => hash.fixed(&[0]),
                 Order::Index(field) => hash.fixed(&[1]).fixed(&field.get().to_le_bytes()),

@@ -2,7 +2,7 @@
 //! Test just the edge to this owner. Foreign and absent children then
 //! give identical answers and neither subscribes to foreign changes.
 
-use crate::derived::ProducerDefect;
+use crate::schema::ProducerDefect;
 use worth_authz::FieldPolicy;
 use worth_id::{EntityId, SchemaAspectId};
 
@@ -20,7 +20,10 @@ impl DerivedReads<'_, '_> {
         Ok(self.tracked(&out_key(from, kind, to))?.is_some())
     }
 
-    pub(crate) fn disclosed_with_subject(&mut self, entity: EntityId) -> Result<bool, ProducerStop> {
+    pub(crate) fn disclosed_with_subject(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<bool, ProducerStop> {
         if entity == self.subject {
             return Ok(true);
         }

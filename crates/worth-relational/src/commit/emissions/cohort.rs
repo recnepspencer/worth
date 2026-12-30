@@ -6,7 +6,7 @@ use super::{
 };
 use crate::constraints::{address_holder, move_claims, Held, Observation};
 use crate::kernel::{
-    admit_references, contested_claim, report_refusal, RefusalReport, ReferenceAdmission,
+    admit_references, contested_claim, report_refusal, ReferenceAdmission, RefusalReport,
 };
 use crate::rows::{locate, ownership, DirectoryRow, RowKey, StoredCell};
 use crate::schema::{Author, EmittedEndpoint, Fault, ProducerFailure};
@@ -162,7 +162,10 @@ impl Cohort {
                 entry.insert(Refused::Producer { fault, observed_by });
             }
             Entry::Occupied(mut entry) => {
-                if let Refused::Producer { observed_by: held, .. } = entry.get_mut() {
+                if let Refused::Producer {
+                    observed_by: held, ..
+                } = entry.get_mut()
+                {
                     *held = held.or(observed_by);
                 }
             }

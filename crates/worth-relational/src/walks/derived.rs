@@ -10,8 +10,8 @@ use std::ops::RangeInclusive;
 use worth_id::EntityId;
 
 use super::{breadth_first, Adjacency, EdgeDirection, WalkLimit};
-use crate::derived::ProducerDefect;
 use crate::rows::{RowKey, SystemCluster};
+use crate::schema::ProducerDefect;
 use crate::schema::{DerivedReads, ProducerStop};
 
 struct Tracked<'a, 'r, 'g>(&'a mut DerivedReads<'r, 'g>);

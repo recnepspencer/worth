@@ -3,6 +3,7 @@ use super::{Call, Confined, Error, PinnedSnapshot, Reading};
 use worth_exec::ExecutionStop;
 use worth_id::RefusalKind;
 use worth_query_decl::{Declares, Producer, WorthProducer};
+use worth_relational::Stop;
 
 /// A refused production. Only a successfully released value can be cached.
 #[derive(Debug)]
@@ -38,11 +39,15 @@ fn passing(error: &Error) -> bool {
 /// Whether the request itself stopped, so no enclosing demand can answer. A
 /// nested scope's stop is local: the work around the scope may go on.
 fn ends_request(error: &Error) -> bool {
-    match error.stop() {
-        Some(
+    match error.interruption() {
+        Some(Stop::Execution(
             ExecutionStop::BudgetExceeded | ExecutionStop::Cancelled | ExecutionStop::TimedOut,
-        ) => true,
-        Some(ExecutionStop::WorkerPanicked | ExecutionStop::NestedBudgetExceeded) | None => false,
+        )) => true,
+        Some(
+            Stop::Execution(ExecutionStop::WorkerPanicked | ExecutionStop::NestedBudgetExceeded)
+            | Stop::Storage,
+        )
+        | None => false,
     }
 }
 

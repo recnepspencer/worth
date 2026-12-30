@@ -10,12 +10,13 @@
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId};
 use worth_relational::{
-    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, SchemaBuilder, Unproduced,
+    AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerLabel,
+    ProducerStop, SchemaBuilder,
 };
 use worth_value::{encode_column, InlineBytes, Value};
 
 use super::entity::FieldSlot;
-use super::formula::{refused, value};
+use super::formula::value;
 use super::spatial::corners;
 
 /// What one synthetic aspect projects from its row.
@@ -48,7 +49,12 @@ impl Projection {
         }
     }
 
-    pub(super) fn install_index(self, builder: SchemaBuilder, aspect: AspectDecl) -> SchemaBuilder {
+    pub(super) fn install_index(
+        self,
+        index: &'static str,
+        builder: SchemaBuilder,
+        aspect: AspectDecl,
+    ) -> SchemaBuilder {
         let output = aspect.id();
         let inputs: Box<[_]> = self.fields().iter().map(|slot| slot.aspect).collect();
         let decode: fn(&Value, u8) -> Option<([f64; 3], [f64; 3])> = super::bounds;
@@ -62,30 +68,29 @@ impl Projection {
                 .fields()
                 .iter()
                 .zip(cells)
-                .map(|(slot, cell)| {
-                    slot.value(cell.unwrap_or_default())
-                        .map_err(|e| e.to_string())
-                })
-                .collect::<Result<Vec<_>, _>>()?;
+                .map(|(slot, cell)| slot.value(cell.unwrap_or_default()))
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(codec)?;
             Ok(self
-                .project_values(parts, None)
-                .map_err(|_| "invalid index projection".to_owned())?
+                .project_values(parts, None)?
                 .map_or(DerivedOutput::Absent, DerivedOutput::Inline))
-        });
+        })
+        .labelled(label(index));
         builder
             .aspect(aspect.projected_from(inputs, spatial_axes))
             .derived(projection)
     }
 
     /// The spine's derived output keeping `aspect` this projection of its
-    /// row.
-    pub(crate) fn settled_into(self, aspect: SchemaAspectId) -> DerivedDecl {
+    /// row, an entity's or an index's by `name`.
+    pub(crate) fn settled_into(self, name: &'static str, aspect: SchemaAspectId) -> DerivedDecl {
         DerivedDecl::tracked(aspect, move |reads, row| {
             Ok(match self.project(reads, row)? {
                 Some(fields) => DerivedOutput::Inline(fields),
                 None => DerivedOutput::Absent,
             })
         })
+        .labelled(label(name))
     }
 
     /// The projection of `row`, reading every source, or `None` when it
@@ -94,7 +99,7 @@ impl Projection {
         &self,
         reads: &mut DerivedReads<'_, '_>,
         row: EntityId,
-    ) -> Result<Option<Vec<Value>>, Unproduced> {
+    ) -> Result<Option<Vec<Value>>, ProducerStop> {
         let parts = self
             .fields()
             .iter()
@@ -111,22 +116,21 @@ impl Projection {
             | Self::Interval(_)
             | Self::Corners { .. } => None,
         };
-        self.project_values(parts, parent.as_ref().map(|cell| cell.as_deref()))
+        Ok(self.project_values(parts, parent.as_ref().map(|cell| cell.as_deref()))?)
     }
 
     fn project_values(
         &self,
         parts: Vec<Option<Value>>,
         parent: Option<Option<&[Value]>>,
-    ) -> Result<Option<Vec<Value>>, Unproduced> {
+    ) -> Result<Option<Vec<Value>>, ProducerDefect> {
         Ok(match self {
             Self::Key { .. } => digest(parent, &parts)?,
             Self::Ordered(_) => {
                 let Some(parts) = parts.into_iter().collect::<Option<Vec<_>>>() else {
                     return Ok(None);
                 };
-                Some(vec![ordered_value(&parts)
-                    .ok_or_else(|| Unproduced::refused("invalid ordered key"))?])
+                Some(vec![ordered_value(&parts).ok_or(ProducerDefect::Codec)?])
             }
             Self::Joined(_) => {
                 let texts: Vec<String> = parts
@@ -147,24 +151,36 @@ impl Projection {
     }
 }
 
+fn label(producer: &'static str) -> ProducerLabel {
+    ProducerLabel {
+        producer,
+        field: None,
+    }
+}
+
+/// A stored cell or a key this build cannot read or encode.
+pub(super) fn codec<E>(_: E) -> ProducerDefect {
+    ProducerDefect::Codec
+}
+
 /// The digest of a key's `parts`, after the parent an owned key's owner
 /// cell names (`Some` for an owned key); `None` while any part is absent.
 fn digest(
     parent: Option<Option<&[Value]>>,
     parts: &[Option<Value>],
-) -> Result<Option<Vec<Value>>, Unproduced> {
+) -> Result<Option<Vec<Value>>, ProducerDefect> {
     let mut hash = Derivation::new(Domain::Unique);
     if let Some(owner) = parent {
         let Some([parent @ Value::Entity(_)]) = owner else {
             return Ok(None);
         };
-        hash = hash.framed(encode_column(parent).map_err(refused)?.as_bytes());
+        hash = hash.framed(encode_column(parent).map_err(codec)?.as_bytes());
     }
     for part in parts {
         let Some(value) = part else {
             return Ok(None);
         };
-        hash = hash.framed(encode_column(value).map_err(refused)?.as_bytes());
+        hash = hash.framed(encode_column(value).map_err(codec)?.as_bytes());
     }
     let digest = InlineBytes::from_array(&hash.finish());
     Ok(Some(vec![Value::Bytes(digest)]))

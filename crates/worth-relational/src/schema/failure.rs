@@ -2,7 +2,7 @@
 use worth_exec::ExecutionStop;
 use worth_id::EntityId;
 
-use crate::schema::Refusal;
+use super::Refusal;
 
 /// A producer or its declaration violated a platform contract.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

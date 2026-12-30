@@ -39,12 +39,14 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     )?;
     Ok(quote! {
         #grants
-        impl ::worth_query_decl::WorthPathProducer for #ident {
+        impl ::worth_query_decl::WitnessedProducer for #ident {
             const NAME: &'static str = #name;
+            type Refusal = #refusal;
+        }
+        impl ::worth_query_decl::WorthPathProducer for #ident {
             const PATHS: ::worth_query_decl::PathDecl = ::worth_query_decl::PathDecl::new::<Self,#inward,_>(#start,#depth)
                 .with_version(#version).reads(&[#(#reads.id()),*])
                 .probes(&[#(<#probes as ::worth_query_decl::WorthIndex>::INDEX),*]).labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);
-            type Refusal = #refusal;
             type Root = #root;
             type Step = <#inward as ::worth_query_decl::WorthRelation>::From;
             type Container = <#inward as ::worth_query_decl::WorthRelation>::To;

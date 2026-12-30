@@ -1,8 +1,8 @@
 //! What a ranked reader sees of the ranks before it: the whole prefix, or one
 //! edge to an input, including its absence.
-use crate::derived::ProducerDefect;
 use super::{DerivedReads, IndexQuery, Position, ProbeRows, ProducerStop};
 use crate::rows::RowKey;
+use crate::schema::ProducerDefect;
 use worth_id::{EntityId, SchemaAspectId};
 
 impl DerivedReads<'_, '_> {

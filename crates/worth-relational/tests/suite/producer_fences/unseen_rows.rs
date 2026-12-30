@@ -18,7 +18,10 @@ const FOREIGN: EntityId = EntityId::new(TEAM, 901, 0);
 fn sealed(
     ranked: bool,
     place: FieldPolicy,
-    read: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), ProducerStop> + Send + Sync + 'static,
+    read: impl Fn(&mut DerivedReads<'_, '_>, EntityId) -> Result<(), ProducerStop>
+        + Send
+        + Sync
+        + 'static,
 ) -> Result<(), ProducerDefect> {
     let (by_rank, ranks) = DerivedDecl::rank_index(MEMBER, RANK, FieldPolicy::Open);
     let (by_place, places) = DerivedDecl::rank_index(GUEST, PLACE, place);

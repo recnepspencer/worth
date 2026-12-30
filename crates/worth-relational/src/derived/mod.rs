@@ -22,8 +22,6 @@ mod delta;
 mod edge_deltas;
 mod edge_store;
 mod extend;
-mod failure;
-pub use failure::{ProducerDefect, ProducerLabel, RefusedProducer, Stop};
 mod fault;
 mod footprint;
 mod heads;

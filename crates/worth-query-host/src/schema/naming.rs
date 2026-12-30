@@ -37,7 +37,9 @@ pub(super) fn lower_standings(
     mut builder: worth_relational::SchemaBuilder,
 ) -> Result<worth_relational::SchemaBuilder, Error> {
     use worth_query_decl::{FieldType, NameStanding};
-    use worth_relational::{DerivedDecl, DerivedOutput, Observed, Reach, ResolvedName, Unproduced};
+    use worth_relational::{
+        DerivedDecl, DerivedOutput, Observed, ProducerDefect, ProducerLabel, Reach, ResolvedName,
+    };
     use worth_value::Value;
 
     for layout in layouts.values() {
@@ -132,7 +134,7 @@ pub(super) fn lower_standings(
                     if optional && cell.as_deref().is_none_or(<[_]>::is_empty) {
                         return Ok(DerivedOutput::Absent);
                     }
-                    return Err(Unproduced::refused("missing persistent name field"));
+                    return Err(ProducerDefect::MissingRow.into());
                 };
                 let standing = match reads.resolve_complete(**name, scheme, link)? {
                     None => NameStanding::Unresolved,
@@ -142,10 +144,12 @@ pub(super) fn lower_standings(
                     }
                     Some(ResolvedName::Retired { .. }) => NameStanding::Retired,
                 };
-                let value = standing
-                    .to_value()
-                    .map_err(|e| Unproduced::refused(e.to_string()))?;
+                let value = standing.to_value().map_err(|_| ProducerDefect::Codec)?;
                 Ok(DerivedOutput::Inline(vec![value]))
+            })
+            .labelled(ProducerLabel {
+                producer: layout.name,
+                field: Some(field.name()),
             });
             // The name gate can change when its writer closes, including
             // when the last holder leaves and there is no row left to read.

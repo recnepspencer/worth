@@ -53,8 +53,7 @@ pub(super) fn materialize(
             {
                 continue;
             }
-            let result =
-                produced.ok_or(Error::Corrupt("a settled output is missing"))?;
+            let result = produced.ok_or(Error::Corrupt("a settled output is missing"))?;
             let (output, emitted) = match result.as_ref() {
                 Ok(value) => value,
                 Err(failure) => {

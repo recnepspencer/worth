@@ -8,10 +8,10 @@ use worth_signal::NodeId;
 
 use super::rehearsal::Parts;
 use super::state::GraphReads;
-use super::{signal, DerivedReport, DerivedState, ProducerDefect};
+use super::{signal, DerivedReport, DerivedState};
 use crate::indexes::{IndexSet, Probes};
 use crate::rows::{RowSpace, NO_ITEM, PRESENCE};
-use crate::schema::{Author, Fault, Parents, Produced, ProducerFailure, Schema};
+use crate::schema::{Author, Fault, Parents, Produced, ProducerDefect, ProducerFailure, Schema};
 use crate::Error;
 
 mod dag;

@@ -96,7 +96,7 @@ pub use pair::{PairDecl, WorthPairProducer};
 pub use path::{PathDecl, WorthPathProducer};
 pub use settled::{
     DetailOf, DetailRefusalOf, EndRef, JoinEnd, OpenOf, SettledDecl, SettledKey, SettledRef,
-    WorthSettledRow,
+    WitnessedProducer, WorthSettledRow,
 };
 
 mod address;
