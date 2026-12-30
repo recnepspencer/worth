@@ -20,16 +20,17 @@ pub(super) fn whole(row: Option<EntityId>, table: TableId) -> RowKey {
 pub(super) fn columns(
     row: Option<EntityId>,
     table: TableId,
-    aspects: &Aspects,
+    aspects: &FieldSelection,
     mut post: impl FnMut(RowKey),
 ) {
-    if aspects.is_empty() {
-        post(whole(row, table));
-        return;
-    }
-    post(field(row, table, PRESENCE));
-    for &aspect in aspects {
-        post(field(row, table, aspect));
+    match aspects {
+        FieldSelection::Whole => post(whole(row, table)),
+        FieldSelection::Fields(fields) => {
+            post(field(row, table, PRESENCE));
+            for &aspect in fields {
+                post(field(row, table, aspect));
+            }
+        }
     }
 }
 pub(super) fn edge(relation: u32, owner: Option<(EntityId, bool)>) -> RowKey {

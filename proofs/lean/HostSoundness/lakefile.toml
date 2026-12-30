@@ -1,6 +1,9 @@
 name = "host_soundness"
 version = "0.1.0"
-defaultTargets = ["DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"]
+defaultTargets = ["FieldSelection", "DynamicReads", "PostureSoundness", "CacheRefinement", "Tier1Exposure", "WatermarkIdempotency", "HistoryInterleaving", "GestureAndWorkIsolation", "RefusalNonInterference", "Governance", "AuditProjection", "ReplayAuthority", "ClassOwnerProjection", "WitnessProjection", "ReadingFrontier", "ReadingDisclosure"]
+
+[[lean_lib]]
+name = "FieldSelection"
 
 [[lean_lib]]
 name = "DynamicReads"

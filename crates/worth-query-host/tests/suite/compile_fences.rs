@@ -25,7 +25,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 86] = [
+const CHECK_ONLY_UI_FILES: [&str; 88] = [
     "key_without_life.rs",
     "emitted_ref_in_key.rs",
     "emit_without_key.rs",
@@ -47,6 +47,8 @@ const CHECK_ONLY_UI_FILES: [&str; 86] = [
     "entry_without_lease.rs",
     "lease_cloned.rs",
     "forged_reads.rs",
+    "projection_of_another_row.rs",
+    "undeclared_memo_field.rs",
     "overlap_on_number.rs",
     "backup_archive.rs",
     "backup_audit.rs",

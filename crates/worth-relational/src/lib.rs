@@ -37,6 +37,8 @@ mod naming;
 mod pages;
 mod reader;
 mod readings;
+mod selection;
+pub use selection::FieldSelection;
 mod regions;
 mod rows;
 pub use rows::EffectInput;
