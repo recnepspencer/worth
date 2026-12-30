@@ -212,8 +212,8 @@ def rows() -> list[Row]:
     fork = str(HERE / "ForkSchedules.qnt")
     sim = ["--samples", SAMPLES, "--steps", STEPS]
     table.extend([
-        ("witness", "ForkSchedules", "PausedWithDueWork",
-         ["witness", fork, "ForkSchedules", "PausedWithDueWork", *sim, "--verify", "4"],
+        ("witness", "ForkSchedules", "witnessPausedWithDueWork",
+         ["witness", fork, "ForkSchedules", "witnessPausedWithDueWork", *sim, "--verify", "4"],
          "reached", simulated + "; Apalache 4 steps"),
         ("check", "ForkSchedules", "PausedIsInert",
          ["check", fork, "ForkSchedules", "PausedIsInert", *sim, "--verify", "7", "--invariants-after"],
@@ -230,8 +230,8 @@ def rows() -> list[Row]:
         ("check", "StandingRelease", "NoMissedGate",
          ["check", references, "StandingRelease", "NoMissedGate", *sim, "--verify", "7", "--invariants-after"],
          "holds", simulated + "; Apalache 7 steps"),
-        ("witness", "StandingRelease", "ColdRefusal",
-         ["witness", references, "StandingRelease", "ColdRefusal", *sim], "reached", simulated),
+        ("witness", "StandingRelease", "witnessColdRefusal",
+         ["witness", references, "StandingRelease", "witnessColdRefusal", *sim], "reached", simulated),
         ("refute", "ChangedOnly", "NoMissedGate",
          ["refute", references, "ChangedOnly", "NoMissedGate", "--verify", "5", "--invariants-after"],
          "refuted", "Apalache 5 steps"),

@@ -482,6 +482,13 @@ jobs:
         run: |
           python3 tools/quint/run_batch.py <<'EOF'
           check proofs/quint/jobs/external_admission.qnt Admission Safe --samples 50000 --steps 16 --verify 5
+          witness proofs/quint/jobs/external_admission.qnt Admission witnessFeature --samples 10000 --steps 12 --verify 2
+          witness proofs/quint/jobs/external_admission.qnt Admission witnessCleanup --samples 10000 --steps 12 --verify 2
+          witness proofs/quint/jobs/external_admission.qnt Admission witnessCancelled --samples 0 --verify 4
+          refute proofs/quint/jobs/external_admission.qnt RedirectLease FeatureBranchLeaseNeverAdmitsToMain --verify 2
+          refute proofs/quint/jobs/external_admission.qnt KeepOrphan StagedBlobOrphanCleanup --verify 3
+          refute proofs/quint/jobs/external_admission.qnt RenewChangesGeneration RenewPreservesGenerationFence --verify 2
+          refute proofs/quint/jobs/external_admission.qnt NoCancelFence CancelledJobNeverAdmits --verify 3
           witness proofs/quint/jobs/external_admission.qnt Admission witnessReclaimAndRejectZombie --samples 0 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Admission witnessRevokedDelegationQuarantined --samples 0 --verify 3
           witness proofs/quint/jobs/external_admission.qnt Admission witnessRestoreFencesOldWorker --samples 0 --verify 4
@@ -492,6 +499,8 @@ jobs:
           witness proofs/quint/jobs/external_admission.qnt Admission witnessUndoThenRetryDeduplicated --samples 20000 --steps 16 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Admission witnessStaleWebhookSuperseded --samples 20000 --steps 16 --verify 4
           check proofs/quint/jobs/external_admission.qnt Staged StagedSafe --samples 50000 --steps 20 --verify 8 --invariants-after
+          witness proofs/quint/jobs/external_admission.qnt Staged witnessProtected --samples 10000 --steps 16 --verify 5
+          refute proofs/quint/jobs/external_admission.qnt DirectStage StagingIntakeRespectsProtectedMain --verify 5
           witness proofs/quint/jobs/external_admission.qnt Staged witnessQuarantinedLandsAfterQuorum --samples 0 --verify 7
           witness proofs/quint/jobs/external_admission.qnt Staged witnessCapBackpressure --samples 20000 --steps 20 --verify 4
           witness proofs/quint/jobs/external_admission.qnt Staged witnessCrashBetweenCommitsRecovered --samples 0 --verify 9

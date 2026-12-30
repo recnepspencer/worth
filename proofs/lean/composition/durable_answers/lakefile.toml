@@ -1,6 +1,6 @@
 name = "durable_answers"
 version = "0.1.0"
-defaultTargets = ["FrozenClass", "AnswerLine", "ApprovedCase"]
+defaultTargets = ["FrozenClass", "AnswerLine", "ApprovedCase", "AnswerComposition"]
 
 [[lean_lib]]
 name = "FrozenClass"
@@ -14,3 +14,14 @@ name = "AnswerLine"
 
 [[lean_lib]]
 name = "ApprovedCase"
+
+[[lean_lib]]
+name = "AnswerComposition"
+
+[[lean_lib]]
+name = "FieldSelection"
+srcDir = "../../HostSoundness"
+
+[[lean_lib]]
+name = "DynamicReads"
+srcDir = "../../HostSoundness"

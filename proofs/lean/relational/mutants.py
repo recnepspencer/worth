@@ -25,8 +25,12 @@ MUTANTS: list[tuple[str, str, str, str]] = [
     ("withdrawal: skip departures", "ReferenceCohort.lean", "((affected_holders ds).flatMap (incidence rs)).filter (fun r => clean r && changed ds r)", "([] : List Role)"),
     ("withdrawal: only deletions", "ReferenceCohort.lean", "  decide (ds.foldl (applyRow r.target) r.opening ≠ r.opening)", "  (ds.foldl (applyRow r.target) r.opening).life.isNone"),
     ("withdrawal: omit ownership changes", "ReferenceCohort.lean", ".ownership _ child _ => some child", ".ownership _ child _ => none"),
-    ("withdrawal: lose reverse", "ReferenceCohort.lean", "next.forward = next.reverse", "True"),
-    ("withdrawal: stopped seal", "ReferenceCohort.lean", "!next.stopped", "true"),
+    ("withdrawal: lose reverse", "ReferenceCohort.lean", "follow base.fields base.reverse ids", "base.reverse"),
+    ("withdrawal: stopped seal", "ReferenceCohort.lean", "d.stopped || !", "false || !"),
+    ("withdrawal: skip judgment at bind", "ReferenceCohort.lean", "!(judged d.changes d.roles).isEmpty", "false"),
+    ("cohort: bind a missing slot", "ReferenceCohort.lean", "| _ => none\n\ntheorem admitted_all", "| _ => admitReferences xs ks\n\ntheorem admitted_all"),
+    ("cohort: ignore late stop", "ReferenceCohort.lean", "s.authorized && !(s.draft.any Draft.stopped)", "s.authorized"),
+    ("cohort: ignore late revocation", "ReferenceCohort.lean", "s.authorized && !(s.draft.any Draft.stopped)", "!(s.draft.any Draft.stopped)"),
     ("fold: stale child", "RelationFold.lean", "old l.2 = next l.2", "old l.2 = old l.2"),
     ("fold: drop a line", "RelationFold.lean", "r.lines.map fun l", "(r.lines.drop 1).map fun l"),
     ("fold: ignore weight", "RelationFold.lean", "edge l.1 (values l.2)", "edge 1 (values l.2)"),
@@ -482,6 +486,13 @@ def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: 
             owners = [next((s for s in reversed(lines[:int(n)]) if s.startswith(("theorem ", "def "))), "")
                       for n, _ in proof]
             killed = bool(result.returncode and owners and all(s.startswith("theorem ") for s in owners))
+            if label in {"withdrawal: lose reverse", "withdrawal: stopped seal",
+                         "withdrawal: skip judgment at bind", "cohort: bind a missing slot",
+                         "cohort: ignore late stop", "cohort: ignore late revocation"}:
+                # A broken tactic alone is insufficient. The concrete history
+                # must also compute a different published image.
+                killed &= any(owner.startswith("theorem history ") and "Tactic `decide` proved" in error
+                              for owner, (_, error) in zip(owners, proof))
             print(f"| {label} | {'killed' if killed else 'SURVIVED'} | {len(owners)} |")
             return killed
         result = build(project)

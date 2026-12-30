@@ -101,8 +101,8 @@ worth_program! {
 
 type Store = Session<Storage>;
 type Id = EntityRef<Bin>;
-fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
-    let home = Home::<Storage>::builder(RamMedia::new(disk), config())
+fn open(disk: &RamDisk) -> Home<Storage> {
+    Home::<Storage>::builder(RamMedia::new(disk), config())
         .produce_rows::<ZoneCover>(|reads, zone, rows| {
             let members = reads.members(&zone)?;
             assert_eq!(members.first(), Some(&zone.label()));
@@ -124,7 +124,11 @@ fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
         .produce::<Size>(|reads, island| Ok(reads.members(&island)?.len() as u64))
         .open()
         .unwrap()
-        .0;
+        .0
+}
+
+fn world(disk: &RamDisk) -> (Home<Storage>, Store) {
+    let home = open(disk);
     let s = home.session(principal(&home, "picker", OWNER)).unwrap();
     (home, s)
 }
@@ -171,6 +175,36 @@ fn check(s: &Store, bins: &[Id]) -> ComponentRef<Zone> {
         Some(bins.len() as u64)
     );
     zone
+}
+
+#[test]
+fn split_zone_labels_and_answers_survive_cold_reopen() {
+    let disk = RamDisk::new();
+    let (home, s) = world(&disk);
+    let bins = chain(&s, 5, false);
+    edit(&s, |d| d.unrelate::<TransferLane>(bins[1], bins[2]));
+    let (left, right) = bins.split_at(2);
+    let labels = (check(&s, left), check(&s, right));
+    let who = s.principal();
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    disk.crash();
+    let home = open(&disk);
+    let s = home.session(who).unwrap();
+    assert_eq!((check(&s, left), check(&s, right)), labels);
+    let pin = s.pin().unwrap();
+    let observed: Vec<_> = bins
+        .iter()
+        .map(|&id| {
+            let label = pin.component_of::<Zone>(id).unwrap().unwrap().label();
+            u64::try_from(bins.binary_search(&label).unwrap() + 1).unwrap()
+        })
+        .collect();
+    let model =
+        include_str!("../../../../../proofs/lean/composition/asked_answers/AskedAnswers.lean");
+    use crate::suite::lean_vectors::{definition, numbers};
+    assert_eq!(observed, numbers(definition(model, "zoneVector")));
 }
 
 #[test]

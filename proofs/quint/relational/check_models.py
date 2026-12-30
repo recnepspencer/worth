@@ -207,7 +207,7 @@ for model, clean, defects, scenarios in (
     (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
      ("Cyclic", "Stopped")),
     (SPLIT, "Restores", (),
-     ("Handback", "RemoteReturn", "Ambiguous", "Replacement", "WavePair", "WaveSingle", "WaveDrop", "WaveRename",
+     ("Handback", "RemoteReturn", "Ambiguous", "Replacement", "Wave", "WavePair", "WaveSingle", "WaveDrop", "WaveRename",
       "RivalDrop", "Borrow", "FinalRivals")),
     (SIGNED, "SignedMerge",
      ("DropsActionClause", "OmitsSourceFence", "PublishesSignFirst", "MovesTagLater",

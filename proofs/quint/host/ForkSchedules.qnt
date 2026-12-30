@@ -57,7 +57,7 @@ module ForkProtocol {
     (s.event == "seed" implies (not(s.running) and not(s.enabled))),
     (not(s.running) implies (s.due == s.frozenDue and not(s.fired)))
   }
-  val PausedWithDueWork = s.seeded and not(s.running) and s.due and s.busy
+  val witnessPausedWithDueWork = s.seeded and not(s.running) and s.due and s.busy
 }
 module SkipPostureFence {
   import ForkProtocol(FENCE = false).*

@@ -13,16 +13,21 @@ TRACE = "proofs/quint/conformance/latest_job.itf.json"
 PROPERTY = "latest_answer_matches_current_key"
 
 
-def main():
+def calls():
     replay = ["trace", MODEL, TRACE, "--module", "LatestReplay"]
     bounds = ["--samples", "20000", "--steps", "12", "--verify", "6"]
-    calls = [
+    return [
         ["check", MODEL, "LatestTrace", PROPERTY, *bounds],
         ["witness", MODEL, "LatestTrace", "witnessABA", *bounds],
         ["refute", MODEL, "MatchByKey", PROPERTY, "--verify", "4"],
         replay,
     ]
-    results = list(run_batch.outcomes(calls, 4))
+
+
+def main():
+    batch = calls()
+    replay = batch[-1]
+    results = list(run_batch.outcomes(batch, 4))
     for result in results:
         print(result.output)
     if not all(r.passed for r in results):
