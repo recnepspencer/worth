@@ -44,7 +44,7 @@ const COMPILE_FAIL_CASES: [CompileFailCase; 9] = [
         expected_snippets: &[
             "WritableField",
             "Packed<worth_jobs::PackedPart>: Unpacked",
-            "WritableField<_>` is not implemented for `Answer`",
+            "WritableField<_>` is not implemented for `valid::Answer`",
             "private fields",
         ],
     },
