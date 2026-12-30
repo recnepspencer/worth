@@ -24,6 +24,7 @@ members = [
     "crates/worth-devtools",
     "packages/worth-review-pkg",
     "packages/worth-workshop",
+    "packages/fund-workbench",
     "courts/store-perf-court",
     "courts/signal-perf-court",
     "courts/cad-graph-court",
