@@ -72,8 +72,7 @@ pub fn memo_row(
             UInt(r.schema),
         ]);
     }
-    // The leading value type delimits each section. The common case of
-    // one whole row needs only its entity after the output.
+    // Each observation after the optional mask and witnesses has its own tag.
     let mask = reads.coarsening();
     if mask != 0 {
         row.push(Value::Int(mask.into()));

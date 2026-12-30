@@ -178,7 +178,7 @@ impl<P> PinnedSnapshot<P> {
         M: WorthProjection<Of = R::To>,
         P: Declares<Relation, R>,
     {
-        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows, |_| Ok(()))
     }
 
     /// Incoming adjacency with the same bound as [`Self::neighbors_many`].
@@ -192,7 +192,7 @@ impl<P> PinnedSnapshot<P> {
         M: WorthProjection<Of = R::From>,
         P: Declares<Relation, R>,
     {
-        self.batch::<R, _, M>(sources, EdgeDirection::In, rows)
+        self.batch::<R, _, M>(sources, EdgeDirection::In, rows, |_| Ok(()))
     }
 
     pub(super) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
@@ -200,6 +200,7 @@ impl<P> PinnedSnapshot<P> {
         sources: &[EntityRef<S>],
         direction: EdgeDirection,
         rows: usize,
+        observe: impl Fn(&[EntityId]) -> Result<(), Error>,
     ) -> Result<NeighborBatch<S, M>, Error> {
         let pinned = self.pinned()?;
         let relation = pinned.core.lowered.relation(R::RELATION.name())?;
@@ -216,6 +217,7 @@ impl<P> PinnedSnapshot<P> {
                     .push(EntityRef::new(to)?);
                 ids.push(to);
             }
+            observe(&ids)?;
             let (targets, values) = crate::disclose::projected::<M>(view, layout, &ids)?
                 .into_iter()
                 .unzip();

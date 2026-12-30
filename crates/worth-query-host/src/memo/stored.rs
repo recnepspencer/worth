@@ -82,8 +82,9 @@ impl Demand {
     }
 }
 
-// Deadline-table identities precede the recorded reads.
-const LAYOUT: u64 = 5;
+// Deadline row identities precede the tagged observations from layout 5.
+// Earlier layouts cannot replay the selected rows on a display hit.
+const LAYOUT: u64 = 6;
 
 pub(crate) fn stamp(decl: ProducerDecl) -> RecipeStamp {
     let output = decl.output();

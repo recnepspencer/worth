@@ -5,6 +5,15 @@ Choose the narrowest direct reading that covers the callback's own reads.
 Include every other input that can change its answer in the recipe bytes.
 Use the supplied `Confined` for all snapshot work.
 
+`Reading::for_rows` seeds a presence and disclosure check at each named
+identity. An `exists(id)?` check has the same scope. Changing an authored
+value alone leaves these checks unchanged. A `memo(Item::SKU, ..)` list
+sets the upper bound on authored fields the callback can read. Only the
+fields it actually reads become dependencies. An unrestricted full row or
+view observes all authored fields. Settled producer outputs are separate.
+`Reading::whole_tables` without a field list explicitly observes the declared
+tables and relations.
+
 ```rust
 let owners = [assembly.id()];
 let members = Reading::for_relation_owners(Member::RELATION, &owners);
@@ -32,6 +41,11 @@ entities and relations in the producer's `reads(..)`, including both
 endpoint types. Field-only memos cannot read full rows. Bind starting IDs,
 keys, traversal limits and decoder options supplied by callers in `inputs`.
 
+- `field(id, Item::SKU)?`, `project::<Code>(id)?` and
+  `project_many::<Code>(&ids)?` work on seeded and discovered rows.
+  The host records selected fields even for missing or withheld values.
+  For example, after following a kit line and reading its component's SKU,
+  a change to component weight alone leaves the answer reusable.
 - `row_dynamic(id)?` returns an optional disclosed view. A missing or hidden
   row contributes the same dependency as a present row at that address.
 - `neighbors_dynamic::<Link>(from, limit)?` and
@@ -40,8 +54,8 @@ keys, traversal limits and decoder options supplied by callers in `inputs`.
   empty ranges. Read a neighbor's fields separately to depend on them.
 - `class_child_keyed::<Child>(owner, key)?` tracks the child address even
   when the occurrence is absent.
-- `open_blob(id, Doc::BODY, max_bytes, decode)?` accepts named or dynamic
-  whole rows. The decoder borrows a reader only after admission, disclosure
+- `open_blob(id, Doc::BODY, max_bytes, decode)?` tracks the attachment field
+  on a named or discovered row. The decoder borrows a reader only after admission, disclosure
   and the length check. An empty field returns `None`. A revoked observation
   fails release with `ReleaseUnavailable`. Warm and persisted hits skip
   the decoder and attachment open entirely.
@@ -49,8 +63,11 @@ keys, traversal limits and decoder options supplied by callers in `inputs`.
 For spatial probes and paged queries, declare the source entities in
 `reads(..)`. Use `Reading::for_rows(inputs, &[]).with_queries()` when the
 producer needs no direct rows. The same opt-in works alongside named rows
-or relation owners. Whole-table readings already allow both operations
-and retain their broader dependencies. A field-only memo refuses both.
+or relation owners. Whole-table readings already allow both operations.
+Under a field list, include every filter, ordering and selected column of
+a query. Use `probe_ids` to read a spatial region by identity alone and
+include the index's membership columns. The full `probe` reads whole views.
+An undeclared column returns `Error::OutsideFootprint` even on an empty result.
 
 ```rust
 let hits = confined.probe::<Areas>(&IndexProbe::overlapping(bounds)?)?;
@@ -105,9 +122,19 @@ counts the root call and accepts depths from 1 to 16 (default 16).
 latest settlements for up to 16 principals by default. Set either to zero
 to disable that reuse.
 
-When recording exceeds the representation bound, the largest category widens
-to a table, relation, whole index or all coverage partitions. A wider read
-can cause extra comparisons. It still covers the original observations.
+When recording exceeds the representation bound, the largest category
+that saves space widens to a table, relation, index or all coverage
+partitions. A wider read can cause extra comparisons. Its column selection
+is the union of the original observations. Whole authored rows stay whole
+and each explicitly read output stays attached to its subject. If the
+evidence still cannot fit, the host skips retention.
+
+Stored layout 6 records selected deadline row identities before the tagged
+observations introduced in layout 5. Whole rows remain distinct from empty
+field selections. On a display hit, the host checks the selected rows for
+disclosed deadlines at the new sample. Earlier generations are skipped before
+decoding. The first new persisted demand computes and saves the answer under
+the current generation.
 
 The Home release fence covers the full answer. Only answers disclosed through
 one stable posture can be cached. A hit requires that exact posture again.

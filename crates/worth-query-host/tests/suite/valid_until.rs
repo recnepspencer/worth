@@ -369,11 +369,13 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
         let computed = home
             .produce_persisted::<Total>(pin, total, |parent| {
                 let mut sum = 0;
-                for row in [early, later] {
-                    sum += parent.produce::<Price, _, _>(
-                        Reading::for_rows(b"price", &[row.id()]),
-                        |child| Ok(child.field(row, Quote::PRICE)?.present().unwrap()),
-                    )?;
+                for (reading, row) in [
+                    (Reading::for_rows(b"price", &[early.id()]), early),
+                    (Reading::for_rows(b"later", &[]).with_dynamic_reads(), later),
+                ] {
+                    sum += parent.produce::<Price, _, _>(reading, |child| {
+                        Ok(child.field(row, Quote::PRICE)?.present().unwrap())
+                    })?;
                 }
                 Ok(sum)
             })
@@ -388,6 +390,13 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
     time.advance(Duration::from_micros(1)).unwrap();
     let home = open();
     let s = home.session(who).unwrap();
+    // The dynamic child selected only the price. A cold hit must reuse
+    // that selection and replay the row's newly disclosed deadline.
+    s.act::<Edit, _>(Run::Fresh, who, None, |draft| {
+        draft.set(later, Quote::UNTIL, Some(at(6)))
+    })
+    .and_then(Acted::executed)
+    .unwrap();
     let mut d = s.live_display().unwrap();
     let offer = offered(&mut d);
     let pin = offer.shown().pin();
@@ -411,7 +420,7 @@ fn cold_display_replays_nested_deadline_rows_and_unrelated_durable_hits() {
         16
     );
     assert_eq!(d.accept(offer).unwrap(), Accepted::Shown);
-    assert_eq!(d.next_wake().unwrap(), Some(at(4)));
+    assert_eq!(d.next_wake().unwrap(), Some(at(6)));
     let stats = home.memo_stats().unwrap();
     assert_eq!((stats.hits, stats.misses), (4, 0));
 }

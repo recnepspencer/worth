@@ -20,7 +20,7 @@ impl<P> PinnedSnapshot<P> {
         let rows = reading.named_rows();
         let evidence = call.evidence.get_mut();
         if pinned.records() {
-            super::record::direct(&mut evidence.session, pinned, decl, rows.as_deref())?;
+            super::record::direct(&mut evidence.session, pinned, decl, rows.as_deref());
             evidence.account(pinned);
         }
         let confined = Confined {
