@@ -122,10 +122,7 @@ impl ProducerRegistry {
                 .fields
                 .get(field.index())
                 .ok_or(Error::Undeclared { name })?;
-            if source.is_derived()
-                || source.formula().is_some()
-                || source.shape().policy() != worth_authz::FieldPolicy::Open
-            {
+            if source.is_computed() || source.shape().policy() != worth_authz::FieldPolicy::Open {
                 return Err(Error::unsupported(
                     name,
                     "footprints require an open stored field",
@@ -175,8 +172,7 @@ impl ProducerRegistry {
                 return Err(Error::unsupported(name, "rank requires a disclosure owner"));
             };
             if (owner.row() == subject && via != owner.index())
-                || source.is_derived()
-                || source.formula().is_some()
+                || source.is_computed()
                 || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
             {
                 return Err(Error::unsupported(
@@ -242,8 +238,7 @@ impl Order {
                 f.shape().target() == Some(rank.row())
                     && !f.shape().is_optional()
                     && f.members().is_none()
-                    && !f.is_derived()
-                    && f.formula().is_none()
+                    && !f.is_computed()
             })
         {
             return Err(Error::unsupported(

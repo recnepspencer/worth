@@ -417,8 +417,10 @@ impl ProducerRegistry {
                     .filter(|f| f.row() == input)
                 {
                     let id = layout.aspect_of(field.index())?;
-                    let computed = layout.derivations.contains_key(&field.index())
-                        || layout.evaluated.contains_key(&field.index());
+                    let computed = layout
+                        .fields
+                        .get(field.index())
+                        .is_some_and(worth_query_decl::FieldDecl::is_computed);
                     observations.push((Observed::Aspect(id), reach(computed)));
                 }
                 for clause in &manifest {

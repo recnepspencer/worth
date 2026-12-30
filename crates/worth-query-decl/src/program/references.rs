@@ -17,8 +17,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
             if field.is_public_projection()
                 && (entity.is_none()
                     || shape.policy() != worth_authz::FieldPolicy::Open
-                    || field.is_derived()
-                    || field.formula().is_some()
+                    || field.is_computed()
                     || field.members().is_some())
             {
                 return Err(invalid(

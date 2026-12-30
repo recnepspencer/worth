@@ -198,8 +198,7 @@ impl IndexDecl {
                         && !shape.is_multikey()
                         && shape.merge() != MergeLaw::DeltaSum
                         && f.members().is_none()
-                        && !f.is_derived()
-                        && f.formula().is_none()
+                        && !f.is_computed()
                 };
                 if bucket == amount
                     || !authored(reference)
