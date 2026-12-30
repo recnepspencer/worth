@@ -26,6 +26,7 @@ mod approved_case;
 mod cascade;
 mod components;
 mod deadline;
+mod deleted_restore;
 mod group_occupancy;
 mod idempotency;
 mod index_source;
@@ -55,6 +56,8 @@ pub(crate) use components::{
     PartitionChange,
 };
 pub(crate) use deadline::{deadline_meet, follow_output, DeadlineSource};
+pub use deleted_restore::stands_with;
+pub(crate) use deleted_restore::{restore_deleted_name, Restoration};
 pub(crate) use group_occupancy::{admit_group_birth, group_move, group_ready, group_step};
 pub use idempotency::ReconcileOutcome;
 pub(crate) use idempotency::{
@@ -63,11 +66,11 @@ pub(crate) use idempotency::{
 };
 pub(crate) use index_source::{index_source, IndexSource};
 pub(crate) use mint_order::{check_order, kahn, MAX_BATCH};
-pub(crate) use name_batch::admit_entity_batch;
+pub(crate) use name_batch::{admit_entity_batch, admit_entity_rebirth};
 pub(crate) use posture::{reach_step, window, Window};
 pub use refusal_verdict::{report_refusal, RefusalReport};
 pub(crate) use relation_fold::{admit_fold, fold_apply, fold_field, fold_target};
-pub(crate) use settlement::{population_ready, strict_input};
+pub(crate) use settlement::{population_ready, record_departure, strict_input};
 pub(crate) use spill::{
     admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES, SPILL_THRESHOLD_BYTES,
 };

@@ -98,7 +98,7 @@ pub struct ParcelNames;
 
 /// A second scheme for parcels, whose names never join the others.
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "storage.sealed_parcels", entity = Parcel, role = Role, split(Side = Side))]
+#[worth(scheme = "storage.sealed_parcels", entity = Parcel, role = Role)]
 pub struct SealedNames;
 
 #[derive(WorthNamingScheme)]

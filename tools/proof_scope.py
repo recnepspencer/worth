@@ -27,7 +27,8 @@ A proof runs when its inputs change:
   when the Rust projection or decision changes;
 - a Verus kernel (`KERNELS` in `tools/verus/kernel_suite.py`) reads the
   directory of its root plus the module closure `tools/verus/run_verus.py`
-  computes from that root, and `tools/verus/`.
+  computes from that root, and `tools/verus/`. Deleted-row restoration
+  also selects the relational kernel when its production projections change.
 Rust conformance to the Lean and Quint models (vector and ITF trace replay)
 is Rust tests, which run on every change.
 
@@ -176,6 +177,10 @@ GROUP_INPUTS = (
     "crates/worth-relational/src/kernel/group_occupancy.rs",
     "crates/worth-relational/src/schema/occupancy.rs",
     "crates/worth-query-host/tests/suite/stockroom/waves.rs",
+)
+DELETED_RESTORE_INPUTS = (
+    "crates/worth-home/src/deleted/restore.rs",
+    "crates/worth-relational/src/git/holders.rs",
 )
 SPLIT_INPUTS = (
     "crates/worth-relational/src/commit/emissions/import.rs",
@@ -505,6 +510,8 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
              if every_track or track in registered or touches(changed, claims)]
     if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS) and "relational" not in verus:
         verus.append("relational")
+    if "relational" not in verus and touches(changed, DELETED_RESTORE_INPUTS + SPLIT_INPUTS):
+        verus.append("relational")
     if touches(changed, GROUP_INPUTS):
         lean = sorted(set(lean) | {"relational", "composition/grouped_settlement"})
         if "relational" not in verus:
@@ -521,8 +528,6 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         if "jobs-external-admission" not in quint:
             quint.append("jobs-external-admission")
     if touches(changed, SPLIT_INPUTS):
-        if "relational" not in verus:
-            verus.append("relational")
         if "relational" not in quint:
             quint.append("relational split-lineage")
     if touches(changed, CUTOFF_INPUTS):

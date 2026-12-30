@@ -140,7 +140,7 @@ pub use git::{
     Snapshot,
 };
 pub use indexes::text_policy;
-pub use kernel::StandingVerdict;
+pub use kernel::{stands_with, StandingVerdict};
 pub use reader::Reader;
 pub use readings::{
     AnswerLine, Candidate, PageRoutes, ReadSession, ReadSource, ReadingId, ReadingKey,

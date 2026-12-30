@@ -248,6 +248,13 @@ fn declared_names_stay_on_their_table_and_keep_their_identity_across_branch_abso
     let pin = s.pin().unwrap();
     assert_eq!(pin.named::<Notes>(a.note).unwrap(), pick);
     assert_eq!(pin.name_of(b.note.id()).unwrap(), None);
+
+    // Absorption consumes the occurrence even without typed split roles.
+    let reuse = edit(&s, |w| w.name_entity(b.note, "catalog.notes", b"second")).unwrap_err();
+    assert!(matches!(reuse, Error::Relational(inner)
+        if matches!(*inner, worth_relational::Error::Naming("a split or merge consumed this name"))));
+    assert_eq!(s.pin().unwrap().commit(), pin.commit());
+    assert_eq!(s.pin().unwrap().name_of(b.note.id()).unwrap(), None);
 }
 
 #[test]
