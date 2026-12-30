@@ -153,3 +153,13 @@ verus_fn! {
     ensures { ok <==> stamped && !crossed && epoch != LineEpoch::Retire, }
     body { stamped && !crossed && !matches!(epoch, LineEpoch::Retire) }
 }
+
+verus_fn! {
+    /// A hit on either side survives later pages, independently.
+    pub(crate) fn line_crossings(prior: (bool,bool), page: (bool,bool)) -> (hits: (bool,bool));
+    ensures {
+        hits.0 <==> prior.0 || page.0,
+        hits.1 <==> prior.1 || page.1,
+    }
+    body { (prior.0 || page.0, prior.1 || page.1) }
+}

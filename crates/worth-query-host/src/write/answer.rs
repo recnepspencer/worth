@@ -120,7 +120,7 @@ impl<P, W> Draft<'_, P, W> {
         let line = view.record_answer_line(
             (id, stamp),
             observation.reads.clone(),
-            observation.deadlines.iter().copied(),
+            &observation.deadlines,
         )?;
         tx.require_answer_line(line.clone(), observation.below.clone());
         let payload = observation.encode(&line, view)?;

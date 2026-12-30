@@ -88,17 +88,40 @@ impl Dues {
     /// Owes for what `runs` published. An answer that rests on one still
     /// owed is owed too, though the run that gave it charged nothing.
     fn owe(&self, runs: &[BatchRun]) {
+        if runs.is_empty() {
+            return;
+        }
         let owed = &mut lock(&self.books).owed;
-        let mut grew = true;
-        while grew {
-            grew = false;
-            for run in runs {
+        // Index the free runs by the exact publications they used. Process
+        // each newly owed publication once, even on cycles and diamonds.
+        let mut users: BTreeMap<Publication, Vec<&BatchRun>> = BTreeMap::new();
+        let mut pending = Vec::new();
+        for run in runs {
+            let mut record = lock(&run.0);
+            if !crate::kernel::owes(record.free, !record.found.is_disjoint(owed)) {
+                for &found in &record.found {
+                    users.entry(found).or_default().push(run);
+                }
+            } else {
+                record.free = false;
+                pending.extend(record.published.iter().copied());
+            }
+        }
+        // With no dependent runs the worklist is already closed. Bulk
+        // construction also avoids a tree search for every independent item.
+        if users.is_empty() && owed.is_empty() {
+            *owed = pending.into_iter().collect();
+            return;
+        }
+        while let Some(publication) = pending.pop() {
+            if !owed.insert(publication) {
+                continue;
+            }
+            for run in users.remove(&publication).into_iter().flatten() {
                 let mut record = lock(&run.0);
-                record.free &= record.found.is_disjoint(owed);
-                if !record.free {
-                    let before = owed.len();
-                    owed.extend(&record.published);
-                    grew |= owed.len() > before;
+                if record.free {
+                    record.free = false;
+                    pending.extend(record.published.iter().copied());
                 }
             }
         }
@@ -118,10 +141,10 @@ impl Dues {
         if !record.published.is_subset(owed) {
             return false;
         }
-        owed.retain(|&(reading, number)| {
-            let since = (reading, number)..=(reading, u64::MAX);
-            record.published.range(since).next().is_none()
-        });
+        for &(reading, number) in record.published.iter().rev() {
+            let paid = (reading, 0)..=(reading, number);
+            owed.extract_if(paid, |_| true).for_each(drop);
+        }
         true
     }
 

@@ -174,3 +174,27 @@ fn the_host_reading_trace_replays_on_the_election_table() {
     }
     assert_eq!(steps.collect::<Vec<_>>(), [("drop", 0), ("full", 2)]);
 }
+
+#[test]
+fn cancellation_removes_only_the_abandoned_wait_even_after_re_election() {
+    let mut table = Table::new();
+    let a = lead(&mut table, "a", 1);
+    let b = lead(&mut table, "b", 2);
+    let old = wait(&mut table, "a", 2);
+    assert!(refused(&mut table, "b", 1));
+    let source = worth_exec::CancellationSource::new();
+    source.cancel();
+    let result = old.wait_cancellable(&source.token(), || table.unwait(&"a", 2, &old));
+    assert_eq!(result, Err(worth_exec::Error::Cancelled));
+    let reverse = wait(&mut table, "b", 1);
+    table.unwait(&"b", 1, &reverse);
+    table.land(a, Some(1));
+    let next = lead(&mut table, "a", 1);
+    let current = wait(&mut table, "a", 2);
+    table.unwait(&"a", 2, &old);
+    table.unwait(&"a", 3, &current);
+    assert!(refused(&mut table, "b", 1));
+    table.land(next, Some(2));
+    assert_eq!(current.wait(), Some(2));
+    table.land(b, None);
+}

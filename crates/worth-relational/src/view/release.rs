@@ -93,7 +93,7 @@ impl ReadView {
         Self {
             disclosed: Arc::default(),
             deadlines: None,
-            deadline_rows: None,
+            deadline_sources: None,
             ..self.share()
         }
     }

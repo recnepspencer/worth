@@ -154,6 +154,12 @@ impl<K: Ord + Clone, V: Clone, W: Copy + Eq> OnceFlightTable<K, V, W> {
         })
     }
 
+    /// Remove just this wait edge. A late departure cannot disturb a new
+    /// flight for the same key.
+    pub fn unwait(&mut self, key: &K, waiter: W, landing: &Landing<V>) {
+        self.flights.unwait(key, waiter, landing);
+    }
+
     /// Ends the flight `ticket` leads: every waiter wakes with `outcome`,
     /// and with `None` tries again.
     pub fn land(&mut self, ticket: OnceFlightTicket<K>, outcome: Option<V>) {

@@ -167,6 +167,12 @@ impl IndexSet {
     ) -> Result<(), Error> {
         let mut affected = BTreeSet::new();
         for key in originals.keys().filter(|key| key.bundled()) {
+            affected.extend(
+                schema
+                    .timed_groups(key.aspect())
+                    .iter()
+                    .map(|&aspect| aspect_at(*key, aspect)),
+            );
             if let Some(indexes) = schema.prefix_indexes(key.aspect()) {
                 affected.extend(indexes.iter().map(|&aspect| aspect_at(*key, aspect)));
             }
@@ -187,7 +193,15 @@ impl IndexSet {
                 Some(owner) => pair(owner)?.map(|c| c.as_ref().and_then(crate::rows::named)),
                 None => [None; 2],
             };
+            let deadlines = if decl.group_slot().is_some()
+                && let Some(&deadline) = schema.deadlines().get(&entity.table())
+            {
+                pair(deadline)?.map(|cell| cell.as_ref().and_then(super::feed::deadline))
+            } else {
+                [None; 2]
+            };
             let entry = MaterializedChange {
+                deadlines,
                 key,
                 owners,
                 before: materialize_opt(&pages, before.cell.as_ref())?,
@@ -203,7 +217,8 @@ impl IndexSet {
                     into,
                 )?;
             }
-            if before.cell != after.cell || owners[0] != owners[1] {
+            let [prior, next] = deadlines;
+            if before.cell != after.cell || owners[0] != owners[1] || prior != next {
                 batch.push(entry);
             }
         }

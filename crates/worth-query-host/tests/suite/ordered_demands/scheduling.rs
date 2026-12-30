@@ -134,3 +134,85 @@ fn a_batch_and_a_loop_give_the_same_answer() {
     };
     assert_eq!((ask(true), ask(false)), (1_02_03, 1_02_03));
 }
+
+#[test]
+fn inline_batches_use_the_full_continuation_stack() {
+    use super::program::Solid;
+    use crate::suite::fixture::SCOPE;
+    use worth_query_decl::EntityRef;
+    let threads = Arc::new(Mutex::new(Vec::new()));
+    let seen = threads.clone();
+    let questions: Vec<_> = (0..1000u32)
+        .map(|n| Gauge::Height(EntityRef::<Solid>::keyed(SCOPE, &n.to_le_bytes())))
+        .collect();
+    let first = questions[0].clone();
+    let (_home, s) = rigged(
+        0,
+        move |c, gauge| {
+            let i = {
+                let mut log = seen.lock().unwrap();
+                log.push(thread::current().id());
+                log.len()
+            };
+            assert_eq!(&questions[i - 1], gauge);
+            match questions.get(i) {
+                Some(next) => Ok(1 + each(c, &[next.clone(), next.clone()], true)?[0]),
+                None => Ok(1),
+            }
+        },
+        summed,
+    );
+    assert_eq!(
+        request(&s, |ctx| report(ctx, &Fan::batch([first]))).unwrap(),
+        1000
+    );
+    let mut log = threads.lock().unwrap();
+    log.dedup();
+    assert!(log.len() <= 23, "{} thread stacks", log.len());
+}
+
+#[test]
+fn a_wide_fork_adopts_each_parent_question_once() {
+    use super::program::{built, Solid};
+    use crate::suite::fixture::{config, principal, EDITOR, SCOPE};
+    use worth_query_decl::EntityRef;
+    use worth_query_host::{MemoBudget, RamDisk};
+    let count: usize = 5000;
+    let budget = MemoBudget::entries((2 * count + 2).try_into().unwrap());
+    let runs = Arc::new(AtomicU64::new(0));
+    let ran = runs.clone();
+    let home = built(
+        &RamDisk::new(),
+        config().workers(workers(0)).memo_budget(budget),
+        move |c, gauge| {
+            let Gauge::Exists(id) = gauge else {
+                panic!("{gauge:?}")
+            };
+            assert!(!c.exists(*id)?);
+            ran.fetch_add(1, Ordering::Relaxed);
+            Ok(1)
+        },
+        move |c, _| {
+            let children = Fan::batch(
+                (0..count)
+                    .map(|n| Gauge::Exists(EntityRef::<Solid>::keyed(SCOPE, &n.to_le_bytes()))),
+            );
+            summed(c, &children)
+        },
+    );
+    let s = home.session(principal(&home, "editor", EDITOR)).unwrap();
+    let fan = Fan::keys([1]);
+    assert_eq!(request(&s, |ctx| report(ctx, &fan)).unwrap(), 5000);
+    assert_eq!(runs.load(Ordering::Relaxed), 5000);
+    let fork = s.branches().create("review").unwrap();
+    s.branches().switch(fork).unwrap();
+    // Force a new root, keeping all 5,000 child questions unchanged.
+    let fan = Fan::keys([2]);
+    let before = home.diagnostics().reading_stats();
+    assert_eq!(request(&s, |ctx| report(ctx, &fan)).unwrap(), 5000);
+    assert_eq!(runs.load(Ordering::Relaxed), 5000);
+    assert_eq!(
+        home.diagnostics().reading_stats().compared - before.compared,
+        5000
+    );
+}

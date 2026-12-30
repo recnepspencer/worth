@@ -74,7 +74,7 @@ impl<P, S> JobContext<'_, P, S> {
             Ok(view.record_answer_line(
                 (id, aspect),
                 cached.reads.clone(),
-                cached.deadline_rows.iter().copied(),
+                &cached.deadline_sources,
             )?)
         })?;
         Ok((asking::decoded::<W>(&cached.value)?, line))

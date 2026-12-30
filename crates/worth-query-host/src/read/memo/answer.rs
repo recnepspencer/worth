@@ -59,7 +59,7 @@ pub(crate) struct Observation {
     pub(crate) reads: Arc<RecordedReads>,
     /// What the answers it was given read, all the way down.
     pub(crate) below: Vec<Arc<RecordedReads>>,
-    pub(crate) deadlines: Arc<std::collections::BTreeSet<EntityId>>,
+    pub(crate) deadlines: Arc<std::collections::BTreeSet<worth_relational::MemoDeadline>>,
     pub(crate) witnesses: Arc<std::collections::BTreeSet<MemoWitness>>,
     /// What the question tells its answerer, with every blob it hands over.
     /// Empty for an answer its question computed.
@@ -257,7 +257,7 @@ impl<P> PinnedSnapshot<P> {
         Ok(Observation {
             reads: cached.reads.clone(),
             below,
-            deadlines: cached.deadline_rows.clone(),
+            deadlines: cached.deadline_sources.clone(),
             witnesses: cached.witnesses.clone(),
             question,
             value: value.transpose()?,

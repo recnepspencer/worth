@@ -57,8 +57,8 @@ mod verdict;
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};
 pub use answer_line::StandingVerdict;
 pub(crate) use answer_line::{
-    checked_prefix, line_epoch, line_origin, line_owes, line_seals, line_step, line_verdict,
-    line_write, LineEpoch, LineOrigin,
+    checked_prefix, line_crossings, line_epoch, line_origin, line_owes, line_seals, line_step,
+    line_verdict, line_write, LineEpoch, LineOrigin,
 };
 pub(crate) use approved_case::{admit_case, case_frames, case_principal, case_step, CaseStep};
 pub(crate) use cascade::{admit_cascade, CascadeEdge, EdgeRule};
@@ -70,7 +70,7 @@ pub(crate) use components::{
     conducts, edge_phases, link_endpoint, partition_change, prefer_member, write_label, EdgePhase,
     PartitionChange,
 };
-pub(crate) use deadline::{deadline_meet, follow_output, DeadlineSource};
+pub(crate) use deadline::{deadline_meet, earliest, first_deadline, follow_output, DeadlineSource};
 pub use deleted_restore::stands_with;
 pub(crate) use deleted_restore::{restore_deleted_name, Restoration};
 pub(crate) use group_occupancy::{admit_group_birth, group_move, group_ready, group_step};

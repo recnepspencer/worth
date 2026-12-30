@@ -94,7 +94,7 @@ impl<'a> Engine<'a> {
             }
             let private = (!(recalls && self.shares())).then_some(self.number);
             let key = FlightKey::Produce(frame.request.key, private);
-            match MemoStore::acquire(self.memo(), key)? {
+            match MemoStore::acquire(self.memo(), key, at.work.cancellation())? {
                 Lookup::Lead(lead) => frame.lead = Some(lead),
                 Lookup::Landed(Landed::Value(landed))
                     if recalls && !owed && landed.from == self.disclosure.commit() =>

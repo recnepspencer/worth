@@ -226,7 +226,7 @@ impl<'a> StoredReads<'a> {
         };
         Some(name)
     }
-    fn bytes(&mut self) -> Option<Vec<u8>> {
+    pub(crate) fn bytes(&mut self) -> Option<Vec<u8>> {
         let Value::Bytes(b) = self.next()? else {
             return None;
         };

@@ -118,3 +118,27 @@ fn a_panic_below_unwinds_through_the_caller_with_its_payload() {
     assert_eq!(caught.unwrap_err().downcast_ref(), Some(&"below"));
     assert_eq!(work.ledger().work_units(), 5);
 }
+
+#[test]
+fn a_stopped_descent_never_enters_the_continuation() {
+    for latched in [false, true] {
+        let source = CancellationSource::new();
+        let work = issue_root_work(
+            ExecutionRequestPolicy::Serial,
+            unbounded_budget(),
+            source.token(),
+        );
+        source.cancel();
+        if latched {
+            assert_eq!(work.checkpoint(), Err(Error::Cancelled));
+        }
+        let mut entered = false;
+        let result = work.on_fresh_stack(STACK, |_| {
+            entered = true;
+            Ok::<_, Error>(42)
+        });
+        assert!(!entered);
+        assert_eq!(result, Err(Error::Cancelled));
+        assert_eq!(work.check_stop(), Err(Error::Cancelled));
+    }
+}

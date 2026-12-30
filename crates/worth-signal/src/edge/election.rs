@@ -82,7 +82,31 @@ impl Landing<()> {
     }
 }
 
+/// A cancelled or unwinding waiter must release its wait edge before the
+/// worker can be reused. Its caller owns the table lock.
+struct Waiting<F: FnMut()>(F);
+impl<F: FnMut()> Drop for Waiting<F> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
 impl<V: Clone> Landing<V> {
+    /// A one-shot flight has no clock. Its waiter can still abandon it.
+    pub fn wait_cancellable(
+        &self,
+        cancel: &CancellationToken,
+        unwait: impl FnMut(),
+    ) -> Result<Option<V>, worth_exec::Error> {
+        let _edge = Waiting(unwait);
+        while !self.ended.wait_unless_cancelled(cancel, Duration::MAX) {
+            if let Some(stop) = cancel.stopped() {
+                return Err(stop);
+            }
+        }
+        Ok(self.outcome.get().cloned())
+    }
+
     /// Blocks until the leader lands, and answers with its outcome. `None`
     /// when it left none: join again, and one of the waiters leads. Release
     /// the table first, since the leader needs it to land.
@@ -135,6 +159,19 @@ impl<K: Ord + Clone, V, W: Copy + Eq> Election<K, V, W> {
         };
         self.flights.insert(key.clone(), flight);
         Ok(Seat::Lead(leading))
+    }
+
+    pub fn unwait(&mut self, key: &K, caller: W, landing: &Landing<V>) {
+        if let Some(flight) = self.flights.get_mut(key) {
+            let same = Arc::ptr_eq(&flight.landing.ended, &landing.ended);
+            if let Some(index) = flight
+                .waiters
+                .iter()
+                .position(|w| crate::kernel::unwait(same, *w == caller))
+            {
+                flight.waiters.swap_remove(index);
+            }
+        }
     }
 
     /// Ends `leading`'s flight on `key`, unless `key` is led by another.

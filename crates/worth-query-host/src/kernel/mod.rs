@@ -60,3 +60,18 @@ verus_fn! {
         latched || !declared || !disclosed || (earlier && !strict)
     }
 }
+
+verus_fn! {
+    /// An inline descent stays on the caller's stack. A helper can
+    /// assume only the smaller of that allowance and its own.
+    pub(crate) fn stack_room(inline: bool, available: u32, shallow: u32) -> (room: u32);
+    ensures {
+        inline ==> room == available,
+        !inline ==> room <= shallow,
+        room <= available,
+        room == available || (!inline && room == shallow),
+    }
+    body {
+        if inline || available < shallow { available } else { shallow }
+    }
+}

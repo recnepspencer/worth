@@ -2,6 +2,7 @@
 use super::MemoStanding;
 use crate::readings::{reads_installed, DecodedRead, StoredReads as Fields};
 use crate::rows::{memo_inputs as inputs, MemoInput};
+use crate::MemoDeadline;
 use crate::{Error, ReadSession, ReadSource, RecipeStamp, RecordedReads, StoredCell};
 use std::collections::BTreeSet;
 use worth_id::{usize_to_u64, BranchId, CommitId, EntityId, ScopeKey};
@@ -26,24 +27,27 @@ impl MemoWitness {
 // v2-guard: plain-data
 pub struct DirectDisclosure {
     pub witnesses: BTreeSet<MemoWitness>,
-    pub deadlines: BTreeSet<EntityId>,
+    pub deadlines: BTreeSet<MemoDeadline>,
 }
 
 pub fn memo_row(
     (binding, branch, at): (&[u8; 32], BranchId, CommitId),
     (generation, name): ([u8; 32], &str),
     value: &Value,
-    (inputs, witnesses, deadline_rows, direct): (
+    (inputs, witnesses, deadline_sources, direct): (
         &BTreeSet<MemoInput>,
         &BTreeSet<MemoWitness>,
-        &BTreeSet<EntityId>,
+        &BTreeSet<MemoDeadline>,
         Option<&DirectDisclosure>,
     ),
     reads: &RecordedReads,
     subject: Option<([u8; 32], (EntityId, usize))>,
 ) -> Result<Vec<Value>, Error> {
     let units = reads.units()
-        + deadline_rows.len()
+        + deadline_sources
+            .iter()
+            .map(MemoDeadline::units)
+            .sum::<usize>()
         + MemoInput::units(inputs.len())
         + witnesses.iter().map(MemoWitness::units).sum::<usize>();
     if units > crate::MAX_READING_UNITS {
@@ -70,7 +74,7 @@ pub fn memo_row(
         &mut row,
         reads,
         Some(name),
-        (witnesses, deadline_rows, direct),
+        (witnesses, deadline_sources, direct),
     )?;
     Ok(row)
 }
@@ -96,9 +100,9 @@ fn observations(
     reads: &RecordedReads,
     root: Option<&str>,
     // Without a direct set every obligation is the row's own.
-    (witnesses, deadline_rows, direct): (
+    (witnesses, deadline_sources, direct): (
         &BTreeSet<MemoWitness>,
-        &BTreeSet<EntityId>,
+        &BTreeSet<MemoDeadline>,
         Option<&DirectDisclosure>,
     ),
 ) -> Result<(), Error> {
@@ -136,18 +140,29 @@ fn observations(
         ]);
         row.extend(w.needed.1.iter().copied().map(UInt));
     }
-    for &id in deadline_rows {
-        row.extend([
-            Text(
-                if direct.is_some_and(|d| !d.deadlines.contains(&id)) {
-                    "inherited_deadline"
-                } else {
-                    "deadline"
-                }
-                .into(),
-            ),
-            Value::Entity(id),
-        ]);
+    for source in deadline_sources {
+        row.extend([Text(
+            if direct.is_some_and(|d| !d.deadlines.contains(source)) {
+                "inherited_deadline"
+            } else {
+                "deadline"
+            }
+            .into(),
+        )]);
+        match source {
+            MemoDeadline::Row(id) => row.push(Value::Entity(*id)),
+            MemoDeadline::Output(id, aspect) => row.extend([
+                Text("output_deadline".into()),
+                Value::Entity(*id),
+                UInt(aspect.get().into()),
+            ]),
+            MemoDeadline::Group(owner, aspect, key) => row.extend([
+                Text("group_deadline".into()),
+                Value::Entity(*owner),
+                UInt(aspect.get().into()),
+                Value::Bytes(InlineBytes::try_new(key.as_slice())?),
+            ]),
+        }
     }
     for read in reads.reads() {
         read.encode(row)?;
@@ -164,7 +179,7 @@ pub struct MemoMetadata {
     pub direct: DirectDisclosure,
     pub reads: RecordedReads,
     pub witnesses: BTreeSet<MemoWitness>,
-    pub deadline_rows: BTreeSet<EntityId>,
+    pub deadline_sources: BTreeSet<MemoDeadline>,
     pub inputs: BTreeSet<MemoInput>,
 }
 
@@ -208,18 +223,35 @@ pub fn memo_metadata(
         witnesses.insert(witness);
     }
 
-    let mut deadline_rows = BTreeSet::new();
+    let mut deadline_sources = BTreeSet::new();
     loop {
         let own = fields.tagged("deadline");
         if !own && !fields.tagged("inherited_deadline") {
             break;
         }
+        let output = fields.tagged("output_deadline");
+        let group = !output && fields.tagged("group_deadline");
         let id = fields.entity().ok_or_else(corrupt)?;
+        let source = if output || group {
+            let aspect = worth_id::SchemaAspectId::new(
+                fields
+                    .uint()
+                    .and_then(|v| v.try_into().ok())
+                    .ok_or_else(corrupt)?,
+            );
+            if output {
+                MemoDeadline::Output(id, aspect)
+            } else {
+                MemoDeadline::Group(id, aspect, fields.bytes().ok_or_else(corrupt)?)
+            }
+        } else {
+            MemoDeadline::Row(id)
+        };
         if own {
-            direct.deadlines.insert(id);
+            direct.deadlines.insert(source.clone());
         }
-        units += 1;
-        if units > crate::MAX_READING_UNITS || !deadline_rows.insert(id) {
+        units += source.units();
+        if units > crate::MAX_READING_UNITS || !deadline_sources.insert(source) {
             return Err(corrupt());
         }
     }
@@ -245,7 +277,7 @@ pub fn memo_metadata(
         direct,
         inputs,
         witnesses,
-        deadline_rows,
+        deadline_sources,
         reads: session.finish().with_coarsening(mask).ok_or_else(corrupt)?,
     }))
 }
