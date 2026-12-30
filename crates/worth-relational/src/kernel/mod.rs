@@ -30,9 +30,10 @@ pub(crate) use reference::{admit_references, ReferenceAdmission};
 mod spill;
 mod withdrawal;
 pub(crate) use withdrawal::{
-    affected_holder, carry_reference, extend_freshness, merge_changed, opening_match, ranked_loan,
-    renews_holder, request_survives, role_admitted, same_life, sweep_permits_unlink, transport,
-    Affected, HolderChange, ImportLife, Life, Transport, TransportDecision,
+    affected_holder, carry_reference, correspondence_step, extend_freshness, merge_changed,
+    opening_match, ranked_loan, renews_holder, request_survives, role_admitted, same_life,
+    sweep_permits_unlink, transport, Affected, Correspondence, HolderChange, ImportLife, Life,
+    Transport, TransportDecision,
 };
 
 pub(crate) use admission::{admit_commit, disjoint_deltas, Dependency, Verdict};

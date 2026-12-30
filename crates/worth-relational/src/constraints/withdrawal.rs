@@ -129,7 +129,6 @@ pub(crate) fn affected_holders(schema: &Schema, changes: &[RowChange]) -> BTreeS
 }
 
 pub(crate) struct Withdrawal {
-    pub(crate) target: EntityId,
     pub(crate) table: TableId,
     pub(crate) output: SchemaAspectId,
     pub(crate) broken: BrokenReference,
@@ -333,7 +332,6 @@ pub(crate) fn withdrawn(
                         .find(|k| k.table == table)
                         .map_or(field, |k| k.name);
                     failures.push(Withdrawal {
-                        target,
                         table,
                         output: decl.output,
                         broken: BrokenReference {

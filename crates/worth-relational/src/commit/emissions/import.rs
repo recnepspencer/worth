@@ -4,7 +4,9 @@
 use super::landing::Drafted;
 use super::{previous, Error, Local, Owned, Tx};
 use crate::constraints::{preview_sees, Occupant};
-use crate::kernel::{transport, ImportLife, TransportDecision};
+use crate::kernel::{
+    correspondence_step, transport, Correspondence, ImportLife, TransportDecision,
+};
 use crate::lifecycle::Transition;
 use crate::naming::{
     held_by, holder_key, is_lineage_row, lineage_key, lineage_record, NameHolder, NameState,
@@ -313,29 +315,64 @@ impl<'a> Correspondences<'a> {
         into: CommitId,
         from: Option<CommitId>,
     ) -> Result<bool, Error> {
-        let Some(from) = from else { return Ok(false) };
         let (local, incoming) = (address.target, address.original.id);
-        // On a back-merge the branch that accepted the pair is the source.
-        for (head, kept, other) in [(into, local, incoming), (from, incoming, local)] {
-            let mut node = self.graph.get(head)?;
-            while let Some(&first) = node.parents.first() {
+        let heads = correspondence_step(Correspondence::Heads {
+            has_source: from.is_some(),
+        });
+        let target = heads.first.then_some((into, local, incoming));
+        let source = from
+            .filter(|_| heads.second)
+            .map(|id| (id, incoming, local));
+        // A back-merge reverses the pairing. Each walk follows the exact
+        // holder at its own head through every continuous path.
+        for (head, kept, other) in target.into_iter().chain(source) {
+            let mut seen = BTreeSet::from([head]);
+            let mut pending = vec![self.graph.get(head)?];
+            while let Some(node) = pending.pop() {
                 self.remaining = self
                     .remaining
                     .checked_sub(1)
                     .ok_or(worth_merge::Error::WalkBudgetExhausted)?;
-                let parent = self.graph.get(first)?;
-                if address.holder(&parent.snapshot.rows)? != Some(kept) {
-                    break;
-                }
-                if let [_, second] = node.parents.as_slice()
-                    && address.holder(&self.graph.get(*second)?.snapshot.rows)? == Some(other)
-                {
-                    let bases = self.merge_bases(node.id, (first, *second))?;
-                    if address.fresh(bases)? {
-                        return Ok(true);
+                let Some(&first) = node.parents.first() else {
+                    continue;
+                };
+                let left = self.graph.get(first)?;
+                let first_kept = address.holder(&left.snapshot.rows)? == Some(kept);
+                let right = node
+                    .parents
+                    .get(1)
+                    .map(|&id| self.graph.get(id))
+                    .transpose()?;
+                let second_holder = match &right {
+                    Some(parent) => address.holder(&parent.snapshot.rows)?,
+                    None => None,
+                };
+                let second_other = second_holder == Some(other);
+                // Only a possible birth pair needs the merge-base walk.
+                let fresh = match &right {
+                    Some(parent) if first_kept && second_other => {
+                        address.fresh(self.merge_bases(node.id, (first, parent.id))?)?
                     }
+                    _ => false,
+                };
+                let step = correspondence_step(Correspondence::Parents {
+                    first_kept,
+                    second_kept: second_holder == Some(kept),
+                    second_other,
+                    fresh,
+                });
+                if step.accepted {
+                    return Ok(true);
                 }
-                node = parent;
+                if step.second
+                    && let Some(parent) = right
+                    && seen.insert(parent.id)
+                {
+                    pending.push(parent);
+                }
+                if step.first && seen.insert(first) {
+                    pending.push(left);
+                }
             }
         }
         Ok(false)

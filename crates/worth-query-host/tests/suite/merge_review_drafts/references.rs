@@ -513,3 +513,166 @@ fn ignoring_an_unused_rebirth_never_certifies_a_later_authored_link() {
         assert_eq!(s.pin().unwrap().commit(), head);
     }
 }
+
+#[test]
+fn cherry_pick_finds_the_correspondence_in_the_target_history() {
+    sync_postings(SyncRoute::Pick);
+}
+
+#[test]
+fn a_merge_through_integration_preserves_the_accepted_lot() {
+    sync_postings(SyncRoute::IntoMain);
+}
+
+#[test]
+fn a_back_merge_through_integration_preserves_the_development_lot() {
+    sync_postings(SyncRoute::IntoDev);
+}
+
+#[test]
+fn a_replacement_lot_does_not_inherit_an_accepted_correspondence() {
+    sync_postings(SyncRoute::Replace);
+}
+
+enum SyncRoute {
+    Pick,
+    IntoMain,
+    IntoDev,
+    Replace,
+}
+
+fn sync_postings(route: SyncRoute) {
+    let home = open(&RamDisk::new(), config(), &Default::default());
+    let who = principal(&home, "clerk", OWNER);
+    let s = home.session(who).unwrap();
+    let ((book, receipt), _) = s
+        .act::<Edit, _>(Run::Fresh, who, None, |d| {
+            let book = d.insert(Book { year: 2026 })?;
+            Ok((
+                book,
+                d.insert(ReceiptRow {
+                    book,
+                    number: 7,
+                    active: false,
+                })?,
+            ))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let branches = s.branches();
+    let dev = branches.create("dev").unwrap();
+    branches.switch(MAIN).unwrap();
+    let accepting = match route {
+        SyncRoute::IntoMain | SyncRoute::IntoDev => branches.create("integration").unwrap(),
+        SyncRoute::Pick | SyncRoute::Replace => MAIN,
+    };
+    let lot = || {
+        s.pin().unwrap().query(Lots).unwrap().rows()[0]
+            .id()
+            .unwrap()
+    };
+    let post = || {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.insert(Issue {
+                book,
+                number: 7,
+                count: 1,
+                bound: true,
+            })
+        })
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+    };
+    let activate = |branch| {
+        branches.switch(branch).unwrap();
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.set(receipt, ReceiptRow::ACTIVE, true)
+        })
+        .unwrap();
+        lot()
+    };
+    let original = activate(dev);
+    let first = post();
+    let accepted = activate(accepting);
+    assert_ne!(original, accepted);
+    branches.merge_branch(dev, None, None).unwrap();
+    assert_eq!(lot(), accepted);
+    if accepting != MAIN {
+        branches.switch(MAIN).unwrap();
+        // Force a real merge whose first parent never held the lot.
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(book, Book::YEAR, 2027))
+            .unwrap();
+        let before = s.pin().unwrap();
+        assert!(before.query(Lots).unwrap().rows().is_empty());
+        branches.merge_branch(accepting, None, None).unwrap();
+        assert_eq!(lot(), accepted);
+    }
+    if matches!(route, SyncRoute::Replace) {
+        s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+            d.delete(first)?;
+            d.set(receipt, ReceiptRow::ACTIVE, false)
+        })
+        .unwrap();
+        let replacement = activate(MAIN);
+        assert_ne!(replacement, accepted);
+        assert_ne!(replacement, original);
+    }
+    branches.switch(dev).unwrap();
+    let second = post();
+    let change = s.pin().unwrap().commit();
+    let expected = if matches!(route, SyncRoute::IntoDev) {
+        original
+    } else {
+        branches.switch(MAIN).unwrap();
+        accepted
+    };
+    match route {
+        SyncRoute::Pick => {
+            branches.cherry_pick(change).unwrap();
+        }
+        SyncRoute::IntoMain | SyncRoute::IntoDev => {
+            let source = if matches!(route, SyncRoute::IntoDev) {
+                MAIN
+            } else {
+                dev
+            };
+            let review = branches.review(source).unwrap();
+            assert!(review.conflicts().is_empty());
+            branches
+                .merge_branch(source, Some(review.digest()), None)
+                .unwrap();
+            assert_eq!(s.pin().unwrap().row(book).unwrap().year, 2027);
+        }
+        SyncRoute::Replace => {
+            let head = s.pin().unwrap().commit();
+            for outcome in [
+                branches.review(dev).map(drop),
+                branches.merge_branch(dev, None, None).map(drop),
+            ] {
+                assert!(
+                    matches!(&outcome, Err(Error::BrokenReference(b)) if b.subject == second.id() && b.breach == ReferenceBreach::Withdrawn),
+                    "{outcome:?}"
+                );
+                assert_eq!(s.pin().unwrap().commit(), head);
+            }
+            return;
+        }
+    }
+    let pin = s.pin().unwrap();
+    assert_eq!(lot(), expected);
+    let posts = pin.query(Postings).unwrap();
+    assert_eq!(posts.rows().len(), 2);
+    for posting in posts.rows() {
+        let id = posting.id().unwrap();
+        assert_eq!(pin.row(id).unwrap().lot, Some(expected));
+        assert!(pin.edge::<Debit>(id, expected).unwrap());
+    }
+    assert_eq!(
+        pin.neighbors_in::<Debit>(expected, 3)
+            .unwrap()
+            .steps()
+            .len(),
+        2
+    );
+}

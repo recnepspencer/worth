@@ -140,7 +140,7 @@ impl Cohort {
         }
         let changes = tx.rows.changes()?;
         let affected = crate::constraints::affected_holders(&tx.schema, &changes);
-        let target = (tx.rows.base().clone(), affected, false);
+        let target = (tx.rows.base().clone(), affected);
         self.judge_authored_imports(tx, &changes);
         let imported = tx
             .imported
@@ -151,10 +151,9 @@ impl Cohort {
                 (
                     rows.clone(),
                     tx.imported.divergent.keys().copied().collect(),
-                    true,
                 )
             });
-        for (head, ids, source) in std::iter::once(target).chain(imported) {
+        for (head, ids) in std::iter::once(target).chain(imported) {
             let mut opening = crate::rows::Draft::new(head);
             for failure in crate::constraints::withdrawn(
                 &tx.schema,
@@ -168,12 +167,6 @@ impl Cohort {
                     })
                 },
             )? {
-                if source
-                    && let Some(&life) = tx.imported.divergent.get(&failure.target)
-                    && transport(life, true) != TransportDecision::Refuse
-                {
-                    continue;
-                }
                 let broken = failure.broken;
                 self.refuse(
                     failure.table,

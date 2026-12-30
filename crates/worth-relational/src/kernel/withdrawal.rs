@@ -206,6 +206,47 @@ verus_fn! {
     body { prior && !(occupied || local || incoming) }
 }
 
+verus_items! {
+    pub(crate) enum Correspondence {
+        Heads { has_source: bool },
+        Parents { first_kept: bool, second_kept: bool, second_other: bool, fresh: bool },
+    }
+
+    pub(crate) struct WalkStep {
+        pub(crate) first: bool,
+        pub(crate) second: bool,
+        pub(crate) accepted: bool,
+    }
+}
+
+verus_fn! {
+    /// A pick has only the target head. At a commit, either parent can
+    /// carry the retained holder, but only the original ordered pair of
+    /// independent births can certify the correspondence.
+    pub(crate) fn correspondence_step(at: Correspondence) -> (step: WalkStep);
+    ensures {
+        match at {
+            Correspondence::Heads { has_source } =>
+                step.first && step.second == has_source && !step.accepted,
+            Correspondence::Parents { first_kept, second_kept, second_other, fresh } =>
+                step.first == first_kept && step.second == second_kept &&
+                (step.accepted <==> first_kept && second_other && fresh),
+        },
+    }
+    body {
+        match at {
+            Correspondence::Heads { has_source } => WalkStep {
+                first: true, second: has_source, accepted: false,
+            },
+            Correspondence::Parents { first_kept, second_kept, second_other, fresh } => WalkStep {
+                first: first_kept,
+                second: second_kept,
+                accepted: fresh && first_kept && second_other,
+            },
+        }
+    }
+}
+
 verus_fn! {
     /// Resolve identity before importing fields. Only final surviving
     /// dependents turn an uncertified correspondence into a refusal.
