@@ -270,7 +270,7 @@ fn explicit_labels(
 }
 
 /// Memo reads without a field footprint include the complete declared row.
-/// Required producers instead check individual tracked fields at evaluation.
+/// Required producers declare individual fields, including named read sets.
 fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
     if !p.label_fields().is_empty() && !p.target_set().is_empty() {
         return Err(Error::invalid(
@@ -314,6 +314,23 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
     };
     for linked in p.linked_inputs() {
         check(linked.field())?;
+    }
+    if p.is_required() {
+        use crate::Read;
+        for input in p.manifest() {
+            if let Read::Field(id) | Read::Earlier(id) | Read::Departing(id) | Read::Evaluates(id) =
+                input
+            {
+                check(id)?;
+            }
+        }
+        for name in p.upstream().into_iter().chain(p.earlier_outputs()) {
+            if let Some(source) = catalog.parts.producers.iter().find(|q| q.name() == name) {
+                for &id in source.label_fields() {
+                    check(id)?;
+                }
+            }
+        }
     }
     if let Some(memo) = p.memo_footprint() {
         for &id in memo.fields() {

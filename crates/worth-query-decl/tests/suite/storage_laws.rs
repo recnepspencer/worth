@@ -424,3 +424,22 @@ fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
     const BAD: ProgramParts = PARTS.producers(&[WRITE, LINK.labels(&[List::TITLE.id()])]);
     refused_as(&BAD, "store.link", "a labels reader cannot declare targets");
 }
+
+#[test]
+fn a_settled_read_of_a_label_must_declare_it_at_assembly() {
+    use worth_query_decl::{Label, Read};
+    #[derive(WorthSchema)]
+    #[worth(entity = "store.sign")]
+    pub struct Sign {
+        pub text: Label<16>,
+    }
+    const READ: ProducerDecl = ProducerDecl::new::<bool>("store.show", 1, Evaluation::Fresh)
+        .subject::<Sign>()
+        .reads(&[Read::Field(Sign::TEXT.id())]);
+    const PARTS: ProgramParts = ProgramParts::new()
+        .entities(&[Sign::ENTITY])
+        .producers(&[READ]);
+    refused_as(&PARTS, "store.show", "declare labels");
+    const VALID: ProgramParts = PARTS.producers(&[READ.labels(&[Sign::TEXT.id()])]);
+    ProgramDecl::assemble("store.program", 1, &VALID).unwrap();
+}

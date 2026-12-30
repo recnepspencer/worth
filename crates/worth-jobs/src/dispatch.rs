@@ -10,8 +10,8 @@ use worth_value::{
     WorthBinaryValue,
 };
 
-use crate::job::PERMIT;
 use crate::record::Origin;
+use crate::record::PERMIT;
 use crate::{Error, JobId, JobOptions, JobRun, WorthJob};
 
 /// The dispatch of one job of kind `J`. The program lists

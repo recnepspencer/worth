@@ -55,12 +55,12 @@ fn group_draft_replays_the_prefix_seen_before_losing_and_retrying() {
                 answer = pending
                     .as_mut()
                     .unwrap()
-                    .group_total(SUM, owner, 7)
+                    .group_total(SUM, owner, &[Value::Int(7)])
                     .unwrap()
             }
             "rightRead" => {
                 let mut tx = home.begin(MAIN, Some(right.into())).unwrap();
-                answer = tx.group_total(SUM, owner, 7).unwrap();
+                answer = tx.group_total(SUM, owner, &[Value::Int(7)]).unwrap();
                 rival = Some(tx);
             }
             "stage" => pending

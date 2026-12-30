@@ -33,6 +33,7 @@ pub(super) struct Footprint {
     pub(super) recipe: &'static str,
     pub(super) rows: Vec<&'static str>,
     pub(super) reductions: Vec<ReductionDecl>,
+    pub(super) outputs: Vec<&'static str>,
     /// The only fields it reads, under a declared field ceiling.
     pub(super) fields: Option<&'static [FieldId]>,
 }
@@ -42,6 +43,7 @@ impl Footprint {
         Self {
             recipe: decl.name(),
             rows: decl.read_set(),
+            outputs: decl.upstream(),
             reductions: decl.reduction_inputs(),
             fields: decl.memo_footprint().map(|ceiling| ceiling.fields()),
         }

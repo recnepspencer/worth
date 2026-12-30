@@ -20,6 +20,29 @@ pub struct Computed(std::convert::Infallible);
 /// `#[worth(answer = person)]`.
 pub struct Person(std::convert::Infallible);
 
+/// Supplier of an answer declared with `#[worth(answer = job)]`. A live
+/// permit is scoped to the program whose job record authorized the write.
+/// The default parameter identifies the supplier on a schema alone.
+pub struct JobAnswered<P = ()>(PhantomData<fn(P) -> P>);
+
+impl<P> JobAnswered<P> {
+    /// A program can install only one record under the job ledger's name.
+    /// Its private write permit also gates supply and retirement of its answers.
+    #[doc(hidden)]
+    pub fn from_ledger<R: crate::PlatformRecord>(_: &R::Permit) -> Result<Self, crate::Error>
+    where
+        P: crate::Declares<crate::Record, R>,
+    {
+        if R::RECORD.name() != "worth.jobs.run" {
+            return Err(crate::Error::invalid(
+                R::RECORD.name(),
+                "expected the job ledger",
+            ));
+        }
+        Ok(Self(PhantomData))
+    }
+}
+
 /// An external job supplies the value: `#[worth(answer = job)]`. Only the
 /// crate that runs jobs can construct the permit `K`.
 pub struct ByJob<K>(PhantomData<K>, std::convert::Infallible);

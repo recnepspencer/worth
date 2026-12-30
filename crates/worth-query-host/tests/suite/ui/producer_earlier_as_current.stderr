@@ -80,7 +80,7 @@ help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::C
 note: required by a bound in `ProducerReads::<'_, C>::output`
   --> src/produce/dispatch.rs
    |
-   |     pub fn output<P: SettledProducer<Subject: WorthEntity>>(
+   |     pub fn output<P: SettledProducer>(
    |            ------ required by a bound in this associated function
 ...
    |         C: d::Uses<P>,

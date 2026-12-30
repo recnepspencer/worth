@@ -1725,3 +1725,52 @@ fn recursive_ranks_cannot_renew_before_the_pool_closes() {
     );
     assert_eq!(s.pin().unwrap().commit(), before);
 }
+
+#[test]
+fn replacing_a_transferred_split_releases_the_parent_of_another_split() {
+    let home = Home::<Assembly>::builder(RamMedia::new(&RamDisk::new()), config())
+        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
+        .produce_rows::<Layout>(|r, id, rows| {
+            let step = r.field(id, Member::BIAS)?;
+            let plan = match (r.field(id, Member::POSITION)?, step) {
+                (0, 0) => "p:5=old q:6=first",
+                (0, 1) => "x:1<p#1 y:2<p#2 q:6=first",
+                (0, 2) => "x:1 y:2 p:3<q#1 r:4<q#2",
+                (1, 4) => "x:1<p#1 y:2<p#2 p:3<q#1 r:4<q#2",
+                (0, 3) => "x:1 y:2 p:3 r:4 q:7=new",
+                _ => "",
+            };
+            lay::<_, AssemblyNames, Stud>(rows, plan, |_, position| NewStud { position })?;
+            Ok(step)
+        })
+        .produce_rows::<Raise>(|_, _, _| Ok(0))
+        .open()
+        .unwrap()
+        .0;
+    let who = principal(&home, "rigger", OWNER);
+    let s = home.session(who).unwrap();
+    let (_, members) = crew::<2>(&s, who);
+    for step in 1..=3 {
+        advance(&s, who, &members, step);
+    }
+    let before = standing(&s);
+    advance(&s, who, &members, 4);
+    let after = standing(&s);
+    assert_eq!(after.len(), 4);
+    let pin = s.pin().unwrap();
+    for (parent, children) in [(7, [3, 4]), (3, [1, 2])] {
+        let mut expected = children.map(|at| {
+            assert_ne!(before[&at].0, after[&at].0);
+            after[&at].0.id()
+        });
+        let ResolvedName::Plural(mut live) = pin
+            .resolve_name(before[&parent].1, NameSelection::AllDescendants)
+            .unwrap()
+        else {
+            panic!("released parent lost its split")
+        };
+        expected.sort();
+        live.sort();
+        assert_eq!(live, expected);
+    }
+}

@@ -11,8 +11,8 @@ use crate::schema::answer_aspect;
 use crate::{Error, PinnedSnapshot, PrincipalId, PurposeId, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
-    encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, PartKey, Person,
-    Producer, QuestionOf, WorthAnswer, Writes,
+    encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, JobAnswered, PartKey,
+    Person, Producer, QuestionOf, WorthAnswer, Writes,
 };
 use worth_relational::{MemoWitness, SupplyRight};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget, InlineBytes, Value, ValueKind};
@@ -158,9 +158,9 @@ impl<P, W> Draft<'_, P, W> {
     /// Opens the question an external answerer was asked, on the asker's
     /// right to have it answered. Only the holder of the answer's permit can.
     #[doc(hidden)]
-    pub fn supplying<A: WorthAnswer>(
+    pub fn supplying<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        _: &A::Supplier,
+        _: &JobAnswered<P>,
         row: EntityRef<A>,
     ) -> Result<Supplying<A>, Error>
     where
@@ -172,9 +172,9 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Binds one upload to its coordinate beneath the answer being supplied.
     #[doc(hidden)]
-    pub fn supply_part<C: FamilyPart>(
+    pub fn supply_part<C: FamilyPart<Permit = JobAnswered>>(
         &mut self,
-        _: &C::Permit,
+        _: &JobAnswered<P>,
         open: &mut Supplying<C::Owner>,
         (key, metadata): (C::Key, C::Metadata),
         ticket: crate::StagedBlobId,
@@ -202,9 +202,9 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Judges the value with everything bound to it, then writes it.
     #[doc(hidden)]
-    pub fn supply_answer<A: WorthAnswer>(
+    pub fn supply_answer<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        _: &A::Supplier,
+        _: &JobAnswered<P>,
         open: Supplying<A>,
         value: &A::Value,
         directory: InlineBytes,

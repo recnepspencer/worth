@@ -1,7 +1,8 @@
 use super::{Confined, Error};
 use worth_query_decl::{
-    disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, Producer,
-    WorthEntity, WorthProducer,
+    disclosed_slot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType,
+    Producer, SubjectRef, WorthCheck, WorthComponents, WorthEntity, WorthProducer, WorthRow,
+    WorthSubject,
 };
 
 impl<P, W> Confined<'_, P, W> {
@@ -23,14 +24,82 @@ impl<P, W> Confined<'_, P, W> {
     /// The settled output on an admitted subject, tracked independently
     /// of any declared authored fields.
     #[inline]
-    pub fn produced<Pr: WorthProducer, E: WorthEntity>(
+    pub fn produced<Pr: WorthProducer, A: SubjectRef<P>>(
         &self,
-        subject: EntityRef<E>,
+        subject: A,
     ) -> Result<Option<Pr::Output>, Error>
     where
-        P: Declares<Producer, Pr> + Declares<Entity, E>,
+        P: Declares<Producer, Pr>,
     {
-        self.inner.produced::<Pr, E>(subject)
+        let inner = &self.inner;
+        inner.call.read(|| {
+            inner.admit_fields(<A::Subject as WorthSubject>::Input::ROW_NAME, &[])?;
+            let (id, group) = subject.subject()?;
+            let pinned = inner.snapshot.pinned()?;
+            let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
+            if group.is_some() {
+                if !inner.reads.outputs.contains(&Pr::NAME) {
+                    return Err(inner.outside(Pr::NAME));
+                }
+                inner.observe_row(
+                    id,
+                    worth_relational::FieldSelection::Fields(Default::default()),
+                );
+                inner.membership::<A::Subject>()?;
+            }
+            inner.snapshot.produced::<Pr>(id, group, |row| {
+                if table == row.table() {
+                    inner.record_aspect(row, aspect);
+                    inner.call.evidence.borrow_mut().observe(
+                        pinned,
+                        worth_relational::RecordedRead::Output {
+                            producer: Pr::NAME,
+                            row,
+                            aspect,
+                        },
+                    );
+                }
+            })
+        })
+    }
+
+    /// Resolve the disclosed component, including dependencies on a miss.
+    pub fn component_of<C: WorthComponents>(
+        &self,
+        member: EntityRef<C::Member>,
+    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error>
+    where
+        P: Declares<Entity, C::Member>,
+    {
+        let inner = &self.inner;
+        inner.call.read(|| {
+            inner.observe_fields(member.id(), &[])?;
+            // A field on a member does not grant access to its joins.
+            // Only an output over this component declares that graph.
+            let lowered = &inner.snapshot.pinned()?.core.lowered;
+            let table = lowered.groups.get(&std::any::TypeId::of::<C>());
+            if !inner.reads.outputs.iter().any(|name| {
+                lowered
+                    .produced(name)
+                    .is_ok_and(|(output, _)| Some(&output) == table)
+            }) {
+                return Err(inner.outside(C::NAME));
+            }
+            let component = inner.snapshot.component_of::<C>(member)?;
+            inner.membership::<C>()?;
+            Ok(component)
+        })
+    }
+
+    /// As on a pin, only disclosed evidence can establish a passing check.
+    pub fn check<Pr: WorthCheck>(
+        &self,
+        subject: impl SubjectRef<P, Subject = Pr::Subject>,
+    ) -> Result<CheckVerdict, Error>
+    where
+        P: Declares<Producer, Pr>,
+    {
+        super::PinnedCore::verdict::<Pr>(self.produced::<Pr, _>(subject))
     }
 }
 
@@ -47,27 +116,54 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn produced<Pr: WorthProducer, E: WorthEntity>(
-        &self,
-        subject: EntityRef<E>,
-    ) -> Result<Option<Pr::Output>, Error> {
-        self.call.read(|| {
-            self.admit_fields(E::ROW_NAME, &[])?;
-            let pinned = self.snapshot.pinned()?;
-            let (table, aspect) = pinned.core.lowered.produced(Pr::NAME)?;
-            if table == subject.id().table() {
-                self.record_aspect(subject.id(), aspect);
-                self.call.evidence.borrow_mut().observe(
-                    pinned,
-                    worth_relational::RecordedRead::Output {
-                        producer: Pr::NAME,
-                        row: subject.id(),
-                        aspect,
-                    },
-                );
+    /// Changes to an address or its label can move a read to a different
+    /// incarnation without touching the old output. Membership inputs are
+    /// open by construction and consist only of the via, keys and joins.
+    fn membership<S: WorthSubject>(&self) -> Result<(), Error> {
+        use worth_query_decl::ComponentJoin;
+        use worth_relational::{FieldSelection, RecordedRead};
+        let pin = self.snapshot.pinned()?;
+        let Some(group) = S::GROUP else { return Ok(()) };
+        let observe = |read| self.call.evidence.borrow_mut().observe(pin, read);
+        let table = |row: worth_query_decl::EntityDecl, fields: &[u16]| -> Result<(), Error> {
+            let via = row
+                .disclosure_owner()
+                .ok_or(Error::Undeclared { name: row.name() })?
+                .via();
+            let layout = pin.core.lowered.layout(row.table())?;
+            let aspects = std::iter::once(via)
+                .chain(fields.iter().copied().map(usize::from))
+                .map(|i| layout.aspect_of(i))
+                .collect::<Result<_, _>>()?;
+            observe(RecordedRead::Table {
+                table: row.table(),
+                aspects: FieldSelection::Fields(aspects),
+                outputs: Default::default(),
+            });
+            Ok(())
+        };
+        let mut fields = group.fields.to_vec();
+        if let Some(components) = group.components {
+            fields.extend(components.prescribed);
+            for &join in components.joins {
+                match join {
+                    ComponentJoin::Relation(edge) => observe(RecordedRead::Relation {
+                        relation: edge.kind().get(),
+                    }),
+                    ComponentJoin::Link {
+                        row,
+                        from,
+                        to,
+                        participates,
+                    } => {
+                        let mut inputs = vec![from, to];
+                        inputs.extend(participates);
+                        table(row, &inputs)?;
+                    }
+                }
             }
-            self.snapshot.produced::<Pr>(subject.id(), None)
-        })
+        }
+        table(S::Input::ENTITY, &fields)
     }
 }
 
@@ -86,14 +182,12 @@ impl<P, W> Confined<'_, P, W> {
             let decl = worth_query_decl::ReductionDecl::of::<R>();
             let owner = at.owner().id();
             let explicit = inner.reads.reductions.contains(&decl);
-            let row = if explicit {
-                decl.owner.name()
+            // A declared reduction supplies exactly its own columns. The
+            // field ceiling still applies to all ordinary row reads.
+            if explicit {
+                inner.admit_source(decl.owner.name(), true)?;
             } else {
-                decl.row.name()
-            };
-            // A named reduction supplies its own rows.
-            if !explicit || inner.reads.fields.is_some() {
-                inner.admit(row)?;
+                inner.admit(decl.row.name())?;
             }
             let pin = inner.snapshot.pinned()?;
             inner.call.evidence.borrow_mut().observe(

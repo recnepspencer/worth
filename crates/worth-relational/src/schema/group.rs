@@ -30,9 +30,14 @@ impl Schema {
     pub(crate) fn signed_sources(
         &self,
         aspect: SchemaAspectId,
-    ) -> Result<[SchemaAspectId; 3], Error> {
+    ) -> Result<&[SchemaAspectId], Error> {
         let sources = self.reduction(aspect)?.signed_sources()?;
-        if self.aspect(aspect)?.policies() != [worth_authz::FieldPolicy::Open; 3] {
+        if self
+            .aspect(aspect)?
+            .policies()
+            .iter()
+            .any(|p| *p != worth_authz::FieldPolicy::Open)
+        {
             return Err(Error::Schema("a staged reduction must be open"));
         }
         Ok(sources)

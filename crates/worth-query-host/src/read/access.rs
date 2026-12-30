@@ -97,20 +97,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, C::Member>,
     {
-        let pinned = self.inner.pinned()?;
-        let table = *pinned
-            .core
-            .lowered
-            .groups
-            .get(&std::any::TypeId::of::<C>())
-            .ok_or(Error::Undeclared { name: C::NAME })?;
-        pinned.read(|view| {
-            view.component_of(table, member.id())?
-                .map(|(owner, label)| {
-                    Ok(C::bind(owner, &[worth_query_decl::Value::Entity(label)])?)
-                })
-                .transpose()
-        })
+        self.inner.component_of::<C>(member)
     }
 
     /// Required producer `W`'s output on row `entity`, settled in the
@@ -127,7 +114,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         let (id, group) = entity.subject()?;
-        self.inner.produced::<W>(id, group)
+        self.inner.produced::<W>(id, group, |_| {})
     }
 
     /// What required check `W` concluded about its own `subject`. Only a
@@ -145,7 +132,7 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         let (id, group) = subject.subject()?;
-        self.inner.check::<W>(id, group)
+        super::PinnedCore::verdict::<W>(self.inner.produced::<W>(id, group, |_| {}))
     }
 
     /// The first page of declared query `Q`.
@@ -326,10 +313,31 @@ impl crate::read::PinnedCore {
         })
     }
 
+    pub(super) fn component_of<C: worth_query_decl::WorthComponents>(
+        &self,
+        member: EntityRef<C::Member>,
+    ) -> Result<Option<worth_query_decl::ComponentRef<C>>, Error> {
+        let pinned = self.pinned()?;
+        let table = *pinned
+            .core
+            .lowered
+            .groups
+            .get(&std::any::TypeId::of::<C>())
+            .ok_or(Error::Undeclared { name: C::NAME })?;
+        pinned.read(|view| {
+            view.component_of(table, member.id())?
+                .map(|(owner, label)| {
+                    Ok(C::bind(owner, &[worth_query_decl::Value::Entity(label)])?)
+                })
+                .transpose()
+        })
+    }
+
     pub(super) fn produced<W: WorthProducer>(
         &self,
         id: EntityId,
         group: Option<(std::any::TypeId, Vec<worth_value::Value>)>,
+        observe: impl Fn(EntityId),
     ) -> Result<Option<W::Output>, Error> {
         let pinned = self.pinned()?;
         pinned.read(|view| {
@@ -353,18 +361,17 @@ impl crate::read::PinnedCore {
             } else {
                 id
             };
+            observe(subject);
             read_output(pinned, view, subject, W::NAME)?
                 .map(|v| decode_atomic(&v).map_err(Error::from))
                 .transpose()
         })
     }
 
-    pub(super) fn check<W: WorthCheck>(
-        &self,
-        id: EntityId,
-        group: Option<(std::any::TypeId, Vec<worth_value::Value>)>,
+    pub(super) fn verdict<W: WorthCheck>(
+        result: Result<Option<W::Output>, Error>,
     ) -> Result<CheckVerdict, Error> {
-        match self.produced::<W>(id, group) {
+        match result {
             Ok(verdict) => Ok(CheckVerdict::from_disclosed(verdict.as_ref())),
             Err(Error::Withheld { .. }) => Ok(CheckVerdict::NotRun),
             Err(error) if matches!(error.interruption(), Some(Stop::Execution(_))) => {

@@ -2,11 +2,11 @@
 //! immutable root is held by its movement and cannot rebase.
 use super::{Observation, Observes};
 use crate::indexes::{GroupEdit, IndexProbe, IndexSet};
-use crate::rows::{aspect_key, require, Draft, RowSpace, StoredCell};
-use crate::schema::{contribution, InvariantDecl, Schema};
+use crate::rows::{aspect_key, require, Draft, RowSpace};
+use crate::schema::{InvariantDecl, Schema};
 use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_id::{EntityId, SchemaAspectId};
+use worth_id::SchemaAspectId;
 
 pub(crate) type FloorEdits = BTreeMap<SchemaAspectId, Vec<GroupEdit>>;
 
@@ -70,7 +70,7 @@ impl FloorCheck<'_> {
         let mut groups = BTreeSet::new();
         for (before, after) in &changes {
             for ((owner, bucket, _), _) in before.iter().chain(after) {
-                groups.insert((*owner, *bucket));
+                groups.insert((*owner, bucket.clone()));
             }
         }
         if whole {
@@ -85,12 +85,12 @@ impl FloorCheck<'_> {
             recorded.extend(
                 probes
                     .iter()
-                    .filter_map(|p| p.group_seen(aspect).map(|(g, _)| g)),
+                    .filter_map(|p| p.group_seen(aspect).map(|(g, _)| g.clone())),
             );
         }
-        for group @ (owner, bucket) in groups {
+        for group in groups {
             if let Some((observes, rows)) = review
-                && !observes(owner, Observation::Class(rows))?
+                && !observes(group.0, Observation::Class(rows))?
             {
                 continue;
             }
@@ -99,12 +99,11 @@ impl FloorCheck<'_> {
             {
                 probes.push(IndexProbe::Group {
                     aspect,
-                    owner,
-                    bucket,
-                    seen: base.group_total(schema, slot, group)?,
+                    group: group.clone(),
+                    seen: base.group_total(schema, slot, &group)?,
                 });
             }
-            if candidate(group)?.1 < 0 {
+            if candidate(&group)?.1 < 0 {
                 return Err(Error::RuleViolated {
                     rule: rule.name,
                     message: "the group total would be negative".into(),
@@ -122,7 +121,7 @@ fn existing(
     rule: &InvariantDecl,
     slot: usize,
     draft: &mut Draft,
-    groups: &mut BTreeSet<(EntityId, i64)>,
+    groups: &mut BTreeSet<crate::schema::Group>,
 ) -> Result<(), Error> {
     let aspect = schema
         .indexes()
@@ -136,15 +135,10 @@ fn existing(
         .ok_or(Error::Schema("group class"))?;
     for (id, _) in super::scoped::table_rows(draft, rule.table)? {
         let at = require(draft, id)?;
-        let [a, b, c] = sources.map(|key| draft.get(&aspect_key(at, id, key)));
-        let (owner, bucket, _) = contribution(
-            class.owner,
-            [a?, b?, c?]
-                .each_ref()
-                .map(|c| c.as_ref().and_then(StoredCell::inline)),
-        )
-        .map_err(Error::Corrupt)?;
-        groups.insert((owner, bucket));
+        let (group, _) = IndexSet::contribution(class.owner, sources, |key| {
+            draft.get(&aspect_key(at, id, key))
+        })?;
+        groups.insert(group);
     }
     Ok(())
 }

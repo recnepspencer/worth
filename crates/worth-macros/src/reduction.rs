@@ -56,9 +56,9 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             const LEAF:&'static [u16]=&[#(#fields.position()),*];
             fn project(values:&[::worth_query_decl::Value])->::core::result::Result<Self::Summary,::worth_query_decl::Error> {
                 let [#(#args),*]=values else {
-                    return Err(::worth_query_decl::Error::InvalidDeclaration{item:Self::NAME.into(),reason:"invalid reduction leaf".into()});
+                    return ::core::result::Result::Err(::worth_query_decl::Error::InvalidDeclaration{item:Self::NAME.into(),reason:"invalid reduction leaf".into()});
                 };
-                Ok(<Self::Summary as ::worth_query_decl::ReductionLeaf<Self::Input>>::leaf((#(#values),*)))
+                ::core::result::Result::Ok(<Self::Summary as ::worth_query_decl::ReductionLeaf<Self::Input>>::leaf((#(#values),*)))
             }
         }
     })

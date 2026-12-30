@@ -146,9 +146,15 @@ verus_fn! {
     /// Until the pool closes for good, the row can move to a fresh holder.
     /// A parent that leaves after that close has no such round, so the
     /// settlement must refuse and never keep the old lineage.
-    pub(crate) fn transfer_step(running: bool, settled: bool, parent_departing: bool)
+    /// A first edge from a departing parent to an unmarked slot adds
+    /// exactly that slot to the remaining work iff it is replaced.
+    pub(crate) fn transfer_step<T: Sized>(running: bool, settled: bool, parent_departing: bool,
+                                          local: T, frontier: &mut Vec<T>)
         -> (step: TransferStep);
     ensures {
+        final(frontier)@ == if parent_departing && !running && !settled {
+            old(frontier)@.push(local)
+        } else { old(frontier)@ },
         step == TransferStep::Keep <==> !parent_departing,
         step == TransferStep::Wait <==> parent_departing && running,
         step == TransferStep::Replace <==> parent_departing && !running && !settled,
@@ -162,6 +168,7 @@ verus_fn! {
         } else if settled {
             TransferStep::Refuse
         } else {
+            frontier.push(local);
             TransferStep::Replace
         }
     }

@@ -289,7 +289,7 @@ def previous_counts(root, rev):
         counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
         return relocate_reviewed_writes(relocate_host_handles(relocate_page_interests(counts)), root, rev)
     # First landing: count only what was already in the target branch.
-    archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
+    archive = git(root, "archive", rev, "--", "crates/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:
         ws = load(root, {m.name: tree.extractfile(m).read().decode("utf-8")
                          for m in tree if m.isfile()})
@@ -303,9 +303,6 @@ def check(guard, root, rev=None):
             guard.error(BASE, "ownership inventory may only shrink: " + " ".join(key))
 
     ws = load(root, read=guard.tree.read)
-    packages = {p.relative_to(root).as_posix(): p.read_text(encoding="utf-8")
-                for p in (root / "packages").glob("*/src/**/*.rs")}
-    ws.units.extend(load(root, packages).units)
     for key, where in entries(ws):
         if allowed[key]:
             allowed[key] -= 1

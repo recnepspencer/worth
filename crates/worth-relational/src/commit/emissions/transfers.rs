@@ -26,29 +26,13 @@ pub(super) struct Transfer {
 #[derive(Clone, Default)]
 pub(super) struct Transfers {
     writers: BTreeMap<(PoolKey, EntityId), Transfer>,
-    /// The writers whose set names each parent. Entries can be stale.
-    parents: BTreeMap<(PoolKey, Local), BTreeSet<EntityId>>,
+    /// The transferred slots naming each parent. Entries can be stale.
+    parents: BTreeMap<(PoolKey, Local), BTreeSet<(EntityId, Local)>>,
     /// The writers whose pool has not closed since, and their partitions.
     open: BTreeMap<PoolKey, BTreeMap<EntityId, u64>>,
 }
 
 impl Transfer {
-    /// The rows with a declared parent among `departing`.
-    fn superseded<'a>(
-        &'a self,
-        departing: &'a Departing,
-    ) -> impl Iterator<Item = (&'a Local, EntityId)> {
-        self.holders
-            .iter()
-            .filter(|(local, _)| {
-                self.rows.names.get(local).is_some_and(|plan| {
-                    let parents = plan.parents(local.0);
-                    parents.iter().any(|key| departing.contains_key(key))
-                })
-            })
-            .map(|(local, &(child, _))| (local, child))
-    }
-
     fn refusal(&self) -> Error {
         let split = |local| matches!(self.rows.names.get(local), Some(PlannedName::Split(..)));
         Error::Naming(if self.holders.keys().any(split) {
@@ -70,7 +54,7 @@ impl Transfers {
         let subject = context.writer.entity();
         for parent in (rows.names.get(local).into_iter()).flat_map(|p| p.parents(local.0)) {
             let writers = self.parents.entry((key, parent)).or_default();
-            writers.insert(subject);
+            writers.insert((subject, local.clone()));
         }
         let open = self.open.entry(key).or_default();
         open.insert(subject, context.at.cluster);
@@ -121,39 +105,67 @@ impl Transfers {
         self.open.retain(|&key, _| boundary.keeps(key));
     }
 
-    /// The parents of each transferred row of `key` that names `parent`.
-    fn beside(&self, key: PoolKey, parent: &Local) -> impl Iterator<Item = Vec<Local>> {
-        let writers = self.parents.get(&(key, parent.clone()));
-        let transfers = (writers.into_iter().flatten())
-            .filter_map(move |&subject| self.writers.get(&(key, subject)));
-        let plans = transfers.flat_map(|transfer| {
-            let held = transfer.holders.keys();
-            held.filter_map(|local| Some(transfer.rows.names.get(local)?.parents(local.0)))
-        });
-        plans.filter(move |parents| parents.contains(parent))
+    /// Ignore stale edges after withdrawal or a new request at the same slot.
+    fn children<'a>(
+        &'a self,
+        key: PoolKey,
+        parent: &'a Local,
+    ) -> impl Iterator<Item = (EntityId, &'a Local, EntityId, Vec<Local>)> + 'a {
+        self.parents
+            .get(&(key, parent.clone()))
+            .into_iter()
+            .flatten()
+            .filter_map(move |(subject, local)| {
+                let transfer = self.writers.get(&(key, *subject))?;
+                let &(child, _) = transfer.holders.get(local)?;
+                let parents = transfer.rows.names.get(local)?.parents(local.0);
+                parents
+                    .contains(parent)
+                    .then_some((*subject, local, child, parents))
+            })
     }
 
-    /// Judges the rows of `key` whose declared parents have left by now.
+    /// Compute the least closed set before writing. Each replacement returns
+    /// its old holder to departing, so its local key is itself a parent to
+    /// visit. A slot enters the frontier at most once, even on a merge cycle.
     fn judge(
         &self,
         key: PoolKey,
         departing: &Departing,
         running: bool,
-    ) -> Vec<(EntityId, TransferStep)> {
+        waiting: &mut BTreeSet<(PoolKey, EntityId)>,
+    ) -> Result<BTreeMap<EntityId, Owned>, Error> {
         let open = self.open.get(&key);
-        let affected: BTreeSet<_> = departing
-            .keys()
-            .filter_map(|local| self.parents.get(&(key, local.clone())))
-            .flatten()
-            .copied()
-            .collect();
-        let steps = affected.into_iter().filter_map(|subject| {
-            let transfer = self.writers.get(&(key, subject))?;
-            let gone = transfer.superseded(departing).next().is_some();
-            let settled = !open.is_some_and(|open| open.contains_key(&subject));
-            Some((subject, transfer_step(running, settled, gone)))
-        });
-        steps.collect()
+        let mut replaced = BTreeMap::<EntityId, Owned>::new();
+        let mut frontier: Vec<_> = departing.keys().cloned().collect();
+        while let Some(parent) = frontier.pop() {
+            for (subject, local, child, _) in self.children(key, &parent) {
+                let settled = !open.is_some_and(|open| open.contains_key(&subject));
+                let unseen = !replaced
+                    .get(&subject)
+                    .is_some_and(|gone| gone.contains_key(local));
+                match transfer_step(running, settled, unseen, local.clone(), &mut frontier) {
+                    TransferStep::Keep => {}
+                    TransferStep::Wait => {
+                        waiting.insert((key, subject));
+                    }
+                    TransferStep::Replace => {
+                        replaced
+                            .entry(subject)
+                            .or_default()
+                            .insert(local.clone(), child);
+                    }
+                    TransferStep::Refuse => {
+                        let transfer = self
+                            .writers
+                            .get(&(key, subject))
+                            .ok_or(Error::Corrupt("missing transfer"))?;
+                        return Err(transfer.refusal());
+                    }
+                }
+            }
+        }
+        Ok(replaced)
     }
 }
 
@@ -264,7 +276,11 @@ impl Pending {
         };
         let mut gone: Vec<_> = pool.departing.iter().filter_map(gone).collect();
         while let Some(parent) = gone.pop() {
-            for other in self.transfers.beside(key, &parent).flatten() {
+            for other in self
+                .transfers
+                .children(key, &parent)
+                .flat_map(|(_, _, _, parents)| parents)
+            {
                 if returning.remove(&other).is_some() {
                     gone.push(other);
                 }
@@ -319,23 +335,16 @@ impl Pending {
             if !boundary.includes(key.0) {
                 continue;
             }
-            let steps = (self.transfers).judge(key, &pool.departing, boundary.runs(key));
-            for (subject, step) in steps {
-                let Some(transfer) = self.transfers.writers.get(&(key, subject)) else {
-                    continue;
-                };
-                match step {
-                    TransferStep::Keep => {}
-                    TransferStep::Wait => {
-                        waiting.insert((key, subject));
-                    }
-                    TransferStep::Replace => {
-                        let gone = transfer.superseded(&pool.departing);
-                        let gone = gone.map(|(local, child)| (local.clone(), child)).collect();
-                        replaced.push((key, transfer.clone(), gone));
-                    }
-                    TransferStep::Refuse => return Err(transfer.refusal()),
-                }
+            for (subject, gone) in
+                self.transfers
+                    .judge(key, &pool.departing, boundary.runs(key), &mut waiting)?
+            {
+                let transfer = self
+                    .transfers
+                    .writers
+                    .get(&(key, subject))
+                    .ok_or(Error::Corrupt("missing transfer"))?;
+                replaced.push((key, transfer.clone(), gone));
             }
         }
         if replaced.is_empty() {

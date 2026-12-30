@@ -75,9 +75,18 @@ pub struct JobRun {
     merge_commit: Option<InlineBytes<32>>,
 }
 
+/// Only this crate writes the ledger and supplies its answers.
+pub struct JobPermit(());
+pub(crate) const PERMIT: JobPermit = JobPermit(());
+
+pub(crate) fn answer_permit<P: worth_query_decl::Declares<worth_query_decl::Record, JobRun>>(
+) -> Result<JobAnswered<P>, Error> {
+    Ok(JobAnswered::from_ledger::<JobRun>(&PERMIT)?)
+}
+
 /// The jobs crate alone writes it, in the commits that dispatch and end a job.
 impl PlatformRecord for JobRun {
-    type Permit = JobAnswered;
+    type Permit = JobPermit;
 }
 
 /// What one live attempt is checked against.

@@ -179,7 +179,7 @@ fn spatial(on: &Path, entry: &Entry) -> Result<TokenStream> {
             const fn partition<T: ::worth_query_decl::FieldType + ::core::cmp::Eq, const F: u16>(
                 field: ::worth_query_decl::FieldRef<#on, T, F>,
             ) -> u16 {
-                assert!(T::SHAPE.is_key() && T::SHAPE.kind().is_ordered(),
+                ::core::assert!(T::SHAPE.is_key() && T::SHAPE.kind().is_ordered(),
                         "a spatial partition requires an equality key");
                 field.position()
             }
@@ -201,7 +201,7 @@ fn spatial(on: &Path, entry: &Entry) -> Result<TokenStream> {
             const fn area<T: ::worth_query_decl::FieldType, const F: u16>(
                 field: ::worth_query_decl::FieldRef<#on, T, F>,
             ) -> u16 {
-                assert!(T::SHAPE.spatial_dimensions().is_some(),
+                ::core::assert!(T::SHAPE.spatial_dimensions().is_some(),
                         "a spatial index keys a SpatialBox<D> field");
                 field.position()
             }

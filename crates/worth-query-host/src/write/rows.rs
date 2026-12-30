@@ -113,12 +113,16 @@ impl<P, A> Draft<'_, P, A> {
     #[doc(hidden)]
     pub fn release_output_part<C, T>(
         &mut self,
-        _: &C::Permit,
+        _: &worth_query_decl::JobAnswered<P>,
         owner: EntityRef<C::Owner>,
         key: C::Key,
     ) -> Result<(), Error>
     where
-        C: worth_query_decl::FamilyPart<Slot = Option<worth_query_decl::BlobField<T>>, Payload = T>,
+        C: worth_query_decl::FamilyPart<
+            Permit = worth_query_decl::JobAnswered,
+            Slot = Option<worth_query_decl::BlobField<T>>,
+            Payload = T,
+        >,
         T: FieldType + worth_query_decl::WorthBinaryValue,
         P: Declares<Entity, C>,
         A: Writes<C>,
