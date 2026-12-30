@@ -916,3 +916,5 @@ fn withdrawn_lot(attempt: Attempt) {
     assert_eq!(head(), before);
     assert_eq!(lot(), if reverse { old } else { replacement });
 }
+
+mod depth;

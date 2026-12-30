@@ -48,6 +48,12 @@ RANKED_DEFECTS = {
     "CircularHoldMutant": "DeadlockFreeTransfer",
     "EarlyExposureMutant": "NoUnboundExposure",
 }
+IMPORT = HERE / "ImportCorrespondence.qnt"
+IMPORT_DEFECTS = {
+    "DropBasePreservationMutant": "NoSilentRebind",
+    "FreshBridgeOnlyMutant": "CertifiedSyncPreserved",
+    "DropEmptyBasePriorCheckMutant": "NoSilentRebind",
+}
 HISTORY = HERE / "ReferenceHistory.qnt"
 REFERENCES = HERE / "ReferenceCohort.qnt"
 OWNER = HERE / "InitialOwner.qnt"
@@ -132,6 +138,7 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
 TRACES: list[tuple[pathlib.Path, str, pathlib.Path]] = [
     (OWNER, "OwnerTrace", HERE / "initial_owner.itf.json"),
     (RANKED, "RankedCloseTrace", HERE / "ranked_cohort_close.itf.json"),
+    (IMPORT, "ImportTrace", HERE / "import_correspondence.itf.json"),
     (HISTORY, "HistoryTrace", HERE / "reference_history.itf.json"),
     (REFERENCES, "ReferenceTrace", HERE / "reference_cohort.itf.json"),
     (BINDING, "DeclarationTrace", HERE / "declaration_binding.itf.json"),
@@ -176,6 +183,8 @@ TRACES.extend([
 COMMON_GROUP_WITNESSES = {"witnessField", "witnessEdge", "witnessWal", "witnessWaiting", "witnessRollback", "witnessHidden"}
 for model, clean, defects, scenarios in (
     (RANKED, "RankedClose", tuple(RANKED_DEFECTS), ("CrossRank", "SameRank", "Detach", "Contest", "MixedWave")),
+    (IMPORT, "Correspondence", tuple(IMPORT_DEFECTS),
+     ("Four", "Alternating", "Chain", "ForwardPick", "BackPick", "Withdrawal", "Keep")),
     (HISTORY, "History", ("WatchIdOnly", "IgnoreLife", "LoseEdge"),
      ("Transfer", "Withdrawal", "Recovery", "Release")),
     (REFERENCES, "References", ("EarlyReader", "DoubleClaim", "StopsSeal", "HiddenCharge"),
@@ -218,7 +227,7 @@ for model, clean, defects, scenarios in (
     WITNESSES.extend((model, clean, f"witness{name}") for name in scenarios)
 
 
-PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close")
+PARTS = ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "import-correspondence")
 PART_MODELS = {
     "owner-binding": (OWNER, BINDING, EFFECTS, REFERENCES, HISTORY),
     "git-undo": (GIT, SIGNED, UNDO),
@@ -226,6 +235,7 @@ PART_MODELS = {
     "group-reads": (GROUP_PIN,),
     "publication-time": (TIME, DAG, REFINED, DISCOVERY, SCOPED),
     "ranked-cohort-close": (RANKED,),
+    "import-correspondence": (IMPORT,),
 }
 
 
@@ -239,6 +249,8 @@ def report(row: Row, outcome: run_batch.Outcome) -> bool:
 
 def rows(groups_only: bool = False) -> list[Row]:
     def limits(spec, module):
+        if spec == IMPORT:
+            return "5000", "8", "8"
         if spec in (REFERENCES, HISTORY):
             return "5000", "32", "12"
         if spec == SIGNED or module in {"ReviewedRevert", "IgnoresReviewGeneration", "SkipsDeliveryCheck"}:
@@ -256,6 +268,8 @@ def rows(groups_only: bool = False) -> list[Row]:
             table.append(("check", module, "Safe", args, "holds", f"{both}; Apalache {bound} steps"))
         else:
             prop = RANKED_DEFECTS[module] if spec == RANKED else "Safe"
+            if spec == IMPORT:
+                prop = IMPORT_DEFECTS[module]
             if spec == HISTORY:
                 prop = "ColdEqualsSealed" if module == "LoseEdge" else "NoSilentRebind"
             args = ["refute", str(spec), module, prop, "--verify", bound]
@@ -342,6 +356,7 @@ def main(argv: list[str]) -> int:
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],
         "SignedMergeTrace": [(2,"votes","1"), (5,"sibling","4"), (7,"commit","2"), (7,"tag","0")],
         "ReviewedRevertTrace": [(2, "sibling", "8"), (10, "head", "3")],
+        "ImportTrace": [(5, "main", "3"), (8, "refused", False)],
         "HistoryTrace": [(1, "refused", False), (2,"same",False), (4,"linked",False)],
         "HistoryHeadsTrace": [(3, "dstGen", "0"), (5, "dst", "0")],
         "PredecessorTrace": [(1, "result", "9"), (2, "ran", "1"), (3, "result", "6"), (5, "refused", "0")],

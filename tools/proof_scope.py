@@ -97,6 +97,9 @@ REFERENCE_INPUTS = (
     "crates/worth-query-host/tests/suite/merge_review_drafts/references.rs",
     "crates/worth-query-host/tests/suite/stock_ledger",
     "courts/cad-graph-court/tests/suite/reference_scaling.rs",
+    "crates/worth-query-host/tests/suite/merge_review_drafts/references/",
+    "proofs/quint/relational/ImportCorrespondence.qnt",
+    "proofs/quint/relational/import_correspondence.itf.json",
     "proofs/quint/relational/ReferenceHistory.qnt",
     "proofs/quint/relational/reference_history.itf.json",
 )
@@ -167,7 +170,7 @@ QUINT_TRACKS: dict[str, tuple[str, ...]] = {
 # in the same order (checked by `drift`), so no part is silently left out of CI.
 QUINT_PARTS: dict[str, tuple[str, ...]] = {
     "store": ("quorum-directory", "recovery", "checkpoints-blobs-replica"),
-    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close"),
+    "relational": ("owner-binding", "git-undo", "group-publication", "group-reads", "publication-time", "ranked-cohort-close", "import-correspondence"),
     "host": ("verify", "schedules", "fork-schedules", "mutants-reads", "mutants-writes"),
 }
 QUINT_RUNNERS: dict[str, str] = {

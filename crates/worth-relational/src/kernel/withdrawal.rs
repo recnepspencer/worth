@@ -211,7 +211,7 @@ verus_items! {
     pub(crate) enum Correspondence {
         Heads { merge: bool, replay: bool },
         Parents {
-            first_kept: bool, second_kept: bool, fresh_pair: bool,
+            first_kept: bool, second_kept: bool, fresh_pair: bool, recursive_certified: bool,
             first_common: bool, second_common: bool,
         },
     }
@@ -225,18 +225,18 @@ verus_items! {
 
 verus_fn! {
     /// A selected replay supplies evidence even without a merge parent.
-    /// Each parent is reachable by continuity or through its sibling's
-    /// fresh birth pair. Record intersections even while bases remain outstanding.
+    /// Each parent is reachable by continuity or via a fresh or
+    /// recursively certified pair. Record intersections even while bases remain outstanding.
     pub(crate) fn correspondence_step(at: Correspondence) -> (step: WalkStep);
     ensures {
         match at {
             Correspondence::Heads { merge, replay } =>
                 step.first && (step.second <==> merge || replay) && !step.common,
             Correspondence::Parents {
-                first_kept, second_kept, fresh_pair, first_common, second_common,
+                first_kept, second_kept, fresh_pair, recursive_certified, first_common, second_common,
             } =>
-                (step.first <==> first_kept || (second_kept && fresh_pair)) &&
-                (step.second <==> second_kept || (first_kept && fresh_pair)) &&
+                (step.first <==> first_kept || (second_kept && (fresh_pair || recursive_certified))) &&
+                (step.second <==> second_kept || (first_kept && (fresh_pair || recursive_certified))) &&
                 (step.common <==> (step.first && first_common) || (step.second && second_common)),
         },
     }
@@ -246,9 +246,10 @@ verus_fn! {
                 first: true, second: merge || replay, common: false,
             },
             Correspondence::Parents {
-                first_kept, second_kept, fresh_pair, first_common, second_common,
+                first_kept, second_kept, fresh_pair, recursive_certified, first_common, second_common,
             } => {
-                let bridge = fresh_pair && (first_kept || second_kept);
+                let certified = fresh_pair || recursive_certified;
+                let bridge = certified && (first_kept || second_kept);
                 let first = first_kept || bridge;
                 let second = second_kept || bridge;
                 WalkStep {
