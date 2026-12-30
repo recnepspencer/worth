@@ -27,6 +27,7 @@ use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
     /// Attaches `record` to row `entity`, replacing the aspect it holds.
+    #[inline]
     pub fn attach<R: WorthAspect>(
         &mut self,
         entity: EntityRef<R::Of>,
@@ -36,6 +37,147 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Record, R>,
         A: Writes<R>,
     {
+        self.inner.attach::<R>(entity, record)
+    }
+
+    /// Detaches aspect record `R` from row `entity`; detaching an absent
+    /// aspect writes nothing.
+    #[inline]
+    pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+        A: Writes<R>,
+    {
+        self.inner.detach::<R>(entity)
+    }
+
+    /// Writes permanent durable keyed record `record`, replacing the one under
+    /// its key. Every entity its key names must be visible to the writer.
+    /// Expiring records must be written through [`Self::write_expiring_record`].
+    #[inline]
+    pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+        A: Writes<R>,
+    {
+        self.inner.put_record::<R>(record)
+    }
+
+    /// Writes declared expiring keyed record `record` with explicit expiry
+    /// timestamp `expires_at`, indexing it for bounded Maintenance sweeping.
+    #[inline]
+    pub fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+        &mut self,
+        record: R,
+        expires_at: Timestamp,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+        A: Writes<R>,
+    {
+        self.inner.write_expiring_record::<R>(record, expires_at)
+    }
+
+    /// Scans up to `limit` live keyed records of `R` whose encoded key starts
+    /// with `prefix`, strictly after `after`, joining this attempt's read set
+    /// and enforcing tracked entity-key visibility on every returned record.
+    #[inline]
+    pub fn scan_records<R: WorthRecord>(
+        &mut self,
+        prefix: &[u8],
+        after: Option<&RecordKey>,
+        limit: usize,
+    ) -> Result<RecordPage<R>, Error>
+    where
+        P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
+    {
+        self.inner.scan_records::<R>(prefix, after, limit)
+    }
+
+    /// As [`Self::scan_records`], using caller-pinned expiry cutoff `at` so
+    /// multi-page scans and signed outputs share one consistent timestamp.
+    #[inline]
+    pub fn scan_records_at<R: WorthRecord>(
+        &mut self,
+        prefix: &[u8],
+        after: Option<&RecordKey>,
+        limit: usize,
+        at: Timestamp,
+    ) -> Result<RecordPage<R>, Error>
+    where
+        P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
+    {
+        self.inner.scan_records_at::<R>(prefix, after, limit, at)
+    }
+
+    /// Deletes the durable keyed record of `R` under `key`, one value per
+    /// key field in key order.
+    #[inline]
+    pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
+    where
+        P: Declares<Record, R>,
+        A: Writes<R>,
+    {
+        self.inner.delete_record::<R>(key)
+    }
+
+    /// Durable keyed record `R` under `key`, one value per key field in
+    /// key order, as this attempt leaves it; `None` when there is none.
+    /// The read joins the attempt's read set: a commit that changes the
+    /// record meanwhile makes the attempt run again on the new head rather
+    /// than land over a record it never read. Refused unless the writer may
+    /// read the branch and observe every field of the record. An
+    /// [owned](worth_query_decl::RecordAccess::Owned) record is read only by
+    /// an action declaring that it reads or writes it.
+    #[inline]
+    pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
+    where
+        P: Declares<Record, R>,
+        R::Access: AdmitsReader<A, R>,
+    {
+        self.inner.record::<R>(key)
+    }
+
+    /// Inserts `row` as a new home entity.
+    #[inline]
+    pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.insert_home::<E>(row)
+    }
+
+    /// Replaces every field of home entity `id` with `row`'s.
+    #[inline]
+    pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.put_home::<E>(id, row)
+    }
+
+    /// Deletes home entity `id`; refused while any branch head references
+    /// it.
+    #[inline]
+    pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.delete_home::<E>(id)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn attach<R: WorthAspect>(
+        &mut self,
+        entity: EntityRef<R::Of>,
+        record: R,
+    ) -> Result<(), Error> {
         let aspect = self.core.lowered.aspect(R::ROW_NAME)?;
         let fields = (aspect.fields.iter().zip(record.into_slots()?))
             .map(|(field, slot)| {
@@ -48,13 +190,7 @@ impl<P, A> Draft<'_, P, A> {
         Ok(())
     }
 
-    /// Detaches aspect record `R` from row `entity`; detaching an absent
-    /// aspect writes nothing.
-    pub fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error>
-    where
-        P: Declares<Record, R>,
-        A: Writes<R>,
-    {
+    pub(super) fn detach<R: WorthAspect>(&mut self, entity: EntityRef<R::Of>) -> Result<(), Error> {
         let aspect = self.core.lowered.aspect(R::ROW_NAME)?.aspect;
         self.visible(entity.id())?;
         if self.tx.get(entity.id(), aspect)?.is_some() {
@@ -64,30 +200,20 @@ impl<P, A> Draft<'_, P, A> {
         Ok(())
     }
 
-    /// Writes permanent durable keyed record `record`, replacing the one under
-    /// its key. Every entity its key names must be visible to the writer.
-    /// Expiring records must be written through [`Self::write_expiring_record`].
-    pub fn put_record<R: WorthRecord<Expiry = Permanent>>(&mut self, record: R) -> Result<(), Error>
-    where
-        P: Declares<Record, R>,
-        A: Writes<R>,
-    {
+    pub(super) fn put_record<R: WorthRecord<Expiry = Permanent>>(
+        &mut self,
+        record: R,
+    ) -> Result<(), Error> {
         let home = self.home(R::ROW_NAME)?;
         let (key, row) = home.keyed(record.into_slots()?)?;
         self.keyed(&home, &key, Some(row))
     }
 
-    /// Writes declared expiring keyed record `record` with explicit expiry
-    /// timestamp `expires_at`, indexing it for bounded Maintenance sweeping.
-    pub fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
+    pub(super) fn write_expiring_record<R: WorthRecord<Expiry = Expiring>>(
         &mut self,
         record: R,
         expires_at: Timestamp,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Record, R>,
-        A: Writes<R>,
-    {
+    ) -> Result<(), Error> {
         let home = self.home(R::ROW_NAME)?;
         let slots = record.into_slots()?;
         let key = home.key_of(&slots)?;
@@ -95,36 +221,23 @@ impl<P, A> Draft<'_, P, A> {
         crate::home::write_expiring_keyed(self.tx, &home, &key, home.encode(slots)?, expires_at)
     }
 
-    /// Scans up to `limit` live keyed records of `R` whose encoded key starts
-    /// with `prefix`, strictly after `after`, joining this attempt's read set
-    /// and enforcing tracked entity-key visibility on every returned record.
-    pub fn scan_records<R: WorthRecord>(
+    pub(super) fn scan_records<R: WorthRecord>(
         &mut self,
         prefix: &[u8],
         after: Option<&RecordKey>,
         limit: usize,
-    ) -> Result<RecordPage<R>, Error>
-    where
-        P: Declares<Record, R>,
-        R::Access: AdmitsReader<A, R>,
-    {
+    ) -> Result<RecordPage<R>, Error> {
         let now = self.core.now()?;
         self.scan_records_at(prefix, after, limit, now)
     }
 
-    /// As [`Self::scan_records`], using caller-pinned expiry cutoff `at` so
-    /// multi-page scans and signed outputs share one consistent timestamp.
-    pub fn scan_records_at<R: WorthRecord>(
+    pub(super) fn scan_records_at<R: WorthRecord>(
         &mut self,
         prefix: &[u8],
         after: Option<&RecordKey>,
         limit: usize,
         at: Timestamp,
-    ) -> Result<RecordPage<R>, Error>
-    where
-        P: Declares<Record, R>,
-        R::Access: AdmitsReader<A, R>,
-    {
+    ) -> Result<RecordPage<R>, Error> {
         let home = self.core.lowered.home(R::ROW_NAME)?.clone();
         self.require_home_read(&home)?;
         let created = &self.log.fields.created;
@@ -149,30 +262,12 @@ impl<P, A> Draft<'_, P, A> {
         )
     }
 
-    /// Deletes the durable keyed record of `R` under `key`, one value per
-    /// key field in key order.
-    pub fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error>
-    where
-        P: Declares<Record, R>,
-        A: Writes<R>,
-    {
+    pub(super) fn delete_record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<(), Error> {
         let home = self.home(R::ROW_NAME)?;
         self.keyed(&home, key, None)
     }
 
-    /// Durable keyed record `R` under `key`, one value per key field in
-    /// key order, as this attempt leaves it; `None` when there is none.
-    /// The read joins the attempt's read set: a commit that changes the
-    /// record meanwhile makes the attempt run again on the new head rather
-    /// than land over a record it never read. Refused unless the writer may
-    /// read the branch and observe every field of the record. An
-    /// [owned](worth_query_decl::RecordAccess::Owned) record is read only by
-    /// an action declaring that it reads or writes it.
-    pub fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error>
-    where
-        P: Declares<Record, R>,
-        R::Access: AdmitsReader<A, R>,
-    {
+    pub(super) fn record<R: WorthRecord>(&mut self, key: &[Value]) -> Result<Option<R>, Error> {
         let home = self.core.lowered.home(R::ROW_NAME)?.clone();
         self.require_home_read(&home)?;
         self.require_key_visible(key)?;
@@ -242,12 +337,7 @@ impl<P, A> Draft<'_, P, A> {
         crate::home::write_keyed(self.tx, home, key, fields)
     }
 
-    /// Inserts `row` as a new home entity.
-    pub fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    pub(super) fn insert_home<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
         let home = self.home(E::ROW_NAME)?;
         let slot = Derivation::new(Domain::HomeEntity)
             .fixed(&self.tx.base_head().to_bytes())
@@ -266,12 +356,11 @@ impl<P, A> Draft<'_, P, A> {
         Ok(EntityRef::new(id)?)
     }
 
-    /// Replaces every field of home entity `id` with `row`'s.
-    pub fn put_home<E: WorthEntity>(&mut self, id: EntityRef<E>, row: E) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    pub(super) fn put_home<E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+        row: E,
+    ) -> Result<(), Error> {
         let home = self.home(E::ROW_NAME)?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self
@@ -279,13 +368,7 @@ impl<P, A> Draft<'_, P, A> {
             .put_record(id.id(), home.encode(row.into_slots()?)?)?)
     }
 
-    /// Deletes home entity `id`; refused while any branch head references
-    /// it.
-    pub fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    pub(super) fn delete_home<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
         self.home(E::ROW_NAME)?;
         self.tx.record(id.id())?.ok_or(Error::NotFound(id.id()))?;
         Ok(self.tx.delete_record(id.id())?)
@@ -334,7 +417,7 @@ pub(super) struct HomeReferences {
     after: BTreeSet<EntityId>,
 }
 
-impl<P, A> super::EditStage<'_, P, A> {
+impl crate::write::EditStageCore<'_> {
     /// Check every new target before taking even the first reference.
     /// The reads stay in the attempt if the action catches a refusal.
     pub(super) fn prepare_references(

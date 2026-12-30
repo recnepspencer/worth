@@ -9,6 +9,7 @@ impl<P> Confined<'_, P> {
     /// aspect read. Under a declared field footprint only its fields are
     /// read, and the memo moves only when they change. A row that does not
     /// exist, or that the reader may not see, reads every field as absent.
+    #[inline]
     pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         id: EntityRef<E>,
@@ -17,14 +18,11 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.call.read(|| {
-            self.observe_fields(id.id(), &[field.index()])?;
-            let slot = self.snapshot.disclosed_field(id, field.index())?;
-            Ok(disclosed_slot(slot.as_ref(), field.name())?)
-        })
+        self.inner.field::<E, T, I>(id, field)
     }
     /// The settled output on an admitted subject, tracked independently
     /// of any declared authored fields.
+    #[inline]
     pub fn produced<Pr: WorthProducer, E: WorthEntity>(
         &self,
         subject: EntityRef<E>,
@@ -32,6 +30,27 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Producer, Pr> + Declares<Entity, E>,
     {
+        self.inner.produced::<Pr, E>(subject)
+    }
+}
+
+impl super::ConfinedCore<'_> {
+    fn field<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Disclosed<T>, Error> {
+        self.call.read(|| {
+            self.observe_fields(id.id(), &[field.index()])?;
+            let slot = self.snapshot.disclosed_field(id, field.index())?;
+            Ok(disclosed_slot(slot.as_ref(), field.name())?)
+        })
+    }
+
+    fn produced<Pr: WorthProducer, E: WorthEntity>(
+        &self,
+        subject: EntityRef<E>,
+    ) -> Result<Option<Pr::Output>, Error> {
         self.call.read(|| {
             self.admit_row(E::ROW_NAME, subject.id())?;
             let pinned = self.snapshot.pinned()?;

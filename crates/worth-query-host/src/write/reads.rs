@@ -26,10 +26,77 @@ use crate::{Error, GroupTotal};
 impl<P, A> Draft<'_, P, A> {
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
+    #[inline]
     pub fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
         P: Declares<Entity, E>,
     {
+        self.inner.get::<E>(id)
+    }
+
+    /// Row `id` as this attempt leaves it; refused as
+    /// [`Error::NotFound`] when absent or invisible.
+    #[inline]
+    pub fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.row::<E>(id)
+    }
+
+    /// Field `field` of row `id` as this attempt leaves it: one aspect read;
+    /// `None` when the field holds nothing; refused when the row is absent
+    /// or the field is withheld from the writer.
+    #[inline]
+    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+    ) -> Result<Option<T>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.field::<E, T, I>(id, field)
+    }
+
+    /// Exact count and signed sum after the writes staged so far. A
+    /// publication (including a home effect) revalidates the base predicate.
+    #[inline]
+    pub fn group_total<I: GroupIndex>(
+        &mut self,
+        owner: EntityRef<I::Owner>,
+        bucket: i64,
+    ) -> Result<GroupTotal<I>, Error>
+    where
+        I::On: WorthEntity,
+        P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
+    {
+        self.inner.group_total::<I>(owner, bucket)
+    }
+
+    /// The first page of declared query `query`, run as
+    /// [`PinnedSnapshot::query`](crate::PinnedSnapshot::query) runs it on
+    /// the head this attempt began on, disclosed to the writer under the
+    /// authority the attempt began with and the query's own: what a
+    /// scheduled handler finds its rows by. The attempt's own writes are
+    /// not among its rows. Refused unless the writer may enter the branch.
+    /// That right joins the attempt's read set with what decided the page:
+    /// the part of an index it was read through, up to its last row, with
+    /// the fields read of each row there, or every row of the entity when
+    /// no index answers the call; and every fact deciding whether the
+    /// writer sees each. A commit that changes any of them since refuses
+    /// this attempt at the fence instead of letting it rebase.
+    #[inline]
+    pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
+    where
+        P: Declares<Query, Q>,
+    {
+        self.inner.query::<Q>(query)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn get<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<Option<E>, Error> {
         let fields: Vec<usize> = (0..E::FIELDS.len()).collect();
         let Some(slots) = self
             .fields()?
@@ -40,39 +107,25 @@ impl<P, A> Draft<'_, P, A> {
         Ok(Some(E::from_slots(&slots)?))
     }
 
-    /// Row `id` as this attempt leaves it; refused as
-    /// [`Error::NotFound`] when absent or invisible.
-    pub fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    pub(super) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error> {
         self.get(id)?.ok_or(Error::NotFound(id.id()))
     }
 
-    /// Field `field` of row `id` as this attempt leaves it: one aspect read;
-    /// `None` when the field holds nothing; refused when the row is absent
-    /// or the field is withheld from the writer.
-    pub fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
-    ) -> Result<Option<T>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    ) -> Result<Option<T>, Error> {
         self.fields()?.field(id, field)
     }
 
-    /// Exact count and signed sum after the writes staged so far. A
-    /// publication (including a home effect) revalidates the base predicate.
-    pub fn group_total<I: GroupIndex>(
+    pub(super) fn group_total<I: GroupIndex>(
         &mut self,
         owner: EntityRef<I::Owner>,
         bucket: i64,
     ) -> Result<GroupTotal<I>, Error>
     where
         I::On: WorthEntity,
-        P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
     {
         if !self.log.fields.created.contains(&owner.id()) {
             self.view.exists(owner.id())?;
@@ -89,22 +142,7 @@ impl<P, A> Draft<'_, P, A> {
         })
     }
 
-    /// The first page of declared query `query`, run as
-    /// [`PinnedSnapshot::query`](crate::PinnedSnapshot::query) runs it on
-    /// the head this attempt began on, disclosed to the writer under the
-    /// authority the attempt began with and the query's own: what a
-    /// scheduled handler finds its rows by. The attempt's own writes are
-    /// not among its rows. Refused unless the writer may enter the branch.
-    /// That right joins the attempt's read set with what decided the page:
-    /// the part of an index it was read through, up to its last row, with
-    /// the fields read of each row there, or every row of the entity when
-    /// no index answers the call; and every fact deciding whether the
-    /// writer sees each. A commit that changes any of them since refuses
-    /// this attempt at the fence instead of letting it rebase.
-    pub fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
+    pub(super) fn query<Q: WorthQuery>(&mut self, query: Q) -> Result<QueryPage<Q::From>, Error> {
         // Admitted first: a query refused here records no read, so an
         // action that catches the refusal fences nothing it did not read.
         let call = QueryCall::of(self.core, query, Window::First)?;

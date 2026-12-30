@@ -23,6 +23,7 @@ impl<P> Home<P> {
     /// the home retires it.
     /// Records are governance's to read, so only a holder of the home may
     /// tell a session when one moves; a session of another home is refused.
+    #[inline]
     pub fn watch_record<R: WorthRecord>(
         &self,
         watcher: &Session<P>,
@@ -32,14 +33,25 @@ impl<P> Home<P> {
     where
         P: Declares<Record, R>,
     {
-        if !Arc::ptr_eq(&self.core, &watcher.core) {
+        self.core.watch_record::<R>(&watcher.inner, key, wake)
+    }
+}
+
+impl crate::home::Core {
+    fn watch_record<R: WorthRecord>(
+        self: &std::sync::Arc<Self>,
+        watcher: &crate::session::SessionCore,
+        key: &[Value],
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<RecordWatch, Error> {
+        if !Arc::ptr_eq(self, &watcher.core) {
             return Err(Error::unsupported(
                 R::ROW_NAME,
                 "a record is watched by a session of its own home",
             ));
         }
         let mut changes = watcher.changes()?;
-        let record = record_of(&self.core, R::ROW_NAME, key)?;
+        let record = record_of(self, R::ROW_NAME, key)?;
         let footprint = WatchFootprint::new().home_record(record);
         changes.cursor.narrow(footprint)?;
         changes.cursor.rouse(wake)?;

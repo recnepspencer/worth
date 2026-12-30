@@ -1,10 +1,9 @@
-use super::HomeBuilder;
 use worth_query_decl::{
     Declares, Entity, FieldRef, FieldType, Producer, RankedFootprint, StageFootprint, WorthEntity,
-    WorthProducer, WorthProgram,
+    WorthProducer,
 };
 
-impl<P: WorthProgram> HomeBuilder<P> {
+registrations! {
     /// Project the footprint for W's stage. The source selected by
     /// `#[worth(footprint = Source)]` must settle on the same root first.
     /// For a child ranked through a parent reference, the source produces
@@ -71,7 +70,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         W: StageFootprint,
         P: Declares<Producer, W> + Declares<Producer, W::Source>,
     {
-        self.producers.stage_footprint::<W>(version, extract);
+        self.bindings().producers.stage_footprint::<W>(version, extract);
         self
     }
 
@@ -118,7 +117,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.producers.footprint(field, version, extract);
+        self.bindings().producers.footprint(field, version, extract);
         self
     }
 }

@@ -193,6 +193,7 @@ impl<'l> Partition<'l> {
 }
 
 impl<P> PinnedSnapshot<P> {
+    #[inline]
     pub fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: &IndexProbe,
@@ -200,6 +201,15 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Index, I>,
     {
+        self.inner.settled::<I>(probe)
+    }
+}
+
+impl crate::read::PinnedCore {
+    pub(super) fn settled<I: WorthIndex<On: WorthSettledRow>>(
+        &self,
+        probe: &IndexProbe,
+    ) -> Result<SettledPage<I::On>, Error> {
         let pin = self.pinned()?;
         let partition = Partition::of(&pin.core.lowered, I::INDEX.name(), probe)?;
         pin.read(|view| partition.page(view, None, &mut Default::default()))
@@ -207,6 +217,7 @@ impl<P> PinnedSnapshot<P> {
 }
 
 impl<P> PreviewSnapshot<'_, P> {
+    #[inline]
     pub fn settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: &IndexProbe,

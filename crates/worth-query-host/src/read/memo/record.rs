@@ -1,6 +1,6 @@
 //! Resolve the installed declarations while recording, never during a clean hit.
 use super::predicates::Probe;
-use super::{Confined, Error, Pinned};
+use super::{Error, Pinned};
 use crate::memo::stored::{producer, stamp};
 use std::collections::BTreeSet;
 use worth_id::EntityId;
@@ -50,7 +50,7 @@ pub(super) fn direct(
     }
 }
 
-impl<P> Confined<'_, P> {
+impl super::ConfinedCore<'_> {
     pub(super) fn observe_whole(&self, row: EntityId) {
         self.observe_row(row, FieldSelection::Whole);
         self.record_row(row);
@@ -146,7 +146,7 @@ pub(super) fn predicate(
     }
     Ok(())
 }
-impl<P> Confined<'_, P> {
+impl super::ConfinedCore<'_> {
     pub(super) fn batch_read<M: WorthProjection>(
         &self,
         relation: &'static str,

@@ -45,7 +45,7 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         let refs = self.ref_transaction()?;
         let heads = refs.check_binding(&review)?;
         self.require(refs.target, worth_authz::Ability::Merge)?;
-        let (next, reopened) = review.refresh_on(&self.session.core)?;
+        let (next, reopened) = review.refresh_on(&self.session.inner.core)?;
         // Recheck publication terms on the refreshed plan. A source-pinned
         // seal may itself depend on contributions that have since moved.
         let current = refs.validate(&next, &self.core().review_work())?;

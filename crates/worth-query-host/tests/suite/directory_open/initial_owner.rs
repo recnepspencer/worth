@@ -31,7 +31,7 @@ pub(super) fn grants() -> [(GrantTarget, Rights); 2] {
     ]
 }
 
-pub(super) fn check_grants<P>(home: &Home<P>, owner: EntityId) {
+pub(super) fn check_grants<P: worth_query_decl::WorthProgram>(home: &Home<P>, owner: EntityId) {
     home.govern_read(|tx| {
         for (target, rights) in grants() {
             let installed = tx.list_grants(target)?;

@@ -9,6 +9,7 @@ impl<P> PinnedSnapshot<P> {
     /// Reuse an immutable typed output for the lifetime of its validated
     /// resident admission. Share `outputs` across pins. Only the first
     /// reader of an encoded hit decodes it.
+    #[inline]
     pub fn produce_shared<W: WorthProducer<Output: Send + Sync>>(
         &self,
         outputs: &crate::SharedOutputs<W::Output>,
@@ -19,19 +20,20 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         self.pinned()?;
-        self.produce_memo::<W, _, _>(
-            reading,
-            Some(produce),
-            &mut Call::default(),
-            |c| {
-                c.identity
-                    .resolve(outputs, (*c.demand.binding.as_bytes(), c.from), || {
-                        Ok(decode_atomic(&c.value)?)
-                    })
-            },
-            Arc::new,
-        )?
-        .ok_or_else(|| worth_relational::Error::Corrupt("missing memo computation").into())
+        self.inner
+            .produce_memo::<W, _, _>(
+                reading,
+                Some(|inner: super::ConfinedCore<'_>| produce(&Confined::new(inner))),
+                &mut Call::default(),
+                |c| {
+                    c.identity
+                        .resolve(outputs, (*c.demand.binding.as_bytes(), c.from), || {
+                            Ok(decode_atomic(&c.value)?)
+                        })
+                },
+                Arc::new,
+            )?
+            .ok_or_else(|| worth_relational::Error::Corrupt("missing memo computation").into())
     }
 }
 
@@ -44,13 +46,34 @@ pub struct PreparedOrdered<'a, 'd, P, W: WorthProducer, T> {
 }
 
 impl<'a, P> Confined<'a, P> {
-    fn prepared_hit<W: WorthProducer>(
-        &self,
-        reading: Reading<'_>,
-    ) -> Result<Option<W::Output>, Error>
+    /// Resolve reusable children without running a callback on a miss.
+    /// Hit status is scheduling information only and must not affect the
+    /// producer's answer. Hits contribute their evidence immediately.
+    #[inline]
+    pub fn prepare_ordered<'d, W: WorthProducer, T>(
+        &'a self,
+        demands: &'d [T],
+        reading: impl Fn(&'d T) -> Reading<'d>,
+    ) -> Result<PreparedOrdered<'a, 'd, P, W, T>, Error>
     where
         P: Declares<Producer, W>,
     {
+        let (hits, missing) = self.inner.prepare_ordered::<W, T>(demands, &reading)?;
+        Ok(PreparedOrdered {
+            parent: self,
+            hits,
+            missing,
+        })
+    }
+}
+
+type Prepared<'d, O, T> = (Vec<Option<O>>, Vec<(usize, Reading<'d>, &'d T)>);
+
+impl super::ConfinedCore<'_> {
+    fn prepared_hit<W: WorthProducer>(
+        &self,
+        reading: Reading<'_>,
+    ) -> Result<Option<W::Output>, Error> {
         if self.call.suspended.replace(true) {
             return Err(Error::CyclicProducerDependency);
         }
@@ -58,7 +81,7 @@ impl<'a, P> Confined<'a, P> {
             inherited: self.call.descend(),
             ..Call::default()
         };
-        let absent = None::<fn(&Confined<'_, P>) -> Result<W::Output, Error>>;
+        let absent = None::<fn(super::ConfinedCore<'_>) -> Result<W::Output, Error>>;
         let hit = self.root.produce_memo::<W, _, _>(
             reading,
             absent,
@@ -84,17 +107,11 @@ impl<'a, P> Confined<'a, P> {
         Ok(hit)
     }
 
-    /// Resolve reusable children without running a callback on a miss.
-    /// Hit status is scheduling information only and must not affect the
-    /// producer's answer. Hits contribute their evidence immediately.
-    pub fn prepare_ordered<'d, W: WorthProducer, T>(
-        &'a self,
+    fn prepare_ordered<'d, W: WorthProducer, T>(
+        &self,
         demands: &'d [T],
-        reading: impl Fn(&'d T) -> Reading<'d>,
-    ) -> Result<PreparedOrdered<'a, 'd, P, W, T>, Error>
-    where
-        P: Declares<Producer, W>,
-    {
+        reading: &dyn Fn(&'d T) -> Reading<'d>,
+    ) -> Result<Prepared<'d, W::Output, T>, Error> {
         self.call.read(|| {
             let mut hits = Vec::with_capacity(demands.len());
             let mut missing = Vec::new();
@@ -106,11 +123,7 @@ impl<'a, P> Confined<'a, P> {
                 }
                 hits.push(hit);
             }
-            Ok(PreparedOrdered {
-                parent: self,
-                hits,
-                missing,
-            })
+            Ok((hits, missing))
         })
     }
 }

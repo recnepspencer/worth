@@ -1,0 +1,17 @@
+[package]
+name = "composed-program-court"
+description = "Cross-crate program composition through the public declaration and host facades."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[dev-dependencies]
+cad-model = { path = "tests/suite/model" }
+cad-assembly = { path = "tests/suite/assembly" }
+worth-query-decl.workspace = true
+worth-query-host.workspace = true
+
+[lints]
+workspace = true

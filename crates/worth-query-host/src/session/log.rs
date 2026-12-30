@@ -75,11 +75,23 @@ impl CommitLogPage {
 
 impl<P> Session<P> {
     /// First-parent history newest first, starting just after the previous cursor.
+    #[inline]
     pub fn commit_log(
         &self,
         after: Option<CommitId>,
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
+        self.inner.commit_log(after, limit)
+    }
+    /// Only a readable front-door commit in this branch's history has an account.
+    #[inline]
+    pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
+        self.inner.commit_info(commit)
+    }
+}
+
+impl crate::session::SessionCore {
+    fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error> {
         self.core.require_open()?;
         let Some(fenced) = (self.core).try_open_view(self.branch()?, self.reader(), None)? else {
             return Ok(CommitLogPage {
@@ -90,8 +102,8 @@ impl<P> Session<P> {
         self.core
             .release_through(&fenced.view, || page(&fenced.view, after, limit))
     }
-    /// Only a readable front-door commit in this branch's history has an account.
-    pub fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
+
+    fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error> {
         self.core.require_open()?;
         let Some(Fenced { view, .. }) =
             (self.core).try_open_view(self.branch()?, self.reader(), Some(commit))?
@@ -105,11 +117,18 @@ impl<P> Session<P> {
 
 impl<P> crate::PinnedSnapshot<P> {
     /// First-parent history at this pin, disclosed under current authority.
+    #[inline]
     pub fn commit_log(
         &self,
         after: Option<CommitId>,
         limit: usize,
     ) -> Result<CommitLogPage, Error> {
+        self.inner.commit_log(after, limit)
+    }
+}
+
+impl crate::read::PinnedCore {
+    fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error> {
         self.pinned()?.read(|view| Ok(page(view, after, limit)?))
     }
 }

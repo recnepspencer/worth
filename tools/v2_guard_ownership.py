@@ -211,9 +211,34 @@ def relocate_page_interests(counts):
     return counts
 
 
+def relocate_host_handles(counts):
+    # Move only the original references from typed handles to their inner
+    # owners. A second copy on either side still fails the ownership check.
+    for path, before, after, names in [
+        ("live/changes.rs", "live::changes::Session::changes",
+         "live::changes::SessionCore::changes", "LiveCursor"),
+        ("read/memo/mod.rs", "read::memo::PinnedSnapshot::produce_memo",
+         "read::memo::PinnedCore::resolve", "FlightKey acquire"),
+        ("schedule.rs", "schedule::Home::tick_schedules",
+         "schedule::ScheduleRegistry::tick", "fire_due"),
+        ("session/mod.rs", "session::Session",
+         "session::SessionCore", "Watches"),
+        ("write/observed.rs", "write::observed::Draft::require_fresh",
+         "write::observed::DraftCore::require_fresh", "ObservedValue ObservedValue ObservedValue"),
+    ]:
+        file = "crates/worth-query-host/src/" + path
+        for name in names.split():
+            key = file, before, name
+            if counts[key]:
+                counts[key] -= 1
+                counts[file, after, name] += 1
+    return counts
+
+
 def previous_counts(root, rev):
     if git(root, "ls-tree", rev, "--", BASE):
-        return relocate_page_interests(inventory(git(root, "show", f"{rev}:{BASE}").decode()))
+        counts = inventory(git(root, "show", f"{rev}:{BASE}").decode())
+        return relocate_host_handles(relocate_page_interests(counts))
     # First landing: count only what was already in the target branch.
     archive = git(root, "archive", rev, "--", "crates/*/src/*.rs", "packages/*/src/*.rs")
     with tarfile.open(fileobj=io.BytesIO(archive)) as tree:

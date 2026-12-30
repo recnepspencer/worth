@@ -333,14 +333,114 @@ worth_program! {
 }
 ```
 
-**Programs across crates.** Use `worth_part! { pub struct Projects; entities: [Project] }`
-in the crate that defines `Project`. A second crate can declare
-`worth_part! { pub struct Scheduling; uses: [Projects], entities: [Task] }`.
-List both in `worth_program!` with `parts: [Projects, Scheduling]` and remove
-those entities from the direct list. Each part sees its own declarations
-and the parts it names in `uses`. The program must list every dependency
-explicitly. Each declaration list follows part order, then direct items.
-The program still owns the name, version and branch authorization.
+**Programs across crates.** Give each domain a part, an installer and a
+small read handle. In the [three-crate example](../courts/composed-program-court/tests/suite.rs),
+the application depends on both domains. The assembly crate depends on the
+model crate. Neither domain needs to import the application.
+
+The [model crate](../courts/composed-program-court/tests/suite/model/lib.rs)
+owns `Body`, its index and rule, and a required producer that computes
+diameter from radius. Declare the index once. It needs no runtime binding.
+
+```rust
+worth_part! {
+    pub struct ModelPart;
+    entities: [Body],
+    indexes: [ByRadius],
+    rules: [PositiveRadius],
+    producers: [Diameter],
+}
+
+pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
+    builder.produce::<Diameter, Body>(diameter)
+}
+```
+
+The [assembly crate](../courts/composed-program-court/tests/suite/assembly/lib.rs)
+lists `ModelPart` in `uses` to bring the model's declarations into scope.
+Separately, `uses(Diameter)` tells WORTH that `Clearance` depends on that
+output. WORTH infers settlement order, so the app can bind assembly first.
+The callback reads `reads.produced::<Diameter, _>(body)?` and subtracts
+the diameter from the seat's bore. Both producers return scalars. For
+keyed output rows, use [typed keys and pending rows](#give-produced-rows-stable-keys)
+with `PartBuilder::produce_rows`. The same builder can register host-bound
+rules, footprint projections and schedule handlers. `Quote` runs on demand
+through the pin.
+
+```rust
+#[derive(WorthProducer)]
+#[worth(producer = "cad.clearance", evaluation = fresh, output = i64,
+        reads(Seat, Body), uses(Diameter), required)]
+pub struct Clearance;
+
+worth_part! {
+    pub struct AssemblyPart;
+    uses: [ModelPart],
+    entities: [Seat],
+    producers: [Clearance, Quote],
+}
+
+pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
+    builder.produce::<Clearance, Seat>(clearance)
+}
+
+pub struct AssemblyRead {
+    at: PinnedSnapshot<AssemblyPart>,
+}
+
+impl AssemblyRead {
+    pub fn new(at: PinnedSnapshot<AssemblyPart>) -> Self {
+        Self { at }
+    }
+
+    pub fn model(&self) -> ModelRead {
+        ModelRead::new(self.at.part::<ModelPart>())
+    }
+
+    pub fn clearance(&self, seat: EntityRef<Seat>) -> Result<Option<i64>, Error> {
+        self.at.produced::<Clearance, _>(seat)
+    }
+}
+```
+
+The app owns the name, version, branch authorization and any actions that
+span domains. List every part explicitly, including dependencies. Each
+declaration list follows part order, then direct items. Keep parts as
+visible as their declarations and omit imported items from the direct lists.
+
+```rust
+worth_program! {
+    pub struct ComposedCadApp;
+    name: "cad.app",
+    parts: [ModelPart, AssemblyPart],
+    actions: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+let (home, _) = Home::<ComposedCadApp>::builder(media, config)
+    .part::<AssemblyPart>(install_assembly)
+    .part::<ModelPart>(install_model)
+    .open()?;
+let session = home.session(actor)?;
+let assembly = AssemblyRead::new(session.pin()?.part::<AssemblyPart>());
+let gap = assembly.clearance(seat)?;
+let diameter = assembly.model().diameter(body)?;
+```
+
+Both reads use the same commit, principal and purpose. Narrow once at the
+app boundary. The handle's inherent methods need no `Ext` trait imports or
+generic program bounds. Their concrete receiver gives Rust one domain
+implementation to compile, avoiding a new monomorphization of each method
+for every application that installs the part.
+
+Inside an `Edit` action, `draft.part::<ModelPart>().set(body, Body::RADIUS, 6)?`
+and `draft.part::<AssemblyPart>().set(seat, Seat::BORE, 20)?` reborrow the
+same transaction with the action's write permissions. The parent draft is
+usable after each borrow ends. Narrowing also works on homes, memo writers,
+confined reads and borrowed previews. A narrowed session starts on the same
+branch with the same principal and purpose. Later branch switches affect
+only the session switched. Keep approval, lease changes, branch publication
+and program-wide names and nonce spaces in the app.
 
 **Invariants.**
 
@@ -3252,6 +3352,13 @@ running its action again.
 
 ## 8. Branch, explore, merge
 
+A generic helper that changes branches, replays commits, casts approvals,
+or administers a home needs `P: WorthProgram` on its `Session<P>` or
+`Home<P>`. Both `worth_query_decl` and `worth_query_host` export the trait.
+For example, `session.branches().lookup(name)` needs no program bound, while
+`session.branches().create(name)` does. The caller still needs the usual
+branch rights at runtime.
+
 ### Release a reviewed merge with a declared action
 
 1. Open a ref transaction on the durable target. Add the pin and conditional
@@ -3349,7 +3456,7 @@ use worth_query_host::{BranchId, BranchIntent, BranchProtection, ExtraClauses, G
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;
 let intent = BranchIntent { source_pinned: true, extra, payload: None };
-fn release<P>(branches: worth_query_host::SessionBranches<'_, P>, explore: BranchId)
+fn release<P: worth_query_decl::WorthProgram>(branches: worth_query_host::SessionBranches<'_, P>, explore: BranchId)
     -> Result<worth_query_host::RefTransaction<'_, P>, worth_query_host::Error> {
     Ok::<_, worth_query_host::Error>(branches.ref_transaction()?
         .pin("release/v2", RefOrigin::LandedCommit)

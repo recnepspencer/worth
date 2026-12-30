@@ -69,7 +69,7 @@ pub(super) struct Trial<'a, P, B, O, S> {
 
 impl<'a, P, B, O, S> Trial<'a, P, B, O, S>
 where
-    P: 'static,
+    P: worth_query_host::WorthProgram,
     B: ProviderBench,
     O: Fn(RamMedia, HomeConfig) -> HostResult<Home<P>>,
     S: Fn(&Home<P>, u64) -> HostResult<()>,

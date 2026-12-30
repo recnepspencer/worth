@@ -79,7 +79,7 @@ impl Default for HttpLimits {
 
 /// Recheck at dispatch too. A body or upgraded connection can outlive
 /// the principal's active standing at HTTP admission.
-pub(crate) fn active<P>(
+pub(crate) fn active<P: worth_query_decl::WorthProgram>(
     home: &Home<P>,
     auth: &dyn HttpAuthenticator,
     caller: &AuthenticatedCaller,

@@ -124,9 +124,10 @@ pub struct HomeWork<P> {
     continuing: bool,
 }
 
-impl<P> Home<P> {
+impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// Subscribe before sampling, including on cold restart. The callback
     /// only interrupts the edge's wait and never runs durable work.
+    #[inline]
     pub fn home_work(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<HomeWork<P>, Error> {
         self.core.require_open()?;
         let roots = self.core.rel.work_revisions();
@@ -138,7 +139,7 @@ impl<P> Home<P> {
     }
 }
 
-impl<P> HomeWork<P> {
+impl<P: worth_query_decl::WorthProgram> HomeWork<P> {
     fn new(home: Home<P>, roots: DeliveryCursor<WorkLaneMask>) -> Result<Self, Error> {
         let now = tick_of(home.clock()?);
         let mut graph = EdgeGraph::new();
@@ -168,7 +169,7 @@ pub type HomeTurn<'a> = (
     Box<dyn FnOnce() -> Result<(), Error> + Send + 'a>,
 );
 
-impl<P: 'static> HomeWork<P> {
+impl<P: worth_query_decl::WorthProgram> HomeWork<P> {
     pub fn next_wake(&self) -> Option<Tick> {
         if self.refresh {
             Some(self.graph.clock())

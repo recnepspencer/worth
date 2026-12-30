@@ -33,7 +33,7 @@ impl<P> IsolatedHome<P> {
     /// Closing consumes the isolated handle.
     /// ```compile_fail,E0382
     /// use worth_query_host::{Ability, GrantTarget, IsolatedHome, PrincipalId, MAIN};
-    /// fn closed<P>(home: IsolatedHome<P>, who: PrincipalId) {
+    /// fn closed<P: worth_query_decl::WorthProgram>(home: IsolatedHome<P>, who: PrincipalId) {
     ///     home.close().unwrap();
     ///     let _ = home.can(who, MAIN, Ability::Enter, GrantTarget::Branch(MAIN));
     /// }
@@ -184,12 +184,24 @@ impl<P> IsolatedHome<P> {
 
 impl<P> PinnedSnapshot<P> {
     /// The disclosed account of this commit, if the front door landed it.
+    #[inline]
     pub fn commit_info(&self) -> Result<Option<CommitRecord>, Error> {
+        self.inner.commit_info()
+    }
+
+    #[inline]
+    pub fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
+        self.inner.tag(slot)
+    }
+}
+
+impl crate::read::PinnedCore {
+    fn commit_info(&self) -> Result<Option<CommitRecord>, Error> {
         self.pinned()?
             .read(|view| Ok(view.commit_meta()?.map(CommitRecord::of)))
     }
 
-    pub fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
+    fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
         self.pinned()?.read(|view| Ok(view.branch_tag(slot)?))
     }
 }

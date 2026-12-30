@@ -31,7 +31,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 104] = [
+const CHECK_ONLY_UI_FILES: [&str; 111] = [
     "structural_text_field.rs",
     "structural_text_alias.rs",
     "structural_stored_blob.rs",
@@ -136,6 +136,13 @@ const CHECK_ONLY_UI_FILES: [&str; 104] = [
     "undeclared_rows.rs",
     "whole_read_of_a_gated_row.rs",
     "whole_table_rows.rs",
+    "whole_program_operations.rs",
+    "preview_part_clone.rs",
+    "preview_part_escape.rs",
+    "uncontained_part.rs",
+    "part_registration.rs",
+    "part_draft_alias.rs",
+    "part_draft_custody.rs",
 ];
 
 #[test]

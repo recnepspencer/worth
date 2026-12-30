@@ -85,6 +85,7 @@ impl Call {
 impl<P> PinnedSnapshot<P> {
     /// Produce with a domain refusal. A failed confined read or release
     /// takes precedence even when the callback translates the error.
+    #[inline]
     pub fn try_produce<W: WorthProducer, E>(
         &self,
         reading: Reading<'_>,
@@ -94,9 +95,9 @@ impl<P> PinnedSnapshot<P> {
         P: Declares<Producer, W>,
     {
         self.pinned()?;
-        self.produce_owned::<W, _>(
+        self.inner.produce_owned::<W, _>(
             reading,
-            |r| produce(r).map_err(Failure::Callback),
+            |inner| produce(&Confined::new(inner)).map_err(Failure::Callback),
             &mut Call {
                 typed: true,
                 ..Call::default()
@@ -108,6 +109,7 @@ impl<P> PinnedSnapshot<P> {
 impl<P> Confined<'_, P> {
     /// Demand a typed child. A handled callback failure cannot establish
     /// a reusable parent answer. Host failures propagate to typed ancestors.
+    #[inline]
     pub fn try_produce<W: WorthProducer, E>(
         &self,
         reading: Reading<'_>,
@@ -116,10 +118,13 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Producer, W>,
     {
-        self.child::<W, _>(reading, true, |r| produce(r).map_err(Failure::Callback))
+        self.inner
+            .child::<W, _>(reading, true, |inner| {
+                produce(&Confined::new(inner)).map_err(Failure::Callback)
+            })
             .inspect_err(|failure| match failure {
-                Failure::Host(error) => self.call.refused(error),
-                Failure::Callback(_) => self.call.evidence.borrow_mut().incomplete = true,
+                Failure::Host(error) => self.inner.call.refused(error),
+                Failure::Callback(_) => self.inner.call.evidence.borrow_mut().incomplete = true,
             })
     }
 }

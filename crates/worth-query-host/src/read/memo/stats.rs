@@ -28,6 +28,7 @@ fn selection(
 impl<P> Home<P> {
     /// Sample one memo reading or, with None, all readings of W for this
     /// disclosure posture and relation epoch. Starts counting on first use.
+    #[inline]
     pub fn reading_stats<W: WorthProducer>(
         &self,
         snapshot: &PinnedSnapshot<P>,
@@ -36,14 +37,24 @@ impl<P> Home<P> {
     where
         P: Declares<Producer, W>,
     {
+        self.core.reading_stats::<W>(&snapshot.inner, reading)
+    }
+}
+
+impl crate::home::Core {
+    fn reading_stats<W: WorthProducer>(
+        self: &std::sync::Arc<Self>,
+        snapshot: &crate::read::PinnedCore,
+        reading: Option<Reading<'_>>,
+    ) -> Result<ProducerStats, Error> {
         let decl = super::keys::fresh_producer(W::PRODUCER)?;
         let pinned = snapshot.pinned()?;
-        if !Arc::ptr_eq(&self.core, &pinned.core) {
+        if !Arc::ptr_eq(self, &pinned.core) {
             return Err(Error::unsupported(decl.name(), "foreign snapshot"));
         }
         let disclosure = MemoDisclosure::capture(pinned)?;
         let key = selection(pinned, decl, &disclosure, reading.as_ref())?;
-        Ok(*self.core.memo.lock()?.samples.entry(key).or_default())
+        Ok(*self.memo.lock()?.samples.entry(key).or_default())
     }
 }
 

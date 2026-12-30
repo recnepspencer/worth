@@ -389,6 +389,7 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             #locations
             #vis struct #ident;
             impl ::worth_query_decl::ProgramScope for #ident {
+                type Kind = ::worth_query_decl::ScopeKind<true>;
                 const OWN: ::worth_query_decl::ProgramParts = #whole::PARTS;
                 type Declared = #listed;
                 type Parts = #parts;
@@ -411,11 +412,13 @@ pub(crate) fn expand(input: proc_macro::TokenStream, kind: Kind) -> Result<Token
             ::worth_query_decl::RuleDecl::nonnegative::<#index>(#name)
         }),
     });
+    let whole = kind == Kind::Whole;
     let scope = quote! {
         #places
         #locations
         #vis struct #ident;
         impl ::worth_query_decl::ProgramScope for #ident {
+            type Kind = ::worth_query_decl::ScopeKind<#whole>;
             const OWN: ::worth_query_decl::ProgramParts = ::worth_query_decl::ProgramParts::new()
                 .settled(&[#(<#settled as ::worth_query_decl::WorthSettledRow>::SETTLED),*])
                 .path_producers(&[#(<#path_producers as ::worth_query_decl::WorthPathProducer>::PATHS),*])

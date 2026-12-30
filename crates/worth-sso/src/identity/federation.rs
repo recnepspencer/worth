@@ -187,7 +187,7 @@ impl IdentityHome {
     /// authority. Call only after establishing common ownership. Resolve
     /// the stable provider and subject key in the *application* directory,
     /// never an email, display name or identity-home entity id.
-    pub fn link_federated_author<P>(
+    pub fn link_federated_author<P: worth_query_decl::WorthProgram>(
         &self,
         app: &worth_query_host::Home<P>,
         local: PrincipalId,
