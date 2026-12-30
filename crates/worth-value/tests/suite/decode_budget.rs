@@ -294,3 +294,21 @@ fn a_list_read_on_its_own_starts_from_the_readers_bounded_reservation() {
         "a long list reserves no more than the verified ceiling up front"
     );
 }
+
+#[test]
+fn a_single_stored_list_cannot_claim_more_than_the_stored_item_limit() {
+    let count = u32::try_from(DecodeBudget::STORED.items()).unwrap() + 1;
+    let mut forged = column::<Vec<u8>>(&count.to_le_bytes());
+    assert!(matches!(
+        decode_admitted::<Vec<u8>>(&forged, DecodeBudget::STORED),
+        Err(Error::CountExceedsInput { .. })
+    ));
+    forged.resize(forged.len() + usize::try_from(count).unwrap(), 0);
+    assert_eq!(
+        decode_admitted::<Vec<u8>>(&forged, DecodeBudget::STORED),
+        Err(Error::OverBudget {
+            what: "items",
+            maximum: 1 << 20
+        })
+    );
+}
