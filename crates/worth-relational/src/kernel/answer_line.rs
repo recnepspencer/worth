@@ -170,19 +170,21 @@ verus_fn! {
 }
 
 verus_fn! {
-    /// A published family keeps its tiles until retirement or expiry.
-    /// Reverting publication can instead restore the empty open question.
+    /// Only an owned line may release tiles. A supplied answer must be
+    /// retired or expired. A withdrawal must also remove its directory.
     pub(crate) fn release_family(standing: StandingVerdict, supplied: bool, directory_empty: bool) -> (ok: bool);
     ensures {
-        ok == ((supplied && (standing == StandingVerdict::Retired || standing == StandingVerdict::Expired))
-            || (!supplied && directory_empty && standing == StandingVerdict::Current)),
+        ok == (standing != StandingVerdict::ForeignLine
+            && ((supplied && (standing == StandingVerdict::Retired || standing == StandingVerdict::Expired))
+                || (!supplied && directory_empty))),
     }
     body {
-        if supplied {
-            matches!(standing, StandingVerdict::Retired | StandingVerdict::Expired)
-        } else {
-            directory_empty && matches!(standing, StandingVerdict::Current)
-        }
+        !matches!(standing, StandingVerdict::ForeignLine)
+            && if supplied {
+                matches!(standing, StandingVerdict::Retired | StandingVerdict::Expired)
+            } else {
+                directory_empty
+            }
     }
 }
 

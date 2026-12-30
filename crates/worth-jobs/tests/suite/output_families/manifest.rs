@@ -320,3 +320,73 @@ fn reverting_publication_restores_the_open_question_without_its_tiles() -> Test 
     require_family(&before, id)?;
     Ok(())
 }
+
+#[test]
+fn reverting_publication_after_an_input_edit_withdraws_the_retired_family() -> Test {
+    let s = Staging::new()?;
+    let (token, packs) = stage(&s, &[1, 2], 2)?;
+    let id = publish(&s, token, packs)?;
+    let writer = s.session(s.w.people.ana)?;
+    let published = writer.branch_head()?.head();
+    let quote = writer.pin()?.view(id)?;
+    writer
+        .act::<Edit, _>(Run::Fresh, quote.id(), None, |d| {
+            d.set(quote, Quote::WANTED, vec![3].into())
+        })?
+        .executed()?;
+    let before = writer.pin()?;
+    assert!(matches!(
+        before.standing(id)?,
+        Some(super::Standing::Retired(answer)) if answer.historical() == Some(&true)
+    ));
+    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    writer.branches().revert_commit(published)?;
+    let reverted = writer.pin()?;
+    assert!(matches!(
+        reverted.standing(id)?,
+        Some(super::Standing::Retired(answer)) if answer.historical().is_none()
+    ));
+    assert_eq!(reverted.row(quote)?.wanted.tiles, [3]);
+    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
+    Ok(())
+}
+
+#[test]
+fn reverting_publication_after_the_deadline_withdraws_the_expired_family() -> Test {
+    let s = Staging::new()?;
+    let deadline =
+        s.w.home
+            .clock()?
+            .checked_add_whole_micros(std::time::Duration::from_secs(1))?;
+    let quote = Quote {
+        until: Some(deadline),
+        ..Quote::of(1)
+    };
+    let leases = s.attempted::<Solve>([quote], s.w.workload(), 3)?;
+    let jobs = &s.w.jobs;
+    let token = jobs.verify(leases.first().ok_or("no lease")?)?;
+    let pack = jobs.upload::<Solve>(&token, &wire(&[1, 2])?)?.0;
+    let id = publish(&s, token, vec![pack])?;
+    let writer = s.session(s.w.people.ana)?;
+    let published = writer.branch_head()?.head();
+    require_family(&writer.pin()?, id)?;
+    s.w.advance(std::time::Duration::from_secs(2))?;
+    let before = writer.pin()?;
+    assert!(matches!(
+        before.standing(id)?,
+        Some(super::Standing::Expired { at }) if at == deadline
+    ));
+    assert_eq!(before.query_all(Tiles)?.len(), 2);
+    assert!(before.answer_family(id)?.is_some());
+    writer.branches().revert_commit(published)?;
+    let reverted = writer.pin()?;
+    assert!(matches!(
+        reverted.standing(id)?,
+        Some(super::Standing::Expired { at }) if at == deadline
+    ));
+    assert!(reverted.answer_family(id)?.is_none());
+    assert!(reverted.query_all(Tiles)?.is_empty());
+    assert!(matches!(reverted.manifest(id), Err(Error::PartUnavailable)));
+    Ok(())
+}

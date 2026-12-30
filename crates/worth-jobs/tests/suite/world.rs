@@ -68,6 +68,8 @@ impl From<Vec<u64>> for Wanted {
 pub struct Quote {
     pub number: u64,
     pub wanted: Wanted,
+    #[worth(valid_until)]
+    pub until: Option<Timestamp>,
     #[worth(weak_ref = "a file the quote may name")]
     pub first: Option<EntityRef<Artifact>>,
     #[worth(weak_ref = "a file the quote may name")]
@@ -609,6 +611,7 @@ impl Quote {
         Self {
             number,
             wanted: vec![number, number + 1].into(),
+            until: None,
             first: None,
             second: None,
             sealed: None,
@@ -619,7 +622,11 @@ impl Quote {
 /// The desk's row of `quote`, filed once under everything it says.
 pub(super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<EntityRef<Quote>> {
     let refs = [quote.first, quote.second].map(|file| file.map(|file| file.id()));
-    let named = (quote.number, quote.sealed.map(|file| file.id()));
+    let named = (
+        quote.number,
+        quote.sealed.map(|file| file.id()),
+        quote.until,
+    );
     let key = format!("{named:?}{refs:?}{:?}", quote.wanted.tiles);
     let row = EntityRef::keyed(SCOPE, key.as_bytes());
     if session.pin()?.exists(row)? {
