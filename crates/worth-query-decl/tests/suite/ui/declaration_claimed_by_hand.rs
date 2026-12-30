@@ -3,7 +3,7 @@
 //! no other crate can name.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, Declares, Entity, Listed, Place, RebacPolicy,
+    worth_program, BranchAuthorization, ChangedKey, Declares, Entity, ListedIn, Place, RebacPolicy,
     Rule, Scope, ScopeRows, Violation, WorthInvariant, WorthSchema,
 };
 
@@ -40,12 +40,14 @@ worth_program! {
 impl Declares<Rule, Claimed> for Cells {}
 
 /// The place of `Installed`.
-impl Listed<Rule, Misplaced> for Cells {
+impl ListedIn<Cells, Rule> for Misplaced {
+    type Part = Cells;
     type At = Place<0, 0, 1>;
 }
 
 /// The place of `Concealed`.
-impl Listed<Rule, Unchecked> for Cells {
+impl ListedIn<Cells, Rule> for Unchecked {
+    type Part = Cells;
     type At = Place<0, 0, 2>;
 }
 

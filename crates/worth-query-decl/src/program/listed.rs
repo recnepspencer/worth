@@ -1,5 +1,5 @@
 //! The one way [`Declares`] is decided: a program's type-level list of what
-//! it declares. `worth_program!` writes the list and the place of every
+//! it declares. `worth_program!` and `worth_part!` write the place of every
 //! declaration in it. Only this module decides that a place holds a
 //! declaration, so a place claimed by hand proves nothing, and
 //! [`ProgramDecl::of`] refuses a list naming what the program's parts do
@@ -13,7 +13,7 @@ use super::kind::{
     Action, Effect, Entity, Index, Naming, Observed, PairProducer, PathProducer, Producer, Query,
     Record, Relation, Rule, Settled,
 };
-use super::{ProgramDecl, ProgramParts, WorthProgram};
+use super::{ProgramDecl, ProgramParts, ProgramScope, WorthProgram};
 use crate::{
     EffectDecl, Error, ObservedChannelDecl, WorthAction, WorthEntity, WorthIndex,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
@@ -92,27 +92,84 @@ pub struct Listing<K, D>(PhantomData<fn() -> (K, D)>);
 #[doc(hidden)]
 pub struct Place<const BLOCK: usize, const ROW: usize, const ENTRY: usize>;
 
-/// Where the program's list has `D` as a `K`. `worth_program!` writes it;
-/// a place that holds another entry declares nothing.
+/// Claimed owner and position. A part can implement this for every
+/// containing scope because the declaration itself is local to its crate.
+/// A flat program names a concrete `P`, so even foreign types can be listed.
 #[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{P}` does not declare `{Self}` as `{K}`",
+    label = "not declared as `{K}` by this scope",
+    note = "list `{Self}` as `{K}` directly or include its part"
+)]
 // v2-guard: law-trait
-pub trait Listed<K, D> {
+pub trait ListedIn<P, K> {
+    type Part: ProgramScope;
     type At;
 }
 
-pub(super) mod sealed {
-    use super::{Error, Listed, Listing, Place, ProgramParts, Seen, WorthProgram};
+/// One entry in the list of visible scopes.
+#[doc(hidden)]
+pub struct Member<M>(PhantomData<M>);
 
-    /// The program's list holds `D` as a `K` at the place claimed for it.
+/// A claimed position, checked against the scope's actual list.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not contain `{M}`",
+    note = "list `{M}` in the program's parts or the part's uses"
+)]
+// v2-guard: law-trait
+pub trait PartAt<M> {
+    type At;
+}
+
+impl<M: ProgramScope> PartAt<M> for M {
+    type At = Place<0, 0, 0>;
+}
+
+/// The scope includes `M` directly. A part sees itself and its `uses`,
+/// while a program must include every dependency explicitly.
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` does not contain `{M}`",
+    note = "list `{M}` in the program's parts or the part's uses"
+)]
+// v2-guard: law-trait
+pub trait Contains<M>: ProgramScope + sealed::Has<M> {}
+
+impl<P: ProgramScope + sealed::Has<M>, M> Contains<M> for P {}
+
+pub(super) mod sealed {
+    use super::{
+        Contains, Error, ListedIn, Listing, Member, PartAt, Place, ProgramParts, ProgramScope, Seen,
+    };
+
+    // v2-guard: law-trait
+    pub trait Has<M> {}
+
+    impl<P: ProgramScope + PartAt<M>, M> Has<M> for P where P::Parts: Lookup<P::At, Entry = Member<M>> {}
+
     // v2-guard: law-trait
     pub trait Holds<K, D> {}
 
     impl<P, K, D> Holds<K, D> for P
     where
-        P: WorthProgram + Listed<K, D>,
-        P::Declared: Lookup<P::At, Entry = Listing<K, D>>,
+        D: ListedIn<P, K>,
+        P: Contains<D::Part>,
+        <D::Part as ProgramScope>::Declared: Lookup<D::At, Entry = Listing<K, D>>,
     {
     }
+
+    /// Every member of a part's scope must be present in the program.
+    // v2-guard: law-trait
+    pub trait Included<P> {}
+    impl<P> Included<P> for () {}
+    impl<P: Contains<M>, M> Included<P> for Member<M> {}
+
+    /// Check the dependencies of each member, without following them
+    /// recursively or installing any declaration twice.
+    // v2-guard: law-trait
+    pub trait Complete<P> {}
+    impl<P> Complete<P> for () {}
+    impl<P, M: ProgramScope<Parts: Included<P>>> Complete<P> for Member<M> {}
 
     // v2-guard: law-trait
     pub trait Lookup<At> {
@@ -131,17 +188,28 @@ pub(super) mod sealed {
         type Is;
     }
 
+    // Distinguish the two levels even for handwritten scopes. A declaration
+    // list cannot contain a member and recurse into its own installation.
+    pub enum Declarations {}
+    pub enum Members {}
+
     /// A list, or a part of one, every entry of which can be looked for in
     /// the parts a home installs.
     // v2-guard: law-trait
-    pub trait Entries {
+    pub trait Entries<Level = Declarations> {
         fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error>;
     }
 }
 
-use sealed::{Entries, Nth};
+use sealed::{Complete, Entries, Included, Nth};
 
-impl Entries for () {
+impl<M: ProgramScope> Entries<sealed::Members> for Member<M> {
+    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
+        M::Declared::installed(parts, seen)
+    }
+}
+
+impl<Level> Entries<Level> for () {
     fn installed(_: &ProgramParts, _: &mut Seen) -> Result<(), Error> {
         Ok(())
     }
@@ -155,10 +223,12 @@ macro_rules! nth {
     };
 }
 
-macro_rules! sixteen {
+macro_rules! tuple {
     ($all:tt: $($n:literal $entry:ident,)*) => {
         $(nth!($n $entry of $all);)*
-        impl<$($entry: Entries),*> Entries for ($($entry,)*) {
+        impl<Scope, $($entry: Included<Scope>),*> Included<Scope> for ($($entry,)*) {}
+        impl<Scope, $($entry: Complete<Scope>),*> Complete<Scope> for ($($entry,)*) {}
+        impl<Level, $($entry: Entries<Level>),*> Entries<Level> for ($($entry,)*) {
             fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
                 $($entry::installed(parts, seen)?;)*
                 Ok(())
@@ -167,7 +237,9 @@ macro_rules! sixteen {
     };
 }
 
-sixteen! {
+tuple! { (A): 0 A, }
+tuple! { (A B): 0 A, 1 B, }
+tuple! {
     (A B C D E F G H I J K L M N O P):
     0 A, 1 B, 2 C, 3 D, 4 E, 5 F, 6 G, 7 H, 8 I, 9 J, 10 K, 11 L, 12 M, 13 N, 14 O, 15 P,
 }
@@ -262,7 +334,7 @@ impl ProgramDecl {
     /// Refuses `Q` unless everything it [declares](Declares) is installed
     /// here, so a home of this program can be used as one of `Q`.
     pub fn installs<Q: WorthProgram>(&self) -> Result<(), Error> {
-        Q::Declared::installed(self.parts(), &mut Seen::new())
+        Q::Parts::installed(self.parts(), &mut Seen::new())
     }
 }
 

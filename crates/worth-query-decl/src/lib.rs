@@ -101,12 +101,13 @@ pub use pending::{
     PendingRow, PendingValue, RowSink, Slot, SubjectKeyed, Target, Targets, UnboundRelation,
 };
 pub use program::{
-    Action, Behind, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction, Effect,
-    EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, Listed, ListedOrder, Listing, Naming,
-    NoDetail, Observed, OpenOf, PairDecl, PairProducer, PathDecl, PathProducer, Place, Producer,
-    ProgramDecl, ProgramParts, Query, QueryAccess, QueryAccessPlan, QueryBound, QuerySource,
-    Record, Relation, Rule, Settled, SettledDecl, SettledKey, SettledRef, ValueRange,
-    WorthPairProducer, WorthPathProducer, WorthProgram, WorthSettledRow,
+    Action, Behind, Contains, Declares, DetailField, DetailOf, DetailPayload, Detailed, Direction,
+    Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
+    Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
+    PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
+    QueryAccessPlan, QueryBound, QuerySource, Record, Relation, Rule, Settled, SettledDecl,
+    SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart, WorthPathProducer,
+    WorthProgram, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, RowField, RowSlots, Seal, Sealed,
@@ -122,8 +123,8 @@ pub use worth_authz::{
 };
 pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
-    worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch, WorthKey,
-    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
+    worth_part, worth_program, WorthAbilities, WorthAction, WorthBinaryValue, WorthBranch,
+    WorthKey, WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
     WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
     WorthProjection, WorthQuery, WorthRecord, WorthSchema, WorthSettledRow,
 };

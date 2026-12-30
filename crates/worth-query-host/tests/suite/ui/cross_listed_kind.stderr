@@ -2,26 +2,22 @@ error[E0277]: `Board` does not declare `Note` as `worth_query_decl::Entity`
   --> tests/suite/ui/cross_listed_kind.rs:45:35
    |
 45 |     let _ = snapshot.view::<Note>(id);
-   |                      ----         ^^ not declared as `worth_query_decl::Entity` by this program
+   |                      ----         ^^ not declared as `worth_query_decl::Entity` by this scope
    |                      |
    |                      required by a bound introduced by this call
    |
-help: the trait `worth_query_decl::Listed<worth_query_decl::Entity, Note>` is not implemented for `Board`
+   = note: list `Note` as `worth_query_decl::Entity` directly or include its part
+help: the trait `ListedIn<Board, worth_query_decl::Entity>` is not implemented for `Note`
+      but trait `ListedIn<Board, worth_query_decl::Action>` is implemented for it
   --> tests/suite/ui/cross_listed_kind.rs:32:1
    |
 32 | / worth_program! {
 33 | |     pub struct Board;
-   | |____________________^
-   = note: add `Note` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-help: `Board` implements trait `worth_query_decl::Listed<K, D>`
-  --> tests/suite/ui/cross_listed_kind.rs:32:1
-   |
-32 | / worth_program! {
-33 | |     pub struct Board;
-   | |                    ^
-   | |                    |
-   | |____________________`worth_query_decl::Listed<worth_query_decl::Action, Note>`
-   |                      `worth_query_decl::Listed<worth_query_decl::Entity, Posted>`
+34 | |     name: "fence.board",
+35 | |     entities: [Posted],
+36 | |     actions: [Note],
+   | |__________________^
+   = help: for that trait implementation, expected `worth_query_decl::Action`, found `worth_query_decl::Entity`
    = note: required for `Board` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::Entity, Note>`
    = note: required for `Board` to implement `Declares<worth_query_decl::Entity, Note>`
 note: required by a bound in `worth_query_host::read::access::<impl PinnedSnapshot<P>>::view`
