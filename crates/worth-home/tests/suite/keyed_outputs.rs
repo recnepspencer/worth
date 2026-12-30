@@ -73,7 +73,10 @@ fn a_second_writer_or_an_owning_edge_cannot_take_a_table() {
     ));
     assert!(matches!(
         builder().derived(writer(OUTPUT, ORDER)).build(),
-        Err(Error::Schema("producer subject cycle"))
+        Err(Error::ProducerOrder {
+            problem: worth_relational::OrderProblem::Cycle,
+            ..
+        })
     ));
 }
 

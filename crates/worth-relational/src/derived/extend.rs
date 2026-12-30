@@ -4,10 +4,8 @@
 //! reads and marks.
 use std::collections::BTreeSet;
 
-use worth_id::{EntityId, SchemaAspectId};
 use worth_signal::{NodeId, SettledRead};
 
-use super::advance::advance_marking;
 use super::backing::Backing;
 use super::fault::signal;
 use super::persist::DerivedParts;
@@ -16,17 +14,6 @@ use crate::rows::{RowChange, RowSpace, Scope};
 use crate::schema::Schema;
 use crate::Error;
 
-type Observes<'a> = &'a dyn Fn(EntityId, SchemaAspectId) -> Result<bool, Error>;
-
-/// What to do when an evaluation read an output the graph does not hold.
-pub(crate) enum Demand<'a> {
-    /// Start the outputs' targets as `rows` hold them, and run only the
-    /// evaluations that asked for them again.
-    Extend(&'a RowSpace),
-    /// Start over from the head and mark what these changes reach.
-    Replay(&'a [RowChange]),
-}
-
 impl DerivedState {
     /// Extend the working graph when emissions reach readers outside the
     /// initial authored cone. Answers whether its nodes were replaced.
@@ -34,9 +21,7 @@ impl DerivedState {
         &mut self,
         schema: &Schema,
         (before, after): (&RowSpace, &RowSpace),
-        (prior, outputs): (&[RowChange], &[&RowChange]),
-        clock: u64,
-        observes: Observes<'_>,
+        outputs: &[&RowChange],
     ) -> Result<bool, Error> {
         let Some(mut backing) = self.backing.take() else {
             return Ok(false);
@@ -47,19 +32,6 @@ impl DerivedState {
         backing.seed(schema, (before, after), outputs, &[])?;
         let mut replaced = false;
         if !backing.fresh.is_empty() {
-            if self.has_unsettled() && !schema.staged_indexes() {
-                let rows = backing.rows.clone();
-                *self = advance_marking(
-                    backing.hydrate(schema)?,
-                    schema,
-                    &rows,
-                    prior,
-                    clock,
-                    observes,
-                )?
-                .0;
-                return Ok(true);
-            }
             replaced = self.extend_at(schema, before, &mut backing)?;
         }
         self.graph.track_unbound_producers();
@@ -108,7 +80,6 @@ impl DerivedState {
         parts.nodes.sort_unstable_by_key(|(t, _)| *t);
         let mut expanded = Self::hydrated(schema, rows, &parts)?;
         expanded.footprints = self.footprints.clone();
-        expanded.held = std::mem::take(&mut self.held);
         expanded.settled_head = self.settled_head.take();
         expanded.changed_targets = std::mem::take(&mut self.changed_targets);
         expanded.prior_children = std::mem::take(&mut self.prior_children);
@@ -118,55 +89,37 @@ impl DerivedState {
     }
 
     /// Admit any outputs demanded by a changed pointer or scan that were not
-    /// in the initial cone. Answers whether `nodes` must run again.
+    /// in the initial cone. Return the readers whose provisional answers
+    /// must be discarded and recomputed with the missing inputs.
     pub(crate) fn expand(
         &mut self,
         schema: &Schema,
-        demand: Demand<'_>,
+        rows: &RowSpace,
         nodes: &[NodeId],
-        clock: u64,
-        observes: Observes<'_>,
-    ) -> Result<bool, Error> {
+    ) -> Result<Option<BTreeSet<NodeId>>, Error> {
         let Some(mut backing) = self.backing.take() else {
-            return Ok(false);
+            return Ok(None);
         };
         let (wanted, unfed) = self.demanded(schema, &backing, nodes)?;
         let needed = wanted.iter().any(|target| !backing.holds(target));
         if !needed {
             self.graph.track_unbound_producers();
             self.backing = Some(backing);
-            return Ok(needed);
+            return Ok(None);
         }
         for target in wanted {
             backing.hold(target)?;
         }
         backing.check(schema)?;
-        match demand {
-            Demand::Extend(rows) => {
-                // The rest of the wave answered from what it read.
-                let (unfed, fed): (Vec<_>, Vec<_>) =
-                    nodes.iter().copied().partition(|n| unfed.contains(n));
-                self.graph.reschedule(&unfed).map_err(signal)?;
-                self.graph.recheck(&fed).map_err(signal)?;
-                self.extend_at(schema, rows, &mut backing)?;
-                self.graph.track_unbound_producers();
-                self.backing = Some(backing);
-            }
-            Demand::Replay(changes) => {
-                backing.head.footprints = self.footprints.clone();
-                let rows = backing.rows.clone();
-                *self = advance_marking(
-                    backing.hydrate(schema)?,
-                    schema,
-                    &rows,
-                    changes,
-                    clock,
-                    observes,
-                )?
-                .0;
-            }
-        }
-        Ok(true)
+
+        // The rest of the wave answered from what it read.
+        let (retry, fed): (Vec<_>, Vec<_>) = nodes.iter().copied().partition(|n| unfed.contains(n));
+        self.graph.reschedule(&retry).map_err(signal)?;
+        self.graph.recheck(&fed).map_err(signal)?;
+        self.extend_at(schema, rows, &mut backing)?;
+        self.graph.track_unbound_producers();
+        self.backing = Some(backing);
+        Ok(Some(unfed))
     }
 
     /// The head's targets whose outputs `nodes` read or scanned, and the

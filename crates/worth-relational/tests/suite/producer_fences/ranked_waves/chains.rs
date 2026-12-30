@@ -162,17 +162,29 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
     }
     builder
         .derived(
-            plan.emits(TASK)
+            plan.observes(Observed::Aspect(WINNER), Reach::EarlierRanks)
+                .emits(TASK)
                 .disclosed_emission(TASK, GROUP)
-                .ranked_auto(RANK, OWNER, &[], &[]),
+                .ranked(RANK, OWNER),
         )
-        .derived(heavy.ranked_auto(RANK, OWNER, &[], &[]).reads_indexes())
-        .derived(support.ranked_auto(RANK, OWNER, &[], &[KERNEL]))
+        .derived(
+            heavy
+                .ranked(RANK, OWNER)
+                .observes(Observed::Index(GRID), Reach::EarlierRanks),
+        )
+        .derived(support.ranked(RANK, OWNER).observes(
+            worth_relational::Observed::Aspect(KERNEL),
+            worth_relational::Reach::Settled,
+        ))
         .derived(
             boundary
                 .emits(ITEM)
                 .disclosed_emission(ITEM, PARENT)
-                .ranked_auto(RANK, OWNER, &[], &[SUPPORT]),
+                .ranked(RANK, OWNER)
+                .observes(
+                    worth_relational::Observed::Aspect(SUPPORT),
+                    worth_relational::Reach::Settled,
+                ),
         )
         .build()
         .unwrap()
@@ -219,7 +231,7 @@ fn a_cold_rebuild_releases_all_plans_after_stock_settles() {
     );
     kernels.check(&twins);
     assert_eq!(kernels.calls[1].load(SeqCst), 1);
-    assert_eq!(twins.reports[1].dag_waves, 2);
+    assert_eq!(twins.reports[1].dag_waves, 8);
 }
 
 #[test]
@@ -227,7 +239,7 @@ fn emitted_subjects_run_disjoint_kernels_together() {
     let (mut twins, kernels, team, _) = stock();
     add(&mut twins, &kernels, team, 5);
     kernels.check(&twins);
-    assert_eq!(twins.reports[1].dag_waves, 1);
+    assert_eq!(twins.reports[1].dag_waves, 4);
 }
 
 #[test]
@@ -236,7 +248,7 @@ fn a_shared_boundary_orders_only_the_intersecting_kernels() {
     add(&mut twins, &kernels, team, 8);
     kernels.check(&twins);
     assert_eq!([6, 7, 8].map(|i| kernels.calls[i].load(SeqCst)), [1, 1, 1]);
-    assert_eq!(twins.reports[1].dag_waves, 2);
+    assert_eq!(twins.reports[1].dag_waves, 8);
 }
 
 #[test]
@@ -304,9 +316,9 @@ fn another_settlement_in_the_same_transaction_preserves_prior_child_identities()
             .derived(
                 plan.emits(ITEM)
                     .disclosed_emission(ITEM, PARENT)
-                    .ranked_auto(RANK, OWNER, &[], &[]),
+                    .ranked(RANK, OWNER),
             )
-            .derived(child.ranked_auto(RANK, OWNER, &[], &[]))
+            .derived(child.ranked(RANK, OWNER))
             .build()
             .unwrap(),
     );

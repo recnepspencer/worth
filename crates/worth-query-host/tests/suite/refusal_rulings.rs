@@ -75,7 +75,7 @@ every_variant! {
     Error::ProducerUnregistered { .. } => Error::ProducerUnregistered { producer: "p" },
     Error::CyclicProducerDependency => Error::CyclicProducerDependency,
     Error::Schema { .. } => Error::Schema {producer:"p", root:"r"},
-    Error::ProducerStageCycle => Error::ProducerStageCycle,
+    Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::ProducerRefused { .. } => Error::ProducerRefused { reason: "r".into() },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
     Error::Formula { .. } => Error::Formula { entity: "e", field: "f", span: None, reason: "r".into() },

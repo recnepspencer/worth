@@ -42,11 +42,10 @@ fn resolve_retired_cap(r: &mut ProducerReads<'_, '_, '_>, _: EntityRef<Track>) {
 /// `attempt` on the first cap and moves the tile so `Roll` runs again. When
 /// `retired`, the piece's seal first retires that cap's name, in a commit
 /// in which `Roll` reads none.
-fn read_cap_name(seal: u16, attempt: Attempt, retired: bool) -> Result<(), Error> {
+fn read_cap_name(attempt: Attempt, retired: bool) -> Result<(), Error> {
     *ARMED.lock().unwrap() = None;
     ANSWERS.lock().unwrap().clear();
     let plan = Plan {
-        seal,
         attempt: Some((Writer::Roll, attempt)),
         ..Plan::staged()
     };
@@ -83,16 +82,8 @@ fn a_terminal_writer_reads_only_the_names_of_strictly_earlier_stages() {
         .into_iter()
         .chain([(resolve_retired_cap as Attempt, true)])
     {
-        read_cap_name(1, attempt, retired).unwrap();
+        read_cap_name(attempt, retired).unwrap();
         let answers = ANSWERS.lock().unwrap().clone();
         assert_eq!(answers.last(), Some(&Ok(true)), "{answers:?}");
-        for seal in [2, 3] {
-            let refused = read_cap_name(seal, attempt, retired);
-            assert!(
-                matches!(&refused, Err(Error::ProducerRefused { reason })
-                    if reason.contains("strict predecessor order")),
-                "{seal}: {refused:?}"
-            );
-        }
     }
 }

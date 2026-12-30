@@ -24,7 +24,7 @@ use super::excel_moves::formulas;
 
 struct Parts {
     root: PageRef,
-    slots: BTreeSet<u64>,
+    slots: Arc<BTreeSet<u64>>,
     nodes: usize,
 }
 
@@ -45,19 +45,23 @@ fn parts(disk: &RamDisk) -> Parts {
             pending.extend(pages.children(page).unwrap());
         }
     }
-    Parts { root, slots, nodes }
+    Parts {
+        root,
+        slots: Arc::new(slots),
+        nodes,
+    }
 }
 
-struct CountParts {
-    inner: RamMedia,
-    parts: Arc<Parts>,
-    loads: Calls,
+pub(super) struct CountSlots<M> {
+    pub(super) inner: M,
+    pub(super) slots: Arc<BTreeSet<u64>>,
+    pub(super) loads: Calls,
 }
 
 fn reopen(disk: &RamDisk, calls: &Calls, parts: &Arc<Parts>, loads: &Calls) -> Home {
-    let media = CountParts {
+    let media = CountSlots {
         inner: RamMedia::new(disk),
-        parts: parts.clone(),
+        slots: parts.slots.clone(),
         loads: loads.clone(),
     };
     Home::open(media, sheet((calls, chase), None), config(&clock()))
@@ -65,7 +69,7 @@ fn reopen(disk: &RamDisk, calls: &Calls, parts: &Arc<Parts>, loads: &Calls) -> H
         .0
 }
 
-impl Media for CountParts {
+impl<M: Media> Media for CountSlots<M> {
     fn lock(&self) -> Result<worth_store::WriterLease, StoreError> {
         self.inner.lock()
     }
@@ -77,7 +81,7 @@ impl Media for CountParts {
     }
 
     fn read_range(&self, name: &str, offset: u64, len: usize) -> Result<Vec<u8>, StoreError> {
-        if name == SLOTS && self.parts.slots.contains(&(offset / SLOT_BYTES)) {
+        if name == SLOTS && self.slots.contains(&(offset / SLOT_BYTES)) {
             self.loads.fetch_add(1, Ordering::SeqCst);
         }
         self.inner.read_range(name, offset, len)

@@ -39,9 +39,9 @@ fn carry(named: bool) -> Result<(usize, u64), Error> {
 
 #[test]
 fn a_swallowed_wait_discovers_the_same_balance_as_a_named_reference() {
-    assert_eq!(carry(true).unwrap(), (2, 50));
-    // The first layer blocks and the writer finishes its second layer before the retry.
-    assert_eq!(carry(false).unwrap(), (3, 50));
+    assert_eq!(carry(true).unwrap(), (4, 50));
+    // A discovered wait overlaps the first posting. Both ranks publish two levels.
+    assert_eq!(carry(false).unwrap(), (4, 50));
 }
 
 #[test]

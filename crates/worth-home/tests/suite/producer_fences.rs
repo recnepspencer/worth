@@ -50,7 +50,10 @@ fn concurrent_insert(neighbor: bool, n: i64) -> CommitOutcome {
         }
         Ok(DerivedOutput::Inline(vec![Value::UInt(count as u64)]))
     })
-    .reads_indexes();
+    .observes(
+        worth_relational::Observed::Index(VALUE),
+        worth_relational::Reach::Settled,
+    );
     let schema = CELLS
         .declare(tables())
         .policy(CELLS.inherited(RebacPolicy::new()))
@@ -103,7 +106,7 @@ fn interval_projection_waits_for_its_ranked_endpoint() {
         };
         Ok(DerivedOutput::Inline(vec![Value::Int(start + 5)]))
     })
-    .ranked_auto(NAMED, POINTS, &[], &[]);
+    .ranked(NAMED, POINTS);
     let projection = DerivedDecl::new(WINDOW, &[VALUE, WALKED], |_, inputs| {
         let [Some([start]), Some([end])] = inputs else {
             return Ok(DerivedOutput::Absent);
@@ -115,7 +118,10 @@ fn interval_projection_waits_for_its_ranked_endpoint() {
         let hits = reads.probe_owned(sheet, WINDOW, IndexQuery::Stab(Value::Int(7)))?;
         Ok(DerivedOutput::Inline(vec![Value::UInt(hits.len() as u64)]))
     })
-    .reads_indexes();
+    .observes(
+        worth_relational::Observed::Index(WINDOW),
+        worth_relational::Reach::Settled,
+    );
     let schema = CELLS
         .declare(tables())
         .policy(CELLS.inherited(RebacPolicy::new()))
@@ -191,7 +197,7 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
                     reads.get(id, VALUE)?.unwrap().to_vec(),
                 ))
             })
-            .ranked_auto(NAMED, POINTS, &[], &[]),
+            .ranked(NAMED, POINTS),
         )
         .build()
         .unwrap();
@@ -230,7 +236,7 @@ fn an_older_footprint_layout_rebuilds_clean_postings_on_first_edit() {
         Derivation::new(Domain::Declarations)
             .fixed(label)
             .fixed(&manifest[16..80]) // program and layout after the frame and wire tag
-            .fixed(&0u32.to_le_bytes())
+            .fixed(&1u32.to_le_bytes())
             .fixed(&[1])
             .fixed(&CELL.get().to_le_bytes())
             .fixed(&NAMED.get().to_le_bytes())

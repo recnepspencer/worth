@@ -4,7 +4,7 @@ use worth_authz::{FieldPolicy, RebacPolicy, RelationKind};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, EdgeDirection, IndexDecl, IndexQuery,
-    RelationDecl, Schema, SchemaBuilder, Unproduced,
+    Observed, Reach, RelationDecl, Schema, SchemaBuilder, Unproduced,
 };
 use worth_value::{DeleteRule, GraphLaw, InlineBytes, Value};
 
@@ -17,15 +17,15 @@ pub(super) const PEEK: SchemaAspectId = SchemaAspectId::new(70);
 pub(super) const CHAIN: SchemaAspectId = SchemaAspectId::new(71);
 /// How many cells a walk over `NEAR` enters, and their numbers' sum.
 pub(super) const WALKED: SchemaAspectId = SchemaAspectId::new(72);
-/// Stage one: the cell's number above its sheet's title.
+/// The cell's number above its sheet's title.
 pub(super) const PLACED: SchemaAspectId = SchemaAspectId::new(73);
-/// Stage one: the nearest `PLACED` at or above zero of an earlier cell.
+/// The nearest `PLACED` at or above zero among strictly earlier ranks.
 pub(super) const NEAREST: SchemaAspectId = SchemaAspectId::new(74);
-/// Terminal stage zero: how many `ITEM` rows the cell emits.
+/// How many `ITEM` rows the cell emits.
 pub(super) const MADE: SchemaAspectId = SchemaAspectId::new(75);
 /// The cluster's numbers and peeks, summed.
 pub(super) const TOTAL: SchemaAspectId = SchemaAspectId::new(76);
-/// Terminal stage one: where the sheet's nearest `ITEM` is.
+/// Where the sheet's nearest `ITEM` is.
 pub(super) const TALLIED: SchemaAspectId = SchemaAspectId::new(77);
 
 pub(super) const ITEM_OWNER: SchemaAspectId = SchemaAspectId::new(80);
@@ -253,27 +253,32 @@ pub(super) fn schema() -> Schema {
             Ok(worth_value::Footprint::Keys(vec![*rank]).into())
         }))
         .derived(DerivedDecl::tracked(PEEK, peek))
-        .derived(DerivedDecl::tracked(CHAIN, chain))
+        .derived(
+            DerivedDecl::tracked(CHAIN, chain).observes(Observed::Aspect(PEEK), Reach::Settled),
+        )
         .derived(DerivedDecl::tracked(WALKED, walked))
-        .derived(DerivedDecl::tracked(TOTAL, total))
-        .derived(DerivedDecl::tracked(PLACED, placed).ranked_auto(RANK, OWNER, &[], &[]))
+        .derived(
+            DerivedDecl::tracked(TOTAL, total).observes(Observed::Aspect(PEEK), Reach::Settled),
+        )
+        .derived(DerivedDecl::tracked(PLACED, placed).ranked(RANK, OWNER))
         .derived(
             DerivedDecl::tracked(NEAREST, nearest_cell)
-                .ranked_auto(RANK, OWNER, &[], &[])
-                .reads_indexes(),
+                .ranked(RANK, OWNER)
+                .observes(Observed::Index(PLACED), Reach::EarlierRanks)
+                .observes(Observed::Aspect(PLACED), Reach::EarlierRanks),
         )
         .derived(
             DerivedDecl::tracked(MADE, items)
+                .observes(Observed::Aspect(PLACED), Reach::Settled)
                 .emits(ITEM)
-                .disclosed_emission(ITEM, ITEM_OWNER)
-                .terminal_rows(0),
+                .disclosed_emission(ITEM, ITEM_OWNER),
         )
         .derived(
             DerivedDecl::tracked(TALLIED, tally)
                 .emits(TALLY)
                 .disclosed_emission(TALLY, TALLY_OWNER)
-                .terminal_rows(1)
-                .reads_indexes(),
+                .observes(Observed::Index(ITEM_AT), Reach::Settled)
+                .observes(Observed::Aspect(ITEM_AT), Reach::Settled),
         )
         .build()
         .expect("the simulator schema is valid")

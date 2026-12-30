@@ -126,17 +126,18 @@ fn readers_of_emitted_rows_form_no_cycle_and_keep_no_stage() {
     let cycle = tables()
         .derived(producer(SOLVED, STATE, STATE_OF).linked_input(back))
         .derived(producer(DRAWN, SHOWN, SHOWN_OF).linked_input(TO_SIZE));
-    assert!(matches!(cycle.build(), Err(Error::ProducerStageCycle)));
-    let terminal = producer(DRAWN, SHOWN, SHOWN_OF)
-        .linked_input(TO_SIZE)
-        .terminal_rows(1);
-    refused(
-        tables()
-            .derived(producer(SOLVED, STATE, STATE_OF))
-            .derived(terminal)
-            .build(),
-        "neither ranked nor terminal",
-    );
+    assert!(matches!(
+        cycle.build(),
+        Err(Error::ProducerOrder {
+            problem: worth_relational::OrderProblem::Cycle,
+            ..
+        })
+    ));
+    assert!(tables()
+        .derived(producer(SOLVED, STATE, STATE_OF))
+        .derived(producer(DRAWN, SHOWN, SHOWN_OF).linked_input(TO_SIZE))
+        .build()
+        .is_ok());
 }
 
 /// A gate over uses following `hops` to rows it reads `reads` of.
@@ -223,12 +224,15 @@ fn a_witnessed_producer_cannot_emit_its_own_subject_table() {
     let writer = DerivedDecl::tracked(SOLVED, |_, _| Ok(DerivedOutput::Absent))
         .emits(PART)
         .witnessed_rows();
-    refused(
+    assert!(matches!(
         Schema::builder()
             .table(PART)
             .aspect(AspectDecl::field(SOLVED, PART, FieldPolicy::Open))
             .derived(writer)
             .build(),
-        "producer subject cycle",
-    );
+        Err(Error::ProducerOrder {
+            problem: worth_relational::OrderProblem::Cycle,
+            ..
+        })
+    ));
 }

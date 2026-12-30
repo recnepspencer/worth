@@ -207,6 +207,10 @@ fn a_path_waits_for_a_computed_field_before_publishing_its_row() {
         Ok(DerivedOutput::Absent)
     })
     .emits(PAIR)
+    .observes(
+        worth_relational::Observed::Aspect(MEETS),
+        worth_relational::Reach::Settled,
+    )
     .witnessed_rows();
     let input = DerivedDecl::tracked(MEETS, |_, _| {
         Ok(DerivedOutput::Inline(vec![Value::Int(42)]))
@@ -235,5 +239,5 @@ fn a_path_waits_for_a_computed_field_before_publishing_its_row() {
             .value(),
         Some(&Value::Int(42))
     );
-    assert!(attempts.load(Ordering::Relaxed) > 1);
+    assert_eq!(attempts.load(Ordering::Relaxed), 1);
 }

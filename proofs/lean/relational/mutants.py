@@ -22,6 +22,11 @@ LAKE = pathlib.Path.home() / ".elan" / "bin" / "lake"
 
 # (label, file, production text (exactly once), mutant text)
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ("plan: accept mixed roots", "SettlementPlan.lean", "c.members.all (fun v => c.root v == some c.common)", "true"),
+    ("plan: settle a strict cut", "SettlementPlan.lean", "e.earlier || decide", "false || decide"),
+    ("plan: registration tiebreak", "SettlementPlan.lean", "xs.mergeSort (fun a b => decide (a ≤ b))", "xs"),
+    ("plan: direct waits only", "SettlementPlan.lean", "edge w r ∨ ∃ b, edge b r ∧ before edge n w b", "edge w r ∨ ∃ b, edge b r ∧ (before edge n w b ∧ False)"),
+    ("plan: skip index source", "SettlementPlan.lean", "emitter :: sources", "[emitter]"),
     ("keys: wrong length", "ReferenceAdmission.lean", "256*b", "255*b"),
     ("keys: wrong version", "ReferenceAdmission.lean", "v % 256,", "v % 255,"),
     ("keys: ignore header", "ReferenceAdmission.lean",
@@ -433,6 +438,12 @@ def kill(project: pathlib.Path, label: str, name: str, production: str, mutant: 
     errors = sum("error:" in line and ".lean:" in line
                  for line in (result.stdout + result.stderr).splitlines())
     killed = result.returncode != 0 and errors > 0
+    if name == "SettlementPlan.lean":
+        goal = "waits_iff_reaches" if "direct waits" in label else "plan_vector"
+        start = source[:source.index("theorem " + goal)].count("\n") + 1
+        end = source[:source.index("def indexWriters")].count("\n") if "direct waits" in label else len(source.splitlines())
+        killed &= any(start <= int(n) <= end for n in re.findall(
+            r"SettlementPlan[.]lean:(\d+):", result.stdout + result.stderr))
     if name == "Reach.lean" or label in {"rank_edit_forces_rebuild", "added_edges_preserve_order"}:
         # Require a diagnostic in the targeted theorem itself. A broken
         # definition or an incidental downstream vector is insufficient.
