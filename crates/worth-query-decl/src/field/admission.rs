@@ -6,6 +6,7 @@ use super::{
     BlobField, BoundedString, BoundedVec, DeltaSum, FieldType, FormulaField, InlineBytes, Label,
     NameStanding, SpatialBox, Summand,
 };
+use crate::{NoRefusal, Verdict};
 use std::collections::{BTreeMap, BTreeSet};
 use worth_value::{
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, References,
@@ -82,23 +83,28 @@ impl<T: __DerivedFieldMarker> __DerivedValue for T where T::Storage: private::Va
 pub trait __DerivedKind {
     type Sequence: __DerivedKind;
     type Optional: __DerivedKind;
+    /// A value holding this storage beside `Other`.
+    type Beside<Other: __DerivedKind>: __DerivedKind;
+    type Nested: __DerivedKind;
     const NESTED: bool;
     const STRUCTURAL: bool;
 }
 macro_rules! kind {
-    ($k:ty, $sequence:ty, $optional:ty, $allowed:expr, $nested:expr) => {
+    ($k:ty, $sequence:ty, $optional:ty, $nested_kind:ty, $beside:ident => $joined:ty, $allowed:expr, $nested:expr) => {
         impl __DerivedKind for $k {
             type Sequence = $sequence;
             type Optional = $optional;
+            type Nested = $nested_kind;
+            type Beside<$beside: __DerivedKind> = $joined;
             const STRUCTURAL: bool = $allowed;
             const NESTED: bool = $nested;
         }
     };
 }
-kind!(Ordinary, Ordinary, Ordinary, false, false);
-kind!(Structural, Structural, Structural, true, true);
-kind!(__DerivedByte, Ordinary, Structural, true, true);
-kind!(__DerivedSlot, Ordinary, __DerivedSlot, true, false);
+kind!(Ordinary, Ordinary, Ordinary, Ordinary, K => Ordinary, false, false);
+kind!(Structural, Structural, Structural, Structural, K => K::Nested, true, true);
+kind!(__DerivedByte, Ordinary, Structural, Structural, K => K::Nested, true, true);
+kind!(__DerivedSlot, Ordinary, __DerivedSlot, Ordinary, K => Ordinary, true, false);
 
 /// Storage facts inherited from every component of a composite.
 #[doc(hidden)]
@@ -163,6 +169,7 @@ macro_rules! scalars {
 scalars!(Structural, false; BigInt);
 scalars!(Structural, true; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, Decimal, CanonicalF64, CivilDate, Timestamp);
 scalars!(__DerivedByte, true; u8);
+scalars!(Structural, true; NoRefusal);
 scalars!(Ordinary, false; String, std::sync::Arc<str>, worth_value::InlineBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
 // Only direct fields perform the finite binary32 conversion. The raw
 // binary32 codec also represents infinities and canonical NaN.
@@ -234,6 +241,11 @@ macro_rules! pair {
             const CONTENT: __DerivedLayout = A::CONTENT.combine(B::CONTENT);
         }
     };
+}
+/// Check evidence is held as its proof and its reason are.
+impl<P: __DerivedFieldMarker, R: __DerivedFieldMarker> __DerivedFieldMarker for Verdict<P, R> {
+    type Storage = <P::Storage as __DerivedKind>::Beside<R::Storage>;
+    const CONTENT: __DerivedLayout = P::CONTENT.combine(R::CONTENT);
 }
 pair!(BTreeMap<A,B>);
 pair!((A, B));

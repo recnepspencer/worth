@@ -4,65 +4,58 @@
 
 use crate::field::{__DerivedFieldMarker, decode_atomic, encode_atomic};
 use crate::{
-    ColumnReader, ColumnWriter, Error, FieldShape, FieldType, TypeFingerprint, Value, ValueError,
-    WorthBinaryValue,
+    ColumnReader, ColumnWriter, Error, FieldShape, FieldType, NoRefusal, ProducerRefusal,
+    TypeFingerprint, Value, ValueError, WorthBinaryValue,
 };
 
-/// What a settled row's `detail` callback computes.
+/// What a settled row's `detail` callback computes, read out of the field
+/// the row declares.
+#[diagnostic::on_unimplemented(
+    message = "a restricted field of a settled row is a `Detailed<T, R>`",
+    note = "its refusal is stored inside it, under the same policy"
+)]
 // v2-guard: law-trait
-pub trait DetailPayload: Sized + 'static {
+pub trait DetailPayload: 'static {
+    type Computed: 'static;
+    type Refusal: ProducerRefusal;
     /// The stored field for an answer or a refusal, `None` where the row has
     /// no such field.
-    fn stored(answer: Result<Self, String>) -> Result<Option<Value>, Error>;
+    fn stored(answer: Result<Self::Computed, Self::Refusal>) -> Result<Option<Value>, Error>;
 }
 
 /// The row has no restricted field.
 pub enum NoDetail {}
 impl DetailPayload for NoDetail {
-    fn stored(answer: Result<Self, String>) -> Result<Option<Value>, Error> {
+    type Computed = NoDetail;
+    type Refusal = NoRefusal;
+    fn stored(answer: Result<Self, NoRefusal>) -> Result<Option<Value>, Error> {
         match answer {
             Ok(never) => match never {},
-            Err(_) => Ok(None),
+            Err(never) => match never {},
         }
-    }
-}
-
-impl<T: WorthBinaryValue + 'static> DetailPayload for T {
-    fn stored(answer: Result<Self, String>) -> Result<Option<Value>, Error> {
-        let detailed = match answer {
-            Ok(value) => Detailed::Computed(value),
-            Err(reason) => Detailed::Failed(reason),
-        };
-        encode_atomic(&detailed).map(Some)
     }
 }
 
 /// A restricted field of a settled row. A reader without its right sees it
 /// withheld, whether it was computed or not.
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub enum Detailed<T> {
+pub enum Detailed<T, R> {
     Computed(T),
-    Failed(String),
+    Failed(R),
 }
 
-/// Reads the payload type out of the field a row declares.
-#[doc(hidden)]
-#[diagnostic::on_unimplemented(
-    message = "a restricted field of a settled row is a `Detailed<T>`",
-    note = "its failure is stored inside it, under the same policy"
-)]
-// v2-guard: law-trait
-pub trait DetailField {
-    type Payload: DetailPayload;
-}
-impl<T: WorthBinaryValue + 'static> DetailField for Detailed<T> {
-    type Payload = T;
+impl<T: WorthBinaryValue + 'static, R: ProducerRefusal> DetailPayload for Detailed<T, R> {
+    type Computed = T;
+    type Refusal = R;
+    fn stored(answer: Result<T, R>) -> Result<Option<Value>, Error> {
+        encode_atomic(&answer.map_or_else(Self::Failed, Self::Computed)).map(Some)
+    }
 }
 
-impl<T: WorthBinaryValue> WorthBinaryValue for Detailed<T> {
-    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.detailed", 1)
+impl<T: WorthBinaryValue, R: WorthBinaryValue> WorthBinaryValue for Detailed<T, R> {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.detailed", 2)
         .__derived_field("computed", T::FINGERPRINT)
-        .__derived_field("failed", String::FINGERPRINT);
+        .__derived_field("failed", R::FINGERPRINT);
     const MIN_WIRE_BYTES: usize = 1;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), ValueError> {
@@ -81,18 +74,20 @@ impl<T: WorthBinaryValue> WorthBinaryValue for Detailed<T> {
         match input.read_tag_u8()? {
             0 => Ok(Self::Computed(input.read()?)),
             1 => Ok(Self::Failed(input.read()?)),
-            _ => Err(ValueError::NonCanonical {
-                reason: "unknown detail payload",
-            }),
+            tag => Err(ValueError::UnknownTag { tag: tag.into() }),
         }
     }
 }
 
-impl<T: __DerivedFieldMarker> __DerivedFieldMarker for Detailed<T> {
+impl<T: __DerivedFieldMarker, R: __DerivedFieldMarker> __DerivedFieldMarker for Detailed<T, R> {
     type Storage = crate::Ordinary;
-    const CONTENT: crate::__DerivedLayout = T::CONTENT;
+    const CONTENT: crate::__DerivedLayout = T::CONTENT.combine(R::CONTENT);
 }
-impl<T: WorthBinaryValue + __DerivedFieldMarker> FieldType for Detailed<T> {
+impl<T, R> FieldType for Detailed<T, R>
+where
+    T: WorthBinaryValue + __DerivedFieldMarker,
+    R: WorthBinaryValue + __DerivedFieldMarker,
+{
     const SHAPE: FieldShape = FieldShape::atomic();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

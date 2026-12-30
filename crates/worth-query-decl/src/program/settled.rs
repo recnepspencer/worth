@@ -216,4 +216,5 @@ where
 
 pub type EndRef<E> = <E as JoinEnd>::Ref;
 pub type OpenOf<R> = <R as WorthSettledRow>::Open;
-pub type DetailOf<R> = <R as WorthSettledRow>::Detail;
+pub type DetailOf<R> = <<R as WorthSettledRow>::Detail as DetailPayload>::Computed;
+pub type DetailRefusalOf<R> = <<R as WorthSettledRow>::Detail as DetailPayload>::Refusal;

@@ -1,0 +1,12 @@
+use worth_query_decl::CheckVerdict;
+
+fn blocks_release(verdict: CheckVerdict) -> bool {
+    match verdict {
+        CheckVerdict::Pass | CheckVerdict::NotApplicable => false,
+        CheckVerdict::Fail | CheckVerdict::Undecided => true,
+    }
+}
+
+fn main() {
+    blocks_release(CheckVerdict::NotRun);
+}

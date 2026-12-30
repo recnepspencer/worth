@@ -32,6 +32,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|entry| entry.path().cloned())
         .transpose()?
         .map_or_else(|| quote!(()), |set| quote!(#set));
+    let refusal = crate::producer::refusal(&mut attrs)?;
     let mut access = crate::reads::Permissions::default();
     for field in &reads {
         access.field(field, 0);
@@ -39,7 +40,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let linked = access.linked_fields(&mut attrs)?;
     let grants = access.emit(ident)?;
     attrs.finish(
-        "pairs, version, left = Index, right = Index, row, pad, reads(..), labels(..), detail = ReadSet, linked(..)",
+        "pairs, version, left = Index, right = Index, row, refusal, pad, reads(..), labels(..), detail = ReadSet, linked(..)",
     )?;
     Ok(quote! {
         #grants
@@ -56,6 +57,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
                 .labels(&[#(#labels.id()),*])
                 .detail_reads(<#detail as ::worth_query_decl::WorthReadSet>::FIELDS)
                 .linked(&[#(#linked),*]);
+            type Refusal = #refusal;
             type Detail = #detail;
             type Left = <#left as ::worth_query_decl::WorthIndex>::On;
             type Right = <#right as ::worth_query_decl::WorthIndex>::On;

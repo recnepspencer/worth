@@ -41,7 +41,7 @@ pub use entity::{
 };
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
-pub use formula::{Formula, FormulaRead, FormulaRefusal};
+pub use formula::{Formula, FormulaCause, FormulaRead, FormulaRefusal};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::{LinkedInput, WorthLink};
 pub use producer::{

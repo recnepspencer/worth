@@ -1,6 +1,7 @@
 use worth_query_decl::{
-    decode_admitted, encode_column, CheckVerdict, DecodeBudget, NoRefusal, ProducerRefusal,
-    ValueError, Verdict, WorthBinaryValue, WorthProducer, WorthSchema,
+    __DerivedFieldMarker, decode_admitted, encode_column, CheckVerdict, DecodeBudget, Detailed,
+    FormulaCause, NoRefusal, ProducerRefusal, SettledProducer, StoredField, ValueError, Verdict,
+    WorthBinaryValue, WorthCheck, WorthProducer, WorthSchema,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -119,6 +120,21 @@ fn verdict_never_launders_to_pass() {
         assert_eq!(CheckVerdict::from_verdict(answer), expected);
         assert_eq!(CheckVerdict::from_disclosed(Some(answer)), expected);
     }
+    // Every fold is as bad as its worst member, and an empty one proves
+    // nothing. Only checks that ran can conclude Pass.
+    assert_eq!(CheckVerdict::worst_of([]), NotRun);
+    assert_eq!(
+        CheckVerdict::worst_of([NotApplicable, NotApplicable]),
+        NotApplicable
+    );
+    for (left, middle, right) in states
+        .into_iter()
+        .flat_map(|l| states.map(|m| (l, m)))
+        .flat_map(|(l, m)| states.map(|r| (l, m, r)))
+    {
+        let worst = CheckVerdict::worst_of([left, middle, right]);
+        assert_eq!(Some(worst), [left, middle, right].into_iter().max());
+    }
     let withheld = CheckVerdict::from_disclosed::<u32, u32>(None);
     assert_eq!(withheld, NotRun);
     assert_ne!(withheld.worst(Pass), Pass);
@@ -153,4 +169,80 @@ fn disclosed_checks_replay_the_proved_vector() {
         CheckVerdict::Fail => 5,
     });
     assert_eq!(actual.as_slice(), proved.collect::<Vec<_>>());
+}
+
+#[derive(WorthProducer)]
+#[worth(producer = "bank.covered", subject = Account, check(pass = i64, fail = HoldRefusal), reads(Account::TOTAL))]
+struct Covered;
+
+#[test]
+fn a_check_stores_its_verdict_and_refuses_with_its_reason() {
+    fn stored<W>()
+    where
+        W: WorthCheck<Pass = i64, Refusal = HoldRefusal, Subject = Account>
+            + SettledProducer<Output = Verdict<i64, HoldRefusal>>,
+    {
+    }
+    stored::<Covered>();
+    assert!(Covered::PRODUCER.is_required());
+    assert_eq!(
+        Covered::PRODUCER.output(),
+        Verdict::<i64, HoldRefusal>::FINGERPRINT
+    );
+}
+
+/// Evidence keeps the storage facts of both of its sides, so a verdict
+/// cannot smuggle a reference or opaque bytes into a structural row.
+#[test]
+fn a_verdict_is_classified_by_its_proof_and_its_reason() {
+    use worth_query_decl::{__DerivedKind, EntityRef, InlineBytes, References, Structural};
+    fn structural<T: __DerivedFieldMarker>() -> bool {
+        <T::Storage as __DerivedKind>::NESTED
+    }
+    const fn references<T: __DerivedFieldMarker>() -> References {
+        T::CONTENT.references
+    }
+    fn nested<T: __DerivedFieldMarker<Storage = Structural>>() {}
+    nested::<Verdict<i64, u8>>();
+    assert!(structural::<Verdict<i64, u32>>());
+    assert!(!structural::<Verdict<InlineBytes<8>, u32>>());
+    assert!(!structural::<Verdict<u32, InlineBytes<8>>>());
+    assert!(!structural::<Verdict<u32, EntityRef<Account>>>());
+    assert_eq!(references::<Verdict<i64, HoldRefusal>>(), References::None);
+    assert_eq!(
+        references::<Verdict<EntityRef<Account>, u32>>(),
+        References::Entities
+    );
+    assert_eq!(
+        references::<Verdict<u32, EntityRef<Account>>>(),
+        References::Entities
+    );
+    fn field<T: StoredField>() {}
+    field::<Detailed<Verdict<i64, HoldRefusal>, HoldRefusal>>();
+}
+
+#[test]
+fn formula_causes_keep_their_wire_tags() {
+    use FormulaCause::*;
+    let causes = [
+        NotAdmitted,
+        Cycle,
+        AbsentOperand,
+        DivisionByZero,
+        Overflow,
+        OutsideDomain,
+        OutOfBounds,
+        ResourceExceeded,
+        WrongKind,
+    ];
+    for (tag, cause) in (0u8..).zip(causes) {
+        let mut bytes = encode_column(&cause).unwrap().into_vec();
+        assert_eq!(&bytes[8..], &[tag]);
+        assert_eq!(
+            decode_admitted::<FormulaCause>(&bytes, DecodeBudget::STORED).unwrap(),
+            cause
+        );
+        bytes[8] = 9;
+        assert!(decode_admitted::<FormulaCause>(&bytes, DecodeBudget::STORED).is_err());
+    }
 }

@@ -69,6 +69,8 @@ impl PathDecl {
 pub trait WorthPathProducer: crate::WorthReadSet + Sized + 'static {
     const NAME: &'static str;
     const PATHS: PathDecl;
+    /// Why the callback leaves a step undecided.
+    type Refusal: crate::ProducerRefusal;
     type Root: WorthEntity;
     type Container: WorthEntity;
     type Step: WorthEntity;

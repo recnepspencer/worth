@@ -71,12 +71,14 @@ impl ExpressionFilter {
     }
 
     fn evaluate(&self, values: &[&Value]) -> Result<bool, Error> {
-        let result = self.expression.evaluate(
-            self.operands
-                .iter()
-                .zip(values)
-                .map(|((name, _), value)| (name.as_str(), BoundExpression::scalar(name, value))),
-        )?;
+        let operands = self.operands.iter().zip(values).map(|((name, _), value)| {
+            let bound = BoundExpression::scalar(value).ok_or_else(|| Error::FilterOperandKind {
+                operand: name.clone(),
+                kind: value.kind(),
+            });
+            (name.as_str(), bound)
+        });
+        let result = self.expression.evaluate(operands, expression_error)?;
         result.as_bool().ok_or(Error::FilterNotBoolean)
     }
 }
@@ -159,23 +161,22 @@ impl BoundExpression {
             schema,
         }
     }
-    pub(crate) fn scalar(name: &str, value: &Value) -> Result<ExpressionValue, Error> {
-        ExpressionValue::from_value(value).map_err(|_| Error::FilterOperandKind {
-            operand: name.to_owned(),
-            kind: value.kind(),
-        })
+    /// `None` for a kind the expression language does not read.
+    pub(crate) fn scalar(value: &Value) -> Option<ExpressionValue> {
+        ExpressionValue::from_value(value).ok()
     }
-    pub(crate) fn evaluate<'a>(
+    pub(crate) fn evaluate<'a, E>(
         &self,
-        values: impl IntoIterator<Item = (&'a str, Result<ExpressionValue, Error>)>,
-    ) -> Result<ExpressionValue, Error> {
+        values: impl IntoIterator<Item = (&'a str, Result<ExpressionValue, E>)>,
+        failed: impl Fn(worth_expr::Error) -> E,
+    ) -> Result<ExpressionValue, E> {
         let mut inputs = ExpressionInputs::builder(&self.schema);
         for (name, value) in values {
-            inputs = inputs.bind(name, value?).map_err(expression_error)?;
+            inputs = inputs.bind(name, value?).map_err(&failed)?;
         }
         self.program
             .evaluate(&inputs.build(), self.program.profile())
             .into_result()
-            .map_err(expression_error)
+            .map_err(failed)
     }
 }

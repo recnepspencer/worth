@@ -84,6 +84,8 @@ impl PairDecl {
 pub trait WorthPairProducer: crate::WorthReadSet + Sized + 'static {
     const NAME: &'static str;
     const PAIRS: PairDecl;
+    /// Why `decide` leaves a pair undecided.
+    type Refusal: crate::ProducerRefusal;
     type Detail: crate::WorthReadSet;
     type Left: JoinEnd;
     type Right: JoinEnd;
