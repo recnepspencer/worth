@@ -196,6 +196,14 @@ impl Publication<'_> {
             }
         }
         if wave.nodes.is_empty() {
+            if let Some(node) = ready.parked_cycle()
+                && let Some(target) = stages.state.target_of(node)
+            {
+                return Err(Error::DerivedCycle {
+                    entity: target.1,
+                    output: schema.numbered(target.0)?.output(),
+                });
+            }
             return Ok(false);
         }
         ready.canonical(&stages.state, &mut wave.nodes);
@@ -265,9 +273,12 @@ impl Publication<'_> {
             retry = true;
         }
         if accepted.is_empty() && !retry {
-            let node = wave.nodes.first().ok_or(Error::Corrupt("empty wave"))?;
+            let node = ready
+                .parked_cycle()
+                .or_else(|| wave.nodes.first().copied())
+                .ok_or(Error::Corrupt("empty wave"))?;
             let t = state
-                .target_of(*node)
+                .target_of(node)
                 .ok_or(Error::Corrupt("missing producer"))?;
             return Err(Error::DerivedCycle {
                 entity: t.1,

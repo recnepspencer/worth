@@ -199,7 +199,30 @@ impl OrderedReady {
     }
 
     pub(super) fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.parked.is_empty()
+    }
+
+    /// A successful sibling can leave an entire cycle suspended. Only
+    /// inspect the wait chains on a stalled frontier. A chain ending at
+    /// an unparked supplier may still be waiting for a name boundary.
+    pub(super) fn parked_cycle(&self) -> Option<NodeId> {
+        let mut waits: BTreeMap<_, _> = self
+            .parked
+            .iter()
+            .flat_map(|(&writer, readers)| readers.iter().map(move |&(reader, _)| (reader, writer)))
+            .collect();
+        while let Some((&start, _)) = waits.first_key_value() {
+            let mut path = std::collections::BTreeSet::new();
+            let mut node = start;
+            while let Some(next) = waits.remove(&node) {
+                path.insert(node);
+                node = next;
+            }
+            if path.contains(&node) {
+                return Some(node);
+            }
+        }
+        None
     }
 
     /// Publication has already advanced the candidate and its managed indexes.
