@@ -141,10 +141,16 @@ pub(super) fn check_uses(
             }
         }
     }
+    // The first query needing a shared unique-key probe gives it its name.
+    let mut queries: Vec<_> = parts.queries.iter().collect();
+    queries.sort_unstable_by_key(|query| query.name());
     let mut filters = Vec::new();
-    for query in parts.queries {
+    for query in queries {
         filters.push((query, check_query(catalog, query, indexes)?));
     }
+    // Field, explicit and implicit indexes now share one slot order. Resolve
+    // access plans below in that order too, so tied probes agree with lowering.
+    indexes.sort_unstable_by_key(IndexDecl::name);
     for producer in parts.producers {
         if producer.rank().is_none() && !producer.upstream().is_empty() {
             return Err(Error::invalid(

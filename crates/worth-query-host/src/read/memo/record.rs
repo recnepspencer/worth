@@ -35,7 +35,7 @@ pub(super) fn direct(
             }
         }
         if rows.is_none() {
-            for r in program.parts().relations {
+            for r in program.relations() {
                 if decl.read_set().contains(&r.name()) {
                     session.observe(Read::Relation {
                         relation: r.kind().get(),

@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::FieldPolicy;
-use worth_id::{SchemaAspectId, TableId};
+use worth_id::{usize_to_u64, Derivation, Domain, SchemaAspectId, TableId};
 use worth_query_decl::FieldShape;
 use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
@@ -73,6 +73,7 @@ pub(super) fn lower_indexes(
     layouts: &BTreeMap<TableId, EntityLayout>,
     mut builder: SchemaBuilder,
 ) -> Result<(SchemaBuilder, BTreeMap<&'static str, LoweredIndex>), Error> {
+    let mut definitions = Derivation::new(Domain::Declarations).u64(usize_to_u64(declared.len()));
     let mut plans = BTreeMap::new();
     let mut extracted = BTreeSet::new();
     let mut ordered = BTreeSet::new();
@@ -91,6 +92,7 @@ pub(super) fn lower_indexes(
         let layout = layouts
             .get(&TableId::derive(index.on()))
             .ok_or(unsupported("an index requires a branch entity layout"))?;
+        definitions = bind_definition(definitions, index, layout)?;
         let table = layout.table;
         let mut extract =
             |aspect: SchemaAspectId, extractor: Extractor, builder: SchemaBuilder| match extracted
@@ -305,7 +307,63 @@ pub(super) fn lower_indexes(
             },
         );
     }
+    if !declared.is_empty() {
+        builder = builder.named_index_binding(definitions.finish());
+    }
     Ok((builder, plans))
+}
+
+/// Physical slots already bind projections, extractors and units. They lose
+/// logical names, shared leading keys and distinctions like u32 versus u64
+/// that map to the same stored value kind.
+fn bind_definition(
+    hash: Derivation,
+    index: &Declared,
+    layout: &EntityLayout,
+) -> Result<Derivation, Error> {
+    let hash = hash
+        .framed(index.name().as_bytes())
+        .framed(index.on().as_bytes());
+    let bind = |mut hash: Derivation, keys: &[u16]| {
+        hash = hash.u64(usize_to_u64(keys.len()));
+        for &key in keys {
+            let field = layout
+                .fields
+                .get(usize::from(key))
+                .ok_or(Error::Undeclared { name: index.name() })?;
+            hash = hash
+                .framed(field.name().as_bytes())
+                .u64(field.identity().identity_tag());
+        }
+        Ok(hash)
+    };
+    match index.kind() {
+        IndexKind::Ordered { fields } => bind(hash.fixed(&[0]), fields),
+        IndexKind::Spatial {
+            field,
+            partition: None,
+        } => bind(hash.fixed(&[1]), &[field]),
+        IndexKind::Spatial {
+            field,
+            partition: Some(key),
+        } => bind(hash.fixed(&[1]), &[field, key]),
+        IndexKind::Bm25 { fields, rank, .. } => {
+            let hash = bind(hash.fixed(&[2]), fields)?;
+            match rank {
+                RankOrder::Relevance => Ok(hash.fixed(&[0])),
+                RankOrder::RelevanceThen { field } => bind(hash.fixed(&[1]), &[field]),
+            }
+        }
+        IndexKind::Interval { start, end } => bind(hash.fixed(&[3]), &[start, end]),
+        IndexKind::Postings { field, .. } => bind(hash.fixed(&[4]), &[field]),
+        IndexKind::Each { field, .. } => bind(hash.fixed(&[5]), &[field]),
+        IndexKind::GroupSum {
+            owner,
+            bucket,
+            amount,
+            ..
+        } => bind(hash.fixed(&[6]), &[owner, bucket, amount]),
+    }
 }
 
 /// A derived aspect discloses no more than its strictest source field; a

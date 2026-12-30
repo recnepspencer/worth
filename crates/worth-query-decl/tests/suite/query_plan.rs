@@ -272,3 +272,11 @@ fn a_withheld_partition_or_box_never_satisfies_a_required_index() {
     let bound = program.query_access("plan.vaults").unwrap().bind(&params);
     assert_eq!(bound.source(), &QuerySource::Scan);
 }
+
+#[test]
+fn a_shared_unique_probe_has_the_same_name_in_either_query_order() {
+    let first = lines(&[BY_SKU, BY_PAIR], &[]).unwrap();
+    let second = lines(&[BY_PAIR, BY_SKU], &[]).unwrap();
+    assert_eq!(first.indexes(), second.indexes());
+    assert_eq!(first.indexes().first().unwrap().name(), "plan.lookup");
+}
