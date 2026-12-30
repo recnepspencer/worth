@@ -145,7 +145,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             .reads(<Self as ::worth_query_decl::WorthReadSet>::READS)
     };
     if let Some(subject) = &subject {
-        decl.extend(quote!(.subject::<<#subject as ::worth_query_decl::WorthSubject>::Input>()));
+        decl.extend(quote!(.subject::<#subject>()));
     }
     let question = attrs
         .take("question")?

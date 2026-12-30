@@ -11,11 +11,8 @@ note: inside `FieldRef::<Line, u64, 1>::group_position`
    |
   ::: src/row/field_ref.rs
    |
-   | /             assert!(
-   | |                 matches!(shape.policy(), crate::FieldPolicy::Open),
-   | |                 "a group key must be open"
-   | |             );
-   | |_____________- in this macro invocation
+   |             assert!(shape.policy().is_open(), "a group key must be open");
+   |             ------------------------------------------------------------- in this macro invocation
 
 error[E0080]: evaluation panicked: a group key must be open
   --> tests/suite/ui/group_key_sensitive.rs:14:10
@@ -30,11 +27,8 @@ note: inside `FieldRef::<Line, u64, 1>::group_position`
    |
   ::: src/row/field_ref.rs
    |
-   | /             assert!(
-   | |                 matches!(shape.policy(), crate::FieldPolicy::Open),
-   | |                 "a group key must be open"
-   | |             );
-   | |_____________- in this macro invocation
+   |             assert!(shape.policy().is_open(), "a group key must be open");
+   |             ------------------------------------------------------------- in this macro invocation
 
 error[E0080]: evaluation panicked: a group key must be open
   --> tests/suite/ui/group_key_sensitive.rs:14:10
@@ -49,11 +43,8 @@ note: inside `FieldRef::<Line, u64, 1>::group_position`
    |
   ::: src/row/field_ref.rs
    |
-   | /             assert!(
-   | |                 matches!(shape.policy(), crate::FieldPolicy::Open),
-   | |                 "a group key must be open"
-   | |             );
-   | |_____________- in this macro invocation
+   |             assert!(shape.policy().is_open(), "a group key must be open");
+   |             ------------------------------------------------------------- in this macro invocation
 
 note: erroneous constant encountered
   --> tests/suite/ui/group_key_sensitive.rs:14:10

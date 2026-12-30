@@ -56,6 +56,7 @@ every_variant! {
     Error::UnknownTable(_) => Error::UnknownTable(TableId::new(9)),
     Error::UnknownAspect(_) => Error::UnknownAspect(SchemaAspectId::new(9)),
     Error::UnknownRelation(_) => Error::UnknownRelation(9),
+    Error::ReductionWithheld => Error::ReductionWithheld,
     Error::UnknownEntity(_) => Error::UnknownEntity(entity()),
     Error::UnknownAction(_) => Error::UnknownAction(9),
     Error::UnknownEffect(_) => Error::UnknownEffect(9),

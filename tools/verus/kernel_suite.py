@@ -49,10 +49,10 @@ KERNELS: dict[str, tuple[str, int]] = {
     "relational": ("crates/worth-relational/src/kernel/mod.rs", 175),
     "home": ("crates/worth-home/src/kernel/mod.rs", 1),
     "exec": ("crates/worth-exec/src/kernel/mod.rs", 27),
-    "authz": ("crates/worth-authz/src/kernel/mod.rs", 57),
+    "authz": ("crates/worth-authz/src/kernel/mod.rs", 58),
     "query_decl": ("crates/worth-query-decl/src/kernel/mod.rs", 2),
     "query_host": ("crates/worth-query-host/src/kernel/mod.rs", 18),
-    "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 12),
+    "answer_family": ("crates/worth-jobs/src/kernel/mod.rs", 14),
     "job_admission": ("crates/worth-relational/src/kernel/job_admission.rs", 5),
 }
 

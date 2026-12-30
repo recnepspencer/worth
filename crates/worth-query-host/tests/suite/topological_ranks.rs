@@ -1,4 +1,4 @@
-//! A schedule is ordered by both plain and identified precedences.
+//! A schedule is ordered by two kinds of plain precedence.
 use super::fixture::{config, principal, OWNER};
 use std::sync::{
     atomic::{AtomicUsize, Ordering},
@@ -25,8 +25,6 @@ pub struct Task {
     pub plan: EntityRef<Plan>,
     pub position: u64,
     pub effort: u64,
-    #[worth(weak_ref = "the previous task may have been deleted")]
-    pub previous: Option<EntityRef<Task>>,
 }
 
 #[derive(WorthSchema)]
@@ -34,10 +32,16 @@ pub struct Task {
 pub struct Member;
 
 #[derive(WorthSchema)]
-#[worth(relation = "schedule.before", from = Task, to = Task, identifiable)]
-pub struct Before {
-    pub weight: u64,
-}
+#[worth(relation = "schedule.before", from = Task, to = Task)]
+pub struct Before;
+
+#[derive(WorthSchema)]
+#[worth(relation = "schedule.private_before", from = Task, to = Task, identifiable)]
+pub struct PrivateBefore {}
+
+#[derive(WorthSchema)]
+#[worth(relation = "schedule.private_member", from = Task, to = Plan, identifiable)]
+pub struct PrivateMember {}
 
 #[derive(WorthSchema)]
 #[worth(relation = "schedule.precedes", from = Task, to = Task)]
@@ -52,7 +56,7 @@ pub struct ScheduleOrder;
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::{POSITION, PREVIOUS}), reaches(ScheduleOrder))]
+#[worth(producer = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::POSITION), reaches(ScheduleOrder))]
 pub struct Slot;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -109,7 +113,6 @@ fn seed(home: &Home<Schedule>) -> (Session<Schedule>, Tasks) {
                 plan,
                 position,
                 effort: 1,
-                previous: None,
             })?;
             w.relate::<Member>(id, plan)?;
             Ok::<_, Error>(id)
@@ -152,63 +155,50 @@ fn merge(s: &Session<Schedule>, side: BranchId, tasks: Tasks) -> [u64; 5] {
 }
 
 #[test]
-fn required_reach_refuses_identifiable_hops_even_when_the_producer_catches_the_error() {
-    for catch in [false, true] {
-        let home = Home::<Schedule>::builder(RamMedia::new(&RamDisk::new()), config())
-            .produce::<Slot>(move |reads, id| {
-                let Some(previous) = reads.field(id, Task::PREVIOUS)? else {
-                    return Ok(reads.field(id, Task::POSITION)?);
-                };
-                let answer = reads.reaches::<ScheduleOrder>(previous, id);
-                if catch {
-                    return Ok(u64::from(answer.unwrap_or(false)));
-                }
-                assert!(answer.is_err());
-                Ok(u64::from(answer?))
-            })
-            .open()
-            .unwrap()
-            .0;
-        let (s, [_, _, _, c, d]) = seed(&home);
-        edit(&s, |w| {
-            w.relate_identified(c, d, Before { weight: 1 })?;
-            assert!(w.reaches::<ScheduleOrder>(c, d)?);
-            Ok(())
-        })
-        .unwrap();
-        assert!(s.pin().unwrap().reaches::<ScheduleOrder>(c, d).unwrap());
-        // The whole union must be admitted even for a reflexive query.
-        for previous in [c, d] {
-            let attempt = edit(&s, |w| w.set(d, Task::PREVIOUS, Some(previous)));
-            assert!(
-                matches!(
-                    &attempt,
-                    Err(Error::ProducerDefect {
-                        defect: worth_query_host::ProducerDefect::Undeclared,
-                        ..
-                    })
-                ),
-                "{attempt:?}"
-            );
-        }
-        let pin = s.pin().unwrap();
-        assert_eq!(pin.row(d).unwrap().previous, None);
-        assert_eq!(pin.produced::<Slot>(d).unwrap(), Some(40));
-    }
+fn topological_assembly_refuses_independently_disclosed_edges_and_owners() {
+    use worth_query_decl::{ProgramDecl, WorthProgram};
+    const EDGE: TopologicalRank = TopologicalRank::new(
+        Task::POSITION,
+        &Member::RELATION,
+        &[
+            Before::RELATION,
+            Precedes::RELATION,
+            PrivateBefore::RELATION,
+        ],
+    );
+    const OWNER_LINK: TopologicalRank = TopologicalRank::new(
+        Task::POSITION,
+        &PrivateMember::RELATION,
+        &[Before::RELATION, Precedes::RELATION],
+    );
+    let parts = Schedule::PARTS.relations(&[
+        Member::RELATION,
+        Before::RELATION,
+        Precedes::RELATION,
+        PrivateBefore::RELATION,
+        PrivateMember::RELATION,
+    ]);
+    ProgramDecl::assemble(Schedule::NAME, 1, &parts).unwrap();
+    let results = [
+        parts.topological_ranks(&[EDGE]),
+        parts.topological_ranks(&[OWNER_LINK]),
+    ]
+    .map(|p| ProgramDecl::assemble(Schedule::NAME, 1, &p).map(drop));
+    assert!(results.iter().all(Result::is_err), "{results:?}");
 }
 
 #[test]
-fn crossed_identified_precedence_is_repaired_before_ranked_production() {
+fn crossed_precedence_is_repaired_before_ranked_production() {
     let home = open(&RamDisk::new(), Arc::default());
     let (s, tasks @ [_, a, _, c, d]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate_identified(c, d, Before { weight: 1 })).unwrap();
+    edit(&s, |w| w.relate::<Before>(c, d)).unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 10, 20, 30, 40]);
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| {
         w.set(d, Task::POSITION, 5)?;
-        w.relate_identified(d, a, Before { weight: 2 })
+        w.relate::<Before>(d, a)
     })
     .unwrap();
     assert_eq!(ranks(&s.pin().unwrap(), tasks), [0, 10, 20, 30, 5]);
@@ -224,7 +214,7 @@ fn disjoint_constraints_reuse_sparse_positions_and_merge_without_choices() {
     let (s, tasks @ [_, a, b, c, d]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate_identified(d, c, Before { weight: 1 })).unwrap();
+    edit(&s, |w| w.relate::<Before>(d, c)).unwrap();
     assert_eq!(vector("sparse"), ranks(&s.pin().unwrap(), tasks));
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.relate::<Precedes>(b, a)).unwrap();
@@ -315,7 +305,7 @@ fn cycle_across_kinds_and_branches_blocks_review_and_commit() {
     let (s, [_, a, b, _, _]) = seed(&home);
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate_identified(b, a, Before { weight: 1 })).unwrap();
+    edit(&s, |w| w.relate::<Before>(b, a)).unwrap();
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| w.relate::<Precedes>(a, b)).unwrap();
     let head = s.pin().unwrap().commit();
@@ -347,7 +337,6 @@ fn fresh_disjoint_rank_preserves_existing_rows_and_reopens_without_settlement() 
             plan,
             position: u64::MAX,
             effort: 1,
-            previous: None,
         })?;
         w.relate::<Member>(e, plan)?;
         w.relate::<Precedes>(base, e)?;
@@ -434,7 +423,7 @@ fn signed_trial_and_publication_keep_the_reviewed_order() {
     let owner = s.pin().unwrap().row(base).unwrap().plan;
     let side = s.branches().create("side").unwrap();
     s.branches().switch(side).unwrap();
-    edit(&s, |w| w.relate_identified(c, d, Before { weight: 1 })).unwrap();
+    edit(&s, |w| w.relate::<Before>(c, d)).unwrap();
     s.branches().switch(MAIN).unwrap();
     edit(&s, |w| {
         w.set(d, Task::POSITION, 5)?;

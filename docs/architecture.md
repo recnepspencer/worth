@@ -679,10 +679,13 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   bounded by `A: Writes<E>`. `#[worth(writes(..))]` generates exactly those
   impls, so an undeclared write does not compile.
 - **Staged group reads.** `Draft::reduced::<R>(&at)` uses the
-  pin's group address for open signed reductions and returns the count and sum. It requires no write permission on
-  the member type. `Draft::query` still reads the starting head. For a total,
+  pin's group address for signed reductions and returns the count and sum.
+  It requires no write permission on the member type.
+  `Draft::query` still reads the starting head. For a total,
   the spine checks branch entry and owner visibility against committed
-  authority, including both placements after a move. A newly placed owner
+  authority, including both placements after a move. Every reduction input
+  must be observable there before the bucket lookup. Nonnegative floors
+  require open inputs at assembly. A newly placed owner
   requires a negative base lookup and creation authority. A deleted,
   missing or hidden owner yields `NotFound`.
   The draft visits pending keys (including equal writes), deduplicates

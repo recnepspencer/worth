@@ -245,11 +245,17 @@ pub(super) fn check_uses(
                 || index.owner != &owner
                 || !index.signed
                 || !parts.reductions.contains(&index)
+                || index.leaf.iter().any(|&pos| {
+                    entity
+                        .field_decls()
+                        .get(usize::from(pos))
+                        .is_none_or(|f| !f.shape().policy().is_open())
+                })
                 || !floors.insert((rule.table(), index.keys, index.leaf)))
         {
             return Err(Error::invalid(
                 rule.name(),
-                "expected one floor on a declared signed reduction",
+                "expected one floor on a declared signed reduction with open inputs",
             ));
         }
     }
@@ -347,6 +353,9 @@ fn query_field<'e>(
 }
 
 fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), Error> {
+    if let (Some(group), Some(member)) = (producer.group, producer.subject_entity()) {
+        group.check_fields(&member, catalog.parts.entities)?;
+    }
     let asked = producer.asked_inputs();
     let folds = producer.fold_inputs();
     let asks = !(asked.is_empty() && folds.is_empty());

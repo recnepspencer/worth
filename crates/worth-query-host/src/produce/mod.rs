@@ -592,24 +592,15 @@ impl ProducerRegistry {
                 ));
             };
             if owner != group.owner.table()
-                || program.entity(subject.name()) != Some(subject)
                 || decl.rank().is_some()
                 || !decl.linked_inputs().is_empty()
-                || group.fields.iter().any(|&pos| {
-                    subject
-                        .field_decls()
-                        .get(usize::from(pos))
-                        .is_none_or(|field| {
-                            let shape = field.shape();
-                            shape.is_optional() || !shape.is_key() || !shape.kind().is_ordered()
-                        })
-                })
             {
                 return Err(Error::unsupported(
                     name,
                     "invalid group subject or scheduling contract",
                 ));
             }
+            group.check_fields(subject, program.parts().entities)?;
             let fields = group
                 .fields
                 .iter()
@@ -689,10 +680,7 @@ fn lower_components(
                         "components require co-disclosed links",
                     ));
                 };
-                if owner != parent
-                    || program.entity(name) != Some(&row)
-                    || inputs.links.contains_key(&row.table())
-                {
+                if owner != parent || inputs.links.contains_key(&row.table()) {
                     return Err(Error::unsupported(
                         name,
                         "invalid or repeated component link",

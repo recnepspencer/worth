@@ -1737,8 +1737,10 @@ topological_ranks: [
 
 Link each participating task through `Member` to its disclosure owner.
 An edge in either listed relation puts its source before its target
-within that owner. Both plain and identifiable relations work. A cycle
-in their union refuses the commit and appears as a law conflict in merge
+within that owner. Both the membership relation and every ordering edge
+must be plain relations. An identifiable relation can be hidden independently
+of the positions it changes. A cycle in the union of the ordering edges
+refuses the commit and appears as a law conflict in merge
 review. Adding a topological rule changes the home's layout binding.
 Rank edits merge provisionally by last writer. Deleting a task wins over
 a rank change alone. Edits to its other fields still conflict with deletion.
@@ -1770,15 +1772,10 @@ reaches: [PickOrder],
 
 Opening the program checks that every relation belongs to one rank rule
 on `PickTask`. Call `reads.reaches::<PickOrder>(from, to)?` to ask the
-question. A required producer declares `reaches(PickOrder)`. Like producer
-adjacency, `ProducerReads::reaches` supports only plain relations. An
-identifiable edge has its own disclosure rules, so including even one
-identifiable relation in `along` refuses the producer before the walk.
-Catching the error still refuses the commit.
+question. A required producer declares `reaches(PickOrder)`.
 
-`PinnedSnapshot`, `Confined` and `Draft` support both plain and identifiable
-relations. They follow an identifiable edge only when the reader can see
-its row. A confined memo declares the table and the relations and enables
+The same rank rule governs `PinnedSnapshot`, `Confined` and `Draft`.
+A confined memo declares the table and the relations and enables
 dynamic reads. Probing an empty adjacency records a dependency too, so
 inserting the first edge can change a cached answer.
 
@@ -2069,7 +2066,8 @@ undisclosed or prescribed bin has no component. Use the ordinary
 name by that bin if it should survive a change of label.
 
 For two-ended authored rows, list the row and its endpoint fields in
-`joined_by`. A third field can control participation. For example,
+`joined_by`. A third field can control participation. The prescribed flag,
+both endpoints and the participation flag must all be open. For example,
 
 ```rust,ignore
 #[derive(WorthComponents)]
@@ -3606,8 +3604,10 @@ program or in an authorized migration and retry the transition.
 
 Use the same index in an ordinary action. Declare `Teller` with
 `writes(Allocation)` for the insert. An action can read the total without
-that declaration. Supply the original request digest covering the account,
-pocket and amount with the key.
+that declaration. The actor needs access to every reduction input at the
+owner's original and staged scopes. Missing field access returns `Withheld`
+even for an empty bucket. Supply the original request digest covering the
+account, pocket and amount with the key.
 
 ```rust
 use worth_query_host::{Acted, Error, Run, RunKey};
@@ -3913,9 +3913,11 @@ To join each path to its terminal item's children, declare
 target. Join `ordered(owner)` to the child index and keep `ordered(root)`
 or a root-partitioned spatial index for views. The engine fills both fields.
 `Below::Stop` keeps the current target and `Below::Substituted` replaces it.
-A reader must see the target as well as the route. If there is no target,
-a retained step leaves a `MissingTerminal` gap at the root unless the step
-already has a refusal. No child is inferred for an unknown owner.
+A reader must see the target as well as the route. An absent or hidden
+substitution yields no visible step. A retained step with no declared
+target and no substitution leaves a `MissingTerminal` gap at the root
+unless the step already has a refusal. No child is inferred for an unknown
+owner.
 
 Read the pairs of one end, whichever side it is on:
 
@@ -4657,8 +4659,10 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   `Protect` or `BreakGlass` on the target. Each intake grants the agent only
   `Enter` and `Commit`, and copies no lifecycle right from the target.
 - **Quorum.** `require_quorum: true` needs the target protected with
-  `require_distinct_approver()` or `governed_by(policy)`, otherwise the kind
-  is refused with `Error::InvalidConfig`. `Intakes::land` then refuses with
+  `require_distinct_approver()` or a registered policy with an `Always`
+  rule that cannot be bypassed and requires a vote from someone other
+  than the lander. Otherwise the kind is refused with `Error::InvalidConfig`.
+  `Intakes::land` then refuses with
   `Error::QuorumRequired` unless a principal other than the lander approved
   the plan. The target's protection decides the merge at its fence either way.
   `land` refuses an intake its record does not name with

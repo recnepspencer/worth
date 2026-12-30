@@ -6,7 +6,7 @@ use crate::rows::in_range;
 use crate::schema::IndexDecl;
 use crate::Error;
 use std::sync::Arc;
-use worth_authz::{Ability, FieldAccess};
+use worth_authz::Ability;
 use worth_id::EntityId;
 use worth_value::{decode_admitted, DecodeBudget, Reduced, Value, WorthSummary};
 
@@ -135,13 +135,8 @@ impl ReadView {
             return Err(Error::Schema("different reduction type"));
         }
         let allowed = self.disclose_commit(&origin.selected, |rights| {
-            for &source in &plan.sources {
-                let access = rights.row(selected.row(), &self.shape(source)?)?;
-                if access.field_access(0) != FieldAccess::Observed {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
+            self.schema
+                .observes_sources(rights, selected.row(), &plan.sources)
         })?;
         Reduced::read_if(true, [allowed], || {
             let old = origin.root.reference(origin.branch)?;

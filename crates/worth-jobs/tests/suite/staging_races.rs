@@ -6,7 +6,10 @@
 use std::cell::Cell;
 
 use worth_jobs::{Error, JobAdmission, JobStatus, WorthJob};
-use worth_query_decl::{Declares, Effect};
+use worth_query_decl::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, Declares, Effect, QuorumExpr,
+    WorthBranchPolicy,
+};
 use worth_query_host::{Ability, BranchProtection, GrantTarget, MAIN};
 
 use super::staging_world::{request, Extract, Import, Staging, BULK, QUORATE};
@@ -321,5 +324,73 @@ fn a_retry_that_lands_mid_commit_is_the_one_result_both_calls_answer() -> Test {
     let intake = landed.intake.ok_or("staged")?;
     assert_eq!(s.pages_on(intake)?, vec![7]);
     assert_eq!(s.complete::<Import>(&lease, 7)?.intake, Some(intake));
+    Ok(())
+}
+
+const VOTE: QuorumExpr = QuorumExpr::AtLeast {
+    count: std::num::NonZeroU8::MIN,
+    ability: Ability::Approve,
+    distinct_from_authors: false,
+};
+
+pub struct Conditional;
+impl WorthBranchPolicy for Conditional {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "desk.conditional",
+        &[],
+        &[ApprovalRule::new(
+            "desk.review_quote",
+            ApprovalTrigger::entity::<super::world::Quote>(),
+            VOTE,
+        )],
+    );
+}
+
+pub struct OptionalVote;
+impl WorthBranchPolicy for OptionalVote {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "desk.optional",
+        &[],
+        &[ApprovalRule::new(
+            "desk.optional_vote",
+            ApprovalTrigger::Always,
+            QuorumExpr::Any(&[VOTE, QuorumExpr::All(&[])]),
+        )],
+    );
+}
+
+pub struct Reviewed;
+impl WorthBranchPolicy for Reviewed {
+    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
+        "desk.reviewed",
+        &[],
+        &[ApprovalRule::new(
+            "desk.review_all",
+            ApprovalTrigger::Always,
+            VOTE,
+        )],
+    );
+}
+
+#[test]
+fn quarantine_requires_an_unconditional_approval_on_the_origin() -> Test {
+    let s = Staging::new()?;
+    let lease = s.imported::<Extract>(&[1])?.remove(0);
+    let protect = |policy: BranchPolicyDecl| {
+        s.w.home.governance().protect(
+            MAIN,
+            BranchProtection::open()
+                .forbid_direct_writes()
+                .governed_by(policy.id()),
+        )
+    };
+    for policy in [Conditional::POLICY, OptionalVote::POLICY] {
+        protect(policy)?;
+        let refused = s.complete::<Extract>(&lease, 1);
+        assert!(matches!(refused, Err(Error::InvalidConfig)), "{refused:?}");
+        assert!(s.open(QUORATE)?.is_empty());
+    }
+    protect(Reviewed::POLICY)?;
+    assert!(s.complete::<Extract>(&lease, 1)?.intake.is_some());
     Ok(())
 }

@@ -11,6 +11,22 @@ from __future__ import annotations
 
 # (label, kernel, file relative to the kernel's directory, production text, mutant text)
 MUTANTS: list[tuple[str, str, str, str, str]] = [
+    ("disclosure: allow sensitive membership", "authz", "field.rs",
+     "body { matches!(self, Self::Open) }", "body { matches!(self, Self::Open | Self::Sensitive) }"),
+    ("disclosure: allow capability membership", "authz", "field.rs",
+     "body { matches!(self, Self::Open) }", "body { !matches!(self, Self::Sensitive | Self::Secret) }"),
+    ("disclosure: allow secret membership", "authz", "field.rs",
+     "body { matches!(self, Self::Open) }", "body { matches!(self, Self::Open | Self::Secret) }"),
+    ("quarantine: conditional approval", "answer_family", "mod.rs",
+     "body { always && needs_vote && !bypassable }", "body { needs_vote && !bypassable }"),
+    ("quarantine: bypassable approval", "answer_family", "mod.rs",
+     "body { always && needs_vote && !bypassable }", "body { always && needs_vote }"),
+    ("quarantine: vacuous quorum", "answer_family", "mod.rs",
+     "body { always && needs_vote && !bypassable }", "body { always && !bypassable }"),
+    ("quarantine: allow unprotected origin", "answer_family", "mod.rs",
+     "body { !required || distinct || mandatory }", "body { true }"),
+    ("quarantine: ignore declared approval", "answer_family", "mod.rs",
+     "body { !required || distinct || mandatory }", "body { !required || distinct }"),
     ("home: append a scalar producer", "home", "mod.rs",
      "        keyed && !retained_subject && !retained_emission && !retained_link\n    }",
      "        !retained_subject && !retained_emission && !retained_link\n    }"),

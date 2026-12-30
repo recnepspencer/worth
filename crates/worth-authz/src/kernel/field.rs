@@ -212,3 +212,14 @@ verus_fn! {
         }
     }
 }
+
+impl FieldPolicy {
+    verus_fn! {
+        /// Whether this field may determine an observation released on row access alone.
+        pub const fn is_open(self) -> (open: bool);
+        ensures {
+            open <==> self == FieldPolicy::Open,
+        }
+        body { matches!(self, Self::Open) }
+    }
+}

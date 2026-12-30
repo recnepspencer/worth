@@ -75,6 +75,7 @@ pub struct ProducerDecl {
     labels: &'static [FieldId],
     reads: &'static [Read],
     subject: Option<crate::EntityDecl>,
+    pub(crate) group: Option<&'static crate::GroupDecl>,
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
     targets: &'static [crate::EntityDecl],
@@ -105,6 +106,7 @@ impl ProducerDecl {
             labels: &[],
             reads: &[],
             subject: None,
+            group: None,
             emission: None,
             targets: &[],
             memo: None,
@@ -255,9 +257,10 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn subject<E: WorthEntity>(self) -> Self {
+    pub const fn subject<S: crate::WorthSubject>(self) -> Self {
         Self {
-            subject: Some(E::ENTITY),
+            subject: Some(S::Input::ENTITY),
+            group: S::GROUP.as_ref(),
             ..self
         }
     }

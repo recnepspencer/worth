@@ -76,6 +76,7 @@ impl Error {
             Self::UnknownTable(_) => ErrorSpec::new("REL_UNKNOWN_TABLE", Validation, FINAL, SAFE, 404, "Declare the table in the schema before using it."),
             Self::UnknownAspect(_) => ErrorSpec::new("REL_UNKNOWN_ASPECT", Validation, FINAL, SAFE, 404, "Declare the aspect in the schema before using it."),
             Self::UnknownRelation(_) => ErrorSpec::new("REL_UNKNOWN_RELATION", Validation, FINAL, SAFE, 404, "Declare the relation in the schema before using it."),
+            Self::ReductionWithheld => ErrorSpec::new("REL_REDUCTION_WITHHELD", RefusalKind::Authz, FINAL, SAFE, 403, "Read a reduction whose input fields are disclosed."),
             Self::AggregateOverflow => ErrorSpec::new("REL_AGGREGATE_OVERFLOW", Internal, FINAL, ORACLE, 500, "The group exceeded its exact range."),
             Self::SnapshotStale(_) => ErrorSpec::new("REL_SNAPSHOT_STALE", Stale, FINAL, SAFE, 409, "Pin the branch again."),
             Self::UnknownEntity(_) => ErrorSpec::new("REL_UNKNOWN_ENTITY", NotFound, FINAL, ORACLE, 404, "Name an entity that exists on the branch head."),

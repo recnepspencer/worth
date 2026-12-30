@@ -10,6 +10,7 @@ mod entity;
 mod expression;
 mod extract;
 mod formula;
+mod group;
 mod index;
 mod linked;
 mod read;
@@ -42,6 +43,7 @@ pub use entity::{
 pub use expression::ManualCondition;
 pub use extract::{ExtractFn, ExtractorDecl, RankOrder, WorthExtractor};
 pub use formula::{Formula, FormulaCause, FormulaRead, FormulaRefusal};
+pub use group::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::{LinkedInput, WorthLink};
 pub use producer::{

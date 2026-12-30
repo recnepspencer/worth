@@ -466,7 +466,8 @@ pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error
             ));
         }
         let owner = rule.owner();
-        if !parts.relations.contains(owner)
+        if owner.is_identifiable()
+            || !parts.relations.contains(owner)
             || owner.from() != name
             || entity
                 .disclosure_owner()
@@ -474,12 +475,13 @@ pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error
         {
             return Err(Error::invalid(
                 name,
-                "topological owner must link the ranked table to its disclosure owner",
+                "an anonymous topological owner must link the ranked table to its disclosure owner",
             ));
         }
         if rule.edges().is_empty()
             || rule.edges().iter().any(|edge| {
-                !parts.relations.contains(edge)
+                edge.is_identifiable()
+                    || !parts.relations.contains(edge)
                     || edge.from() != name
                     || edge.to() != name
                     || edge.has(GraphLaw::Symmetric)
@@ -487,7 +489,7 @@ pub(super) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error
         {
             return Err(Error::invalid(
                 name,
-                "topological edges must be declared directed relations on the ranked table",
+                "topological edges must be declared anonymous directed relations on the ranked table",
             ));
         }
     }
