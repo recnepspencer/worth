@@ -7,4 +7,5 @@ mod suite {
     mod exact_accounting;
     mod slice_frames;
     mod value_at_risk;
+    mod workbench;
 }

@@ -97,6 +97,13 @@ def each_entry(u):
     # chain. Allow one delegation here; all other audit callers stay frozen.
     coverage_audit = u.rel == "crates/worth-query-host/src/home/backup.rs"
     watched = FROZEN | LOCAL.get(u.rel.removeprefix("crates/"), set())
+    # The public action API delegates idempotency to the host. Keep the
+    # host's own references and the subscription variant inventoried.
+    consumer = (
+        u.rel.startswith("packages/") and u.rel.split("/")[2:3] == ["src"]
+    )
+    if consumer:
+        watched -= {"act_reviewed", "RunKey"}
     if u.crate in {"worth-query-host", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
@@ -125,6 +132,8 @@ def each_entry(u):
             continue
         prev = tokens[i - 1][1] if i else None
         owner = tokens[i - 2][1] if i >= 2 and prev == "::" else None
+        if consumer and name == "Keyed" and owner in {None, "Run"}:
+            continue
         # These wire variants are unrelated to the Keyed subscription.
         if name == "Keyed" and (
             owner in {"RecordPlacement", "EmittedEndpoint"} or qual.endswith("::RecordPlacement")

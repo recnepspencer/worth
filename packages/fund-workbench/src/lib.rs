@@ -41,11 +41,45 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod close;
+mod graph;
+mod landing;
 mod math;
+mod program;
+mod settlement;
+mod var;
+mod worker;
 
 pub use math::{
-    convert_fx, decode_slice, encode_slice, mark_to_market, simulate_var, verify_var_result,
-    AdmissionError, Bps, Cents, CovarianceMatrix, Currency, ExposureVector, FactorSensitivity,
-    FxMicros, FxRate, Lots, MathError, Money, VarInput, VarResult, VarScenarioSlice, VarSpec,
-    VarSummary, MAX_BUCKETS, MAX_FACTORS, MAX_PATHS, SLICE_BYTES,
+    compute_monte_carlo_var, convert_fx, decode_slice, encode_slice, mark_to_market, simulate_var,
+    verify_var_result, AdmissionError, Bps, Cents, CovarianceMatrix, Currency, ExposureVector,
+    FactorSensitivity, FxMicros, FxRate, Lots, MathError, Money, VarInput, VarResult,
+    VarScenarioSlice, VarSpec, VarSummary, MAX_BUCKETS, MAX_FACTORS, MAX_PATHS, SLICE_BYTES,
 };
+
+pub use close::{
+    begin_period, close_period, request_signoff, sign, AccountingPeriod, CloseAccountingPeriod,
+    CloseCaseOf, PeriodState, RecordRiskSignoff, RenamePeriod, RiskSignoff, SignoffBasis,
+    SignoffQuestion, TWO_OFFICERS,
+};
+pub use graph::{
+    preview_trade, stage_trade, Allocate, Blotter, Clearinghouse, CollateralLink, Counterparties,
+    DealerQuote, DeskMarkToMarketQuestion, FundReadinessQuestion, FxBandQuestion, FxSwap,
+    LookThroughExposure, MarkedNav, Net, NettingCluster, Owns, PayLeg, Payments, Portfolio, Prices,
+    ReadinessDisplay, Receive, ReceiveLeg, Swap, SwapLeg,
+};
+pub use landing::{land_var, review_var};
+pub use program::{install, FundProgram, OpenFund};
+pub use settlement::{
+    cancel_trade, precede, rebook, reinstate_trade, Allocation, Book, BookExposure, BookHedge,
+    ByDesk, CancelledTrade, CashLedger, CollateralRequired, Desk, DeskAccount, DeskKind, DeskNav,
+    Exposure, Fill, Fund, Hedge, LimitBreach, LotKey, LotNames, LotRole, MarginCallActive,
+    Membership, NewHedge, PeriodCloseReferences, PositionLot, Positions, Precedes, RiskBuckets,
+    RiskLimitCheck, RiskRefusal, SettlementDep, ShortProbe, Trade, TradeOrder, TradeSettle,
+    WithinLimits,
+};
+pub use var::{
+    request_var, Calibrate, Calibration, ComputeIntradayVarJob, ComputeVarJob, Mandate, RequestVar,
+    Scenario, VarMode, VarQuestion, VarRun, VarScenarioSliceRow, MAX_BLOB_CHUNK_BYTES, STAGING,
+};
+pub use worker::{serve_var, Assignment};

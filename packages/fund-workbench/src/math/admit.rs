@@ -41,7 +41,8 @@ impl<E: std::error::Error> std::error::Error for AdmissionError<E> {}
 /// figure is an integer, so none can be NaN or infinite.
 ///
 /// This cannot tell whether the losses came from the question's seed; only
-/// simulating again can.
+/// simulating again can. The marginal slope is informational. Even
+/// a valid loss at zero exposure leaves its driving move unknown.
 ///
 /// `charge` is called with one unit before each factor and each slice is
 /// read, and its first error ends the check.
@@ -115,6 +116,8 @@ struct Rung {
     max_loss: i128,
     /// Paths ranked past the one sought but still in this bucket.
     paths_after: u32,
+    paths_before: u32,
+    bucket_total: i128,
     /// The total loss up to the end of this bucket.
     total_through: i128,
 }
@@ -154,6 +157,8 @@ fn check_slices<E>(
             min_loss: i128::from(slice.min_loss_cents),
             max_loss: i128::from(slice.max_loss_cents),
             paths_after: last_rank - rank,
+            paths_before: slice.path_count - 1 - (last_rank - rank),
+            bucket_total: slice.total_loss_cents,
             total_through: ladder.total_loss,
         };
         if ladder.at_95.is_none() && last_rank >= rank_95 {
@@ -225,13 +230,27 @@ fn check_figures(
     // bucket (each between the boundary loss and the bucket's largest) and
     // every later bucket, whose totals are exact.
     let later_buckets = ladder.total_loss - at_99.total_through;
+    // Reserve the observed extrema and intersect both sides of the
+    // boundary with the bucket total. With no path on a side the
+    // boundary itself must be that extremum.
+    let before = i128::from(at_99.paths_before);
+    let after = i128::from(at_99.paths_after);
+    if (before == 0 && boundary_loss != at_99.min_loss)
+        || (after == 0 && boundary_loss != at_99.max_loss)
+    {
+        return Err(MathError::VarOutsideBucket);
+    }
+    let rest = at_99.bucket_total - boundary_loss;
+    let least = ((after - 1) * boundary_loss + at_99.max_loss)
+        .max(rest - (before - 1) * boundary_loss - at_99.min_loss);
+    let most = (after * at_99.max_loss).min(rest - before * at_99.min_loss);
     let shortfall = |loss_after: i128| {
-        let past = i128::from(at_99.paths_after) * loss_after + later_buckets;
+        let past = loss_after + later_buckets;
         let weighted = i128::from(boundary_weight(input.paths)) * boundary_loss + 100 * past;
         Ok(div_half_even(weighted, paths)?.max(0))
     };
-    let possible = shortfall(boundary_loss)?..=shortfall(at_99.max_loss)?;
-    if !possible.contains(&i128::from(summary.es_99_cents)) {
+    let possible = shortfall(least)?..=shortfall(most)?;
+    if least > most || !possible.contains(&i128::from(summary.es_99_cents)) {
         return Err(MathError::ShortfallOutsideTail);
     }
     Ok(())
