@@ -177,6 +177,13 @@ fn a_different_reader_recomputes_but_lands_the_same_commit() {
         tx.put(links[0], VALUE, int(7)).unwrap();
         home.commit(tx).into_result().unwrap();
         take(&ran);
+        let executions = || {
+            home.schema()
+                .settlement_stats(TOTAL, None)
+                .unwrap()
+                .executions
+        };
+        let before = executions();
         let receipt = home
             .adopt_gesture(
                 gesture,
@@ -184,7 +191,9 @@ fn a_different_reader_recomputes_but_lands_the_same_commit() {
                 None,
             )
             .unwrap();
-        assert_eq!(take(&ran).len(), if same_reader { 0 } else { 2 });
+        let callbacks = take(&ran).len();
+        assert_eq!(callbacks, if same_reader { 0 } else { 2 });
+        assert_eq!(executions() - before, callbacks as u64);
         assert_eq!(total(&home, links[1]), 8);
         (receipt.head().unwrap(), receipt.stages().to_vec())
     });

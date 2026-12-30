@@ -29,10 +29,11 @@ pub(super) fn durable(
     pinned: &Pinned,
     decl: ProducerDecl,
     reading: &Reading<'_>,
-    disclosure: &MemoDisclosure,
+    posture: DisclosureFingerprint,
+    epoch: worth_id::CommitId,
 ) -> Result<[u8; 32], Error> {
     let program = &pinned.core.program;
-    let recipe = recipe(decl, reading, disclosure.posture)
+    let recipe = recipe(decl, reading, posture)
         .framed(program.name().as_bytes())
         .u64(u64::from(program.version()));
     // Empty footprints can consist entirely of disclosed name lookups.
@@ -40,7 +41,7 @@ pub(super) fn durable(
     let recipe = if reading.rows == Some(&[]) {
         recipe
     } else {
-        recipe.fixed(&disclosure.view.relation_epoch().to_bytes())
+        recipe.fixed(&epoch.to_bytes())
     };
     Ok(footprint(pinned, decl, reading, recipe)?.finish())
 }

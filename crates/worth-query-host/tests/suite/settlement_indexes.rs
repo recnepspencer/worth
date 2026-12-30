@@ -395,7 +395,19 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
             .unwrap();
         phases.push(take());
     }
+    let stats = home.diagnostics();
+    let executions = || {
+        [
+            stats.settlement_stats::<Assign>(None).unwrap().executions,
+            stats.settlement_stats::<Check>(None).unwrap().executions,
+            stats.settlement_stats::<Resolve>(None).unwrap().executions,
+            stats.settlement_stats::<Total>(None).unwrap().executions,
+            stats.settlement_stats::<Early>(None).unwrap().executions,
+        ]
+    };
+    let before_adoption = executions();
     let receipt = gesture.adopt_with_summary("Move booking").unwrap();
+    assert_eq!(executions(), before_adoption);
     phases.push(take());
     assert_eq!(answer(&s), [0, 7]);
     assert!(matches!(

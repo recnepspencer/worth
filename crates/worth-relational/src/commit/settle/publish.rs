@@ -142,7 +142,7 @@ pub(super) fn settle_passes(
     let (mut touched, mut changed) = (Vec::new(), Vec::new());
     loop {
         let unsettled = state.unsettled();
-        let mut waves = state.adopt_rehearsed(&unsettled, authored, work)?;
+        let waves = state.adopt_rehearsed(&unsettled, authored, work)?;
         let settled = state
             .graph
             .settle_eager(work)
@@ -152,15 +152,17 @@ pub(super) fn settle_passes(
             changed.clear();
             continue;
         }
-        waves.push(settled);
         // However many waves reused an answer, it is one pass over the graph.
         report.phases += 1;
         report.settlement_waves += 1;
         report.max_in_flight = report.max_in_flight.max(1);
         touched.extend(unsettled);
         let mut woken = BTreeMap::new();
-        for settled in waves {
-            state.record_settlement(&settled, report, canonical);
+        let replay = waves
+            .iter()
+            .map(|(wave, records)| (wave, Some(records.as_slice())));
+        for (settled, records) in replay.chain([(&settled, None)]) {
+            state.record_settlement(settled, report, canonical, records);
             woken.extend(state.wake_readers_of(settled.changed().iter().copied()));
             changed.extend_from_slice(settled.changed());
         }

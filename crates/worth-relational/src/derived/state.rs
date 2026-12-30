@@ -17,6 +17,7 @@ use worth_value::InlineBytes;
 use super::fault::signal;
 use super::persist::Deferred;
 pub(crate) use super::target::{Target, TargetSet};
+use super::wave::WaveWork;
 use crate::indexes::Probes;
 use crate::regions::{Lane, RowRegion, RowRegions};
 use crate::rows::{
@@ -131,6 +132,7 @@ impl DerivedState {
         settled: &worth_signal::SettleReport<Produced>,
         report: &mut super::DerivedReport,
         canonical: bool,
+        wave: Option<&[(NodeId, WaveWork)]>,
     ) {
         report.evaluated += settled.evaluated();
         report.cut_off += settled.cut_off();
@@ -149,15 +151,31 @@ impl DerivedState {
                 }
             }
             if self.schema.tracing_settlement() {
-                for (nodes, equal) in [(settled.changed(), false), (settled.cut_off_nodes(), true)]
-                {
-                    for &node in nodes {
-                        if let Some(target) = self.target_of(node) {
-                            self.schema.count((target.0, target.1), |s| {
-                                s.executions += 1;
-                                s.early_cutoffs += u64::from(equal);
-                            });
+                let executed = |node, probes: &Probes| {
+                    if let Some(target) = self.target_of(node) {
+                        self.schema.count((target.0, target.1), |s| {
+                            s.executions += 1;
+                            s.probe_candidates += probes.candidates;
+                            s.probe_hits += probes.hits;
+                        });
+                    }
+                };
+                if let Some(records) = wave {
+                    for (node, work) in records {
+                        if let WaveWork::Executed(probes) = work {
+                            executed(*node, probes);
                         }
+                    }
+                } else {
+                    // Eager settlement has no replay path.
+                    for &node in settled.changed().iter().chain(settled.cut_off_nodes()) {
+                        executed(node, &Probes::default());
+                    }
+                }
+                for &node in settled.cut_off_nodes() {
+                    if let Some(target) = self.target_of(node) {
+                        self.schema
+                            .count((target.0, target.1), |s| s.early_cutoffs += 1);
                     }
                 }
             }

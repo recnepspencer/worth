@@ -9,6 +9,7 @@ use worth_signal::{NodeId, SettleReport, SettledRead};
 use super::{Parts, Produced};
 use crate::derived::fault::signal;
 use crate::derived::state::DerivedState;
+use crate::derived::wave::WaveWork;
 use crate::rows::RowSpace;
 use crate::Error;
 
@@ -56,7 +57,7 @@ impl DerivedState {
         unsettled: &[NodeId],
         now: &RowSpace,
         work: &Work,
-    ) -> Result<Vec<SettleReport<Produced>>, Error> {
+    ) -> Result<Vec<(SettleReport<Produced>, Vec<(NodeId, WaveWork)>)>, Error> {
         let mut frontier = Frontier::default();
         let offers = self.backing.as_ref().map_or(0, |b| b.offers.len());
         for at in 0..offers {
@@ -86,7 +87,7 @@ impl DerivedState {
             let nodes: Vec<_> = parts.keys().copied().collect();
             let compute = self.computations(&nodes, None, None, &parts)?;
             let wave = self.graph.settle_wave(&nodes, work, compute);
-            waves.push(wave.map_err(signal)?.0);
+            waves.push(wave.map_err(signal)?);
             for node in nodes {
                 if self.graph.is_current(node).map_err(signal)? {
                     frontier.settled(node);

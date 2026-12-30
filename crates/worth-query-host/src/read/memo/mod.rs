@@ -203,7 +203,9 @@ impl<P> PinnedSnapshot<P> {
             .then(|| {
                 persisted::reusable(decl)?;
                 let disclosure = MemoDisclosure::capture(pinned)?;
-                Slot::open(pinned, named, &reading, disclosure)
+                let mut slot = Slot::open(pinned, named, &reading, disclosure)?;
+                slot.prepare_adoption(pinned, decl, &reading);
+                Ok::<_, Error>(slot)
             })
             .transpose()?;
         pinned
