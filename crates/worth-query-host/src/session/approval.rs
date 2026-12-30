@@ -40,8 +40,9 @@ impl<A: WorthAction + WorthRow> ActionPlan<A> {
     }
 }
 
-impl<P> Session<P> {
+impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Bind the typed input to the subject on the current branch.
+    #[inline]
     pub fn preview_action<A: WorthAction + WorthRow>(
         &self,
         subject: EntityId,
@@ -50,6 +51,76 @@ impl<P> Session<P> {
     where
         P: Declares<Action, A>,
     {
+        self.inner.preview_action::<A>(subject, input)
+    }
+    /// Review a declared action against the whole source contribution.
+    /// The row is the anchor for the action's declared ability, if any.
+    #[inline]
+    pub fn preview_branch_action<A: WorthAction + WorthRow>(
+        &self,
+        source: crate::BranchId,
+        subject: EntityId,
+        input: A,
+        intent: &crate::BranchIntent,
+    ) -> Result<ActionPlan<A>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        self.inner
+            .preview_branch_action::<A>(source, subject, input, intent)
+    }
+    #[inline]
+    pub(super) fn bind_action(
+        &self,
+        decl: ActionDecl,
+        subject: EntityId,
+        payload: &[u8],
+    ) -> Result<BoundAction, Error> {
+        self.inner.bind_action(decl, subject, payload)
+    }
+    /// Disclose every required clause on the same revision as the proposal.
+    #[inline]
+    pub fn approval_readiness(
+        &self,
+        proposal: &ApprovalProposal,
+    ) -> Result<crate::ApprovalReadiness, Error> {
+        self.inner.approval_readiness(proposal)
+    }
+    /// Each attempt checks the approved plan before invoking the closure.
+    /// A keyed replay returns its receipt.
+    #[inline]
+    pub fn act_approved<A: WorthAction + WorthRow, R>(
+        &self,
+        run: Run,
+        plan: &ActionPlan<A>,
+        proof: Option<&FreshAuthProof>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
+    ) -> Result<Acted<R>, Error>
+    where
+        P: Declares<Action, A>,
+    {
+        let input = plan.input()?;
+        if self.branch()? != plan.proposal.subject().target() {
+            return Err(worth_relational::Error::StalePlan.into());
+        }
+        write::act(
+            &self.inner.core,
+            (self.branch()?, self.reader()),
+            (plan.subject, proof),
+            Some((&plan.proposal, plan.bound)),
+            run,
+            &mut |draft| write(draft, &input),
+            None,
+        )
+    }
+}
+
+impl crate::session::SessionCore {
+    fn preview_action<A: WorthAction + WorthRow>(
+        &self,
+        subject: EntityId,
+        input: A,
+    ) -> Result<ActionPlan<A>, Error> {
         self.core.require_open()?;
         let slots = input.into_slots()?;
         let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
@@ -69,20 +140,16 @@ impl<P> Session<P> {
             action: PhantomData,
         })
     }
-    /// Review a declared action against the whole source contribution.
-    /// The row is the anchor for the action's declared ability, if any.
-    pub fn preview_branch_action<A: WorthAction + WorthRow>(
+
+    fn preview_branch_action<A: WorthAction + WorthRow>(
         &self,
         source: crate::BranchId,
         subject: EntityId,
         input: A,
         intent: &crate::BranchIntent,
-    ) -> Result<ActionPlan<A>, Error>
-    where
-        P: Declares<Action, A>,
-    {
+    ) -> Result<ActionPlan<A>, Error> {
         let target = self.branch()?;
-        self.branches().require_review(target, source)?;
+        super::merges::require_review(&self.core, self.reader(), target, source)?;
         let slots = input.into_slots()?;
         let bound = self.bind_action(A::ACTION, subject, encode_column(&slots)?.as_bytes())?;
         let (proposal, _) = self.core.rel.review_branch_action(
@@ -100,6 +167,7 @@ impl<P> Session<P> {
             action: PhantomData,
         })
     }
+
     pub(super) fn bind_action(
         &self,
         decl: ActionDecl,
@@ -119,15 +187,15 @@ impl<P> Session<P> {
         )
         .requiring_fresh_auth(decl.fresh_auth_policy().is_some()))
     }
-    /// Disclose every required clause on the same revision as the proposal.
-    pub fn approval_readiness(
+
+    pub(super) fn approval_readiness(
         &self,
         proposal: &ApprovalProposal,
     ) -> Result<crate::ApprovalReadiness, Error> {
         self.core.require_open()?;
         match proposal.subject() {
             ApprovalSubject::BranchSource { target, source, .. } => {
-                self.branches().require_review(target, source)?;
+                super::merges::require_review(&self.core, self.reader(), target, source)?;
                 let work = self.core.review_work();
                 Ok((self.core.rel).branch_readiness(proposal, self.reader(), &work)?)
             }
@@ -137,32 +205,6 @@ impl<P> Session<P> {
                     .release_through(&view, || proposal.entity_readiness(&view))
             }
         }
-    }
-    /// Each attempt checks the approved plan before invoking the closure.
-    /// A keyed replay returns its receipt.
-    pub fn act_approved<A: WorthAction + WorthRow, R>(
-        &self,
-        run: Run,
-        plan: &ActionPlan<A>,
-        proof: Option<&FreshAuthProof>,
-        mut write: impl FnMut(&mut Draft<'_, P, A>, &A) -> Result<R, Error>,
-    ) -> Result<Acted<R>, Error>
-    where
-        P: Declares<Action, A>,
-    {
-        let input = plan.input()?;
-        if self.branch()? != plan.proposal.subject().target() {
-            return Err(worth_relational::Error::StalePlan.into());
-        }
-        write::act(
-            &self.core,
-            (self.branch()?, self.reader()),
-            (plan.subject, proof),
-            Some((&plan.proposal, plan.bound)),
-            run,
-            &mut |draft| write(draft, &input),
-            None,
-        )
     }
 }
 
@@ -185,26 +227,28 @@ impl Approval {
     }
 }
 
-impl<P> super::SessionBranches<'_, P> {
+impl<P: worth_query_decl::WorthProgram> super::SessionBranches<'_, P> {
     /// Validate and replace exactly one vote against the current authority.
+    #[inline]
     pub fn approve(&self, proposal: &ApprovalProposal) -> Result<Approval, Error> {
+        self.session.inner.approve(proposal)
+    }
+}
+
+impl super::SessionCore {
+    fn approve(&self, proposal: &ApprovalProposal) -> Result<Approval, Error> {
         let subject = proposal.subject();
         match subject {
             ApprovalSubject::Entity { branch, .. } => {
-                self.core().require_open()?;
-                self.core()
-                    .require(branch, self.session.reader(), Ability::Enter)?;
+                self.require_branch(branch, Ability::Enter)?
             }
             ApprovalSubject::BranchSource { target, source, .. } => {
-                self.require(target, Ability::Approve)?;
-                self.require(source, Ability::Enter)?;
+                self.require_branch(target, Ability::Approve)?;
+                self.require_branch(source, Ability::Enter)?;
             }
         }
-        let approver = self.session.principal();
-        let outcome = self
-            .core()
-            .rel
-            .record_approval(self.session.reader(), proposal)?;
+        let approver = self.principal();
+        let outcome = self.core.rel.record_approval(self.reader(), proposal)?;
         Ok(Approval {
             subject,
             digest: proposal.digest(),

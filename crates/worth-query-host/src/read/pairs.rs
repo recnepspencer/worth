@@ -254,6 +254,7 @@ impl PairsOf {
 impl<P> PinnedSnapshot<P> {
     /// Every pair this reader sees that names `end`: on either side, if both
     /// ends are rows of one kind.
+    #[inline]
     pub fn pairs_of<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,
@@ -261,11 +262,11 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<PairProducer, W>,
     {
-        let asked = PairsOf::new::<W>(Side::Left, end.to_value()?, None)?;
-        self.paired::<W>(&asked, &mut PageRoutes::default())
+        self.inner.pairs_of::<W>(end)
     }
 
     /// The same from the right end, for a join of two different row types.
+    #[inline]
     pub fn pairs_of_right<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Right>,
@@ -273,13 +274,13 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<PairProducer, W>,
     {
-        let asked = PairsOf::new::<W>(Side::Right, end.to_value()?, None)?;
-        self.paired::<W>(&asked, &mut PageRoutes::default())
+        self.inner.pairs_of_right::<W>(end)
     }
 
     /// The pairs of `end` whose boxes are no further apart than `clearance`.
     /// Pairs beyond the declared pad were never settled, so asking for more
     /// is an [`Error::Declaration`].
+    #[inline]
     pub fn pairs_of_within<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,
@@ -288,13 +289,12 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<PairProducer, W>,
     {
-        let end = end.to_value()?;
-        let asked = PairsOf::new::<W>(Side::Left, end, Some(clearance))?;
-        self.paired::<W>(&asked, &mut PageRoutes::default())
+        self.inner.pairs_of_within::<W>(end, clearance)
     }
 
     /// Canonical pairs with both ends in the same disclosed spatial
     /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
+    #[inline]
     pub fn settled_pairs_in<W: WorthPairProducer>(
         &self,
         probe: &IndexProbe,
@@ -303,6 +303,42 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<PairProducer, W>,
     {
+        self.inner.settled_pairs_in::<W>(probe, clearance)
+    }
+}
+
+impl crate::read::PinnedCore {
+    pub(super) fn pairs_of<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Left>,
+    ) -> Result<SettledPage<W::Row>, Error> {
+        let asked = PairsOf::new::<W>(Side::Left, end.to_value()?, None)?;
+        self.paired::<W>(&asked, &mut PageRoutes::default())
+    }
+
+    pub(super) fn pairs_of_right<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Right>,
+    ) -> Result<SettledPage<W::Row>, Error> {
+        let asked = PairsOf::new::<W>(Side::Right, end.to_value()?, None)?;
+        self.paired::<W>(&asked, &mut PageRoutes::default())
+    }
+
+    pub(super) fn pairs_of_within<W: WorthPairProducer>(
+        &self,
+        end: EndRef<W::Left>,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error> {
+        let end = end.to_value()?;
+        let asked = PairsOf::new::<W>(Side::Left, end, Some(clearance))?;
+        self.paired::<W>(&asked, &mut PageRoutes::default())
+    }
+
+    pub(super) fn settled_pairs_in<W: WorthPairProducer>(
+        &self,
+        probe: &IndexProbe,
+        clearance: f64,
+    ) -> Result<SettledPage<W::Row>, Error> {
         self.paired::<W>(
             &PairsOf::window::<W>(probe, clearance)?,
             &mut PageRoutes::default(),
@@ -329,6 +365,7 @@ impl<P> PinnedSnapshot<P> {
 impl<P> PreviewSnapshot<'_, P> {
     /// Canonical pairs with both ends in the same disclosed spatial
     /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
+    #[inline]
     pub fn settled_pairs_in<W: WorthPairProducer>(
         &self,
         probe: &IndexProbe,
@@ -340,6 +377,7 @@ impl<P> PreviewSnapshot<'_, P> {
         self.settled.settled_pairs_in::<W>(probe, clearance)
     }
 
+    #[inline]
     pub fn pairs_of<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,
@@ -350,6 +388,7 @@ impl<P> PreviewSnapshot<'_, P> {
         self.settled.pairs_of::<W>(end)
     }
 
+    #[inline]
     pub fn pairs_of_right<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Right>,
@@ -360,6 +399,7 @@ impl<P> PreviewSnapshot<'_, P> {
         self.settled.pairs_of_right::<W>(end)
     }
 
+    #[inline]
     pub fn pairs_of_within<W: WorthPairProducer>(
         &self,
         end: EndRef<W::Left>,

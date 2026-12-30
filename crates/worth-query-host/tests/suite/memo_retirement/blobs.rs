@@ -13,7 +13,7 @@ pub(super) fn sheet(size: i64) -> Result<Sheet, Error> {
     Ok(InlineBytes::try_new(bytes)?)
 }
 
-pub(super) fn reclaim<P>(home: &Home<P>) -> u64 {
+pub(super) fn reclaim<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> u64 {
     let limits = ReclaimLimits::UNBOUNDED;
     let report = home.storage().reclaim_within_budget(limits).unwrap();
     report.objects_removed

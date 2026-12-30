@@ -31,6 +31,7 @@ impl<I: GroupIndex> GroupTotal<I> {
 
 impl<P> PinnedSnapshot<P> {
     /// Return the entire visible class bucket, or refuse before probing it.
+    #[inline]
     pub fn group_total<I: GroupIndex>(
         &self,
         owner: EntityRef<I::Owner>,
@@ -39,6 +40,19 @@ impl<P> PinnedSnapshot<P> {
     where
         I::On: WorthEntity,
         P: Declares<Index, I> + Declares<Entity, I::On> + Declares<Entity, I::Owner>,
+    {
+        self.inner.group_total::<I>(owner, bucket)
+    }
+}
+
+impl crate::read::PinnedCore {
+    pub(super) fn group_total<I: GroupIndex>(
+        &self,
+        owner: EntityRef<I::Owner>,
+        bucket: i64,
+    ) -> Result<GroupTotal<I>, Error>
+    where
+        I::On: WorthEntity,
     {
         let pinned = self.pinned()?;
         let (slot, _) = pinned.core.group_slot::<I>()?;

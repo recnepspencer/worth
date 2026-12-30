@@ -15,16 +15,23 @@ pub struct Diagnostics {
     home: std::sync::Weak<crate::home::Core>,
 }
 
-impl<P> crate::Home<P> {
+impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
     /// The home's diagnostic feeds, without retaining the directory writer.
+    #[inline]
     pub fn diagnostics(&self) -> Diagnostics {
+        self.core.diagnostics()
+    }
+}
+
+impl crate::home::Core {
+    fn diagnostics(self: &Arc<Self>) -> Diagnostics {
         Diagnostics {
-            memo: Arc::downgrade(&self.core.memo),
-            graph: self.core.rel.readings(),
-            readings: self.core.readings.clone(),
-            dispatch: self.core.rel.dispatch_meter(),
-            home: Arc::downgrade(&self.core),
-            lowered: self.core.lowered.clone(),
+            memo: Arc::downgrade(&self.memo),
+            graph: self.rel.readings(),
+            readings: self.readings.clone(),
+            dispatch: self.rel.dispatch_meter(),
+            home: Arc::downgrade(self),
+            lowered: self.lowered.clone(),
         }
     }
 }

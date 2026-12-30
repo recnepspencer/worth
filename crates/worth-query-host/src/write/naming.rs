@@ -12,6 +12,7 @@ use crate::Error;
 impl<P, A> Draft<'_, P, A> {
     /// Gives row `id` a persistent name of declared scheme `scheme`, born
     /// from `occurrence` (the stable bytes that identify how it arose).
+    #[inline]
     pub fn name_entity<E: WorthEntity>(
         &mut self,
         id: EntityRef<E>,
@@ -19,18 +20,39 @@ impl<P, A> Draft<'_, P, A> {
         occurrence: &[u8],
     ) -> Result<(EntityName, Birth), Error>
     where
-        P: Declares<Entity, E>,
+        P: worth_query_decl::WorthProgram + Declares<Entity, E>,
         A: Writes<E>,
     {
-        self.visible(id.id())?;
-        let spec = NameSpec::new(self.core.lowered.scheme::<E>(scheme)?, occurrence);
-        let born = self.tx.name_entity(id.id(), &spec)?;
-        self.log.wrote(E::ENTITY.name());
-        Ok(born)
+        self.inner.name_entity::<E>(id, scheme, occurrence)
+    }
+
+    /// Mint a scheme-checked handle, including a name born in this draft.
+    #[inline]
+    pub fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
+        &mut self,
+        row: EntityRef<S::Target>,
+    ) -> Result<worth_query_decl::NamedRef<S>, Error>
+    where
+        P: Declares<Naming, S> + Declares<Entity, S::Target>,
+    {
+        self.inner.named::<S>(row)
+    }
+
+    /// A tracked, owner-scoped release prerequisite, checked again after settlement.
+    #[inline]
+    pub fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+        &mut self,
+        owner: EntityRef<O>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Entity, O>,
+    {
+        self.inner.require_unbroken::<G, O>(owner)
     }
 
     /// Retires a live parent and mints one name per distinct discriminator,
     /// in caller order. Each holder must be live, writable and unnamed.
+    #[inline]
     pub fn split_entity<S, D>(
         &mut self,
         parent: EntityName,
@@ -44,6 +66,43 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
         A: Writes<S::Target>,
     {
+        self.inner.split_entity::<S, D>(parent, role, parts)
+    }
+}
+
+impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
+    /// Applies a naming batch to schemes without typed split rules.
+    #[inline]
+    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
+        self.inner.rename(batch)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn name_entity<E: WorthEntity>(
+        &mut self,
+        id: EntityRef<E>,
+        scheme: &'static str,
+        occurrence: &[u8],
+    ) -> Result<(EntityName, Birth), Error> {
+        self.visible(id.id())?;
+        let spec = NameSpec::new(self.core.lowered.scheme::<E>(scheme)?, occurrence);
+        let born = self.tx.name_entity(id.id(), &spec)?;
+        self.log.wrote(E::ENTITY.name());
+        Ok(born)
+    }
+
+    pub(super) fn split_entity<S, D>(
+        &mut self,
+        parent: EntityName,
+        role: S::Role,
+        parts: &[(D, EntityRef<S::Target>)],
+    ) -> Result<Vec<EntityName>, Error>
+    where
+        S: SplitsWith<D>,
+        S::Target: WorthEntity,
+        D: WorthNameDiscriminator<Role = S::Role>,
+    {
         let scheme = self.core.lowered.typed_scheme::<S>()?;
         let parts: Vec<_> = parts.iter().map(|(value, row)| (value, row.id())).collect();
         let names = self.tx.split_entity(parent, scheme, role.tag(), &parts)?;
@@ -51,21 +110,17 @@ impl<P, A> Draft<'_, P, A> {
         Ok(names)
     }
 
-    /// Applies a naming batch to schemes without typed split rules.
-    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
+    pub(super) fn rename(
+        &mut self,
+        batch: &NamingBatch<OfEntity>,
+    ) -> Result<Vec<Vec<EntityName>>, Error> {
         Ok(self.tx.name(batch)?)
     }
-}
 
-impl<P, A> Draft<'_, P, A> {
-    /// Mint a scheme-checked handle, including a name born in this draft.
-    pub fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
+    fn named<S: worth_query_decl::WorthNamingScheme<Target: WorthEntity>>(
         &mut self,
         row: EntityRef<S::Target>,
-    ) -> Result<worth_query_decl::NamedRef<S>, Error>
-    where
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
-    {
+    ) -> Result<worth_query_decl::NamedRef<S>, Error> {
         use worth_query_decl::FieldType;
         self.visible(row.id())?;
         let scheme = self.core.lowered.typed_scheme::<S>()?;
@@ -75,14 +130,10 @@ impl<P, A> Draft<'_, P, A> {
         )?)
     }
 
-    /// A tracked, owner-scoped release prerequisite, checked again after settlement.
-    pub fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
+    fn require_unbroken<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
         &mut self,
         owner: EntityRef<O>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, O>,
-    {
+    ) -> Result<(), Error> {
         self.visible(owner.id())?;
         self.tx.require_unbroken(
             worth_query_decl::BranchGateDecl::reference::<G>().id(),

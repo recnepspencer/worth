@@ -11,7 +11,7 @@ use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 use worth_relational::{FieldWrites, ReadView, StagedBlobId, Tx};
 use worth_value::Value;
 
-use super::{record::HomeReferences, EditStage, WriteLog};
+use super::{record::HomeReferences, EditStageCore, WriteLog};
 use crate::home::Core;
 use crate::schema::{check_written, AspectWrite, ClassSide, EntityLayout, RowState, Written};
 use crate::Error;
@@ -21,15 +21,20 @@ use crate::Error;
 /// [`Writes`](worth_query_decl::Writes), so an undeclared write does not
 /// compile.
 pub struct Draft<'a, P, A> {
+    pub(crate) inner: DraftCore<'a>,
+    program: PhantomData<fn(P) -> (P, A)>,
+}
+
+pub(crate) struct DraftCore<'a> {
     pub(super) tx: &'a mut Tx,
     pub(super) core: &'a Arc<Core>,
     pub(super) view: &'a ReadView,
     pub(super) scope: ScopeKey,
     pub(super) log: &'a mut WriteLog,
-    program: PhantomData<fn() -> (P, A)>,
 }
 
 impl<'a, P, A> Draft<'a, P, A> {
+    #[inline]
     pub(crate) fn new(
         tx: &'a mut Tx,
         core: &'a Arc<Core>,
@@ -37,51 +42,75 @@ impl<'a, P, A> Draft<'a, P, A> {
         log: &'a mut WriteLog,
     ) -> Self {
         Self {
-            tx,
-            core,
-            view,
-            scope: ScopeKey::DEFAULT,
-            log,
+            inner: DraftCore {
+                tx,
+                core,
+                view,
+                scope: ScopeKey::DEFAULT,
+                log,
+            },
             program: PhantomData,
         }
     }
 
+    /// Reborrow the same transaction and write log with the original action's rights.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&mut self) -> Draft<'_, M, A>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        self.reborrow()
+    }
+
     /// Borrow this transaction through a composed write declaration.
     /// Only the outer action runs and owns admission and effects.
+    #[inline]
     pub fn subaction<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
     where
         A: worth_query_decl::Composes<B>,
     {
+        self.reborrow()
+    }
+
+    #[inline]
+    fn reborrow<M, B>(&mut self) -> Draft<'_, M, B> {
         Draft {
-            tx: self.tx,
-            core: self.core,
-            view: self.view,
-            scope: self.scope,
-            log: self.log,
+            inner: DraftCore {
+                tx: self.inner.tx,
+                core: self.inner.core,
+                view: self.inner.view,
+                scope: self.inner.scope,
+                log: self.inner.log,
+            },
             program: PhantomData,
         }
     }
 
     /// The disclosure scope rows inserted from now on belong to.
+    #[inline]
     pub fn in_scope(&mut self, scope: ScopeKey) -> &mut Self {
-        self.scope = scope;
+        self.inner.scope = scope;
         self
     }
 
     /// Every branch reader can see this summary, even when the changed
     /// rows are hidden. Keep private row contents out of it.
+    #[inline]
     pub fn summary(&mut self, summary: impl Into<String>) -> &mut Self {
-        self.log.summary = Some(summary.into());
+        self.inner.log.summary = Some(summary.into());
         self
     }
 
     /// Commits in undo group `group`: consecutive commits of one group
     /// undo and redo as one step.
+    #[inline]
     pub fn undo_group(&mut self, group: u64) -> &mut Self {
-        self.tx.set_undo_group(group);
+        self.inner.tx.set_undo_group(group);
         self
     }
+}
 
+impl<'a> crate::write::DraftCore<'a> {
     /// Refuses `entity` unless this attempt created it or the writer may
     /// see it on the head the transaction began on or, in a signed merge,
     /// as the source brings it to a head without it; the check joins the
@@ -97,8 +126,8 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
-    pub(super) fn field_stage(&mut self) -> EditStage<'_, P, A> {
-        EditStage::new(
+    pub(super) fn field_stage(&mut self) -> EditStageCore<'_> {
+        EditStageCore::new(
             self.tx.field_writes(),
             self.core,
             self.scope,
@@ -108,7 +137,7 @@ impl<'a, P, A> Draft<'a, P, A> {
     }
 }
 
-impl<P, A> EditStage<'_, P, A> {
+impl crate::write::EditStageCore<'_> {
     fn created(&self, entity: EntityId) -> bool {
         self.log.created.contains(&entity)
             || self
@@ -214,7 +243,7 @@ struct Prepared {
     attachment: Option<(SchemaAspectId, StagedBlobId)>,
 }
 
-impl<P, A> EditStage<'_, P, A> {
+impl crate::write::EditStageCore<'_> {
     /// Writes `entity` from the stored `before` row to `after`, naming the
     /// fields `written`: only the aspects whose value moved. A written `cold`
     /// field, left unread, is compared as stored, never by its bytes.
@@ -257,7 +286,7 @@ impl<P, A> EditStage<'_, P, A> {
         // may read it as the row began, decided through the transaction's
         // disclosure gate.
         let created = entity.is_some_and(|entity| self.created(entity));
-        let EditStage {
+        let EditStageCore {
             tx,
             core,
             log,

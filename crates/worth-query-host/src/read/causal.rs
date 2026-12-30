@@ -36,6 +36,7 @@ fn field_of(core: &Core, table: TableId, aspect: SchemaAspectId) -> Option<Field
 
 impl<P> PinnedSnapshot<P> {
     /// The live name and visible links of a named, disclosed entity.
+    #[inline]
     pub fn lineage_of<E: WorthEntity>(
         &self,
         entity: EntityRef<E>,
@@ -43,13 +44,11 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        let lineage = self
-            .pinned()?
-            .read(|view| Ok(view.lineage_of(entity.id())?))?;
-        Ok(lineage.map(|lineage| lineage.of(entity)))
+        self.inner.lineage_of::<E>(entity)
     }
 
     /// The declared fields a derived or evaluated value depends on.
+    #[inline]
     pub fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         entity: EntityRef<E>,
@@ -59,6 +58,53 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
+        self.inner.why_derived::<E, T, I>(entity, field, budget)
+    }
+
+    /// Disclosed downstream fields and the static rules reading them or
+    /// the requested field.
+    #[inline]
+    pub fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
+        entity: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+        budget: CausalBudget,
+    ) -> Result<ImpactReport<FieldId>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner.impact::<E, T, I>(entity, field, budget)
+    }
+
+    /// One report per seed, including duplicates, in caller order. Each
+    /// seed has its own budget, as in a single call to [Self::impact].
+    #[inline]
+    pub fn impact_many(
+        &self,
+        seeds: &[(worth_id::EntityId, FieldId)],
+        budget: CausalBudget,
+    ) -> Result<Vec<ImpactReport<FieldId>>, Error> {
+        self.inner.impact_many(seeds, budget)
+    }
+}
+
+impl crate::read::PinnedCore {
+    pub(super) fn lineage_of<E: WorthEntity>(
+        &self,
+        entity: EntityRef<E>,
+    ) -> Result<Option<EntityLineage<EntityRef<E>>>, Error> {
+        let lineage = self
+            .pinned()?
+            .read(|view| Ok(view.lineage_of(entity.id())?))?;
+        Ok(lineage.map(|lineage| lineage.of(entity)))
+    }
+
+    pub(super) fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+        &self,
+        entity: EntityRef<E>,
+        field: FieldRef<E, T, I>,
+        budget: CausalBudget,
+    ) -> Result<Option<DerivedCauseTree<FieldId>>, Error> {
         let core = &self.pinned()?.core;
         // Admission follows stored formula text to rule out cycles.
         // Only reads of evaluated values are edges of the value chain.
@@ -77,25 +123,18 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Disclosed downstream fields and the static rules reading them or
-    /// the requested field.
-    pub fn impact<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn impact<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
         budget: CausalBudget,
-    ) -> Result<ImpactReport<FieldId>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    ) -> Result<ImpactReport<FieldId>, Error> {
         self.impact_many(&[(entity.id(), field.id())], budget)?
             .pop()
             .ok_or_else(|| worth_relational::Error::Corrupt("missing impact").into())
     }
 
-    /// One report per seed, including duplicates, in caller order. Each
-    /// seed has its own budget, as in a single call to [Self::impact].
-    pub fn impact_many(
+    pub(super) fn impact_many(
         &self,
         seeds: &[(worth_id::EntityId, FieldId)],
         budget: CausalBudget,

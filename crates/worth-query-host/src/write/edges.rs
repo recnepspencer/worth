@@ -29,14 +29,13 @@ fn free_standing<E: WorthEntity>(core: &Core) -> Result<&EntityLayout, Error> {
 
 impl<P, A> EditStage<'_, P, A> {
     /// Inserts `row` as a new entity.
+    #[inline]
     pub fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error>
     where
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
-        let layout = free_standing::<E>(self.core)?;
-        let entity = self.create(layout, row.into_slots()?, None)?;
-        Ok(EntityRef::new(entity)?)
+        self.inner.insert::<E>(row)
     }
 
     /// Inserts `row` as the entity `key` names in the draft's scope,
@@ -47,6 +46,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// [`Error::NotFound`] where it does not), and a writer refused the
     /// scope is refused before the key is looked up. Rows disclosed with
     /// an owner are created under it, never by a key.
+    #[inline]
     pub fn insert_keyed<E: WorthEntity>(
         &mut self,
         key: &[u8],
@@ -56,6 +56,79 @@ impl<P, A> EditStage<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
+        self.inner.insert_keyed::<E>(key, row)
+    }
+
+    /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
+    /// its owned key is unique under the parent.
+    #[inline]
+    pub fn insert_owned<E: WorthOwned>(
+        &mut self,
+        parent: EntityRef<E::Parent>,
+        row: E,
+    ) -> Result<EntityRef<E>, Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.insert_owned::<E>(parent, row)
+    }
+
+    /// Deletes row `id`, applying every relation's delete rule.
+    #[inline]
+    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
+    where
+        P: Declares<Entity, E>,
+        A: Writes<E>,
+    {
+        self.inner.delete::<E>(id)
+    }
+
+    /// Adds the `R` edge `from` → `to`. Refused for an identifiable
+    /// relation, whose edges are written through their rows
+    /// ([`super::Draft::relate_identified`]).
+    #[inline]
+    pub fn relate<R: UnboundRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Relation, R>,
+        A: Writes<R>,
+    {
+        self.inner.relate::<R>(from, to)
+    }
+
+    /// Removes the `R` edge `from` → `to`. Refused for an identifiable
+    /// relation, whose edges leave with their rows
+    /// ([`super::Draft::unrelate_identified`]).
+    #[inline]
+    pub fn unrelate<R: UnboundRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        to: EntityRef<R::To>,
+    ) -> Result<(), Error>
+    where
+        P: Declares<Relation, R>,
+        A: Writes<R>,
+    {
+        self.inner.unrelate::<R>(from, to)
+    }
+}
+
+impl crate::write::EditStageCore<'_> {
+    pub(super) fn insert<E: WorthEntity>(&mut self, row: E) -> Result<EntityRef<E>, Error> {
+        let layout = free_standing::<E>(self.core)?;
+        let entity = self.create(layout, row.into_slots()?, None)?;
+        Ok(EntityRef::new(entity)?)
+    }
+
+    pub(super) fn insert_keyed<E: WorthEntity>(
+        &mut self,
+        key: &[u8],
+        row: E,
+    ) -> Result<EntityRef<E>, Error> {
         free_standing::<E>(self.core)?;
         self.place(row, Placement::ByKey(key))
     }
@@ -71,17 +144,11 @@ impl<P, A> EditStage<'_, P, A> {
         Ok(EntityRef::new(entity)?)
     }
 
-    /// Inserts `row` owned by `parent`: deleting the parent deletes it, and
-    /// its owned key is unique under the parent.
-    pub fn insert_owned<E: WorthOwned>(
+    pub(super) fn insert_owned<E: WorthOwned>(
         &mut self,
         parent: EntityRef<E::Parent>,
         row: E,
-    ) -> Result<EntityRef<E>, Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    ) -> Result<EntityRef<E>, Error> {
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
         let owner = layout.owner.ok_or(Error::unsupported(
@@ -93,49 +160,31 @@ impl<P, A> EditStage<'_, P, A> {
         Ok(EntityRef::new(entity)?)
     }
 
-    /// Deletes row `id`, applying every relation's delete rule.
-    pub fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: Writes<E>,
-    {
+    pub(super) fn delete<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<(), Error> {
         self.visible(id.id())?;
         self.tx.delete(id.id())?;
         self.log.wrote.insert((E::ROW_NAME, None));
         Ok(())
     }
 
-    /// Adds the `R` edge `from` → `to`. Refused for an identifiable
-    /// relation, whose edges are written through their rows
-    /// ([`super::Draft::relate_identified`]).
-    pub fn relate<R: UnboundRelation>(
+    pub(super) fn relate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Relation, R>,
-        A: Writes<R>,
-    {
+    ) -> Result<(), Error> {
         let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
         Ok(self.tx.relate(relation, from.id(), to.id())?)
     }
 
-    /// Removes the `R` edge `from` → `to`. Refused for an identifiable
-    /// relation, whose edges leave with their rows
-    /// ([`super::Draft::unrelate_identified`]).
-    pub fn unrelate<R: UnboundRelation>(
+    pub(super) fn unrelate<R: UnboundRelation>(
         &mut self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Relation, R>,
-        A: Writes<R>,
-    {
+    ) -> Result<(), Error> {
         let relation = self.anonymous_edge::<R>((from.id(), to.id()))?;
         Ok(self.tx.unrelate(relation, from.id(), to.id())?)
     }
+
     /// The kind of `R`, an edge keyed by its endpoints alone, both of
     /// which the writer must see.
     fn anonymous_edge<R: UnboundRelation>(

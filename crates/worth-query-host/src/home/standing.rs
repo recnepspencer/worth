@@ -121,6 +121,15 @@ impl Standing {
         }
     }
 
+    /// The original standing already prevents retirement. Preserve the
+    /// gesture bit even when its branch has since been cancelled.
+    pub(crate) fn duplicate(&self) -> Self {
+        let mut other = Self::on(&self.core, self.branch);
+        other.gesture = self.gesture;
+        other.purpose = self.purpose;
+        other
+    }
+
     pub(crate) fn branch(&self) -> BranchId {
         self.branch
     }

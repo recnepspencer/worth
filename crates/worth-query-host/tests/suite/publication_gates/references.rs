@@ -52,7 +52,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     let (s, w) = drawing(&home);
     let (one, two, first, second, study, simulation) = edit(&s, |d| {
         d.delete(w.datum)?;
-        let target = d.named::<Faces>(w.root)?;
+        let target = d.part::<Geometry>().named::<Faces>(w.root)?;
         let simulation = d.insert(Model { revision: 3 })?;
         let study = d.insert(
             NewStudy {
@@ -100,7 +100,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         let ids = [first.id()];
         let reading = Reading::for_rows(b"first", &ids).with_dynamic_reads();
         home.produce_persisted::<Inspect>(&pin, reading, |r| {
-            Ok(match r.picked(first, Usage::TARGET)? {
+            Ok(match r.part::<Geometry>().picked(first, Usage::TARGET)? {
                 Picked::Holder(id) if id == w.root => 1,
                 Picked::Choose(pieces) if pieces.len() == 2 => 2,
                 Picked::Holder(id) if id == w.left => 3,
@@ -142,7 +142,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         ))
         .unwrap();
     assert!(edit(&s, |d| d.set(w.model, Model::REVISION, 9)).is_err());
-    let pin = s.pin().unwrap();
+    let pin = s.pin().unwrap().part::<Geometry>();
     for (owner, row) in [(one, first), (two, second)] {
         let broken = pin.broken_references::<Resolve, _>(owner).unwrap();
         assert_eq!(broken.len(), 1);
@@ -150,10 +150,12 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         assert_eq!(broken[0].field, "target");
         assert_eq!(broken[0].standing, NameStanding::Choose);
         assert_eq!(
-            edit(&s, |d| d.require_unbroken::<Resolve, _>(owner))
-                .unwrap_err()
-                .spec()
-                .gate_subject,
+            edit(&s, |d| d
+                .part::<Geometry>()
+                .require_unbroken::<Resolve, _>(owner))
+            .unwrap_err()
+            .spec()
+            .gate_subject,
             Some(row.id())
         );
     }
@@ -174,6 +176,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         None,
         |d| d.set(first, Usage::TARGET, left),
         |_, v| {
+            let v = v.part::<Geometry>();
             assert!(matches!(v.picked(first,Usage::TARGET)?,Picked::Holder(id) if id == w.left));
             assert!(v.broken_references::<Resolve, _>(one)?.is_empty());
             assert_eq!(v.broken_references::<Resolve, _>(two)?.len(), 1);

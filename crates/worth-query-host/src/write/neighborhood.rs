@@ -12,6 +12,7 @@ use crate::{DisclosedEntity, Error, Walk};
 impl<P, A> EditView<'_, P, A> {
     /// Probe a declared index on the accepted prefix. Empty predicates
     /// are tracked too. Only visible hits may spend the caller's allowance.
+    #[inline]
     pub fn probe<I: WorthIndex>(
         &mut self,
         probe: &crate::IndexProbe,
@@ -20,10 +21,11 @@ impl<P, A> EditView<'_, P, A> {
         P: Declares<Index, I>,
         I::On: WorthEntity,
     {
-        self.select::<I>(None, probe)
+        self.inner.probe::<I>(probe)
     }
 
     /// Probe just one parent's index partition, including a newly created parent.
+    #[inline]
     pub fn probe_owned<I: WorthIndex>(
         &mut self,
         owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
@@ -31,6 +33,82 @@ impl<P, A> EditView<'_, P, A> {
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
+        I::On: worth_query_decl::WorthOwned,
+    {
+        self.inner.probe_owned::<I>(owner, probe)
+    }
+
+    /// At most `limit` visible outgoing neighbors, in entity order.
+    /// Check [`Walk::truncated`] before treating this as the whole adjacency.
+    #[inline]
+    pub fn neighbors<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        limit: usize,
+    ) -> Result<Walk<R::To>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors::<R>(from, limit)
+    }
+
+    /// Outgoing neighbors and their fields as they stood when the attempt opened.
+    #[inline]
+    pub fn neighbors_before<R: WorthRelation>(
+        &mut self,
+        from: EntityRef<R::From>,
+        limit: usize,
+    ) -> Result<Walk<R::To>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_before::<R>(from, limit)
+    }
+
+    /// Incoming neighbors and their fields on the opening basis.
+    #[inline]
+    pub fn neighbors_in_before<R: WorthRelation>(
+        &mut self,
+        to: EntityRef<R::To>,
+        limit: usize,
+    ) -> Result<Walk<R::From>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_in_before::<R>(to, limit)
+    }
+
+    /// Incoming neighbors under the same bound and opening authority.
+    #[inline]
+    pub fn neighbors_in<R: WorthRelation>(
+        &mut self,
+        to: EntityRef<R::To>,
+        limit: usize,
+    ) -> Result<Walk<R::From>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_in::<R>(to, limit)
+    }
+}
+
+impl crate::write::EditViewCore<'_> {
+    pub(super) fn probe<I: WorthIndex>(
+        &mut self,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
+        I::On: WorthEntity,
+    {
+        self.select::<I>(None, probe)
+    }
+
+    pub(super) fn probe_owned<I: WorthIndex>(
+        &mut self,
+        owner: EntityRef<<I::On as worth_query_decl::WorthOwned>::Parent>,
+        probe: &crate::IndexProbe,
+    ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
+    where
         I::On: worth_query_decl::WorthOwned,
     {
         self.select::<I>(Some(owner.id()), probe)
@@ -70,52 +148,35 @@ impl<P, A> EditView<'_, P, A> {
         Ok(hits)
     }
 
-    /// At most `limit` visible outgoing neighbors, in entity order.
-    /// Check [`Walk::truncated`] before treating this as the whole adjacency.
-    pub fn neighbors<R: WorthRelation>(
+    pub(super) fn neighbors<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
         limit: usize,
-    ) -> Result<Walk<R::To>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Walk<R::To>, Error> {
         self.adjacent::<R, _>(from.id(), EdgeDirection::Out, limit)
     }
 
-    /// Outgoing neighbors and their fields as they stood when the attempt opened.
-    pub fn neighbors_before<R: WorthRelation>(
+    pub(super) fn neighbors_before<R: WorthRelation>(
         &mut self,
         from: EntityRef<R::From>,
         limit: usize,
-    ) -> Result<Walk<R::To>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Walk<R::To>, Error> {
         self.before()?.neighbors::<R>(from, limit)
     }
 
-    /// Incoming neighbors and their fields on the opening basis.
-    pub fn neighbors_in_before<R: WorthRelation>(
+    pub(super) fn neighbors_in_before<R: WorthRelation>(
         &mut self,
         to: EntityRef<R::To>,
         limit: usize,
-    ) -> Result<Walk<R::From>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Walk<R::From>, Error> {
         self.before()?.neighbors_in::<R>(to, limit)
     }
 
-    /// Incoming neighbors under the same bound and opening authority.
-    pub fn neighbors_in<R: WorthRelation>(
+    pub(super) fn neighbors_in<R: WorthRelation>(
         &mut self,
         to: EntityRef<R::To>,
         limit: usize,
-    ) -> Result<Walk<R::From>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Walk<R::From>, Error> {
         self.adjacent::<R, _>(to.id(), EdgeDirection::In, limit)
     }
 
@@ -161,6 +222,7 @@ impl<P, A> EditView<'_, P, A> {
 impl<P, A> super::Draft<'_, P, A> {
     /// Read this action's current edges, before rank repair.
     #[must_use = "an incomplete traversal cannot establish absence"]
+    #[inline]
     pub fn reaches<R: worth_query_decl::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
@@ -169,6 +231,16 @@ impl<P, A> super::Draft<'_, P, A> {
     where
         P: Declares<worth_query_decl::Reach, R>,
     {
+        self.inner.reaches::<R>(from, to)
+    }
+}
+
+impl super::DraftCore<'_> {
+    fn reaches<R: worth_query_decl::WorthReach>(
+        &mut self,
+        from: EntityRef<R::Over>,
+        to: EntityRef<R::Over>,
+    ) -> Result<bool, Error> {
         let plan = crate::schema::reach::<R>(self.core.program.parts().reaches)?;
         Ok(self.tx.reaches(&plan, from.id(), to.id())?)
     }

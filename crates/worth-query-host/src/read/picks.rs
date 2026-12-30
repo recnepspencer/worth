@@ -57,6 +57,7 @@ pub struct BrokenPick {
 
 impl<P> PinnedSnapshot<P> {
     /// Mint from a disclosed live holder of this exact scheme.
+    #[inline]
     pub fn named<S: WorthNamingScheme<Target: WorthEntity>>(
         &self,
         row: EntityRef<S::Target>,
@@ -64,6 +65,41 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
+        self.inner.named::<S>(row)
+    }
+
+    /// Resolve a required or optional pick. A withheld answer never clears.
+    #[inline]
+    pub fn picked<E: WorthEntity, F: NameField, const I: u16>(
+        &self,
+        row: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+    ) -> Result<Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
+    where
+        P: Declares<Entity, E>,
+        <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
+    {
+        self.inner.picked(row, field)
+    }
+
+    /// Visible failing obligations belonging to the holder's class.
+    #[inline]
+    pub fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
+        &self,
+        owner: EntityRef<O>,
+    ) -> Result<Vec<BrokenPick>, Error>
+    where
+        P: Declares<Entity, O>,
+    {
+        self.inner.broken_references::<G, O>(owner)
+    }
+}
+
+impl super::PinnedCore {
+    pub(super) fn named<S: WorthNamingScheme<Target: WorthEntity>>(
+        &self,
+        row: EntityRef<S::Target>,
+    ) -> Result<NamedRef<S>, Error> {
         let pin = self.pinned()?;
         let scheme = pin.core.lowered.typed_scheme::<S>()?;
         pin.read(|view| {
@@ -73,14 +109,12 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Resolve a required or optional pick. A withheld answer never clears.
-    pub fn picked<E: WorthEntity, F: NameField, const I: u16>(
+    pub(super) fn picked<E: WorthEntity, F: NameField, const I: u16>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,
     ) -> Result<Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
     where
-        P: Declares<Entity, E>,
         <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
     {
         let pin = self.pinned()?;
@@ -161,14 +195,10 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// Visible failing obligations belonging to the holder's class.
-    pub fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
+    pub(super) fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
         &self,
         owner: EntityRef<O>,
-    ) -> Result<Vec<BrokenPick>, Error>
-    where
-        P: Declares<Entity, O>,
-    {
+    ) -> Result<Vec<BrokenPick>, Error> {
         let pin = self.pinned()?;
         pin.read(|view| {
             let mut result = Vec::new();

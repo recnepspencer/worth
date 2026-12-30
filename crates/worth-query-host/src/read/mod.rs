@@ -48,24 +48,189 @@ use crate::{Error, Timestamp};
 /// authority as it stands at each read, so a revocation reaches a
 /// snapshot taken before it. `Send + Sync + Clone`, for parallel readers.
 pub struct PinnedSnapshot<P> {
+    pub(crate) inner: PinnedCore,
+    program: PhantomData<fn(P) -> P>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PinnedCore {
     pinned: Arc<Pinned>,
     /// Refusals in the job piece executing this demand.
     refusals: Option<Refusals>,
-    program: PhantomData<fn() -> P>,
 }
 
 impl<P> Clone for PinnedSnapshot<P> {
+    #[inline]
     fn clone(&self) -> Self {
         Self {
-            pinned: self.pinned.clone(),
-            refusals: self.refusals.clone(),
+            inner: self.inner.clone(),
             program: PhantomData,
         }
     }
 }
 
 impl<P> PinnedSnapshot<P> {
+    /// Read the same commit under the same disclosure and job fences.
+    #[inline]
+    pub fn part<M: worth_query_decl::WorthPart>(&self) -> PinnedSnapshot<M>
+    where
+        P: worth_query_decl::Contains<M>,
+    {
+        PinnedSnapshot::from_inner(self.inner.clone())
+    }
+
+    #[inline]
+    pub(crate) fn from_inner(inner: PinnedCore) -> Self {
+        Self {
+            inner,
+            program: PhantomData,
+        }
+    }
     /// Pins `branch`'s head as `principal` observes it.
+    #[inline]
+    pub(crate) fn head(
+        core: &Arc<Core>,
+        branch: BranchId,
+        reader: impl Into<Reader>,
+    ) -> Result<Self, Error> {
+        crate::read::PinnedCore::head(core, branch, reader).map(Self::from_inner)
+    }
+
+    /// Pins `commit` of `branch`'s history.
+    #[inline]
+    pub(crate) fn at(
+        core: &Arc<Core>,
+        branch: BranchId,
+        reader: impl Into<Reader>,
+        commit: CommitId,
+    ) -> Result<Self, Error> {
+        crate::read::PinnedCore::at(core, branch, reader, commit).map(Self::from_inner)
+    }
+
+    #[inline]
+    pub(crate) fn from_view(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
+        Self::from_inner(crate::read::PinnedCore::from_view(core, disclosed, reader))
+    }
+
+    /// The same snapshot, read by the job running under `work`.
+    #[inline]
+    pub(crate) fn read_under(&self, work: &Work) -> Self {
+        Self::from_inner(self.inner.read_under(work))
+    }
+
+    /// Pins the settled head of a previewed commit, never published, its
+    /// blobs read through the preview's in-memory overlay. What it computes
+    /// is kept for the landing once [`Self::release_preview`] releases it.
+    #[inline]
+    pub(crate) fn previewed(
+        (core, blobs): (&Arc<Core>, BlobStore),
+        disclosed: Fenced,
+        reader: Reader,
+    ) -> Self {
+        Self::from_inner(crate::read::PinnedCore::previewed(
+            (core, blobs),
+            disclosed,
+            reader,
+        ))
+    }
+
+    /// Lend a movement's settled head and release its observations together.
+    #[inline]
+    pub(crate) fn inspect_preview<R>(
+        core: &Arc<Core>,
+        preview: &CommitPreview,
+        reader: Reader,
+        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
+    ) -> Result<R, Error> {
+        let view = core.preview_view(preview, reader)?;
+        let snapshot = Self::previewed((core, preview.blobs().clone()), view, reader);
+        let answer = inspect(&PreviewSnapshot::lend(&snapshot));
+        snapshot.release_preview(preview, None, answer)
+    }
+
+    /// Pins one published side of a revert, for a comparison to read.
+    #[inline]
+    pub(crate) fn side(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
+        Self::from_inner(crate::read::PinnedCore::side(core, disclosed, reader))
+    }
+
+    /// What a read of this snapshot reads through: the one door of every
+    /// read, refused inside a producer that was not handed the snapshot.
+    #[inline]
+    pub(crate) fn pinned(&self) -> Result<&Pinned, Error> {
+        self.inner.pinned()
+    }
+
+    /// Release the settled observation and any other branches consulted by
+    /// differences together, including when inspection returned a refusal.
+    #[inline]
+    pub(crate) fn release_preview<T>(
+        &self,
+        preview: &CommitPreview,
+        deadline: Option<Timestamp>,
+        answer: Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.inner.release_preview::<T>(preview, deadline, answer)
+    }
+
+    #[inline]
+    pub fn branch(&self) -> BranchId {
+        self.inner.branch()
+    }
+
+    /// The commit this snapshot shows.
+    #[inline]
+    pub fn commit(&self) -> CommitId {
+        self.inner.commit()
+    }
+
+    /// The principal this snapshot discloses to.
+    #[inline]
+    pub fn principal(&self) -> EntityId {
+        self.inner.principal()
+    }
+
+    /// The purpose this snapshot was disclosed for, if any.
+    #[inline]
+    pub fn purpose(&self) -> Option<PurposeId> {
+        self.inner.purpose()
+    }
+
+    /// Whether current governance guarantees Read on every row of this
+    /// branch and ReadSensitive on every sensitive field, without probing
+    /// any domain data. Even a deny on an absent entity prevents certification.
+    /// This neither authorizes secret reveal nor grants custom capabilities.
+    /// As for other historical reads, a revocation reaches an existing pin.
+    #[inline]
+    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+        self.inner.has_unrestricted_read_disclosure()
+    }
+
+    /// The principal's disclosure posture on this snapshot's branch now:
+    /// what decides what it may see, never the data it reads. Unrelated
+    /// commits leave it byte-identical; a grant, a revocation or a window
+    /// opening or lapsing moves it at once. Under a policy that inherits
+    /// or withholds through relation edges, the edges decide too, so it
+    /// names the commit that last moved one on the branch: moving an edge
+    /// rotates it, and an ordinary data commit does not.
+    /// Two principals with the same authority share it only when they are
+    /// the same principal on the same branch. Caches keyed by it (with
+    /// what they read) never leak across audiences or across a revocation.
+    #[inline]
+    pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
+        self.inner.disclosure_fingerprint()
+    }
+
+    /// How many rows reads through this snapshot disclosed to its
+    /// principal so far: rows it may not see never count, so the count
+    /// tells nothing about them.
+    #[inline]
+    pub fn rows_projected(&self) -> u64 {
+        self.inner.rows_projected()
+    }
+}
+
+impl crate::read::PinnedCore {
     pub(crate) fn head(
         core: &Arc<Core>,
         branch: BranchId,
@@ -77,7 +242,6 @@ impl<P> PinnedSnapshot<P> {
         Ok(Self::from_view(core, fenced, reader))
     }
 
-    /// Pins `commit` of `branch`'s history.
     pub(crate) fn at(
         core: &Arc<Core>,
         branch: BranchId,
@@ -94,11 +258,9 @@ impl<P> PinnedSnapshot<P> {
         Self {
             pinned: Arc::new(Pinned::new(core.clone(), disclosed, reader)),
             refusals: None,
-            program: PhantomData,
         }
     }
 
-    /// The same snapshot, read by the job running under `work`.
     pub(crate) fn read_under(&self, work: &Work) -> Self {
         Self {
             refusals: Some(work.refusals()),
@@ -106,9 +268,6 @@ impl<P> PinnedSnapshot<P> {
         }
     }
 
-    /// Pins the settled head of a previewed commit, never published, its
-    /// blobs read through the preview's in-memory overlay. What it computes
-    /// is kept for the landing once [`Self::release_preview`] releases it.
     pub(crate) fn previewed(
         (core, blobs): (&Arc<Core>, BlobStore),
         disclosed: Fenced,
@@ -117,41 +276,21 @@ impl<P> PinnedSnapshot<P> {
         Self {
             pinned: Arc::new(Pinned::previewed((core.clone(), blobs), disclosed, reader)),
             refusals: None,
-            program: PhantomData,
         }
     }
 
-    /// Lend a movement's settled head and release its observations together.
-    pub(crate) fn inspect_preview<R>(
-        core: &Arc<Core>,
-        preview: &CommitPreview,
-        reader: Reader,
-        inspect: impl FnOnce(&PreviewSnapshot<'_, P>) -> Result<R, Error>,
-    ) -> Result<R, Error> {
-        let view = core.preview_view(preview, reader)?;
-        let snapshot = Self::previewed((core, preview.blobs().clone()), view, reader);
-        let answer = inspect(&PreviewSnapshot::lend(&snapshot));
-        snapshot.release_preview(preview, None, answer)
-    }
-
-    /// Pins one published side of a revert, for a comparison to read.
     pub(crate) fn side(core: &Arc<Core>, disclosed: Fenced, reader: Reader) -> Self {
         Self {
             pinned: Arc::new(Pinned::in_attempt(core.clone(), disclosed, reader)),
             refusals: None,
-            program: PhantomData,
         }
     }
 
-    /// What a read of this snapshot reads through: the one door of every
-    /// read, refused inside a producer that was not handed the snapshot.
     pub(crate) fn pinned(&self) -> Result<&Pinned, Error> {
         self.pinned.check_read()?;
         Ok(&self.pinned)
     }
 
-    /// Release the settled observation and any other branches consulted by
-    /// differences together, including when inspection returned a refusal.
     pub(crate) fn release_preview<T>(
         &self,
         preview: &CommitPreview,
@@ -172,31 +311,23 @@ impl<P> PinnedSnapshot<P> {
         released
     }
 
-    pub fn branch(&self) -> BranchId {
+    pub(crate) fn branch(&self) -> BranchId {
         self.pinned.branch()
     }
 
-    /// The commit this snapshot shows.
-    pub fn commit(&self) -> CommitId {
+    pub(crate) fn commit(&self) -> CommitId {
         self.pinned.commit()
     }
 
-    /// The principal this snapshot discloses to.
-    pub fn principal(&self) -> EntityId {
+    pub(crate) fn principal(&self) -> EntityId {
         self.pinned.reader.principal()
     }
 
-    /// The purpose this snapshot was disclosed for, if any.
-    pub fn purpose(&self) -> Option<PurposeId> {
+    pub(crate) fn purpose(&self) -> Option<PurposeId> {
         self.pinned.reader.purpose()
     }
 
-    /// Whether current governance guarantees Read on every row of this
-    /// branch and ReadSensitive on every sensitive field, without probing
-    /// any domain data. Even a deny on an absent entity prevents certification.
-    /// This neither authorizes secret reveal nor grants custom capabilities.
-    /// As for other historical reads, a revocation reaches an existing pin.
-    pub fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
+    pub(super) fn has_unrestricted_read_disclosure(&self) -> Result<bool, Error> {
         Self::unrestricted_read(&self.pinned()?.core, self.branch(), self.pinned()?.reader)
     }
 
@@ -221,24 +352,11 @@ impl<P> PinnedSnapshot<P> {
         })
     }
 
-    /// The principal's disclosure posture on this snapshot's branch now:
-    /// what decides what it may see, never the data it reads. Unrelated
-    /// commits leave it byte-identical; a grant, a revocation or a window
-    /// opening or lapsing moves it at once. Under a policy that inherits
-    /// or withholds through relation edges, the edges decide too, so it
-    /// names the commit that last moved one on the branch: moving an edge
-    /// rotates it, and an ordinary data commit does not.
-    /// Two principals with the same authority share it only when they are
-    /// the same principal on the same branch. Caches keyed by it (with
-    /// what they read) never leak across audiences or across a revocation.
-    pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
+    pub(super) fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
         self.pinned()?.posture()
     }
 
-    /// How many rows reads through this snapshot disclosed to its
-    /// principal so far: rows it may not see never count, so the count
-    /// tells nothing about them.
-    pub fn rows_projected(&self) -> u64 {
+    pub(super) fn rows_projected(&self) -> u64 {
         self.pinned.rows_disclosed()
     }
 }

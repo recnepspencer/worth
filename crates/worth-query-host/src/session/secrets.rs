@@ -50,6 +50,7 @@ impl<'s, P> SessionSecrets<'s, P> {
     /// a fresh `proof` issued for [`reveal_intent`]. A row the principal
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
+    #[inline]
     pub fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
@@ -61,7 +62,20 @@ impl<'s, P> SessionSecrets<'s, P> {
     where
         P: Declares<Entity, E>,
     {
-        secret_binding(&self.session.core, id, field.index(), kms)?;
+        self.session.inner.reveal(id, field, proof, keys, kms)
+    }
+}
+
+impl super::SessionCore {
+    fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, S, I>,
+        proof: &FreshAuthProof,
+        keys: &dyn KeyProvider,
+        kms: &KmsScope,
+    ) -> Result<RevealedSecret<S::Plain>, Error> {
+        secret_binding(&self.core, id, field.index(), kms)?;
         let cell = Cell {
             entity: id.id(),
             aspect_name: E::ROW_NAME,
@@ -69,15 +83,15 @@ impl<'s, P> SessionSecrets<'s, P> {
             field_name: field.name(),
             intent: reveal_intent(id, field),
         };
-        let core = &self.session.core;
+        let core = &self.core;
         core.require_open()?;
         // The step-up is decided, and its proof spent, through the view
         // taken before the spend; the plaintext is released through the
         // one taken after it, to the proof's deadline.
-        let decided = self.session.pin()?.pinned()?.view()?;
+        let decided = self.pin()?.pinned()?.view()?;
         core.release_after(ReleaseFence::Views(&[&*decided]), None, || {
             let (deadline, spend) = self.spend_for(&decided, &cell, proof)?;
-            let view = self.session.pin()?.pinned()?.view()?;
+            let view = self.pin()?.pinned()?.view()?;
             core.release_after(ReleaseFence::Views(&[&*view]), deadline, || {
                 let authorized = self.authorize(&view, (&cell, kms), spend)?;
                 Ok(ReadView::reveal_field(authorized, keys)?)
@@ -93,7 +107,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         (cell, kms): (&Cell, &'k KmsScope),
         spend: FreshAuthSpend,
     ) -> Result<RevealAuthorization<'v, 'k>, Error> {
-        let lowered = &self.session.core.lowered;
+        let lowered = &self.core.lowered;
         let (aspect, field) = lowered.field_cell(cell.entity.table(), cell.field)?;
         let request = RevealRequest {
             entity: cell.entity,
@@ -122,7 +136,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         cell: &Cell,
         proof: &FreshAuthProof,
     ) -> Result<(Option<Timestamp>, FreshAuthSpend), Error> {
-        let core = &self.session.core;
+        let core = &self.core;
         let refused = Error::StepUpRequired(cell.entity);
         let policy = core.config.engine.authentication().ok_or(refused)?;
         core.require_live(view.branch())?;
@@ -139,7 +153,7 @@ impl<'s, P> SessionSecrets<'s, P> {
         if admission.spends().is_none() {
             return Err(Error::StepUpRequired(cell.entity));
         }
-        let principal = self.session.principal();
+        let principal = self.principal();
         let deadline = admission
             .deadline(principal, cell.intent)
             .map_err(worth_authz::Error::from)?;

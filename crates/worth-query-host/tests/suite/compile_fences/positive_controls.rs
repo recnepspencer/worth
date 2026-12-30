@@ -24,6 +24,29 @@ use worth_query_host::{
 use worth_store::{Durability, Store, StoreConfig};
 
 #[test]
+fn whole_program_operations_accept_a_program_and_branch_reads_need_no_bound() {
+    fn review<P: WorthProgram>(
+        session: &Session<P>,
+        commit: worth_query_host::CommitId,
+        proposal: &worth_query_host::ApprovalProposal,
+    ) -> Result<(), Error> {
+        let branches = session.branches();
+        branches.cherry_pick(commit)?;
+        branches.revert_commit(commit)?;
+        branches.reapply_undone_merge(commit)?;
+        branches.approve(proposal)?;
+        Ok(())
+    }
+
+    fn lookup<P>(session: &Session<P>) -> Result<(), Error> {
+        session.branches().lookup("fork")?;
+        Ok(())
+    }
+
+    let _ = (review::<draft_group_read::Bank>, lookup::<()>);
+}
+
+#[test]
 fn positive_controls_compile_for_backup_and_job_doors() {
     fn export_audit(
         custody: &Coverage<'_>,
@@ -95,7 +118,7 @@ fn positive_controls_compile_for_publication_schedule_and_effect_doors() {
         let _ = (receipt.stamp(), action.stamp(), send.pin(), probe.pin());
     }
 
-    fn change_schedule_posture<P>(home: &Home<P>) -> Result<Receipt, Error> {
+    fn change_schedule_posture<P: WorthProgram>(home: &Home<P>) -> Result<Receipt, Error> {
         let _: SchedulePosture = home.schedule_posture()?;
         home.set_schedule_posture(SchedulePosture::Running)
     }
@@ -318,7 +341,7 @@ mod image_puller_door {
         }
     }
 
-    pub fn drive<P>(home: &Home<P>, driver: ImagePuller) -> Result<(), Error> {
+    pub fn drive<P: WorthProgram>(home: &Home<P>, driver: ImagePuller) -> Result<(), Error> {
         home.effects().drive_effects(&driver, 8)?;
         Ok(())
     }

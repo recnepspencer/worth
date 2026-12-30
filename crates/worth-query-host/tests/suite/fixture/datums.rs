@@ -138,10 +138,16 @@ impl WorthBranchPolicy for Release {
 #[worth(branch = "main", policy = Release)]
 pub struct Main;
 
+worth_query_decl::worth_part! {
+    pub struct Geometry;
+    entities: [Model, Face, Datum, Anchor, Usage], relations: [Uses],
+    producers: [Inspect], queries: [Usages], naming: [Faces, Edges],
+}
+
 worth_program! {
     pub struct Picks;
-    name: "pick", entities: [Model, Face, Datum, Anchor, Usage, Study], relations: [Uses, StudiesPart], producers: [Inspect], actions: [Edit],
-    queries: [Usages], naming: [Faces, Edges], branches: [Main], policies: [Release, StudyRelease],
+    name: "pick", parts: [Geometry], entities: [Study], relations: [StudiesPart],
+    actions: [Edit], branches: [Main], policies: [Release, StudyRelease],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

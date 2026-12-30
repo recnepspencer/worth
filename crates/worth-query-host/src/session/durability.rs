@@ -14,37 +14,50 @@ impl<P> SessionBranches<'_, P> {
     /// learned that class by entering, and it answers alike until it
     /// switches away, whether the gesture is open, discarded or closed to it.
     pub fn is_speculative(&self, branch: BranchId) -> Result<bool, Error> {
-        let (selected, on_gesture) = self.session.selected()?;
+        let (selected, on_gesture) = self.session.inner.selected()?;
         let entered = on_gesture && selected == branch;
-        Ok(self.session.durable_view(branch, entered)?.is_none())
+        Ok(self.session.inner.durable_view(branch, entered)?.is_none())
     }
 }
 
 impl<P> Session<P> {
     /// Whether this session stands on a speculative branch. For a read or
     /// action, acquire the durable head directly instead of checking first.
+    #[inline]
     pub fn is_speculative(&self) -> Result<bool, Error> {
-        let (branch, on_gesture) = self.selected()?;
-        Ok(self.durable_view(branch, on_gesture)?.is_none())
+        self.inner.is_speculative()
     }
 
     /// A conditional action token for the selected durable head. A switch
     /// to a different branch, even at the same commit, cannot satisfy
     /// [`Self::act_expected`] with this token.
+    #[inline]
     pub fn durable_expected_head(&self) -> Result<ExpectedHeadToken, Error> {
-        self.durable_head().map(|(token, _)| token)
+        self.inner.durable_expected_head()
     }
 
     /// Pin the exact head named by the returned token. Use the snapshot
     /// for review and the token for [`Self::act_expected`]. Both this and
     /// [`Self::durable_expected_head`] refuse a memory-only fork or gesture
     /// with [`Error::SpeculativeBranch`]. Ordinary [`Self::pin`] allows previews.
+    #[inline]
     pub fn durable_head_pin(&self) -> Result<(ExpectedHeadToken, PinnedSnapshot<P>), Error> {
-        let (token, view) = self.durable_head()?;
+        let (token, view) = self.inner.durable_head()?;
         Ok((
             token,
-            PinnedSnapshot::from_view(&self.core, view, self.reader()),
+            PinnedSnapshot::from_view(&self.inner.core, view, self.reader()),
         ))
+    }
+}
+
+impl crate::session::SessionCore {
+    fn is_speculative(&self) -> Result<bool, Error> {
+        let (branch, on_gesture) = self.selected()?;
+        Ok(self.durable_view(branch, on_gesture)?.is_none())
+    }
+
+    fn durable_expected_head(&self) -> Result<ExpectedHeadToken, Error> {
+        self.durable_head().map(|(token, _)| token)
     }
 
     fn durable_head(&self) -> Result<(ExpectedHeadToken, Fenced), Error> {

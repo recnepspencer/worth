@@ -6,7 +6,7 @@ use crate::{
     disclose::{again, Slots},
     home::Mark,
     read::Partition,
-    Error, Gap, IndexProbe, PinnedSnapshot, Session, SettledPage, SettledView,
+    Error, Gap, IndexProbe, Session, SettledPage, SettledView,
 };
 use std::collections::BTreeMap;
 use worth_id::EntityId;
@@ -39,6 +39,7 @@ pub struct LiveSettled<R: WorthSettledRow> {
 }
 
 impl<P> Session<P> {
+    #[inline]
     pub fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
         &self,
         probe: IndexProbe,
@@ -47,6 +48,16 @@ impl<P> Session<P> {
     where
         P: Declares<Index, I>,
     {
+        self.inner.live_settled::<I>(probe, pace)
+    }
+}
+
+impl crate::session::SessionCore {
+    fn live_settled<I: WorthIndex<On: WorthSettledRow>>(
+        &self,
+        probe: IndexProbe,
+        pace: Pace,
+    ) -> Result<LiveSettled<I::On>, Error> {
         self.core.require_open()?;
         let mut changes = self.changes()?;
         let name = I::INDEX.name();
@@ -58,7 +69,7 @@ impl<P> Session<P> {
             evaluate: Box::new(move |changes, held| {
                 let cursor = &changes.cursor;
                 let snapshot =
-                    PinnedSnapshot::<P>::head(cursor.core(), cursor.branch(), cursor.reader())?;
+                    crate::read::PinnedCore::head(cursor.core(), cursor.branch(), cursor.reader())?;
                 let pinned = snapshot.pinned()?;
                 let partition = Partition::of(&pinned.core.lowered, name, &probe)?;
                 again(|| {

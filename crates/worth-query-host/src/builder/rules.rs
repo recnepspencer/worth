@@ -2,12 +2,10 @@
 //! home, so each home of a program may carry its own runtime configuration.
 use worth_query_decl::{
     Declares, Rule, RuleBinding, RuleChanges, Scope, ScopeRows, Violation, WorthBoundChangeRule,
-    WorthBoundInvariant, WorthProgram,
+    WorthBoundInvariant,
 };
 
-use super::HomeBuilder;
-
-impl<P: WorthProgram> HomeBuilder<P> {
+registrations! {
     #[doc = include_str!("bind_changes.md")]
     #[must_use]
     pub fn bind_changes<R>(
@@ -18,7 +16,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         R: WorthBoundChangeRule,
         P: Declares<Rule, R>,
     {
-        self.rules.bind(RuleBinding::changes::<R>(check));
+        self.bindings().rules.bind(RuleBinding::changes::<R>(check));
         self
     }
 
@@ -35,7 +33,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         I: WorthBoundInvariant,
         P: Declares<Rule, I>,
     {
-        self.rules.bind(RuleBinding::invariant::<I>(check));
+        self.bindings().rules.bind(RuleBinding::invariant::<I>(check));
         self
     }
 }

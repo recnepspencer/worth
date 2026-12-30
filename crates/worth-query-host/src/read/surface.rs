@@ -20,21 +20,25 @@ use crate::Error;
 
 mod sealed {
     use super::{PinnedSnapshot, PreviewSnapshot};
+    use std::borrow::Cow;
 
     pub struct Key(());
     pub(super) const ACCESS: Key = Key(());
     // v2-guard: law-trait
     pub trait Source<P> {
-        fn source(&self, key: Key) -> &PinnedSnapshot<P>;
+        fn source(&self, key: Key) -> Cow<'_, PinnedSnapshot<P>>;
     }
+
     impl<P> Source<P> for PinnedSnapshot<P> {
-        fn source(&self, _: Key) -> &PinnedSnapshot<P> {
-            self
+        #[inline]
+        fn source(&self, _: Key) -> Cow<'_, PinnedSnapshot<P>> {
+            Cow::Borrowed(self)
         }
     }
     impl<P> Source<P> for PreviewSnapshot<'_, P> {
-        fn source(&self, _: Key) -> &PinnedSnapshot<P> {
-            self.settled
+        #[inline]
+        fn source(&self, _: Key) -> Cow<'_, PinnedSnapshot<P>> {
+            Cow::Owned(PinnedSnapshot::from_inner(self.settled.clone()))
         }
     }
 }

@@ -42,7 +42,7 @@ pub struct IsolatedHome<P> {
     pub(crate) home: Home<P>,
 }
 
-impl<P> IsolatedHome<P> {
+impl<P: worth_query_decl::WorthProgram> IsolatedHome<P> {
     pub(crate) fn new(core: Arc<Core>) -> Self {
         Self {
             home: Home {
@@ -59,13 +59,13 @@ impl<P> IsolatedHome<P> {
     ///
     /// ```compile_fail,E0599
     /// use worth_query_host::{Error, IsolatedHome, PrincipalId};
-    /// fn register<P>(home: &IsolatedHome<P>) -> Result<PrincipalId, Error> {
+    /// fn register<P: worth_query_decl::WorthProgram>(home: &IsolatedHome<P>) -> Result<PrincipalId, Error> {
     ///     home.govern_read(|g| g.set_principal(b"new", true))
     /// }
     /// ```
     /// ```compile_fail,E0599
     /// use worth_query_host::{Error, Grant, IsolatedHome};
-    /// fn grant<P>(home: &IsolatedHome<P>, grant: &Grant) -> Result<(), Error> {
+    /// fn grant<P: worth_query_decl::WorthProgram>(home: &IsolatedHome<P>, grant: &Grant) -> Result<(), Error> {
     ///     home.govern_read(|g| g.grant(grant))
     /// }
     /// ```

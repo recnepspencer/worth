@@ -107,9 +107,9 @@ pub use program::{
     Effect, EndRef, Entity, FaceOf, Index, IndexListing, JoinEnd, ListedIn, ListedOrder, Listing,
     Member, Naming, NoDetail, Observed, OpenOf, PairDecl, PairProducer, PartAt, PathDecl,
     PathProducer, Place, Producer, ProgramDecl, ProgramParts, ProgramScope, Query, QueryAccess,
-    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Relation, Rule, Settled, SettledDecl,
-    SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart, WorthPathProducer,
-    WorthProgram, WorthSettledRow,
+    QueryAccessPlan, QueryBound, QuerySource, Reach, Record, Relation, Rule, ScopeKind, Settled,
+    SettledDecl, SettledKey, SettledRef, ValueRange, WorthPairProducer, WorthPart,
+    WorthPathProducer, WorthProgram, WorthSettledRow,
 };
 pub use row::{
     disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,

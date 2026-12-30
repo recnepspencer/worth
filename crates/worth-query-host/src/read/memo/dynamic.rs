@@ -7,19 +7,16 @@ use worth_query_decl::{
 
 impl<P> Confined<'_, P> {
     /// Disclosed row at a discovered identity, absent also when invisible.
+    #[inline]
     pub fn row_dynamic<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.call.read(|| {
-            self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
-            self.observe_whole(id.id());
-            self.snapshot
-                .with_row(id, |row| row.map(|r| r.view()).transpose())
-        })
+        self.inner.row_dynamic::<E>(id)
     }
 
     /// Track even an absent occurrence under this owner and semantic key.
+    #[inline]
     pub fn class_child_keyed<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
@@ -28,6 +25,69 @@ impl<P> Confined<'_, P> {
     where
         P: Declares<Entity, E>,
     {
+        self.inner.class_child_keyed::<E>(owner, key)
+    }
+
+    /// Disclosed outgoing identities, including an empty prefix.
+    #[inline]
+    pub fn neighbors_dynamic<R: WorthRelation>(
+        &self,
+        from: EntityRef<R::From>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::To>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_dynamic::<R>(from, rows)
+    }
+
+    /// Disclosed incoming identities at a discovered endpoint.
+    #[inline]
+    pub fn neighbors_in_dynamic<R: WorthRelation>(
+        &self,
+        to: EntityRef<R::To>,
+        rows: usize,
+    ) -> Result<Vec<EntityRef<R::From>>, Error>
+    where
+        P: Declares<Relation, R>,
+    {
+        self.inner.neighbors_in_dynamic::<R>(to, rows)
+    }
+
+    /// Decode only within this production. No owned reader escapes, and
+    /// the decoder never receives an attachment larger than max_bytes. A
+    /// storage failure while it reads refuses the call, whatever it returns.
+    #[inline]
+    pub fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
+        &self,
+        id: EntityRef<E>,
+        field: FieldRef<E, F, I>,
+        max_bytes: u64,
+        decode: impl FnOnce(&mut dyn std::io::Read) -> Result<T, Error>,
+    ) -> Result<Option<T>, Error>
+    where
+        P: Declares<Entity, E>,
+    {
+        self.inner
+            .open_blob::<E, F, I, T>(id, field, max_bytes, decode)
+    }
+}
+
+impl super::ConfinedCore<'_> {
+    fn row_dynamic<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error> {
+        self.call.read(|| {
+            self.admit_source(E::ROW_NAME, self.dynamic && self.fields.is_none())?;
+            self.observe_whole(id.id());
+            self.snapshot
+                .with_row(id, |row| row.map(|r| r.view()).transpose())
+        })
+    }
+
+    fn class_child_keyed<E: ClassChild>(
+        &self,
+        owner: EntityRef<E::Owner>,
+        key: &[u8],
+    ) -> Result<Option<EntityRef<E>>, Error> {
         self.call.read(|| {
             let id = EntityRef::new(worth_relational::class_child_id(
                 E::ENTITY.table(),
@@ -40,47 +100,33 @@ impl<P> Confined<'_, P> {
         })
     }
 
-    /// Disclosed outgoing identities, including an empty prefix.
-    pub fn neighbors_dynamic<R: WorthRelation>(
+    fn neighbors_dynamic<R: WorthRelation>(
         &self,
         from: EntityRef<R::From>,
         rows: usize,
-    ) -> Result<Vec<EntityRef<R::To>>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Vec<EntityRef<R::To>>, Error> {
         self.call
             .read(|| self.admit_source(R::ROW_NAME, self.dynamic))?;
         self.neighbors::<R>(from, rows)
     }
 
-    /// Disclosed incoming identities at a discovered endpoint.
-    pub fn neighbors_in_dynamic<R: WorthRelation>(
+    fn neighbors_in_dynamic<R: WorthRelation>(
         &self,
         to: EntityRef<R::To>,
         rows: usize,
-    ) -> Result<Vec<EntityRef<R::From>>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
+    ) -> Result<Vec<EntityRef<R::From>>, Error> {
         self.call
             .read(|| self.admit_source(R::ROW_NAME, self.dynamic))?;
         self.neighbors_in::<R>(to, rows)
     }
 
-    /// Decode only within this production. No owned reader escapes, and
-    /// the decoder never receives an attachment larger than max_bytes. A
-    /// storage failure while it reads refuses the call, whatever it returns.
-    pub fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
+    fn open_blob<E: WorthEntity, F: BlobSlot, const I: u16, T>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
         max_bytes: u64,
         decode: impl FnOnce(&mut dyn std::io::Read) -> Result<T, Error>,
-    ) -> Result<Option<T>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
+    ) -> Result<Option<T>, Error> {
         let opened = self.call.read(|| {
             self.observe_fields(id.id(), &[field.index()])?;
             let Some(reader) = self.snapshot.open_blob(id, field)? else {

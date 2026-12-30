@@ -63,6 +63,7 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
 impl<P, A> Draft<'_, P, A> {
     /// Seals `value` into secret `field` of `id` under the caller's key
     /// custody.
+    #[inline]
     pub fn seal<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
@@ -74,17 +75,12 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
-        self.core.require_live(self.tx.branch())?;
-        let binding = secret_binding(self.core, id, field.index(), kms)?;
-        let envelope = seal_secret(keys, binding, &SecretInput::new(value)?)?;
-        let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let cell = (id.id(), field.index());
-        self.field_stage()
-            .set_slot(layout, cell, Some(Value::secret(envelope)))
+        self.inner.seal::<E, S, I>(id, field, value, (keys, kms))
     }
 
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
     /// it already was.
+    #[inline]
     pub fn rotate<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
         &mut self,
         id: EntityRef<E>,
@@ -96,6 +92,35 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: WritesField<E, I>,
     {
+        self.inner
+            .rotate::<E, S, I>(id, field, (keys, kms), version)
+    }
+}
+
+impl crate::write::DraftCore<'_> {
+    pub(super) fn seal<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, S, I>,
+        value: &S::Plain,
+        (keys, kms): (&dyn KeyProvider, &KmsScope),
+    ) -> Result<(), Error> {
+        self.core.require_live(self.tx.branch())?;
+        let binding = secret_binding(self.core, id, field.index(), kms)?;
+        let envelope = seal_secret(keys, binding, &SecretInput::new(value)?)?;
+        let layout = self.core.lowered.layout(E::ENTITY.table())?;
+        let cell = (id.id(), field.index());
+        self.field_stage()
+            .set_slot(layout, cell, Some(Value::secret(envelope)))
+    }
+
+    pub(super) fn rotate<E: WorthEntity + WritableField<I>, S: SecretSlot, const I: u16>(
+        &mut self,
+        id: EntityRef<E>,
+        field: FieldRef<E, S, I>,
+        (keys, kms): (&dyn KeyProvider, &KmsScope),
+        version: KeyVersion,
+    ) -> Result<bool, Error> {
         self.core.require_live(self.tx.branch())?;
         let binding = secret_binding(self.core, id, field.index(), kms)?;
         self.visible(id.id())?;
