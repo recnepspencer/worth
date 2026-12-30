@@ -19,6 +19,7 @@ mod suite {
     mod action_required_abilities;
     mod actions_and_producers;
     mod adopted_previews;
+    mod answer_line;
     mod approval_trigger_identity;
     mod approvals_declared_later;
     mod approved_publication;

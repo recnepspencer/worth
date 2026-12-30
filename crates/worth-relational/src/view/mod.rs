@@ -20,6 +20,7 @@ pub use selector::{Selector, SelectorSource};
 mod fresh_auth;
 mod group;
 mod history;
+pub(crate) use history::HistoryStep;
 mod landing;
 mod lookup;
 mod merge;

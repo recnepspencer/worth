@@ -1,6 +1,7 @@
 //! A producer runs on a private answer view of the caller's pin. Direct
 //! footprints select candidates. Discovered dependencies travel with the
 //! output through every cache tier, including coalesced computations.
+mod answer_line;
 mod compute;
 mod dependencies;
 mod dynamic;

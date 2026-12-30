@@ -19,7 +19,8 @@ A proof runs when its inputs change:
 - a Lean project (a `proofs/lean/**/lakefile.toml` directory) reads its
   own directory, composition source directories and `tools/lean/`. Changes to
   the merge review or its replay also select the merge_candidate contract.
-  Changes to memo selection recording or replay select HostSoundness;
+  Changes to memo selection recording or replay select HostSoundness.
+  Answer history and its replay select durable_answers and the relational kernel;
 - a Quint track reads only the files `QUINT_TRACKS` gives it and
   `tools/quint/`. Split restoration also selects its model and kernel
   when the Rust projection or decision changes;
@@ -65,6 +66,23 @@ CRATE_RE = re.compile(r"crates/(worth-[a-z0-9]+(?:-[a-z0-9]+)*)")
 WORKFLOW_INPUTS = (".github/workflows/v2-proofs.yml", "tools/proof_scope.py")
 LEAN_INPUTS = ("tools/lean/",)
 LEAN_ROOT = "proofs/lean/"
+ANSWER_LINE_INPUTS = (
+    "crates/worth-relational/src/kernel/answer_line.rs",
+    "crates/worth-relational/src/readings/answer_line.rs",
+    "crates/worth-relational/src/readings/branch.rs",
+    "crates/worth-relational/src/readings/recorded.rs",
+    "crates/worth-relational/src/readings/recorded/",
+    "crates/worth-relational/src/indexes/images.rs",
+    "crates/worth-relational/src/view/history.rs",
+    "crates/worth-relational/src/view/merge.rs",
+    "crates/worth-relational/src/view/fields.rs",
+    "crates/worth-home/src/memo.rs",
+    "crates/worth-query-host/src/read/memo/answer_line.rs",
+    "crates/worth-query-host/src/read/memo/evidence.rs",
+    "crates/worth-query-host/src/read/memo/dependencies.rs",
+    "crates/worth-query-host/src/read/memo/predicates.rs",
+    "crates/worth-query-host/tests/suite/answer_line.rs",
+)
 MEMO_SELECTION_INPUTS = (
     "crates/worth-relational/src/selection.rs",
     "crates/worth-relational/src/readings/",
@@ -373,6 +391,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
                        for source in composition_sources(project)]
             if touches(changed, sources):
                 lean.append(project)
+    if touches(changed, ANSWER_LINE_INPUTS) and "composition/durable_answers" not in lean:
+        lean.append("composition/durable_answers")
     lean.sort()
     every_kernel = touches(changed, VERUS_INPUTS)
     verus = [name for name, read in kernels.items() if every_kernel or touches(changed, read)]
@@ -380,6 +400,8 @@ def select(changed: list[str] | None) -> tuple[list[str], list[str], list[str]]:
     unclaimed = [path for path in changed if path.startswith(QUINT_ROOT) and path not in claimed]
     every_track = touches(changed, QUINT_INPUTS) or bool(unclaimed)
     quint = [track for track, claims in QUINT_TRACKS.items() if every_track or touches(changed, claims)]
+    if touches(changed, ANSWER_LINE_INPUTS) and "relational" not in verus:
+        verus.append("relational")
     if touches(changed, SPLIT_INPUTS):
         if "relational" not in verus:
             verus.append("relational")

@@ -2931,6 +2931,18 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
+- **Answer history.** Use `pin.record_answer_line::<Recipe>(reading, compute)?`
+  with a reusable reading that names its evidence field through
+  `Reading::publishes`. It returns the result and an opaque `AnswerLine`.
+  Write that field in the next action on the same branch. The line retains
+  the observations independently of the memo, without holding a snapshot.
+  On a committed pin for the same reader, call
+  `pin.answer_standing(&mut line, work)?` with a compute job's work.
+  `Current` requires an unbroken history before the earliest observed deadline.
+  A changed observation yields `Retired`, reaching the deadline yields
+  `Expired`, and missing evidence or a cherry-picked copy yields `ForeignLine`.
+  Calling `line.evict()` discards only the checked prefix. Inspection requires
+  branch read access and grants no publication authority.
 - **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
   returns a `FieldMerge` with a decision and an optional `source_branch`.
   The branch that wrote the source parent is shown only while readable.

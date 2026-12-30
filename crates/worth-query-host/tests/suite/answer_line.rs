@@ -1,0 +1,306 @@
+//! A field, a negative point lookup and an empty region, recorded by a
+//! confined reading. No reconstructed write lists or mock comparisons.
+use super::fixture::{budget, clock, config_at, principal, OWNER, SCOPE};
+use std::sync::Arc;
+use std::time::Duration;
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, Timestamp, WorthAction,
+    WorthMultikeyIndex, WorthProducer, WorthSchema,
+};
+use worth_query_host::{
+    Acted, AnswerLine, CancellationSource, Draft, Error, ExecutionStop, Home, IndexProbe,
+    ManualClock, PinnedSnapshot, RamDisk, RamMedia, Reading, Run, Session, StandingVerdict, MAIN,
+};
+use StandingVerdict::{Current, Expired, ForeignLine, Retired};
+
+#[derive(WorthSchema)]
+#[worth(entity = "inspection.part")]
+pub struct Part {
+    length: u64,
+    color: u64,
+    area: SpatialBox<2>,
+    #[worth(valid_until)]
+    until: Timestamp,
+    evidence: u64,
+}
+
+#[derive(WorthMultikeyIndex)]
+#[worth(index = "inspection.nearby", on = Part, spatial(area))]
+pub struct Nearby;
+
+#[derive(WorthProducer)]
+#[worth(producer = "inspection.measure", evaluation = fresh, output = u64, reads(Part), memo(Part::LENGTH, Part::AREA))]
+pub struct Measure;
+
+#[derive(WorthAction)]
+#[worth(action = "inspection.edit", writes(Part))]
+pub struct Edit {}
+
+worth_program! {
+    pub struct Inspection;
+    name: "inspection", entities: [Part], indexes: [Nearby], actions: [Edit], producers: [Measure],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+type Row = EntityRef<Part>;
+type Editor = Session<Inspection>;
+
+fn area(x: f64) -> SpatialBox<2> {
+    SpatialBox::new([x; 2], [x; 2]).unwrap()
+}
+
+fn part() -> Part {
+    Part {
+        length: 7,
+        color: 0,
+        area: area(8.),
+        until: Timestamp::from_unix_micros(1_000_002),
+        evidence: 0,
+    }
+}
+
+fn edit<T>(s: &Editor, f: impl FnMut(&mut Draft<'_, Inspection, Edit>) -> Result<T, Error>) -> T {
+    s.act::<Edit, _>(Run::Fresh, s.principal(), None, f)
+        .and_then(Acted::executed)
+        .unwrap()
+        .0
+}
+
+fn open(disk: &RamDisk, time: Arc<ManualClock>) -> Home<Inspection> {
+    Home::open(RamMedia::new(disk), config_at(time)).unwrap().0
+}
+
+fn world(disk: &RamDisk, time: Arc<ManualClock>) -> (Home<Inspection>, Editor, Row) {
+    let home = open(disk, time);
+    let s = home.session(principal(&home, "owner", OWNER)).unwrap();
+    let row = edit(&s, |d| d.insert(part()));
+    (home, s, row)
+}
+
+fn record(pin: &PinnedSnapshot<Inspection>, row: Row) -> (u64, AnswerLine) {
+    let missing = Row::keyed(SCOPE, b"missing");
+    let ids = [row.id(), missing.id()];
+    let reading = Reading::for_rows(b"measure", &ids)
+        .with_queries()
+        .publishes(row, Part::EVIDENCE);
+    pin.record_answer_line::<Measure>(reading, |r| {
+        assert!(!r.exists(missing)?);
+        assert!(r
+            .probe_ids::<Nearby>(&IndexProbe::overlapping(area(0.))?)?
+            .is_empty());
+        Ok(r.field(row, Part::LENGTH)?.present().unwrap())
+    })
+    .unwrap()
+}
+
+fn ask(s: &Editor, row: Row) -> AnswerLine {
+    let (result, line) = record(&s.pin().unwrap(), row);
+    edit(s, |d| d.set(row, Part::EVIDENCE, result));
+    line
+}
+
+fn check(s: &Editor, line: &mut AnswerLine, units: u64) -> Result<(StandingVerdict, u64), Error> {
+    s.compute_job(budget(units, 1 << 24), CancellationSource::new().token())?
+        .run(|ctx| {
+            let result = ctx.snapshot().answer_standing(line, ctx.work())?;
+            Ok((result, ctx.work().ledger().work_units()))
+        })
+        .map(|(answer, _)| answer)
+}
+
+fn verdict(s: &Editor, line: &mut AnswerLine) -> StandingVerdict {
+    check(s, line, 1_000_000).unwrap().0
+}
+
+#[test]
+fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
+    let disk = RamDisk::new();
+    let (home, s, row) = world(&disk, clock());
+    let who = s.principal();
+    let basis = s.pin().unwrap().commit();
+    let mut line = ask(&s, row);
+    assert_eq!(verdict(&s, &mut line), Current);
+    edit(&s, |d| d.set(row, Part::LENGTH, 9));
+    let changed = s.pin().unwrap().commit();
+    assert_eq!(verdict(&s, &mut line), Retired);
+    s.history().undo(&s.expected_head().unwrap()).unwrap();
+    assert_eq!(verdict(&s, &mut line), Current);
+    s.history().redo(&s.expected_head().unwrap()).unwrap();
+    assert_eq!(verdict(&s, &mut line), Retired);
+    home.checkpoint().unwrap();
+    s.branches().revert_commit(changed).unwrap();
+    assert_eq!(s.pin().unwrap().row(row).unwrap().length, 7);
+    assert_eq!(verdict(&s, &mut line), Retired);
+    line.evict();
+    assert_eq!(verdict(&s, &mut line), Retired);
+    drop((line, s, home));
+    disk.crash();
+    let home = open(&disk, clock());
+    let s = home.session(who).unwrap();
+    let (_, mut line) = record(&s.pin_at(basis).unwrap(), row);
+    assert_eq!(s.pin().unwrap().row(row).unwrap().length, 7);
+    assert_eq!(verdict(&s, &mut line), Retired);
+}
+
+#[test]
+fn a_checked_prefix_saves_work_and_a_refusal_never_advances_it() {
+    let (home, s, row) = world(&RamDisk::new(), clock());
+    let mut line = ask(&s, row);
+    let count = if std::env::var_os("WORTH_LONG_HISTORY").is_some() {
+        50_000
+    } else {
+        32
+    };
+    for color in 1..=count {
+        edit(&s, |d| d.set(row, Part::COLOR, color));
+    }
+    home.checkpoint().unwrap();
+    assert_eq!(
+        check(&s, &mut line, 12).unwrap_err().stop(),
+        Some(ExecutionStop::BudgetExceeded)
+    );
+    let cancel = CancellationSource::new();
+    let job = s
+        .compute_job(budget(1000, 1 << 24), cancel.token())
+        .unwrap();
+    let error = job
+        .run(|ctx| {
+            cancel.cancel();
+            ctx.snapshot().answer_standing(&mut line, ctx.work())
+        })
+        .unwrap_err();
+    assert_eq!(error.stop(), Some(ExecutionStop::Cancelled));
+    let (state, cold) = check(&s, &mut line, 1_000_000).unwrap();
+    assert_eq!(state, Current);
+    assert!(cold > count);
+    assert_eq!(check(&s, &mut line, 1).unwrap(), (Current, 1));
+    line.evict();
+    assert_eq!(check(&s, &mut line, 1_000_000).unwrap(), (Current, cold));
+}
+
+#[test]
+fn the_source_history_matters_even_when_the_merge_agrees_with_both_heads() {
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let source = s.branches().create("source").unwrap();
+    s.branches().switch(source).unwrap();
+    let mut line = ask(&s, row);
+    edit(&s, |d| d.set(row, Part::LENGTH, 9));
+    edit(&s, |d| d.set(row, Part::LENGTH, 7));
+    s.branches().switch(MAIN).unwrap();
+    edit(&s, |d| d.set(row, Part::COLOR, 4));
+    let review = s.branches().review(source).unwrap();
+    s.branches()
+        .merge_branch(source, Some(review.digest()), None)
+        .unwrap();
+    assert_eq!(verdict(&s, &mut line), Retired);
+}
+
+#[test]
+fn the_clock_floor_expires_an_unprojected_deadline_on_reopen() {
+    let disk = RamDisk::new();
+    let time = clock();
+    let (home, s, row) = world(&disk, time.clone());
+    let who = s.principal();
+    let mut line = ask(&s, row);
+    time.advance(Duration::from_micros(2)).unwrap();
+    assert_eq!(verdict(&s, &mut line), Expired);
+    edit(&s, |d| d.set(row, Part::COLOR, 4));
+    drop((s, home));
+    disk.crash();
+    let home = open(&disk, clock());
+    assert_eq!(verdict(&home.session(who).unwrap(), &mut line), Expired);
+}
+
+fn merged(source_asks: bool, change: bool) -> StandingVerdict {
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let other = s.branches().create("other").unwrap();
+    if source_asks {
+        s.branches().switch(other).unwrap();
+    }
+    let mut line = ask(&s, row);
+    s.branches()
+        .switch(if source_asks { MAIN } else { other })
+        .unwrap();
+    if change {
+        edit(&s, |d| d.set(row, Part::LENGTH, 8));
+    } else {
+        edit(&s, |d| d.set(row, Part::COLOR, 2));
+    }
+    if !source_asks {
+        s.branches().switch(MAIN).unwrap();
+    }
+    let review = s.branches().review(other).unwrap();
+    s.branches()
+        .merge_branch(other, Some(review.digest()), None)
+        .unwrap();
+    let pin = s.pin().unwrap();
+    assert_eq!(pin.row(row).unwrap().evidence, 7);
+    assert_eq!(pin.why_changed(row, Part::EVIDENCE, 2).unwrap().len(), 2);
+    verdict(&s, &mut line)
+}
+
+#[test]
+fn persisted_lines_match_the_lean_vector() {
+    let mut seen = Vec::new();
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let foreign = s.branches().create("elsewhere").unwrap();
+    let mut line = ask(&s, row);
+    let asking = s.pin().unwrap().commit();
+    seen.push(verdict(&s, &mut line));
+    edit(&s, |d| d.set(row, Part::COLOR, 1));
+    edit(&s, |d| d.set(row, Part::AREA, area(4.)));
+    seen.push(verdict(&s, &mut line));
+    edit(&s, |d| d.set(row, Part::LENGTH, 8));
+    edit(&s, |d| d.set(row, Part::LENGTH, 7));
+    seen.push(verdict(&s, &mut line));
+    line.evict();
+    seen.push(verdict(&s, &mut line));
+    s.branches().switch(foreign).unwrap();
+    s.branches().cherry_pick(asking).unwrap();
+    assert_eq!(s.pin().unwrap().row(row).unwrap().evidence, 7);
+    seen.push(verdict(&s, &mut line));
+
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let mut line = ask(&s, row);
+    let inserted = edit(&s, |d| d.insert_keyed(b"missing", part()));
+    assert_eq!(inserted, Row::keyed(SCOPE, b"missing"));
+    edit(&s, |d| d.delete(inserted));
+    seen.push(verdict(&s, &mut line));
+
+    let (_home, s, row) = world(&RamDisk::new(), clock());
+    let mut line = ask(&s, row);
+    edit(&s, |d| d.set(row, Part::AREA, area(0.)));
+    edit(&s, |d| d.set(row, Part::AREA, area(8.)));
+    seen.push(verdict(&s, &mut line));
+    seen.extend([
+        merged(false, false),
+        merged(true, false),
+        merged(true, true),
+    ]);
+
+    let time = clock();
+    let (_home, s, row) = world(&RamDisk::new(), time.clone());
+    let mut line = ask(&s, row);
+    for _ in 0..3 {
+        time.advance(Duration::from_micros(1)).unwrap();
+        seen.push(verdict(&s, &mut line));
+    }
+    let lean = include_str!("../../../../proofs/lean/composition/durable_answers/AnswerLine.lean");
+    let vector = lean
+        .split_once("def lineVector : List Nat := ")
+        .unwrap()
+        .1
+        .lines()
+        .next()
+        .unwrap();
+    let codes: Vec<_> = seen
+        .iter()
+        .map(|v| match v {
+            Current => 0,
+            Retired => 1,
+            Expired => 2,
+            ForeignLine => 3,
+        })
+        .collect();
+    assert_eq!(format!("{codes:?}"), vector, "{seen:?}");
+}

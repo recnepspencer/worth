@@ -42,7 +42,7 @@ impl ReadView {
         if self.selected.kind != CommitKind::Merge || !self.reads_accounts()? {
             return Ok(None);
         }
-        let Some((key, cell)) = self.merge_field(entity, aspect)? else {
+        let Some((key, cell)) = self.visible_authored_field(entity, aspect)? else {
             return Ok(None);
         };
         let [into, from] = self.selected.parents.as_slice() else {
@@ -203,7 +203,7 @@ impl ReadView {
         Ok(original)
     }
 
-    fn merge_field(
+    pub(crate) fn visible_authored_field(
         &self,
         entity: EntityId,
         aspect: SchemaAspectId,
