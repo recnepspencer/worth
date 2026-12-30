@@ -245,6 +245,34 @@ impl Work {
         Ok(())
     }
 
+    /// Measure a closed computation on this request's remaining balance.
+    /// Its own ledger starts at zero, even if the parent has saturated.
+    /// A handled refusal makes the measurement ineligible for sharing.
+    pub fn measure<R, E: From<Error>>(
+        &self,
+        run: impl FnOnce(&Work) -> Result<R, E>,
+    ) -> Result<(R, Option<WorkLedger>), E> {
+        self.nested(crate::unbounded_budget(), |piece| {
+            let value = run(piece)?;
+            Ok((value, (!piece.refused()).then(|| piece.ledger())))
+        })
+    }
+
+    /// Debit an already measured calculation, preserving its parallel span.
+    /// The ordinary loan event also carries the debit into enclosing recordings.
+    pub fn charge_recorded(&self, units: u64, span: u64, bytes: ChargedBytes) -> Result<(), Error> {
+        let spent = WorkLedger::recorded(units, span, bytes)?;
+        self.lend(|_| {
+            (
+                Reading {
+                    spent,
+                    asked: spent,
+                },
+                (),
+            )
+        })
+    }
+
     fn record_demand(&self, held: WorkLedger, asked: WorkLedger) {
         self.demand.set(self.demand.get().peak(held.then(asked)));
     }

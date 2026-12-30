@@ -35,3 +35,18 @@ verus_fn! {
         has_live_name || was_committed || settled_earlier
     }
 }
+
+verus_fn! {
+    /// The caller's committed entry alone carries payment across commits.
+    /// A leader has already spent the work in this attempt. Every other
+    /// caller must debit reuse, including a retry of a discarded leader.
+    pub(crate) fn shared_eval_charge(own_opening: bool, ran_here: bool) -> (debit: bool);
+    ensures {
+        own_opening ==> !debit,
+        ran_here ==> !debit,
+        !own_opening && !ran_here ==> debit,
+    }
+    body {
+        !own_opening && !ran_here
+    }
+}

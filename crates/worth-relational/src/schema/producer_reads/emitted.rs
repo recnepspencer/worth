@@ -13,7 +13,7 @@ pub(crate) type Children = Frozen<InlineBytes, InlineBytes>;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emissions {
-    pub(crate) shared: Frozen<(worth_id::EntityId, InlineBytes), InlineBytes>,
+    pub(crate) shared: Frozen<super::shared::Key, super::shared::Answer>,
     /// Dynamic keyed child nodes published by this node (`child_key -> payload`).
     pub(crate) children: Children,
     pub(crate) rows: EmittedRows,

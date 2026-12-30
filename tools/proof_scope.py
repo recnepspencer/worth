@@ -278,6 +278,10 @@ SPLIT_INPUTS = (
     "crates/worth-relational/src/kernel/split_lineage.rs",
     "proofs/quint/relational/SplitLineage.qnt",
 )
+SHARED_EVAL_INPUTS = (
+    "crates/worth-relational/src/schema/producer_reads/shared.rs",
+    "crates/worth-query-host/tests/suite/shared_inputs.rs",
+)
 PRODUCER_READ_INPUTS = (
     "crates/worth-query-host/src/produce/",
     "crates/worth-query-decl/src/program/capabilities.rs",
@@ -609,7 +613,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
     quint = [track for track, claims in QUINT_TRACKS.items()
              if every_track or track in registered or touches(changed, claims) or (ranked and track == "relational")
              or (references and track in ("host", "relational"))]
-    if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS) and "relational" not in verus:
+    if touches(changed, REFUSAL_INPUTS + COMPONENT_INPUTS + ANSWER_LINE_INPUTS + SHARED_EVAL_INPUTS) and "relational" not in verus:
         verus.append("relational")
     if "relational" not in verus and touches(changed, DELETED_RESTORE_INPUTS + SPLIT_INPUTS):
         verus.append("relational")

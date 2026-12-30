@@ -38,7 +38,7 @@ pub(crate) enum PlannedName<B = (u32, Occurrence)> {
 
 #[derive(Default)]
 pub(super) struct Building {
-    pub(super) shared: BTreeMap<(EntityId, InlineBytes), InlineBytes>,
+    pub(super) shared: BTreeMap<super::shared::Key, super::shared::Answer>,
     pub(super) children: BTreeMap<InlineBytes, InlineBytes>,
     pub(super) rows: BTreeMap<Local, super::Fields>,
     links: BTreeSet<super::emitted::Link>,

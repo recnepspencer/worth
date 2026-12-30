@@ -87,7 +87,15 @@ worth_program! {
 }
 
 fn builder(disk: &RamDisk) -> worth_query_host::HomeBuilder<Ledger> {
-    Home::<Ledger>::builder(RamMedia::new(disk), config())
+    ledger(disk, config(), false)
+}
+
+fn ledger(
+    disk: &RamDisk,
+    cfg: worth_query_host::HomeConfig,
+    check_cost: bool,
+) -> worth_query_host::HomeBuilder<Ledger> {
+    Home::<Ledger>::builder(RamMedia::new(disk), cfg)
         .footprint(Step::POSITION, |position| {
             if position == 0 || position >= 10 {
                 Footprint::All
@@ -110,7 +118,7 @@ fn builder(disk: &RamDisk) -> worth_query_host::HomeBuilder<Ledger> {
             }
             Ok(amount)
         })
-        .produce::<Review>(|r, step| {
+        .produce::<Review>(move |r, step| {
             if r.field(step, Step::POSITION)? < 10 {
                 return Ok(0);
             }
@@ -124,10 +132,10 @@ fn builder(disk: &RamDisk) -> worth_query_host::HomeBuilder<Ledger> {
                     entries.push((position, r.earlier().output::<Claim>(prior)?.unwrap()));
                 }
             }
-            let answer = r.shared(&Closed { basis, entries });
+            let answer = read_total(r, Closed { basis, entries }, check_cost);
             Ok(answer.unwrap_or(Some(999)).unwrap_or_default())
         })
-        .produce::<Publish>(|r, group| {
+        .produce::<Publish>(move |r, group| {
             let basis = r.field(group.owner(), Book::BASIS)?;
             r.field(group.owner(), Book::REFRESH)?;
             let mut entries = Vec::new();
@@ -138,7 +146,7 @@ fn builder(disk: &RamDisk) -> worth_query_host::HomeBuilder<Ledger> {
                 ));
             }
             entries.sort_unstable();
-            Ok(r.shared(&Closed { basis, entries })?.unwrap_or_default())
+            Ok(read_total(r, Closed { basis, entries }, check_cost)?.unwrap_or_default())
         })
 }
 fn open(disk: &RamDisk) -> Home<Ledger> {
@@ -375,4 +383,233 @@ fn equal_inputs_are_isolated_by_owner_and_forgotten_on_withdrawal() {
         .and_then(Acted::executed)
         .unwrap();
     check(Some(16), 3);
+}
+
+use super::fixture::budget;
+use worth_query_host::{CancellationSource, ExecutionRequestPolicy, ExecutionStop, Stop};
+
+#[derive(WorthProducer)]
+#[worth(producer="balance.price", subject=Step, output=u64, shares(Closed),
+    reads(Step::{POSITION,AMOUNT}))]
+pub struct Price;
+
+worth_program! {
+    pub struct Pricing;
+    name:"balance.pricing", entities:[Book,Step], actions:[Edit], producers:[Price],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+const COST: u64 = 10_000;
+fn pricing(disk: &RamDisk, policy: ExecutionRequestPolicy) -> Home<Pricing> {
+    Home::<Pricing>::builder(RamMedia::new(disk), config().workers(policy))
+        .shared_eval::<Closed>(|q, work| {
+            if q.basis <= 2 {
+                work.charge(COST, ChargedBytes::new(200))?;
+            } else {
+                work.map_ordered(&[4_000, 6_000], |piece, &units| {
+                    piece.charge(units, ChargedBytes::new(100))
+                })?;
+            }
+            Ok(Some(q.basis))
+        })
+        .produce::<Price>(|r, step| {
+            let position = r.field(step, Step::POSITION)?;
+            let basis = r.field(step, Step::AMOUNT)?;
+            let input = Closed {
+                basis,
+                entries: vec![],
+            };
+            if position == 0 {
+                return Ok(r.shared(&input)?.unwrap());
+            }
+            // Measure each caller independently, then replay its cost alone,
+            // exactly as a rehearsal adopting just this node would do.
+            let expected = if position == 1 {
+                (0, 0, 0)
+            } else {
+                (COST, 6_000, 200)
+            };
+            Ok(r.with_work(|reads, work| {
+                let before = work.ledger();
+                let (answer, record) = work.record_cost(|| reads.shared(&input));
+                let after = work.ledger();
+                assert_eq!(delta(before, after), expected);
+                assert!(work.replay_cost(&record.unwrap())?);
+                assert_eq!(delta(after, work.ledger()), expected);
+                answer
+            })?
+            .unwrap())
+        })
+        .open()
+        .unwrap()
+        .0
+}
+
+fn policies() -> [ExecutionRequestPolicy; 2] {
+    [
+        ExecutionRequestPolicy::Serial,
+        ExecutionRequestPolicy::Automatic(2.try_into().unwrap()),
+    ]
+}
+
+#[test]
+fn a_discarded_speculative_answer_cannot_fund_its_retry() {
+    for policy in policies() {
+        let home = pricing(&RamDisk::new(), policy);
+        let who = principal(&home, "writer", OWNER);
+        let s = home.session(who).unwrap();
+        let head = s.pin().unwrap().commit();
+        let result = s
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                d.limit_settlement(
+                    budget(COST + COST / 2, 1 << 20),
+                    CancellationSource::new().token(),
+                );
+                let book = d.insert(Book {
+                    basis: 1,
+                    refresh: 0,
+                })?;
+                for amount in [1, 2] {
+                    d.insert(Step {
+                        book,
+                        position: 0,
+                        amount,
+                    })?;
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed);
+        let stop = result.err().and_then(|e| e.interruption());
+        assert_eq!(
+            stop,
+            Some(Stop::Execution(ExecutionStop::BudgetExceeded)),
+            "{policy:?}"
+        );
+        assert_eq!(s.pin().unwrap().commit(), head);
+    }
+}
+
+fn delta(
+    before: worth_query_host::WorkLedger,
+    after: worth_query_host::WorkLedger,
+) -> (u64, u64, u64) {
+    (
+        after.work_units() - before.work_units(),
+        after.span_units() - before.span_units(),
+        after.charged_bytes().get() - before.charged_bytes().get(),
+    )
+}
+
+#[test]
+fn only_the_opening_holder_has_paid_whichever_caller_runs_first() {
+    for policy in policies() {
+        for holder in [0, 1] {
+            let disk = RamDisk::new();
+            let home = pricing(&disk, policy);
+            let who = principal(&home, "writer", OWNER);
+            let s = home.session(who).unwrap();
+            let (pair, _) = s
+                .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                    let book = d.insert(Book {
+                        basis: 1,
+                        refresh: 0,
+                    })?;
+                    let mut insert = |amount| {
+                        d.insert(Step {
+                            book,
+                            position: 0,
+                            amount,
+                        })
+                    };
+                    Ok([insert(3)?, insert(4)?])
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            drop(s);
+            home.checkpoint().unwrap();
+            drop(home);
+            disk.crash();
+            let home = pricing(&disk, policy);
+            let s = home.session(who).unwrap();
+            let other = 1 - holder;
+            let basis = [3, 4][holder];
+            s.act::<Edit, _>(Run::Fresh, who, None, |d| {
+                d.set(pair[holder], Step::POSITION, 1)?;
+                d.set(pair[other], Step::POSITION, 2)?;
+                d.set(pair[other], Step::AMOUNT, basis)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+            let pin = s.pin().unwrap();
+            for step in pair {
+                assert_eq!(pin.produced::<Price>(step).unwrap(), Some(basis));
+            }
+            assert_eq!(
+                home.diagnostics().shared_attempts::<Closed>().unwrap(),
+                (0, 0),
+                "{policy:?}, holder {holder}"
+            );
+        }
+    }
+}
+
+fn read_total<C: worth_query_decl::SettledProducer + worth_query_decl::Shares<Closed>>(
+    r: &mut worth_query_host::ProducerReads<'_, C>,
+    input: Closed,
+    check_cost: bool,
+) -> Result<Option<u64>, ProducerStop> {
+    if !check_cost {
+        return r.shared(&input);
+    }
+    r.with_work(|reads, work| {
+        let before = work.ledger();
+        let answer = reads.shared(&input)?;
+        assert_eq!(delta(before, work.ledger()), (7, 7, 0));
+        Ok(answer)
+    })
+}
+
+#[test]
+fn each_rank_and_group_pays_once_for_one_execution_under_both_policies() {
+    for policy in policies() {
+        let home = ledger(&RamDisk::new(), config().workers(policy), true)
+            .shared_eval::<Closed>(total)
+            .open()
+            .unwrap()
+            .0;
+        let who = principal(&home, "writer", OWNER);
+        let s = home.session(who).unwrap();
+        let ((book, readers), _) = s
+            .act::<Edit, _>(Run::Fresh, who, None, |d| {
+                let book = d.insert(Book {
+                    basis: 1,
+                    refresh: 0,
+                })?;
+                let mut step = |position, amount| {
+                    d.insert(Step {
+                        book,
+                        position,
+                        amount,
+                    })
+                };
+                step(0, 10)?;
+                step(1, 2)?;
+                step(2, 3)?;
+                Ok((book, [step(10, 0)?, step(11, 0)?]))
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        let pin = s.pin().unwrap();
+        for reader in readers {
+            assert_eq!(pin.produced::<Review>(reader).unwrap(), Some(23));
+        }
+        assert_eq!(
+            pin.produced::<Publish>(&Bucket::of(book, (1,))).unwrap(),
+            Some(23)
+        );
+        assert_eq!(
+            home.diagnostics().shared_attempts::<Closed>().unwrap(),
+            (1, 0)
+        );
+    }
 }

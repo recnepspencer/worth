@@ -22,7 +22,7 @@ pub(crate) struct Parent<'a> {
 
 /// The opening head as the producers of one wave read it.
 pub(crate) struct Parents<'a> {
-    shared: &'a super::Shared<'a>,
+    pub(crate) shared: &'a super::Shared<'a>,
     base: &'a RowSpace,
     incoming: Option<&'a Incoming>,
     seen: Mutex<BTreeMap<NodeId, Opened>>,

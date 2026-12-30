@@ -120,3 +120,60 @@ fn cancellation_during_recording_keeps_only_the_reached_prefix_under_every_polic
         );
     }
 }
+
+#[test]
+fn measured_cost_preserves_span_and_refuses_a_short_balance() {
+    for policy in policies() {
+        let source = CancellationSource::new();
+        let work = issue_root_work(
+            policy,
+            budget(Some(16), Some(ChargedBytes::new(15))),
+            source.token(),
+        );
+        let (_, cost) = work
+            .measure(|w| w.map_ordered(&[3, 5], |piece, &n| piece.charge(n, ChargedBytes::new(4))))
+            .unwrap();
+        let cost = cost.unwrap();
+        assert_eq!(
+            (
+                cost.work_units(),
+                cost.span_units(),
+                cost.charged_bytes().get()
+            ),
+            (8, 5, 8)
+        );
+        assert_eq!(
+            work.charge_recorded(2, 3, ChargedBytes::ZERO),
+            Err(Error::InvalidReading)
+        );
+        let (_, record) = work.record_cost(|| {
+            assert_eq!(
+                work.charge_recorded(8, 5, cost.charged_bytes()),
+                Err(Error::ByteCeilingReached { ceiling: 15 })
+            );
+        });
+        assert!(record.is_none());
+        assert_eq!(work.ledger(), cost);
+        assert_eq!(
+            work.first_stop(),
+            Some(Error::ByteCeilingReached { ceiling: 15 })
+        );
+    }
+}
+
+#[test]
+fn a_measured_fallback_after_a_local_refusal_has_no_shareable_cost() {
+    let source = CancellationSource::new();
+    let work = issue_root_work(policies()[0], budget(None, None), source.token());
+    let (value, cost) = work
+        .measure(|w| {
+            let refused = w.nested(budget(Some(1), None), |slot| {
+                slot.charge(2, ChargedBytes::ZERO)
+            });
+            assert!(matches!(refused, Err(Error::NestedBudgetExceeded(_))));
+            Ok::<_, Error>(42)
+        })
+        .unwrap();
+    assert_eq!(value, 42);
+    assert!(cost.is_none());
+}

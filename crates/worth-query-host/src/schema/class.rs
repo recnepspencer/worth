@@ -146,7 +146,7 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
     }
     for ((reader, name), q) in shared {
         hash = hash
-            .fixed(b"shared-evaluation-v1")
+            .fixed(b"shared-evaluation-v2")
             .framed(reader.as_bytes())
             .framed(name.as_bytes())
             .u64(u64::from(q.version))

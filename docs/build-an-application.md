@@ -2031,8 +2031,12 @@ and increment `VERSION` when its meaning changes.
 Within one settlement and disclosure owner, identical encoded inputs for
 the same calculation share one completed answer across waves. Each writer
 retains just its current calls with its published graph entry, including
-after reopening. Dropping the entry drops its reuse. Return a domain
-refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
+after reopening. Each caller pays the calculation's work and bytes unless
+its own opening entry already holds that exact call. Reusing a peer's answer
+preserves the parallel span and records the debit for rehearsal. A discarded
+attempt cannot pay for its retry. Dropping an entry drops its credit.
+
+Return a domain refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
 through the caller and leaves no answer. `home.diagnostics().shared_attempts::<Closed>()`
 counts executions and stopped executions, excluding hits. See
 [the ranked and grouped example](../crates/worth-query-host/tests/suite/shared_inputs.rs).
