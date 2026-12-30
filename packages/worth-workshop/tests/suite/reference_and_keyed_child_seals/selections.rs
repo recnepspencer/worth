@@ -41,12 +41,25 @@ fn a_resolved_clear_cannot_publish_the_other_branches_replacement_edge() -> Test
     edit(&s, |d| d.set(id, Selection::SELECTED, Some(a)))?;
     assert!(s.pin()?.edge::<Selected>(id, a)?);
     assert!(!s.pin()?.edge::<Fallback>(id, a)?);
+    let birth = s.pin()?.commit();
     let branches = s.branches();
     let fork = branches.create("cleared")?;
     branches.switch(fork)?;
     edit(&s, |d| d.set(id, Selection::SELECTED, None))?;
     branches.switch(MAIN)?;
     edit(&s, |d| d.set(id, Selection::SELECTED, Some(b)))?;
+    let replacement = s.pin()?.commit();
+    let undo = branches.create("reverts")?;
+    branches.switch(undo)?;
+    assert!(branches.revert_commit(birth).is_err());
+    assert_eq!(s.pin()?.commit(), replacement);
+    assert_eq!(s.pin()?.row(id)?.selected, Some(b));
+    assert!(s.pin()?.edge::<Selected>(id, b)?);
+    branches.revert_commit(replacement)?;
+    assert_eq!(s.pin()?.row(id)?.selected, Some(a));
+    assert!(s.pin()?.edge::<Selected>(id, a)?);
+    assert!(!s.pin()?.edge::<Selected>(id, b)?);
+    branches.switch(MAIN)?;
     let review = branches.preview_merge(fork, None)?;
     let [conflict] = review.field_conflicts() else {
         return Err("expected one pointer conflict".into());

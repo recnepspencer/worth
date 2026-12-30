@@ -4,6 +4,7 @@
     {"name": "ReferenceAdmission.address_round_trip", "type": "open ReferenceAdmission in ∀ (name : Bytes) (v : Nat) (ps : List Bytes), (∀ p ∈ ps, p.length < 4294967296) → decode name v ps.length (encode name v ps) = some ps"},
     {"name": "ReferenceAdmission.accepted_canonical", "type": "open ReferenceAdmission in ∀ (name : Bytes) (v k : Nat) (wire : Bytes) (ps : List Bytes), decode name v k wire = some ps → encode name v ps = wire"},
     {"name": "ReferenceAdmission.edit_pair", "type": "open ReferenceAdmission in ∀ (old next : Option Nat) (f r : Incidence), paired old f r → paired next (writePair old next f r).1 (writePair old next f r).2"},
+    {"name": "ReferenceAdmission.edits", "type": "open ReferenceAdmission in trace none (fun _ => false) (fun _ => false) editScript = editVector"},
     {"name": "ReferenceAdmission.layout", "type": "open ReferenceAdmission in encode [120,46,121] 258 [[182,87,50,94,24,144,120,237,7]] = layoutVector"},
     {"name": "TopologicalRank.reuse", "type": "open TopologicalRank in ∀ (xs : List Nat) (o : Old), (∀ v ∈ xs, (o v).isSome = true) → (xs.map (hint o)).Nodup → (slots xs o).Perm (xs.map (hint o))"},
     {"name": "TopologicalRank.fast_iff", "type": "open TopologicalRank in ∀ (xs : List Nat) (es : Edges) (o : Old), fast xs es o = true ↔ (∀ v ∈ xs, (o v).isSome = true) ∧ Valid xs es (hint o)"},

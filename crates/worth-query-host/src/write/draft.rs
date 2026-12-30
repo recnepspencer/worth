@@ -253,28 +253,9 @@ impl<P, A> EditStage<'_, P, A> {
         (written, moved): (Written, &[usize]),
     ) -> Result<Prepared, Error> {
         self.core.lowered.schema.require_authored(layout.table)?;
-        // A stored child row names its owner; creating one names it first.
-        if let Some(ClassSide::Child { via, .. }) = layout.class
-            && matches!(before.0.get(via), Some(Some(_)))
-            && before.0.get(via) != after.0.get(via)
-        {
-            return Err(Error::unsupported(
-                layout.name,
-                "a row disclosed with an owner keeps the owner it was created under",
-            ));
-        }
         // Whether the writer wrote `field` of the row in this attempt, or
         // may read it as the row began, decided through the transaction's
         // disclosure gate.
-        for (index, field) in layout.fields.iter().enumerate() {
-            if written.contains(index) && field.linked_relation().is_some() {
-                for value in [before.0.get(index), after.0.get(index)] {
-                    if let Some(Some(Value::Entity(target))) = value {
-                        self.visible(*target)?;
-                    }
-                }
-            }
-        }
         let created = entity.is_some_and(|entity| self.created(entity));
         let EditStage {
             tx,
@@ -293,6 +274,28 @@ impl<P, A> EditStage<'_, P, A> {
                 || (tx.disclosed_aspects(entity, &[layout.aspect_of(field)?])?)
                     .is_some_and(|allowed| allowed.iter().all(|&seen| seen)))
         };
+        // A withheld link must give the same refusal for an empty field and
+        // a hidden endpoint. Check the field before consulting either target.
+        if let Some(source) = entity {
+            for (index, field) in layout.fields.iter().enumerate() {
+                if written.contains(index)
+                    && field.linked_relation().is_some()
+                    && !disclosed(tx, index)?
+                {
+                    return Err(Error::NotFound(source));
+                }
+            }
+        }
+        // A stored child row names its owner; creating one names it first.
+        if let Some(ClassSide::Child { via, .. }) = layout.class
+            && matches!(before.0.get(via), Some(Some(_)))
+            && before.0.get(via) != after.0.get(via)
+        {
+            return Err(Error::unsupported(
+                layout.name,
+                "a row disclosed with an owner keeps the owner it was created under",
+            ));
+        }
         let attachment = if let Written::Attachment(index, staged) = written {
             Some((layout.aspect_of(index)?, staged))
         } else {
@@ -326,6 +329,15 @@ impl<P, A> EditStage<'_, P, A> {
                 _ => None,
             }))
         })?;
+        for (index, field) in layout.fields.iter().enumerate() {
+            if written.contains(index) && field.linked_relation().is_some() {
+                for value in [before.0.get(index), after.0.get(index)] {
+                    if let Some(Some(Value::Entity(target))) = value {
+                        self.visible(*target)?;
+                    }
+                }
+            }
+        }
         Ok(Prepared {
             written,
             attachment,

@@ -10,7 +10,8 @@ column, and the complete address fits InlineBytes. Edits start consistent
 and have passed authorization. Incidences are for one relation and source.
 Rust witnesses: crates/worth-query-host/tests/suite/keyed_outputs/reference_keys.rs
 (layout_vector_matches_the_admitted_key_and_rejects_corruption, small_keys_are_distinct) and
-crates/worth-query-host/tests/suite/stock_movement.rs (destination_changes_once).
+crates/worth-query-host/tests/suite/stock_movement.rs
+(edit_vector_matches_source_field_and_both_directions_through_deletion).
 Unmodeled Rust paths: nested column codecs, access, batch resolution and persistence.
 -/
 import Std
@@ -27,16 +28,27 @@ def header (name : Bytes) (v : Nat) : Bytes :=
 def encode (name : Bytes) (v : Nat) (parts : List Bytes) : Bytes :=
   header name v ++ parts.flatMap frame
 
+def headerMatches (wire expected : Bytes) : Bool :=
+  decide (wire.take expected.length = expected)
+
+def fits (n : Nat) (rest : Bytes) : Bool := decide (n ≤ rest.length)
+def atEnd (rest : Bytes) : Bool := rest.isEmpty
+
+def readLength (a b c d : Nat) : Nat :=
+  a + 256*b + 65536*c + 16777216*d
+
 def parse : Nat → Bytes → Option (List Bytes)
-  | 0, [] => some []
+  | 0, rest => if atEnd rest then some [] else none
   | k+1, a::b::c::d::rest =>
-    let n := a + 256*b + 65536*c + 16777216*d
-    ((rest.take n) :: ·) <$> parse k (rest.drop n)
+    let n := readLength a b c d
+    if a < 256 ∧ b < 256 ∧ c < 256 ∧ d < 256 ∧ fits n rest then
+      ((rest.take n) :: ·) <$> parse k (rest.drop n)
+    else none
   | _, _ => none
 
-def decode (name : Bytes) (v count : Nat) (wire : Bytes) : Option (List Bytes) := do
-  let parts ← parse count (wire.drop (header name v).length)
-  if encode name v parts = wire then some parts else none
+def decode (name : Bytes) (v count : Nat) (wire : Bytes) : Option (List Bytes) :=
+  let expected := header name v
+  if headerMatches wire expected then parse count (wire.drop expected.length) else none
 
 theorem parse_frames (ps : List Bytes) (h : ∀ p ∈ ps, p.length < 4294967296) :
     parse ps.length (ps.flatMap frame) = some ps := by
@@ -49,30 +61,61 @@ theorem parse_frames (ps : List Bytes) (h : ∀ p ∈ ps, p.length < 4294967296)
     have recOk := ih (by intro q hq; exact h q (by simp [hq]))
     rw [List.length_cons, List.flatMap_cons]
     unfold frame at *
-    simp [parse, len]
-    exact recOk
+    simp [parse, readLength, len, fits, Nat.mod_lt _ (by decide : 0 < 256)]
+    assumption
 
 theorem address_round_trip (name : Bytes) (v : Nat) (ps : List Bytes)
     (h : ∀ p ∈ ps, p.length < 4294967296) :
     decode name v ps.length (encode name v ps) = some ps := by
-  simp [decode, encode, parse_frames ps h]
+  simp [decode, headerMatches, encode, parse_frames ps h]
 
 theorem accepted_canonical (name : Bytes) (v k : Nat) (wire : Bytes) (ps : List Bytes)
     (h : decode name v k wire = some ps) : encode name v ps = wire := by
-  unfold decode at h
-  cases hp : parse k (wire.drop (header name v).length) with
-  | none => simp [hp] at h
-  | some parts =>
-    by_cases eq : encode name v parts = wire
-    · simp [hp, eq] at h
-      exact h ▸ eq
-    · simp [hp, eq] at h
+  simp only [decode, headerMatches, decide_eq_true_eq] at h
+  split at h
+  · rename_i head
+    have prefixOk : wire.take (header name v).length = header name v := by grind
+    unfold encode
+    rw [parse_canonical _ _ _ h]
+    exact (congrArg (· ++ wire.drop (header name v).length) prefixOk.symm).trans
+      (List.take_append_drop _ _)
+  · contradiction
+where
+  parse_canonical (k : Nat) (wire : Bytes) (ps : List Bytes)
+      (h : parse k wire = some ps) : ps.flatMap frame = wire := by
+    induction k generalizing wire ps with
+    | zero =>
+      simp [parse, atEnd] at h
+      grind
+    | succ k ih =>
+      match wire with
+      | [] | [_] | [_,_] | [_,_,_] => simp [parse] at h
+      | a::b::c::d::rest =>
+        let n := readLength a b c d
+        simp only [parse, fits, decide_eq_true_eq] at h
+        split at h
+        · rename_i bounds
+          simp only [Functor.map, Option.map_eq_some_iff] at h
+          obtain ⟨tail, ht, rfl⟩ := h
+          have len : (rest.take n).length = n := by
+            rw [List.length_take]
+            unfold n readLength at *
+            omega
+          have prefixEq : frame (rest.take n) = [a,b,c,d] ++ rest.take n := by
+            unfold frame
+            rw [len]
+            dsimp [n, readLength]
+            simp only [List.cons.injEq, and_true]
+            repeat' first | constructor | omega
+          rw [List.flatMap_cons, prefixEq, ih _ _ ht, List.append_assoc, List.take_append_drop]
+          rfl
+        · contradiction
 
-abbrev Incidence := Nat → Prop
+abbrev Incidence := Nat → Bool
 def paired (field : Option Nat) (f r : Incidence) : Prop :=
-  ∀ t, (f t ↔ field = some t) ∧ (r t ↔ field = some t)
+  ∀ t, (f t = true ↔ field = some t) ∧ (r t = true ↔ field = some t)
 def edit (old next : Option Nat) (edges : Incidence) : Incidence :=
-  fun t => (edges t ∧ old ≠ some t) ∨ next = some t
+  fun t => (edges t && decide (old ≠ some t)) || decide (next = some t)
 
 def writePair (old next : Option Nat) (f r : Incidence) : Incidence × Incidence :=
   (edit old next f, edit old next r)
@@ -81,6 +124,23 @@ theorem edit_pair (old next : Option Nat) (f r : Incidence) (h : paired old f r)
     paired next (writePair old next f r).1 (writePair old next f r).2 := by
   intro t
   simp [writePair, edit, (h t).1, (h t).2]
+
+-- 1 and 2 select bins, 0 clears, 3 deletes the source on a branch.
+-- Each observation gives source presence, field, forward and reverse masks.
+def mask (edges : Incidence) : Nat :=
+  (if edges 1 then 1 else 0) + (if edges 2 then 2 else 0)
+
+def trace (old : Option Nat) (f r : Incidence) : List Nat → List Nat
+  | [] => []
+  | op::ops =>
+    let next := if op = 0 ∨ op = 3 then none else some op
+    let pair := writePair old next f r
+    [if op = 3 then 0 else 1, next.getD 0, mask pair.1, mask pair.2] ++
+      trace next pair.1 pair.2 ops
+
+def editScript : List Nat := [1,2,0,1,3]
+def editVector : List Nat := [1,1,1,1, 1,2,2,2, 1,0,0,0, 1,1,1,1, 0,0,0,0]
+theorem edits : trace none (fun _ => false) (fun _ => false) editScript = editVector := by decide
 
 def layoutVector : List Nat := [1,3,0,0,0,120,46,121,2,1,9,0,0,0,182,87,50,94,24,144,120,237,7]
 theorem layout : encode [120,46,121] 258 [[182,87,50,94,24,144,120,237,7]] = layoutVector := by decide

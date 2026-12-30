@@ -156,7 +156,8 @@ impl Schema {
         !self.0.links.is_empty()
     }
 
-    pub(crate) fn links(&self, table: TableId) -> &[(u32, SchemaAspectId, bool)] {
+    /// Bound relations of a source table, with their field and optionality.
+    pub fn links(&self, table: TableId) -> &[(u32, SchemaAspectId, bool)] {
         self.0.links.get(&table).map_or(&[], Vec::as_slice)
     }
 

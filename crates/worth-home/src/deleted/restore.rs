@@ -22,7 +22,12 @@ pub(super) struct Restored {
 }
 
 impl Restored {
-    fn put(&mut self, rows: &mut Draft, key: RowKey, cell: StoredCell) -> Result<(), Error> {
+    pub(super) fn put(
+        &mut self,
+        rows: &mut Draft,
+        key: RowKey,
+        cell: StoredCell,
+    ) -> Result<(), Error> {
         rows.put(key, cell.clone())?;
         self.writes.push((key, Some(cell)));
         Ok(())
@@ -31,7 +36,7 @@ impl Restored {
 
 impl Deletions<'_> {
     /// Puts `entity` back as `side` holds it: its placement, every row of
-    /// its entity range but its derived outputs, its name, and each edge
+    /// its entity range but its derived outputs, its name, and each independent edge
     /// whose other endpoint the merge keeps, with the row an identified
     /// edge follows. Outputs stay as the target holds them, never merged:
     /// the seal settles them from the rows restored, moving their unique
@@ -89,7 +94,8 @@ impl Deletions<'_> {
     /// home record, which no branch places.
     fn stands_with(&self, rows: &mut Draft, edge: Edge, key: &RowKey) -> Result<bool, Error> {
         let other = key.item();
-        Ok(!self.schema.emitted_link(edge.kind)
+        Ok(self.bound(edge).is_none()
+            && !self.schema.emitted_link(edge.kind)
             && !self.remap.is_hidden(other)
             && (edge.references_record()
                 || self.schema.emitted(other.table())

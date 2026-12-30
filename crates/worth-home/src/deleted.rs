@@ -5,6 +5,7 @@
 //! that moved, restores the entity whole ([`restore`]). Removing an edge
 //! takes both halves and its identified row. No name outlives its holder.
 
+mod links;
 mod restore;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,11 +90,12 @@ impl Deletions<'_> {
                 self.restore(rows, (*entity, side), &mut restored)?;
             }
         }
-        let (mut writes, mut edges) = (restored.writes, BTreeSet::new());
         let mut found = Found {
             conflicts: Vec::new(),
             reported: conflicted.clone(),
         };
+        self.settle_links(rows, keys, &mut restored, &mut found)?;
+        let (mut writes, mut edges) = (restored.writes, BTreeSet::new());
         for (entity, mut clusters) in named {
             if locate(rows, entity)?.is_some() {
                 continue;
@@ -117,7 +119,9 @@ impl Deletions<'_> {
                     continue;
                 }
                 if let Some(edge) = Edge::from_row(&key) {
-                    if !edges.insert(edge) {
+                    // A bound edge has no independent lifetime. The landing
+                    // rebuilds both halves from the final source field.
+                    if self.bound(edge).is_some() || !edges.insert(edge) {
                         continue;
                     }
                     if self.removable(&key, &mut found)? {
