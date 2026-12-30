@@ -90,6 +90,33 @@ enum Step {
 }
 
 impl Step {
+    /// A declared entity may move between authored holders of its table.
+    /// Its disclosure owner alone does not make it a producer output.
+    fn admits_input(&self, naming: &Naming<'_>, record: &super::Record) -> Result<bool, Error> {
+        let scheme = naming.schema.scheme(record.scheme)?;
+        let Some(table) = scheme.entity_table() else {
+            return Ok(record.owner.is_none());
+        };
+        let NameHolder::Entity(source) = record.state.holder() else {
+            return Ok(false);
+        };
+        let destination = match self {
+            Self::Preserve { holder, .. } | Self::Merge { holder, .. } => *holder,
+            Self::Retire { .. } => record.state.holder(),
+            Self::Birth { .. } | Self::Split { .. } => return Ok(false),
+        };
+        let NameHolder::Entity(destination) = destination else {
+            return Ok(false);
+        };
+        Ok(crate::kernel::admit_entity_batch(
+            table.get(),
+            source.table().get(),
+            destination.table().get(),
+            scheme.has_typed_splits(),
+            naming.schema.emitted(table),
+        ))
+    }
+
     fn inputs(&self) -> Vec<Input> {
         match self {
             Self::Birth { .. } => Vec::new(),
@@ -249,11 +276,7 @@ fn run(
             true => naming.record(name)?,
             false => naming.disclosed(name)?,
         };
-        match record.kind == kind
-            && (emitted
-                || (record.owner.is_none()
-                    && (naming.schema.scheme(record.scheme)?.entity_table()).is_none()))
-        {
+        match record.kind == kind && (emitted || step.admits_input(naming, &record)?) {
             true => Ok(name),
             false => Err(Error::UnknownName(name)),
         }
