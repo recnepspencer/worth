@@ -14,8 +14,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, BreakGlassReason, BreakGlassRequest, CursorKey, Error, GrantTarget, Home,
-    HomeConfig, LandingOutcome, LandingRequest, ManualClock, Pace, RamDisk, RamMedia, Rights, Run,
-    ScopeKey, Session, MAIN,
+    HomeConfig, LandingOutcome, ManualClock, Pace, RamDisk, RamMedia, Rights, Run, ScopeKey,
+    Session, MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, Held, Seen, HOME};
@@ -125,13 +125,6 @@ fn feature(session: &Session<Depot>, name: &str, write: impl FnOnce(&Session<Dep
     feature
 }
 
-fn landing(source: BranchId) -> LandingRequest<Depot> {
-    LandingRequest {
-        source,
-        resolutions: None,
-    }
-}
-
 fn named(rows: &[worth_query_host::DisclosedEntity<Bin>]) -> Vec<String> {
     let name = |row: &worth_query_host::DisclosedEntity<Bin>| row.decode().unwrap().name;
     rows.iter()
@@ -160,7 +153,10 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let bob = member(&home, "bob", READER, &[Ability::Approve, Ability::Read]);
     let bolts = bin(&home, &alice, "bolts");
     let renamed = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
-    let outcome = alice.branches().try_land(&landing(renamed));
+    let outcome = alice
+        .branches()
+        .review(renamed)
+        .and_then(|review| alice.branches().land(review, None));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
@@ -168,7 +164,11 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     let counted = feature(&alice, "count", |alice| {
         restock(alice, |w| w.add(bolts, Bin::STOCK, 3))
     });
-    let LandingOutcome::NotReady(review) = alice.branches().try_land(&landing(counted)).unwrap()
+    let LandingOutcome::NotReady { review, .. } = alice
+        .branches()
+        .review(counted)
+        .and_then(|review| alice.branches().land(review, None))
+        .unwrap()
     else {
         panic!("a change of the counter waits for an approval");
     };
@@ -176,8 +176,8 @@ fn an_approval_rule_on_a_counter_holds_only_merges_changing_that_counter() {
     assert_eq!(approvals.len(), 1);
     assert_eq!(approvals[0].0, COUNTED.id());
     assert!(!approvals[0].1.met());
-    bob.branches().approve(review.proposal()).unwrap();
-    let outcome = alice.branches().try_land(&landing(counted));
+    let approval = bob.branches().approve(review.proposal()).unwrap();
+    let outcome = alice.branches().land(review, Some(&approval));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
@@ -190,7 +190,7 @@ fn a_merge_right_lapsed_since_the_review_lands_nothing() {
     let alice = member(&home, "alice", KEEPER, KEEPER);
     let bolts = bin(&home, &alice, "bolts");
     let source = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
-    let review = alice.branches().preview_merge(source, None).unwrap();
+    let review = alice.branches().review(source).unwrap();
     assert!(review.landed().is_some(), "the review shows it landing");
     let who = alice.principal();
     grant(
@@ -199,7 +199,7 @@ fn a_merge_right_lapsed_since_the_review_lands_nothing() {
         READER,
         GrantTarget::Branch(MAIN),
     );
-    refused(alice.branches().try_land(&landing(source)));
+    refused(alice.branches().land(review, None));
     assert_eq!(names(&alice), ["bolts"]);
 }
 
@@ -225,14 +225,22 @@ fn an_expired_emergency_merge_right_lands_nothing() {
     };
     home.governance().activate_break_glass(&request).unwrap();
     let first = feature(&keeper, "first", |keeper| rename(keeper, bolts, "nuts"));
-    let outcome = alice.branches().try_land(&landing(first));
+    let outcome = alice
+        .branches()
+        .review(first)
+        .and_then(|review| alice.branches().land(review, None));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"
     );
     let second = feature(&keeper, "second", |keeper| rename(keeper, bolts, "washers"));
     clock.advance(Duration::from_secs(61)).unwrap();
-    refused(alice.branches().try_land(&landing(second)));
+    refused(
+        alice
+            .branches()
+            .review(second)
+            .and_then(|review| alice.branches().land(review, None)),
+    );
     assert_eq!(names(&alice), ["nuts"]);
 }
 
@@ -246,7 +254,10 @@ fn a_live_query_on_the_target_sees_what_a_landing_brought() {
     assert_eq!(page.poll(), Seen::Rows(1));
     let source = feature(&alice, "rename", |alice| rename(alice, bolts, "nuts"));
     assert_eq!(page.poll(), Seen::Quiet, "main has not moved");
-    let outcome = alice.branches().try_land(&landing(source));
+    let outcome = alice
+        .branches()
+        .review(source)
+        .and_then(|review| alice.branches().land(review, None));
     assert!(
         matches!(outcome, Ok(LandingOutcome::Landed { .. })),
         "{outcome:?}"

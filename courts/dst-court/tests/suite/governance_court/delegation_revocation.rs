@@ -73,7 +73,7 @@ fn propose(seed: u64, trace: &mut Trace) {
     trace.op(0, format!("a chain {depth} deep, {lapse:?}"));
     let mut proposal = Proposal::create(depth);
     let plan = (proposal.on(proposal.merger).branches())
-        .preview_merge(proposal.feature, None)
+        .review(proposal.feature)
         .expect("previews");
     let digest = plan.digest();
     let approver = proposal.chain.last().expect("a chain").0;
@@ -83,16 +83,15 @@ fn propose(seed: u64, trace: &mut Trace) {
     proposal.lapse(lapse);
     let merger = proposal.on(proposal.merger);
     let head = merger.pin().expect("pins").commit();
-    let merged =
-        merger
-            .branches()
-            .merge_branch(proposal.feature, None, Some(digest), Some(&approval));
+    let merged = merger
+        .branches()
+        .merge_branch(proposal.feature, Some(digest), Some(&approval));
     trace.note(format!(
         "{:?}",
         merged.as_ref().map(drop).map_err(|error| error.spec().code)
     ));
     let replanned = (merger.branches())
-        .preview_merge(proposal.feature, None)
+        .review(proposal.feature)
         .expect("previews")
         .digest();
     match lapse {
@@ -146,7 +145,7 @@ fn standing_approval_lands(
         .approve(plan.proposal())
         .expect("a standing approver approves");
     (merger.branches())
-        .merge_branch(proposal.feature, None, Some(digest), Some(&approval))
+        .merge_branch(proposal.feature, Some(digest), Some(&approval))
         .expect("the same plan lands under a standing approval");
 }
 

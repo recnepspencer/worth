@@ -78,9 +78,9 @@ impl Governed {
     fn merge(&mut self) -> String {
         let feature = self.world.ids.feature;
         let branches = self.world.admin().branches();
-        let merged = (branches.preview_merge(feature, None)).and_then(|review| {
+        let merged = (branches.review(feature)).and_then(|review| {
             let idle = review.up_to_date();
-            (branches.merge_branch(feature, None, Some(review.digest()), None)).map(|_| idle)
+            (branches.merge_branch(feature, Some(review.digest()), None)).map(|_| idle)
         });
         match merged {
             // Nothing to merge: a merge that lands no change.
@@ -264,7 +264,7 @@ impl Certifiable for Governed {
             3 => {
                 let feature = self.world.ids.feature;
                 let merged = (reader.branches())
-                    .merge_branch(feature, None, None, None)
+                    .merge_branch(feature, None, None)
                     .map_err(|refused| refused.spec().code);
                 code("reader merge", merged)
             }

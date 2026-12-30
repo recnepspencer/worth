@@ -7,7 +7,7 @@ use worth_jobs::{
     HybridWebhookVerifier, InstalledPlugin, JobCompletions, LeasedJob, PluginHost,
     WebhookAdmission, WebhookConfig, WebhookMount,
 };
-use worth_query_host::{Approval, BranchId, HomeWorkerBuilder, MergeReview, Receipt, Session};
+use worth_query_host::{Approval, BranchId, HomeWorkerBuilder, MergeReview, Session};
 use worth_sso::HybridVerifyingKey;
 
 use crate::desk::PurchaseDesk;
@@ -102,10 +102,7 @@ impl PurchaseDesk {
         reviewer: &Session<Workshop>,
         intake: BranchId,
     ) -> Result<MergeReview<Workshop>, Error> {
-        Ok(self
-            .ingress()
-            .intakes()
-            .preview_land(reviewer, intake, None)?)
+        Ok(self.ingress().intakes().preview_land(reviewer, intake)?)
     }
 
     /// `approver`'s approval of landing `intake` exactly as `review` showed.
@@ -115,21 +112,6 @@ impl PurchaseDesk {
         review: &MergeReview<Workshop>,
     ) -> Result<Approval, Error> {
         Ok(approver.branches().approve(review.proposal())?)
-    }
-
-    /// `lander` lands `intake` on `MAIN` under `approval`; the intake is
-    /// retired with it.
-    pub fn land(
-        &self,
-        lander: &Session<Workshop>,
-        intake: BranchId,
-        approval: Option<&Approval>,
-    ) -> Result<Receipt, Error> {
-        let plan = (intake, None);
-        Ok(self
-            .ingress()
-            .intakes()
-            .land(PRICE_INTAKES, lander, plan, approval)?)
     }
 
     /// `reviewer` rejects `intake`: it is retired and lands nothing.

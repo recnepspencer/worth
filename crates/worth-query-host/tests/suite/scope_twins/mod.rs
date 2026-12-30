@@ -287,19 +287,19 @@ fn a_merge_of_rows_both_sides_moved_holds_each_row_once_in_its_place() {
                 .try_for_each(|&row| w.move_scope(row, SEEN[1]))
         })
         .unwrap();
-        let review = moved.editor.branches().preview_merge(fork, None).unwrap();
-        let mut resolutions = review.resolutions();
+        let review = moved.editor.branches().review(fork).unwrap();
+        let mut resolutions = review.clone();
         assert_eq!(review.conflicts().len(), 9, "one placement each");
         for conflict in review.conflicts() {
-            review
-                .choose_edge(&mut resolutions, conflict, side)
-                .unwrap();
+            resolutions.choose_edge(conflict, side).unwrap();
         }
         (moved.editor.branches())
-            .merge_branch(fork, Some(&resolutions), None, None)
+            .ref_transaction()
+            .unwrap()
+            .land(resolutions, None)
             .unwrap();
         (still.editor.branches())
-            .merge_branch(twin, None, None, None)
+            .merge_branch(twin, None, None)
             .unwrap();
         assert_eq!(moved.told(), still.told(), "{side:?}");
     }

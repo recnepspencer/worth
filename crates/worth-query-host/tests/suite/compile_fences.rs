@@ -25,7 +25,7 @@ const BUILD_UI_FILES: [&str; 6] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 76] = [
+const CHECK_ONLY_UI_FILES: [&str; 79] = [
     "shown_private.rs",
     "offer_consumed.rs",
     "withdrawal_required.rs",
@@ -79,6 +79,9 @@ const CHECK_ONLY_UI_FILES: [&str; 76] = [
     "merge_escape.rs",
     "merge_program.rs",
     "merge_raw.rs",
+    "merge_after_land.rs",
+    "merge_shared_choice.rs",
+    "merge_detached.rs",
     "merge_writes.rs",
     "move_scope_undeclared_write_entity.rs",
     "no_direct_spill_access.rs",

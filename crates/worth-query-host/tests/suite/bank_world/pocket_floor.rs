@@ -167,15 +167,15 @@ fn merged_invariants_decide_the_resolved_holds_once() {
         branches.switch(MAIN).unwrap();
         replace_hold(&teller, p.left, -60).unwrap();
         let before = teller.pin().unwrap().commit();
-        let review = branches.preview_merge(fork, None);
+        let review = branches.review(fork);
         if right == -60 {
             floor(review);
-            floor(branches.merge_branch(fork, None, None, None));
+            floor(branches.merge_branch(fork, None, None));
             assert_eq!(before, teller.pin().unwrap().commit());
             assert_eq!(total(&teller, &p), 40);
         } else {
             branches
-                .merge_branch(fork, None, Some(review.unwrap().digest()), None)
+                .merge_branch(fork, Some(review.unwrap().digest()), None)
                 .unwrap();
             assert_eq!(total(&teller, &p), 0);
         }
@@ -220,21 +220,28 @@ fn resolved_credit_is_checked_before_preview_or_landing() {
     branches.switch(MAIN).unwrap();
     replace_hold(&teller, p.credit, 90).unwrap();
     replace_hold(&teller, p.left, -60).unwrap();
-    let review = branches.preview_merge(fork, None).unwrap();
-    let mut choices = review.resolutions();
+    let review = branches.review(fork).unwrap();
+    let mut choices = review.clone();
     assert_eq!(review.field_conflicts().len(), 1);
-    review
-        .choose(&mut choices, &review.field_conflicts()[0], Side::Source)
+    choices
+        .choose(&review.field_conflicts()[0], Side::Source)
         .unwrap();
-    floor(branches.preview_merge(fork, Some(&choices)));
-    floor(branches.merge_branch(fork, Some(&choices), None, None));
-    review
-        .choose(&mut choices, &review.field_conflicts()[0], Side::Target)
+    floor(choices.clone().refresh().map(|(review, _)| review));
+    floor(
+        branches
+            .ref_transaction()
+            .unwrap()
+            .land(choices.clone(), None),
+    );
+    choices
+        .choose(&review.field_conflicts()[0], Side::Target)
         .unwrap();
-    let reviewed = branches.preview_merge(fork, Some(&choices)).unwrap();
+    let reviewed = choices.clone().refresh().unwrap().0;
     assert!(reviewed.field_conflicts().is_empty());
     branches
-        .merge_branch(fork, Some(&choices), Some(reviewed.digest()), None)
+        .ref_transaction()
+        .unwrap()
+        .land(choices.clone(), None)
         .unwrap();
     assert_eq!(total(&teller, &p), 30);
 }
@@ -321,25 +328,28 @@ fn a_resurrected_hold_must_fit_the_target_balance() {
             w.set(p.left, Allocation::USD_CENTS, -60)
         })
         .unwrap();
-    let review = branches.preview_merge(fork, None).unwrap();
-    let mut restore = review.resolutions();
-    let mut keep = review.resolutions();
+    let review = branches.review(fork).unwrap();
+    let mut restore = review.clone();
+    let mut keep = review.clone();
     assert!(!review.conflicts().is_empty());
     for conflict in review.conflicts() {
         assert_eq!(conflict.kind(), ConflictKind::ModifyDelete);
     }
     for conflict in review.lifecycle_conflicts() {
-        review
-            .choose_lifecycle(&mut restore, conflict, Side::Source)
-            .unwrap();
-        review
-            .choose_lifecycle(&mut keep, conflict, Side::Target)
-            .unwrap();
+        restore.choose_lifecycle(conflict, Side::Source).unwrap();
+        keep.choose_lifecycle(conflict, Side::Target).unwrap();
     }
-    floor(branches.preview_merge(fork, Some(&restore)));
-    floor(branches.merge_branch(fork, Some(&restore), None, None));
+    floor(restore.clone().refresh().map(|(review, _)| review));
+    floor(
+        branches
+            .ref_transaction()
+            .unwrap()
+            .land(restore.clone(), None),
+    );
     branches
-        .merge_branch(fork, Some(&keep), None, None)
+        .ref_transaction()
+        .unwrap()
+        .land(keep.clone(), None)
         .unwrap();
     assert_eq!(total(&teller, &p), 40);
 }

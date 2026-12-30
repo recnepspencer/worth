@@ -52,7 +52,7 @@ positive and two negative cases per rule.
 | `memo-smuggle` | error | Ignoring the callback argument to probe with `Err(Error::NotExecuted { .. })` or put a bare precomputed value with `Ok(mass)`. Compute inside the callback. |
 | | advisory | A `produce` or `produce_persisted` closure mentions an outer `pin`, `snapshot`, `session` or `home`. Use `Confined::produce` for child readings. The scan checks common inline forms by name and cannot resolve aliases or local shadowing. |
 | `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.is(Task::DUE_DATE)` for typed dispatch. |
-| `landing-door` | error | Calls to `ref_transaction`, `merge_branch`, `try_land`, `.merge(...)` or `RefTransaction::merge` outside the exact Rust files listed in the manifest's `landing_doors` array. The default is empty. |
+| `landing-door` | error | Calls to `ref_transaction`, `merge_branch`, `land`, `.merge(...)` or `RefTransaction::merge` outside the exact Rust files listed in the manifest's `landing_doors` array. The default is empty. |
 | `raw-scope` | error | `ScopeKey::__from_raw_storage` in application code |
 | `unbounded-compute` | error | `ExecutionBudget::new(None, ..)`, `::UNLIMITED`, `::default()`, `CancellationToken::never()` / `::default()`, a `compute_job` run never calling `.work()`, `.check_stop` or `.charge`, directly or through a function in the same file |
 | `shadow-authority` | error | outside `composition_root`, a struct keeping `Arc`/`Weak` of a `Home` beside a `PinnedSnapshot` or `Session`, or an `impl Deref` targeting one |

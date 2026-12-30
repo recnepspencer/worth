@@ -168,7 +168,7 @@ impl Release {
     }
     fn plan(&self) -> ApprovalProposal {
         self.refs(None)
-            .preview_merge(self.source, None)
+            .review(self.source)
             .unwrap()
             .proposal()
             .clone()
@@ -190,8 +190,7 @@ impl Release {
         digest: ApprovalDigest,
         proof: Option<&FreshAuthProof>,
     ) -> Result<Receipt, Error> {
-        self.refs(proof)
-            .merge(self.source, None, Some(digest), None)
+        self.refs(proof).merge(self.source, Some(digest), None)
     }
     fn advance(&self, row: usize) -> u64 {
         let b = self.actor.branches();
@@ -199,9 +198,9 @@ impl Release {
         b.switch(other).unwrap();
         change(&self.actor, self.rows[row], 7);
         b.switch(MAIN).unwrap();
-        let review = b.preview_merge(other, None).unwrap();
+        let review = b.review(other).unwrap();
         self.reviewer.branches().approve(review.proposal()).unwrap();
-        b.merge_branch(other, None, Some(review.digest()), None)
+        b.merge_branch(other, Some(review.digest()), None)
             .unwrap()
             .lsn()
     }
@@ -227,7 +226,7 @@ fn every_source_writer_and_linked_principal_is_excluded() {
     r.second.branches().approve(&plan).unwrap();
     let proof = r.proof(r.actor.principal(), plan.intent());
     let check = |n| {
-        let review = r.refs(None).preview_merge(r.source, None).unwrap();
+        let review = r.refs(None).review(r.source).unwrap();
         let progress = &review.readiness().approvals[0].1;
         assert!(!progress.met());
         assert_eq!(
@@ -271,13 +270,7 @@ fn pinned_cutover_survives_an_unrelated_landing_in_one_frame() {
     let plan = r.approved();
     let who = r.actor.principal();
     let proof = r.proof(who, plan.intent());
-    let exact = || {
-        r.actor
-            .branches()
-            .preview_merge(r.source, None)
-            .unwrap()
-            .digest()
-    };
+    let exact = || r.actor.branches().review(r.source).unwrap().digest();
     let old = exact();
     let before = r.advance(2);
     assert_ne!(exact(), old);
@@ -344,7 +337,7 @@ fn proof_binds_actor_edit_list_intent_and_deadline() {
     let different = r
         .refs(None)
         .tag(8, None, LandedCommit)
-        .preview_merge(r.source, None)
+        .review(r.source)
         .unwrap();
     let changed = r.proof(who, different.proposal().intent());
     let expired = r.proof(who, plan.intent());
@@ -368,7 +361,7 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
     let b = w.actor.branches();
     let selected = w.writers[1].pin().unwrap().commit();
     let before = w.actor.expected_head().unwrap();
-    let review = b.preview_merge(w.source, None).unwrap();
+    let review = b.review(w.source).unwrap();
     w.reviewer.branches().approve(review.proposal()).unwrap();
     let (shown, values) = b
         .review_cherry_pick(selected)
@@ -379,7 +372,7 @@ fn inspecting_a_pick_cannot_spend_a_merge_approval() {
     assert!(matches!(b.land_cherry_pick(shown), Err(Error::Authz(e))
         if matches!(*e, worth_authz::Error::DirectWriteForbidden { .. })));
     assert_eq!(w.actor.expected_head().unwrap(), before);
-    b.merge_branch(w.source, None, Some(review.digest()), None)
+    b.merge_branch(w.source, Some(review.digest()), None)
         .unwrap();
     let landed = w.actor.pin().unwrap();
     assert_eq!(landed.view(w.rows[0]).unwrap().amount, 1);

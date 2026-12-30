@@ -33,9 +33,9 @@ fn equal_births_converge_and_distinct_keys_land_independently() -> Test {
     branches.switch(MAIN)?;
     assert_eq!(insert(&s, owner, b"param/w", 4)?, width);
     let depth = insert(&s, owner, b"param/d", 9)?;
-    let review = branches.preview_merge(fork, None)?;
+    let review = branches.review(fork)?;
     assert!(review.conflicts().is_empty());
-    branches.merge_branch(fork, None, None, None)?;
+    branches.merge_branch(fork, None, None)?;
     let reader = member(&home, false)?;
     assert!(insert(&reader, owner, b"param/unauthorized", 1).is_err());
     for (id, expected) in [(width, 4), (height, 3), (depth, 9)] {
@@ -58,15 +58,15 @@ fn different_first_values_and_a_clear_racing_an_edit_conflict_only_on_value() ->
     branches.switch(MAIN)?;
     assert_eq!(insert(&s, owner, b"param/w", 9)?, width);
     let choose = |fork| -> Test {
-        let review = branches.preview_merge(fork, None)?;
+        let review = branches.review(fork)?;
         assert_eq!(review.conflicts().len(), 1);
         let [conflict] = review.field_conflicts() else {
             return Err("expected one parameter conflict".into());
         };
         assert_eq!(conflict.is(Parameter::VALUE), Some(width));
-        let mut choices = review.resolutions();
-        review.choose(&mut choices, conflict, Side::Source)?;
-        branches.merge_branch(fork, Some(&choices), None, None)?;
+        let mut choices = review.clone();
+        choices.choose(conflict, Side::Source)?;
+        branches.ref_transaction()?.land(choices.clone(), None)?;
         Ok(())
     };
     choose(fork)?;
@@ -95,12 +95,12 @@ fn deleting_a_parameter_conflicts_with_recreating_it_under_the_same_owner() -> T
     edit(&s, |d| d.delete(old))?;
     let new = insert(&s, owner, b"param/w", 8)?;
     assert_eq!(new, old);
-    let review = branches.preview_merge(fork, None)?;
+    let review = branches.review(fork)?;
     assert!(review
         .conflicts()
         .iter()
         .any(|c| c.kind() == ConflictKind::ModifyDelete));
-    assert!(branches.merge_branch(fork, None, None, None).is_err());
+    assert!(branches.merge_branch(fork, None, None).is_err());
     assert_eq!(s.pin()?.row(new)?.value, Some(8));
     Ok(())
 }
@@ -129,7 +129,7 @@ fn a_replacement_owner_cannot_inherit_an_old_slugs_child() -> Test {
         }
     ))
     .is_err());
-    assert!(s.branches().merge_branch(fork, None, None, None).is_err());
+    assert!(s.branches().merge_branch(fork, None, None).is_err());
     assert!(s.pin()?.row(old).is_err());
     assert_eq!(s.pin()?.row(new)?.owner, second);
     assert_eq!(s.pin()?.row(new)?.value, Some(8));

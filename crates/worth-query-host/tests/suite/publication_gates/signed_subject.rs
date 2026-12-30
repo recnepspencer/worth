@@ -12,7 +12,7 @@ fn only_the_admitted_subject_can_mark_the_item() {
                 .pin(PIN, LandedCommit)
                 .tag(SLOT, None, LandedCommit)
                 .protect(w.source, frozen());
-            let shown = refs.preview_merge(w.source, None).unwrap();
+            let shown = refs.review(w.source).unwrap();
             let subject = if valid {
                 w.item.id()
             } else {
@@ -94,7 +94,7 @@ fn custody_survives_cancellation_and_directory_recovery() {
             .pin(PIN, LandedCommit)
             .tag(SLOT, None, LandedCommit)
             .protect(w.source, frozen());
-        let shown = refs.preview_merge(w.source, None).unwrap();
+        let shown = refs.review(w.source).unwrap();
         let ticket = [77; 32];
         let plan = refs
             .plan_signed_merge(&shown, ticket, item.id(), Authorize {}, |d, _| {
@@ -154,7 +154,7 @@ fn the_publication_clock_rechecks_the_signed_witness() {
         .pin(PIN, LandedCommit)
         .tag(SLOT, None, LandedCommit)
         .protect(w.source, frozen());
-    let shown = refs.preview_merge(w.source, None).unwrap();
+    let shown = refs.review(w.source).unwrap();
     let p = refs
         .plan_signed_merge(&shown, [1; 32], w.item.id(), Authorize {}, |d, _| {
             d.set(w.item, Item::AMOUNT, 6)

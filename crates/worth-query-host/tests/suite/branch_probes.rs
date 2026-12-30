@@ -52,7 +52,7 @@ fn feature(session: &Session<Cad>, name: &str) -> BranchId {
 /// Whether `session` merges `source` into its branch, by trying.
 fn merges(session: &Session<Cad>, source: BranchId) -> bool {
     (session.branches())
-        .merge_branch(source, None, None, None)
+        .merge_branch(source, None, None)
         .is_ok()
 }
 

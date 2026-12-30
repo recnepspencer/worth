@@ -43,6 +43,17 @@ Carry guarantees: carry_installs_approved_outcome and
   prerequisite and prior sides, canonical endpoint choices after either
   input changes, revoked versus absent disputes, and forks
   before and after the reviewed head with readable or withheld history.
+Refresh guarantee: refresh_lands_shown_choices covers each replay round.
+  MergeReview::refresh starts with empty prerequisites, then promotes
+  only answers admitted by MergeReview::carry on the same receiving heads.
+  Prerequisites are the accumulated prefix of that replay, never unchecked
+  answers from stale heads. The active entries come from Home::refresh_merge.
+  The next pass repeats the same disclosure check (revoked-field twins)
+  and checks heads again (price_review_with_moving_target). Changed cells
+  must reopen even when their keys survive (refreshCases). The relation
+  abstracts away the order of independent keys, not their versions or
+  selected sides. SessionBranches::land checks the replayed choices against
+  the submitted ones before publication. The writer checks both heads.
 Modeled Rust paths:
   - crates/worth-query-host/src/session/review/carry.rs (MergeReview::carry)
   - crates/worth-query-host/src/session/review.rs (visible, decision)
@@ -50,7 +61,12 @@ Modeled Rust paths:
   - crates/worth-relational/src/view/branch_rights.rs (ReadView::allows_on_branch)
   - crates/worth-relational/src/view/merge_question.rs (ReadView::same_merge_row,
     ReadView::same_derived_inputs)
-  - crates/worth-query-host/src/session/resolutions.rs (MergeResolutions::prerequisites)
+  - crates/worth-query-host/src/session/review.rs (MergeReview::prerequisites)
+  - crates/worth-query-host/src/session/landing.rs (SessionBranches::land)
+  - crates/worth-query-host/src/session/review/carry.rs (MergeReview::refresh)
+  - crates/worth-home/src/readiness.rs (Home::refresh_merge)
+  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::refresh_replays_earlier_answers_before_reopening_a_changed_question
+  - packages/worth-workshop/tests/suite/merge_candidates.rs::price_review_with_moving_target
   - crates/worth-relational/src/git/decision.rs (MergeSides::resolve)
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::only_a_disclosed_descendant_can_carry_identical_questions
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::carried_and_prerequisite_choices_install_the_approved_cells
@@ -497,6 +513,38 @@ theorem receiver_keeps_prerequisite (a : Reader) (s : Reviews) (e : Entry) (side
     (e.key, e.question.identity.1, some side) ∈ carry a s := by
   exact List.mem_filterMap.mpr ⟨e, mem, by simp [seen, resolve, own]⟩
 
+-- Rebuild each round from its two disjoint parts. The prefix can have
+-- arbitrary length. Active questions consult the original review again.
+def refresh (a : Reader) (s : Reviews) : List Answer :=
+  let earlier := s.receiving.filter fun e => e.prerequisite.isSome
+  let active := s.receiving.filter fun e => e.prerequisite.isNone
+  carry a {s with receiving := earlier} ++ carry a {s with receiving := active}
+
+theorem refresh_lands_shown_choices (a : Reader) (s : Reviews) :
+    (∀ e ∈ s.receiving, ∀ side, a e.key = true → e.prerequisite = some side →
+        (e.key, e.question.identity.1, some side) ∈ refresh a s) ∧
+    (∀ k f side, (k, f, some side) ∈ refresh a s →
+    ∃ e ∈ s.receiving, e.key = k ∧ e.question.identity.1 = f ∧ a k = true ∧
+      match e.prerequisite with
+      | some own => side = own ∧ install e.question side = approved e.question own
+      | none => ∃ old, s.prior.lookup k = some (old, side) ∧
+          old.branches.1 = e.question.branches.1 ∧ old.bases = e.question.bases ∧
+          (old.branches.2 = e.question.branches.2 ∨ (s.readable = true ∧ s.descends = true)) ∧
+          old.identity = e.question.identity ∧ old.target = e.question.target ∧
+          old.source = e.question.source ∧ install e.question side = approved old side) := by
+  constructor
+  · intro e mem side seen own
+    apply List.mem_append_left
+    exact receiver_keeps_prerequisite a _ e side
+      (List.mem_filter.mpr ⟨mem, by simp [own]⟩) seen own
+  · intro k f side submitted
+    apply carry_installs_approved_outcome a s k f side
+    rcases List.mem_append.mp submitted with h | h <;>
+      obtain ⟨e, mem, hit⟩ := List.mem_filterMap.mp h <;>
+      exact List.mem_filterMap.mpr ⟨e, (List.mem_filter.mp mem).1, hit⟩
+
+#print axioms refresh_lands_shown_choices
+
 private theorem visible_lookup (a : Reader) (p : Prior) (k : Nat) (seen : a k = true) :
     (p.filter (fun x => a x.1)).lookup k = p.lookup k := by
   induction p with
@@ -540,6 +588,22 @@ def code : Option Bool → Nat
 -- Current x alternatives, receiver cost choice, returned cost and x
 -- decisions, reopened count and landed cost and x (finish open x at source).
 abbrev CarryCase := Nat × Nat × Nat × Nat × Nat × Nat × Nat × Nat
+-- Price was admitted in the previous round. Finish reopened x at source.
+abbrev RefreshCase := Nat × Nat × Nat × Nat
+def refreshCases : List RefreshCase := [(1, 2, 0, 1), (9, 2, 1, 2), (1, 8, 1, 8)]
+
+def replayRefresh (v : RefreshCase) : Bool :=
+  let (left, right, pending, landed) := v
+  let cost := fieldInput 0 1 42
+  let x := fieldInput 1 left right
+  let s : Reviews := ⟨[(0,cost,true), (1,fieldInput 1 1 2,false)],
+    [⟨0,cost,some true⟩, ⟨1,x,none⟩], true, false⟩
+  match refresh (fun _ => true) s with
+  | [(0,.field,some b), (1,.field,d)] =>
+    decide (install cost b = [42] ∧ (if d.isNone then 1 else 0) = pending ∧
+      install x (d.getD true) = [landed])
+  | _ => false
+
 def carryCases : List CarryCase := [
   (1, 2, 0, 2, 1, 0, 42, 1),
   (9, 2, 0, 2, 0, 1, 42, 2),
@@ -632,7 +696,8 @@ def replayFork (v : ForkCase) : Bool :=
       (access = 0 → disclose a s = disclose a {s with descends := !s.descends}))
   | _ => false
 
-theorem carry_vectors : forkCases.all replayFork = true ∧
+theorem carry_vectors : refreshCases.all replayRefresh = true ∧
+    forkCases.all replayFork = true ∧
     carryCases.all replayCarry = true ∧ twinCases.all replayTwin = true ∧
     derivedCases.all replayDerived = true ∧ endpointCases.all replayEndpoint = true := by
   decide

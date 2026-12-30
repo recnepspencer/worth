@@ -1,7 +1,7 @@
 //! Principal-bound merges and direct replays. A disclosed merge projection
 //! may omit disputes. Actual publication always checks the full decision.
 
-use super::{approval::Approval, branches::SessionBranches, MergeResolutions, MergeReview};
+use super::{approval::Approval, branches::SessionBranches, MergeReview};
 use crate::{diagnostics::TransactionKind, home::Core, Error};
 use worth_authz::{Ability, BranchOperation, GrantTarget};
 use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
@@ -11,27 +11,17 @@ use worth_query_decl::WorthProgram;
 use worth_relational::{Reader, Resolutions};
 
 impl<P: WorthProgram> SessionBranches<'_, P> {
-    /// What merging `source` into the session's branch would do under
-    /// `resolutions`, for a principal that may land it or approve it.
-    pub fn preview_merge(
-        &self,
-        source: BranchId,
-        resolutions: Option<&MergeResolutions<P>>,
-    ) -> Result<MergeReview<P>, Error> {
-        self.ref_transaction()?.preview_merge(source, resolutions)
+    /// Review a source on the session's branch as its principal.
+    pub fn review(&self, source: BranchId) -> Result<MergeReview<P>, Error> {
+        self.ref_transaction()?.review(source)
     }
-    /// Judge `lander` against the disclosed authors and approvals, including
-    /// linked identities. Requires access to approver identities.
+    /// Judge another lander against this review's choices and the disclosed authors.
     pub fn readiness_for(
         &self,
-        source: BranchId,
-        resolutions: Option<&MergeResolutions<P>>,
+        review: &MergeReview<P>,
         lander: EntityId,
     ) -> Result<ApprovalReadiness, Error> {
-        Ok(self
-            .ref_transaction()?
-            .review_for(source, resolutions, lander)?
-            .readiness)
+        Ok(self.ref_transaction()?.evaluate(review, lander)?.readiness)
     }
     /// Merge bases and exclusive commits. Both branches require Enter.
     pub fn divergence(&self, other: BranchId) -> Result<Divergence, Error> {
@@ -42,35 +32,31 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             other,
         )
     }
-    /// Replace your draft with all choices so far. Pass the digest from
-    /// previewing these choices, including when some conflicts remain.
-    /// Continue with the returned review and its own resolutions.
+    /// Replace your draft on these exact heads and continue with the
+    /// returned review. The saved handles include every answered round.
     pub fn save_merge_review_choices(
         &self,
-        source: BranchId,
-        choices: &MergeResolutions<P>,
-        expected: ApprovalDigest,
+        review: &MergeReview<P>,
     ) -> Result<MergeReview<P>, Error> {
         let refs = self.ref_transaction()?;
-        self.require_review(refs.target, source)?;
-        let work = self.core().review_work();
-        let (into, from) = refs.validate(source, choices, &work)?;
         let reader = self.session.reader();
+        let plan = refs.evaluate(review, reader.principal())?;
+        let (into, from) = plan.heads()?;
         let reviewed = self.core().rel.save_merge_review_choices(
             BranchMergePair {
                 target: refs.target,
-                source,
+                source: plan.source()?,
             },
             reader,
-            &choices.choices,
+            &plan.choices,
             &self.intent,
-            ([into, from], expected),
-            &work,
+            ([into, from], plan.digest()),
+            &self.core().review_work(),
         )?;
         super::review::review(
             &self.session.core,
             reader,
-            &choices.choices,
+            &plan.choices,
             Default::default(),
             reviewed,
         )
@@ -94,17 +80,15 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
             .discard_merge_review(BranchMergePair { target, source }, self.session.principal())?;
         Ok(())
     }
-    /// Merge as the session principal, checking any expected digest and
+    /// Merge without manual choices as the session principal, checking any expected digest and
     /// approval against exactly this target, source and resolved plan.
     pub fn merge_branch(
         &self,
         source: BranchId,
-        resolutions: Option<&MergeResolutions<P>>,
         expected: Option<ApprovalDigest>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
-        self.ref_transaction()?
-            .merge(source, resolutions, expected, approval)
+        self.ref_transaction()?.merge(source, expected, approval)
     }
 }
 

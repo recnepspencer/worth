@@ -125,7 +125,7 @@ fn file(seed: u64, trace: &mut Trace) {
     );
     let merger = home.session(merger).expect("a session opens");
     let head = merger.pin().expect("pins").commit();
-    let merged = merger.branches().merge_branch(feature, None, None, None);
+    let merged = merger.branches().merge_branch(feature, None, None);
     trace.note(format!(
         "{:?}",
         merged.as_ref().map(drop).map_err(|error| error.spec().code)

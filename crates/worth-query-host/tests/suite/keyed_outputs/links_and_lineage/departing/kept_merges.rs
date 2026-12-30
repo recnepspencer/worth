@@ -106,6 +106,6 @@ fn an_imported_keeper_cannot_absorb_a_slot_in_the_merged_set() {
     let b = w.s.branches();
     b.switch(MAIN).unwrap();
     w.price(55);
-    refuses(&w, || b.preview_merge(source, None).map(drop));
-    refuses(&w, || b.merge_branch(source, None, None, None).map(drop));
+    refuses(&w, || b.review(source).map(drop));
+    refuses(&w, || b.merge_branch(source, None, None).map(drop));
 }

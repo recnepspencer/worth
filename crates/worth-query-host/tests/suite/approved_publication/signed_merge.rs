@@ -42,7 +42,7 @@ impl Release {
                     .forbid_direct_writes()
                     .forbid_merge_into(),
             );
-        let review = refs.preview_merge(self.source, None).unwrap();
+        let review = refs.review(self.source).unwrap();
         refs.plan_signed_merge(
             &review,
             [key; 32],
@@ -304,10 +304,10 @@ fn lost_reply_survives_newer_history_and_checkpoint() {
             .ref_transaction()
             .unwrap()
             .tag(7, Some(expected), LandedCommit);
-        let review = refs.preview_merge(branch, None).unwrap();
+        let review = refs.review(branch).unwrap();
         r.reviewer.branches().approve(review.proposal()).unwrap();
         expected = refs
-            .merge(branch, None, Some(review.digest()), None)
+            .merge(branch, Some(review.digest()), None)
             .unwrap()
             .commit()
             .unwrap();
@@ -342,7 +342,7 @@ fn contained_source_is_refused_before_running_the_action() {
         .ref_transaction()
         .unwrap()
         .tag(7, None, LandedCommit);
-    let review = refs.preview_merge(source, None).unwrap();
+    let review = refs.review(source).unwrap();
     let result = refs.plan_signed_merge(
         &review,
         [1; 32],
@@ -367,7 +367,7 @@ fn stale_review_and_pinned_source_intent_cannot_start_a_draft() {
             .ref_transaction()
             .unwrap()
             .tag(7, None, LandedCommit);
-        let review = refs.preview_merge(r.source, None).unwrap();
+        let review = refs.review(r.source).unwrap();
         if !pinned {
             change(&r.writers[0], r.rows[0], 42);
         }

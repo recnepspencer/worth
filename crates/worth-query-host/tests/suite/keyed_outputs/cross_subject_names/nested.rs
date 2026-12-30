@@ -224,10 +224,10 @@ fn a_preview_shows_the_pin_that_keeps_a_parcel_inside_its_case() {
         })
         .and_then(Acted::executed)
         .unwrap();
-        let preview = s.branches().preview_merge(draft, None).unwrap();
+        let preview = s.branches().review(draft).unwrap();
         let kinds: Vec<_> = preview.conflicts().iter().map(|c| c.kind()).collect();
         assert_eq!(kinds, [ConflictKind::Law]);
-        let merged = s.branches().merge_branch(draft, None, None, None);
+        let merged = s.branches().merge_branch(draft, None, None);
         let refused = format!("{:?}", merged.map(drop).unwrap_err());
         assert!(refused.contains("BlockedDelete"), "{refused}");
         assert_eq!(held(&s.pin().unwrap(), warehouse), before);

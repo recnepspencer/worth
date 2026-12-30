@@ -133,11 +133,11 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
             })?
             .executed()?;
     }
-    let plan = lander.branches().preview_merge(source, None)?;
+    let plan = lander.branches().review(source)?;
     let progress = || -> Test<_> {
         Ok(lander
             .branches()
-            .preview_merge(source, None)?
+            .review(source)?
             .readiness()
             .approvals
             .first()
@@ -167,10 +167,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     active(false)?;
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
     assert_eq!(discard()?, ApprovalDiscard::Inactive);
-    assert!(lander
-        .branches()
-        .merge_branch(source, None, None, None)
-        .is_err());
+    assert!(lander.branches().merge_branch(source, None, None).is_err());
     active(true)?;
     assert!(progress()?.met());
     idp.link_federated_author(&app, local.principal(), &alice)?;
@@ -186,6 +183,6 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     assert_eq!(w.scim("DELETE", &path, &token, "")?.status, 204);
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
     assert_eq!(discard()?, ApprovalDiscard::Inactive);
-    lander.branches().merge_branch(source, None, None, None)?;
+    lander.branches().merge_branch(source, None, None)?;
     Ok(())
 }

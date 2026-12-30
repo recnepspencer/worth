@@ -54,7 +54,7 @@ fn world<B>(
 /// Everything `session` is told of previewing the feature branch's merge:
 /// a refusal, or the conflicts and the rows it would land.
 fn previewed(world: &World, session: &Session<Slate>) -> String {
-    let review = session.branches().preview_merge(world.feature, None);
+    let review = session.branches().review(world.feature);
     format!(
         "{:?}",
         review.map(|review| (
@@ -79,9 +79,7 @@ fn a_merge_preview_lists_the_landed_fields_and_no_derived_output() {
                 .unwrap()
         },
     );
-    let review = (world.merger.branches())
-        .preview_merge(world.feature, None)
-        .unwrap();
+    let review = (world.merger.branches()).review(world.feature).unwrap();
     let fields: Vec<_> = review
         .landed_values()
         .unwrap()
@@ -165,7 +163,7 @@ fn a_producer_refusal_on_a_hidden_input_never_reaches_a_viewer_preview() {
         );
         let seen = previewed(&world, &world.viewer);
         let told = previewed(&world, &world.merger);
-        let merged = (world.merger.branches()).merge_branch(world.feature, None, None, None);
+        let merged = (world.merger.branches()).merge_branch(world.feature, None, None);
         (seen, told, merged.map(drop))
     };
     let ((refusing, told, refused), (producing, _, landed)) = (twin(1), twin(3));

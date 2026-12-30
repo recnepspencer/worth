@@ -79,7 +79,7 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
     let b = r.actor.branches();
     let target = b.create("secure").unwrap();
     b.switch(target).unwrap();
-    let review = b.preview_merge(r.source, None).unwrap();
+    let review = b.review(r.source).unwrap();
     assert!(review.fast_forward());
     assert!(review.readiness().require_fresh_auth);
     let proof = |nonce, plan: &ApprovalProposal| {
@@ -96,7 +96,7 @@ fn installed_step_up_applies_to_fast_forward_and_stationary_publication() {
         r.actor
             .branches()
             .governed(Default::default(), auth)
-            .merge_branch(r.source, None, Some(review.digest()), None)
+            .merge_branch(r.source, Some(review.digest()), None)
     };
     assert!(merge(None).is_err());
     let valid = proof(51, review.proposal());
@@ -162,7 +162,7 @@ fn a_long_linear_contribution_certifies_the_publisher_and_can_land() {
         change(&r.writers[0], r.rows[0], i);
     }
     let plan = r.approved();
-    let preview = r.refs(None).preview_merge(r.source, None).unwrap();
+    let preview = r.refs(None).review(r.source).unwrap();
     assert!(preview.readiness().independent_publisher);
     assert!(preview.readiness().approvals.iter().all(|(_, p)| p.met()));
     let proof = r.proof(r.actor.principal(), plan.intent());
@@ -175,7 +175,7 @@ fn linked_publisher_is_a_contributor_even_through_another_account() {
     let independent = || {
         r.actor
             .branches()
-            .preview_merge(r.source, None)
+            .review(r.source)
             .unwrap()
             .readiness()
             .independent_publisher
@@ -203,12 +203,12 @@ fn replay_and_multiple_parents_cannot_certify_a_linear_contribution() {
         if replay {
             b.cherry_pick(tip).unwrap();
         } else {
-            b.merge_branch(side, None, None, None).unwrap();
+            b.merge_branch(side, None, None).unwrap();
         }
         assert!(
             !r.actor
                 .branches()
-                .preview_merge(r.source, None)
+                .review(r.source)
                 .unwrap()
                 .readiness()
                 .independent_publisher
