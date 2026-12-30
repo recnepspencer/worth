@@ -48,6 +48,8 @@ pub(crate) struct MemoStore {
     pub(super) stats: MemoStats,
     pub(crate) samples: super::stats::Samples,
     swept: Swept,
+    /// Only open gestures have slots awaiting adoption.
+    pub(crate) gestures: BTreeMap<worth_id::BranchId, super::stored::GestureSlots>,
     pub(crate) backing: super::backing::Backing,
 }
 
@@ -89,6 +91,7 @@ impl MemoStore {
             stats: MemoStats::default(),
             samples: BTreeMap::new(),
             swept: Swept::default(),
+            gestures: BTreeMap::new(),
             backing: super::backing::Backing::new(budget.max_entries().get()),
         }
     }
