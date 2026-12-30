@@ -58,6 +58,7 @@ RUNS: list[tuple[pathlib.Path, str, bool]] = [
     (BINDING, "IgnoreProgram", False),
     (BINDING, "IgnoreCount", False),
     (BINDING, "IgnoreOrder", False),
+    (BINDING, "IgnoreOverlap", False),
     (BINDING, "AllowUnbound", False),
     (GIT, "ExpectedMoves", True),
     (GIT, "CommitOnlyMove", False),
@@ -92,6 +93,8 @@ WITNESSES: list[tuple[pathlib.Path, str, str]] = [
     (OWNER, "Enrolled", "witnessRevoked"),
     (OWNER, "Enrolled", "witnessSuspended"),
     (BINDING, "BindsDeclarations", "witnessWal"),
+    (BINDING, "BindsDeclarations", "witnessExtend"),
+    (BINDING, "BindsDeclarations", "witnessBackfill"),
     (BINDING, "BindsDeclarations", "witnessProgram"),
     (BINDING, "BindsDeclarations", "witnessSwap"),
     (BINDING, "BindsDeclarations", "witnessSuffix"),
@@ -310,6 +313,7 @@ def main(argv: list[str]) -> int:
     # Remove the retraction wave in the separating edit, then independently
     # substitute the stale writer's contribution in the vacated-box probe.
     mutations = {
+        "DeclarationTrace": [(22, "rows", "2"), (24, "rows", "-1")],
         "DiscoveryTrace": [(3, "answer", "4"), (4, "runs", "1")],
         "RefusalTrace": [(1, "answer", "0"), (2, "writerRuns", "1"), (3, "readerRuns", "1")],
         "FootprintTrace": [(1, "last", "7"), (1, "attempts", "7")],

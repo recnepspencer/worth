@@ -725,8 +725,10 @@ elects another owner, restores revoked rights or reactivates a suspended
 principal. Write application data separately through an authorized action.
 
 Alongside `HomeId`, recovery requires the same declared program name,
-ordered index slots and derived output ordinals. A different name returns
-`REL_SCHEMA` with `incompatible program name`, even with identical layouts.
+ordered index slots, fixed derived layout and retained terminal dependencies.
+A new terminal domain can add writers on new subject and emission tables.
+A different name returns `REL_SCHEMA` with `incompatible program name`, even
+with identical layouts.
 A direct relational schema without a name is a distinct installation.
 Every relation the Home was written under must still join the same entities,
 or the open returns `incompatible relation declarations`, because rights

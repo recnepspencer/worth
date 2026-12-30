@@ -124,11 +124,7 @@ impl Declarations {
             tables: schema.tables().iter().map(|t| t.get()).collect(),
             terminals,
         };
-        let mut full = Derivation::new(Domain::Declarations).fixed(&binding.layout);
-        for (output, (layout, _)) in &binding.terminals {
-            full = full.fixed(&output.to_le_bytes()).fixed(layout);
-        }
-        let layout_digest = full.finish();
+        let layout_digest = Self::layout_digest(&binding);
         // Scheduling metadata may change without invalidating durable
         // outputs or WAL records. Bind the cache separately to both.
         // Scoped box unions use four words per corner in reverse postings.
@@ -158,6 +154,15 @@ impl Declarations {
             relations: schema.relation_ends().into(),
             footprints: present.then(|| digest.finish()),
         })
+    }
+
+    /// A receipt identifies the exact installation that exported its base.
+    pub(super) fn layout_digest(binding: &DeclarationBinding) -> [u8; 32] {
+        let mut full = Derivation::new(Domain::Declarations).fixed(&binding.layout);
+        for (output, (layout, _)) in &binding.terminals {
+            full = full.fixed(&output.to_le_bytes()).fixed(layout);
+        }
+        full.finish()
     }
 
     /// The record binding a new incarnation to this program.

@@ -208,3 +208,81 @@ fn terminal_feedback_through_reads_or_explicit_predecessors_refuses_assembly() {
         ));
     }
 }
+
+#[test]
+fn a_live_archive_restores_across_an_independent_terminal_extension() {
+    use std::sync::Arc;
+    use worth_home::{inspect_prefix, HomeConfig, LaterAuthority, Restored};
+    use worth_id::HomeId;
+    use worth_store::{
+        ArchivePlan, BackupArchive, BackupRequest, DirectoryMode, RecoveryLimits, StoreSource,
+    };
+
+    let limits = RecoveryLimits::default();
+    let deployment = [2; 32];
+    let release = [3; 32];
+    let disk = RamDisk::new();
+    let schema = |b: SchemaBuilder| b.derived(first().terminal_rows(&[], &[])).build().unwrap();
+    let home = open(&disk, schema(builder()), &clock());
+    let order = home.act(MAIN, |tx| tx.create(ORDER, 4, SCOPE)).unwrap().0;
+    let mut archive = BackupArchive::on_media(
+        Arc::new(RamMedia::new(&RamDisk::new())),
+        DirectoryMode::CreateOnly,
+    )
+    .unwrap();
+    let plan = ArchivePlan {
+        archive_id: [4; 32],
+        hold_bytes_cap: 1 << 20,
+        max_frames_per_range: 16,
+        request: BackupRequest {
+            attempt: [5; 32],
+            deployment,
+            limits,
+        },
+    };
+    let base = home.start_archive(&mut archive, plan, release).unwrap();
+    Store::activate_archive(home.archive_control(), &base).unwrap();
+    drop(home);
+
+    let extended = schema(unrelated());
+    let home = open(&disk, extended.clone(), &clock());
+    let other = home.act(MAIN, |tx| tx.create(OTHER, 5, SCOPE)).unwrap().0;
+    let tip = home
+        .archive_step(&mut archive, 16)
+        .unwrap()
+        .acknowledged
+        .unwrap();
+    let chain = archive.verify_chain(tip, limits).unwrap();
+    let point = chain.point(tip.through()).unwrap();
+    let inspect = |installed: &Schema| {
+        inspect_prefix(
+            &chain,
+            point,
+            base.cut.home,
+            (deployment, release),
+            installed,
+            limits,
+        )
+    };
+    // The base alone matches the old schema. Its later incarnation must still bind.
+    assert!(matches!(
+        inspect(&schema(builder())),
+        Err(Error::Schema("incompatible index or derived declarations"))
+    ));
+    let report = inspect(&extended).unwrap();
+    assert_eq!(report.main_head, home.branch(MAIN).unwrap().head());
+    let Restored::Child(child, _) = Home::restore(
+        StoreSource::Shared(Arc::new(RamMedia::new(&RamDisk::new()))),
+        extended,
+        HomeConfig::new(HomeId::from_bytes([53; 16]), clock()),
+        (base.cut.home, deployment, release),
+        (&chain, point, limits),
+        LaterAuthority::Refuse,
+    )
+    .unwrap() else {
+        panic!("the archive tip has no later revocations");
+    };
+    let mut tx = child.begin(MAIN, None).unwrap();
+    assert_eq!(tx.get(order, OUTPUT).unwrap(), Some(vec![Value::UInt(1)]));
+    assert_eq!(tx.get(other, THIRD).unwrap(), Some(vec![Value::UInt(7)]));
+}

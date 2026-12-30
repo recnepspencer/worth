@@ -169,27 +169,37 @@ pub(super) fn load(
         return Ok(None);
     };
     let opened = open_manifest(pages, *top, declarations, isolation)?;
-    let clock = opened.manifest.authority_clock;
-    let root = DbRoot {
-        home,
-        workers: None,
-        home_rows: opened.home_rows,
-        membership: MembershipClosure::default(),
-        authority: AuthorityLanes::default(),
-        branches: opened
-            .manifest
-            .branches
-            .into_iter()
-            .map(|reference| (reference.id, reference))
-            .collect(),
-        graph: opened.graph,
-        incarnation: HomeIncarnation::new(opened.manifest.incarnation),
-        next_branch: opened.manifest.next_branch,
-        derived: opened.derived.into(),
-        pages: pages.clone(),
-        _pin: Some(opened.pin),
-    };
-    Ok(Some((root, clock)))
+    Ok(Some(opened.into_root(pages, home)))
+}
+
+impl Opened {
+    pub(super) fn declaration_digest(&self) -> [u8; 32] {
+        Declarations::layout_digest(&self.manifest.declarations)
+    }
+
+    pub(super) fn into_root(self, pages: &Pages, home: HomeId) -> (DbRoot, i64) {
+        let clock = self.manifest.authority_clock;
+        let root = DbRoot {
+            home,
+            workers: None,
+            home_rows: self.home_rows,
+            membership: MembershipClosure::default(),
+            authority: AuthorityLanes::default(),
+            branches: self
+                .manifest
+                .branches
+                .into_iter()
+                .map(|reference| (reference.id, reference))
+                .collect(),
+            graph: self.graph,
+            incarnation: HomeIncarnation::new(self.manifest.incarnation),
+            next_branch: self.manifest.next_branch,
+            derived: self.derived.into(),
+            pages: pages.clone(),
+            _pin: Some(self.pin),
+        };
+        (root, clock)
+    }
 }
 
 /// Seeds a fresh store above the selected log floor. The root is flushed into

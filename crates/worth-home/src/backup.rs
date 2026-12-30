@@ -166,15 +166,19 @@ pub(super) fn load_base(
     if cut.home != home
         || cut.lineage != recovery_lineage(home, deployment)
         || cut.release != release
-        || cut.declarations != declarations.digest
     {
         return Err(Error::Schema("incompatible backup release"));
     }
     let (scratch, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home))?;
     let top = base.rehydrate(scratch.pages(), limits)?;
     let pages = Pages::inspection(scratch.pages().clone(), limits.max_entries, blobs);
-    let (root, floor) = checkpoint::load(&pages, home, &[top], &declarations, None)?
-        .ok_or(Error::Corrupt("missing checkpoint"))?;
+    let opened = checkpoint::open_manifest(&pages, top, &declarations, None)?;
+    // Admission checks the installed schema. The receipt describes the
+    // archived base, which may predate independent terminal writers.
+    if cut.declarations != opened.declaration_digest() {
+        return Err(Error::Corrupt("checkpoint cut mismatch"));
+    }
+    let (root, floor) = opened.into_root(&pages, home);
     let entries = pages.finish_inspection(limits.max_entries)?;
     if floor != cut.authority_floor
         || root.incarnation.get() != cut.incarnation
