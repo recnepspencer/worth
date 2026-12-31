@@ -934,7 +934,7 @@ addresses intact.
   both endpoints and any identified edge row. With equal disclosure
   filters and unchanged placements, only structurally changed forward
   edges need checking.
-- `pin.why_changed(id, field, limit)` follows first parents from the pinned
+- `pin.why_changed(id, field, limit)` (via `worth_query_ops::PinnedSnapshotOpsExt`) follows first parents from the pinned
   commit. The view filters writes by their disclosed effects. Branch read
   authority gates commit metadata and branch `ReadSensitive` gates the actor.
 - Answer evidence uses the same paged parent cursor. The asking action
@@ -985,7 +985,7 @@ usable path even when all optional parameters are absent.
 once per distinct visible ID in entity order.
 `neighbors_many` and `neighbors_in_many` reuse one-hop adjacency and
 count visible source-target pairs in canonical order. A shared target
-is projected once per batch. `PinnedSnapshot::rows_projected()` counts
+is projected once per batch. `PinnedSnapshotOpsExt::rows_projected()` (in `worth-query-ops`) counts
 only rows disclosed to the reader. Physical work on hidden candidates
 remains private to the engine.
 
