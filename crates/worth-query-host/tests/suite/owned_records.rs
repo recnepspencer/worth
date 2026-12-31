@@ -5,8 +5,8 @@
 //! neither does not compile is the `undeclared_owned_record` fence.
 
 use worth_query_decl::{
-    lowering::RecordAccess, lowering::Value, worth_program, BoundedString, BranchAuthorization,
-    RebacPolicy, WorthAction, WorthRecord,
+    lowering::RecordAccess, worth_program, BoundedString, BranchAuthorization, RebacPolicy, Value,
+    WorthAction, WorthRecord,
 };
 use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session};
 

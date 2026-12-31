@@ -1,9 +1,7 @@
 // A hand-declared field need not be a Rust identifier.
 use super::{Customer, Page, Test};
 use worth_http::{ClientTarget, WorthHttpRouter};
-use worth_query_decl::lowering::{
-    DisclosedField, EntityDecl, FieldDecl, Openness, RowSlots, Value,
-};
+use worth_query_decl::lowering::{DisclosedField, FieldDecl, Openness, RowSlots};
 use worth_query_decl::*;
 
 const KEY: &str = "x\"\\\n]; raise Exception() #";

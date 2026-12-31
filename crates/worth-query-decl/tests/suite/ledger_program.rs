@@ -3,11 +3,11 @@
 //! owned postings balanced by an invariant, exact balances and BM25 search.
 
 use worth_query_decl::{
-    lowering::IndexKind, lowering::RecordPlacement, lowering::RowScope, lowering::ValueKind,
-    worth_program, BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, FieldPolicy,
-    ProgramDecl, RebacPolicy, Scope, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProducer, WorthQuery, WorthRecord,
+    lowering::IndexKind, lowering::RecordPlacement, lowering::RowScope, worth_program,
+    BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, FieldPolicy, ProgramDecl,
+    RebacPolicy, Scope, ScopeRows, Timestamp, ValueKind, Violation, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    WorthQuery, WorthRecord,
 };
 
 #[derive(WorthEntity)]

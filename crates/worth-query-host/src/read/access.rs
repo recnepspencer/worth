@@ -94,10 +94,7 @@ impl crate::read::PinnedCore {
         pinned.read(|view| {
             view.component_of(table, member.id())?
                 .map(|(owner, label)| {
-                    Ok(C::bind(
-                        owner,
-                        &[worth_query_decl::lowering::Value::Entity(label)],
-                    )?)
+                    Ok(C::bind(owner, &[worth_query_decl::Value::Entity(label)])?)
                 })
                 .transpose()
         })

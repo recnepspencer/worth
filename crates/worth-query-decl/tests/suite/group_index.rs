@@ -88,8 +88,8 @@ fn floor_cannot_disclose_the_sign_of_a_private_sum() {
 mod membership {
     use super::*;
     use worth_query_decl::{
-        lowering::ComponentDecl, lowering::ComponentJoin, lowering::GroupDecl, lowering::Value,
-        EntityId, Error, SecretField, WorthAbilities, WorthProducer, WorthSubject,
+        lowering::ComponentDecl, lowering::ComponentJoin, lowering::GroupDecl, EntityId, Error,
+        SecretField, Value, WorthAbilities, WorthProducer, WorthSubject,
     };
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]

@@ -5,7 +5,7 @@
 //! the row's typed view.
 
 use worth_query_decl::{
-    lowering::DisclosedField, lowering::Value, Disclosed, EntityId, FieldType, Seal, Sealed,
+    lowering::DisclosedField, Disclosed, EntityId, FieldType, Seal, Sealed, Value,
 };
 
 use crate::json::Json;

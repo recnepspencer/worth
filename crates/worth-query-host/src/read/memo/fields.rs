@@ -125,24 +125,23 @@ impl super::ConfinedCore<'_> {
         let pin = self.snapshot.pinned()?;
         let Some(group) = S::GROUP else { return Ok(()) };
         let observe = |read| self.call.evidence.borrow_mut().observe(pin, read);
-        let table =
-            |row: worth_query_decl::lowering::EntityDecl, fields: &[u16]| -> Result<(), Error> {
-                let via = row
-                    .disclosure_owner()
-                    .ok_or(Error::Undeclared { name: row.name() })?
-                    .via();
-                let layout = pin.core.lowered.layout(row.table())?;
-                let aspects = std::iter::once(via)
-                    .chain(fields.iter().copied().map(usize::from))
-                    .map(|i| layout.aspect_of(i))
-                    .collect::<Result<_, _>>()?;
-                observe(RecordedRead::Table {
-                    table: row.table(),
-                    aspects: FieldSelection::Fields(aspects),
-                    outputs: Default::default(),
-                });
-                Ok(())
-            };
+        let table = |row: worth_query_decl::EntityDecl, fields: &[u16]| -> Result<(), Error> {
+            let via = row
+                .disclosure_owner()
+                .ok_or(Error::Undeclared { name: row.name() })?
+                .via();
+            let layout = pin.core.lowered.layout(row.table())?;
+            let aspects = std::iter::once(via)
+                .chain(fields.iter().copied().map(usize::from))
+                .map(|i| layout.aspect_of(i))
+                .collect::<Result<_, _>>()?;
+            observe(RecordedRead::Table {
+                table: row.table(),
+                aspects: FieldSelection::Fields(aspects),
+                outputs: Default::default(),
+            });
+            Ok(())
+        };
         let mut fields = group.fields.to_vec();
         if let Some(components) = group.components {
             fields.extend(components.prescribed);

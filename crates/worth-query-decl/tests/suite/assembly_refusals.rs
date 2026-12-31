@@ -2,11 +2,11 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::{
-    lowering::ActionDecl, lowering::ActionWrite, lowering::EntityDecl, lowering::FieldDecl,
-    lowering::IndexDecl, lowering::IndexKind, lowering::MemoFootprint, lowering::OneOfDecl,
-    lowering::OrderDecl, lowering::ParamDecl, lowering::ProducerDecl, lowering::ProgramParts,
-    lowering::QueryDecl, lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64,
-    Comparison, EntityRef, Error, ProgramDecl, SecretField, SortDirection, WorthEntity, WorthIndex,
+    lowering::ActionDecl, lowering::ActionWrite, lowering::FieldDecl, lowering::IndexDecl,
+    lowering::IndexKind, lowering::MemoFootprint, lowering::OneOfDecl, lowering::OrderDecl,
+    lowering::ParamDecl, lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl,
+    lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64, Comparison,
+    EntityDecl, EntityRef, Error, ProgramDecl, SecretField, SortDirection, WorthEntity, WorthIndex,
     WorthManagedIndex, WorthQuery, WorthRecord, WorthRelation, WorthRow,
 };
 

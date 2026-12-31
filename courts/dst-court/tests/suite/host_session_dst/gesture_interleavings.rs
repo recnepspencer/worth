@@ -7,7 +7,7 @@ use dst_court::{Matrix, Rng};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp, Value,
     WorthAction, WorthBinaryValue, WorthEntity, WorthRecord,
 };
 use worth_query_host::{

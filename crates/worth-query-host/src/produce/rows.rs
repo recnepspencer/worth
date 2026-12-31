@@ -147,7 +147,7 @@ fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<RawBytes>
 }
 
 struct Image {
-    entity: &'static worth_query_decl::lowering::EntityDecl,
+    entity: &'static worth_query_decl::EntityDecl,
     slots: Vec<Option<PendingValue>>,
 }
 

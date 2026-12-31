@@ -5,9 +5,9 @@
 //! identified edge and no co-disclosure class at either end.
 
 use worth_query_decl::{
-    lowering::ActionDecl, lowering::ActionWrite, lowering::DeleteRule, lowering::EntityDecl,
-    lowering::GraphLaw, lowering::ProgramParts, lowering::RelationDecl, worth_program, Ability,
-    BoundedString, BranchAuthorization, EntityRef, Error, ProgramDecl, RebacPolicy, WorthAbilities,
+    lowering::ActionDecl, lowering::ActionWrite, lowering::DeleteRule, lowering::GraphLaw,
+    lowering::ProgramParts, lowering::RelationDecl, worth_program, Ability, BoundedString,
+    BranchAuthorization, EntityDecl, EntityRef, Error, ProgramDecl, RebacPolicy, WorthAbilities,
     WorthAction, WorthEntity, WorthRelation,
 };
 

@@ -9,8 +9,8 @@ use syn::{DeriveInput, Error, Ident, Path, Result};
 use crate::attr::{Attrs, Entry};
 use crate::fields::{constant, named_fields};
 
-const MANAGED: &str = "index, on, ordered(..), interval(start, end)";
-const MULTIKEY: &str = "index, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract";
+const MANAGED: &str = "name, on, ordered(..), interval(start, end)";
+const MULTIKEY: &str = "name, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract";
 
 pub(crate) fn managed(input: DeriveInput) -> Result<TokenStream> {
     derive(input, false)

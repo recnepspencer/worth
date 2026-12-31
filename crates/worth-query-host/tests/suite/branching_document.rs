@@ -6,8 +6,8 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy,
-    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
+    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole,
     WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::SnapshotRead;

@@ -49,6 +49,7 @@ mod suite {
     mod reference_posture;
     mod relation_rule_assembly;
     mod relation_rules;
+    mod root_userland_surface;
     mod settled_pairs;
     mod settled_paths;
     mod spatial_graph_program;

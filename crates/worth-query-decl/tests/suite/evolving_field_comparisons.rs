@@ -7,9 +7,8 @@
 //! The same declarations over a field holding no evolving type assemble.
 
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::OrderDecl, lowering::ParamDecl, lowering::ProgramParts,
-    lowering::QueryDecl, Comparison, Error, ProgramDecl, SortDirection, WorthBinaryValue,
-    WorthEntity,
+    lowering::OrderDecl, lowering::ParamDecl, lowering::ProgramParts, lowering::QueryDecl,
+    Comparison, EntityDecl, Error, ProgramDecl, SortDirection, WorthBinaryValue, WorthEntity,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]

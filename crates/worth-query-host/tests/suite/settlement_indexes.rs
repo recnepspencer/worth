@@ -4,9 +4,8 @@ use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy,
-    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
-    WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
+    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Error, ExecutionRequestPolicy, Home, ProducerDefect, RamDisk, RamMedia, Run, Session,

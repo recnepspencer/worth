@@ -7,8 +7,8 @@
 use super::no_lookups;
 use worth_query_decl::{
     lowering::ChangedRow, lowering::FieldDecl, lowering::RelationDecl, lowering::StoredRow,
-    lowering::Value, BoundedString, ChangedKey, EdgeDirection, EntityId, Error, Follow, RuleDecl,
-    Scope, ScopeKey, ScopeRows, Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow,
+    BoundedString, ChangedKey, EdgeDirection, EntityId, Error, Follow, RuleDecl, Scope, ScopeKey,
+    ScopeRows, Value, Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow,
 };
 
 #[derive(WorthEntity)]

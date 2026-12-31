@@ -3,9 +3,9 @@
 
 use super::no_lookups;
 use worth_query_decl::{
-    lowering::ChangedRow, lowering::InvariantScope, lowering::StoredRow, lowering::Value,
-    BoundedString, ChangedKey, EntityId, EntityRef, Error, RuleDecl, Scope, ScopeKey, ScopeRows,
-    ValueError, Violation, WorthEntity, WorthInvariant,
+    lowering::ChangedRow, lowering::StoredRow, BoundedString, ChangedKey, EntityId, EntityRef,
+    Error, InvariantScope, RuleDecl, Scope, ScopeKey, ScopeRows, Value, ValueError, Violation,
+    WorthEntity, WorthInvariant,
 };
 
 #[derive(WorthEntity)]

@@ -4,8 +4,8 @@
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    lowering::SecretEnvelope, lowering::Value, BoundedString, InlineBytes, Timestamp,
-    WorthBinaryValue, WorthEntity, WorthQuery, WorthRecord,
+    lowering::SecretEnvelope, BoundedString, InlineBytes, Timestamp, Value, WorthBinaryValue,
+    WorthEntity, WorthQuery, WorthRecord,
 };
 use worth_query_host::{Error, WorthEffect};
 

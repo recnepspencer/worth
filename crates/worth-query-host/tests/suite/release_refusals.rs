@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_id::EntityId;
-use worth_query_decl::{lowering::Value, Ability};
+use worth_query_decl::{Ability, Value};
 use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
 
 use super::bookmark_races::{race_clock, RaceClock};

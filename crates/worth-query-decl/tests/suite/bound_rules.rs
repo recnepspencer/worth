@@ -4,9 +4,9 @@
 
 use super::no_lookups;
 use worth_query_decl::{
-    lowering::ChangedRow, lowering::CheckReads, lowering::InvariantScope, lowering::RuleBinding,
-    lowering::StoredRow, lowering::Value, worth_program, BranchAuthorization, ChangedKey, EntityId,
-    Error, ProgramDecl, RebacPolicy, RuleDecl, Scope, ScopeKey, ScopeRows, Violation, Watch,
+    lowering::ChangedRow, lowering::CheckReads, lowering::RuleBinding, lowering::StoredRow,
+    worth_program, BranchAuthorization, ChangedKey, EntityId, Error, InvariantScope, ProgramDecl,
+    RebacPolicy, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch,
     WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant, WorthRule,
 };
 

@@ -1,6 +1,6 @@
 //! Index membership observes a label without ever fetching its field.
 use super::*;
-use worth_query_decl::lowering::{Value, WitnessedProducer};
+use worth_query_decl::{lowering::WitnessedProducer, Value};
 
 #[derive(WorthEntity)]
 #[worth(name = "assembly.tag", disclosed_with = Root)]

@@ -2,8 +2,8 @@
 
 use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIEWER};
 use worth_query_decl::{
-    lowering::DisclosedField, lowering::Value, worth_program, Ability, BoundedString,
-    BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    lowering::DisclosedField, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
+    EntityRef, RebacPolicy, ScopeKey, Value, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ChangeKind, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, Session, MAIN,

@@ -6,7 +6,7 @@ use super::fixture::{
 };
 use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
-use worth_query_decl::{lowering::Value, BlobField, BlobRef, EntityRef, FieldType};
+use worth_query_decl::{BlobField, BlobRef, EntityRef, FieldType, Value};
 use worth_query_host::{
     Acted, Error, Home, RamDisk, RamMedia, ReclaimLimits, Run, RunKey, Session, StagedBlobId, MAIN,
 };

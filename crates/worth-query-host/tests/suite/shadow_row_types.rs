@@ -11,8 +11,8 @@
 //! over other fields.
 
 use worth_query_decl::{
-    lowering::DisclosedField, lowering::EntityDecl, lowering::FieldDecl, lowering::Openness,
-    worth_program, BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
+    lowering::DisclosedField, lowering::FieldDecl, lowering::Openness, worth_program,
+    BranchAuthorization, EntityDecl, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
     WorthBinaryValue, WorthEntity, WorthQuery, WorthRow,
 };
 use worth_query_host::{Error, Home, Pace, RamDisk, RamMedia, Session};

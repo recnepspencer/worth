@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    lowering::decode_atomic, lowering::EntityDecl, lowering::IndexDecl, lowering::LinkedInput,
-    lowering::RelationDecl, EntityRef, FieldType, IndexProbe, Read, WorthEntity, WorthIndex,
-    WorthRelation, WorthSubject,
+    lowering::decode_atomic, lowering::IndexDecl, lowering::LinkedInput, lowering::RelationDecl,
+    EntityDecl, EntityRef, FieldType, IndexProbe, Read, WorthEntity, WorthIndex, WorthRelation,
+    WorthSubject,
 };
 use worth_relational::{DerivedReads, EdgeDirection, ProducerDefect, ProducerStop};
 

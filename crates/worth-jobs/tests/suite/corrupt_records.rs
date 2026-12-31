@@ -10,8 +10,8 @@ use worth_jobs::{
     PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
-    lowering::Value, worth_program, Ability, BranchAuthorization, Derivation, InlineBytes,
-    RebacPolicy, Rights, Timestamp, WorthRecord,
+    worth_program, Ability, BranchAuthorization, Derivation, InlineBytes, RebacPolicy, Rights,
+    Timestamp, Value, WorthRecord,
 };
 use worth_query_host::{
     CursorKey, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, RamDisk,

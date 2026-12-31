@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::FieldPolicy;
 use worth_id::{usize_to_u64, Derivation, Domain, SchemaAspectId, TableId};
-use worth_query_decl::lowering::FieldShape;
+use worth_query_decl::FieldShape;
 use worth_query_decl::{
     lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl as Declared,
     lowering::IndexKind, lowering::RankOrder,

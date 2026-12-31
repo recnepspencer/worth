@@ -1,5 +1,5 @@
 //! Where a job and any staged intake stand, and the identity of its asking row.
-use worth_query_decl::{lowering::Value, Derivation, EntityId, WorthBinaryValue};
+use worth_query_decl::{Derivation, EntityId, Value, WorthBinaryValue};
 use worth_query_host::{BranchId, CommitId, Domain};
 
 use crate::{Error, WorthJob};

@@ -170,7 +170,7 @@ impl<P: JobProgram> JobHost<P> {
 fn visible<P: JobProgram>(
     g: &mut GovernanceTx<'_, P, false>,
     viewer: &Session<P>,
-    key: &[worth_query_decl::lowering::Value],
+    key: &[worth_query_decl::Value],
 ) -> Result<JobRun, Error> {
     let run = g.record::<JobRun>(key)?;
     let requester = match &run {

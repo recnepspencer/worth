@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use worth_authz::{RebacPolicy, RelationKind};
 use worth_id::TableId;
-use worth_query_decl::lowering::EntityDecl;
+use worth_query_decl::EntityDecl;
 use worth_relational::{RelationDecl, SchemaBuilder};
 use worth_value::{DeleteRule, GraphLaw};
 

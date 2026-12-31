@@ -12,10 +12,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    lowering::DisclosedField, lowering::InvariantScope, lowering::Value, worth_program, Ability,
-    ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization, BranchGateDecl,
-    BranchPolicyDecl, EntityId, EntityRef, Landing, QuorumExpr, RebacPolicy, ScopeKey,
-    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity,
+    lowering::DisclosedField, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
+    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId, EntityRef, InvariantScope,
+    Landing, QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalProgress, BranchId, CursorKey, Error, GateReadiness, GrantTarget, Home,

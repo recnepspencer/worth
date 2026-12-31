@@ -7,9 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    lowering::RecordExpiry, lowering::Value, worth_program, Ability, BoundedString,
-    BranchAuthorization, Principal, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
-    WorthEntity, WorthRecord,
+    lowering::RecordExpiry, worth_program, Ability, BoundedString, BranchAuthorization, Principal,
+    RebacPolicy, Rights, ScopeKey, Timestamp, Value, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_host::{
     Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, RamDisk, RamMedia,

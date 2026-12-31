@@ -5,10 +5,10 @@
 //! abilities than a program holds.
 
 use worth_query_decl::{
-    lowering::AbilitySetDecl, lowering::EntityDecl, lowering::ProgramParts,
-    lowering::QueryAuthority, lowering::QueryDecl, worth_program, Ability, AbilityId,
-    BoundedString, BranchAuthorization, Error, FieldPolicy, ProgramDecl, RebacPolicy,
-    WorthAbilities, WorthEntity, WorthProgram, WorthQuery, WorthRow,
+    lowering::AbilitySetDecl, lowering::ProgramParts, lowering::QueryAuthority,
+    lowering::QueryDecl, worth_program, Ability, AbilityId, BoundedString, BranchAuthorization,
+    EntityDecl, Error, FieldPolicy, ProgramDecl, RebacPolicy, WorthAbilities, WorthEntity,
+    WorthProgram, WorthQuery, WorthRow,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]

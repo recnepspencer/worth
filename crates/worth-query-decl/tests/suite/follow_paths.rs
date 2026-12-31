@@ -7,8 +7,8 @@
 
 use worth_query_decl::{
     lowering::ChangedRow, lowering::FieldDecl, lowering::ProgramParts, lowering::RelationDecl,
-    lowering::StoredRow, lowering::Value, ChangedKey, EntityId, Error, Follow, FollowPath, Prior,
-    ProgramDecl, Row, RuleDecl, Scope, ScopeKey, ScopeRows, Violation, WorthEntity, WorthInvariant,
+    lowering::StoredRow, ChangedKey, EntityId, Error, Follow, FollowPath, Prior, ProgramDecl, Row,
+    RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, WorthEntity, WorthInvariant,
     WorthRelation, WorthRow,
 };
 
@@ -143,7 +143,7 @@ impl WorthInvariant for ReadsBefore {
     }
 }
 
-const ENTITIES: &[worth_query_decl::lowering::EntityDecl] =
+const ENTITIES: &[worth_query_decl::EntityDecl] =
     &[Task::ENTITY, Milestone::ENTITY, Project::ENTITY];
 const RELATIONS: &[RelationDecl] = &[
     BlockedBy::RELATION,

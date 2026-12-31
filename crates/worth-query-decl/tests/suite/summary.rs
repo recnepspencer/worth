@@ -1,5 +1,5 @@
 use worth_query_decl::{
-    lowering::validate_summary, Error, ExactSum, Reduced, WorthBinaryValue, WorthSummary,
+    validate_summary, Error, ExactSum, Reduced, WorthBinaryValue, WorthSummary,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]

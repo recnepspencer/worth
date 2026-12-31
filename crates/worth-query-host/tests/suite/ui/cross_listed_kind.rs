@@ -2,7 +2,7 @@
 //! `WorthEntity` by hand, standing in for `Posted`, but a listing as an
 //! action declares no entity, so no entity operation accepts it.
 use worth_query_decl::{
-    worth_program, BranchAuthorization, lowering::DisclosedField, lowering::EntityDecl, EntityRef, Error, lowering::Openness,
+    worth_program, BranchAuthorization, lowering::DisclosedField, EntityDecl, EntityRef, Error, lowering::Openness,
     RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::PinnedSnapshot;

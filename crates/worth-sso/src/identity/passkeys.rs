@@ -33,9 +33,7 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
     Ok(out)
 }
 
-fn credential_key(
-    id: &[u8],
-) -> Result<[worth_query_decl::lowering::Value; 1], worth_query_host::Error> {
+fn credential_key(id: &[u8]) -> Result<[worth_query_decl::Value; 1], worth_query_host::Error> {
     key(digest(&SHA256, id).as_ref())
 }
 

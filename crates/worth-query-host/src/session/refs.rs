@@ -93,7 +93,7 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
     pub fn with_governance_record<R: WorthRecord<Expiry = Permanent>>(
         mut self,
         home: &crate::Home<P>,
-        key: &[worth_query_decl::lowering::Value],
+        key: &[worth_query_decl::Value],
         update: impl Fn(Option<R>, CommitId) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Self, Error>
     where
@@ -307,7 +307,7 @@ impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
         &self,
         session: &crate::Session<P>,
         branch: BranchId,
-        key: &[worth_query_decl::lowering::Value],
+        key: &[worth_query_decl::Value],
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error>
     where
@@ -339,7 +339,7 @@ impl crate::home::Core {
         self: &std::sync::Arc<Self>,
         session: &crate::session::SessionCore,
         branch: BranchId,
-        key: &[worth_query_decl::lowering::Value],
+        key: &[worth_query_decl::Value],
         update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
     ) -> Result<Receipt, Error> {
         if !std::sync::Arc::ptr_eq(self, &session.core) {

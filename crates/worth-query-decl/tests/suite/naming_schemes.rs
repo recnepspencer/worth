@@ -1,9 +1,9 @@
 //! Persistent entity names and typed split discriminators.
 
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::NamingSchemeDecl, lowering::ProgramParts,
-    lowering::RelationDecl, lowering::SplitRule, lowering::TypeFingerprint, worth_program,
-    BoundedString, BranchAuthorization, Error, ProgramDecl, RebacPolicy, WorthBinaryValue,
+    lowering::NamingSchemeDecl, lowering::ProgramParts, lowering::RelationDecl,
+    lowering::SplitRule, lowering::TypeFingerprint, worth_program, BoundedString,
+    BranchAuthorization, EntityDecl, Error, ProgramDecl, RebacPolicy, WorthBinaryValue,
     WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRelation,
 };
 

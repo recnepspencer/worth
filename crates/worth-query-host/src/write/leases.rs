@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use worth_id::EntityId;
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::ProgramScope, Declares, Entity, EntityRef, WorthAction,
-    WorthEntity, WorthProgram,
+    lowering::ProgramScope, Declares, Entity, EntityDecl, EntityRef, WorthAction, WorthEntity,
+    WorthProgram,
 };
 
 use super::Draft;

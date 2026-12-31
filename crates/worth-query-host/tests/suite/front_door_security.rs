@@ -159,7 +159,7 @@ fn drive(op: FrontDoorOp, world: &World, session: &Session<Cad>) -> Outcome {
             |w| w.set(part, Part::X, 9),
         )),
         FrontDoorOp::HomeRows => {
-            outcome(session.record::<Unit>(&[worth_query_decl::lowering::Value::text("mm")]))
+            outcome(session.record::<Unit>(&[worth_query_decl::Value::text("mm")]))
         }
         FrontDoorOp::Governance => outcome(home.governance().register_principal(b"late")),
         FrontDoorOp::DelegatedGovernance => {

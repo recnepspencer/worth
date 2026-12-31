@@ -80,7 +80,7 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
     const DIRECT: ProducerDecl = Remaining::PRODUCER.reads(&[SECRET]);
     const INCLUDED: ProducerDecl = Remaining::PRODUCER.reads(&[Read::Includes(&[SECRET])]);
     const WRITER: ProducerDecl = Reporting::PRODUCER.emits::<Instalment>();
-    const ENTITIES: &[worth_query_decl::lowering::EntityDecl] = &[
+    const ENTITIES: &[worth_query_decl::EntityDecl] = &[
         Account::ENTITY,
         Customer::ENTITY,
         ClearingHub::ENTITY,

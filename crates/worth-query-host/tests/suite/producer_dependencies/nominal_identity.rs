@@ -9,9 +9,9 @@
 use super::super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    lowering::Emits, lowering::IndexDecl, lowering::IndexKind, lowering::Value, worth_program,
-    BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy, WorthAction, WorthEntity,
-    WorthIndex, WorthManagedIndex, WorthProducer, WorthRow,
+    lowering::Emits, lowering::IndexDecl, lowering::IndexKind, worth_program, BranchAuthorization,
+    EntityRef, IndexProbe, NoRefusal, RebacPolicy, Value, WorthAction, WorthEntity, WorthIndex,
+    WorthManagedIndex, WorthProducer, WorthRow,
 };
 use worth_query_host::{
     Acted, Error, Home, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run, Unproduced,

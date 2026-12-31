@@ -9,8 +9,7 @@ use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
 use worth_query_decl::{
-    lowering::Value, Action, IndexProbe, NoRefusal, Producer, Relation, WorthManagedIndex,
-    WorthProgram,
+    Action, IndexProbe, NoRefusal, Producer, Relation, Value, WorthManagedIndex, WorthProgram,
 };
 use worth_query_host::{Acted, HomeBuilder, ProducerStop, Run};
 

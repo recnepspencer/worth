@@ -6,11 +6,11 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    lowering::ElementKeys, lowering::EntityDecl, lowering::ExtractorDecl, lowering::IndexDecl,
-    lowering::IndexKind, lowering::ProgramParts, lowering::RankOrder, lowering::RowScope,
-    lowering::UniqueDecl, lowering::Value, worth_program, BlobField, BoundedString,
-    BranchAuthorization, Error, InlineBytes, ProgramDecl, RebacPolicy, SpatialBox,
-    WorthBinaryValue, WorthEntity, WorthExtractor, WorthRow,
+    lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl, lowering::IndexKind,
+    lowering::ProgramParts, lowering::RankOrder, lowering::RowScope, lowering::UniqueDecl,
+    worth_program, BlobField, BoundedString, BranchAuthorization, EntityDecl, Error, InlineBytes,
+    ProgramDecl, RebacPolicy, SpatialBox, Value, WorthBinaryValue, WorthEntity, WorthExtractor,
+    WorthRow,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -316,8 +316,7 @@ fn postings_refuse_extractor_output_outside_the_declared_key_type() {
     struct Counts;
     impl WorthExtractor for Counts {
         const NAME: &'static str = "counts";
-        const KEY: worth_query_decl::lowering::FieldShape =
-            <i64 as worth_query_decl::FieldType>::SHAPE;
+        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
         fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
             Ok(vec![if content.is_empty() {
                 Value::Int(0)

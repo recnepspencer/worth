@@ -4,9 +4,7 @@ use super::{
     HOME,
 };
 use crate::suite::fixture::{OWNER, SCOPE};
-use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, RebacPolicy, WorthRecord,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Value, WorthRecord};
 use worth_query_host::{
     BranchId, BranchIntent, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, MAIN,
 };

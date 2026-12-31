@@ -261,7 +261,7 @@ fn another_result_landing_while_an_admission_is_drafted_ends_that_admission() ->
 fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
     use super::world::{config, Desk};
     use worth_jobs::JobRun;
-    use worth_query_decl::lowering::Value;
+    use worth_query_decl::Value;
     use worth_query_host::{Home, HomeId, RamDisk, RamMedia};
 
     let source = World::new()?;

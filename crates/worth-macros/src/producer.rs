@@ -6,7 +6,8 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const KEYS: &str = "name, version, subject, output, question, publishes, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
+const SETTLED_KEYS: &str = "name, version, subject, output, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..)";
+const RECIPE_KEYS: &str = "name, version, question, output, publishes, refusal, reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), targets(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
 /// The declared refusal type, or the one no producer can construct.
 pub(crate) fn refusal(attrs: &mut Attrs) -> Result<TokenStream> {
     Ok(match attrs.take("refusal")? {
@@ -285,7 +286,11 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         set.permission(quote!(#permission,17));
     }
     let reads = set.emit(ident)?;
-    attrs.finish(KEYS)?;
+    let keys = match mode {
+        Mode::Settled => SETTLED_KEYS,
+        Mode::Recipe => RECIPE_KEYS,
+    };
+    attrs.finish(keys)?;
     let source = if let Some(source) = footprint {
         decl.extend(quote!(.footprint_from::<#source>()));
         quote!(#source)

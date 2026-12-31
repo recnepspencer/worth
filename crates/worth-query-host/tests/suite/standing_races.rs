@@ -10,9 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_authz::{DelegationFault, Error as Refusal};
-use worth_query_decl::{
-    lowering::Value, Ability, EntityId, PurposeId, Rights, ScopeKey, Timestamp,
-};
+use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey, Timestamp, Value};
 use worth_query_host::{
     Acted, Draft, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };

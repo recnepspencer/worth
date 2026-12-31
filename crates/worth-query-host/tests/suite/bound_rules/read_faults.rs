@@ -6,10 +6,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::Value, worth_program, BranchAuthorization, ChangedKey,
-    EntityRef, IndexProbe, RebacPolicy, RuleChanges, RuleDecl, Scope, ScopeKey, ScopeRows,
-    Violation, Watch, WorthAction, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity,
-    WorthManagedIndex, WorthRule,
+    worth_program, BranchAuthorization, ChangedKey, EntityDecl, EntityRef, IndexProbe, RebacPolicy,
+    RuleChanges, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch, WorthAction,
+    WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthManagedIndex, WorthRule,
 };
 use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, Session, StoreError};
 

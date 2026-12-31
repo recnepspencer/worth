@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::Stop;
 
 use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Value, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,

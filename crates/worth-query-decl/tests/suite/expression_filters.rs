@@ -10,8 +10,8 @@ use worth_authz::{
 use worth_expr::ExpressionProfile;
 use worth_id::{BranchId, EntityId, HomeId, ScopeKey, TableId};
 use worth_query_decl::{
-    lowering::ProgramParts, lowering::QueryDecl, lowering::Value, lowering::ValueKind, FieldPolicy,
-    ProgramDecl, RebacPolicy, Rights, Timestamp, WorthEntity,
+    lowering::ProgramParts, lowering::QueryDecl, FieldPolicy, ProgramDecl, RebacPolicy, Rights,
+    Timestamp, Value, ValueKind, WorthEntity,
 };
 use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput};
 

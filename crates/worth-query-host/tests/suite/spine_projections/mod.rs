@@ -12,8 +12,8 @@ mod restored_rows;
 mod undisclosed_projections;
 
 use worth_query_decl::{
-    lowering::Value, worth_program, Ability, BoundedString, BranchAuthorization, EntityId,
-    EntityRef, IndexProbe, RebacPolicy, WorthAction, WorthEntity, WorthMultikeyIndex,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, IndexProbe,
+    RebacPolicy, Value, WorthAction, WorthEntity, WorthMultikeyIndex,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, ConflictKind, Error, Home, HomeConfig, RamDisk, RamMedia, Run,

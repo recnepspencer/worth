@@ -22,7 +22,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, PoisonError, RwLock},
 };
-use worth_query_decl::{lowering::Value, EntityId, InlineBytes, TableId};
+use worth_query_decl::{EntityId, InlineBytes, TableId, Value};
 use worth_query_host::{Draft, Home, HomeId, KeyProvider, KmsScope};
 use worth_value::SecretBinding;
 

@@ -2,8 +2,8 @@
 #![forbid(unsafe_code)]
 
 use worth_query_decl::{
-    lowering::Value, worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope,
-    ScopeRows, Violation, WorthEntity, WorthInvariant, WorthManagedIndex, WorthProducer,
+    worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope, ScopeRows, Value,
+    Violation, WorthEntity, WorthInvariant, WorthManagedIndex, WorthProducer,
 };
 use worth_query_host::{Error, PartBuilder, PinnedSnapshot, ProducerReads, Unproduced};
 

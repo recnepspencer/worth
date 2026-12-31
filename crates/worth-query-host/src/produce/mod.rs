@@ -32,8 +32,8 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::ProducerDecl, EntityRef, ProgramDecl, SettledProducer,
-    WorthEntity, WorthSubject,
+    lowering::ProducerDecl, EntityDecl, EntityRef, ProgramDecl, SettledProducer, WorthEntity,
+    WorthSubject,
 };
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, ProducerDefect, ProducerLabel, Refusal,

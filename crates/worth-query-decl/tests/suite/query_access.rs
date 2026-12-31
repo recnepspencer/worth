@@ -6,8 +6,8 @@ use std::ops::Bound::{Excluded, Included};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::IndexListing, lowering::OrderDecl,
     lowering::ParamDecl, lowering::ProgramParts, lowering::QueryAccess, lowering::QueryBound,
-    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, lowering::Value,
-    BoundedString, Comparison, ProgramDecl, SortDirection, WorthEntity,
+    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Comparison,
+    ProgramDecl, SortDirection, Value, WorthEntity,
 };
 
 #[derive(WorthEntity)]

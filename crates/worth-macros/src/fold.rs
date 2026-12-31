@@ -74,8 +74,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Audience = ::worth_query_decl::lowering::#audience;
             const FOLD: ::worth_query_decl::lowering::FoldDecl = ::worth_query_decl::lowering::FoldDecl::new::<Self>(
                 #name, #version, &[#(#node_inputs),*], &[#(#edge_inputs),*]);
-            fn project_node(values: &[::worth_query_decl::lowering::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
-            fn project_edge(values: &[::worth_query_decl::lowering::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
+            fn project_node(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
+            fn project_edge(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
         }
         const _: ::worth_query_decl::lowering::FoldDecl = <#ty as ::worth_query_decl::WorthFold>::FOLD;
     })

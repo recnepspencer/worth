@@ -6,8 +6,8 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    lowering::InvariantScope, lowering::ProgramParts, Ability, ApprovalRule, ApprovalTrigger,
-    BranchGateDecl, BranchPolicyDecl, Landing, ProgramDecl, QuorumExpr, WorthEntity,
+    lowering::ProgramParts, Ability, ApprovalRule, ApprovalTrigger, BranchGateDecl,
+    BranchPolicyDecl, InvariantScope, Landing, ProgramDecl, QuorumExpr, WorthEntity,
 };
 
 #[derive(WorthEntity)]

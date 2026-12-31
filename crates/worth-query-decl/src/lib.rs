@@ -86,25 +86,27 @@ pub mod lowering;
 
 pub use answer::{AnswerRef, Computed, EvidenceRef, Person, QuestionOf, WorthAnswer};
 pub use decl::{
-    Answer, ApprovalRule, ApprovalTrigger, Approves, EffectPosture, JobRun, Latest, NamedRef, Read,
-    Reviewed, TopologicalRank, WorthAbilities, WorthAction, WorthApprovalCase, WorthAspect,
-    WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink, WorthNamingScheme, WorthOwned,
-    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
-    WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject, Writes,
+    Answer, ApprovalRule, ApprovalTrigger, Approves, EffectPosture, EntityDecl, JobRun, Latest,
+    NamedRef, Read, Reviewed, TopologicalRank, WorthAbilities, WorthAction, WorthApprovalCase,
+    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink,
+    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
+    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject,
+    Writes,
 };
 pub use error::Error;
 pub use field::{
-    BlobField, BoundedString, BoundedVec, Counter, DeltaSum, FieldType, FormulaField, InlineBytes,
-    Label, NameStanding, SetField, SpatialBox,
+    BlobField, BoundedString, BoundedVec, Counter, DeltaSum, FieldShape, FieldType, FormulaField,
+    InlineBytes, Label, NameStanding, SetField, SpatialBox,
 };
 pub use fold::WorthFold;
 pub use group::{ComponentRef, GroupKey, GroupRef, WorthComponents, WorthGroup};
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, Delta, EdgeDirection, Follow, FollowPath,
-    IndexProbe, Landing, LinkChange, LinkDelta, Prior, Projected, RefMove, Row, RuleChanges,
-    RuleDecl, Scope, ScopeRows, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant,
-    WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate, WorthRule,
+    IndexProbe, InvariantScope, Landing, LinkChange, LinkDelta, Prior, Projected, ProjectedRow,
+    RefMove, Row, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthBoundChangeRule,
+    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
+    WorthRule,
 };
 pub use key::WorthKey;
 pub use naming::{WorthNameDiscriminator, WorthNameRole};
@@ -120,12 +122,13 @@ pub use program::{
 pub use reduction::{ReductionLeaf, WorthReduction};
 pub use refusal::{NoRefusal, ProducerRefusal};
 pub use row::{Disclosed, FieldRef, Seal, Sealed, Shown, WorthRow};
+pub use summary::validate_summary;
 pub use verdict::{CheckVerdict, Verdict};
 pub use worth_authz::{
     Ability, AbilityId, ApprovalClause, AuthChallengePolicy, AuthorSet, BranchAuthorization,
     BranchProtection, Bypass, Comparison, FieldPolicy, Hop, HopPredicate, PathEffect, PathRule,
-    PurposeId, QuorumExpr, RebacPolicy, RefOrigin, RelationKind, Rights, RowFilter, RowOrder,
-    RuleId, SortDirection,
+    PublicationEdit, PublicationEdits, PurposeId, QuorumExpr, RebacPolicy, RefOrigin, RelationKind,
+    Rights, RowFilter, RowOrder, RuleId, SortDirection,
 };
 pub use worth_expr::ExpressionProfile;
 pub use worth_id::{CommitSeq, Derivation, EntityId, ScopeKey, TableId};
@@ -140,7 +143,7 @@ pub use worth_macros::{
 pub use worth_value::{
     decode_admitted, encode_column, BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate,
     Decimal, DecodeBudget, Error as ValueError, ExactSum, FoldLaw, Footprint, PersistentNameId,
-    Reduced, SecretField, Timestamp, WorthBinaryValue, WorthSummary,
+    Reduced, SecretField, Timestamp, Value, ValueKind, WorthBinaryValue, WorthSummary,
 };
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding

@@ -2,8 +2,8 @@
 use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, BranchProtection, EntityRef, IndexProbe,
-    RebacPolicy, SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
+    worth_program, BranchAuthorization, BranchProtection, EntityRef, IndexProbe, RebacPolicy,
+    SpatialBox, Value, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
     WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Home, ProducerReads, RamDisk, RamMedia, Run, MAIN};

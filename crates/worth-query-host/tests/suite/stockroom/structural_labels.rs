@@ -174,7 +174,7 @@ fn nested_structural_values_check_bounds_depth_and_cumulative_items() {
 #[test]
 fn descriptor_vectors_cover_imported_children() {
     use super::super::lean_vectors::{definition, items, numbers};
-    use worth_query_decl::{lowering::EntityDecl, lowering::RowScope, BoundedString};
+    use worth_query_decl::{lowering::RowScope, BoundedString, EntityDecl};
     let lean = include_str!("../../../../../proofs/lean/relational/ReferenceAdmission.lean");
     let flags = [
         References::None,

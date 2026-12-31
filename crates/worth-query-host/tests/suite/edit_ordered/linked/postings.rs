@@ -1,6 +1,6 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use worth_query_decl::{lowering::FieldShape, Ability, BoundedString, FieldType, WorthExtractor};
+use worth_query_decl::{Ability, BoundedString, FieldShape, FieldType, WorthExtractor};
 
 #[derive(WorthEntity)]
 #[worth(name = "notes.memo")]

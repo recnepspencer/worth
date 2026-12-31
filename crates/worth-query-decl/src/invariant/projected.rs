@@ -42,7 +42,7 @@ impl<'a, N: WorthEntity> Projected<'a, N> {
 /// field of a row the gate does not own does not compile:
 ///
 /// ```compile_fail
-/// use worth_query_decl::{Error, lowering::ProjectedRow, WorthEntity};
+/// use worth_query_decl::{Error, ProjectedRow, WorthEntity};
 ///
 /// #[derive(WorthEntity)]
 /// #[worth(name = "docs.solid")]
@@ -61,7 +61,7 @@ impl<'a, N: WorthEntity> Projected<'a, N> {
 /// The released field does:
 ///
 /// ```
-/// use worth_query_decl::{Error, lowering::ProjectedRow, WorthEntity};
+/// use worth_query_decl::{Error, ProjectedRow, WorthEntity};
 ///
 /// #[derive(WorthEntity)]
 /// #[worth(name = "docs.solid")]

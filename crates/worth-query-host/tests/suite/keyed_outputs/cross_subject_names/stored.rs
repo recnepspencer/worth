@@ -294,7 +294,7 @@ fn graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement() 
     let lean = include_str!("../../../../../../proofs/lean/relational/PersistentNaming.lean");
     use crate::suite::lean_vectors::{definition, numbers};
     let expected = numbers(definition(lean, "standingVector"));
-    use worth_query_decl::{lowering::Value, FieldType};
+    use worth_query_decl::{FieldType, Value};
     let stored: Vec<_> = observed
         .into_iter()
         .map(|s| s.to_value().unwrap())

@@ -115,10 +115,10 @@ pub(crate) fn derive(
                 ::worth_query_decl::lowering::FieldDecl::of::<#reference>(#subject_name).weak_ref("historical subject of a witnessed question"),
                 ::worth_query_decl::lowering::FieldDecl::of::<[u8; 32]>(#evidence_name),
             ];
-            fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
+            fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Err(::worth_query_decl::Error::Withheld { field: #evidence_name })
             }
-            fn from_slots(_: &[::core::option::Option<::worth_query_decl::lowering::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+            fn from_slots(_: &[::core::option::Option<::worth_query_decl::Value>]) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 ::core::result::Result::Err(::worth_query_decl::Error::Withheld { field: #evidence_name })
             }
         }
@@ -127,7 +127,7 @@ pub(crate) fn derive(
             type Profile = ::worth_query_decl::lowering::Ordinary;
             type Openness = ::worth_query_decl::lowering::Openness<false>;
             type View = #reference;
-            const ENTITY: ::worth_query_decl::lowering::EntityDecl = ::worth_query_decl::lowering::EntityDecl::new(
+            const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
                 #name, ::worth_query_decl::TableId::new(#table), #version, ::worth_query_decl::lowering::RowScope::Branch
             ).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS).__answers::<#question, #owner>() #awaited;
             fn view(slots: &[::core::option::Option<::worth_query_decl::lowering::DisclosedField>]) -> ::core::result::Result<Self::View, ::worth_query_decl::Error> {

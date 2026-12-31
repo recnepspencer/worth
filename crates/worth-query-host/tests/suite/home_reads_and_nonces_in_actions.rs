@@ -7,7 +7,7 @@
 
 use std::{sync::Arc, time::Duration};
 
-use worth_query_decl::{lowering::Value, Ability, Timestamp};
+use worth_query_decl::{Ability, Timestamp, Value};
 use worth_query_host::{
     Acted, Draft, Error, Grant, GrantTarget, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
 };

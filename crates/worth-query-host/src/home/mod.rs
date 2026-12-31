@@ -25,7 +25,7 @@ pub(crate) use recipe::{
 mod records;
 mod replica;
 /// Missing row, absent field, withheld field, or disclosed value.
-pub(crate) type ReplicaRow = Option<Vec<Option<Option<worth_query_decl::lowering::Value>>>>;
+pub(crate) type ReplicaRow = Option<Vec<Option<Option<worth_query_decl::Value>>>>;
 pub use replica::{ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource};
 mod standing;
 mod storage;

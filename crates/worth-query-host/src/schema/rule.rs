@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    lowering::EntityDecl, lowering::RuleCheck, lowering::StoredRow, LinkChange, ProgramDecl, Watch,
+    lowering::RuleCheck, lowering::StoredRow, EntityDecl, LinkChange, ProgramDecl, Watch,
 };
 use worth_relational::{
     ChangeInputs, ChangedRow, InvariantChanges, InvariantDecl, InvariantRefusal, InvariantScope,

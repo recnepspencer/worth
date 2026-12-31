@@ -3,8 +3,8 @@
 //! what the home does not install.
 
 use worth_query_decl::{
-    lowering::Behind, lowering::FaceOf, lowering::Value, worth_program, BranchAuthorization,
-    RebacPolicy, WorthEntity, WorthRecord,
+    lowering::Behind, lowering::FaceOf, worth_program, BranchAuthorization, RebacPolicy, Value,
+    WorthEntity, WorthRecord,
 };
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
 

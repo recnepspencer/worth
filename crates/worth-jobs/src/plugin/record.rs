@@ -4,7 +4,7 @@
 //! Only governance commits write it, each with the grants and standing it
 //! records, so no part of a plugin is ever kept anywhere else.
 use worth_query_decl::{
-    lowering::Value, Declares, Derivation, EntityId, InlineBytes, Record, Timestamp, WorthProgram,
+    Declares, Derivation, EntityId, InlineBytes, Record, Timestamp, Value, WorthProgram,
     WorthRecord,
 };
 use worth_query_host::{Domain, GovernanceTx, HomeId};

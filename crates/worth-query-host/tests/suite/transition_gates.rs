@@ -7,9 +7,9 @@
 //! alike, including any declared rule tag (S8).
 
 use worth_query_decl::{
-    lowering::InvariantScope, worth_program, Ability, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, EntityRef, Landing, Principal, RebacPolicy, RefMove, Scope,
-    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    EntityRef, InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
 

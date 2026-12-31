@@ -5,9 +5,9 @@ use worth_devtools::{
     AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
 };
 use worth_query_decl::{
-    lowering::InvariantScope, lowering::Value, worth_program, Ability, BoundedString,
-    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Landing, RebacPolicy, Rights,
-    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    InvariantScope, Landing, RebacPolicy, Rights, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
     Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia,

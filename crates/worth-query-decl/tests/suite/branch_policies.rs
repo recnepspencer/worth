@@ -7,11 +7,11 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    lowering::BranchPattern, lowering::BranchRuleDecl, lowering::FieldDecl,
-    lowering::InvariantScope, lowering::MergeLaw, lowering::ProgramParts, worth_program, Ability,
-    ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization, BranchGateDecl,
-    BranchPolicyDecl, BranchProtection, Landing, ProgramDecl, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthBranch, WorthBranchPolicy, WorthEntity, WorthRow,
+    lowering::BranchPattern, lowering::BranchRuleDecl, lowering::FieldDecl, lowering::MergeLaw,
+    lowering::ProgramParts, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
+    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, BranchProtection, InvariantScope,
+    Landing, ProgramDecl, QuorumExpr, RebacPolicy, WorthAbilities, WorthBranch, WorthBranchPolicy,
+    WorthEntity, WorthRow,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -71,8 +71,8 @@ worth_program! {
 fn a_branch_rule_naming_a_policy_governs_its_branches_by_it() {
     let program = ProgramDecl::of::<Shop>().expect("the program assembles");
     let condition = program.manual_condition("shop.item", 1).unwrap();
-    let low = worth_query_decl::lowering::Value::Int(1);
-    let high = worth_query_decl::lowering::Value::Int(2);
+    let low = worth_query_decl::Value::Int(1);
+    let high = worth_query_decl::Value::Int(2);
     assert!(condition.escalates([Some(&low), Some(&high), Some(&low)]));
     assert!(!condition.escalates([Some(&low), Some(&low), Some(&high)]));
     assert!(program.gate("shop.release", "shop.priced").is_some());
@@ -183,7 +183,7 @@ fn a_gate_and_rule_sharing_a_name_and_two_same_named_policies_are_refused() {
 fn a_manual_condition_that_is_not_boolean_is_refused() {
     const PRICE: FieldDecl = Item::FIELDS[1].manual_when("ours + 1");
     const FIELDS: [FieldDecl; 3] = [Item::FIELDS[0], PRICE, Item::FIELDS[2]];
-    const ENTITY: worth_query_decl::lowering::EntityDecl = Item::ENTITY.fields(&FIELDS);
+    const ENTITY: worth_query_decl::EntityDecl = Item::ENTITY.fields(&FIELDS);
     const PARTS: ProgramParts = ProgramParts::new()
         .entities(&[ENTITY])
         .abilities(&[ShopAbility::ABILITIES]);

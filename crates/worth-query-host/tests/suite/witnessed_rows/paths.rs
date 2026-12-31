@@ -1,4 +1,4 @@
-use worth_query_decl::lowering::Value;
+use worth_query_decl::Value;
 mod causal;
 mod changes;
 mod labels;

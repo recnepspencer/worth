@@ -5,11 +5,11 @@
 //! twice.
 
 use worth_query_decl::{
-    lowering::DisclosedField, lowering::EntityDecl, lowering::FieldDecl, lowering::GraphLaw,
-    lowering::Openness, lowering::ProgramParts, lowering::RelationDecl, lowering::RowScope,
-    lowering::Value, worth_program, BranchAuthorization, ChangedKey, Error, Follow, ProgramDecl,
-    RebacPolicy, RuleDecl, Scope, ScopeRows, TableId, Violation, Watch, WorthEntity,
-    WorthInvariant, WorthRelation, WorthRow, WorthRule,
+    lowering::DisclosedField, lowering::FieldDecl, lowering::GraphLaw, lowering::Openness,
+    lowering::ProgramParts, lowering::RelationDecl, lowering::RowScope, worth_program,
+    BranchAuthorization, ChangedKey, EntityDecl, Error, Follow, ProgramDecl, RebacPolicy, RuleDecl,
+    Scope, ScopeRows, TableId, Value, Violation, Watch, WorthEntity, WorthInvariant, WorthRelation,
+    WorthRow, WorthRule,
 };
 
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task, TaskIntegrity};
@@ -175,7 +175,7 @@ following!(
     ]
 );
 
-const ENTITIES: &[worth_query_decl::lowering::EntityDecl] =
+const ENTITIES: &[worth_query_decl::EntityDecl] =
     &[Task::ENTITY, Milestone::ENTITY, Ledger::ENTITY];
 
 fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {

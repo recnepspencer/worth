@@ -6,8 +6,8 @@
 mod references;
 
 use worth_query_decl::{
-    lowering::PublicationEdit, worth_program, Ability, BranchAuthorization, BranchGateDecl,
-    BranchPolicyDecl, BranchProtection, EntityRef, Landing, RebacPolicy, RefMove, RefOrigin, Scope,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    BranchProtection, EntityRef, Landing, PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope,
     ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{

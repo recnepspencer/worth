@@ -1,4 +1,4 @@
-use worth_query_decl::{lowering::validate_summary, WorthBinaryValue, WorthSummary};
+use worth_query_decl::{validate_summary, WorthBinaryValue, WorthSummary};
 
 #[derive(Clone, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "stock.latest", version = 1)]

@@ -13,8 +13,8 @@ mod suite {
     };
     use cad_model::{diameter, install_model, Body, ByRadius, Diameter, ModelPart, PositiveRadius};
     use worth_query_decl::{
-        lowering::Value, worth_program, Action, BranchAuthorization, Declares, EntityRef,
-        RebacPolicy, WorthAction, WorthProgram,
+        worth_program, Action, BranchAuthorization, Declares, EntityRef, RebacPolicy, Value,
+        WorthAction, WorthProgram,
     };
     use worth_query_decl::{Ability, Disclosed, IndexProbe, Rights, ScopeKey, Timestamp};
     use worth_query_host::{

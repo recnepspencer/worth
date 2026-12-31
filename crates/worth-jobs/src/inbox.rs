@@ -5,7 +5,7 @@
 //! takes back its rows, never its inbox entry, so a sender's retry is
 //! answered from the entry and the delivery never lands twice.
 use worth_query_decl::{
-    lowering::Value, BoundedString, Derivation, InlineBytes, Timestamp, WorthAction, WorthRecord,
+    BoundedString, Derivation, InlineBytes, Timestamp, Value, WorthAction, WorthRecord,
 };
 use worth_query_host::BranchId;
 

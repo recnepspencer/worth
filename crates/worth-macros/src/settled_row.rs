@@ -111,12 +111,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         #vis struct #open { #(#members),* }
         impl ::worth_query_decl::WorthSettledRow for #ident {
             const SETTLED: ::worth_query_decl::lowering::SettledDecl = ::worth_query_decl::lowering::SettledDecl::#shape(
-                ::worth_query_decl::lowering::EntityDecl::new(#name, ::worth_query_decl::TableId::new(#table), #version,
+                ::worth_query_decl::EntityDecl::new(#name, ::worth_query_decl::TableId::new(#table), #version,
                     ::worth_query_decl::lowering::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #args) #with_detail;
             type Key = #key;
             type Open = #open;
             type Detail = #payload;
-            fn open_slots(open: Self::Open) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
+            fn open_slots(open: Self::Open) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#values),*])
             }
         }

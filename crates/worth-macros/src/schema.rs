@@ -236,7 +236,7 @@ fn entity(
         impl ::worth_query_decl::WorthEntity for #ident {
             type Profile = #profile;
             type Origin = #origin;
-            const ENTITY: ::worth_query_decl::lowering::EntityDecl = ::worth_query_decl::lowering::EntityDecl::new(
+            const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
                 <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
                 ::worth_query_decl::TableId::new(#table),
                 <Self as ::worth_query_decl::WorthRow>::VERSION,

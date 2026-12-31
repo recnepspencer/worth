@@ -2,8 +2,8 @@
 use super::super::fixture::{clock, principal, EDITOR, HOME};
 use std::collections::BTreeSet;
 use worth_query_decl::{
-    lowering::Value, worth_program, BranchAuthorization, IndexProbe, RebacPolicy, SpatialBox,
-    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
+    worth_program, BranchAuthorization, IndexProbe, RebacPolicy, SpatialBox, Value, WorthAction,
+    WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, RamDisk, RamMedia, Run,
