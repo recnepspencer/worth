@@ -62,6 +62,7 @@ pub struct World {
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([9; 32]))
+        .birth_key(crate::suite::birth_key())
 }
 
 fn grant(home: &Home<Works>, label: &str, who: EntityId, rights: &[Ability], on: GrantTarget) {

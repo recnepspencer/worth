@@ -130,7 +130,7 @@ pub fn record<A: worth_query_decl::Writes<Payment>>(
 }
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
-    HomeConfig::new(id, clock.clone(), CursorKey::new([8; 32]))
+    HomeConfig::new(id, clock.clone(), CursorKey::new([8; 32])).birth_key(crate::suite::birth_key())
 }
 
 pub fn binding<'a>(scope: &'a KmsScope, field: &'static str) -> SecretBinding<'a> {

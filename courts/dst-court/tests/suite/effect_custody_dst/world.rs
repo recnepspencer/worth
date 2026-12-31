@@ -98,7 +98,9 @@ impl World {
             match Home::open(
                 RamMedia::with_faults(&self.disk, plan),
                 schema,
-                HomeConfig::new(HOME, self.clock.clone()).effect_retry(retry),
+                HomeConfig::new(HOME, self.clock.clone())
+                    .birth_key(crate::suite::birth_key())
+                    .effect_retry(retry),
             ) {
                 Ok((home, _)) => {
                     let kept = home.branches().expect("lists the branches");

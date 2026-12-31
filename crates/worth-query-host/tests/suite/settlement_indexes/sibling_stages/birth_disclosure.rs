@@ -29,9 +29,18 @@ worth_program! {
 }
 
 fn births(fee: u64, extra: bool, reopen: bool) -> Result<Vec<u8>, Error> {
+    sample(fee, extra, reopen, config())
+}
+
+fn sample(
+    fee: u64,
+    extra: bool,
+    reopen: bool,
+    settings: worth_query_host::HomeConfig,
+) -> Result<Vec<u8>, Error> {
     let disk = RamDisk::new();
     let open = || {
-        Home::<Calendar>::builder(RamMedia::new(&disk), config())
+        Home::<Calendar>::builder(RamMedia::new(&disk), settings.clone())
             .footprint(Booking::POSITION, |rank| {
                 worth_query_decl::Footprint::Keys(vec![rank])
             })
@@ -134,5 +143,40 @@ fn reopened_private_histories_name_the_same_public_births() -> Result<(), Error>
     assert_eq!(control, births(30, false, false)?);
     assert_eq!(control, births(175, false, true)?);
     assert_eq!(control, births(30, true, true)?);
+    Ok(())
+}
+
+#[test]
+fn independent_homes_separate_authored_and_ranked_handles() -> Result<(), Error> {
+    let fresh = || {
+        sample(
+            30,
+            false,
+            false,
+            worth_query_host::HomeConfig::new(
+                crate::suite::fixture::HOME,
+                crate::suite::fixture::clock(),
+                worth_query_host::CursorKey::new([7; 32]),
+            ),
+        )
+    };
+    let a = fresh()?;
+    let b = fresh()?;
+    // Previous unkeyed outputs for this fixed writer and workload,
+    // captured from the public reader before switching derivations.
+    let previous = [
+        43, 15, 66, 9, 69, 96, 73, 3, 132, 112, 110, 48, 1, 0, 0, 0, 12, 61, 37, 193, 130, 90, 165,
+        163, 27, 207, 31, 44, 1, 0, 0, 0, 79, 172, 93, 108, 179, 61, 124, 16, 249, 141, 192, 38, 0,
+        0, 0, 0, 79, 172, 93, 108, 116, 95, 25, 107, 119, 82, 253, 6, 0, 0, 0, 0,
+    ];
+    for sample in [&a, &b] {
+        assert_eq!(sample.len(), 64);
+        for id in sample.as_chunks::<16>().0 {
+            assert!(!previous.as_chunks::<16>().0.contains(id));
+        }
+    }
+    for (one, two) in a.as_chunks::<16>().0.iter().zip(b.as_chunks::<16>().0) {
+        assert_ne!(one, two);
+    }
     Ok(())
 }

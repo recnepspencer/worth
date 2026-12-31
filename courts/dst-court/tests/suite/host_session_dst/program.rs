@@ -143,7 +143,8 @@ pub fn builder(
         HOME,
         clock.clone(),
         worth_query_host::CursorKey::new([9; 32]),
-    );
+    )
+    .birth_key(crate::suite::birth_key());
     configured(media, config.memo_budget(memo))
 }
 

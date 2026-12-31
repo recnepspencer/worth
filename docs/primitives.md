@@ -620,7 +620,18 @@ disclosed (rows, counts, order, pages, folds) does not move
 that others commit on a branch must not hold `Enter` on it: give such work a
 branch of its own.
 
-For identical public creation inputs, a private branch allocation, a
+A writer Home draws a nonzero 32-byte secret from the OS on creation
+or first upgrade. The private store manifest preserves it through WAL
+replay and checkpoints. A keyed BLAKE3 digest binds the partition and
+run before either authored or ranked slot derivation. A public handle
+alone no longer lets a viewer check guesses about the principal, fork
+name or run number offline. Existing handles retain their original bytes.
+Keep the private backup object with the recovery archive. The signed
+inventory binds its commitment. Audit packages and replica transfers
+exclude the secret. Paired simulations can provision the same key with
+`HomeConfig::birth_key`. Independent production Homes use different keys.
+
+Within the same Home, for identical public creation inputs, a private branch allocation, a
 withheld field edit, or births on another named branch, by another
 principal or in another scope cannot change the next fresh handle.
 A writer's own abandoned draft or canceled gesture can consume a

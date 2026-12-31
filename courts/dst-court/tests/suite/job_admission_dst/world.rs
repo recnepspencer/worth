@@ -56,7 +56,7 @@ pub struct World {
 }
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
-    HomeConfig::new(id, clock.clone(), CursorKey::new([7; 32]))
+    HomeConfig::new(id, clock.clone(), CursorKey::new([7; 32])).birth_key(crate::suite::birth_key())
 }
 
 /// A jobs host on `home`, and a worker serving both kinds whose leases

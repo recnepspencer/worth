@@ -381,3 +381,26 @@ fn a_second_crash_before_truncation_on_fs_media_still_reserves_fresh_epochs() {
         .unwrap();
     assert_eq!((next.stamp().epoch().get(), next.lsn().get()), (4, 2));
 }
+
+#[test]
+fn an_existing_unkeyed_image_installs_one_nonzero_writer_key() {
+    use worth_store::{BirthKey, RamDisk, RamMedia, Store, StoreConfig};
+    assert!(BirthKey::new([0; 32]).is_none());
+    let disk = RamDisk::new();
+    let config = StoreConfig::new(worth_id::HomeId::from_bytes([7; 16]));
+    let open = |config| Store::open(RamMedia::new(&disk), config).unwrap().0;
+    assert!(open(config.clone()).birth_key().unwrap().is_none());
+    let key = BirthKey::new([57; 32]).unwrap();
+    assert_eq!(format!("{key:?}"), "BirthKey(..)");
+    let provided = key.clone();
+    let writer = open(
+        config
+            .clone()
+            .with_birth_source(move || Ok(provided.clone())),
+    );
+    assert_eq!(writer.birth_key().unwrap(), Some(key.clone()));
+    drop(writer);
+    disk.crash();
+    let recovered = open(config.with_birth_source(|| panic!("already provisioned")));
+    assert_eq!(recovered.birth_key().unwrap(), Some(key));
+}

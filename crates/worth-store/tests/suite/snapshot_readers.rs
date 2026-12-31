@@ -248,9 +248,15 @@ fn small_blobs() -> StoreConfig {
 #[test]
 fn mutating_a_read_only_snapshot_refuses_with_read_only_snapshot() {
     let dir = scratch_dir("snapshot-refuses-write");
-    let writer = open(&dir);
+    let settings =
+        config(3).with_birth_source(|| Ok(worth_store::BirthKey::new([31; 32]).unwrap()));
+    let writer = Store::open(FsMedia::open(&dir).unwrap(), settings)
+        .unwrap()
+        .0;
+    assert!(writer.birth_key().unwrap().is_some());
     publish(&writer, 1, 4);
     let reader = Reader::open(&dir).unwrap();
+    assert!(reader.store.birth_key().unwrap().is_none());
     assert_eq!(reader.store.reserve_epoch(), Err(Error::ReadOnlySnapshot));
     let commit = reader.store.commit(b"x", StrictFullSync, ());
     assert!(matches!(commit, Err(Error::ReadOnlySnapshot)), "{commit:?}");

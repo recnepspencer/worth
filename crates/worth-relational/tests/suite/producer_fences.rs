@@ -235,7 +235,13 @@ impl Race {
                     .lock()
                     .unwrap()
                     .entry(nonce)
-                    .or_insert_with(|| worth_relational::TxNonce::new(nonce, [0; 32]))
+                    .or_insert_with(|| {
+                        worth_relational::TxNonce::new(
+                            nonce,
+                            [0; 32],
+                            worth_store::BirthKey::new([19; 32]),
+                        )
+                    })
                     .clone(),
             ),
             (holder, &self.pins),

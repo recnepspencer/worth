@@ -87,6 +87,7 @@ worth_program! {
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(5_000_000)));
     HomeConfig::new(HOME, clock, CursorKey::new([0x89; 32]))
+        .birth_key(crate::suite::fixture::paired_key())
 }
 
 fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {

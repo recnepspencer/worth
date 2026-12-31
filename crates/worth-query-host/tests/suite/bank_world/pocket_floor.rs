@@ -54,7 +54,8 @@ fn session(
 }
 
 fn bank() -> (Home<Bank>, Session<Bank>) {
-    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]));
+    let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+        .birth_key(crate::suite::fixture::paired_key());
     let home = pricing(Home::<Bank>::builder(
         RamMedia::new(&RamDisk::new()),
         config,

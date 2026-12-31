@@ -186,7 +186,7 @@ impl WorthWebhook for Events {
 }
 
 pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
-    HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32]))
+    HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32])).birth_key(crate::suite::birth_key())
 }
 
 /// A fresh hybrid key under `label`, never stored.

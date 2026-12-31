@@ -1,10 +1,6 @@
-//! A page for a consumer that is shown no row handles. A minted handle
-//! derives from the branch clock and the home's count of transactions,
-//! which commits the reader may not see also move. Handle order would
-//! therefore tell it of them, both in a row's place and in which of the
-//! rows tied at the limit the page holds. Such a page breaks ties by what
-//! the consumer was already shown.
-
+//! The consumer sees no row handles. Even an opaque keyed handle must
+//! not break ties in a page or decide membership at the limit. Prefer
+//! the order already shown to this consumer.
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 

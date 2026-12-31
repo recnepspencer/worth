@@ -40,7 +40,8 @@ pub fn check_forks(rng: &mut Rng) {
     let config = HomeConfig::new(
         HomeId::from_bytes([7; 16]),
         Arc::new(ManualClock::new(at(1))),
-    );
+    )
+    .birth_key(crate::suite::birth_key());
     let schema = Schema::builder().build().expect("the grant schema builds");
     let (home, _) =
         Home::open(RamMedia::new(&RamDisk::new()), schema, config).expect("the grant home opens");

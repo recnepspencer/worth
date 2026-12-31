@@ -170,6 +170,9 @@ impl BackupArchive {
                         }
                         descriptors.push(part);
                     }
+                    PartKind::BirthCommitment => {
+                        return Err(bad("private archive in replica transfer"))
+                    }
                     PartKind::Chunk => {
                         if sha256(&part) != digest {
                             return Err(bad("chunk digest"));

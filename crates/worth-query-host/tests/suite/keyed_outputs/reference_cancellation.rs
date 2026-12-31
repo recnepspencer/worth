@@ -125,9 +125,13 @@ fn open(disk: &RamDisk, stop: &Stop) -> Home {
         .derived(reader)
         .build()
         .unwrap();
-    Home::open(RamMedia::new(disk), schema, HomeConfig::new(HOME, clock()))
-        .unwrap()
-        .0
+    Home::open(
+        RamMedia::new(disk),
+        schema,
+        HomeConfig::new(HOME, clock()).birth_key(crate::suite::fixture::paired_key()),
+    )
+    .unwrap()
+    .0
 }
 
 #[test]

@@ -194,6 +194,18 @@ struct AdmittedRepair {
 }
 
 impl PendingRecovery {
+    /// Include installation in the existing atomic epoch publication.
+    /// A clean legacy open defers publication until its first write,
+    /// exactly like the epoch. A refused admission writes nothing.
+    pub(crate) fn install_birth_key(&mut self, config: &crate::StoreConfig) -> Result<(), Error> {
+        if self.previous.birth_key.is_none()
+            && let Some(make) = &config.birth_source
+        {
+            self.previous.birth_key = Some(make()?);
+        }
+        Ok(())
+    }
+
     pub(crate) fn reader(
         &self,
         pages: &crate::PagedNodeStore,

@@ -99,6 +99,7 @@ pub fn config() -> HomeConfig {
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
         worth_query_host::CursorKey::new([7; 32]),
     )
+    .birth_key(worth_query_host::BirthKey::new([19; 32]).expect("paired key"))
 }
 
 pub fn open_on(media: impl Media + 'static) -> Home<Desk> {

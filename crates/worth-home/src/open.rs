@@ -336,6 +336,7 @@ impl Home {
         pages.activate(&store)?;
         let memo = config.memo;
         let shared = Shared {
+            birth_key: store.birth_key()?,
             schema: declarations.schema.clone(),
             declarations,
             incarnation,

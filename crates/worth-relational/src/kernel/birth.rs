@@ -31,6 +31,26 @@ verus_fn! {
     }
 }
 
+// K is a reference to the opaque nonzero BirthKey. Only the store can
+// construct it. The MAC takes exactly the admitted tuple for both mints.
+verus_fn! {
+    pub(crate) fn birth_seed<K: Copy>(
+        secret: Option<K>, partition: [u8; 32], run: u64,
+    ) -> (input: Option<(K, [u8; 32], u64)>);
+    ensures {
+        input.is_some() <==> secret.is_some() && run > 0,
+        input matches Some((key, digest, number)) ==> (
+            secret == Some(key) && digest == partition && number == run
+        ),
+    }
+    body {
+        match secret {
+            Some(key) if run > 0 => Some((key, partition, run)),
+            Some(_) | None => None,
+        }
+    }
+}
+
 verus_fn! {
     pub(crate) fn birth_run(durable: u64, issued: u64) -> (result: Option<u64>);
     ensures {

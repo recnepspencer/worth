@@ -331,6 +331,11 @@ pub fn clock() -> Arc<ManualClock> {
     Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)))
 }
 
+/// Identical entropy for simulations comparing independently built Homes.
+pub fn paired_key() -> worth_store::BirthKey {
+    worth_store::BirthKey::new([19; 32]).unwrap()
+}
+
 /// The cad home's configuration: its declared step-up action bound to
 /// [`issuer`], as a home must be to open.
 pub fn config() -> HomeConfig {
@@ -340,6 +345,7 @@ pub fn config() -> HomeConfig {
 /// [`config`] reading time from `clock`.
 pub fn config_at(clock: Arc<dyn worth_query_host::Clock>) -> HomeConfig {
     HomeConfig::new(HOME, clock, worth_query_host::CursorKey::new([7; 32]))
+        .birth_key(paired_key())
         .action_issuer::<Invoice, _>(issuer())
 }
 

@@ -28,9 +28,12 @@ const MAGIC: &[u8; 8] = b"WRSTMAN3";
 // Tag 1 witnessed only a position. Never infer an authenticated tip from
 // that disk, or let an older reader reinterpret the new voter payload.
 const VOTER_WITH_TIP: u8 = 2;
+// Existing standalone images use tag zero until the first keyed open.
+const KEYED_STANDALONE: u8 = 3;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Manifest {
+    pub(crate) birth_key: Option<crate::BirthKey>,
     pub(crate) voter: Option<Box<VoterState>>,
     pub(crate) home: HomeId,
     /// The recovery epoch reserved by the last open; commits carry it.
@@ -55,6 +58,7 @@ impl Manifest {
         Self {
             home,
             voter: None,
+            birth_key: None,
             epoch: 0,
             recovery_cut: 0,
             durable_through: 0,
@@ -111,9 +115,14 @@ impl Manifest {
             writer.bytes(&root.to_bytes());
         }
         match self.voter.as_deref() {
-            None => {
-                writer.u8(0);
-            }
+            None => match &self.birth_key {
+                Some(key) => {
+                    writer.u8(KEYED_STANDALONE).bytes(key.bytes());
+                }
+                None => {
+                    writer.u8(0);
+                }
+            },
             Some(voter) => {
                 writer.u8(VOTER_WITH_TIP);
                 voter.write(&mut writer);
@@ -142,7 +151,15 @@ impl Manifest {
         for _ in 0..count {
             roots.push(PageRef::from_bytes(reader.array()?));
         }
+        let mut birth_key = None;
         let voter = match reader.u8()? {
+            KEYED_STANDALONE => {
+                birth_key = Some(
+                    crate::BirthKey::new(reader.array()?)
+                        .ok_or_else(|| Error::corrupt(MANIFEST_NAME, 0, "invalid birth key"))?,
+                );
+                None
+            }
             0 => None,
             VOTER_WITH_TIP => {
                 let state = VoterState::read(&mut reader, home)?;
@@ -189,6 +206,7 @@ impl Manifest {
         };
         reader.end()?;
         Ok(Self {
+            birth_key,
             voter,
             home,
             epoch,

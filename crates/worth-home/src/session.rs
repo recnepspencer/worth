@@ -210,6 +210,7 @@ impl Home {
                 worth_relational::TxNonce::new(
                     self.shared.begun.fetch_add(1, Ordering::Relaxed),
                     birth_branch,
+                    self.shared.birth_key.clone(),
                 ),
             ),
             (held, &self.shared.pins),

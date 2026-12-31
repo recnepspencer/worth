@@ -76,7 +76,8 @@ pub fn slate() -> (Home<Slate>, Session<Slate>) {
 
 /// [`slate`] opened on `disk`, its session for a principal named `who`.
 pub fn slate_on(disk: &RamDisk, who: &str) -> (Home<Slate>, Session<Slate>) {
-    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
+    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]))
+        .birth_key(crate::suite::fixture::paired_key());
     let (home, _) = Home::<Slate>::open(RamMedia::new(disk), config).unwrap();
     let rights = [EDITOR, &[Ability::Merge]].concat();
     let session = home.session(principal(&home, who, &rights)).unwrap();

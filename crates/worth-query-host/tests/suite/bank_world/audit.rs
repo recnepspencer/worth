@@ -21,7 +21,8 @@ fn audit_bank_window_preserves_every_durable_move() {
         let open = || {
             super::program::pricing(Home::<Bank>::builder(
                 RamMedia::new(&disk),
-                HomeConfig::new(HOME, clock(), CursorKey::new([7; 32])),
+                HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+                    .birth_key(crate::suite::fixture::paired_key()),
             ))
             .open()
             .unwrap()
@@ -179,6 +180,7 @@ fn audit_bank_window_preserves_every_durable_move() {
                 &mut package,
             )
             .unwrap();
+        assert!(!package.windows(32).any(|window| window == [19; 32]));
         assert!(
             package == expected,
             "the independent examiner's signed Bank fixture changed"

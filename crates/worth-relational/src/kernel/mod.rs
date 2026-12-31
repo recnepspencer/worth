@@ -24,7 +24,7 @@ mod admission;
 mod answer_line;
 mod approved_case;
 mod birth;
-pub(crate) use birth::{advance_birth, birth_partition, birth_run, TransactionStamp};
+pub(crate) use birth::{advance_birth, birth_partition, birth_run, birth_seed, TransactionStamp};
 mod cascade;
 mod cohort_close;
 mod components;

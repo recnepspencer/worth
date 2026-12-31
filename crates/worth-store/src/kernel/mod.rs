@@ -17,6 +17,8 @@ use vstd::prelude::*;
 #[path = "../../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+mod birth_key;
+pub(crate) use birth_key::nonzero_birth_key;
 mod chunk_reassembly;
 mod clock_probe;
 mod generation_guard;

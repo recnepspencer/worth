@@ -367,3 +367,27 @@ fn nested_gestures_inherit_the_named_root_even_after_unrelated_forks() {
     };
     assert_eq!(birth(false), birth(true));
 }
+
+#[test]
+fn replay_and_checkpoint_keep_the_original_writer_key() {
+    use worth_store::BirthKey;
+    let control = commit_many(&open(&RamDisk::new(), schema(), &clock()), MAIN, "same", 3);
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        {
+            let home = open(&disk, schema(), &clock());
+            assert_eq!(on(&home, MAIN, "same-0"), control[0]);
+            if checkpoint {
+                home.checkpoint().unwrap();
+            }
+            assert_eq!(on(&home, MAIN, "same-1"), control[1]);
+        }
+        disk.crash();
+        let settings = config(&clock()).birth_key(BirthKey::new([82; 32]).unwrap());
+        let (reopened, report) = Home::open(RamMedia::new(&disk), schema(), settings).unwrap();
+        assert_eq!(report.from_checkpoint, checkpoint);
+        assert!(report.replayed > 0);
+        assert_eq!(on(&reopened, MAIN, "same-2"), control[2]);
+        assert!(holds(&reopened, MAIN, &control));
+    }
+}

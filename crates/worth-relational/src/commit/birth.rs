@@ -26,16 +26,18 @@ pub(super) struct Issued(Mutex<Runs>);
 pub struct TxNonce {
     pub(super) sequence: u64,
     branch_key: [u8; 32],
+    key: Option<worth_store::BirthKey>,
     runs: Arc<Mutex<Runs>>,
 }
 
 impl TxNonce {
     /// The Home resolves an immutable branch label on the opening root.
     /// The built-in main line has the reserved all-zero name key.
-    pub fn new(sequence: u64, branch_key: [u8; 32]) -> Self {
+    pub fn new(sequence: u64, branch_key: [u8; 32], key: Option<worth_store::BirthKey>) -> Self {
         Self {
             sequence,
             branch_key,
+            key,
             runs: Arc::default(),
         }
     }
@@ -158,10 +160,12 @@ impl Tx {
             &self.base.home_rows,
             &self.held.1.registry().births,
         )?;
+        let (secret, partition, run) =
+            crate::kernel::birth_seed(self.rehearsing.operation().key.as_ref(), digest, number)
+                .ok_or(Error::Corrupt("missing birth key"))?;
         let seed = Derivation::new(Domain::Slot)
             .fixed(b"partition-birth")
-            .fixed(&digest)
-            .u64(number);
+            .fixed(&secret.run_seed(partition, run));
         Ok(vacant.insert(Run {
             number,
             next: 0,

@@ -182,6 +182,7 @@ pub(crate) fn clock() -> Arc<ManualClock> {
 
 pub(crate) fn config(clock: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(HomeId::from_bytes([9; 16]), clock.clone())
+        .birth_key(worth_store::BirthKey::new([19; 32]).unwrap())
 }
 
 pub(crate) fn open(disk: &RamDisk, schema: Schema, clock: &Arc<ManualClock>) -> Home {
