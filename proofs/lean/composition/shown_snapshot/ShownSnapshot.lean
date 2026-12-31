@@ -50,8 +50,8 @@ open's latest reading. WAL recovery supplies floor. Clock hardware, logging,
 and selection criteria are outside this model. The deadline vector exercises
 equality, hidden cells, late publication and rollback mutants.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/reviewed_basis.rs::a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase
-  crates/worth-query-host/tests/suite/valid_until.rs::deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery
+  crates/worth-query-host/tests/suite/reviewed_basis/retries.rs::a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase
+  crates/worth-query-host/tests/suite/valid_until/deadlines.rs::deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery
   crates/worth-home/tests/suite/quint_traces/authority_expiry.rs::a_request_lands_only_on_a_right_in_force_when_it_is_published
   crates/worth-query-host/tests/suite/live_frames.rs::supplier_accepts_the_same_frame_across_a_hidden_commit
   crates/worth-query-host/tests/suite/live_frames.rs::row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings

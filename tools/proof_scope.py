@@ -81,6 +81,7 @@ FOLD_INPUTS = (
     "crates/worth-query-host/src/schema/fold.rs",
     "crates/worth-query-host/src/live/relation_fold.rs",
     "crates/worth-query-host/tests/suite/stockroom/kits.rs",
+    "crates/worth-query-host/tests/suite/stockroom/kits/",
     "crates/worth-relational/src/schema/producer_reads/fold.rs",
     "crates/worth-value/src/summary/fold.rs",
     "crates/worth-relational/src/relation_fold.rs",
@@ -104,6 +105,7 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-query-host/src/write/answer.rs",
     "crates/worth-query-host/src/write/answer/",
     "crates/worth-query-host/tests/suite/appraisal.rs",
+    "crates/worth-query-host/tests/suite/appraisal/",
     "crates/worth-relational/src/memo/stored.rs",
     "crates/worth-macros/src/action.rs",
     "crates/worth-macros/src/producer.rs",
@@ -154,6 +156,7 @@ ANSWER_LINE_INPUTS = (
     "crates/worth-query-host/src/schema/plans.rs",
     "crates/worth-query-host/src/memo/answers/predicates/",
     "crates/worth-query-host/tests/suite/answer_line.rs",
+    "crates/worth-query-host/tests/suite/answer_line/",
 )
 CUTOFF_INPUTS = (
     "crates/worth-query-decl/src/decl/producer.rs",
@@ -188,7 +191,9 @@ MEMO_SELECTION_INPUTS = (
     "crates/worth-query-host/src/memo/stored.rs",
     "crates/worth-query-host/tests/suite/footprint_memo/predicates.rs",
     "crates/worth-query-host/tests/suite/footprint_memo/discovered.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/discovered/",
     "crates/worth-query-host/tests/suite/footprint_memo/selection.rs",
+    "crates/worth-query-host/tests/suite/footprint_memo/selection/",
 )
 MERGE_REVIEW_INPUTS = (
     "crates/worth-query-host/src/session/review.rs",
@@ -221,6 +226,7 @@ REFERENCE_INPUTS = (
     "crates/worth-relational/src/view/merge_question.rs",
     "crates/worth-relational/tests/suite/frozen_emissions.rs",
     "crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs",
+    "crates/worth-query-host/tests/suite/bank_world/linked_ledger/",
     "crates/worth-query-host/tests/suite/crash_recovery.rs",
     "crates/worth-query-host/tests/suite/keyed_outputs/",
     "crates/worth-query-host/tests/suite/merge_review_drafts/references.rs",
@@ -244,8 +250,11 @@ COMPONENT_INPUTS = (
     "crates/worth-relational/src/kernel/components.rs",
     "crates/worth-relational/tests/suite/components.rs",
 )
-GROUP_INPUTS = (
+ZONE_TESTS = (
     "crates/worth-query-host/tests/suite/stockroom/zones.rs",
+    "crates/worth-query-host/tests/suite/stockroom/zones/",
+)
+GROUP_INPUTS = ZONE_TESTS + (
     "crates/worth-relational/src/commit/emissions/groups/components.rs",
     "crates/worth-macros/src/group.rs",
     "crates/worth-query-decl/src/group.rs",
@@ -303,6 +312,7 @@ SPLIT_INPUTS = (
 SHARED_EVAL_INPUTS = (
     "crates/worth-relational/src/schema/producer_reads/shared.rs",
     "crates/worth-query-host/tests/suite/shared_inputs.rs",
+    "crates/worth-query-host/tests/suite/shared_inputs/",
 )
 PLATFORM_RECORD_INPUTS = (
     "crates/worth-query-decl/src/decl/job.rs",
@@ -676,7 +686,7 @@ def select(changed: list[str] | None, registered: tuple[str, ...] = ()) -> tuple
         for project in ("HostSoundness", "composition/durable_answers"):
             if project not in lean:
                 lean.append(project)
-    if touches(changed, COMPONENT_INPUTS + FOLD_INPUTS + ("crates/worth-query-host/tests/suite/stockroom/zones.rs",)):
+    if touches(changed, COMPONENT_INPUTS + FOLD_INPUTS + ZONE_TESTS):
         if "composition/asked_answers" not in lean:
             lean.append("composition/asked_answers")
     if touches(changed, MERGE_REVIEW_INPUTS) and "merge_candidate" not in lean:

@@ -17,11 +17,13 @@ use worth_query_host::{
 };
 
 mod counting;
+mod credentials;
 pub(crate) mod datums;
 pub(crate) mod directory;
 mod drive;
 mod grants;
 mod interlude;
+mod keys;
 mod live;
 mod memo;
 pub(crate) mod org;
@@ -34,6 +36,7 @@ pub use counting::{
     answered, audit_parts, cad, count_parts, counting_home, packed, screened, unpacked, Count,
     Counting, PartAudit, PartCount, Screening,
 };
+pub use credentials::{guarded_home, issuer};
 pub use drive::{
     drive_home, relay_size, seen_size, sized, Doc, Docs, Drive, DriveEdit, FiledIn, Folder,
     RelayedSize, SeenSize,
@@ -42,6 +45,7 @@ pub use grants::{
     entrant, grant, principal, rights_on, seeded, EDITED_ELSEWHERE, EDITOR, OWNER, VIEWER,
 };
 pub use interlude::Interlude;
+pub use keys::{Ordinal, PlanKey};
 pub use live::{Held, Seen};
 pub use memo::{observed, Memo};
 pub use parked_reads::{FailingReads, ParkedReads};
@@ -385,64 +389,4 @@ pub fn editor_home() -> (Home<Cad>, Session<Cad>) {
     }
     let session = home.session(editor).expect("a session opens");
     (home, session)
-}
-
-/// Codes that authenticate any request, observed at the fixture's instant.
-pub struct Codes;
-
-impl FreshAuthenticator for Codes {
-    type Credential = u64;
-
-    fn authenticate(&self, _: FreshAuthRequest<'_>, nonce: &u64) -> Option<AuthenticatedEvent> {
-        Some(AuthenticatedEvent::new(
-            *nonce,
-            Timestamp::from_unix_micros(1_000_000),
-        ))
-    }
-}
-
-pub fn issuer() -> &'static FreshAuthIssuer<Codes> {
-    static ISSUER: OnceLock<FreshAuthIssuer<Codes>> = OnceLock::new();
-    ISSUER.get_or_init(|| FreshAuthIssuer::new(Codes))
-}
-
-/// A home whose reveals and protected actions need a fresh, single-use
-/// proof from [`issuer`].
-pub fn guarded_home() -> Home<Cad> {
-    let policy = AuthChallengePolicy::new(60_000_000)
-        .trusting(issuer())
-        .single_use();
-    open_on(RamMedia::new(&RamDisk::new()), config().fresh_auth(policy))
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
-pub struct Ordinal(pub i64);
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.plankey",version=1,life=owner)]
-pub struct PlanKey {
-    pub group: u64,
-    pub index: u64,
-}
-
-impl PlanKey {
-    pub fn number(index: u64) -> Self {
-        Self { group: 0, index }
-    }
-    /// Test plans use short, case-sensitive identifiers. Assign an ordinal
-    /// to each word of the grammar, including its length.
-    pub fn word(word: &str) -> Self {
-        let ordinal = word.chars().fold(1u128, |prefix, c| {
-            assert!(c.is_ascii_graphic());
-            prefix
-                .checked_mul(96)
-                .unwrap()
-                .checked_add(u128::from(u32::from(c) - 32))
-                .unwrap()
-        });
-        Self {
-            group: u64::try_from(ordinal >> 64).unwrap() + 1,
-            index: u64::try_from(ordinal & u128::from(u64::MAX)).unwrap(),
-        }
-    }
 }

@@ -27,34 +27,6 @@ fn assert_incompatible(refusal: Option<Error>) {
     );
 }
 
-#[test]
-fn a_key_left_incomplete_across_a_checkpoint_is_claimed_once_completed() {
-    let disk = RamDisk::new();
-    let (home, session) = slate_on(&disk, "before");
-    let row = insert(
-        &session,
-        Slot {
-            a: Some(1),
-            ..slot(0, 1, "row", "kept")
-        },
-    );
-    drop(session);
-    home.checkpoint().unwrap();
-    home.close().unwrap();
-    drop(home);
-    let (_home, session) = slate_on(&disk, "after");
-    edit(&session, |w| w.set(row, Slot::B, Some(2))).unwrap();
-    let refused = edit(&session, |w| {
-        w.insert(Slot {
-            a: Some(1),
-            b: Some(2),
-            ..slot(2, 3, "twin", "row")
-        })
-    })
-    .unwrap_err();
-    assert!(is_unique_refusal(&refused), "{refused}");
-}
-
 // Same names, tables, positions, synthetic outputs and field offsets.
 // Only the order of the fields feeding one projection changes.
 #[derive(WorthManagedIndex)]
@@ -111,16 +83,6 @@ fn check_projection_sources(checkpoint: bool) {
     assert_eq!(found(&session, "beta"), [row.id()]);
     edit(&session, |w| w.set(row, Slot::START, 16)).unwrap();
     assert!(stabbed(&session, 15).is_empty());
-}
-
-#[test]
-fn wal_only_reopen_binds_ordered_projection_sources() {
-    check_projection_sources(false);
-}
-
-#[test]
-fn checkpoint_with_tail_binds_ordered_projection_sources() {
-    check_projection_sources(true);
 }
 
 // Changing only D keeps both the Bytes field aspect and the positional
@@ -197,16 +159,6 @@ fn check_spatial_axes(checkpoint: bool) {
     assert_eq!(report.from_checkpoint, checkpoint);
     assert_eq!(report.replayed == 0, checkpoint);
     check_hit(&home);
-}
-
-#[test]
-fn wal_only_reopen_binds_spatial_axes() {
-    check_spatial_axes(false);
-}
-
-#[test]
-fn checkpoint_reopen_binds_spatial_axes() {
-    check_spatial_axes(true);
 }
 
 // Keep even the nonempty index and producer layouts identical.
@@ -317,51 +269,6 @@ fn check_program_name(checkpoint: bool, tail: bool) {
     });
 }
 
-#[test]
-fn wal_binds_program_name_before_epoch_reservation() {
-    check_program_name(false, false);
-}
-
-#[test]
-fn checkpoint_binds_program_name_before_repair() {
-    check_program_name(true, false);
-}
-
-#[test]
-fn checkpoint_with_tail_binds_program_name_before_repair() {
-    check_program_name(true, true);
-}
-
-#[test]
-fn a_fork_keeps_the_program_name_but_allows_a_compatible_program_version() {
-    use worth_query_host::HomeId;
-
-    let (home, session) = super::slate();
-    let row = insert(&session, slot(10, 20, "kept", "data"));
-    let disk = RamDisk::new();
-    let fork_config = || {
-        HomeConfig::new(
-            HomeId::from_bytes([43; 16]),
-            clock(),
-            CursorKey::new([7; 32]),
-        )
-    };
-    let media = || RamMedia::new(&disk);
-    drop(home.environment_fork(media(), fork_config()).unwrap());
-    assert_foreign(
-        Home::<Foreign>::open(media(), fork_config())
-            .err()
-            .expect("foreign fork"),
-    );
-    let (upgraded, report) = Home::<Upgrade>::open(media(), fork_config()).unwrap();
-    assert!(report.from_checkpoint);
-    upgraded.checkpoint().unwrap();
-    drop(upgraded);
-    let (original, _) = Home::<Slate>::open(media(), fork_config()).unwrap();
-    let reader = original.session(session.principal()).unwrap();
-    assert_eq!(stabbed(&reader, 15), [row.id()]);
-}
-
 #[derive(worth_query_decl::WorthSchema)]
 #[worth(relation = "slate.next", from = Slot, to = Slot)]
 pub struct Next;
@@ -409,42 +316,6 @@ fn seed_calendar(home: &Home<Calendar>) -> (EntityId, EntityRef<Slot>) {
     (who, row)
 }
 
-#[test]
-fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
-    use super::super::directory_open::{in_directory, layout_digest};
-    use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-    in_directory("permuted-declarations", |path| {
-        let created = Home::<Calendar>::directory(path, CreateOnly, config());
-        let (home, created) = scheduled(created).open().unwrap();
-        let (who, row) = seed_calendar(&home);
-        home.checkpoint().unwrap();
-        let original = layout_digest(path, &home, 1);
-        drop(home);
-
-        let reordered = Home::<Reordered>::directory(path, ExistingOnly, config());
-        let (home, report) = scheduled(reordered).open().unwrap();
-        assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, &home, 2), original);
-        assert_eq!(report.epoch, created.epoch + 1);
-        let pin = home.session(who).unwrap().pin().unwrap();
-        let spans = pin
-            .probe::<Spans>(&IndexProbe::Stab(worth_query_decl::Value::Int(15)))
-            .unwrap();
-        let texts = pin.search::<Texts>(&["kept"], 10).unwrap();
-        assert_eq!(
-            spans.iter().map(|hit| hit.entity()).collect::<Vec<_>>(),
-            [row.id()]
-        );
-        assert_eq!(
-            texts
-                .iter()
-                .map(|hit| hit.row().entity())
-                .collect::<Vec<_>>(),
-            [row.id()]
-        );
-    });
-}
-
 fn scheduled<P>(home: HomeBuilder<P>) -> HomeBuilder<P>
 where
     P: WorthProgram
@@ -455,26 +326,6 @@ where
     home.recipe::<Schedule>(|c, slot| {
         Ok(c.neighbors::<Next>(*slot, 1)?.is_empty() && c.neighbors::<Award>(*slot, 1)?.is_empty())
     })
-}
-
-#[test]
-fn reordering_relations_preserves_a_durable_answer_that_reads_them() {
-    let disk = RamDisk::new();
-    let home = scheduled(Home::<Calendar>::builder(RamMedia::new(&disk), config()))
-        .open()
-        .unwrap()
-        .0;
-    let (who, row) = seed_calendar(&home);
-    let pin = home.session(who).unwrap().pin().unwrap();
-    assert!(home.save::<Schedule>(&pin, row).unwrap());
-    drop((pin, home));
-    let home = scheduled(Home::<Reordered>::builder(RamMedia::new(&disk), config()))
-        .open()
-        .unwrap()
-        .0;
-    let pin = home.session(who).unwrap().pin().unwrap();
-    let ask = || pin.once::<Schedule>(row).unwrap();
-    assert_eq!(runs::<_, Schedule, _>(&home, &pin, ask), (true, 0));
 }
 
 #[derive(WorthManagedIndex)]
@@ -488,27 +339,6 @@ worth_program! {
     indexes: [Ranges, Texts],
     actions: [EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-#[test]
-fn renaming_an_index_in_place_refuses_directory_reopen() {
-    use super::super::directory_open::{image, in_directory};
-    use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-
-    in_directory("renamed-index", |path| {
-        drop(
-            Home::<Slate>::directory(path, CreateOnly, config())
-                .open()
-                .unwrap(),
-        );
-        let before = image(path);
-        assert_incompatible(
-            Home::<RenamedSpan>::directory(path, ExistingOnly, config())
-                .open()
-                .err(),
-        );
-        assert!(before == image(path));
-    });
 }
 
 // Both widths use a UInt aspect. A second name on the same field also
@@ -549,12 +379,4 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[test]
-fn unchanged_physical_slots_still_bind_key_types_and_shared_index_names() {
-    let disk = RamDisk::new();
-    let media = || RamMedia::new(&disk);
-    drop(Home::<Readings>::open(media(), config()).unwrap());
-    assert_incompatible(Home::<NarrowReadings>::open(media(), config()).err());
-    assert_incompatible(Home::<ExtraIndex>::open(media(), config()).err());
-    drop(Home::<Readings>::open(media(), config()).unwrap());
-}
+mod persisted_keys;

@@ -55,7 +55,7 @@ edge. The route's linear indices enumerate levels within ranks. The external
 component height is supplied by the condensation order.
 Rust witnesses:
 crates/worth-relational/tests/suite/producer_fences/settlement_plan.rs::two_readers_share_the_closed_operand_at_each_cut
-crates/worth-query-host/tests/suite/settlement_indexes/settlement_plan.rs::the_last_deletion_empties_the_range
+crates/worth-query-host/tests/suite/settlement_indexes/settlement_plan/emitted_links.rs::the_last_deletion_empties_the_range
 crates/worth-query-host/tests/suite/settlement_indexes/settlement_plan.rs::a_clean_bridge_still_waits
 crates/worth-relational/tests/suite/producer_fences/scalar_cutoff.rs::condition_vector_survives_checkpoint_with_both_output_read_paths.
 

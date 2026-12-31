@@ -374,23 +374,7 @@ fn all_near(session: &Session<Floor>, blocks: &[EntityRef<Block>]) -> BTreeSet<P
     seen.into_keys().collect()
 }
 
-/// The pairs whose boxes are no further apart than the clearance.
-fn expected(blocks: &[(EntityRef<Block>, SpatialBox<3>)]) -> BTreeSet<Pair> {
-    let mut pairs = BTreeSet::new();
-    for (a, first) in blocks {
-        for (b, second) in blocks {
-            let apart = (0..3).any(|axis| {
-                first.min()[axis] - second.max()[axis] > PAD
-                    || second.min()[axis] - first.max()[axis] > PAD
-            });
-            if a < b && !apart {
-                pairs.insert((a.id(), b.id()));
-            }
-        }
-    }
-    pairs
-}
-
+use clearance::expected;
 /// Whole-numbered boxes scattered so that some meet and most do not.
 struct Scatter(u64);
 
@@ -407,3 +391,5 @@ impl Scatter {
         cube(at, (1 + self.below(3)) as f64)
     }
 }
+
+mod clearance;

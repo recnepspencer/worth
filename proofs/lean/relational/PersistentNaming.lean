@@ -85,7 +85,7 @@ Rust witnesses:
     (`cancellation_and_exhaustion_inside_resolution_abort_the_preview`,
      `a_cold_gate_read_fault_aborts_the_commit_without_a_standing`)
   crates/worth-query-host/tests/suite/keyed_outputs/cross_subject_names/stored.rs::graph_and_names_follow_a_stored_birth_through_split_reunion_and_retirement
-  crates/worth-query-host/tests/suite/typed_splits.rs::stored_standing_matches_cold_resolution_across_history_and_both_merge_directions
+  crates/worth-query-host/tests/suite/typed_splits/parent_identity.rs::stored_standing_matches_cold_resolution_across_history_and_both_merge_directions
   crates/worth-query-host/tests/suite/disclosure_twins.rs::a_withheld_piece_has_uniform_standing_and_gate_answer
   crates/worth-query-host/tests/suite/publication_gates.rs::release_checks_every_datum_even_after_an_unrelated_commit
   crates/worth-home/tests/suite/formal_vectors.rs::naming_lineage_matches_the_lean_persistent_naming_vector

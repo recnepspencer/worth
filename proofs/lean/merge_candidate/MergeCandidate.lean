@@ -73,13 +73,13 @@ Modeled Rust paths:
   - crates/worth-query-host/src/session/landing.rs (SessionBranches::land)
   - crates/worth-query-host/src/session/review/carry.rs (MergeReview::refresh)
   - crates/worth-home/src/readiness.rs (Home::refresh_merge)
-  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::refresh_replays_earlier_answers_before_reopening_a_changed_question
+  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions/fork_repairs.rs::refresh_replays_earlier_answers_before_reopening_a_changed_question
   - packages/worth-workshop/tests/suite/merge_candidates.rs::price_review_with_moving_target
   - crates/worth-relational/src/git/decision.rs (MergeSides::resolve)
-  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::only_a_disclosed_descendant_can_carry_identical_questions
+  - crates/worth-query-host/tests/suite/merge_review_drafts/decisions/fork_repairs.rs::only_a_disclosed_descendant_can_carry_identical_questions
   - crates/worth-query-host/tests/suite/merge_review_drafts/decisions.rs::carried_and_prerequisite_choices_install_the_approved_cells
   - crates/worth-query-host/tests/suite/derived_disputes/shared.rs::carry_reopens_only_changed_endpoint_inputs
-  - crates/worth-query-host/tests/suite/derived_disputes/publication.rs::merge_review_keeps_the_receivers_derived_prerequisite
+  - crates/worth-query-host/tests/suite/derived_disputes/publication/review.rs::merge_review_keeps_the_receivers_derived_prerequisite
   - crates/worth-query-host/tests/suite/merge_review_rights.rs::a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions
   - crates/worth-home/src/replay/plan.rs (Home::plan_replay)
   - crates/worth-home/src/merging.rs (Home::three_way_on)
