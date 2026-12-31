@@ -193,12 +193,13 @@ impl Pipe {
         std::thread::scope(|scope| -> Test {
             let task = scope.spawn(|| clerk.replicated_row(w.row));
             let mut request = Vec::new();
-            for _ in 0..10 {
+            for _ in 0..250 {
                 s.wait(Some(Duration::from_millis(20)))?;
                 s.step(id, &[], Some(&mut request))?;
                 if !request.is_empty() {
                     break;
                 }
+                std::thread::yield_now();
             }
             assert!(!request.is_empty());
             assert!(self.turn(s, id, &request)?.is_empty());

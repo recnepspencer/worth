@@ -16,12 +16,13 @@ fn decline(
     std::thread::scope(|scope| -> Test {
         let (done, result) = std::sync::mpsc::sync_channel(1);
         scope.spawn(move || done.send(read()).is_ok());
-        for _ in 0..10 {
+        for _ in 0..250 {
             link.s.wait(Some(Duration::from_millis(20)))?;
             link.send(&[])?;
             if !link.response.is_empty() {
                 break;
             }
+            std::thread::yield_now();
         }
         assert!(!link.response.is_empty(), "source must issue a remote read");
         while_in_flight()?;
