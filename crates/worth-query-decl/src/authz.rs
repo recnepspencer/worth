@@ -115,7 +115,7 @@ impl Hop {
 
     /// Keep only reached entities whose `field` satisfies `comparison` against `value`.
     #[must_use]
-    pub fn when<E: WorthEntity, T: HopValue, const I: u16>(
+    fn when<E: WorthEntity, T: HopValue, const I: u16>(
         self,
         field: FieldRef<E, T, I>,
         comparison: Comparison,

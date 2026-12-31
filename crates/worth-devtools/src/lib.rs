@@ -58,6 +58,7 @@ pub use audit::{
     AuditSummary, AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence,
     TrustedAuditPolicy, VerifiedHistory,
 };
+pub use worth_query_host::Value;
 mod catalog;
 mod dock;
 mod error;

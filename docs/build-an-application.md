@@ -34,7 +34,7 @@ desk built this way; section 11 walks through it.
 
 ## 2. Declare the schema
 
-Import the derives and their traits from the root of `worth_query_decl`.
+Import the derives, field types, and declaration handles from the root of `worth_query_decl`.
 Use a flat `name = "domain.item"` for each persisted declaration.
 List each type once in `worth_program!` or its owning `worth_part!`.
 Include every part the program needs in `parts:`, including dependencies

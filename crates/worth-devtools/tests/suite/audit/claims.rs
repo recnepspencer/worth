@@ -2,10 +2,10 @@ mod movements;
 use super::{plan, A};
 use crate::suite::fixture::{config, owner, text, TempDir};
 use worth_devtools::{
-    AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
+    AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy, Value,
 };
 use worth_query_decl::lowering::{
-    BranchGateDecl, BranchPolicyDecl, InvariantScope, Value, WorthBranchPolicy,
+    BranchGateDecl, BranchPolicyDecl, InvariantScope, WorthBranchPolicy,
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Landing, RebacPolicy, Rights,

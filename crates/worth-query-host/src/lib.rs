@@ -120,10 +120,10 @@ pub use worth_query_decl::__macro::{
     host_recipe as recipe,
 };
 pub use worth_query_decl::lowering::{
-    decode_admitted, encode_column, AnswerRef, ChangedKey, CheckVerdict, ComponentRef,
+    decode_admitted, encode_column, AnswerRef, BlobRef, ChangedKey, CheckVerdict, ComponentRef,
     DecodeBudget, Delta, Derivation, Direction, Disclosed, EdgeDirection, FoldLaw, Follow,
     Footprint, GroupRef, LinkChange, LinkDelta, NoRefusal, OrderedProbe, Reduced, RefOrigin,
-    RelationId, Row, RuleChanges, Sealed, SetProbe, SettledRef, ValueError, Watch,
+    RelationId, Row, RuleChanges, Sealed, SetProbe, SettledRef, Value, ValueError, Watch,
 };
 pub use worth_query_decl::{AuthChallengePolicy, FollowPath};
 pub use worth_relational::{
