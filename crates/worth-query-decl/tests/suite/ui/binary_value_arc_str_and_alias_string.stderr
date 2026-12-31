@@ -1,0 +1,275 @@
+error: unbounded `Arc<str>` cannot be stored; use `BoundedString<N>`, `Label<N>`, or `#[derive(WorthScalar)]`
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:16:15
+   |
+16 |     pub text: Arc<str>,
+   |               ^^^
+
+error[E0277]: `Arc<str>` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:29:17
+   |
+29 |     pub shared: AliasArcStr,
+   |                 ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `Arc<str>`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:28:15
+   |
+28 |     pub text: AliasString,
+   |               ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`
+ --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:7:10
+  |
+7 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^ evaluation of `<BadAliasString as worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES` failed here
+
+note: erroneous constant encountered
+ --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:7:10
+  |
+7 | #[derive(WorthBinaryValue)]
+  |          ^^^^^^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`; use `BoundedString<N>`, `Label<N>`, `#[derive(WorthScalar)]`, `InlineBytes<N>`, or `BlobField<T>`
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:10:15
+   |
+10 |     pub text: AliasString,
+   |               ^^^^^^^^^^^ evaluation of `_` failed here
+
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:19:10
+   |
+19 | #[derive(WorthBinaryValue)]
+   |          ^^^^^^^^^^^^^^^^ evaluation of `<BadAliasArc as worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES` failed here
+
+note: erroneous constant encountered
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:19:10
+   |
+19 | #[derive(WorthBinaryValue)]
+   |          ^^^^^^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`; use `BoundedString<N>`, `Label<N>`, `#[derive(WorthScalar)]`, `InlineBytes<N>`, or `BlobField<T>`
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:22:15
+   |
+22 |     pub text: Option<AliasArcStr>,
+   |               ^^^^^^ evaluation of `_` failed here
+
+error[E0277]: the trait bound `String: StoredField` is not satisfied
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:28:15
+   |
+28 |     pub text: AliasString,
+   |               ^^^^^^^^^^^ the trait `FieldType` is not implemented for `String`
+   |
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+   = note: required for `String` to implement `StoredField`
+note: required by a bound in `FieldDecl::of`
+  --> src/row/mod.rs
+   |
+   |     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+
+error[E0277]: the trait bound `Arc<str>: StoredField` is not satisfied
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:29:17
+   |
+29 |     pub shared: AliasArcStr,
+   |                 ^^^^^^^^^^^ the trait `FieldType` is not implemented for `Arc<str>`
+   |
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+   = note: required for `Arc<str>` to implement `StoredField`
+note: required by a bound in `FieldDecl::of`
+  --> src/row/mod.rs
+   |
+   |     pub const fn of<T: crate::field::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:25:10
+   |
+25 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Arc<str>` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:25:10
+   |
+25 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `Arc<str>`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:25:10
+   |
+25 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+note: required by a bound in `RowSlots::<'a>::field`
+  --> src/row/slots.rs
+   |
+   |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
+   |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Arc<str>` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:25:10
+   |
+25 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `Arc<str>`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+note: required by a bound in `RowSlots::<'a>::field`
+  --> src/row/slots.rs
+   |
+   |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
+   |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:25:10
+   |
+25 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+note: required by a bound in `FieldRef::<R, T, F>::new`
+  --> src/row/field_ref.rs
+   |
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
+...
+   |     pub const fn new(index: u16) -> Self {
+   |                  --- required by a bound in this associated function
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `Arc<str>` is not a declarable field type
+  --> tests/suite/ui/binary_value_arc_str_and_alias_string.rs:25:10
+   |
+25 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `Arc<str>`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BadAliasArc
+             BadAliasString
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+           and $N others
+note: required by a bound in `FieldRef::<R, T, F>::new`
+  --> src/row/field_ref.rs
+   |
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
+...
+   |     pub const fn new(index: u16) -> Self {
+   |                  --- required by a bound in this associated function
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

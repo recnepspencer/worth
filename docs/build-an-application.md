@@ -75,10 +75,39 @@ pub struct Task {
   moves with `draft.reparent`. An ownership cycle between entity types does
   not compile.
 - **Bounded field types.** Fields use bounded, canonical types:
-  `BoundedString<N>`, integers, `Counter`, `Decimal`, `CivilDate`,
+  `Label<N>` for human-readable prose, `#[derive(WorthScalar)]` for
+  validated domain strings or byte tokens over `BoundedString<N>` /
+  `InlineBytes<N>`, integers, `Counter`, `Decimal`, `CivilDate`,
   `Timestamp`, `CanonicalF64`, `EntityRef<E>`, `BlobField<T>`,
-  `SpatialBox<D>`, `BTreeSet<..>` and `Option<..>`. Raw `f64`, `String` and
-  `Vec<u8>` fields are refused at compile time.
+  `SpatialBox<D>`, `BTreeSet<..>` and `Option<..>`. Raw `f64`, `String`,
+  `Arc<str>` and `Vec<u8>` fields are refused at compile time (including
+  behind type aliases). `WorthScalar` keeps its inner field private,
+  generates a validated fallible `new(...)` constructor and read-only
+  `as_str()` / `as_bytes()` accessor, runs `check` on both construction
+  and wire/slot decode, carries a distinct type fingerprint per wrapper,
+  and implements `KeyDomain` so it can key ordered indexes:
+
+  ```rust,ignore
+  fn sku_rule(s: &str) -> bool {
+      !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+  }
+
+  #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+  #[worth(name = "workshop.sku", max = 32, check = sku_rule)]
+  pub struct Sku(BoundedString<32>);
+  ```
+
+  Raw `BoundedString<N>`, `InlineBytes<N>`, and `Label<N>` do not
+  implement `KeyDomain` and are rejected as ordered, interval, or
+  spatial-partition index keys; wrap domain keys in `WorthScalar` instead.
+  Do not derive both `WorthEntity` and `WorthBinaryValue` on the same
+  struct (compile error `E0119`).
+- **Derived outputs vs. explicit snapshots.** Authored `WorthEntity`
+  fields and `WorthAction` inputs cannot store a registered
+  `WorthProducer` or `WorthRecipe`'s `#[derive(WorthBinaryValue)]`
+  output struct unless the field declares `#[worth(snapshot = "reason")]`
+  with a non-empty reason (answer rows, packed parts, emitted rows,
+  primitives, platform types, and enums are exempt).
 - **Merge laws.** Every field is stored as its own aspect, so edits of
   different fields of one row on two branches both land. `Counter` fields
   merge by summing concurrent increments (`MergeLaw::DeltaSum`). A field may
@@ -2463,7 +2492,17 @@ descendants by their finite discriminator.
 
 `NameSelection::AllDescendants` follows nested splits. An exact lookup
 reports `Ambiguous` when multiple live descendants remain, even if only
-one is visible. A missing or withheld side cannot select a sibling. Only
+one is visible.
+
+**Dense-ordinal job boundary.** Persistent `NamedRef<S>` values and
+`EntityId` handles never leave the home as strings or raw byte arrays
+when dispatching work to an external physics engine or compute job.
+Instead, build a deterministic dense-ordinal table (`0..n` `u32` indices)
+inside the recipe or dispatch transaction that maps each `NamedRef<S>` or
+`EntityRef<E>` in canonical order to a `u32` ordinal, send only the dense
+ordinals and typed payload values to the external job, and map result
+ordinals back through that table when admitting the job's answer inside
+the home. A missing or withheld side cannot select a sibling. Only
 disclosed candidates appear in the answer. A duplicate occurrence reports
 `DuplicateBirth`. When the existing holder is withheld, the refusal does not
 name it, and over HTTP every `DuplicateBirth` is withheld. An operation on a

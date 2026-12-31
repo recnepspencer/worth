@@ -82,6 +82,25 @@ impl<S: WorthNamingScheme> PartialEq for NamedRef<S> {
     }
 }
 impl<S: WorthNamingScheme> Eq for NamedRef<S> {}
+impl<S: WorthNamingScheme> PartialOrd for NamedRef<S> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl<S: WorthNamingScheme> Ord for NamedRef<S> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.id.cmp(&other.id)
+    }
+}
+impl<S: WorthNamingScheme> worth_value::OrderedKey for NamedRef<S> {
+    fn encode_key(&self, out: &mut worth_value::KeyWriter) {
+        out.write(&self.id);
+    }
+    fn decode_key(input: &mut worth_value::KeyReader<'_>) -> Result<Self, worth_value::Error> {
+        input.read().map(Self::decoded)
+    }
+}
+impl<S: WorthNamingScheme> crate::probe::KeyDomain for NamedRef<S> {}
 impl<S: WorthNamingScheme> std::fmt::Debug for NamedRef<S> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple(S::SCHEME.name()).field(&self.id).finish()

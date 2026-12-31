@@ -10,7 +10,7 @@ use worth_query_decl::{
     lowering::IndexKind, lowering::RecordPlacement, lowering::RowScope, worth_program,
     BoundedString, BranchAuthorization, CivilDate, Decimal, EntityRef, ProgramDecl, RebacPolicy,
     Scope, ScopeRows, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
-    WorthQuery, WorthRecord,
+    WorthQuery, WorthRecord, WorthScalar,
 };
 
 #[derive(WorthEntity)]
@@ -21,12 +21,16 @@ pub struct Customer {
     pub tax_id: BoundedString<32>,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "ledger.account_code", max = 16)]
+pub struct AccountCode(BoundedString<16>);
+
 #[derive(WorthEntity)]
 #[worth(name = "ledger.account", unique(customer, code), unique_global(iban), one_of(state = [Open, Frozen]))]
 pub struct Account {
     #[worth(weak_ref = "original account holder")]
     pub customer: EntityRef<Customer>,
-    pub code: BoundedString<16>,
+    pub code: AccountCode,
     pub iban: BoundedString<34>,
     #[worth(sensitive)]
     pub balance: Decimal,

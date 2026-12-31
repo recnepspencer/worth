@@ -241,7 +241,7 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     s.act(Run::fresh(root.id(), Allocate), |d, _| {
         let later = d.insert(DealerQuote {
             desk: m.buyer,
-            currency: Label::new("CHF")?,
+            currency: CurrencyCode::new("CHF")?,
             fx_micros: 1_123_000,
             spread: 80,
             expires_at: Timestamp::from_unix_micros(12_000_000),
@@ -407,7 +407,7 @@ fn desk_marks_preserve_every_rate_digit_until_the_final_cent() -> Result {
     ] {
         stage_trade(&s, trade, nav)?.adopt()?;
         s.act(Run::fresh(q.id(), Allocate), |d, _| {
-            d.set(q, DealerQuote::CURRENCY, Label::new(currency)?)?;
+            d.set(q, DealerQuote::CURRENCY, CurrencyCode::new(currency)?)?;
             d.set(q, DealerQuote::FX_MICROS, micros)
         })?
         .executed()?;
@@ -434,7 +434,7 @@ fn a_yen_desk_converts_the_net_without_rounding_individual_lots() -> Result {
     let m = market(&s)?;
     let q = quote(&s, &m)?;
     s.act(Run::fresh(q.id(), Allocate), |d, _| {
-        d.set(q, DealerQuote::CURRENCY, Label::new("JPY")?)?;
+        d.set(q, DealerQuote::CURRENCY, CurrencyCode::new("JPY")?)?;
         d.set(q, DealerQuote::FX_MICROS, 6_656)
     })?
     .executed()?;

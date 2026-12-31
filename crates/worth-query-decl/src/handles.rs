@@ -205,10 +205,12 @@ impl<E> __DerivedFieldMarker for EntityRef<E> {
     const CONTENT: crate::field::__DerivedLayout =
         crate::field::__DerivedLayout::new(worth_value::References::Entities);
 }
+impl<E: WorthEntity> crate::probe::KeyDomain for EntityRef<E> {}
 impl<E: WorthEntity> FieldType for EntityRef<E> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<E>());
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
+        .key_domain()
         .referencing(E::ROW_NAME);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
@@ -272,8 +274,9 @@ impl __DerivedFieldMarker for Principal {
     const CONTENT: crate::field::__DerivedLayout =
         crate::field::__DerivedLayout::new(worth_value::References::None);
 }
+impl crate::probe::KeyDomain for Principal {}
 impl FieldType for Principal {
-    const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed();
+    const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity).keyed().key_domain();
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 
     fn to_value(self) -> Result<Value, Error> {

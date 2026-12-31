@@ -287,11 +287,11 @@ fn build_spatial(on: &Path, entry: &Entry) -> Result<Built> {
             let part_c = field_const(&part)?;
             let part_ty = field_ty(on, &part)?;
             let part_check = quote!({
-                const fn partition<T: ::worth_query_decl::lowering::FieldType + ::core::cmp::Eq, const F: u16>(
+                const fn partition<T: ::worth_query_decl::lowering::FieldType + ::worth_query_decl::__macro::KeyDomain + ::core::cmp::Eq, const F: u16>(
                     field: ::worth_query_decl::lowering::FieldRef<#on, T, F>,
                 ) -> u16 {
                     ::core::assert!(
-                        T::SHAPE.is_key() && T::SHAPE.kind().is_ordered(),
+                        T::SHAPE.is_key_domain() && T::SHAPE.kind().is_ordered(),
                         "a spatial partition requires an equality key"
                     );
                     field.position()

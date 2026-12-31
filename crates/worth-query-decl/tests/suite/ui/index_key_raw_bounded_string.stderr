@@ -1,0 +1,23 @@
+error[E0277]: the trait bound `BoundedString<32>: IndexKey` is not satisfied
+ --> tests/suite/ui/index_key_raw_bounded_string.rs:9:10
+  |
+9 | #[derive(WorthIndex)]
+  |          ^^^^^^^^^^ the trait `worth_query_decl::__macro::KeyDomain` is not implemented for `BoundedString<32>`
+  |
+  = help: the following other types implement trait `worth_query_decl::__macro::KeyDomain`:
+            CivilDate
+            EntityRef<E>
+            NamedRef<S>
+            PersistentNameId
+            Principal
+            SettledRef<R>
+            bool
+            i16
+          and $N others
+  = note: required for `BoundedString<32>` to implement `IndexKey`
+note: required by a bound in `worth_query_decl::lowering::lower_ordered_probe`
+ --> src/probe.rs
+  |
+  | pub fn lower_ordered_probe<K: IndexKey>(probe: OrderedProbe<K>) -> Result<RawIndexProbe, Error> {
+  |                               ^^^^^^^^ required by this bound in `lower_ordered_probe`
+  = note: this error originates in the derive macro `WorthIndex` (in Nightly builds, run with -Z macro-backtrace for more info)

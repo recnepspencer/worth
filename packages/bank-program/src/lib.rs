@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEntity,
     WorthQuery,
 };
-pub use worth_query_decl::{BoundedString, EntityRef};
+pub use worth_query_decl::{BoundedString, EntityRef, Label};
 #[derive(WorthEntity)]
 #[worth(name = "bank.customer", structural)]
 pub struct Customer {
@@ -60,7 +60,7 @@ pub struct Notify {}
 #[derive(WorthEntity)]
 #[worth(name = "bank.statement")]
 pub struct Statement {
-    pub detail: BoundedString<16384>,
+    pub detail: Label<16384>,
 }
 
 #[derive(WorthQuery)]

@@ -8,7 +8,7 @@ use worth_jobs::{
     InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost, VerifiedPluginManifest,
     WorthWebhookIngress,
 };
-use worth_query_decl::{Ability, BoundedString, EntityId, Principal, Rights};
+use worth_query_decl::{Ability, EntityId, Label, Principal, Rights};
 use worth_query_host::{
     FreshAuthIssuer, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, Media, RefusalKind, Run,
     Session, MAIN,
@@ -20,7 +20,7 @@ use worth_sso::{
 use crate::erp::{ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
+    PoLine, PurchaseOrder, RevisePrice, Sku, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
     SHIPMENT_NONE,
 };
 use crate::Error;
@@ -189,7 +189,7 @@ impl PurchaseDesk {
         );
         self.home
             .govern(|tx| tx.grant(&if delegable { grant.delegable() } else { grant }))?;
-        let label = [&b"workshop.lines\0"[..], &who.to_le_bytes()].concat();
+        let label = format!("workshop.lines\0{who}").into_bytes();
         self.home.govern(|tx| {
             tx.grant(&Grant::allow(
                 worth_query_host::grant_named(&label),
@@ -219,12 +219,12 @@ impl PurchaseDesk {
         plugin: &InstalledPlugin,
     ) -> Result<JobAuthority, Error> {
         let parent = worth_query_host::grant_named(&rows_label(buyer.principal()));
-        let label = [
-            &b"workshop.delegation\0"[..],
-            &buyer.principal().to_le_bytes(),
-            plugin.plugin_id().as_str().as_bytes(),
-        ]
-        .concat();
+        let label = format!(
+            "workshop.delegation\0{}\0{}",
+            buyer.principal(),
+            plugin.plugin_id().as_str()
+        )
+        .into_bytes();
         let grant = worth_query_host::grant_named(&label);
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
         let target = GrantTarget::Scope(order_scope());
@@ -247,12 +247,12 @@ impl PurchaseDesk {
                 PurchaseOrder {
                     number: order.number,
                     buyer: Principal::new(who),
-                    supplier: BoundedString::new(&order.supplier)?,
+                    supplier: Label::new(&order.supplier)?,
                     erp_status: ERP_DRAFT,
                     shipment: SHIPMENT_NONE,
                     shipment_seq: 0,
                     budget_cents: order.budget_cents,
-                    internal_note: BoundedString::new(&order.internal_note)?,
+                    internal_note: Label::new(&order.internal_note)?,
                 },
             )?;
             d.in_scope(line_scope());
@@ -263,7 +263,7 @@ impl PurchaseDesk {
                         po,
                         number: order.number,
                         line,
-                        sku: BoundedString::new(&new.sku)?,
+                        sku: Sku::new(&new.sku)?,
                         quantity: new.quantity,
                         unit_price_cents: new.unit_price_cents,
                         approved_unit_price_cents: new.unit_price_cents,
@@ -337,5 +337,5 @@ pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBui
 
 /// The label of `who`'s grant on the orders' rows.
 fn rows_label(who: EntityId) -> Vec<u8> {
-    [&b"workshop.orders\0"[..], &who.to_le_bytes()].concat()
+    format!("workshop.orders\0{who}").into_bytes()
 }

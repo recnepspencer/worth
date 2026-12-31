@@ -182,11 +182,17 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         }
         decl.extend(quote!(.labels(&[#(#fields.id()),*])));
     }
-    decl.extend(quote!{.__derived_output(const {
-        use ::worth_query_decl::__macro::__DerivedFallback as _;
-        ::worth_query_decl::__macro::__DerivedProbe::<#output>::STRUCTURAL
-            && ::core::matches!(::worth_query_decl::__macro::__DerivedProbe::<#output>::LAYOUT.references, ::worth_query_decl::lowering::References::None)
-    })});
+    decl.extend(quote!{.__derived_output(
+        const {
+            use ::worth_query_decl::__macro::__DerivedFallback as _;
+            ::worth_query_decl::__macro::__DerivedProbe::<#output>::STRUCTURAL
+                && ::core::matches!(::worth_query_decl::__macro::__DerivedProbe::<#output>::LAYOUT.references, ::worth_query_decl::lowering::References::None)
+        },
+        const {
+            use ::worth_query_decl::__macro::__DerivedFallback as _;
+            ::worth_query_decl::__macro::__DerivedProbe::<#output>::DERIVED_STRUCT
+        },
+    )});
     let memo_entry = attrs.take("memo")?;
     let memo_is_none = memo_entry
         .as_ref()

@@ -11,6 +11,7 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
     WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthScalar,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
@@ -42,10 +43,14 @@ pub struct SweepFeature {
     pub revision: u32,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "cad.feature_name", max = 64)]
+pub struct FeatureName(BoundedString<64>);
+
 #[derive(Clone, Debug, PartialEq, WorthEntity)]
 #[worth(name = "cad.wrap_cut_feature")]
 pub struct WrapCutFeature {
-    pub name: BoundedString<64>,
+    pub name: FeatureName,
     pub slot_count: u32,
     pub revision: u32,
 }
@@ -297,7 +302,7 @@ pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
 /// A wrap cut named `name` of `slots` slots at revision 0.
 pub fn wrap_cut(name: &str, slots: u32) -> WrapCutFeature {
     WrapCutFeature {
-        name: text(name),
+        name: FeatureName::new(name).unwrap(),
         slot_count: slots,
         revision: 0,
     }

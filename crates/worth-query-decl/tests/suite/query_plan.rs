@@ -3,14 +3,22 @@ use worth_query_decl::lowering::{Comparison, WorthEntity, WorthQuery};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::IndexKind, lowering::ParamDecl, lowering::ProgramParts,
     lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Error,
-    ProgramDecl, SpatialBox, WorthEntity, WorthQuery,
+    ProgramDecl, SpatialBox, WorthEntity, WorthQuery, WorthScalar,
 };
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "plan.row_name", max = 16)]
+struct RowName(BoundedString<16>);
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "plan.sku", max = 16)]
+struct PlanSku(BoundedString<16>);
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.row")]
 struct Row {
     #[worth(index(ordered))]
-    name: BoundedString<16>,
+    name: RowName,
     sequence: i64,
     #[worth(sensitive)]
     cost: i64,
@@ -21,7 +29,7 @@ struct Row {
 #[worth(name = "plan.names", from = Row, public, require_index)]
 struct Names {
     #[worth(cmp = "starts_with")]
-    name: BoundedString<16>,
+    name: RowName,
 }
 
 const REQUIRED: QueryDecl = QueryDecl::new("plan.selected", "plan.row")
@@ -91,7 +99,7 @@ fn a_required_index_needs_a_bound_on_the_leading_key_and_every_key_open() {
 )]
 struct Line {
     number: i64,
-    sku: BoundedString<16>,
+    sku: PlanSku,
     revision: i64,
     team: i64,
     #[worth(sensitive, index(unique))]

@@ -26,12 +26,20 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let _ = attrs.take("destination")?;
     let _ = attrs.take("operation")?;
     let _ = attrs.take("output")?;
-    let part = if matches!(&input.data, Data::Enum(data) if data.variants.iter().all(|v| matches!(v.fields,Fields::Unit)))
-    {
-        let ident = &input.ident;
-        quote!(impl ::worth_query_decl::__macro::__KeyRecord for #ident {})
-    } else {
-        TokenStream::new()
+    let part = match &input.data {
+        Data::Enum(data)
+            if data
+                .variants
+                .iter()
+                .all(|v| matches!(v.fields, Fields::Unit)) =>
+        {
+            let ident = &input.ident;
+            quote! {
+                impl ::worth_query_decl::__macro::__KeyRecord for #ident {}
+                impl ::worth_query_decl::__macro::KeyDomain for #ident {}
+            }
+        }
+        Data::Struct(_) | Data::Enum(_) | Data::Union(_) => TokenStream::new(),
     };
     let structural = attrs.flag("structural")? || !part.is_empty();
     let namespace = attrs.name("acme.point")?;
@@ -64,7 +72,7 @@ pub(crate) fn emit_named(
             ))
         }
     };
-    Ok(impls(input, codec, structural))
+    Ok(impls(input, codec, structural, false))
 }
 
 /// The fingerprint fold, minimum width, field bindings and constructor of

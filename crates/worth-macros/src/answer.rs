@@ -96,6 +96,7 @@ pub(crate) fn derive(
     let evidence_name = persisted(&asked);
     let table = worth_id::TableId::derive(name).get();
     Ok(quote! {
+        impl ::worth_query_decl::__macro::__SingleWorthRole for #ident {}
         const _: () = { let _ = <#ident as ::worth_query_decl::lowering::WorthEntity>::ENTITY; };
         const _: fn(&#ident) = |row| {
             let _: &::worth_query_decl::EntityRef<#owner> = &row.#subject;

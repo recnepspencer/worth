@@ -10,7 +10,7 @@ use worth_query_decl::{
     QuorumExpr, RebacPolicy, ReductionLeaf, Rights, RuleId, ScopeRows, SpatialBox, Violation,
     WorthAction, WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule,
     WorthBranch, WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthPolicy, WorthProducer,
-    WorthQuery, WorthReduction, WorthRelation, WorthShared, WorthSummary,
+    WorthQuery, WorthReduction, WorthRelation, WorthScalar, WorthShared, WorthSummary,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
@@ -21,9 +21,22 @@ pub enum Unpriced {
     MissingFeed = 1,
 }
 
+fn doc_code_rule(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "userland.doc_code", max = 32, check = doc_code_rule)]
+pub struct DocCode(BoundedString<32>);
+
 #[derive(WorthEntity)]
 #[worth(name = "userland.doc")]
 pub struct Doc {
+    #[worth(index(ordered, name = "userland.doc_by_code", handle = DocByCode))]
+    pub code: DocCode,
     pub title: BoundedString<64>,
     #[worth(public_projection)]
     pub ready: bool,
@@ -332,6 +345,7 @@ fn root_authoring_contracts_compile_and_validate_without_lowering_imports() {
     );
 
     // Typed probes compile cleanly with zero raw Value or IndexProbe.
+    let _by_code = DocByCode::exact(DocCode::new("DOC-01").expect("valid doc code"));
     let _exact = DocByScore::exact(42);
     let _pred = DocByScore::pred(10);
     let _succ = DocByScore::succ(10);

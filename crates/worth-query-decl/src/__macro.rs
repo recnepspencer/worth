@@ -2,11 +2,12 @@
 pub use crate::decl::__Emission;
 pub use crate::field::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
-    __DerivedSlot, __DerivedValue,
+    __DerivedSlot, __DerivedValue, __ScalarBacking, __ScalarCheck, __SingleWorthRole,
 };
 pub use crate::key::__KeyRecord;
 pub use crate::parts::Unpacked;
 pub use crate::pending::{__LinkField, __LowerRow, __unbound, PendingRow, PendingValue, RowSink};
+pub use crate::probe::KeyDomain;
 pub use crate::program::declaration::{
     collect_abilities, collect_actions, collect_branches, collect_effects, collect_entities,
     collect_folds, collect_indexes, collect_naming, collect_observed, collect_pair_producers,

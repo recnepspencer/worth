@@ -123,7 +123,7 @@ pub(super) fn quote(s: &User, m: &Market) -> Result<EntityRef<DealerQuote>> {
     Ok(s.act(Run::fresh(m.desk.id(), Allocate), |d, _| {
         d.insert(DealerQuote {
             desk: m.desk,
-            currency: Label::new("EUR")?,
+            currency: CurrencyCode::new("EUR")?,
             fx_micros: 1_200_000,
             spread: 100,
             expires_at: Timestamp::from_unix_micros(9_000_000),

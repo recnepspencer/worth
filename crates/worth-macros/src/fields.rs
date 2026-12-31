@@ -88,7 +88,8 @@ pub(crate) fn check_scalar(ty: &Type) -> Result<()> {
                 "f64" => Some("raw `f64` has no canonical encoding (NaN payloads, signed zero); use `CanonicalF64`"),
                 "f32" => Some("raw `f32` has no canonical encoding (NaN payloads, signed zero); use `CanonicalF32`"),
                 "String" => Some("unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound"),
-                "Vec" if is_vec_of_u8(&last.arguments) => Some(
+                "Arc" if is_single_ident(&last.arguments, "str") => Some("unbounded `Arc<str>` cannot be stored; use `BoundedString<N>`, `Label<N>`, or `#[derive(WorthScalar)]`"),
+                "Vec" if is_single_ident(&last.arguments, "u8") => Some(
                     "raw `Vec<u8>` cannot be stored; use `InlineBytes<N>` for small inline bytes, `BlobField<T>` for large payloads, or a `#[worth(opaque(..))]` newtype for a namespaced payload",
                 ),
                 _ => None,
@@ -125,11 +126,11 @@ pub(crate) fn check_scalar(ty: &Type) -> Result<()> {
     }
 }
 
-fn is_vec_of_u8(arguments: &PathArguments) -> bool {
+fn is_single_ident(arguments: &PathArguments, target: &str) -> bool {
     let PathArguments::AngleBracketed(args) = arguments else {
         return false;
     };
-    matches!(args.args.first(), Some(GenericArgument::Type(Type::Path(inner))) if inner.path.is_ident("u8"))
+    matches!(args.args.first(), Some(GenericArgument::Type(Type::Path(inner))) if inner.path.is_ident(target))
 }
 
 /// Whether `ty` is raw `Vec<u8>`: refused as a field, held only by a
@@ -141,7 +142,7 @@ pub(crate) fn is_raw_bytes(ty: &Type) -> bool {
     path.path
         .segments
         .last()
-        .is_some_and(|last| last.ident == "Vec" && is_vec_of_u8(&last.arguments))
+        .is_some_and(|last| last.ident == "Vec" && is_single_ident(&last.arguments, "u8"))
 }
 
 /// The persisted name of a field or variant: its identifier without `r#`.
@@ -277,19 +278,20 @@ pub(crate) fn emit_row(
             let reason = entry.str()?;
             merging.extend(quote!(.weak_ref(#reason)));
         }
+        if let Some(entry) = field.attrs.take("snapshot")? {
+            let reason = entry.str()?;
+            merging.extend(quote!(.snapshot(#reason)));
+        }
         if field.attrs.flag("public_projection")? {
             merging.extend(quote!(.public_projection()));
         }
-        let derived = match field.attrs.take("derived")? {
-            Some(entry) => Some(entry.str()?),
-            None => None,
-        };
+        let derived = field.attrs.take("derived")?.map(|e| e.str()).transpose()?;
         if let Some(expression) = &derived {
             merging.extend(quote!(.derived(#expression)));
         }
         let attrs = std::mem::replace(&mut field.attrs, Attrs::empty(field.ident.span()));
         attrs.finish(
-            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, public_projection, derived = \"expression\"",
+            "sensitive, capability = Abilities::Variant, merge = \"lww\" | \"additive_set\" | \"prefer_richer\", manual, manual_when = \"expression\", resolved_by = Abilities::Variant, cross_partition, link, weak_ref, snapshot = \"reason\", public_projection, derived = \"expression\"",
         )?;
         let field_name = persisted(&field.ident);
         let disclosure = match (sensitive, capability) {

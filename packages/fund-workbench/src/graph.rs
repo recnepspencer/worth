@@ -125,13 +125,25 @@ pub struct Swap;
 #[worth(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
 pub struct Payments;
 
+fn currency_code_rule(code: &str) -> Result<(), &'static str> {
+    match code {
+        "EUR" | "GBP" | "CHF" | "JPY" | "USD" => Ok(()),
+        _ => Err("unsupported currency code; expected EUR, GBP, CHF, JPY or USD"),
+    }
+}
+
+/// Validated three-letter ISO currency code for dealer quotes.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "fund.currency_code", max = 3, check = currency_code_rule)]
+pub struct CurrencyCode(BoundedString<3>);
+
 #[derive(WorthEntity)]
 #[worth(name = "fund.dealer_quote", disclosed_with = DeskAccount)]
 pub struct DealerQuote {
     pub desk: EntityRef<DeskAccount>,
     /// Base currency of the desk (EUR, GBP, CHF, JPY or USD).
     /// Rates quote USD per major unit. A yen desk must net to whole yen.
-    pub currency: Label<64>,
+    pub currency: CurrencyCode,
     pub fx_micros: i64,
     #[worth(sensitive)]
     pub spread: i64,
@@ -201,7 +213,6 @@ fn desk_mark(hundredths: i128, base: &str, micros: i64) -> Result<i64, RiskRefus
 #[worth_query_host::recipe(
     name = "fund.fx_band",
     reads(DealerQuote::{DESK, CURRENCY, FX_MICROS}),
-    labels(DealerQuote::CURRENCY),
     reductions(DeskNav)
 )]
 pub fn fx_band_question(
@@ -227,7 +238,6 @@ pub fn fx_band_question(
 #[worth_query_host::recipe(
     name = "fund.mark",
     reads(DealerQuote::EXPIRES_AT),
-    labels(DealerQuote::CURRENCY),
     uses(FxBandQuestion)
 )]
 pub fn desk_mark_to_market_question(
@@ -246,7 +256,6 @@ pub fn desk_mark_to_market_question(
 #[worth_query_host::recipe(
     name = "fund.readiness",
     reads(Portfolio::ROOT, DealerQuote::DESK),
-    labels(DealerQuote::CURRENCY),
     outgoing(Prices),
     uses(DeskMarkToMarketQuestion),
     folds(LookThroughExposure)

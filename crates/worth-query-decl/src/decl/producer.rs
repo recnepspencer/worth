@@ -63,6 +63,7 @@ pub struct ProducerDecl {
     /// is never stored.
     output_type: TypeId,
     pub(crate) structural_output: bool,
+    pub(crate) derived_struct_output: bool,
     shared: &'static [SharedDecl],
     labels: &'static [FieldId],
     reads: &'static [Read],
@@ -90,6 +91,7 @@ impl ProducerDecl {
             output: T::FINGERPRINT,
             output_type: TypeId::of::<T>(),
             structural_output: false,
+            derived_struct_output: false,
             shared: &[],
             labels: &[],
             reads: &[],
@@ -149,9 +151,14 @@ impl ProducerDecl {
     }
 
     #[doc(hidden)]
-    pub const fn __derived_output(self, structural_output: bool) -> Self {
+    pub const fn __derived_output(
+        self,
+        structural_output: bool,
+        derived_struct_output: bool,
+    ) -> Self {
         Self {
             structural_output,
+            derived_struct_output,
             ..self
         }
     }
@@ -371,28 +378,5 @@ pub trait WorthShared: WorthBinaryValue + 'static {
     const VERSION: u16;
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-// v2-guard: plain-data
-pub struct SharedDecl {
-    pub input: TypeFingerprint,
-    pub output: TypeFingerprint,
-    pub version: u16,
-    implementation: TypeId,
-}
-
-impl SharedDecl {
-    pub const fn of<Q: WorthShared>() -> Self {
-        assert!(
-            Q::VERSION != 0,
-            "a shared evaluation needs a positive version"
-        );
-        Self {
-            input: Q::FINGERPRINT,
-            output: Q::Output::FINGERPRINT,
-            version: Q::VERSION,
-            implementation: TypeId::of::<Q>(),
-        }
-    }
-}
-
 mod dependencies;
+pub use dependencies::SharedDecl;

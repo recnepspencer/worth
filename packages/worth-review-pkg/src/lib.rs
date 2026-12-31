@@ -8,9 +8,13 @@
 //!
 //! ```
 //! use worth_review_pkg::{ConflictRow, Error};
-//! use worth_query_decl::EntityId;
+//! use worth_query_decl::{EntityRef, ScopeKey, WorthEntity};
 //! use worth_query_host::{ConflictKind, Side};
-//! let row = ConflictRow { entity: EntityId::from_le_bytes([1; 16]), row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
+//! #[derive(WorthEntity)]
+//! #[worth(name = "cad.part")]
+//! struct Part { pub id: u64 }
+//! let entity = EntityRef::<Part>::keyed(ScopeKey::DEFAULT, b"part-1").id();
+//! let row = ConflictRow { entity, row: Some("cad.part"), kind: ConflictKind::BothModified, resolution: None };
 //! assert!(row.resolution.is_none());
 //! let refused = Error::Unresolved { remaining: 1 };
 //! assert!(refused.to_string().contains("1 conflict"));

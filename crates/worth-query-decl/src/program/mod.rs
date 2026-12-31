@@ -23,6 +23,7 @@ mod formulas;
 mod governance;
 mod kind;
 mod listed;
+mod outputs;
 mod pair;
 mod pairs;
 mod parts;

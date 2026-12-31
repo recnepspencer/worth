@@ -10,7 +10,7 @@ use worth_query_decl::{
     lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl, lowering::IndexKind,
     lowering::ProgramParts, lowering::RankOrder, lowering::RowScope, lowering::UniqueDecl,
     worth_program, BlobField, BoundedString, BranchAuthorization, Error, InlineBytes, ProgramDecl,
-    RebacPolicy, SpatialBox, WorthBinaryValue, WorthEntity, WorthExtractor,
+    RebacPolicy, SpatialBox, WorthBinaryValue, WorthEntity, WorthExtractor, WorthScalar,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -49,11 +49,15 @@ pub struct Source {
     pub lines: u32,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "grep.file_path", max = 256)]
+pub struct FilePath(BoundedString<256>);
+
 #[derive(WorthEntity)]
 #[worth(name = "grep.file")]
 pub struct File {
     #[worth(index(ordered, unique))]
-    pub path: BoundedString<256>,
+    pub path: FilePath,
     #[worth(index(unique_global))]
     pub tenant_code: BoundedString<16>,
     #[worth(index(multikey = Trigrams, bm25 = Words, ties = path))]

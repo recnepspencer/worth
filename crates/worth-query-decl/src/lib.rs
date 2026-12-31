@@ -83,7 +83,7 @@ pub mod __macro;
 /// Platform lowering, descriptors, and trait plumbing. Applications author declarations at the root.
 pub mod lowering;
 
-// --- Declaration & rule macros (40) ---
+// --- Declaration & rule macros (41) ---
 pub use worth_macros::{
     gate, invariant, rule, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
     WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
@@ -91,7 +91,7 @@ pub use worth_macros::{
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
     WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthProjection, WorthQuery,
     WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord, WorthReduction,
-    WorthReferenceGate, WorthRelation, WorthSettledRow, WorthShared,
+    WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow, WorthShared,
 };
 
 // --- Field & value types (18) ---

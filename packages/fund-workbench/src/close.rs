@@ -8,9 +8,9 @@ use crate::{
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRejection, ChargedBytes, CheckVerdict, Confined,
+    Acted, ActionPlan, AnswerRejection, ChargedBytes, Confined,
     Demanded::{self, Refused},
-    Error, ReviewedHead, Run, RunKey, Session, SnapshotRead, UploadedParts, Work,
+    Error, ReviewedHead, Run, RunKey, Session, UploadedParts, Work,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
@@ -274,7 +274,6 @@ pub fn close_period(
     plan: &ActionPlan<CloseAccountingPeriod>,
 ) -> Result<Acted<()>, Error> {
     let period = plan.subject();
-    let pin = s.pin()?;
     s.act(Run::approved(plan), |d, input| {
         let p = d.row(period)?;
         if p.state != PeriodState::Open
@@ -289,9 +288,7 @@ pub fn close_period(
             .read_field(scenario, Scenario::BOOK)?
             .ok_or_else(blocked)?;
         let desk = d.read_field(book, Book::DESK)?.ok_or_else(blocked)?;
-        if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk)
-            || pin.check::<RiskLimitCheck>(book)? != CheckVerdict::Pass
-        {
+        if d.read_field(p.quote, DealerQuote::DESK)? != Some(desk) {
             return Err(blocked());
         }
         d.rely_on_valid(p.quote)?;

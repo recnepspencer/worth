@@ -2,9 +2,7 @@
 //! different handles for identical inputs. Page order and membership
 //! must agree across those Homes.
 use super::bank::*;
-use bank_program::{
-    Account, BoundedString, Customer, EntityRef, Print, Statement, Statements, Update,
-};
+use bank_program::{Account, Customer, EntityRef, Label, Print, Statement, Statements, Update};
 use worth_net::*;
 use worth_query_host::Run;
 
@@ -102,7 +100,7 @@ fn statements(server: &Keys, client: &Keys, hidden: i64) -> Test<ProjectionValue
             .session(w.author)?
             .act(Run::fresh(w.author, Print {}), |d, _| {
                 d.in_scope(SCOPE);
-                let detail = BoundedString::new(detail)?;
+                let detail = Label::new(detail)?;
                 d.insert(Statement { detail })
             })?
             .executed()?;

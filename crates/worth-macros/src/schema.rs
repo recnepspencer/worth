@@ -244,6 +244,7 @@ fn entity(
     let view_name = generated_name(ident, attrs, "view", format_ident!("{}View", ident))?;
     let (view, view_items) = crate::view::emit_view((ident, &view_name), vis, fields);
     Ok(quote! {
+        impl ::worth_query_decl::__macro::__SingleWorthRole for #ident {}
         impl ::worth_query_decl::lowering::WorthEntity for #ident {
             type Profile = #profile;
             type Origin = #origin;

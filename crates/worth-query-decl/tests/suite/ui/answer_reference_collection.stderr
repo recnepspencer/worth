@@ -133,7 +133,7 @@ error[E0277]: the trait bound `AnswerRef<Price>: WorthBinaryValue` is not satisf
           and $N others
   = note: required for `BoundedVec<AnswerRef<Price>, 4>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
- --> src/row/mod.rs
+ --> src/row/slots.rs
   |
   |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
   |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`

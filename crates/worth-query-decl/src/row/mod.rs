@@ -1,17 +1,19 @@
 //! Declared row shapes: the fields of an entity, record, relation edge or
 //! action input, lowered to the one schema descriptor.
 
-use worth_authz::{AbilityId, FieldPolicy, RowShape};
-use worth_value::{FieldDescriptor, MergeLaw, SchemaDescriptor, TypeFingerprint, Value, ValueKind};
+use worth_authz::{AbilityId, FieldPolicy};
+use worth_value::{MergeLaw, TypeFingerprint, ValueKind};
 
-use crate::field::{FieldShape, FieldType, SetMembers};
-use crate::Error;
+use crate::field::{FieldShape, FieldType, SetMembers, StructVisitor};
 
 mod field_ref;
+mod slots;
 mod view;
 
 pub(crate) use field_ref::declared_field;
 pub use field_ref::{FieldId, FieldRef};
+pub(crate) use slots::{lower, row_shape};
+pub use slots::{OnBroken, RowSlots, WorthRow};
 pub use view::{disclosed_slot, Disclosed, Seal, Sealed, Shown, ViewSlots};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -44,6 +46,8 @@ pub struct FieldDecl {
     derived: Option<&'static str>,
     formula: Option<ValueKind>,
     answer_ref: bool,
+    snapshot: Option<&'static str>,
+    structs: StructVisitor,
 }
 
 impl FieldDecl {
@@ -63,7 +67,26 @@ impl FieldDecl {
             derived: None,
             formula: T::FORMULA,
             answer_ref: T::ANSWER_REF,
+            snapshot: None,
+            structs: StructVisitor::of::<T>(),
         }
+    }
+
+    /// Explicit opt-in for storing a frozen copy of a derived producer/recipe
+    /// output struct in an authored entity or action field.
+    pub const fn snapshot(self, reason: &'static str) -> Self {
+        Self {
+            snapshot: Some(reason),
+            ..self
+        }
+    }
+
+    pub const fn snapshot_reason(&self) -> Option<&'static str> {
+        self.snapshot
+    }
+
+    pub(crate) fn visit_derived_structs(&self, visit: &mut dyn FnMut(TypeFingerprint)) {
+        self.structs.visit(visit);
     }
 
     /// Whether a case must verify this slot as an answer reference.
@@ -311,90 +334,4 @@ impl FieldDecl {
     pub const fn identity(&self) -> TypeFingerprint {
         self.identity
     }
-}
-
-/// A type whose fields form one stored row shape.
-// v2-guard: law-trait
-pub trait WorthRow: Sized + 'static {
-    /// Settled rows have a separate reference and read surface.
-    type Kind: 'static;
-    /// The persisted name, independent of the Rust type name. A field
-    /// called `name` has its own typed handle `Self::NAME`.
-    const ROW_NAME: &'static str;
-    const VERSION: u16;
-    const FIELDS: &'static [FieldDecl];
-    /// Additional row names automatically written whenever a whole row of
-    /// this type is written (such as inline foreign-key relations).
-    const INLINE_WRITES: &'static [&'static str] = &[];
-
-    /// One slot per declared field, in declaration order.
-    fn into_slots(self) -> Result<Vec<Option<Value>>, Error>;
-
-    /// The typed row of `slots`, refusing a wrong arity or field type.
-    fn from_slots(slots: &[Option<Value>]) -> Result<Self, Error>;
-}
-
-/// The slots of one row of `R`, read field by field.
-pub struct RowSlots<'a> {
-    row: &'static str,
-    fields: &'static [FieldDecl],
-    slots: &'a [Option<Value>],
-}
-
-impl<'a> RowSlots<'a> {
-    /// Admits `slots` as a row of `R`: exactly one slot per field.
-    pub fn admit<R: WorthRow>(slots: &'a [Option<Value>]) -> Result<Self, Error> {
-        if slots.len() != R::FIELDS.len() {
-            return Err(Error::Value(worth_value::Error::SchemaMismatch {
-                field: R::ROW_NAME.to_owned(),
-                reason: "row arity differs from the declared field count",
-            }));
-        }
-        Ok(Self {
-            row: R::ROW_NAME,
-            fields: R::FIELDS,
-            slots,
-        })
-    }
-
-    /// The value of field `index`, decoded as `T`.
-    pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
-        let name = self.fields.get(index).map_or(self.row, FieldDecl::name);
-        let slot = self.slots.get(index).and_then(Option::as_ref);
-        T::read_slot(slot, name).map_err(|error| error.for_field(name))
-    }
-}
-
-/// Lowers `fields` to the one schema descriptor.
-pub(crate) fn lower(
-    name: &str,
-    version: u16,
-    fields: &[FieldDecl],
-) -> Result<SchemaDescriptor, Error> {
-    let fields = fields
-        .iter()
-        .map(|field| {
-            let shape = field.shape();
-            let descriptor = if shape.is_optional() {
-                FieldDescriptor::optional(field.name(), shape.kind())
-            } else {
-                FieldDescriptor::required(field.name(), shape.kind())
-            };
-            descriptor.holding(shape.opaque)
-        })
-        .collect();
-    Ok(SchemaDescriptor::new(name, version, fields)?)
-}
-
-/// The disclosure shape of `fields`, in column order.
-pub(crate) fn row_shape(fields: &[FieldDecl]) -> RowShape {
-    RowShape::new(fields.iter().map(|field| field.shape().policy()))
-}
-
-/// Presentation and release policy when a persistent pick breaks.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum OnBroken {
-    Ask,
-    Block(&'static str),
-    Clear,
 }

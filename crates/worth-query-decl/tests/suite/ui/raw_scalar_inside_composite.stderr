@@ -324,7 +324,7 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
-  --> src/row/mod.rs
+  --> src/row/slots.rs
    |
    |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
    |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
@@ -350,7 +350,7 @@ error[E0277]: `Vec<u8>` is not a declarable field type
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
-  --> src/row/mod.rs
+  --> src/row/slots.rs
    |
    |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
    |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`

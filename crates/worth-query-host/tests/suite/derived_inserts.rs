@@ -1,19 +1,27 @@
 //! Required lookups over the keys of rows with computed fields.
 use super::directory_open::{in_directory, layout_digest};
-use super::fixture::{config, principal, text, EDITOR};
+use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::lowering::{Action, Declares, Entity};
 use worth_query_decl::{
     lowering::IndexKind, worth_program, BoundedString, BranchAuthorization, EntityId, ProgramDecl,
-    RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery,
+    RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery, WorthScalar,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run, SnapshotRead};
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "orders.sku", max = 16)]
+pub struct OrderSku(BoundedString<16>);
+
+fn sku(value: &str) -> OrderSku {
+    OrderSku::new(value).unwrap()
+}
 
 #[derive(WorthEntity)]
 #[worth(name = "orders.line", unique(number), unique(sku, revision))]
 pub struct Line {
     pub number: i64,
-    pub sku: BoundedString<16>,
+    pub sku: OrderSku,
     pub revision: i64,
     pub quantity: i64,
     #[worth(derived = "quantity * unit_price")]
@@ -37,13 +45,13 @@ pub struct Number {
 #[worth(name = "orders.prefix", from = Line, public, require_index)]
 pub struct Prefix {
     #[worth(cmp = "starts_with")]
-    pub sku: BoundedString<16>,
+    pub sku: OrderSku,
 }
 
 #[derive(WorthQuery)]
 #[worth(name = "orders.exact", from = Line, public, require_index)]
 pub struct Pair {
-    pub sku: BoundedString<16>,
+    pub sku: OrderSku,
     pub revision: i64,
 }
 
@@ -72,10 +80,10 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
     let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
     editor
         .act(Run::fresh(editor.principal(), Add {}), |w, _| {
-            for (number, sku, revision) in [(1, "red", 1), (2, "red", 2), (3, "blue", 1)] {
+            for (number, s, revision) in [(1, "red", 1), (2, "red", 2), (3, "blue", 1)] {
                 let row = NewLine {
                     number,
-                    sku: text(sku),
+                    sku: sku(s),
                     revision,
                     quantity: 3,
                     unit_price: 25,
@@ -94,13 +102,13 @@ fn unique_probes_narrow_candidates_and_return_spine_computed_values() {
     assert_eq!(pin.rows_projected(), 1);
     let row = one.rows()[0].view().unwrap();
     assert_eq!((row.number, row.amount, row.full), (2, 75, true));
-    let prefix = pin.query(Prefix { sku: text("re") }).unwrap();
+    let prefix = pin.query(Prefix { sku: sku("re") }).unwrap();
     assert!(matches!(prefix.plan(), QueryPlan::Ordered { .. }));
     assert_eq!(prefix.rows().len(), 2);
     assert_eq!(pin.rows_projected(), 3);
     let exact = pin
         .query(Pair {
-            sku: text("red"),
+            sku: sku("red"),
             revision: 2,
         })
         .unwrap();
@@ -125,7 +133,7 @@ where
             w.insert(
                 NewLine {
                     number: 7,
-                    sku: text("red"),
+                    sku: sku("red"),
                     revision: 2,
                     quantity: 3,
                     unit_price: 25,
@@ -154,10 +162,10 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
         assert!(report.from_checkpoint && !report.created);
         assert_eq!(layout_digest(path, &home, 2), before);
         let pin = home.session(who).unwrap().pin().unwrap();
-        let prefix = pin.query(Prefix { sku: text("re") }).unwrap();
+        let prefix = pin.query(Prefix { sku: sku("re") }).unwrap();
         let exact = pin
             .query(Pair {
-                sku: text("red"),
+                sku: sku("red"),
                 revision: 2,
             })
             .unwrap();
@@ -174,21 +182,21 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
 #[worth(name = "orders.lookup", from = Line, public, require_index)]
 pub struct Lookup {
     pub number: i64,
-    pub sku: BoundedString<16>,
+    pub sku: OrderSku,
 }
 
 #[derive(WorthQuery)]
 #[worth(name = "orders.prefix", from = Line, public, require_index)]
 pub struct RenamedLookup {
     pub number: i64,
-    pub sku: BoundedString<16>,
+    pub sku: OrderSku,
 }
 
 #[derive(WorthQuery)]
 #[worth(name = "orders.lookup", from = Line, public, require_index)]
 pub struct RenamedPrefix {
     #[worth(cmp = "starts_with")]
-    pub sku: BoundedString<16>,
+    pub sku: OrderSku,
 }
 
 orders!(OnlyPrefix, [Prefix]);
@@ -209,12 +217,12 @@ fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe()
             let page = pin
                 .query(Lookup {
                     number: 7,
-                    sku: text("red"),
+                    sku: sku("red"),
                 })
                 .unwrap();
             assert_eq!(
                 page.plan(),
-                pin.query(Prefix { sku: text("re") }).unwrap().plan()
+                pin.query(Prefix { sku: sku("re") }).unwrap().plan()
             );
             assert_eq!(page.rows()[0].entity(), line);
         }
@@ -229,12 +237,12 @@ fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe()
         let page = pin
             .query(RenamedLookup {
                 number: 7,
-                sku: text("red"),
+                sku: sku("red"),
             })
             .unwrap();
         assert_eq!(
             page.plan(),
-            pin.query(RenamedPrefix { sku: text("re") }).unwrap().plan()
+            pin.query(RenamedPrefix { sku: sku("re") }).unwrap().plan()
         );
         assert_eq!(page.rows()[0].entity(), line);
 

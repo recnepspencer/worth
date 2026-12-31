@@ -6,6 +6,26 @@ warning: unused import: `worth_query_decl::lowering::*`
   |
   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
 
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`
+ --> tests/suite/ui/refusal_with_text_alias.rs:6:24
+  |
+6 | #[derive(Clone, Debug, ProducerRefusal)]
+  |                        ^^^^^^^^^^^^^^^ evaluation of `<Refusal as worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES` failed here
+
+note: erroneous constant encountered
+ --> tests/suite/ui/refusal_with_text_alias.rs:6:24
+  |
+6 | #[derive(Clone, Debug, ProducerRefusal)]
+  |                        ^^^^^^^^^^^^^^^
+  |
+  = note: this note originates in the derive macro `ProducerRefusal` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0080]: evaluation panicked: unbounded `String`, `Arc<str>`, or raw `Vec<u8>` cannot be stored in a `WorthBinaryValue`; use `BoundedString<N>`, `Label<N>`, `#[derive(WorthScalar)]`, `InlineBytes<N>`, or `BlobField<T>`
+  --> tests/suite/ui/refusal_with_text_alias.rs:10:29
+   |
+10 |     Unavailable { evidence: Option<Text> },
+   |                             ^^^^^^ evaluation of `_` failed here
+
 error[E0080]: evaluation panicked: refusal evidence must be bounded and reference-free; secrets and unknown codecs are forbidden
  --> tests/suite/ui/refusal_with_text_alias.rs:6:24
   |

@@ -178,10 +178,13 @@ impl<R: WorthSettledRow> worth_value::OrderedKey for SettledRef<R> {
     }
 }
 
+impl<R: WorthSettledRow> crate::probe::KeyDomain for SettledRef<R> {}
+
 impl<R: WorthSettledRow> FieldType for SettledRef<R> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<R>());
     const SHAPE: FieldShape = FieldShape::stored(ValueKind::Entity)
         .keyed()
+        .key_domain()
         .referencing(R::ROW_NAME);
     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
 

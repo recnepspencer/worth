@@ -102,6 +102,7 @@ impl ProgramDecl {
         check_classes(&catalog)?;
         super::assemble::check_topological_ranks(&catalog)?;
         super::references::check(&catalog)?;
+        super::outputs::check(&catalog)?;
         super::cohorts::check(&catalog)?;
         let mut expressions = Expressions::default();
         check_formulas(&catalog, &mut expressions)?;

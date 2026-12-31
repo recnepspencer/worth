@@ -80,6 +80,40 @@ impl RawIndexProbe {
 #[derive(Clone, Debug)]
 pub enum NoProbe {}
 
+/// A type admitted as an ordered, interval, or spatial-partition index key.
+/// Raw `BoundedString<N>`, `InlineBytes<N>`, and `Label<N>` are excluded;
+/// wrap validated domain strings or bytes in `#[derive(WorthScalar)]` instead.
+#[doc(hidden)]
+#[diagnostic::on_unimplemented(
+    message = "`{Self}` cannot be used as an index key",
+    label = "raw `BoundedString<N>`, `InlineBytes<N>`, and `Label<N>` are not index keys",
+    note = "wrap validated domain strings or bytes in `#[derive(WorthScalar)]`, or use integers, dates, timestamps, enums, `EntityRef<T>`, `NamedRef<S>`, or `Principal`"
+)]
+// v2-guard: law-trait
+pub trait KeyDomain: Sized {}
+
+macro_rules! key_domain_scalars {
+    ($($ty:ty),* $(,)?) => {$(
+        impl KeyDomain for $ty {}
+    )*};
+}
+
+key_domain_scalars!(
+    bool,
+    i8,
+    i16,
+    i32,
+    i64,
+    u8,
+    u16,
+    u32,
+    u64,
+    worth_value::CivilDate,
+    worth_value::Timestamp,
+    worth_value::PersistentNameId,
+    worth_id::Stamp,
+);
+
 /// A single key or composite tuple of ordered keys for an [`OrderedProbe`].
 // v2-guard: law-trait
 pub trait IndexKey: Sized {
@@ -87,7 +121,7 @@ pub trait IndexKey: Sized {
     fn into_probe_values(self) -> Result<Vec<Value>, Error>;
 }
 
-impl<T: FieldType + OrderedKey> IndexKey for T {
+impl<T: FieldType + KeyDomain> IndexKey for T {
     fn into_probe_values(self) -> Result<Vec<Value>, Error> {
         Ok(vec![self.to_value()?])
     }
@@ -95,7 +129,7 @@ impl<T: FieldType + OrderedKey> IndexKey for T {
 
 macro_rules! tuple_index_key {
     ($($idx:tt $ty:ident),+) => {
-        impl<$($ty: FieldType + OrderedKey),+> IndexKey for ($($ty,)+) {
+        impl<$($ty: FieldType + KeyDomain),+> IndexKey for ($($ty,)+) {
             fn into_probe_values(self) -> Result<Vec<Value>, Error> {
                 Ok(vec![$(self.$idx.to_value()?),+])
             }
@@ -268,7 +302,7 @@ pub fn lower_ordered_probe<K: IndexKey>(probe: OrderedProbe<K>) -> Result<RawInd
 }
 
 #[doc(hidden)]
-pub fn lower_interval_probe<T: FieldType + OrderedKey>(point: T) -> Result<RawIndexProbe, Error> {
+pub fn lower_interval_probe<T: FieldType + KeyDomain>(point: T) -> Result<RawIndexProbe, Error> {
     Ok(RawIndexProbe::Stab(point.to_value()?))
 }
 
@@ -278,7 +312,7 @@ pub fn lower_spatial_probe<const D: usize>(area: SpatialBox<D>) -> Result<RawInd
 }
 
 #[doc(hidden)]
-pub fn lower_partitioned_spatial_probe<P: FieldType + Eq + OrderedKey, const D: usize>(
+pub fn lower_partitioned_spatial_probe<P: FieldType + Eq + KeyDomain, const D: usize>(
     (partition, area): (P, SpatialBox<D>),
 ) -> Result<RawIndexProbe, Error> {
     RawIndexProbe::overlapping_in(partition, area)

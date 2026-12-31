@@ -139,7 +139,7 @@ until it ships. Never simulate the missing guarantee in a fixture.
    on both sides of 16 KiB, including platform spillover above that size.
    Reject `StoredPayload`, `rmp_serde` and `serde_json` blobs in durable
    rows or producer outputs.
-7. **Authority and disclosure.** Exercise `WorthGate` and `WorthInvariant`
+7. **Authority and disclosure.** Exercise `#[gate]` and `#[invariant]`
    at the commit door, including a direct edit bypassing the UI. Check
    strict S8 disclosure at **external / supplier / cross-org boundaries
    and secret reveals** (not opaque twin-world hiding for trusted internal

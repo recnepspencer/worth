@@ -7,7 +7,7 @@
 use worth_query_decl::lowering::Disclosed;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAction, WorthEntity, WorthIndex,
+    WorthAction, WorthEntity, WorthIndex, WorthScalar,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, HomeId, MediaCounterSnapshot, RamDisk, RamMedia,
@@ -40,10 +40,14 @@ pub struct Quote {
     pub cost: InlineBytes<{ 32 << 20 }>,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "spill.tag_label", max = 32768)]
+pub struct TagLabel(BoundedString<{ 32 << 10 }>);
+
 #[derive(WorthEntity)]
 #[worth(name = "spill.tag")]
 pub struct Tag {
-    pub label: BoundedString<{ 32 << 10 }>,
+    pub label: TagLabel,
 }
 
 #[derive(WorthIndex)]
@@ -191,7 +195,7 @@ fn a_refused_action_stores_nothing_of_the_long_field_it_wrote() {
         draft.insert(body(vec![9; SOLID], "refused"))?;
         // An ordered key may not be a long field, so this refuses the lot.
         draft.insert(Tag {
-            label: BoundedString::new(accented(LONG))?,
+            label: TagLabel::new(accented(LONG))?,
         })
     });
     assert!(refused.is_err());
@@ -207,7 +211,7 @@ fn an_ordered_key_is_admitted_one_byte_short_of_a_long_field_and_refused_at_it()
     let tag = |bytes: usize| {
         edit(&session, |draft| {
             draft.insert(Tag {
-                label: BoundedString::new(accented(bytes))?,
+                label: TagLabel::new(accented(bytes))?,
             })
         })
     };

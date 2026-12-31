@@ -80,10 +80,40 @@ inside a derived value also counts as a reference.
   slot, a blocking bound link or a registered name and standing pair.
   The binary codec alone grants no storage authority. A byte scalar is
   admissible, a byte array is opaque.
-- `Label<N>` bounds display text in UTF-8 bytes and supports ordering,
-  search and uniqueness. The ordered index encoding grants no authority
-  to address a child or supply a `WorthKey` part. Producers declare their
+- `Label<N>` is the sole human-prose field type; it bounds display text
+  in UTF-8 bytes and supports BM25 search, postings extractors, and
+  uniqueness, while being excluded from `KeyDomain` (cannot key ordered,
+  interval, or spatial-partition indexes) and granting no authority to
+  address a child or supply a `WorthKey` part. Producers declare their
   display reads with `labels(Row::TITLE)` and cannot address emitted rows.
+- `#[derive(WorthScalar)]` (`worth-macros/src/scalar.rs`) wraps
+  `BoundedString<N>` or `InlineBytes<N>` in a private-field newtype with
+  `name`, optional `max`, and optional `check`. It generates a fallible
+  `new(...)` constructor and read-only `as_str()` / `as_bytes()` accessor,
+  runs `check` on both construction and wire/slot decode, assigns a
+  distinct `TypeFingerprint`, and implements `KeyDomain`.
+- `KeyDomain` (`worth-query-decl/src/probe.rs`, `decl/index.rs`) bounds
+  `IndexKey`, interval probes, and spatial-partition keys to integers,
+  dates, timestamps, fieldless enums, `EntityRef<T>`, `NamedRef<S>`,
+  `Principal`, `SettledRef<R>`, and `WorthScalar` types while excluding
+  raw `BoundedString<N>`, `InlineBytes<N>`, and `Label<N>` (preserving
+  `.keyed()` on `InlineBytes<N>` for extractors).
+- `worth-query-decl/src/program/outputs.rs` refuses any authored
+  `WorthEntity` field or `WorthAction` input that stores a registered
+  `WorthProducer` or `WorthRecipe`'s `#[derive(WorthBinaryValue)]`
+  output struct (including inside `Option` or collections) unless marked
+  `#[worth(snapshot = "reason")]` with a non-empty reason; answer rows,
+  packed parts, emitted rows, primitives, platform types, and enums are
+  exempt. Deriving both `WorthEntity` and `WorthBinaryValue` on one
+  struct fails at compile time via `__SingleWorthRole`, and `Arc<str>`
+  or type-aliased `String` / `Vec<u8>` fields are rejected semantically
+  via `__DerivedFieldMarker::ADMITTED_BINARY`.
+- **Dense-ordinal job boundary.** External compute/physics jobs never
+  receive `NamedRef<S>` or `EntityId` as strings or raw byte arrays
+  (`tools/clippy-worth-app.toml` seals `EntityId::{new, from_le_bytes,
+  to_le_bytes}` and `PersistentNameId::{to_bytes, from_bytes}`). Map
+  typed handles to dense `0..n` `u32` ordinals at dispatch and translate
+  back on admission inside the home.
 
 Call `program.require_relation_coverage::<PurchaseOrder>(Direction::Incoming,
 [Watch::links::<LineOf>()])?` after assembly. The list must cover the exact

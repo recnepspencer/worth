@@ -99,25 +99,24 @@ pub(crate) fn take(
             None => None,
         };
         let handle = match modifier("handle") {
+            Some(entry) if !entity => {
+                return Err(Error::new(
+                    entry.span(),
+                    "`handle` is declared on entity field indexes",
+                ))
+            }
             Some(entry) => {
-                if !entity {
-                    return Err(Error::new(
-                        entry.span(),
-                        "`handle` is declared on entity field indexes",
-                    ));
-                }
                 let path = entry.path()?;
-                let ident = path
+                let id = path
                     .get_ident()
                     .ok_or_else(|| Error::new_spanned(path, "handle must be a single type name"))?;
-                Some((ident.clone(), entry.span()))
+                Some((id.clone(), entry.span()))
             }
             None => None,
         };
         let partition = match modifier("partition") {
             Some(entry) => {
-                let p = entry.path()?;
-                let pos = position(fields, p)?;
+                let pos = position(fields, entry.path()?)?;
                 let p_ty = fields
                     .get(usize::from(pos))
                     .map(|f| f.ty.clone())
@@ -189,8 +188,9 @@ pub(crate) fn take(
                 fields,
                 partition: partition.as_ref(),
             };
-            let (kind, probe_ty, lower_probe, helpers) =
+            let (kind, probe_ty, lower_probe, helpers, key_check) =
                 lower_inline_form(&key, form, &ctx, &modifier)?;
+            declared.handles.extend(key_check);
             let decl_tokens = quote! {
                 ::worth_query_decl::lowering::IndexDecl::new(#name, #row, ::worth_query_decl::lowering::IndexKind::#kind)
             };
@@ -274,21 +274,32 @@ struct InlineFormCtx<'a> {
     partition: Option<&'a (u16, syn::Type, proc_macro2::Span)>,
 }
 
+type FormTokens = (
+    TokenStream,
+    TokenStream,
+    TokenStream,
+    TokenStream,
+    TokenStream,
+);
+
 fn lower_inline_form<'a>(
     key: &str,
     form: &Entry,
     ctx: &InlineFormCtx<'_>,
     modifier: &impl Fn(&str) -> Option<&'a Entry>,
-) -> Result<(TokenStream, TokenStream, TokenStream, TokenStream)> {
+) -> Result<FormTokens> {
     let (at, ty, fields, partition) = (ctx.at, ctx.ty, ctx.fields, ctx.partition);
+    let kd = |t: &syn::Type| quote::quote_spanned!(t.span()=> const _: fn() = || { fn key_domain<K: ::worth_query_decl::__macro::KeyDomain>() {} key_domain::<#t>(); };);
+    use syn::spanned::Spanned;
     match (key, &form.value) {
         ("ordered", Value::Flag) => {
-            let key_ty = quote!(#ty);
+            let inner = crate::fields::option_inner(ty).unwrap_or(ty);
             Ok((
                 quote!(Ordered { fields: &[#at] }),
-                quote!(::worth_query_decl::lowering::OrderedProbe<#ty>),
+                quote!(::worth_query_decl::lowering::OrderedProbe<#inner>),
                 quote!(::worth_query_decl::lowering::lower_ordered_probe(probe)),
-                ordered_helpers(&key_ty),
+                ordered_helpers(&quote!(#inner)),
+                kd(inner),
             ))
         }
         ("interval", Value::Path(end)) => {
@@ -298,6 +309,7 @@ fn lower_inline_form<'a>(
                 quote!(#ty),
                 quote!(::worth_query_decl::lowering::lower_interval_probe(probe)),
                 quote!(pub fn stab(point: #ty) -> #ty { point }),
+                kd(ty),
             ))
         }
         ("spatial", Value::Flag) => {
@@ -314,7 +326,7 @@ fn lower_inline_form<'a>(
                         field: #area,
                         partition: ::core::option::Option::Some(const {
                             ::core::assert!(
-                                <#p_ty as ::worth_query_decl::lowering::FieldType>::SHAPE.is_key()
+                                <#p_ty as ::worth_query_decl::lowering::FieldType>::SHAPE.is_key_domain()
                                     && <#p_ty as ::worth_query_decl::lowering::FieldType>::SHAPE.kind().is_ordered(),
                                 "a spatial partition requires an equality key"
                             );
@@ -324,12 +336,14 @@ fn lower_inline_form<'a>(
                     quote!((#p_ty, #ty)),
                     quote!(::worth_query_decl::lowering::lower_partitioned_spatial_probe(probe)),
                     quote!(pub fn overlapping_in(partition: #p_ty, area: #ty) -> (#p_ty, #ty) { (partition, area) }),
+                    kd(p_ty),
                 )),
                 None => Ok((
                     quote!(Spatial { field: #area, partition: ::core::option::Option::None }),
                     quote!(#ty),
                     quote!(::worth_query_decl::lowering::lower_spatial_probe(probe)),
                     quote!(pub fn overlapping(area: #ty) -> #ty { area }),
+                    TokenStream::new(),
                 )),
             }
         }
@@ -340,6 +354,7 @@ fn lower_inline_form<'a>(
                 quote!(::worth_query_decl::lowering::SetProbe<#elem>),
                 quote!(::worth_query_decl::lowering::lower_set_probe(probe)),
                 set_helpers(&elem),
+                TokenStream::new(),
             ))
         }
         ("multikey", Value::Path(extractor)) => {
@@ -349,22 +364,14 @@ fn lower_inline_form<'a>(
                 quote!(::worth_query_decl::lowering::SetProbe<#elem>),
                 quote!(::worth_query_decl::lowering::lower_set_probe(probe)),
                 set_helpers(&elem),
+                TokenStream::new(),
             ))
         }
         ("bm25", Value::Flag | Value::Path(_)) => {
-            let extractor = match &form.value {
-                Value::Path(extractor) => {
-                    quote!(::core::option::Option::Some(::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>()))
-                }
-                Value::Flag
-                | Value::Str(_)
-                | Value::Int(_)
-                | Value::Paths(_)
-                | Value::GlobalBarrier(_)
-                | Value::Partitioned(..)
-                | Value::Float(_)
-                | Value::Call(_)
-                | Value::List(_) => quote!(::core::option::Option::None),
+            let extractor = if let Value::Path(extractor) = &form.value {
+                quote!(::core::option::Option::Some(::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>()))
+            } else {
+                quote!(::core::option::Option::None)
             };
             let rank = match modifier("ties") {
                 Some(ties) => {
@@ -377,6 +384,7 @@ fn lower_inline_form<'a>(
                 quote!(Bm25 { fields: &[#at], extractor: #extractor, rank: ::worth_query_decl::lowering::RankOrder::#rank }),
                 quote!(::worth_query_decl::lowering::NoProbe),
                 quote!(match probe {}),
+                TokenStream::new(),
                 TokenStream::new(),
             ))
         }

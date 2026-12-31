@@ -76,6 +76,7 @@ mod reduction;
 mod refusal;
 mod relation;
 mod rules;
+mod scalar;
 mod schema;
 mod scheme;
 mod settled_row;
@@ -95,6 +96,11 @@ pub fn producer_refusal(input: TokenStream) -> TokenStream {
 #[proc_macro_derive(WorthBinaryValue, attributes(worth))]
 pub fn worth_binary_value(input: TokenStream) -> TokenStream {
     plain(input, binary::derive)
+}
+
+#[proc_macro_derive(WorthScalar, attributes(worth))]
+pub fn worth_scalar(input: TokenStream) -> TokenStream {
+    plain(input, scalar::derive)
 }
 
 #[proc_macro_derive(WorthAction, attributes(worth))]

@@ -152,7 +152,7 @@ kernel feature until public WORTH ships it.
 6. **Typed storage.** Require `#[derive(WorthBinaryValue)]` and platform
    spillover for values above 16 KiB. Reject `StoredPayload`, `rmp_serde`
    and `serde_json` blobs in durable rows or producer outputs.
-7. **Authority and disclosure.** Enforce `WorthGate` and `WorthInvariant`
+7. **Authority and disclosure.** Enforce `#[gate]` and `#[invariant]`
    at the commit door. Check strict S8 disclosure at **external / supplier /
    cross-org boundaries and secret reveals** (plus cross-session telemetry
    isolation) and canonical lock order across callbacks — without forcing

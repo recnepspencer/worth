@@ -10,8 +10,20 @@ pub struct Tag {
     pub title: Label<16>,
 }
 
+pub struct ExactLabel;
+
+impl worth_query_decl::WorthExtractor for ExactLabel {
+    type Key = worth_query_decl::BoundedString<16>;
+    const NAME: &'static str = "assembly.exact_label";
+
+    fn extract(content: &[u8]) -> Result<Vec<Self::Key>, worth_query_decl::Error> {
+        let text = String::from_utf8_lossy(content);
+        Ok(vec![worth_query_decl::BoundedString::new(text.as_ref())?])
+    }
+}
+
 #[derive(WorthIndex)]
-#[worth(name = "assembly.titles", on = Tag, ordered(title))]
+#[worth(name = "assembly.titles", on = Tag, postings(title), extract = ExactLabel)]
 pub struct Titles;
 
 #[derive(WorthAction)]
@@ -43,7 +55,9 @@ macro_rules! probe {
             .produce_paths::<$producer>(|reads, at| {
                 let matched = reads.probe::<Titles>(
                     at.root,
-                    worth_query_host::OrderedProbe::Exact(worth_query_decl::Label::new("Blue").unwrap()),
+                    worth_query_host::SetProbe::Exact(
+                        worth_query_decl::BoundedString::new("Blue").unwrap(),
+                    ),
                 )?;
                 if matched.is_empty() {
                     return Ok(None);

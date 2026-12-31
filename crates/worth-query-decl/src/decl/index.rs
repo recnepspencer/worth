@@ -263,7 +263,7 @@ impl IndexDecl {
 
     fn orderable(&self, field: &FieldDecl) -> Result<(), Error> {
         let shape = field.shape();
-        if !shape.is_key()
+        if !shape.is_key_domain()
             || !shape.kind().is_ordered()
             || shape.merge() == MergeLaw::DeltaSum
             || shape.policy() == FieldPolicy::Secret
@@ -271,7 +271,7 @@ impl IndexDecl {
             return Err(Error::invalid(
                 self.name(),
                 format!(
-                    "field `{}` cannot be an ordered key; keys are integers, dates, timestamps, names, entity references, BoundedString<N> or InlineBytes<N>",
+                    "field `{}` cannot be an ordered key; keys are integers, dates, timestamps, enums, names, entity references, or WorthScalar types",
                     field.name()
                 ),
             ));

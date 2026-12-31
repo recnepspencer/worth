@@ -11,17 +11,27 @@ use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
     RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthScalar,
 };
 use worth_query_host::{
     Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
     LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "desk.task_title", max = 64)]
+pub struct TaskTitle(BoundedString<64>);
+
+impl std::fmt::Display for TaskTitle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
 #[derive(Clone, WorthEntity)]
 #[worth(name = "desk.task")]
 pub struct Task {
-    pub title: BoundedString<64>,
+    pub title: TaskTitle,
     pub notes: Option<BoundedString<64>>,
     #[worth(sensitive)]
     pub budget: i64,
@@ -199,7 +209,7 @@ pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
 
 pub fn task(title: &str, budget: i64) -> Task {
     Task {
-        title: text(title),
+        title: TaskTitle::new(title).expect("bounded title"),
         notes: None,
         budget,
         pin: None,

@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, RebacPolicy, WorthAction,
-    WorthEntity, WorthQuery,
+    WorthEntity, WorthQuery, WorthScalar,
 };
 use worth_query_host::{
     Acted, Home, HomeConfig, QueryPage, QueryPlan, RamDisk, RamMedia, Run, Session, SnapshotRead,
@@ -18,16 +18,24 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "lex.token", max = 16)]
+pub struct LexToken(BoundedString<16>);
+
+fn token(value: &str) -> LexToken {
+    LexToken::new(value).unwrap()
+}
+
 /// Every value twice: in an indexed field and in an unindexed copy.
 #[derive(WorthEntity)]
 #[worth(name = "lex.word")]
 pub struct Word {
-    pub keyed: BoundedString<16>,
+    pub keyed: LexToken,
     pub plain: BoundedString<16>,
     pub rank: i64,
     pub score: i64,
     #[worth(sensitive)]
-    pub hidden: BoundedString<16>,
+    pub hidden: LexToken,
     #[worth(sensitive)]
     pub hidden_rank: i64,
 }
@@ -66,7 +74,7 @@ word_query!(
     "lex.keyed_prefix",
     keyed,
     "starts_with",
-    BoundedString<16>
+    LexToken
 );
 word_query!(
     PlainPrefix,
@@ -80,7 +88,7 @@ word_query!(
     "lex.hidden_prefix",
     hidden,
     "starts_with",
-    BoundedString<16>
+    LexToken
 );
 word_query!(RankAbove, "lex.rank_above", rank, ">", i64);
 word_query!(RankFrom, "lex.rank_from", rank, ">=", i64);
@@ -150,11 +158,11 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
         .act(Run::fresh(editor.principal(), WriteWords {}), |w, _| {
             for (word, rank) in rows.clone() {
                 w.insert(Word {
-                    keyed: text(word),
+                    keyed: token(word),
                     plain: text(word),
                     rank: *rank,
                     score: *rank,
-                    hidden: text(word),
+                    hidden: token(word),
                     hidden_rank: *rank,
                 })?;
             }
@@ -165,12 +173,13 @@ fn lexicon() -> (Home<Lexicon>, Session<Lexicon>, Session<Lexicon>) {
     for rank in RANKS {
         let row = |w: &mut worth_query_host::Draft<'_, Lexicon, WriteWords>| {
             let word = text("rank");
+            let tok = token("rank");
             let row = Word {
-                keyed: word.clone(),
-                plain: word.clone(),
+                keyed: tok.clone(),
+                plain: word,
                 rank: *rank,
                 score: *rank,
-                hidden: word,
+                hidden: tok,
                 hidden_rank: *rank,
             };
             w.insert(row).map(drop)
@@ -222,9 +231,18 @@ fn a_prefix_runs_on_the_index_and_answers_exactly_what_a_scan_answers() {
         "\u{10FFFF}\u{10FFFF}",
     ];
     for prefix in TEXTS.iter().chain(&extra) {
-        let operand = || text(prefix);
-        let (indexed, plan) = found(&pin.query(KeyedPrefix { operand: operand() }).unwrap());
-        let (scanned, scan) = found(&pin.query(PlainPrefix { operand: operand() }).unwrap());
+        let (indexed, plan) = found(
+            &pin.query(KeyedPrefix {
+                operand: token(prefix),
+            })
+            .unwrap(),
+        );
+        let (scanned, scan) = found(
+            &pin.query(PlainPrefix {
+                operand: text(prefix),
+            })
+            .unwrap(),
+        );
         assert_eq!(
             plan,
             QueryPlan::Ordered {
@@ -237,11 +255,15 @@ fn a_prefix_runs_on_the_index_and_answers_exactly_what_a_scan_answers() {
         assert_eq!(indexed, oracle, "prefix {prefix:?}");
     }
     let everything = rows_where(&editor, |_| true);
-    let (all, _) = found(&pin.query(KeyedPrefix { operand: text("") }).unwrap());
+    let (all, _) = found(&pin.query(KeyedPrefix { operand: token("") }).unwrap());
     assert_eq!(all, everything, "the empty prefix begins every text");
     // The index reads the prefix's rows alone, not every text after it.
     let pin = editor.pin().unwrap();
-    let page = pin.query(KeyedPrefix { operand: text("a") }).unwrap();
+    let page = pin
+        .query(KeyedPrefix {
+            operand: token("a"),
+        })
+        .unwrap();
     let matching = rows_where(&editor, |stored| stored.starts_with('a')).len();
     assert_eq!(page.rows().len(), matching);
     assert_eq!(pin.rows_projected(), u64::try_from(matching).unwrap());
@@ -304,7 +326,7 @@ fn withheld_values_are_never_matched_through_an_index() {
         &editor
             .pin()
             .unwrap()
-            .query(HiddenPrefix { operand: text("") })
+            .query(HiddenPrefix { operand: token("") })
             .unwrap(),
     );
     assert_eq!(plan, QueryPlan::Scan);
@@ -326,7 +348,7 @@ fn withheld_values_are_never_matched_through_an_index() {
     for prefix in TEXTS {
         let page = pin
             .query(HiddenPrefix {
-                operand: text(prefix),
+                operand: token(prefix),
             })
             .unwrap();
         assert_eq!(page.plan(), QueryPlan::Scan);
@@ -355,7 +377,7 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     let id = worth_query_decl::EntityRef::<Word>::new(moved).unwrap();
     editor
         .act(Run::fresh(moved, WriteWords {}), |w, _| {
-            w.set(id, Word::KEYED, text("b"))?;
+            w.set(id, Word::KEYED, token("b"))?;
             w.set(id, Word::PLAIN, text("b"))
         })
         .and_then(Acted::executed)
@@ -364,7 +386,7 @@ fn a_prefix_answer_follows_edits_across_its_boundary() {
     for prefix in ["a", "ab", "b"] {
         let (indexed, _) = found(
             &pin.query(KeyedPrefix {
-                operand: text(prefix),
+                operand: token(prefix),
             })
             .unwrap(),
         );

@@ -55,7 +55,6 @@ mod lines {
         #[worth(link = PicksFrom)]
         pub bin: EntityRef<Bin>,
         pub quantity: u32,
-        #[worth(index(ordered))]
         pub title: Label<16>,
         pub note: Option<Label<200>>,
         pub weights: Weights,
