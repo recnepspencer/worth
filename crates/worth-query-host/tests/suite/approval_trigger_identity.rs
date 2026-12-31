@@ -8,21 +8,20 @@ use std::num::NonZeroU8;
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
     QuorumExpr, RebacPolicy, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProgram,
-    WorthSchema,
 };
 use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia};
 
 use super::fixture::{clock, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.sheet")]
 pub struct Sheet {
     pub total: i64,
 }
 
 /// `ledger.sheet` with its total declared unique.
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.sheet", unique(total))]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.sheet", unique(total))]
 pub struct TwinSheet {
     pub total: i64,
 }
@@ -44,7 +43,7 @@ macro_rules! program {
             );
         }
         #[derive(WorthBranch)]
-        #[worth(branch = "main", policy = $policy, forbid_direct_writes)]
+        #[worth(name = "main", policy = $policy, forbid_direct_writes)]
         pub struct $main;
         worth_program! {
             pub struct $program;

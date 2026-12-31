@@ -5,7 +5,7 @@ use std::num::NonZeroU8;
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
     BranchPolicyDecl, BranchProtection, EntityRef, QuorumExpr, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthBranch, WorthBranchPolicy, WorthProducer, WorthSchema,
+    WorthBinaryValue, WorthBranch, WorthBranchPolicy, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, BranchId, DerivedChoice, Error, Home, MergeReview, RamDisk, RamMedia, RefusalKind, Run,
@@ -13,7 +13,7 @@ use worth_query_host::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
-#[worth(namespace = "policy.action")]
+#[worth(name = "policy.action")]
 #[repr(u8)]
 pub enum Action {
     Allow = 1,
@@ -27,14 +27,14 @@ mod contributions;
 mod publication;
 mod shared;
 
-#[derive(WorthSchema)]
-#[worth(entity = "policy.key")]
+#[derive(WorthEntity)]
+#[worth(name = "policy.key")]
 pub struct Key {
     pub name: BoundedString<32768>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "policy.rule", disclosed_with = Key)]
+#[derive(WorthEntity)]
+#[worth(name = "policy.rule", disclosed_with = Key)]
 pub struct Rule {
     pub key: EntityRef<Key>,
     pub position: i64,
@@ -42,20 +42,20 @@ pub struct Rule {
     pub action: Action,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "policy.applies", from = Rule, to = Key)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "policy.applies", from = Rule, to = Key)]
 pub struct Applies;
 
-#[derive(WorthSchema)]
-#[worth(relation = "policy.precedes", from = Rule, to = Rule, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "policy.precedes", from = Rule, to = Rule, acyclic)]
 pub struct Precedes;
 
 #[derive(WorthAction)]
-#[worth(action = "policy.edit", writes(Key, Rule, Applies))]
+#[worth(name = "policy.edit", writes(Key, Rule, Applies))]
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "policy.effective", subject = Key, output = Action, reads(Key::NAME, Rule::{ACTION, POSITION}), incoming(Applies, Precedes), disputes(Precedes))]
+#[worth(name = "policy.effective", subject = Key, output = Action, reads(Key::NAME, Rule::{ACTION, POSITION}), incoming(Applies, Precedes), disputes(Precedes))]
 pub struct EffectivePolicy;
 
 pub struct Approval;
@@ -76,7 +76,7 @@ impl WorthBranchPolicy for Approval {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Approval, forbid_direct_writes)]
+#[worth(name = "main", policy = Approval, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {

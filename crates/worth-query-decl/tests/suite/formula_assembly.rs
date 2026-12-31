@@ -4,12 +4,12 @@
 //! never itself; each refusal names the declaration at fault.
 
 use worth_query_decl::{
-    Counter, Decimal, EntityRef, Error, FormulaField, ProgramDecl, ProgramParts, WorthEntity,
-    WorthSchema,
+    lowering::ProgramParts, Counter, Decimal, EntityRef, Error, FormulaField, ProgramDecl,
+    WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.account")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.account")]
 pub struct Account {
     pub limit: i64,
     pub rate: Decimal,
@@ -20,8 +20,8 @@ pub struct Account {
     pub fee: FormulaField<Decimal>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.sub_account", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "formula.sub_account", disclosed_with = Account)]
 pub struct SubAccount {
     pub parent: EntityRef<Account>,
     pub principal: Decimal,
@@ -30,14 +30,14 @@ pub struct SubAccount {
 }
 
 /// Nested classes: a row disclosed with a sub-account, itself disclosed.
-#[derive(WorthSchema)]
-#[worth(entity = "formula.entry", disclosed_with = SubAccount)]
+#[derive(WorthEntity)]
+#[worth(name = "formula.entry", disclosed_with = SubAccount)]
 pub struct Entry {
     pub sub: EntityRef<SubAccount>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.open_over_sensitive")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.open_over_sensitive")]
 pub struct OpenOverSensitive {
     #[worth(sensitive)]
     pub score: i64,
@@ -45,8 +45,8 @@ pub struct OpenOverSensitive {
     pub shown: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.chain")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.chain")]
 pub struct Chain {
     #[worth(derived = "b + 1")]
     pub a: i64,
@@ -54,24 +54,24 @@ pub struct Chain {
     pub b: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.typo")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.typo")]
 pub struct Typo {
     pub limit: i64,
     #[worth(derived = "limt * 2")]
     pub headroom: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.over_formula")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.over_formula")]
 pub struct OverFormula {
     pub fee: FormulaField<i64>,
     #[worth(derived = "fee + 1")]
     pub doubled: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.whole_owner", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "formula.whole_owner", disclosed_with = Account)]
 pub struct WholeOwner {
     pub parent: EntityRef<Account>,
     #[worth(derived = "parent == parent")]
@@ -80,8 +80,8 @@ pub struct WholeOwner {
 
 /// A derived interval bound: the host derives the interval from the
 /// written row, which never holds the settled value.
-#[derive(WorthSchema)]
-#[worth(entity = "formula.span")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.span")]
 pub struct Span {
     #[worth(index(interval = end))]
     pub start: i64,
@@ -89,24 +89,24 @@ pub struct Span {
     pub end: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.slot", owned_by = Account, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "formula.slot", owned_by = Account, key = slot)]
 pub struct Slot {
     pub base: u32,
     #[worth(derived = "base")]
     pub slot: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.tally")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.tally")]
 pub struct Tally {
     pub base: i64,
     #[worth(derived = "base + 1")]
     pub visits: Counter,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.stock")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.stock")]
 struct Stock {
     count: i64,
     #[worth(derived = "count * 2")]
@@ -126,8 +126,8 @@ fn derived_narrow_integers_have_a_zero_placeholder() {
 
 #[test]
 fn a_non_numeric_derived_field_refuses_the_placeholder_without_panicking() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "formula.package")]
+    #[derive(WorthEntity)]
+    #[worth(name = "formula.package")]
     struct Package {
         count: i64,
         #[worth(derived = "count + 1")]
@@ -141,8 +141,8 @@ fn a_non_numeric_derived_field_refuses_the_placeholder_without_panicking() {
 
 struct NewOrder;
 
-#[derive(WorthSchema)]
-#[worth(entity = "formula.order", new = "OrderInit")]
+#[derive(WorthEntity)]
+#[worth(name = "formula.order", new = "OrderInit")]
 struct Order {
     price: Decimal,
     #[worth(derived = "price + price")]
@@ -157,7 +157,11 @@ fn a_named_input_leaves_the_applications_new_order_type_available() {
     assert_eq!((order.price, order.total), (price, Decimal::ZERO));
 }
 
-fn refused_as(entities: &'static [worth_query_decl::EntityDecl], item: &str, reason: &str) {
+fn refused_as(
+    entities: &'static [worth_query_decl::lowering::EntityDecl],
+    item: &str,
+    reason: &str,
+) {
     let parts = ProgramParts::new().entities(entities);
     match ProgramDecl::assemble("formula.program", 1, &parts) {
         Err(Error::InvalidDeclaration {
@@ -178,7 +182,7 @@ fn a_class_and_its_derived_fields_assemble() {
     let program = ProgramDecl::assemble("formula.program", 1, &LAWFUL).unwrap();
     let sub = program.entity("formula.sub_account").unwrap();
     let interest = program.derivation("formula.sub_account", 2).unwrap();
-    use worth_query_decl::FormulaRead::{Own, Owner};
+    use worth_query_decl::lowering::FormulaRead::{Own, Owner};
     assert_eq!(interest.reads(), [Owner(1), Own(1)]);
     assert_eq!(
         sub.disclosure_owner().map(|class| class.owner()),
@@ -216,7 +220,7 @@ fn assembly_refuses_a_derived_field_reading_outside_what_it_may() {
 
 #[test]
 fn a_derived_key_can_stand_alone_but_cannot_feed_a_composite_order() {
-    use worth_query_decl::{IndexDecl, IndexKind};
+    use worth_query_decl::{lowering::IndexDecl, lowering::IndexKind};
     const BASE: ProgramParts = ProgramParts::new().entities(&[Account::ENTITY]);
     const fn order(fields: &'static [u16]) -> IndexDecl {
         IndexDecl::new(

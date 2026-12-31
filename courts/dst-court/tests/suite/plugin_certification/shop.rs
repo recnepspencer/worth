@@ -10,8 +10,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue, WorthProducer, WorthQuery,
-    WorthSchema,
+    RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Confined, CursorKey, GrantTarget, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock,
@@ -33,22 +32,22 @@ pub const LEASE: Duration = Duration::from_secs(60);
 pub const JOB_ROW: u64 = 1;
 pub const EVENT_ROW: u64 = 9;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.mirror")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.mirror")]
 pub struct Mirror {
     pub key: u64,
     pub seq: u64,
 }
 
 /// A row the shop wants synced, as it last knew it.
-#[derive(WorthSchema)]
-#[worth(entity = "shop.item")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.item")]
 pub struct Item {
     pub known: Row,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "shop.due", question = EntityRef<Item>, evaluation = fresh, reads(Item::KNOWN), memo(Item::KNOWN), output = Row)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.due", question = EntityRef<Item>, reads(Item::KNOWN), memo(Item::KNOWN), output = Row)]
 pub struct Due;
 
 impl Due {
@@ -66,8 +65,8 @@ impl Due {
 }
 
 /// What the upstream holds of an item, as only a sync job may tell.
-#[derive(WorthSchema)]
-#[worth(entity = "shop.synced", answers = Due)]
+#[derive(WorthEntity)]
+#[worth(name = "shop.synced", answers = Due)]
 pub struct Synced {
     pub item: EntityRef<Item>,
     #[worth(evidence)]
@@ -76,46 +75,46 @@ pub struct Synced {
     pub row: Option<Row>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.ledger")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.ledger")]
 pub struct Ledger {
     pub secret: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "shop.mirrors", from = Mirror, ability = Read, order_by(seq))]
+#[worth(name = "shop.mirrors", from = Mirror, ability = Read, order_by(seq))]
 pub struct Mirrors;
 
 #[derive(WorthQuery)]
-#[worth(query = "shop.syncs", from = Synced, ability = Read, order_by(item))]
+#[worth(name = "shop.syncs", from = Synced, ability = Read, order_by(item))]
 pub struct Syncs;
 
 #[derive(WorthQuery)]
-#[worth(query = "shop.ledgers", from = Ledger, ability = Read, order_by(secret))]
+#[worth(name = "shop.ledgers", from = Ledger, ability = Read, order_by(secret))]
 pub struct Ledgers;
 
 #[derive(WorthAction)]
-#[worth(action = "shop.request", writes(Synced, JobRun), effect = external)]
+#[worth(name = "shop.request", writes(Synced, JobRun), effect = external)]
 pub struct Request {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.stock", writes(Item))]
+#[worth(name = "shop.stock", writes(Item))]
 pub struct Stock {}
 
 /// Any session that may write the scope's rows may write a mirrored one.
 #[derive(WorthAction)]
-#[worth(action = "shop.write_mirror", writes(Mirror))]
+#[worth(name = "shop.write_mirror", writes(Mirror))]
 pub struct WriteMirror {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "shop.status",
+    name = "shop.status",
     writes(Mirror, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct Status {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.book", writes(Ledger))]
+#[worth(name = "shop.book", writes(Ledger))]
 pub struct Book {}
 
 worth_program! {
@@ -126,13 +125,13 @@ worth_program! {
     records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Mirrors, Syncs, Ledgers],
     actions: [Request, Stock, WriteMirror, Status, Book, AppendWebhook],
-    producers: [Due],
+    recipes: [Due],
     effects: [JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "shop.row")]
+#[worth(name = "shop.row")]
 pub struct Row {
     pub key: u64,
     pub seq: u64,

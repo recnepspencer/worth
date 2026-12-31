@@ -10,15 +10,15 @@ use worth_devtools::TransactionTap;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityId,
     EntityRef, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
-    WorthAction, WorthBinaryValue, WorthInvariant, WorthManagedIndex, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant, WorthManagedIndex,
 };
 use worth_query_host::{
     Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
     LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(Clone, WorthSchema)]
-#[worth(entity = "desk.task")]
+#[derive(Clone, WorthEntity)]
+#[worth(name = "desk.task")]
 pub struct Task {
     pub title: BoundedString<64>,
     pub notes: Option<BoundedString<64>>,
@@ -29,24 +29,24 @@ pub struct Task {
 
 /// What an attachment's bytes decode as.
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "desk.sketch")]
+#[worth(name = "desk.sketch")]
 pub struct Sketch {
     pub strokes: u32,
 }
 
-#[derive(Clone, WorthSchema)]
-#[worth(entity = "desk.attachment")]
+#[derive(Clone, WorthEntity)]
+#[worth(name = "desk.attachment")]
 pub struct Attachment {
     pub name: BoundedString<32>,
     pub file: Option<BlobField<Sketch>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
 pub struct Blocks;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "desk.tasks_by_title", on = Task, ordered(title))]
+#[worth(name = "desk.tasks_by_title", on = Task, ordered(title))]
 pub struct TasksByTitle;
 
 /// Every task has a title.
@@ -72,7 +72,7 @@ impl WorthInvariant for TitledTasks {
 
 /// Edits any row of the desk.
 #[derive(WorthAction)]
-#[worth(action = "desk.edit", writes(Task, Attachment, Blocks))]
+#[worth(name = "desk.edit", writes(Task, Attachment, Blocks))]
 pub struct Edit {}
 
 worth_program! {

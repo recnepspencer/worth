@@ -13,8 +13,8 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchProtection, EntityId, EntityRef,
-    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthProducer,
-    WorthQuery, WorthSchema,
+    EvidenceRef, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
+    WorthQuery,
 };
 use worth_query_host::{
     BranchId, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,

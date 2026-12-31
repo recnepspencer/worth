@@ -6,8 +6,8 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BlobField, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
     ChangedKey, Counter, EntityRef, Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows,
-    Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthInvariant,
-    WorthNameRole, WorthNamingScheme, WorthSchema,
+    Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
+    WorthInvariant, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
     CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
@@ -16,8 +16,8 @@ use worth_query_host::{
 
 pub use super::super::bank::Test;
 
-#[derive(WorthSchema)]
-#[worth(entity = "twin.note")]
+#[derive(WorthEntity)]
+#[worth(name = "twin.note")]
 pub struct Note {
     pub label: i64,
     #[worth(index(unique_global))]
@@ -30,19 +30,19 @@ pub struct Note {
     pub file: Option<BlobField<i64>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "twin.ties", from = Note, to = Note, cross_context, max_in = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "twin.ties", from = Note, to = Note, cross_context, max_in = 1)]
 pub struct Ties;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "twin.roles")]
+#[worth(name = "twin.roles")]
 #[repr(u16)]
 pub enum Role {
     Main = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "twin.names", entity = Note, role = Role)]
+#[worth(name = "twin.names", entity = Note, role = Role)]
 pub struct Names;
 
 /// The visible label a movement may not set while a hidden row alarms or
@@ -137,15 +137,15 @@ impl WorthBranchPolicy for Guarded {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Guarded)]
+#[worth(name = "main", policy = Guarded)]
 pub struct Main;
 
 #[derive(WorthAction)]
-#[worth(action = "twin.edit", writes(Note, Ties))]
+#[worth(name = "twin.edit", writes(Note, Ties))]
 pub struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "twin.review", writes(Note), basis = reviewed)]
+#[worth(name = "twin.review", writes(Note), basis = reviewed)]
 pub struct Review {}
 
 worth_program! {

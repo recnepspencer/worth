@@ -3,32 +3,33 @@
 //! open: `ProgramDecl::of::<P>()` is the one place a lowering law is checked.
 
 use worth_query_decl::{
-    BoundedString, ChangedKey, Counter, Error, FieldPolicy, IndexDecl, IndexKind, NamingSchemeDecl,
-    OrderDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RankOrder, RuleDecl, Scope,
-    ScopeRows, SecretField, SortDirection, SplitRule, TypeFingerprint, Violation, WorthAbilities,
-    WorthEntity, WorthInvariant, WorthNameRole, WorthRecord, WorthSchema,
+    lowering::IndexDecl, lowering::IndexKind, lowering::NamingSchemeDecl, lowering::OrderDecl,
+    lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl, lowering::RankOrder,
+    lowering::SplitRule, lowering::TypeFingerprint, BoundedString, ChangedKey, Counter, Error,
+    FieldPolicy, ProgramDecl, RuleDecl, Scope, ScopeRows, SecretField, SortDirection, Violation,
+    WorthAbilities, WorthEntity, WorthInvariant, WorthNameRole, WorthRecord,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.depot", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "store.depot", scope = home)]
 pub struct Depot {
     pub badge: SecretField<u32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.shelf", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "store.shelf", scope = home)]
 pub struct Shelf {
     pub stock: Counter,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.dock", scope = home, unique(code))]
+#[derive(WorthEntity)]
+#[worth(name = "store.dock", scope = home, unique(code))]
 pub struct Dock {
     pub code: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "store.bin")]
 pub struct Bin {
     pub label: BoundedString<16>,
     pub stock: Counter,
@@ -37,47 +38,47 @@ pub struct Bin {
     pub pin: Option<SecretField<u32>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.tally")]
+#[derive(WorthEntity)]
+#[worth(name = "store.tally")]
 pub struct Tally {
     #[worth(sensitive)]
     pub hidden: Counter,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "store.seal", aspect_of = Depot)]
+#[worth(name = "store.seal", aspect_of = Depot)]
 pub struct DepotSeal {
     pub since: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "store.loose", scope = branch, key(rank))]
+#[worth(name = "store.loose", scope = branch, key(rank))]
 pub struct Loose {
     pub rank: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "store.vault", key(rank))]
+#[worth(name = "store.vault", key(rank))]
 pub struct Vault {
     pub rank: u32,
     pub combination: SecretField<u32>,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "store.sealed_key", key(combination))]
+#[worth(name = "store.sealed_key", key(combination))]
 pub struct SealedKey {
     pub combination: SecretField<u32>,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "store.tally_card", key(rank))]
+#[worth(name = "store.tally_card", key(rank))]
 pub struct TallyCard {
     pub rank: u32,
     pub stock: Counter,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "store.bin_seal", aspect_of = Bin)]
+#[worth(name = "store.bin_seal", aspect_of = Bin)]
 pub struct BinSeal {
     pub combination: SecretField<u32>,
 }
@@ -198,8 +199,8 @@ fn a_required_producer_is_fresh_unsealed_and_discloses_like_what_it_reads() {
     );
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.label")]
+#[derive(WorthEntity)]
+#[worth(name = "store.label")]
 pub struct Label {
     pub text: BoundedString<16>,
     #[worth(sensitive)]
@@ -207,13 +208,13 @@ pub struct Label {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "store.abilities")]
+#[worth(name = "store.abilities")]
 pub enum StoreAbility {
     Audit,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.ledger", unique(cost, audit))]
+#[derive(WorthEntity)]
+#[worth(name = "store.ledger", unique(cost, audit))]
 pub struct Ledger {
     #[worth(sensitive)]
     pub cost: BoundedString<16>,
@@ -265,8 +266,8 @@ fn a_key_or_index_over_fields_gated_differently_is_refused() {
     );
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.ledger_text")]
+#[derive(WorthEntity)]
+#[worth(name = "store.ledger_text")]
 pub struct LedgerText {
     #[worth(sensitive)]
     pub cost: BoundedString<16>,
@@ -274,8 +275,8 @@ pub struct LedgerText {
     pub audit: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.yard", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "store.yard", scope = home)]
 pub struct Yard {
     pub code: u32,
 }
@@ -309,14 +310,14 @@ fn an_invariant_is_declared_over_a_branch_entity() {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "store.roles")]
+#[worth(name = "store.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "store.beside", from = Label, to = Label)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "store.beside", from = Label, to = Label)]
 pub struct Beside;
 
 #[test]
@@ -340,100 +341,4 @@ fn entity_schemes_admit_typed_splits_only_on_branch_entities() {
     refused_as(&home, "store.names", "branch entity");
 }
 
-#[test]
-fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages() {
-    const BY_RANK: IndexDecl = IndexDecl::new(
-        "store.by_rank",
-        "store.vault",
-        IndexKind::Ordered { fields: &[0] },
-    );
-    const INDEXED: ProgramParts = ProgramParts::new()
-        .records(&[Vault::RECORD])
-        .indexes(&[BY_RANK]);
-    refused_as(&INDEXED, "store.by_rank", "record");
-    const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1)
-        .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    #[derive(worth_query_decl::WorthProducer)]
-    #[worth(producer = "store.missing", subject = Label, output = u32, reads(Label::NOTE))]
-    struct Missing;
-    const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1)
-        .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Uses(
-            worth_query_decl::ProducerRef::of::<Missing>(),
-            "store.label",
-        )]);
-    const STAGES: ProgramParts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .producers(&[FIRST, LATER]);
-    refused_as(&STAGES, "store.later", "settled producer");
-}
-
-#[test]
-fn a_display_label_cannot_form_part_of_a_record_address() {
-    use worth_query_decl::Label;
-    #[derive(WorthRecord)]
-    #[worth(record = "store.badge", key(rank, title))]
-    struct Badge {
-        rank: u32,
-        title: Label<20>,
-    }
-    const BADGE: ProgramParts = ProgramParts::new().records(&[Badge::RECORD]);
-    refused_as(&BADGE, "store.badge", "display label");
-}
-
-#[test]
-fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
-    use worth_query_decl::{EntityRef, WorthKey, WorthRelation};
-
-    #[derive(WorthSchema)]
-    #[worth(entity = "store.list")]
-    pub struct List {
-        pub title: worth_query_decl::Label<32>,
-    }
-    #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-    #[worth(key = "store.position", version = 1, life = owner)]
-    pub struct Position(u64);
-    #[derive(WorthSchema)]
-    #[worth(entity = "store.line", disclosed_with = List, via = list, emitted_key = Position)]
-    pub struct Line {
-        pub list: EntityRef<List>,
-    }
-    #[derive(WorthSchema)]
-    #[worth(relation = "store.includes", from = List, to = Line)]
-    pub struct Includes;
-
-    const WRITE: ProducerDecl = ProducerDecl::new::<u32>("store.write", 1)
-        .subject::<List>()
-        .emits::<Line>();
-    const LINK: ProducerDecl = ProducerDecl::new::<u32>("store.link", 1)
-        .subject::<List>()
-        .emits::<Includes>()
-        .targets(&[Line::ENTITY]);
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[List::ENTITY, Line::ENTITY])
-        .relations(&[Includes::RELATION])
-        .producers(&[WRITE, LINK]);
-    ProgramDecl::assemble("store.program", 1, &PARTS).unwrap();
-    const BAD: ProgramParts = PARTS.producers(&[WRITE, LINK.labels(&[List::TITLE.id()])]);
-    refused_as(&BAD, "store.link", "a labels reader cannot declare targets");
-}
-
-#[test]
-fn a_settled_read_of_a_label_must_declare_it_at_assembly() {
-    use worth_query_decl::{Label, Read};
-    #[derive(WorthSchema)]
-    #[worth(entity = "store.sign")]
-    pub struct Sign {
-        pub text: Label<16>,
-    }
-    const READ: ProducerDecl = ProducerDecl::new::<bool>("store.show", 1)
-        .subject::<Sign>()
-        .reads(&[Read::Field(Sign::TEXT.id())]);
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Sign::ENTITY])
-        .producers(&[READ]);
-    refused_as(&PARTS, "store.show", "declare labels");
-    const VALID: ProgramParts = PARTS.producers(&[READ.labels(&[Sign::TEXT.id()])]);
-    ProgramDecl::assemble("store.program", 1, &VALID).unwrap();
-}
+mod protected_fields;

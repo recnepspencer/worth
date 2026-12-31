@@ -17,7 +17,7 @@ use super::{
 };
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", forbid_delete)]
+#[worth(name = "main", forbid_delete)]
 pub struct Main;
 
 worth_program! {

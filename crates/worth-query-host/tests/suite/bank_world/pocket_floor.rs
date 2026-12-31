@@ -21,7 +21,7 @@ worth_program! {
     queries: [Dashboard, Accounts],
     rules: [CreditFloor, nonnegative(ByPocket, "bank.pocket_floor")],
     actions: [Teller, Relabel, Draw, Reprice, Reserve],
-    producers: [Headroom, HeadroomAnyField, Overreach],
+    recipes: [Headroom, HeadroomAnyField, Overreach],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

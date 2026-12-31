@@ -3,8 +3,8 @@ use super::*;
 mod descendants;
 mod disclosure;
 
-#[derive(WorthSchema)]
-#[worth(entity="schedule.task", disclosed_with=Track)]
+#[derive(WorthEntity)]
+#[worth(name="schedule.task", disclosed_with=Track)]
 pub struct Task {
     pub track: EntityRef<Track>,
     #[worth(weak_ref = "the rank binding checks parent presence and placement")]
@@ -12,13 +12,13 @@ pub struct Task {
     pub value: u64,
 }
 #[derive(WorthManagedIndex)]
-#[worth(index="schedule.values",on=Task,ordered(value))]
+#[worth(name="schedule.values",on=Task,ordered(value))]
 pub struct Values;
 #[derive(WorthAction)]
-#[worth(action = "schedule.change", writes(Track, Booking, Task))]
+#[worth(name = "schedule.change", writes(Track, Booking, Task))]
 pub struct Change {}
 #[derive(WorthProducer)]
-#[worth(producer="schedule.price", subject = Task, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Task::BOOKING, footprint=global("pricing can scan every earlier task on the track"), reads(Task::{BOOKING, TRACK, VALUE}, Booking::START), probes_earlier(Values))]
+#[worth(name="schedule.price", subject = Task, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Task::BOOKING, footprint=global("pricing can scan every earlier task on the track"), reads(Task::{BOOKING, TRACK, VALUE}, Booking::START), probes_earlier(Values))]
 pub struct Price;
 
 worth_program! {
@@ -329,10 +329,10 @@ fn a_parent_move_alone_crosses_the_indexed_prefix() -> Result<(), Error> {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.bounds", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::END))]
+#[worth(name="schedule.bounds", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::END))]
 pub struct Bounds;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.charge", subject = Task, output=u64, rank=Booking::POSITION, owner=Task::BOOKING, footprint=Bounds, reads(Task::VALUE, Booking::{END, START}))]
+#[worth(name="schedule.charge", subject = Task, output=u64, rank=Booking::POSITION, owner=Task::BOOKING, footprint=Bounds, reads(Task::VALUE, Booking::{END, START}))]
 pub struct Charge;
 worth_program! {
     pub struct Charges;

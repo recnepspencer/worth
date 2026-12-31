@@ -25,26 +25,26 @@ const INVITE: &[u8] = b"BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n";
 
 /// A calendar invite exactly as the remote calendar sent it.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(opaque(namespace = "workshop.ics", layout = 1, max_bytes = 4096))]
+#[worth(name = "workshop.ics", opaque(layout = 1, max_bytes = 4096))]
 pub struct RawIcsPayload(pub Vec<u8>);
 
 /// The desk as the version-2 build declared it.
 mod earlier {
     use worth_query_decl::{
         worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-        WorthBinaryValue, WorthSchema,
+        WorthBinaryValue, WorthEntity,
     };
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "workshop.inspection", version = 2)]
+    #[worth(name = "workshop.inspection", version = 2)]
     pub struct Inspection {
         pub passed: bool,
         #[worth(since = 2)]
         pub torque: u16,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "workshop.bay")]
+    #[derive(WorthEntity)]
+    #[worth(name = "workshop.bay")]
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
@@ -53,7 +53,7 @@ mod earlier {
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "workshop.book", writes(Bay))]
+    #[worth(name = "workshop.book", writes(Bay))]
     pub struct Book {}
 
     worth_program! {
@@ -68,11 +68,11 @@ mod earlier {
 mod current {
     use worth_query_decl::{
         worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-        WorthBinaryValue, WorthSchema,
+        WorthBinaryValue, WorthEntity,
     };
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "workshop.inspection", version = 3)]
+    #[worth(name = "workshop.inspection", version = 3)]
     pub struct Inspection {
         pub passed: bool,
         #[worth(since = 2)]
@@ -81,8 +81,8 @@ mod current {
         pub inspector: u32,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "workshop.bay")]
+    #[derive(WorthEntity)]
+    #[worth(name = "workshop.bay")]
     pub struct Bay {
         pub label: BoundedString<16>,
         pub inspection: Inspection,
@@ -91,7 +91,7 @@ mod current {
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "workshop.book", writes(Bay))]
+    #[worth(name = "workshop.book", writes(Bay))]
     pub struct Book {}
 
     worth_program! {
@@ -109,7 +109,7 @@ mod by_inspection {
     use super::current::{Bay, Book, Inspection};
 
     #[derive(WorthQuery)]
-    #[worth(query = "workshop.bays_inspected", from = Bay, ability = Read)]
+    #[worth(name = "workshop.bays_inspected", from = Bay, ability = Read)]
     pub struct BaysInspected {
         pub inspection: Inspection,
     }

@@ -1,14 +1,15 @@
+use worth_query_decl::lowering::{DetailPayload, IndexDecl, PairDecl, SettledKey};
 use worth_query_decl::*;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "floor.unpriced")]
+#[worth(name = "floor.unpriced")]
 pub enum Unpriced {
     #[worth(say = "no price")]
     NoPrice,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.part")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.part")]
 pub struct Part {
     pub zone: i64,
     pub area: SpatialBox<2>,
@@ -19,17 +20,17 @@ pub struct Part {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.areas", on = Part, spatial(zone; area))]
+#[worth(name = "floor.areas", on = Part, spatial(zone; area))]
 pub struct Areas;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.secret_areas", on = Part, spatial(secret_area))]
+#[worth(name = "floor.secret_areas", on = Part, spatial(secret_area))]
 pub struct SecretAreas;
 #[derive(WorthManagedIndex)]
-#[worth(index = "floor.zones", on = Part, ordered(zone))]
+#[worth(name = "floor.zones", on = Part, ordered(zone))]
 pub struct Zones;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+#[worth(name = "floor.near", key(left, right), witnessed_by(left, right))]
 pub struct Near {
     pub left: EntityRef<Part>,
     pub right: EntityRef<Part>,
@@ -38,11 +39,11 @@ pub struct Near {
     pub cost: Detailed<i64, Unpriced>,
 }
 #[derive(WorthManagedIndex)]
-#[worth(index = "floor.near_by_left", on = Near, ordered(left))]
+#[worth(name = "floor.near_by_left", on = Near, ordered(left))]
 pub struct NearByLeft;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.cluster", key(a, b), witnessed_by(a, b), version = 3)]
+#[worth(name = "floor.cluster", key(a, b), witnessed_by(a, b), version = 3)]
 pub struct Cluster {
     pub a: SettledRef<Near>,
     pub b: SettledRef<Near>,
@@ -55,12 +56,12 @@ pub struct FindNearDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    name = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
     reads(Part::AREA), detail = FindNearDetail
 )]
 pub struct FindNear;
 #[derive(WorthPairProducer)]
-#[worth(pairs = "floor.find_clusters", version = 7, left = NearByLeft, right = NearByLeft, row = Cluster)]
+#[worth(name = "floor.find_clusters", version = 7, left = NearByLeft, right = NearByLeft, row = Cluster)]
 pub struct FindClusters;
 
 worth_program! {

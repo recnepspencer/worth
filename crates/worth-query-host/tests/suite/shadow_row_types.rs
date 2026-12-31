@@ -11,9 +11,9 @@
 //! over other fields.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, DisclosedField, EntityDecl, Error as DeclError, FieldDecl,
-    InlineBytes, Openness, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity, WorthProducer,
-    WorthQuery, WorthQuestion, WorthRow, WorthSchema,
+    lowering::DisclosedField, lowering::EntityDecl, lowering::FieldDecl, lowering::Openness,
+    worth_program, BranchAuthorization, Error as DeclError, InlineBytes, RebacPolicy, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthQuery, WorthRow,
 };
 use worth_query_host::{Error, Home, Pace, RamDisk, RamMedia, Session};
 
@@ -22,15 +22,15 @@ use worth_value::Value;
 use super::fixture::{config, principal, EDITOR};
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
-#[worth(namespace = "shadow.reading", version = 2)]
+#[worth(name = "shadow.reading", version = 2)]
 pub struct Reading {
     pub celsius: i32,
     #[worth(since = 2)]
     pub humidity: u8,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shadow.sensor")]
+#[derive(WorthEntity)]
+#[worth(name = "shadow.sensor")]
 pub struct Sensor {
     pub rank: i64,
     pub reading: Reading,
@@ -38,8 +38,8 @@ pub struct Sensor {
 }
 
 /// The sensor's name, with bytes where its reading is; never registered.
-#[derive(WorthSchema)]
-#[worth(entity = "shadow.sensor")]
+#[derive(WorthEntity)]
+#[worth(name = "shadow.sensor")]
 pub struct Shadow {
     pub rank: i64,
     pub reading: InlineBytes<64>,
@@ -47,11 +47,11 @@ pub struct Shadow {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "shadow.sensors", from = Sensor, public))]
+#[worth(name = "shadow.sensors", from = Sensor, public)]
 pub struct Sensors;
 
 #[derive(WorthQuery)]
-#[worth(query(name = "shadow.shadows", from = Shadow, public))]
+#[worth(name = "shadow.shadows", from = Shadow, public)]
 pub struct Shadows;
 
 /// The sensor's declaration over the shadow's fields, which its field
@@ -76,8 +76,8 @@ impl WorthRow for Forged {
 }
 
 impl WorthEntity for Forged {
-    type Profile = worth_query_decl::Ordinary;
-    type Origin = worth_query_decl::Authored;
+    type Profile = worth_query_decl::lowering::Ordinary;
+    type Origin = worth_query_decl::lowering::Authored;
     const ENTITY: EntityDecl = <Sensor as WorthEntity>::ENTITY;
     type View = ();
     type Openness = Openness<true>;
@@ -88,12 +88,12 @@ impl WorthEntity for Forged {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "shadow.forgeries", from = Forged, public))]
+#[worth(name = "shadow.forgeries", from = Forged, public)]
 pub struct Forgeries;
 
 /// The row type of the query a door is asked for.
-#[derive(Clone, Copy, Debug, WorthBinaryValue)]
-#[worth(namespace = "shadow.over")]
+#[derive(Clone, Copy, Debug, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "shadow.over")]
 #[repr(u8)]
 pub enum Over {
     Shadow = 1,
@@ -101,15 +101,13 @@ pub enum Over {
     Sensor = 3,
 }
 
-impl WorthQuestion for Over {}
-
 /// Counts rows of a query over the sensors; it reads no other table.
-#[derive(WorthProducer)]
-#[worth(producer = "shadow.tally", evaluation = fresh, question = Over, output = u64, reads(Sensor::RANK))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shadow.tally", question = Over, output = u64, reads(Sensor::RANK))]
 pub struct Tally;
 
 #[derive(WorthAction)]
-#[worth(action = "shadow.record", writes(Sensor))]
+#[worth(name = "shadow.record", writes(Sensor))]
 pub struct Record {}
 
 worth_program! {
@@ -118,7 +116,7 @@ worth_program! {
     entities: [Sensor],
     queries: [Sensors, Shadows, Forgeries],
     actions: [Record],
-    producers: [Tally],
+    recipes: [Tally],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

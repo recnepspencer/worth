@@ -1,23 +1,17 @@
 use super::shop::{pages, probe};
 use super::*;
-use worth_query_decl::{EntityId, WorthBinaryValue, WorthQuestion};
+use worth_query_decl::WorthBinaryValue;
 
 /// What the low solids or those in the region add up to, for a note.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.noting")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = on, name = "shop.noting")]
 pub struct Noting {
     on: EntityRef<Note>,
     pages: bool,
 }
 
-impl WorthQuestion for Noting {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "shop.noted", evaluation = fresh, question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.noted", question = Noting, publishes = Note::NUMBER, output = u64, reads(Solid::AREA, Solid::HEIGHT))]
 pub struct Noted;
 
 pub(super) fn noted(r: &Confined<'_, Shop, Noted>, asked: &Noting) -> Result<u64, Error> {

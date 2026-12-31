@@ -3,12 +3,12 @@
 //! reaches a branch.
 use super::*;
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.rests_in", from = Shelf, to = Warehouse)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.rests_in", from = Shelf, to = Warehouse)]
 pub struct RestsIn;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.settle", subject = Shelf, output = u64, emits(Parcel, RestsIn), reads(Shelf::{PARCELS, WAREHOUSE}, Warehouse::REVISION))]
+#[worth(name = "storage.settle", subject = Shelf, output = u64, emits(Parcel, RestsIn), reads(Shelf::{PARCELS, WAREHOUSE}, Warehouse::REVISION))]
 pub struct Settle;
 
 worth_program! {

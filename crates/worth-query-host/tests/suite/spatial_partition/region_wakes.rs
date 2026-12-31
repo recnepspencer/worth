@@ -7,14 +7,14 @@ use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::Ability;
 use worth_query_host::{GrantTarget, ProducerStats};
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.site")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.site")]
 pub struct Site {
     name: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.crate", disclosed_with = Site)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.crate", disclosed_with = Site)]
 pub struct Crate {
     site: EntityRef<Site>,
     floor: u64,
@@ -22,37 +22,37 @@ pub struct Crate {
 }
 
 /// Counts the crates that meet the ten metres after `start`.
-#[derive(WorthSchema)]
-#[worth(entity = "yard.window", disclosed_with = Site)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.window", disclosed_with = Site)]
 pub struct Window {
     start: u64,
     site: EntityRef<Site>,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "yard.crates", on = Crate, spatial(floor; area))]
+#[worth(name = "yard.crates", on = Crate, spatial(floor; area))]
 pub struct Crates;
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.held", subject = Window, output = u64, reads(Window::{SITE, START}, Crate::SITE), probes(Crates))]
+#[worth(name = "yard.held", subject = Window, output = u64, reads(Window::{SITE, START}, Crate::SITE), probes(Crates))]
 pub struct Held;
 
 /// Reads only the count.
 #[derive(WorthProducer)]
-#[worth(producer = "yard.sign", subject = Window, output = u64, reads(Window::START), uses(Held))]
+#[worth(name = "yard.sign", subject = Window, output = u64, reads(Window::START), uses(Held))]
 pub struct Sign;
 
 /// The crates that meet this height on the first floor.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "yard.height")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "yard.height")]
 pub struct Height(u64);
-impl WorthQuestion for Height {}
-#[derive(WorthProducer)]
-#[worth(producer = "yard.report", evaluation = fresh, question = Height, probes(Crates), output = u64, reads(Crate::SITE))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.report", question = Height, probes(Crates), output = u64, reads(Crate::SITE))]
 pub struct Survey;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.move", writes(Site, Crate, Window))]
+#[worth(name = "yard.move", writes(Site, Crate, Window))]
 pub struct Move {}
 
 worth_program! {
@@ -60,7 +60,7 @@ worth_program! {
     name: "yard",
     entities: [Site, Crate, Window],
     indexes: [Crates],
-    producers: [Held, Sign, Survey],
+    producers: [Held, Sign], recipes: [Survey],
     actions: [Move],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

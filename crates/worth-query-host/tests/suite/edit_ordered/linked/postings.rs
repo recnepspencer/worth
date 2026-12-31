@@ -1,16 +1,16 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use worth_query_decl::{Ability, BoundedString, FieldShape, FieldType, WorthExtractor};
+use worth_query_decl::{lowering::FieldShape, Ability, BoundedString, FieldType, WorthExtractor};
 
-#[derive(WorthSchema)]
-#[worth(entity = "notes.memo")]
+#[derive(WorthEntity)]
+#[worth(name = "notes.memo")]
 pub struct Memo {
     pub body: BoundedString<32>,
     #[worth(sensitive)]
     pub tags: BTreeSet<i64>,
 }
 #[derive(WorthAction)]
-#[worth(action = "notes.edit", writes(Memo))]
+#[worth(name = "notes.edit", writes(Memo))]
 pub struct Edit {}
 
 pub struct Word;
@@ -41,13 +41,13 @@ type Count = Length<2>;
 type Unversioned = Length<1>;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index="notes.tags", on=Memo, each(tags))]
+#[worth(name="notes.tags", on=Memo, each(tags))]
 pub struct Tags;
 
 macro_rules! program {
     ($program:ident,$index:ident,$extract:ident) => {
         #[derive(WorthMultikeyIndex)]
-        #[worth(index="notes.body", on=Memo, postings(body), extract=$extract)]
+        #[worth(name="notes.body", on=Memo, postings(body), extract=$extract)]
         pub struct $index;
         worth_program! {
             pub struct $program;

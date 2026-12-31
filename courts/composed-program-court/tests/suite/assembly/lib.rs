@@ -3,22 +3,22 @@
 
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
 use worth_query_decl::{
-    worth_part, Disclosed, EntityRef, ProducerRefusal, WorthProducer, WorthSchema,
+    worth_part, Disclosed, EntityRef, ProducerRefusal, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     CancellationSource, Error, ExecutionBudget, PartBuilder, PinnedSnapshot, ProducerReads,
     Unproduced,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.seat", disclosed_with = Body)]
+#[derive(WorthEntity)]
+#[worth(name = "cad.seat", disclosed_with = Body)]
 pub struct Seat {
     pub body: EntityRef<Body>,
     pub bore: i64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "cad.clearance_refusal")]
+#[worth(name = "cad.clearance_refusal")]
 pub enum ClearanceRefusal {
     #[worth(say = "the body has no diameter")]
     MissingDiameter,
@@ -27,18 +27,18 @@ pub enum ClearanceRefusal {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", refusal = ClearanceRefusal, subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
+#[worth(name = "cad.clearance", refusal = ClearanceRefusal, subject = Seat, output = i64, uses(Diameter), reads(Seat::{BODY, BORE}))]
 pub struct Clearance;
 
-#[derive(WorthProducer)]
-#[worth(producer = "cad.quote", evaluation = fresh, question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.quote", question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST))]
 pub struct Quote;
 
 worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
     entities: [Seat],
-    producers: [Clearance, Quote],
+    producers: [Clearance], recipes: [Quote],
 }
 
 pub fn clearance(

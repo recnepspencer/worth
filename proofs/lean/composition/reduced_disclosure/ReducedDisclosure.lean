@@ -16,7 +16,7 @@ drop denials, disclose hidden presence or count, reveal a key or skip access.
 Rust witnesses:
   crates/worth-relational/tests/suite/relation_fold.rs::hidden_targets_convey_only_the_declared_result
   crates/worth-relational/tests/suite/relation_fold.rs::denied_node_or_line_absorbs_upward_even_through_zero_weight
-  crates/worth-query-host/tests/suite/stockroom/kits.rs::hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone
+  crates/worth-query-host/tests/suite/stockroom/kits/folded_evidence.rs::hidden_parts_and_lines_leave_the_reader_and_its_work_ledger_alone
   crates/worth-relational/tests/suite/reduced_disclosure.rs::hidden_members_change_neither_the_answer_nor_tree_access.
 -/
 import Reduction

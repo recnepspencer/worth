@@ -2,14 +2,14 @@
 use super::directory_open::{in_directory, layout_digest};
 use super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
-    worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity, EntityId,
-    IndexKind, ProgramDecl, RebacPolicy, WorthAction, WorthProgram, WorthQuery, WorthSchema,
+    lowering::IndexKind, worth_program, Action, BoundedString, BranchAuthorization, Declares,
+    Entity, EntityId, ProgramDecl, RebacPolicy, WorthAction, WorthEntity, WorthProgram, WorthQuery,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.line", unique(number), unique(sku, revision))]
+#[derive(WorthEntity)]
+#[worth(name = "orders.line", unique(number), unique(sku, revision))]
 pub struct Line {
     pub number: i64,
     pub sku: BoundedString<16>,
@@ -23,24 +23,24 @@ pub struct Line {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "orders.add", writes(Line))]
+#[worth(name = "orders.add", writes(Line))]
 pub struct Add {}
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.number", from = Line, public, require_index))]
+#[worth(name = "orders.number", from = Line, public, require_index)]
 pub struct Number {
     pub number: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.prefix", from = Line, public, require_index))]
+#[worth(name = "orders.prefix", from = Line, public, require_index)]
 pub struct Prefix {
     #[worth(cmp = "starts_with")]
     pub sku: BoundedString<16>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.exact", from = Line, public, require_index))]
+#[worth(name = "orders.exact", from = Line, public, require_index)]
 pub struct Pair {
     pub sku: BoundedString<16>,
     pub revision: i64,
@@ -168,21 +168,21 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.lookup", from = Line, public, require_index))]
+#[worth(name = "orders.lookup", from = Line, public, require_index)]
 pub struct Lookup {
     pub number: i64,
     pub sku: BoundedString<16>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.prefix", from = Line, public, require_index))]
+#[worth(name = "orders.prefix", from = Line, public, require_index)]
 pub struct RenamedLookup {
     pub number: i64,
     pub sku: BoundedString<16>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "orders.lookup", from = Line, public, require_index))]
+#[worth(name = "orders.lookup", from = Line, public, require_index)]
 pub struct RenamedPrefix {
     #[worth(cmp = "starts_with")]
     pub sku: BoundedString<16>,

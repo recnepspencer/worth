@@ -3,7 +3,6 @@
 //! closure around [`count_parts`].
 use worth_query_decl::{
     decode_admitted, encode_column, DecodeBudget, EntityId, EntityRef, NoRefusal, WorthBinaryValue,
-    WorthProducer, WorthQuestion,
 };
 use worth_query_host::{
     Confined, Demanded, DisplayProducer, Home, HomeBuilder, HomeConfig, Media, RawBytes,
@@ -13,7 +12,7 @@ use super::{Cad, Costly, Part, PartsAtX, PartsByName, TurnedDown};
 
 /// The number a question wants.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.count")]
+#[worth(name = "cad.count")]
 #[repr(u8)]
 pub enum Count {
     /// Parts on the first page by name.
@@ -45,14 +44,12 @@ pub enum Count {
 }
 
 /// `tag` tells apart questions that want the same number.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.counting")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "cad.counting")]
 pub struct Counting {
     pub count: Count,
     pub tag: u32,
 }
-
-impl WorthQuestion for Counting {}
 
 /// A question as one operand of another. A type that holds itself has no
 /// layout to fingerprint.
@@ -81,13 +78,13 @@ impl From<Count> for Counting {
 }
 
 /// How many parts the reader sees, one way or another.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.part_count", evaluation = fresh, question = Counting, output = u64, reads(Part::NAME), uses(PartCount))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.part_count", question = Counting, output = u64, reads(Part::NAME), uses(PartCount))]
 pub struct PartCount;
 
 /// The same count, asked for by a recipe that may decline.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.part_audit", evaluation = fresh, question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), uses(PartCount))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.part_audit", question = Counting, output = u64, refusal = TurnedDown, reads(Part::NAME), uses(PartCount))]
 pub struct PartAudit;
 
 pub fn count_parts(
@@ -181,8 +178,8 @@ pub fn counting_home(
 }
 
 /// What a screen shows of one part, beside the parts still pending.
-#[derive(WorthProducer)]
-#[worth(producer = "cad.screening", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::NAME))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.screening", question = EntityRef<Part>, output = u64, reads(Part::NAME))]
 pub struct Screening;
 
 impl DisplayProducer for Screening {

@@ -4,15 +4,15 @@
 //! with or without a tie-break.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, IndexDecl, IndexKind, RankOrder,
-    RebacPolicy, WorthAction, WorthIndex, WorthRow, WorthSchema,
+    lowering::IndexDecl, lowering::IndexKind, lowering::RankOrder, worth_program, BoundedString,
+    BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthIndex, WorthRow,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, Session};
 
 use super::fixture::{config, principal, text, EDITOR};
 
-#[derive(WorthSchema)]
-#[worth(entity = "tie.note")]
+#[derive(WorthEntity)]
+#[worth(name = "tie.note")]
 pub struct Note {
     pub body: BoundedString<32>,
     pub priority: i64,
@@ -51,7 +51,7 @@ impl WorthIndex for ByRelevance {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "tie.jot", writes(Note))]
+#[worth(name = "tie.jot", writes(Note))]
 pub struct Jot {}
 
 worth_program! {

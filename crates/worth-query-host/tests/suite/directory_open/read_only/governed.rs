@@ -4,13 +4,15 @@ use super::{
     HOME,
 };
 use crate::suite::fixture::{OWNER, SCOPE};
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Value, WorthRecord};
+use worth_query_decl::{
+    lowering::Value, worth_program, BranchAuthorization, RebacPolicy, WorthRecord,
+};
 use worth_query_host::{
     BranchId, BranchIntent, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, MAIN,
 };
 
 #[derive(WorthRecord)]
-#[worth(record = "workspace.creator", key(slot))]
+#[worth(name = "workspace.creator", key(slot))]
 pub struct Creator {
     pub slot: i64,
     pub principal: worth_query_decl::InlineBytes<16>,

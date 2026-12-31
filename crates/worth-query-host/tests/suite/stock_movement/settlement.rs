@@ -4,24 +4,24 @@ use super::*;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::WorthProducer;
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.stop")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.stop")]
 pub struct Stop {
     #[worth(link = Next)]
     pub next: Option<EntityRef<Stop>>,
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.next", from = Stop, to = Stop, max_out = 1, on_delete = block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.next", from = Stop, to = Stop, max_out = 1, on_delete = block)]
 pub struct Next;
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.transfer", from = Stop, to = Stop, on_delete = detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.transfer", from = Stop, to = Stop, on_delete = detach)]
 pub struct Transfer;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.route", writes(Stop, Transfer))]
+#[worth(name = "stock.route", writes(Stop, Transfer))]
 pub struct Route {}
 
 worth_program! {
@@ -235,49 +235,49 @@ fn a_transfer_returns_only_when_a_bound_link_restores_its_other_end() -> Test {
     Ok(())
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.warehouse")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.warehouse")]
 pub struct Warehouse {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.rack", disclosed_with = Warehouse, via = warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.rack", disclosed_with = Warehouse, via = warehouse)]
 pub struct Rack {
     pub warehouse: EntityRef<Warehouse>,
     pub aisle: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.order", disclosed_with = Warehouse, via = warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.order", disclosed_with = Warehouse, via = warehouse)]
 pub struct Order {
     pub warehouse: EntityRef<Warehouse>,
     #[worth(link = Assigned)]
     pub rack: EntityRef<Rack>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.assigned", from = Order, to = Rack, max_out = 1, on_delete = block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.assigned", from = Order, to = Rack, max_out = 1, on_delete = block)]
 pub struct Assigned;
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.ticket", disclosed_with = Warehouse, via = warehouse, local_key = Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.ticket", disclosed_with = Warehouse, via = warehouse, local_key = Ordinal)]
 pub struct Ticket {
     pub warehouse: EntityRef<Warehouse>,
     #[worth(link = Pick)]
     pub rack: EntityRef<Rack>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.pick", from = Ticket, to = Rack, max_out = 1, on_delete = block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.pick", from = Ticket, to = Rack, max_out = 1, on_delete = block)]
 pub struct Pick;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.place", writes(Warehouse, Order, Rack))]
+#[worth(name = "stock.place", writes(Warehouse, Order, Rack))]
 pub struct Place {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.print", subject = Order, output = u64, emits(Ticket), reads(Order::RACK, Rack::WAREHOUSE))]
+#[worth(name = "stock.print", subject = Order, output = u64, emits(Ticket), reads(Order::RACK, Rack::WAREHOUSE))]
 pub struct Print;
 
 worth_program! {

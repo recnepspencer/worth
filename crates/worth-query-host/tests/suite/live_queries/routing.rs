@@ -1,12 +1,12 @@
 use super::super::fixture::{config, principal, text, EDITOR};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
-    WorthMultikeyIndex, WorthQuery, WorthSchema,
+    WorthEntity, WorthMultikeyIndex, WorthQuery,
 };
 use worth_query_host::{Acted, Frame, Home, Pace, RamDisk, RamMedia, Run, Session};
 
-#[derive(WorthSchema)]
-#[worth(entity = "town.site")]
+#[derive(WorthEntity)]
+#[worth(name = "town.site")]
 pub struct Site {
     #[worth(merge = "additive_set")]
     tags: std::collections::BTreeSet<i64>,
@@ -15,15 +15,15 @@ pub struct Site {
     area: SpatialBox<3>,
 }
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "town.sites", on = Site, spatial(area))]
+#[worth(name = "town.sites", on = Site, spatial(area))]
 pub struct Sites;
 #[derive(WorthQuery)]
-#[worth(query = "town.named", from = Site, public)]
+#[worth(name = "town.named", from = Site, public)]
 pub struct Named {
     name: BoundedString<32>,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.between", from = Site, public)]
+#[worth(name = "town.between", from = Site, public)]
 pub struct Between {
     #[worth(on = height, cmp = ">=")]
     low: i64,
@@ -31,24 +31,24 @@ pub struct Between {
     high: i64,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.inside", from = Site, public, require_index)]
+#[worth(name = "town.inside", from = Site, public, require_index)]
 pub struct Inside {
     #[worth(overlaps)]
     area: SpatialBox<3>,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.heights", from = Site, public)]
+#[worth(name = "town.heights", from = Site, public)]
 pub struct Heights {
     #[worth(on = height, cmp = "in")]
     heights: Vec<i64>,
 }
 #[derive(WorthQuery)]
-#[worth(query = "town.tagged", from = Site, public)]
+#[worth(name = "town.tagged", from = Site, public)]
 pub struct Tagged {
     tags: std::collections::BTreeSet<i64>,
 }
 #[derive(WorthAction)]
-#[worth(action = "town.edit", writes(Site))]
+#[worth(name = "town.edit", writes(Site))]
 pub struct Edit {}
 worth_program! {
     pub struct Town;

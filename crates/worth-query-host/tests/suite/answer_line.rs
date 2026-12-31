@@ -6,7 +6,7 @@ use std::time::Duration;
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, ExactSum,
     FoldLaw, IndexProbe, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction,
-    WorthAnswer, WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    WorthAnswer, WorthEntity, WorthFold, WorthMultikeyIndex,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
@@ -15,8 +15,8 @@ use worth_query_host::{
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.part")]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.part")]
 pub struct Part {
     length: u64,
     color: u64,
@@ -26,11 +26,11 @@ pub struct Part {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "inspection.nearby", on = Part, spatial(area))]
+#[worth(name = "inspection.nearby", on = Part, spatial(area))]
 pub struct Nearby;
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.measurement", answers = Measure)]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.measurement", answers = Measure)]
 pub struct Measurement {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -39,8 +39,8 @@ pub struct Measurement {
     pub result: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.connections", answers = Links)]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.connections", answers = Links)]
 pub struct Connections {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -49,18 +49,18 @@ pub struct Connections {
     pub result: Option<u64>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.measure", question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby))]
 pub struct Measure;
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.batch")]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.batch")]
 pub struct Batch {
     count: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.batch_measurement", answers = BatchLength)]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.batch_measurement", answers = BatchLength)]
 pub struct BatchMeasurement {
     pub batch: EntityRef<Batch>,
     #[worth(evidence)]
@@ -69,24 +69,24 @@ pub struct BatchMeasurement {
     pub result: Option<u64>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "inspection.batch_length", evaluation = fresh, question = EntityRef<Batch>, output = u64, reads(Batch::COUNT), memo(Batch::COUNT), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.batch_length", question = EntityRef<Batch>, output = u64, reads(Batch::COUNT), memo(Batch::COUNT), uses(Measure))]
 pub struct BatchLength;
 
 /// Reading a relation also observes its ends, so they live apart from the
 /// part that stores the evidence.
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.station")]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.station")]
 pub struct Station {
     number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "inspection.link", from = Station, to = Station, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "inspection.link", from = Station, to = Station, acyclic)]
 pub struct Link;
 
 #[derive(WorthFold)]
-#[worth(fold = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>)]
+#[worth(name = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>)]
 pub struct Joined;
 impl FoldLaw for Joined {
     fn node(_: JoinedNode) -> ExactSum<u8> {
@@ -95,20 +95,20 @@ impl FoldLaw for Joined {
 }
 
 /// Reads every link, none of which joins a part.
-#[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.links", question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
 pub struct Links;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "inspection.edit",
+    name = "inspection.edit",
     writes(Part, Measurement, Connections, Batch, BatchMeasurement)
 )]
 pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part, Station, Measurement, Connections, Batch, BatchMeasurement], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links, BatchLength],
+    name: "inspection", entities: [Part, Station, Measurement, Connections, Batch, BatchMeasurement], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], recipes: [Measure, Links, BatchLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -335,73 +335,6 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
     verdict(&s, line)
 }
 
-#[test]
-fn persisted_lines_match_the_lean_vector() {
-    let mut seen = Vec::new();
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let foreign = s.branches().create("elsewhere").unwrap();
-    let line = ask(&s, row);
-    let asking = s.pin().unwrap().commit();
-    seen.push(verdict(&s, line));
-    edit(&s, |d| d.set(row, Part::COLOR, 1));
-    edit(&s, |d| d.set(row, Part::AREA, area(4.)));
-    seen.push(verdict(&s, line));
-    edit(&s, |d| d.set(row, Part::LENGTH, 8));
-    edit(&s, |d| d.set(row, Part::LENGTH, 7));
-    seen.push(verdict(&s, line));
-    // A fresh reader has no checked prefix for this line.
-    let reader = _home.session(principal(&_home, "reader", OWNER)).unwrap();
-    seen.push(verdict(&reader, line));
-    s.branches().switch(foreign).unwrap();
-    s.branches().cherry_pick(asking).unwrap();
-    assert_eq!(s.pin().unwrap().view(line).unwrap(), row);
-    seen.push(verdict(&s, line));
-
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let line = ask(&s, row);
-    let inserted = edit(&s, |d| d.insert_keyed(b"missing", part()));
-    assert_eq!(inserted, Row::keyed(SCOPE, b"missing"));
-    edit(&s, |d| d.delete(inserted));
-    seen.push(verdict(&s, line));
-
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let line = ask(&s, row);
-    edit(&s, |d| d.set(row, Part::AREA, area(0.)));
-    edit(&s, |d| d.set(row, Part::AREA, area(8.)));
-    seen.push(verdict(&s, line));
-    seen.extend([
-        merged(false, false),
-        merged(true, false),
-        merged(true, true),
-    ]);
-
-    let time = clock();
-    let (_home, s, row) = world(&RamDisk::new(), time.clone());
-    let line = ask(&s, row);
-    for _ in 0..3 {
-        time.advance(Duration::from_micros(1)).unwrap();
-        seen.push(verdict(&s, line));
-    }
-    let lean = include_str!("../../../../proofs/lean/composition/durable_answers/AnswerLine.lean");
-    let vector = lean
-        .split_once("def lineVector : List Nat := ")
-        .unwrap()
-        .1
-        .lines()
-        .next()
-        .unwrap();
-    let codes: Vec<_> = seen
-        .iter()
-        .map(|v| match v {
-            Current => 0,
-            Retired => 1,
-            Expired => 2,
-            ForeignLine => 3,
-        })
-        .collect();
-    assert_eq!(format!("{codes:?}"), vector, "{seen:?}");
-}
-
 fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
     grant(
         home,
@@ -421,71 +354,4 @@ fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
     .0
 }
 
-#[test]
-fn moving_scope_retires_a_whole_relation_observation() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
-    let other = movable(&home, &s);
-    let line = ask_links(&s, row);
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    assert_eq!(verdict(&s, line), Retired);
-}
-
-#[test]
-fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
-    let other = movable(&home, &s);
-    let source = s.branches().create("source").unwrap();
-    s.branches().switch(source).unwrap();
-    let line = ask_links(&s, row);
-    s.branches().switch(MAIN).unwrap();
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    let review = s.branches().review(source).unwrap();
-    s.branches()
-        .merge_branch(source, Some(review.digest()), None)
-        .unwrap();
-    assert_eq!(verdict(&s, line), Retired);
-}
-
-#[test]
-fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
-    // Independent homes start with the same cold prefix for both walks.
-    let measure = |count: u64, unrelated| {
-        let (_home, s, subject) = world(&RamDisk::new(), clock());
-        let batch = edit(&s, |d| {
-            for index in 0..count {
-                d.insert_keyed(&index.to_le_bytes(), part())?;
-            }
-            d.insert(Batch { count })
-        });
-        let line = s
-            .act::<Edit, _>(Run::Fresh, batch.id(), None, |d| {
-                Ok(d.ask::<BatchMeasurement>(batch)?.row())
-            })
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
-        if unrelated {
-            edit(&s, |d| d.set(subject, Part::COLOR, 3));
-        }
-        let (cost, _) = s
-            .compute_job(
-                budget(1_000_000, 1 << 24),
-                CancellationSource::new().token(),
-            )
-            .unwrap()
-            .run(|ctx| {
-                assert!(matches!(ctx.snapshot().standing_with(line, ctx.work())?,
-                    Some(Standing::Current(answer)) if *answer.value() == count * 7));
-                Ok(ctx.work().ledger().work_units())
-            })
-            .unwrap();
-        let last = Row::keyed(SCOPE, &(count - 1).to_le_bytes());
-        edit(&s, |d| d.set(last, Part::LENGTH, 8));
-        assert_eq!(verdict(&s, line), Retired);
-        cost
-    };
-    let cost = |count| measure(count, true) - measure(count, false);
-    let single = cost(1);
-    assert!(single > 1);
-    assert_eq!(single, cost(50));
-}
+mod history_changes;

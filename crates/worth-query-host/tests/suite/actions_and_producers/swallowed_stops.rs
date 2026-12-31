@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, BranchId, ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session,
@@ -15,25 +15,25 @@ use worth_query_host::{
 
 use crate::suite::fixture::{budget, config, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bay")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bay")]
 pub struct Bay {
     pub pallets: u64,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "stock.uncounted")]
+#[worth(name = "stock.uncounted")]
 pub enum Uncounted {
     #[worth(say = "nobody counted")]
     NobodyCounted,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.count", refusal = Uncounted, subject = Bay, output = u64, reads(Bay::PALLETS))]
+#[worth(name = "stock.count", refusal = Uncounted, subject = Bay, output = u64, reads(Bay::PALLETS))]
 pub struct Count;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.move", writes(Bay))]
+#[worth(name = "stock.move", writes(Bay))]
 pub struct Move {}
 
 worth_program! {

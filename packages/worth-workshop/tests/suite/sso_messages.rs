@@ -6,7 +6,7 @@ use worth_query_host::RawBytes;
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.ceremony_challenge")]
+#[worth(name = "worth.sso.ceremony_challenge")]
 pub struct CeremonyChallenge {
     pub challenge: [u8; 32],
     pub rp_id: BoundedString<253>,
@@ -15,7 +15,7 @@ pub struct CeremonyChallenge {
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.browser_session")]
+#[worth(name = "worth.sso.browser_session")]
 pub struct BrowserSession {
     pub principal_key: RawBytes,
     pub access_token: BoundedString<8192>,
@@ -24,7 +24,7 @@ pub struct BrowserSession {
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.new_passkey")]
+#[worth(name = "worth.sso.new_passkey")]
 pub struct NewPasskey {
     pub attestation_object: RawBytes,
     pub client_data_json: RawBytes,
@@ -32,7 +32,7 @@ pub struct NewPasskey {
 
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.recovery_redeem")]
+#[worth(name = "worth.sso.recovery_redeem")]
 pub struct RecoveryRedeem {
     pub code: BoundedString<64>,
 }

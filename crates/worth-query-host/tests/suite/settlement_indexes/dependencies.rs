@@ -1,19 +1,19 @@
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.length", subject = Track, output=u64, reads(Track::SUPPORT))]
+#[worth(name="calendar.length", subject = Track, output=u64, reads(Track::SUPPORT))]
 pub struct Length;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.allocate", subject = Track, output=u64, uses(Length), emits(Span), reads(Track::SUPPORT))]
+#[worth(name="calendar.allocate", subject = Track, output=u64, uses(Length), emits(Span), reads(Track::SUPPORT))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
+#[worth(name="calendar.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 
 #[derive(WorthAction)]
-#[worth(action = "calendar.change", writes(Track))]
+#[worth(name = "calendar.change", writes(Track))]
 pub struct Change {}
 
 worth_program! {
@@ -81,23 +81,23 @@ fn scalar_feeds_an_unranked_writer_before_the_index_is_read() {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "authored.booking_starts", on = Booking, ordered(start))]
+#[worth(name = "authored.booking_starts", on = Booking, ordered(start))]
 pub struct BookingStarts;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.length", subject = Booking, output=u64, reads(Booking::{END, START}))]
+#[worth(name="authored.length", subject = Booking, output=u64, reads(Booking::{END, START}))]
 pub struct BookingLength;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.allocate", subject = Booking, output=u64, uses(BookingLength), emits(Span), reads(Booking::START))]
+#[worth(name="authored.allocate", subject = Booking, output=u64, uses(BookingLength), emits(Span), reads(Booking::START))]
 pub struct AllocateFromBooking;
 
 #[derive(WorthProducer)]
-#[worth(producer="authored.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
+#[worth(name="authored.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct CountSpans;
 
 #[derive(WorthAction)]
-#[worth(action = "authored.change", writes(Track, Booking))]
+#[worth(name = "authored.change", writes(Track, Booking))]
 pub struct ChangeAuthored {}
 
 worth_program! {

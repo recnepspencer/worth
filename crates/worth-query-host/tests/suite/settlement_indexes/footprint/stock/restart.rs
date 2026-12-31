@@ -3,24 +3,24 @@
 //! already projected extent. Only X's new extent bridges the sentinels.
 use super::*;
 
-#[derive(WorthSchema)]
-#[worth(entity="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Chip {
     pub track: EntityRef<Track>,
     pub area: SpatialBox<2>,
 }
 #[derive(WorthMultikeyIndex)]
-#[worth(index="shop.chips",on=Chip,spatial(area))]
+#[worth(name="shop.chips",on=Chip,spatial(area))]
 pub struct Chips;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.plan", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}))]
+#[worth(name="shop.plan", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}))]
 pub struct Plan;
 #[derive(WorthProducer)]
-#[worth(producer="shop.shape", subject = Booking, output=i64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Plan, uses_earlier(Finish), reads(Booking::{START, TRACK}, Span::TRACK), probes_earlier(Areas))]
+#[worth(name="shop.shape", subject = Booking, output=i64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Plan, uses_earlier(Finish), reads(Booking::{START, TRACK}, Span::TRACK), probes_earlier(Areas))]
 pub struct Shape;
 #[derive(WorthProducer)]
-#[worth(producer="shop.finish", subject = Booking, output=u64, emits(Chip), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Shape, reads(Booking::{END, TRACK}, Chip::TRACK), probes_earlier(Chips), uses(Shape))]
+#[worth(name="shop.finish", subject = Booking, output=u64, emits(Chip), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Shape, reads(Booking::{END, TRACK}, Chip::TRACK), probes_earlier(Chips), uses(Shape))]
 pub struct Finish;
 
 worth_program! {

@@ -4,32 +4,33 @@
 //! branch protection by name and prefix.
 
 use worth_query_decl::{
-    worth_program, Ability, AuthChallengePolicy, BoundedString, BranchAuthorization, BranchPattern,
-    BranchProtection, EffectPosture, EntityRef, Error, ProgramDecl, ProgramParts, RebacPolicy,
-    RelationDecl, Reproducibility, Timestamp, WorthAbilities, WorthAction, WorthBranch,
-    WorthEntity, WorthProducer, WorthProgram, WorthRelation, WorthSchema,
+    lowering::BranchPattern, lowering::ProgramParts, lowering::RelationDecl,
+    lowering::Reproducibility, worth_program, Ability, AuthChallengePolicy, BoundedString,
+    BranchAuthorization, BranchProtection, EffectPosture, EntityRef, Error, ProgramDecl,
+    RebacPolicy, Timestamp, WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthProducer,
+    WorthProgram, WorthRelation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "review.abilities")]
+#[worth(name = "review.abilities")]
 pub enum ReviewAbility {
     Score,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "review.person", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "review.person", scope = home)]
 pub struct Person {
     pub name: BoundedString<64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "review.paper")]
+#[derive(WorthEntity)]
+#[worth(name = "review.paper")]
 pub struct Paper {
     pub title: BoundedString<128>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "review.authored", from = Paper, to = Person, cross_context,
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "review.authored", from = Paper, to = Person, cross_context,
         deny_on(Approve, ReviewAbility::Score))]
 pub struct Authored {
     pub since: Timestamp,
@@ -37,34 +38,34 @@ pub struct Authored {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "review.pay_honorarium", writes(Paper), effect = external,
+#[worth(name = "review.pay_honorarium", writes(Paper), effect = external,
         fresh_auth(max_age_secs = 300, single_use))]
 pub struct PayHonorarium {
     pub paper: EntityRef<Paper>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "review.retitle", writes(Paper), effect = pure)]
+#[worth(name = "review.retitle", writes(Paper), effect = pure)]
 pub struct Retitle {
     pub paper: EntityRef<Paper>,
     pub title: BoundedString<128>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "review.exchange_rate", evaluation = fresh, output = u64, reproducibility = observational, reads(Paper::TITLE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "review.exchange_rate", question = worth_query_decl::EntityRef<Paper>, output = u64, reproducibility = observational, reads(Paper::TITLE))]
 pub struct ExchangeRate;
 
-#[derive(WorthProducer)]
-#[worth(producer = "review.sample", evaluation = fresh, output = u64, question = worth_query_decl::EntityRef<Paper>, require_fresh_occurrence, reads(Paper::TITLE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "review.sample", output = u64, question = worth_query_decl::EntityRef<Paper>, require_fresh_occurrence, reads(Paper::TITLE))]
 pub struct Sample;
 
-#[derive(WorthProducer)]
-#[worth(producer = "review.count", evaluation = fresh, output = u64, reads(Paper::TITLE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "review.count", question = worth_query_decl::EntityRef<Paper>, output = u64, reads(Paper::TITLE))]
 pub struct Count;
 
 #[derive(WorthBranch)]
 #[worth(
-    branch = "main",
+    name = "main",
     forbid_direct_writes,
     forbid_delete,
     require_distinct_approver
@@ -87,7 +88,7 @@ pub struct SharedControl;
 worth_program! {
     pub struct Review;
     name: "review.board", entities: [Person, Paper], relations: [Authored],
-    actions: [PayHonorarium, Retitle], producers: [ExchangeRate, Sample, Count],
+    actions: [PayHonorarium, Retitle], recipes: [ExchangeRate, Sample, Count],
     abilities: [ReviewAbility], branches: [Main, Control, SharedControl],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

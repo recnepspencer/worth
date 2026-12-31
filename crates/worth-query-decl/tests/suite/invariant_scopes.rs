@@ -3,19 +3,19 @@
 
 use super::no_lookups;
 use worth_query_decl::{
-    BoundedString, ChangedKey, ChangedRow, EntityId, EntityRef, Error, InvariantScope, RuleDecl,
-    Scope, ScopeKey, ScopeRows, StoredRow, Value, ValueError, Violation, WorthEntity,
-    WorthInvariant, WorthSchema,
+    lowering::ChangedRow, lowering::InvariantScope, lowering::StoredRow, lowering::Value,
+    BoundedString, ChangedKey, EntityId, EntityRef, Error, RuleDecl, Scope, ScopeKey, ScopeRows,
+    ValueError, Violation, WorthEntity, WorthInvariant,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.bay")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.bay")]
 pub struct Bay {
     pub code: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.slot", owned_by = Bay, key = position)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.slot", owned_by = Bay, key = position)]
 pub struct Slot {
     pub position: u32,
     pub load: u32,

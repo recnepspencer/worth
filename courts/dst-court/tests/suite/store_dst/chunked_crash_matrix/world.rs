@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthSchema,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Media,
@@ -20,25 +20,25 @@ pub const SLICE: usize = 4 * MIB;
 /// The longest label a row holds in place: one byte more leaves the row.
 pub const IN_PLACE: usize = 16 * 1024 - 1;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "crash.plate")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "crash.plate")]
 pub struct Plate {
     pub label: BoundedString<{ 16 * 1024 }>,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "crash.solid")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "crash.solid")]
 pub struct Solid {
     pub name: BoundedString<64>,
     pub shell: InlineBytes<{ 32 << 20 }>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "crash.edit", writes(Plate, Solid))]
+#[worth(name = "crash.edit", writes(Plate, Solid))]
 pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "crash.operations")]
+#[worth(name = "crash.operations")]
 pub enum Operations {
     Replicate,
 }

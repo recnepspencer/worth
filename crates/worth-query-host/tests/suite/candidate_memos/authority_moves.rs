@@ -6,8 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthRelation,
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
@@ -19,34 +19,34 @@ use super::super::one_job::{AskOnce, SaveOnce};
 use super::super::posture_isolation::{drive_in, refile};
 use super::counted_drive;
 
-#[derive(WorthSchema)]
-#[worth(entity = "paper.shelf")]
+#[derive(WorthEntity)]
+#[worth(name = "paper.shelf")]
 pub struct Shelf {
     pub row: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "paper.paper")]
+#[derive(WorthEntity)]
+#[worth(name = "paper.paper")]
 pub struct Paper {
     pub pages: i64,
 }
 
 /// A grant on the shelf covers the papers it holds.
-#[derive(WorthSchema)]
-#[worth(relation = "paper.shelved", from = Paper, to = Shelf)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "paper.shelved", from = Paper, to = Shelf)]
 pub struct Shelved;
 
 /// A citation decides nobody's access.
-#[derive(WorthSchema)]
-#[worth(relation = "paper.cites", from = Paper, to = Paper)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "paper.cites", from = Paper, to = Paper)]
 pub struct Cites;
 
-#[derive(WorthProducer)]
-#[worth(producer = "paper.citations", evaluation = fresh, question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "paper.citations", question = EntityRef<Paper>, output = u64, reads(Paper::PAGES), outgoing(Cites))]
 pub struct Citations;
 
 #[derive(WorthAction)]
-#[worth(action = "paper.edit", writes(Shelf, Paper, Shelved, Cites))]
+#[worth(name = "paper.edit", writes(Shelf, Paper, Shelved, Cites))]
 pub struct PaperEdit {}
 
 worth_program! {
@@ -55,7 +55,7 @@ worth_program! {
     entities: [Shelf, Paper],
     relations: [Shelved, Cites],
     actions: [PaperEdit],
-    producers: [Citations],
+    recipes: [Citations],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(Shelved::RELATION.kind())
     ),

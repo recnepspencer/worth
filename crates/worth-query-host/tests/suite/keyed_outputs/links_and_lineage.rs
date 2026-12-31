@@ -13,22 +13,22 @@ use worth_query_decl::{
 };
 use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shipping.account")]
+#[derive(WorthEntity)]
+#[worth(name = "shipping.account")]
 pub struct Account {
     pub code: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="shipping.order", disclosed_with=Account)]
+#[derive(WorthEntity)]
+#[worth(name="shipping.order", disclosed_with=Account)]
 pub struct Order {
     pub account: EntityRef<Account>,
     pub mode: u64,
     pub price: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shipping.package", disclosed_with=Account, via=account, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "shipping.package", disclosed_with=Account, via=account, local_key=PlanKey)]
 pub struct Package {
     pub part: u64,
     pub price: u64,
@@ -36,81 +36,81 @@ pub struct Package {
     pub account: worth_query_decl::EntityRef<Account>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shipping.manifest")]
+#[derive(WorthEntity)]
+#[worth(name = "shipping.manifest")]
 pub struct Manifest {
     pub revision: u64,
     #[worth(weak_ref = "manifest remembers a retired package")]
     pub item: Option<EntityRef<Package>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="shipping.next",from=Package,to=Package)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="shipping.next",from=Package,to=Package)]
 pub struct Next;
 
-#[derive(WorthSchema)]
-#[worth(relation="shipping.contains",from=Order,to=Package)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="shipping.contains",from=Order,to=Package)]
 pub struct Contains;
 
-#[derive(WorthSchema)]
-#[worth(relation="shipping.destination",from=Package,to=Order)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="shipping.destination",from=Package,to=Order)]
 pub struct Destination;
 
-#[derive(WorthSchema)]
-#[worth(relation="shipping.bill_to",from=Package,to=Account)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="shipping.bill_to",from=Package,to=Account)]
 pub struct BillTo;
 
-#[derive(WorthSchema)]
-#[worth(relation="shipping.note",from=Manifest,to=Package,on_delete=detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="shipping.note",from=Manifest,to=Package,on_delete=detach)]
 pub struct Note;
 
-#[derive(WorthSchema)]
-#[worth(relation="shipping.reserved",from=Manifest,to=Package)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="shipping.reserved",from=Manifest,to=Package)]
 pub struct Reserved;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "shipping.roles")]
+#[worth(name = "shipping.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace="shipping.side",role=Role)]
+#[worth(name="shipping.side",role=Role)]
 pub struct Side {
     index: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme="shipping.names",entity=Package,role=Role,split(Side=Side))]
+#[worth(name="shipping.names",entity=Package,role=Role,split(Side=Side))]
 pub struct Names;
 
 #[derive(WorthQuery)]
-#[worth(query="shipping.packages",from=Package,public,order_by(part))]
+#[worth(name="shipping.packages",from=Package,public,order_by(part))]
 pub struct Packages;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "shipping.unpacked")]
+#[worth(name = "shipping.unpacked")]
 pub enum Unpacked {
     #[worth(say = "split requires a whole shipment")]
     PartialShipment,
 }
 
 #[derive(WorthProducer)]
-#[worth(names(Names), producer="shipping.pack", refusal = Unpacked, subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
+#[worth(names(Names), name="shipping.pack", refusal = Unpacked, subject = Order, output=u64, departing(Package::PART, Package::PRICE), emits(Package,Next,Contains,Destination,BillTo), reads(Order::{ACCOUNT, MODE, PRICE}))]
 pub struct Pack;
 
 #[derive(WorthProducer)]
-#[worth(producer="shipping.contents", subject = Package, output=Vec<u8>, reads(Package::PART))]
+#[worth(name="shipping.contents", subject = Package, output=Vec<u8>, reads(Package::PART))]
 pub struct Contents;
 
 #[derive(WorthProducer)]
-#[worth(producer = "shipping.total", subject = Order, output = u64, reads(Order::MODE, Package::PRICE), outgoing(Contains))]
+#[worth(name = "shipping.total", subject = Order, output = u64, reads(Order::MODE, Package::PRICE), outgoing(Contains))]
 pub struct Total;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "shipping.edit",
+    name = "shipping.edit",
     writes(Account, Order, Manifest, Note, Reserved)
 )]
 pub struct Ship {}
@@ -126,25 +126,25 @@ worth_program! {
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key = "shipping.order_birth", version = 1)]
+#[worth(name = "shipping.order_birth", version = 1)]
 struct OrderBirth {
     order: EntityRef<Order>,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key = "shipping.pattern", version = 1)]
+#[worth(name = "shipping.pattern", version = 1)]
 struct Pattern {
     source: OrderBirth,
     slot: u64,
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key = "shipping.mirror", version = 1)]
+#[worth(name = "shipping.mirror", version = 1)]
 struct Mirror {
     source: Pattern,
     slot: u64,
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key = "shipping.blend", version = 1)]
+#[worth(name = "shipping.blend", version = 1)]
 struct Blend {
     source: Mirror,
     slot: u64,
@@ -358,81 +358,4 @@ fn failed_batches_and_strong_links_roll_back_while_weak_links_detach() {
     assert!(!s.pin().unwrap().edge::<Note>(w.manifest, id).unwrap());
 }
 
-#[test]
-fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
-    let w = setup(&RamDisk::new());
-    let who = principal(&w.home, "viewer", VIEWER);
-    let viewer = w.home.session(who).unwrap();
-    let id = packages(&viewer)[0];
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
-        d.relate::<Note>(w.manifest, id)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    let shown = viewer.pin().unwrap();
-    assert!(shown.edge::<Note>(w.manifest, id).unwrap());
-    let name = shown.name_of(id.id()).unwrap().unwrap();
-    assert_eq!(
-        shown.produced::<Contents>(id).unwrap().unwrap().len(),
-        100_000
-    );
-    let gov = w.home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"deny"),
-        who,
-        Rights::of(VIEWER),
-        GrantTarget::Entity(w.owner.id()),
-    ))
-    .unwrap();
-    let hidden = viewer.pin().unwrap();
-    assert!(!hidden.exists(w.order).unwrap());
-    assert!(!hidden.exists(id).unwrap());
-    assert!(hidden.exists(w.manifest).unwrap());
-    assert!(!hidden.edge::<Note>(w.manifest, id).unwrap());
-    assert_eq!(
-        hidden
-            .neighbors::<Note>(w.manifest, 5)
-            .unwrap()
-            .rows()
-            .count(),
-        0
-    );
-    assert!(hidden.get(id).unwrap().is_none());
-    assert!(packages(&viewer).is_empty());
-    assert!(!hidden.edge::<Contains>(w.order, id).unwrap());
-    assert!(hidden.name_of(id.id()).unwrap().is_none());
-    assert!(hidden.resolve_name(name, NameSelection::Exact).is_err());
-    assert!(
-        matches!(hidden.produced::<Contents>(id),Err(Error::NotFound(missing)) if missing==id.id())
-    );
-    w.mode(2).unwrap();
-    let now = viewer.pin().unwrap();
-    assert!(now.diff_from(&hidden).unwrap().is_empty());
-    assert!(now.resolve_name(name, NameSelection::Exact).is_err());
-    assert!(packages(&viewer).is_empty());
-}
-
-#[test]
-fn recursive_origin_survives_suppression_but_a_replaced_order_has_a_new_life() {
-    let w = setup(&RamDisk::new());
-    let first = packages(&w.s)[0];
-    let name = w.s.pin().unwrap().name_of(first.id()).unwrap().unwrap();
-    w.mode(0).unwrap();
-    assert!(packages(&w.s).is_empty());
-    w.mode(1).unwrap();
-    assert_eq!(packages(&w.s), [first]);
-    assert_eq!(w.s.pin().unwrap().name_of(first.id()).unwrap(), Some(name));
-    w.s.act::<Ship, _>(Run::Fresh, w.s.principal(), None, |d| {
-        d.delete(w.order)?;
-        d.insert(Order {
-            account: w.owner,
-            mode: 1,
-            price: 50,
-        })
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    let next = packages(&w.s)[0];
-    assert_ne!(next, first);
-    assert_ne!(w.s.pin().unwrap().name_of(next.id()).unwrap(), Some(name));
-}
+mod origin_changes;

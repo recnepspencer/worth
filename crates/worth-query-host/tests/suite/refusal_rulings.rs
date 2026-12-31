@@ -83,7 +83,7 @@ every_variant! {
     Error::ContestedKey { .. } => Error::ContestedKey { row:"r",subject:SUBJECT },
     Error::ProducerOrder {..} => Error::ProducerOrder {problem:worth_relational::OrderProblem::Cycle,path:Box::new([])},
     Error::ProducerDefect { .. } => Error::ProducerDefect { producer: "p", subject: SUBJECT, defect: worth_query_host::ProducerDefect::Codec },
-    Error::DerivedField { .. } => Error::DerivedField { row: "r", field: "f", cause: worth_query_decl::FormulaCause::Overflow },
+    Error::DerivedField { .. } => Error::DerivedField { row: "r", field: "f", cause: worth_query_decl::lowering::FormulaCause::Overflow },
     Error::IdempotencyUnknown { .. } => Error::IdempotencyUnknown { reason: IdempotencyUnknownReason::RetentionExpired },
     Error::Formula { .. } => Error::Formula { entity: "e", field: "f", span: None, reason: "r".into() },
     Error::OutsideFootprint { .. } => Error::OutsideFootprint { reading: "r", row: "w" },

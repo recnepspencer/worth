@@ -15,20 +15,20 @@ use worth_query_host::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "assembly.roles")]
+#[worth(name = "assembly.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "assembly.ordinal", role = Role)]
+#[worth(name = "assembly.ordinal", role = Role)]
 pub struct Ordinal {
     index: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "assembly.names", entity = Occurrence, role = Role, split(Side = Ordinal))]
+#[worth(name = "assembly.names", entity = Occurrence, role = Role, split(Side = Ordinal))]
 pub struct Names;
 
 type Part = EntityRef<Occurrence>;

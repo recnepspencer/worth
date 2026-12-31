@@ -6,10 +6,11 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, ElementKeys, EntityDecl, Error,
-    ExtractorDecl, IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder,
-    RebacPolicy, RowScope, SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity,
-    WorthExtractor, WorthRow, WorthSchema,
+    lowering::ElementKeys, lowering::EntityDecl, lowering::ExtractorDecl, lowering::IndexDecl,
+    lowering::IndexKind, lowering::ProgramParts, lowering::RankOrder, lowering::RowScope,
+    lowering::UniqueDecl, lowering::Value, worth_program, BlobField, BoundedString,
+    BranchAuthorization, Error, InlineBytes, ProgramDecl, RebacPolicy, SpatialBox,
+    WorthBinaryValue, WorthEntity, WorthExtractor, WorthRow,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -44,13 +45,13 @@ impl WorthExtractor for Words {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "grep.source")]
+#[worth(name = "grep.source")]
 pub struct Source {
     pub lines: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "grep.file")]
+#[derive(WorthEntity)]
+#[worth(name = "grep.file")]
 pub struct File {
     #[worth(index(ordered, unique))]
     pub path: BoundedString<256>,
@@ -69,8 +70,8 @@ pub struct File {
     pub region: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "grep.snippet")]
+#[derive(WorthEntity)]
+#[worth(name = "grep.snippet")]
 pub struct Snippet {
     pub id: u64,
     #[worth(index(multikey = Trigrams))]
@@ -303,8 +304,8 @@ fn computed_indexes_refuse_extractors_without_a_persisted_name() {
     assert_eq!(refusal(&entities.indexes(RANKED)), expected);
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "grep.digest")]
+#[derive(WorthEntity)]
+#[worth(name = "grep.digest")]
 pub struct Digest {
     #[worth(index(multikey = Trigrams))]
     pub raw: InlineBytes<32>,
@@ -315,7 +316,8 @@ fn postings_refuse_extractor_output_outside_the_declared_key_type() {
     struct Counts;
     impl WorthExtractor for Counts {
         const NAME: &'static str = "counts";
-        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
+        const KEY: worth_query_decl::lowering::FieldShape =
+            <i64 as worth_query_decl::FieldType>::SHAPE;
         fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
             Ok(vec![if content.is_empty() {
                 Value::Int(0)
@@ -332,18 +334,18 @@ fn postings_refuse_extractor_output_outside_the_declared_key_type() {
     ));
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.first")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.first")]
 pub struct First {
     pub n: i64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.last")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.last")]
 pub struct Last {
     pub n: i64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.span")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.span")]
 pub struct Span {
     #[worth(index(interval = end))]
     #[worth(weak_ref = "recorded start of the interval")]
@@ -358,8 +360,8 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.window")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.window")]
 pub struct Window {
     #[worth(index(interval = end))]
     pub start: i64,

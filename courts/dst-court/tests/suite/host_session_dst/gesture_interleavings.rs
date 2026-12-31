@@ -7,8 +7,8 @@ use dst_court::{Matrix, Rng};
 use std::sync::{mpsc, Arc};
 use std::time::Duration;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp, Value,
-    WorthAction, WorthBinaryValue, WorthRecord, WorthSchema,
+    lowering::Value, worth_program, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthRecord,
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, DriverOutcome, Error, Grant, GrantTarget, Home, HomeConfig,
@@ -16,25 +16,25 @@ use worth_query_host::{
     WorthEffect, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "dst.agent", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "dst.agent", principal)]
 pub struct Agent {
     pub number: i64,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "dst.progress", key(slot))]
+#[worth(name = "dst.progress", key(slot))]
 pub struct Progress {
     pub slot: i64,
     pub value: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "dst.change", writes(Agent, Ledger, Progress))]
+#[worth(name = "dst.change", writes(Agent, Ledger, Progress))]
 pub struct Change {}
 
 #[derive(WorthAction)]
-#[worth(action = "dst.publish", writes(Ledger), effect = external)]
+#[worth(name = "dst.publish", writes(Ledger), effect = external)]
 pub struct Publish {}
 
 worth_program! {
@@ -49,7 +49,7 @@ worth_program! {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "dst.message")]
+#[worth(name = "dst.message")]
 pub struct Message {
     id: u64,
 }

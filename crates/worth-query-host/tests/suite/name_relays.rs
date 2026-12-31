@@ -14,37 +14,37 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, EntityName, Error, Home, NameInput, NamePlan, NameSelection, NamingBatch, ProducerReads,
     ProducerStop, RamDisk, RamMedia, ResolvedName, Run,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.line")]
+#[derive(WorthEntity)]
+#[worth(name = "relay.line")]
 pub struct Line {
     pub dropped: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.runner", disclosed_with = Line)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.runner", disclosed_with = Line)]
 pub struct Runner {
     pub line: EntityRef<Line>,
     pub leg: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.baton", disclosed_with = Line, via=line, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.baton", disclosed_with = Line, via=line, local_key=Ordinal)]
 pub struct Baton {
     pub line: EntityRef<Line>,
     pub leg: u64,
 }
 
 /// Raised for every runner a stage before any baton is carried.
-#[derive(WorthSchema)]
-#[worth(entity = "relay.flag", disclosed_with = Line, via=line, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.flag", disclosed_with = Line, via=line, local_key=Ordinal)]
 pub struct Flag {
     pub line: EntityRef<Line>,
     pub leg: u64,
@@ -52,37 +52,37 @@ pub struct Flag {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "relay.roles")]
+#[worth(name = "relay.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "relay.batons", entity = Baton, role = Role)]
+#[worth(name = "relay.batons", entity = Baton, role = Role)]
 pub struct BatonNames;
 
 #[derive(WorthQuery)]
-#[worth(query = "relay.all_batons", from = Baton, public, order_by(leg))]
+#[worth(name = "relay.all_batons", from = Baton, public, order_by(leg))]
 pub struct Batons;
 
 #[derive(WorthQuery)]
-#[worth(query = "relay.all_flags", from = Flag, public, order_by(leg))]
+#[worth(name = "relay.all_flags", from = Flag, public, order_by(leg))]
 pub struct Flags;
 
 /// Writes the runner's flag from the line, or from the previous runner's
 /// name in a relay through the flags, naming nothing.
 #[derive(WorthProducer)]
-#[worth(names(BatonNames), producer = "relay.signal", subject = Runner, output = u64, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}), reads_earlier(Baton::LINE))]
+#[worth(names(BatonNames), name = "relay.signal", subject = Runner, output = u64, emits(Flag), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}), reads_earlier(Baton::LINE))]
 pub struct Signal;
 
 /// Carries the leg's baton, named while the previous leg's name lives.
 #[derive(WorthProducer)]
-#[worth(names(BatonNames), producer = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
+#[worth(names(BatonNames), name = "relay.carry", subject = Runner, output = u64, emits(Baton), rank = Runner::LEG, owner = Runner::LINE, reads(Line::DROPPED, Runner::{LEG, LINE}, Baton::LINE, Flag::RAISED))]
 pub struct Carry;
 
 #[derive(WorthAction)]
-#[worth(action = "relay.drop", writes(Line, Runner))]
+#[worth(name = "relay.drop", writes(Line, Runner))]
 pub struct Drop {}
 
 worth_program! {
@@ -114,7 +114,7 @@ fn leg_of(names: &Names, leg: u64) -> (Option<EntityName>, Option<EntityRef<Flag
 }
 
 fn retired(
-    r: &mut ProducerReads<'_, impl worth_query_decl::ReadsNames<BatonNames>>,
+    r: &mut ProducerReads<'_, impl worth_query_decl::lowering::ReadsNames<BatonNames>>,
     name: EntityName,
 ) -> Result<bool, ProducerStop> {
     let resolved = r.resolve_name::<BatonNames>(name, NameSelection::Exact)?;

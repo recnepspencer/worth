@@ -7,43 +7,43 @@ mod ranked_identity;
 use super::fixture::{config, principal, EDITOR, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
 use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "mail.box")]
+#[derive(WorthEntity)]
+#[worth(name = "mail.box")]
 pub struct Mailbox {
     pub label: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "mail.message", disclosed_with = Mailbox)]
+#[derive(WorthEntity)]
+#[worth(name = "mail.message", disclosed_with = Mailbox)]
 pub struct Message {
     pub mailbox: EntityRef<Mailbox>,
     #[worth(sensitive)]
     pub size: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "mail.link", from = Message, to = Message)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "mail.link", from = Message, to = Message)]
 pub struct Link;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.body", subject = Message, output = Vec<u8>, reads(Message::SIZE))]
+#[worth(name = "mail.body", subject = Message, output = Vec<u8>, reads(Message::SIZE))]
 pub struct Body;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.total", subject = Message, output = u64, reads(Message::SIZE), outgoing(Link), uses(Body))]
+#[worth(name = "mail.total", subject = Message, output = u64, reads(Message::SIZE), outgoing(Link), uses(Body))]
 pub struct Total;
 
 #[derive(WorthProducer)]
-#[worth(producer = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
+#[worth(name = "mail.references", subject = Message, output = u64, reads(Message::SIZE), incoming(Link))]
 pub struct References;
 
 #[derive(WorthAction)]
-#[worth(action = "mail.edit", writes(Mailbox, Message, Link))]
+#[worth(name = "mail.edit", writes(Mailbox, Message, Link))]
 pub struct Edit {}
 
 worth_program! {
@@ -52,7 +52,7 @@ worth_program! {
     entities: [Mailbox, Message],
     relations: [Link],
     actions: [Edit],
-    producers: [Body, Total, References, Probe],
+    producers: [Body, Total, References], recipes: [Probe],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -212,6 +212,6 @@ fn a_new_row_disclosed_with_its_scope_leaves_other_readings_cached() {
     }
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "mail.probe", evaluation = fresh, question = EntityRef<Message>, output = u64, reads(Message::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mail.probe", question = EntityRef<Message>, output = u64, reads(Message::SIZE))]
 pub struct Probe;

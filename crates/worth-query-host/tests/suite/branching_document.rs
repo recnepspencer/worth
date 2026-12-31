@@ -6,21 +6,21 @@ use super::fixture::{config, entrant, principal, OWNER};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
-    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole, WorthNamingScheme,
-    WorthProducer, WorthSchema,
+    lowering::Value, worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy,
+    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole,
+    WorthNamingScheme, WorthProducer,
 };
 use worth_query_host::SnapshotRead;
 use worth_query_host::{Acted, Home, NamePlan, RamDisk, RamMedia, Run, Session, MAIN};
 
-#[derive(WorthSchema)]
-#[worth(entity = "document")]
+#[derive(WorthEntity)]
+#[worth(name = "document")]
 pub struct Document {
     pub edition: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="document.edit", disclosed_with=Document)]
+#[derive(WorthEntity)]
+#[worth(name="document.edit", disclosed_with=Document)]
 pub struct Edit {
     pub document: EntityRef<Document>,
     pub position: u64,
@@ -32,12 +32,12 @@ pub struct Edit {
     pub start: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="document.depends_on",from=Edit,to=Edit,acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="document.depends_on",from=Edit,to=Edit,acyclic)]
 pub struct DependsOn;
 
-#[derive(WorthSchema)]
-#[worth(entity="document.span",disclosed_with=Document, via=document, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="document.span",disclosed_with=Document, via=document, local_key=Ordinal)]
 pub struct Span {
     pub document: EntityRef<Document>,
     pub start: i64,
@@ -47,34 +47,34 @@ pub struct Span {
     pub tags: std::collections::BTreeSet<u64>,
 }
 #[derive(WorthManagedIndex)]
-#[worth(index="document.windows",on=Span,interval(start,end))]
+#[worth(name="document.windows",on=Span,interval(start,end))]
 pub struct Windows;
 #[derive(WorthManagedIndex)]
-#[worth(index="document.starts",on=Span,ordered(start))]
+#[worth(name="document.starts",on=Span,ordered(start))]
 pub struct Starts;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="document.areas",on=Span,spatial(area))]
+#[worth(name="document.areas",on=Span,spatial(area))]
 pub struct Areas;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="document.weighted_areas",on=Span,spatial(weight; area))]
+#[worth(name="document.weighted_areas",on=Span,spatial(weight; area))]
 pub struct WeightedAreas;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="document.tags",on=Span,each(tags))]
+#[worth(name="document.tags",on=Span,each(tags))]
 pub struct Tags;
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "document.roles")]
+#[worth(name = "document.roles")]
 #[repr(u16)]
 pub enum Role {
     Text = 1,
 }
 #[derive(WorthNamingScheme)]
-#[worth(scheme="document.names",entity=Span,role=Role)]
+#[worth(name="document.names",entity=Span,role=Role)]
 pub struct Names;
 #[derive(WorthProducer)]
-#[worth(names(Names), producer="document.transform", subject = Edit, output=u64, emits(Span), rank=Edit::POSITION, owner=Edit::DOCUMENT, footprint=global("arbitrary predecessor edges can span the entire document"), reads(Edit::{INPUT, OCCURRENCE, POSITION, SELECTED, START, WEIGHT}, Span::WEIGHT), outgoing(DependsOn), predecessor(DependsOn), probes(Tags, Areas, WeightedAreas, Starts, Windows))]
+#[worth(names(Names), name="document.transform", subject = Edit, output=u64, emits(Span), rank=Edit::POSITION, owner=Edit::DOCUMENT, footprint=global("arbitrary predecessor edges can span the entire document"), reads(Edit::{INPUT, OCCURRENCE, POSITION, SELECTED, START, WEIGHT}, Span::WEIGHT), outgoing(DependsOn), predecessor(DependsOn), probes(Tags, Areas, WeightedAreas, Starts, Windows))]
 pub struct Transform;
 #[derive(WorthAction)]
-#[worth(action = "document.change", writes(Edit, Document, DependsOn))]
+#[worth(name = "document.change", writes(Edit, Document, DependsOn))]
 pub struct Change {}
 
 worth_program! {

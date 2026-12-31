@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,
-    WorthRelation, WorthSchema,
+    WorthRelation,
 };
 use worth_query_host::{Acted, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, MAIN};
 
@@ -16,12 +16,12 @@ use super::super::fixture::{
     EDITOR, VIEWER,
 };
 
-#[derive(WorthSchema)]
-#[worth(relation = "drive.references", from = Doc, to = Folder, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "drive.references", from = Doc, to = Folder, cross_context)]
 pub struct References;
 
 #[derive(WorthAction)]
-#[worth(action = "drive.share", writes(Doc, Folder, FiledIn, References))]
+#[worth(name = "drive.share", writes(Doc, Folder, FiledIn, References))]
 pub struct Share {}
 
 worth_program! {
@@ -31,7 +31,7 @@ worth_program! {
     relations: [FiledIn, References],
     queries: [Docs],
     actions: [Share],
-    producers: [SeenSize],
+    recipes: [SeenSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),

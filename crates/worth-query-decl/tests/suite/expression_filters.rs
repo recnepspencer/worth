@@ -10,8 +10,8 @@ use worth_authz::{
 use worth_expr::ExpressionProfile;
 use worth_id::{BranchId, EntityId, HomeId, ScopeKey, TableId};
 use worth_query_decl::{
-    FieldPolicy, ProgramDecl, ProgramParts, QueryDecl, RebacPolicy, Rights, Timestamp, Value,
-    ValueKind, WorthEntity, WorthSchema,
+    lowering::ProgramParts, lowering::QueryDecl, lowering::Value, lowering::ValueKind, FieldPolicy,
+    ProgramDecl, RebacPolicy, Rights, Timestamp, WorthEntity,
 };
 use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput};
 
@@ -100,8 +100,8 @@ fn sealed(plaintext: i64) -> worth_value::SecretEnvelope {
     seal_secret(&provider, binding, &input).expect("sealed")
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "filter.pay")]
+#[derive(WorthEntity)]
+#[worth(name = "filter.pay")]
 struct Pay {
     amount: i64,
     note: i64,
@@ -228,8 +228,8 @@ fn an_operand_bound_to_a_kind_expressions_cannot_read_refuses_at_evaluation() {
 
 #[test]
 fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "filter.invoice")]
+    #[derive(WorthEntity)]
+    #[worth(name = "filter.invoice")]
     struct Invoice {
         amount: i64,
     }

@@ -2,9 +2,9 @@ use super::*;
 use worth_query_host::{ProducerReads, ProducerStop};
 
 fn election<
-    C: worth_query_decl::ReadsField<Marker, { Marker::TIME.position() }>
-        + worth_query_decl::ReadsField<Marker, { Marker::TRACK.position() }>
-        + worth_query_decl::Probes<Moments>,
+    C: worth_query_decl::lowering::ReadsField<Marker, { Marker::TIME.position() }>
+        + worth_query_decl::lowering::ReadsField<Marker, { Marker::TRACK.position() }>
+        + worth_query_decl::lowering::Probes<Moments>,
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Marker>,

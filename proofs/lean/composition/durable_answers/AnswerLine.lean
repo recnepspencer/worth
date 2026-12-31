@@ -14,7 +14,7 @@ Assumptions:
   The finite tree unfolds immutable paged commits. An ask denotes an actual
   evidence write on the requested parent. A replay without it is missing.
   The images are exact projections from crates/worth-query-host/src/read/memo/dependencies.rs::compare
-  and crates/worth-query-host/src/read/memo/predicates.rs::valid. A Nat encodes equality of
+  and crates/worth-query-host/src/read/memo/predicates/validation.rs::valid. A Nat encodes equality of
   one selected observation, including absence. A target restamp has equal images.
   Merge logged denotes a candidate import after matching the evidence cell.
   The origin of a tied value is the target. Verus checks the origin decision.
@@ -22,7 +22,7 @@ Assumptions:
   A checked place names this exact prefix and disclosure. Home::answer_standing
   in crates/worth-home/src/memo.rs samples the authority clock at the end.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/answer_line.rs::persisted_lines_match_the_lean_vector.
+  crates/worth-query-host/tests/suite/answer_line/history_changes.rs::persisted_lines_match_the_lean_vector.
 Unmodeled Rust paths: page decoding, recovery, authority and recipe validation,
 work refusal, memo storage and acquisition of the earliest disclosed deadline.
 -/

@@ -18,8 +18,8 @@ use crate::suite::lean_vectors::{definition, numbers};
 const CHILD: i64 = 3;
 
 /// What the innermost child meets on its way to its answer.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "desk.meets")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "desk.meets")]
 #[repr(u8)]
 pub enum Meets {
     /// A charge of six.
@@ -36,35 +36,31 @@ pub enum Meets {
     CancelOutsideScope = 7,
 }
 
-impl WorthQuestion for Meets {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "desk.child", evaluation = fresh, question = Meets, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.child", question = Meets, output = i64, reads(Plate::SIZE))]
 pub struct Child;
 
 /// A demand of the child, asked for by one parent or by its own parent too.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "desk.around")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "desk.around")]
 pub struct Around {
     meets: Meets,
     twice: bool,
 }
 
-impl WorthQuestion for Around {}
-
 /// Answers 0 where the demand below it refuses.
-#[derive(WorthProducer)]
-#[worth(producer = "desk.untyped", evaluation = fresh, question = Around, output = i64, uses(Untyped, Child))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.untyped", question = Around, output = i64, uses(Untyped, Child))]
 pub struct Untyped;
 
 /// The same by a recipe that declares a refusal.
-#[derive(WorthProducer)]
-#[worth(producer = "desk.typed", evaluation = fresh, question = Around, output = i64, refusal = TurnedDown, uses(Typed, Child))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.typed", question = Around, output = i64, refusal = TurnedDown, uses(Typed, Child))]
 pub struct Typed;
 
 /// Three demands whose runs overlap once.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "desk.overlap")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "desk.overlap")]
 #[repr(u8)]
 pub enum Overlap {
     /// Asks for the next two together.
@@ -77,16 +73,14 @@ pub enum Overlap {
     Charges = 4,
 }
 
-impl WorthQuestion for Overlap {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "desk.overlapping", evaluation = fresh, question = Overlap, output = i64, uses(Overlapping))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.overlapping", question = Overlap, output = i64, uses(Overlapping))]
 pub struct Overlapping;
 
 worth_program! {
     pub struct Desk;
     name: "press.desk", entities: [Plate], actions: [Cut],
-    producers: [Child, Untyped, Typed, Overlapping],
+    recipes: [Child, Untyped, Typed, Overlapping],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -336,78 +330,4 @@ fn hidden_stop(overruns: Meets, cancels: Meets) {
     }
 }
 
-/// The model of `StoppedAttempt.lean` proves how a job ends (0 an answer, 1 a
-/// local refusal, 2 the request's stop) and how many of its three demands
-/// are kept, by what the innermost child met.
-#[test]
-fn a_childs_refusal_replays_the_proved_memo_vector() {
-    let lean =
-        include_str!("../../../../../proofs/lean/composition/stopped_attempt/StoppedAttempt.lean");
-    let mut observed = Vec::new();
-    for typed in [false, true] {
-        for (meets, units) in [
-            (Meets::Charge, AMPLE),
-            (Meets::Charge, TIGHT),
-            (Meets::Cancel, AMPLE),
-            (Meets::NestedScope, AMPLE),
-            (Meets::HiddenCharge, TIGHT),
-        ] {
-            let asker = asker();
-            let token = asker.hand.cancel.token();
-            let job = asker.session.compute_job(bytes(units), token).unwrap();
-            let ended = job.run(|ctx| quoted(ctx, typed, meets));
-            observed.push(match ended.map_err(|refused| refused.interruption()) {
-                Ok(_) => 0,
-                Err(Some(Stop::Execution(ExecutionStop::NestedBudgetExceeded))) => 1,
-                Err(Some(_)) => 2,
-                Err(None) => panic!("the child refused for no stop"),
-            });
-            observed.push(asker.resident() as u64);
-        }
-    }
-    assert_eq!(observed, numbers(definition(lean, "memoVector")));
-}
-
-#[test]
-fn a_siblings_nested_refusal_leaves_the_grandchild_cached() {
-    let asker = asker();
-    let token = asker.hand.cancel.token();
-    let job = asker.session.compute_job(bytes(8), token).unwrap();
-    let (answer, spent) = job
-        .run(|ctx| ctx.ask::<Overlapping>(&Overlap::Both))
-        .unwrap();
-    assert_eq!(answered(answer), CHILD);
-    assert_eq!(asker.hand.runs.load(Ordering::SeqCst), 1);
-    // One for each of the four recipes, and the grandchild's own three.
-    assert_eq!(spent.work_units(), 4 + 3);
-}
-
-#[test]
-fn competing_job_stops_keep_the_first() {
-    let lean =
-        include_str!("../../../../../proofs/lean/composition/stopped_attempt/StoppedAttempt.lean");
-    let mut observed = Vec::new();
-    for cancel_first in [false, true] {
-        let asker = asker();
-        let cancel = &asker.hand.cancel;
-        let job = asker
-            .session
-            .compute_job(bytes(TIGHT), cancel.token())
-            .unwrap();
-        let result = job.run(|ctx| {
-            if cancel_first {
-                cancel.cancel();
-            }
-            drop(ctx.charge(6, 0));
-            cancel.cancel();
-            drop(ctx.charge(6, 0));
-            Ok(())
-        });
-        observed.push(match result.unwrap_err().interruption() {
-            Some(Stop::Execution(ExecutionStop::BudgetExceeded)) => 1,
-            Some(Stop::Execution(ExecutionStop::Cancelled)) => 2,
-            other => panic!("unexpected stop {other:?}"),
-        });
-    }
-    assert_eq!(observed, numbers(definition(lean, "competingVector")));
-}
+mod stopped_calls;

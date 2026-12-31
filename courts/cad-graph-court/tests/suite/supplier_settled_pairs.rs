@@ -31,8 +31,8 @@ const ADMIN_RIGHTS: &[Ability] = &[
     Ability::Delete,
 ];
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad_pairs.anchor")]
+#[derive(WorthEntity)]
+#[worth(name = "cad_pairs.anchor")]
 pub struct AnchorPart {
     pub bounds: SpatialBox<3>,
     pub tolerance_um: i64,
@@ -40,8 +40,8 @@ pub struct AnchorPart {
     pub rework_cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad_pairs.partner")]
+#[derive(WorthEntity)]
+#[worth(name = "cad_pairs.partner")]
 pub struct PartnerPart {
     pub bounds: SpatialBox<3>,
     pub clearance_um: i64,
@@ -50,15 +50,15 @@ pub struct PartnerPart {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
+#[worth(name = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
 pub struct AnchorBoxes;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
+#[worth(name = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
 pub struct PartnerBoxes;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "cad_pairs.fit", key(left, right), witnessed_by(left, right))]
+#[worth(name = "cad_pairs.fit", key(left, right), witnessed_by(left, right))]
 pub struct FitCheck {
     pub left: EntityRef<AnchorPart>,
     pub right: EntityRef<PartnerPart>,
@@ -73,7 +73,7 @@ pub struct CheckFitDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "cad_pairs.check_fit",
+    name = "cad_pairs.check_fit",
     left = AnchorBoxes,
     right = PartnerBoxes,
     row = FitCheck,
@@ -84,7 +84,7 @@ pub struct CheckFitDetail;
 pub struct CheckFit;
 
 #[derive(WorthAction)]
-#[worth(action = "cad_pairs.edit", writes(AnchorPart, PartnerPart))]
+#[worth(name = "cad_pairs.edit", writes(AnchorPart, PartnerPart))]
 pub struct CadPairEdit {}
 
 worth_program! {

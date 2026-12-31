@@ -5,8 +5,8 @@
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, Hop, PathRule,
-    RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthAction, WorthQuery, WorthRelation,
-    WorthSchema,
+    RebacPolicy, Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity, WorthQuery,
+    WorthRelation,
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, RamDisk, RamMedia,
@@ -16,7 +16,7 @@ use worth_query_host::{
 use super::{clock, rights_on, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "org.abilities")]
+#[worth(name = "org.abilities")]
 pub enum OrgAbility {
     Approve,
 }
@@ -24,47 +24,47 @@ pub enum OrgAbility {
 pub const APPROVE: Ability = OrgAbility::Approve.ability();
 
 /// The program's principals, placed on a branch as rows.
-#[derive(WorthSchema)]
-#[worth(entity = "org.employee", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "org.employee", principal)]
 pub struct Employee {
     pub name: BoundedString<16>,
 }
 
 /// A team: a group its members' grants reach through.
-#[derive(WorthSchema)]
-#[worth(entity = "org.team")]
+#[derive(WorthEntity)]
+#[worth(name = "org.team")]
 pub struct Team {
     pub name: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "org.expense")]
+#[derive(WorthEntity)]
+#[worth(name = "org.expense")]
 pub struct Expense {
     pub amount: i64,
     pub approved: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "org.manages", from = Employee, to = Employee, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "org.manages", from = Employee, to = Employee, no_self_edge)]
 pub struct Manages;
 
-#[derive(WorthSchema)]
-#[worth(relation = "org.submitted_by", from = Expense, to = Employee)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "org.submitted_by", from = Expense, to = Employee)]
 pub struct SubmittedBy;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "org.organize",
+    name = "org.organize",
     writes(Employee, Team, Expense, Manages, SubmittedBy)
 )]
 pub struct Organize {}
 
 #[derive(WorthAction)]
-#[worth(action = "org.approve", writes(Expense), requires = OrgAbility::Approve)]
+#[worth(name = "org.approve", writes(Expense), requires = OrgAbility::Approve)]
 pub struct ApproveExpense {}
 
 #[derive(WorthQuery)]
-#[worth(query = "org.expenses", from = Expense, ability = Read, order_by(amount))]
+#[worth(name = "org.expenses", from = Expense, ability = Read, order_by(amount))]
 pub struct Expenses;
 
 /// Whoever manages an expense's submitter reads, writes, approves and

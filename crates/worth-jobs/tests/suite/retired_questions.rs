@@ -12,7 +12,7 @@ use worth_jobs::{
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef,
     IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
-    WorthAnswer, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    WorthAnswer, WorthEntity, WorthMultikeyIndex,
 };
 use worth_query_host::{
     Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
@@ -21,8 +21,8 @@ use worth_query_host::{
 
 type Host<T> = Result<T, worth_query_host::Error>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.pallet")]
+#[derive(WorthEntity)]
+#[worth(name = "yard.pallet")]
 pub struct Pallet {
     pub weight: u64,
     pub note: u64,
@@ -30,30 +30,30 @@ pub struct Pallet {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "yard.areas", on = Pallet, spatial(area))]
+#[worth(name = "yard.areas", on = Pallet, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthSchema)]
-#[worth(relation = "yard.stacked", from = Pallet, to = Pallet)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "yard.stacked", from = Pallet, to = Pallet)]
 pub struct Stacked;
 
 /// What a pallet weighs.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.scale", evaluation = fresh, question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.scale", question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
 pub struct Scale;
 
-#[derive(WorthProducer)]
-#[worth(producer = "yard.weight", uses(Scale), question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.weight", uses(Scale), question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), memo(Pallet::WEIGHT))]
 pub struct Weight;
 
 /// How many pallets are stacked on it.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.load", question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.load", question = EntityRef<Pallet>, output = u64, reads(Pallet::WEIGHT), incoming(Stacked), memo(Pallet::WEIGHT))]
 pub struct Load;
 
 /// How many pallets stand at the gate.
-#[derive(WorthProducer)]
-#[worth(producer = "yard.gate", question = EntityRef<Pallet>, evaluation = fresh, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "yard.gate", question = EntityRef<Pallet>, output = u64, reads(Pallet::AREA), probes(Areas), memo(Pallet::AREA))]
 pub struct Gate;
 
 impl Scale {
@@ -94,8 +94,8 @@ impl Gate {
 /// One question of a pallet, the answer that carries it and its job.
 macro_rules! asked {
     ($($job:ident $answer:ident $question:ident $name:literal $operation:literal)*) => {$(
-        #[derive(WorthSchema)]
-        #[worth(entity = $name, answers = $question)]
+        #[derive(WorthEntity)]
+        #[worth(name = $name, answers = $question)]
         pub struct $answer {
             pub pallet: EntityRef<Pallet>,
             #[worth(evidence)]
@@ -124,7 +124,7 @@ asked! {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "yard.shift",
+    name = "yard.shift",
     writes(Pallet, Stacked, Weighed, Inspected, Cleared, JobRun),
     effect = external
 )]
@@ -139,7 +139,7 @@ worth_program! {
     indexes: [Areas],
     records: [JobRun],
     actions: [Shift],
-    producers: [Scale, Weight, Load, Gate],
+    recipes: [Scale, Weight, Load, Gate],
     effects: [JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

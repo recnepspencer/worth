@@ -6,7 +6,7 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Disclosed, EntityRef, InlineBytes,
-    RebacPolicy, WorthAction, WorthManagedIndex, WorthSchema,
+    RebacPolicy, WorthAction, WorthEntity, WorthManagedIndex,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, HomeId, MediaCounterSnapshot, RamDisk, RamMedia,
@@ -23,34 +23,34 @@ const SOLID: usize = 25_800_000;
 /// solid.
 const ROWS_ALONE: u64 = 1 << 20;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "spill.body")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "spill.body")]
 pub struct Body {
     pub name: BoundedString<128>,
     pub shell: InlineBytes<{ 32 << 20 }>,
     pub notes: BoundedString<{ 1 << 20 }>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "spill.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "spill.quote")]
 pub struct Quote {
     pub name: BoundedString<128>,
     #[worth(sensitive)]
     pub cost: InlineBytes<{ 32 << 20 }>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "spill.tag")]
+#[derive(WorthEntity)]
+#[worth(name = "spill.tag")]
 pub struct Tag {
     pub label: BoundedString<{ 32 << 10 }>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "spill.tags_by_label", on = Tag, ordered(label))]
+#[worth(name = "spill.tags_by_label", on = Tag, ordered(label))]
 pub struct ByLabel;
 
 #[derive(WorthAction)]
-#[worth(action = "spill.edit", writes(Body, Quote, Tag))]
+#[worth(name = "spill.edit", writes(Body, Quote, Tag))]
 pub struct Edit {}
 
 worth_program! {

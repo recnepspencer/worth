@@ -1,28 +1,29 @@
 //! Index membership observes a label without ever fetching its field.
 use super::*;
+use worth_query_decl::lowering::{Value, WitnessedProducer};
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.tag", disclosed_with = Root)]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.tag", disclosed_with = Root)]
 pub struct Tag {
     pub root: EntityRef<Root>,
     pub title: Label<16>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.titles", on = Tag, ordered(title))]
+#[worth(name = "assembly.titles", on = Tag, ordered(title))]
 pub struct Titles;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.tag_step", writes(Container, Root, Step, Tag))]
+#[worth(name = "assembly.tag_step", writes(Container, Root, Step, Tag))]
 pub struct TagStep {}
 
 #[derive(WorthPathProducer)]
-#[worth(paths = "assembly.unlisted", root = Root, start = Root::CONTAINER,
+#[worth(name = "assembly.unlisted", root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Titles))]
 pub struct Unlisted;
 
 #[derive(WorthPathProducer)]
-#[worth(paths = "assembly.listed", root = Root, start = Root::CONTAINER,
+#[worth(name = "assembly.listed", root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, probes(Titles),
     reads(Tag::TITLE), labels(Tag::TITLE))]
 pub struct ListedTitles;

@@ -15,13 +15,14 @@ use worth_jobs::{
     InboxKey, InstalledPlugin, JobAuthority, JobId, PluginManifest, PluginManifestSpec,
     SignedJobLease,
 };
-use worth_query_decl::{EntityId, SecretEnvelope, Timestamp};
+use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{
     CursorKey, FreshAuthProof, Home, HomeConfig, HomeId, HomeWorker, KeyProvider, KmsScope,
     LocalKmsProvider, ManualClock, RamDisk, RamMedia, Session,
 };
 use worth_sso::{
-    HybridSigningKey, Identity, KeyCustody, MasterKey, SecretBinding, SsoConfig, SubjectId,
+    HybridSigningKey, Identity, KeyCustody, MasterKey, SecretBinding, SecretEnvelope, SsoConfig,
+    SubjectId,
 };
 use worth_workshop::{
     erp_pricing_manifest, erp_sync_manifest, ErpAck, ErpConnector, NewLine, NewOrder, OrderView,

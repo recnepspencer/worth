@@ -6,21 +6,21 @@
 //! later fields never move.
 
 use worth_query_decl::{
-    decode_admitted, decode_evolved, encode_column, ColumnWriter, DecodeBudget, TypeFingerprint,
-    ValueError, WorthBinaryValue,
+    decode_admitted, encode_column, lowering::decode_evolved, lowering::ColumnWriter,
+    lowering::TypeFingerprint, DecodeBudget, ValueError, WorthBinaryValue,
 };
 
 pub(crate) mod v1 {
     use worth_query_decl::WorthBinaryValue;
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.reading")]
+    #[worth(name = "acme.reading")]
     pub struct Reading {
         pub celsius: i32,
     }
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.station")]
+    #[worth(name = "acme.station")]
     pub struct Station {
         pub reading: Reading,
         pub history: Vec<Reading>,
@@ -32,7 +32,7 @@ pub(crate) mod v2 {
     use worth_query_decl::WorthBinaryValue;
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.reading", version = 2)]
+    #[worth(name = "acme.reading", version = 2)]
     pub struct Reading {
         pub celsius: i32,
         #[worth(since = 2)]
@@ -40,7 +40,7 @@ pub(crate) mod v2 {
     }
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.station")]
+    #[worth(name = "acme.station")]
     pub struct Station {
         pub reading: Reading,
         pub history: Vec<Reading>,
@@ -52,7 +52,7 @@ pub(crate) mod v3 {
     use worth_query_decl::WorthBinaryValue;
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.reading", version = 3)]
+    #[worth(name = "acme.reading", version = 3)]
     pub struct Reading {
         pub celsius: i32,
         #[worth(since = 2)]
@@ -62,7 +62,7 @@ pub(crate) mod v3 {
     }
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.station")]
+    #[worth(name = "acme.station")]
     pub struct Station {
         pub reading: Reading,
         pub history: Vec<Reading>,
@@ -71,7 +71,7 @@ pub(crate) mod v3 {
 
     /// A tuple struct evolves the same way as a named one.
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.pair", version = 2)]
+    #[worth(name = "acme.pair", version = 2)]
     pub struct Pair(pub u32, #[worth(since = 2)] pub u8);
 }
 
@@ -252,19 +252,19 @@ mod regauged {
     use worth_query_decl::WorthBinaryValue;
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.gauge")]
+    #[worth(name = "acme.gauge")]
     pub struct Millibar {
         pub pressure: i32,
     }
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.gauge", version = 2)]
+    #[worth(name = "acme.gauge", version = 2)]
     pub struct Pascal {
         pub pressure: i32,
     }
 
     #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "acme.gauge", version = 3)]
+    #[worth(name = "acme.gauge", version = 3)]
     pub struct Gauge {
         pub pressure: i32,
         #[worth(since = 3)]

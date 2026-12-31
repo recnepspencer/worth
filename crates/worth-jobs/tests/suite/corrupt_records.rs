@@ -10,8 +10,8 @@ use worth_jobs::{
     PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
 };
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Derivation, InlineBytes, RebacPolicy, Rights,
-    Timestamp, Value, WorthRecord,
+    lowering::Value, worth_program, Ability, BranchAuthorization, Derivation, InlineBytes,
+    RebacPolicy, Rights, Timestamp, WorthRecord,
 };
 use worth_query_host::{
     CursorKey, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, RamDisk,
@@ -41,7 +41,7 @@ fn corrupt(raw: &mut RawJobRun) {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.run", key(job))]
+#[worth(name = "worth.jobs.run", key(job))]
 pub(super) struct RawJobRun {
     job: InlineBytes<32>,
     origin: u64,
@@ -78,7 +78,7 @@ pub(super) struct RawJobRun {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.plugin", key(plugin, slot))]
+#[worth(name = "worth.jobs.plugin", key(plugin, slot))]
 struct RawPluginRecord {
     plugin: InlineBytes<32>,
     slot: u64,
@@ -102,7 +102,7 @@ worth_program! {
     records: [RawJobRun],
     queries: [Renderings, Fields, Tiles],
     actions: [Request, Edit, Print],
-    producers: [Briefing, Grid],
+    recipes: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>, JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>,
@@ -118,7 +118,7 @@ worth_program! {
     records: [RawJobRun, RawPluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
     queries: [Orders, Filings],
     actions: [MartRequest, Synced, Status, AppendWebhook],
-    producers: [Ticketing],
+    recipes: [Ticketing],
     effects: [JobDispatch<SyncOrder>, JobDispatch<ShipOrder>, InboxDelivery<ErpEvents>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

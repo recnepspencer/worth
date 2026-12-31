@@ -9,8 +9,8 @@ use worth_jobs::{
     WebhookAdmission, WebhookConfig, WebhookReply, WorthWebhookIngress,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, Timestamp, Value,
-    WorthRecord,
+    lowering::Value, worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy,
+    Timestamp, WorthRecord,
 };
 use worth_query_host::{DriverOutcome, Home, HomeId, RamMedia};
 
@@ -21,7 +21,7 @@ use crate::suite::webhook_world::{
 
 /// `WebhookInbox` as stored before it said what a reply answers.
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_inbox", key(inbox))]
+#[worth(name = "worth.jobs.webhook_inbox", key(inbox))]
 struct EntryWithoutReply {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,

@@ -4,23 +4,24 @@ use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
-    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    lowering::Value, worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy,
+    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, Error, ExecutionRequestPolicy, Home, ProducerDefect, RamDisk, RamMedia, Run, Session,
     Stop, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "timetable.track", unique(calendar, support))]
+#[derive(WorthEntity)]
+#[worth(name = "timetable.track", unique(calendar, support))]
 pub struct Track {
     pub calendar: u64,
     pub support: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.booking",disclosed_with=Track)]
+#[derive(WorthEntity)]
+#[worth(name="timetable.booking",disclosed_with=Track)]
 pub struct Booking {
     pub track: EntityRef<Track>,
     pub position: u64,
@@ -30,8 +31,8 @@ pub struct Booking {
     pub marker: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.span",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="timetable.span",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Span {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -40,24 +41,24 @@ pub struct Span {
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.marker",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="timetable.marker",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Marker {
     pub track: EntityRef<Track>,
     pub time: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="timetable.windows",on=Span,interval(start,end))]
+#[worth(name="timetable.windows",on=Span,interval(start,end))]
 pub struct Windows;
 #[derive(WorthManagedIndex)]
-#[worth(index="timetable.starts",on=Span,ordered(start,label))]
+#[worth(name="timetable.starts",on=Span,ordered(start,label))]
 pub struct Starts;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="timetable.areas",on=Span,spatial(area))]
+#[worth(name="timetable.areas",on=Span,spatial(area))]
 pub struct Areas;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
+#[worth(name="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
 pub struct Assign;
 #[derive(worth_query_decl::WorthReads)]
 #[worth(probes(Starts, Windows))]
@@ -65,22 +66,22 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
+#[worth(includes(Attempt), name="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Early;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, MARKER, TRACK}, Span::LABEL), probes(Areas))]
+#[worth(name="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, MARKER, TRACK}, Span::LABEL), probes(Areas))]
 pub struct Check;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.resolve", subject = Marker, output=Vec<u64>, reads(Marker::{TIME, TRACK}, Span::LABEL), probes(Starts, Windows))]
+#[worth(name="timetable.resolve", subject = Marker, output=Vec<u64>, reads(Marker::{TIME, TRACK}, Span::LABEL), probes(Starts, Windows))]
 pub struct Resolve;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.total", subject = Marker, output=u64, uses(Resolve), reads(Marker::{TIME, TRACK}))]
+#[worth(name="timetable.total", subject = Marker, output=u64, uses(Resolve), reads(Marker::{TIME, TRACK}))]
 pub struct Total;
 #[derive(WorthAction)]
-#[worth(action = "timetable.edit", writes(Booking, Track))]
+#[worth(name = "timetable.edit", writes(Booking, Track))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="timetable.markers",from=Marker,public,order_by(time))]
+#[worth(name="timetable.markers",from=Marker,public,order_by(time))]
 pub struct Markers;
 worth_program! {
     pub struct Timetable;
@@ -356,118 +357,4 @@ fn later_stage_reads_cannot_be_caught_even_on_an_empty_index() {
 
 mod emitted_totals;
 
-#[test]
-fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
-    let disk = RamDisk::new();
-    let runs = Calls::default();
-    let open = || {
-        timetable(
-            &disk,
-            1,
-            Calls::default(),
-            Calls::default(),
-            false,
-            runs.clone(),
-        )
-    };
-    let take = || std::mem::take(&mut *runs.lock().unwrap());
-    let home = open();
-    let who = principal(&home, "editor", EDITOR);
-    let s = home.session(who).unwrap();
-    let (left, _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
-            let track = d.insert(Track {
-                calendar: 1,
-                support: 1,
-            })?;
-            d.insert(marker(track, 20, 0.1))?;
-            d.insert(booking(track, 7, 8, 15, 0.1))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(answer(&s), [7, 0, 7]);
-    // Count every user producer, including speculative calls.
-    let mut phases = vec![take()];
-    let mut stream = s.changes().unwrap();
-    let before = s.branch_head().unwrap();
-    let gesture = s.begin_gesture().unwrap();
-    for start in [9, 11] {
-        gesture
-            .act::<Edit, _>(Run::Fresh, who, None, |d| {
-                d.set(left, Booking::START, start)
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        phases.push(take());
-    }
-    let stats = home.diagnostics();
-    let executions = || {
-        [
-            stats.settlement_stats::<Assign>(None).unwrap().executions,
-            stats.settlement_stats::<Check>(None).unwrap().executions,
-            stats.settlement_stats::<Resolve>(None).unwrap().executions,
-            stats.settlement_stats::<Total>(None).unwrap().executions,
-            stats.settlement_stats::<Early>(None).unwrap().executions,
-        ]
-    };
-    let before_adoption = executions();
-    let receipt = gesture.adopt_with_summary("Move booking").unwrap();
-    assert_eq!(executions(), before_adoption);
-    phases.push(take());
-    assert_eq!(answer(&s), [0, 7]);
-    assert!(matches!(
-        stream.poll().unwrap(),
-        worth_query_host::Frame::Delta(_)
-    ));
-    assert_eq!(stream.poll().unwrap(), worth_query_host::Frame::Quiet);
-    let log = s.commit_log(None, 1).unwrap();
-    assert_eq!(Some(log.records()[0].commit()), receipt.commit());
-    assert_eq!(log.records()[0].summary(), "Move booking");
-    assert!(s.history().undo(&before).is_err());
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(answer(&s), [7, 0, 7]);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(answer(&s), [0, 7]);
-    phases.push(take());
-    drop(stream);
-    drop(s);
-    drop(home);
-    let home = open();
-    assert_eq!(answer(&home.session(who).unwrap()), [0, 7]);
-    phases.push(take());
-    assert_eq!(
-        phases.iter().map(Vec::len).collect::<Vec<_>>(),
-        // Base, two drags, adoption, undo/redo and cold reopen.
-        [8, 2, 3, 0, 0, 0],
-        "{phases:?}"
-    );
-}
-
-#[test]
-fn draft_settlement_stop_survives_a_second_limit_and_releases_the_unique_key() {
-    use std::num::NonZeroU64;
-    use worth_query_host::{CancellationSource, ExecutionBudget, ExecutionStop};
-    let home = open(&RamDisk::new(), 2, Calls::default());
-    let who = principal(&home, "editor", EDITOR);
-    let session = home.session(who).unwrap();
-    let source = CancellationSource::new();
-    let budget = ExecutionBudget::bounded(NonZeroU64::MAX, NonZeroU64::MAX);
-    let write = |stop: &CancellationSource| {
-        session
-            .act::<Edit, _>(Run::Fresh, who, None, |draft| {
-                draft.limit_settlement(budget, stop.token());
-                draft.limit_settlement(budget, CancellationSource::new().token());
-                draft.insert(Track {
-                    calendar: 1,
-                    support: 1,
-                })
-            })
-            .and_then(Acted::executed)
-    };
-    source.cancel();
-    assert_eq!(
-        write(&source).err().unwrap().interruption(),
-        Some(Stop::Execution(ExecutionStop::Cancelled))
-    );
-    write(&CancellationSource::new()).unwrap();
-}
+mod ranked_emissions;

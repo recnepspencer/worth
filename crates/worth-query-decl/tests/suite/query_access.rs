@@ -4,13 +4,14 @@
 use std::ops::Bound::{Excluded, Included};
 
 use worth_query_decl::{
-    BoundedString, Comparison, IndexDecl, IndexKind, IndexListing, OrderDecl, ParamDecl,
-    ProgramDecl, ProgramParts, QueryAccess, QueryBound, QueryDecl, QueryParam, QuerySource,
-    SortDirection, Value, WorthEntity, WorthSchema,
+    lowering::IndexDecl, lowering::IndexKind, lowering::IndexListing, lowering::OrderDecl,
+    lowering::ParamDecl, lowering::ProgramParts, lowering::QueryAccess, lowering::QueryBound,
+    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, lowering::Value,
+    BoundedString, Comparison, ProgramDecl, SortDirection, WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "access.row")]
+#[derive(WorthEntity)]
+#[worth(name = "access.row")]
 struct Row {
     status: i64,
     name: BoundedString<16>,

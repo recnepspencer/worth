@@ -1,7 +1,7 @@
 //! Flat batches write typed rows, keep owned rows under their parent, add
 //! to counters, enforce declared invariants and record each commit.
 
-use worth_query_decl::{DisclosedField, Value};
+use worth_query_decl::{lowering::DisclosedField, lowering::Value};
 use worth_query_host::{Acted, Error, Run};
 
 use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};

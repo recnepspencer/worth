@@ -7,8 +7,8 @@ use super::fixture::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw, IndexProbe,
-    RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthFold, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthSchema,
+    RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthEntity, WorthFold,
+    WorthMultikeyIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, Confined, CursorKey, DirectoryMode, Draft, Error,
@@ -16,8 +16,8 @@ use worth_query_host::{
     RecoveryLimits, Run, Session, Standing, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.property")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.property")]
 pub struct Property {
     #[worth(sensitive)]
     size: u64,
@@ -27,23 +27,23 @@ pub struct Property {
     until: Timestamp,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.office")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.office")]
 pub struct Office {
     number: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "bank.areas", on = Property, spatial(area))]
+#[worth(name = "bank.areas", on = Property, spatial(area))]
 pub struct Areas;
 
-#[derive(WorthSchema)]
-#[worth(relation = "bank.neighbor", from = Property, to = Property, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "bank.neighbor", from = Property, to = Property, acyclic)]
 pub struct Neighbor;
 
 /// A property and all those reached from it.
 #[derive(WorthFold)]
-#[worth(fold = "bank.adjoining", along = Neighbor, node(Property::NOTE), summary = ExactSum<u8>)]
+#[worth(name = "bank.adjoining", along = Neighbor, node(Property::NOTE), summary = ExactSum<u8>)]
 pub struct Adjoining;
 impl FoldLaw for Adjoining {
     fn node(_: AdjoiningNode) -> ExactSum<u8> {
@@ -51,21 +51,21 @@ impl FoldLaw for Adjoining {
     }
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.price", question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE))]
 pub struct Price;
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.count", evaluation = fresh, question = EntityRef<Property>, output = Availability, reads(Property::AREA), probes(Areas), memo(Property::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.count", question = EntityRef<Property>, output = Availability, reads(Property::AREA), probes(Areas), memo(Property::AREA))]
 pub struct Count;
 pub type Availability = Option<u64>;
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.district", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::NOTE), folds(Adjoining))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.district", question = EntityRef<Property>, output = u64, reads(Property::NOTE), folds(Adjoining))]
 pub struct District;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.appraisal", answers = Price)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.appraisal", answers = Price)]
 pub struct Appraisal {
     pub property: EntityRef<Property>,
     #[worth(evidence)]
@@ -74,8 +74,8 @@ pub struct Appraisal {
     pub value: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.nearby", answers = Count)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.nearby", answers = Count)]
 pub struct Nearby {
     pub property: EntityRef<Property>,
     #[worth(evidence)]
@@ -84,8 +84,8 @@ pub struct Nearby {
     pub value: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.survey", answers = District)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.survey", answers = District)]
 pub struct Survey {
     pub property: EntityRef<Property>,
     #[worth(evidence)]
@@ -95,22 +95,22 @@ pub struct Survey {
 }
 
 /// Disclosed by the offices it names, so a move of one can hide it.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.filing", witnessed)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.filing", witnessed)]
 pub struct Filing {
     number: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "bank.filings", from = Filing, public, order_by(number))]
+#[worth(name = "bank.filings", from = Filing, public, order_by(number))]
 pub struct Filings;
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.filed", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::NOTE, Filing::NUMBER), memo(Filing::NUMBER))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.filed", question = EntityRef<Property>, output = u64, reads(Property::NOTE, Filing::NUMBER), memo(Filing::NUMBER))]
 pub struct Filed;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.search", answers = Filed)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.search", answers = Filed)]
 pub struct Search {
     pub property: EntityRef<Property>,
     #[worth(evidence)]
@@ -120,16 +120,16 @@ pub struct Search {
 }
 
 /// A second hop distinguishes direct from recursive question evidence.
-#[derive(WorthProducer)]
-#[worth(producer = "bank.estimate", evaluation = fresh, question = EntityRef<Property>, output = u64, uses(Price))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.estimate", question = EntityRef<Property>, output = u64, uses(Price))]
 pub struct Estimate;
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.quote", evaluation = fresh, question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE), uses(Estimate))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.quote", question = EntityRef<Property>, output = u64, reads(Property::SIZE), memo(Property::SIZE), uses(Estimate))]
 pub struct Quote;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.offer", answers = Quote)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.offer", answers = Quote)]
 pub struct Offer {
     pub property: EntityRef<Property>,
     #[worth(evidence)]
@@ -140,7 +140,7 @@ pub struct Offer {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "bank.edit",
+    name = "bank.edit",
     writes(Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer)
 )]
 pub struct Edit {}
@@ -149,7 +149,7 @@ worth_program! {
     pub struct Bank;
     name: "bank", entities: [Property, Appraisal, Nearby, Survey, Office, Filing, Search, Offer],
     relations: [Neighbor], indexes: [Areas], folds: [Adjoining], actions: [Edit], queries: [Filings],
-    producers: [Price, Count, District, Filed, Estimate, Quote],
+    recipes: [Price, Count, District, Filed, Estimate, Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -356,72 +356,4 @@ fn a_relation_epoch_crossing_retires_only_the_whole_reading() {
     ));
 }
 
-#[test]
-fn answer_requires_every_input_right_and_the_original_line() {
-    let (home, s, lot) = world(&RamDisk::new());
-    let fork = s.branches().create("other").unwrap();
-    let row = ask(&s, lot);
-    let asking = s.pin().unwrap().commit();
-    let viewer = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let pin = viewer.pin().unwrap();
-    assert!(pin.exists(lot).unwrap());
-    assert!(pin.standing(row).unwrap().is_none());
-    assert!(pin
-        .standing(Row::keyed(SCOPE, b"absent"))
-        .unwrap()
-        .is_none());
-    grant(
-        &home,
-        ("more", viewer.principal()),
-        OWNER,
-        GrantTarget::Scope(SCOPE),
-    );
-    current(&viewer.pin().unwrap(), row);
-    s.branches().switch(fork).unwrap();
-    assert!(s.pin().unwrap().standing(row).unwrap().is_none());
-    s.branches().cherry_pick(asking).unwrap();
-    assert!(s.pin().unwrap().standing(row).unwrap().is_none());
-    s.branches().switch(MAIN).unwrap();
-    current(&s.pin().unwrap(), row);
-}
-
-#[test]
-fn a_draft_cannot_change_what_it_asked_or_relied_on() {
-    let (_home, s, lot) = world(&RamDisk::new());
-    let row = ask(&s, lot);
-    for ask_again in [true, false] {
-        let before = s.pin().unwrap().commit();
-        let result = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| {
-            if ask_again {
-                d.ask::<Appraisal>(lot)?;
-            } else {
-                assert_eq!(d.rely_on(row)?, 14);
-            }
-            d.set(lot, Property::SIZE, 8)
-        });
-        assert!(
-            matches!(result, Err(Error::Relational(ref err)) if matches!(**err, worth_relational::Error::AskedThenChanged)),
-            "{result:?}"
-        );
-        assert_eq!(s.pin().unwrap().commit(), before);
-    }
-    edit(&s, lot, |d| {
-        let price = d.rely_on(row)?;
-        d.set(lot, Property::NOTE, price)
-    });
-    assert_eq!(s.pin().unwrap().view(row).unwrap(), lot);
-}
-
-#[test]
-fn the_authority_clock_expires_an_answer_without_a_commit() {
-    let time = clock();
-    let (_home, s, lot) = world_at(&RamDisk::new(), time.clone());
-    let row = ask(&s, lot);
-    let pin = s.pin().unwrap();
-    current(&pin, row);
-    time.advance(std::time::Duration::from_secs(89)).unwrap();
-    assert!(
-        matches!(pin.standing(row).unwrap(), Some(Standing::Expired { at }) if at == property().until)
-    );
-    assert_eq!(pin.commit(), s.pin().unwrap().commit());
-}
+mod currentness;

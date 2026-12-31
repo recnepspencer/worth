@@ -5,25 +5,25 @@ use super::*;
 use std::sync::{Arc, Mutex};
 use worth_query_host::MAIN;
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "framing.sheet")]
 pub struct Sheet {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.line", disclosed_with = Sheet)]
+#[derive(WorthEntity)]
+#[worth(name = "framing.line", disclosed_with = Sheet)]
 pub struct Line {
     pub sheet: EntityRef<Sheet>,
     pub position: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.offset", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, reads(Line::POSITION))]
+#[worth(name = "framing.offset", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 
 #[derive(WorthProducer)]
-#[worth(producer = "framing.dimension", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset, reads(Line::POSITION), uses(Offset))]
+#[worth(name = "framing.dimension", subject = Line, output = u64, rank = Line::POSITION, owner = Line::SHEET, footprint = Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {

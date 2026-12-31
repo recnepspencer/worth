@@ -195,7 +195,7 @@ fn no_schedule_may_fire_an_action_that_requires_an_ability() {
 }
 
 #[derive(worth_query_decl::WorthAction)]
-#[worth(action = "shop.certify", writes(PurchaseOrder), requires = ShopAbility::ApprovePo,
+#[worth(name = "shop.certify", writes(PurchaseOrder), requires = ShopAbility::ApprovePo,
     fresh_auth(max_age_secs = 60, single_use))]
 pub struct Certify {}
 
@@ -209,7 +209,7 @@ worth_query_decl::worth_program! {
 }
 
 #[derive(worth_query_decl::WorthAction)]
-#[worth(action = "shop.create", writes(PurchaseOrder))]
+#[worth(name = "shop.create", writes(PurchaseOrder))]
 pub struct CreateOrder {}
 
 #[test]

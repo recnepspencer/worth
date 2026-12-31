@@ -7,14 +7,14 @@ use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use worth_query_host::{Acted, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "planing.bench")]
+#[derive(WorthEntity)]
+#[worth(name = "planing.bench")]
 pub struct Bench {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "planing.plank", disclosed_with = Bench)]
+#[derive(WorthEntity)]
+#[worth(name = "planing.plank", disclosed_with = Bench)]
 pub struct Plank {
     pub bench: EntityRef<Bench>,
     pub position: u64,
@@ -23,28 +23,28 @@ pub struct Plank {
     pub guide: Option<EntityRef<Shaving>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "planing.shaving", disclosed_with = Bench, via=bench, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "planing.shaving", disclosed_with = Bench, via=bench, local_key=PlanKey)]
 pub struct Shaving {
     pub bench: EntityRef<Bench>,
     pub length: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "planing.shavings", entity = Shaving, role = Role)]
+#[worth(name = "planing.shavings", entity = Shaving, role = Role)]
 pub struct Shavings;
 
 /// Ranked and scalar: it emits nothing.
 #[derive(WorthProducer)]
-#[worth(producer = "planing.measure", subject = Plank, output = u64, rank = Plank::POSITION, owner = Plank::BENCH, reads(Plank::WIDTH))]
+#[worth(name = "planing.measure", subject = Plank, output = u64, rank = Plank::POSITION, owner = Plank::BENCH, reads(Plank::WIDTH))]
 pub struct Measure;
 
 #[derive(WorthProducer)]
-#[worth(producer = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
+#[worth(name = "planing.plane", subject = Plank, output = u64, emits(Shaving), rank = Plank::POSITION, owner = Plank::BENCH, uses(Measure), reads(Plank::POSITION, Shaving::BENCH))]
 pub struct Plane;
 
 #[derive(WorthAction)]
-#[worth(action = "planing.lay", writes(Bench, Plank))]
+#[worth(name = "planing.lay", writes(Bench, Plank))]
 pub struct Lay {}
 
 worth_program! {

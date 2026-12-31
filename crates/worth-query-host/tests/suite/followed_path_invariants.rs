@@ -7,37 +7,37 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, EntityRef, Follow, FollowPath,
-    RebacPolicy, Row, Scope, ScopeRows, Violation, WorthAction, WorthInvariant, WorthSchema,
+    RebacPolicy, Row, Scope, ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 
 use super::fixture::{config, grant, text, OWNER, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "work.task")]
+#[derive(WorthEntity)]
+#[worth(name = "work.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub done: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "work.milestone")]
+#[derive(WorthEntity)]
+#[worth(name = "work.milestone")]
 pub struct Milestone {
     pub title: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "work.project")]
+#[derive(WorthEntity)]
+#[worth(name = "work.project")]
 pub struct Project {
     pub archived: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "work.part_of", from = Task, to = Milestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "work.part_of", from = Task, to = Milestone)]
 pub struct PartOf;
 
-#[derive(WorthSchema)]
-#[worth(relation = "work.in_project", from = Milestone, to = Project)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "work.in_project", from = Milestone, to = Project)]
 pub struct InProject;
 
 const TO_PROJECT: FollowPath<Task, Project> =
@@ -71,7 +71,7 @@ impl WorthInvariant for LiveProjects {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "work.edit",
+    name = "work.edit",
     writes(Task, Milestone, Project, PartOf, InProject)
 )]
 pub struct WorkEdit {}

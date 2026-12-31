@@ -2,8 +2,8 @@
 use super::*;
 use worth_query_host::{LandingOutcome, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "parts.selection")]
+#[derive(WorthEntity)]
+#[worth(name = "parts.selection")]
 pub struct Selection {
     #[worth(link = Selected)]
     pub selected: Option<EntityRef<Bundle>>,
@@ -11,12 +11,12 @@ pub struct Selection {
     pub fallback: Option<EntityRef<Bundle>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "parts.selected", from = Selection, to = Bundle, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "parts.selected", from = Selection, to = Bundle, max_out = 1)]
 pub struct Selected;
 
-#[derive(WorthSchema)]
-#[worth(relation = "parts.fallback", from = Selection, to = Bundle, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "parts.fallback", from = Selection, to = Bundle, max_out = 1)]
 pub struct Fallback;
 
 #[test]

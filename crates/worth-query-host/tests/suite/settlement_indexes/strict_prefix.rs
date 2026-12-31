@@ -5,7 +5,7 @@ use worth_query_decl::NoRefusal;
 use worth_query_host::{ProducerReads, ProducerStop, RowSet, Unproduced};
 
 #[derive(WorthProducer)]
-#[worth(producer="allotment.allot", subject = Booking, output=Vec<u64>, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"), reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::START), probes(Windows, Starts, Areas))]
+#[worth(name="allotment.allot", subject = Booking, output=Vec<u64>, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"), reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::START), probes(Windows, Starts, Areas))]
 pub struct Allot;
 
 worth_program! {
@@ -311,7 +311,7 @@ fn another_owners_lower_ranks_look_the_same_as_an_absent_owner() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="allotment.allot", subject = Booking, version=2, output=Vec<u64>, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"), reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::START), probes(Windows, Starts, Areas))]
+#[worth(name="allotment.allot", subject = Booking, version=2, output=Vec<u64>, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"), reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::START), probes(Windows, Starts, Areas))]
 pub struct RevisedAllot;
 
 worth_program! {

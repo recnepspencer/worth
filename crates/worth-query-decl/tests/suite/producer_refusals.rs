@@ -1,11 +1,11 @@
 use worth_query_decl::{
-    decode_admitted, encode_column, CheckVerdict, DecodeBudget, Detailed, FormulaCause, NoRefusal,
-    ProducerRefusal, SettledProducer, StoredField, ValueError, Verdict, WorthBinaryValue,
-    WorthCheck, WorthProducer, WorthSchema,
+    decode_admitted, encode_column, lowering::FormulaCause, lowering::StoredField, CheckVerdict,
+    DecodeBudget, Detailed, NoRefusal, ProducerRefusal, SettledProducer, ValueError, Verdict,
+    WorthBinaryValue, WorthCheck, WorthEntity, WorthProducer,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "bank.hold_refusal")]
+#[worth(name = "bank.hold_refusal")]
 enum HoldRefusal {
     #[worth(say = "the account is missing")]
     AccountMissing,
@@ -13,18 +13,18 @@ enum HoldRefusal {
     AboveLimit { usd_cents: i64, limit: u32 },
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 struct Account {
     pub total: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.hold", evaluation = fresh, reads(Account::TOTAL), output = i64, refusal = HoldRefusal)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.hold", question = worth_query_decl::EntityRef<Account>, reads(Account::TOTAL), output = i64, refusal = HoldRefusal)]
 struct Hold;
 
-#[derive(WorthProducer)]
-#[worth(producer = "bank.total", evaluation = fresh, reads(Account::TOTAL), output = i64)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bank.total", question = worth_query_decl::EntityRef<Account>, reads(Account::TOTAL), output = i64)]
 struct Total;
 
 #[test]
@@ -172,7 +172,7 @@ fn disclosed_checks_replay_the_proved_vector() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.covered", subject = Account, check(pass = i64, fail = HoldRefusal), reads(Account::TOTAL))]
+#[worth(name = "bank.covered", subject = Account, check(pass = i64, fail = HoldRefusal), reads(Account::TOTAL))]
 struct Covered;
 
 #[test]
@@ -196,32 +196,33 @@ fn a_check_stores_its_verdict_and_refuses_with_its_reason() {
 #[test]
 fn a_verdict_is_classified_by_its_proof_and_its_reason() {
     use worth_query_decl::{
-        EntityRef, FieldDecl, ProgramDecl, ProgramParts, References, WorthEntity,
+        lowering::FieldDecl, lowering::ProgramParts, lowering::References, EntityRef, ProgramDecl,
+        WorthEntity,
     };
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.list", structural)]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.list", structural)]
     struct List {
         count: u64,
     }
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.line", disclosed_with = List)]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.line", disclosed_with = List)]
     struct Line {
         list: EntityRef<List>,
     }
     #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-    #[worth(namespace = "stock.miscounted", structural)]
+    #[worth(name = "stock.miscounted", structural)]
     enum Miscounted {
         #[worth(say = "the count is off by {by}")]
         Off { by: u64 },
     }
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.counted", subject = Line, check(pass = u64, fail = Miscounted), reads(Line::LIST))]
+    #[worth(name = "stock.counted", subject = Line, check(pass = u64, fail = Miscounted), reads(Line::LIST))]
     struct Counted;
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.labelled", subject = Line, check(pass = String, fail = Miscounted), reads(Line::LIST))]
+    #[worth(name = "stock.labelled", subject = Line, check(pass = String, fail = Miscounted), reads(Line::LIST))]
     struct Labelled;
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.held", subject = Line, check(pass = u64, fail = HoldRefusal), reads(Line::LIST))]
+    #[worth(name = "stock.held", subject = Line, check(pass = u64, fail = HoldRefusal), reads(Line::LIST))]
     struct Held;
     let parts = ProgramParts::new().entities(&[Line::ENTITY, List::ENTITY]);
     let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));

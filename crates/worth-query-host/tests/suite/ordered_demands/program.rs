@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy,
-    SpatialBox, Uses, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    lowering::Uses, worth_program, BlobField, BranchAuthorization, EntityRef, IndexProbe,
+    NoRefusal, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Confined, Demanded, Draft, Error, ExecutionRequestPolicy, Home, HomeConfig, JobContext,
@@ -19,8 +19,8 @@ use crate::suite::fixture::{
 };
 use crate::suite::one_job::runs;
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.solid")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.solid")]
 pub struct Solid {
     #[worth(sensitive)]
     pub area: SpatialBox<3>,
@@ -28,20 +28,20 @@ pub struct Solid {
     pub drawing: Option<BlobField<Drawing>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "assembly.contact", from = Solid, to = Solid, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "assembly.contact", from = Solid, to = Solid, cross_context)]
 pub struct Contact;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "assembly.area", on = Solid, spatial(area))]
+#[worth(name = "assembly.area", on = Solid, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.height", on = Solid, ordered(height))]
+#[worth(name = "assembly.height", on = Solid, ordered(height))]
 pub struct Heights;
 
 #[derive(WorthQuery)]
-#[worth(query = "assembly.low", from = Solid, public, order_by(height), select(height), limit = 2)]
+#[worth(name = "assembly.low", from = Solid, public, order_by(height), select(height), limit = 2)]
 pub struct Low {
     #[worth(on = height, cmp = "<=")]
     pub ceiling: i64,
@@ -50,8 +50,8 @@ pub struct Low {
 type Id = EntityRef<Solid>;
 
 /// What a child measures.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "assembly.gauge")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "assembly.gauge")]
 #[repr(u8)]
 pub enum Gauge {
     /// One child of a [`Board`], over the rows it reads.
@@ -66,17 +66,13 @@ pub enum Gauge {
     Key(u8) = 6,
 }
 
-impl WorthQuestion for Gauge {}
-
 /// Children a parent brings together, asked in a loop or as one batch.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "assembly.fan")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "assembly.fan")]
 pub struct Fan {
     pub of: Vec<Gauge>,
     pub batch: bool,
 }
-
-impl WorthQuestion for Fan {}
 
 impl Fan {
     pub fn batch(of: impl IntoIterator<Item = Gauge>) -> Self {
@@ -92,8 +88,8 @@ impl Fan {
 }
 
 /// One child's answer.
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.measure", evaluation = fresh, question = Gauge, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure, Report))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.measure", question = Gauge, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure, Report))]
 pub struct Measure;
 
 /// Waits for a flag another worker is certain to raise.
@@ -108,17 +104,17 @@ pub fn await_raised(flag: &AtomicBool) {
 }
 
 /// The parent over every child.
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.report", evaluation = fresh, question = Fan, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.report", question = Fan, output = u64, reads(Solid::AREA), outgoing(Contact), uses(Measure))]
 pub struct Report;
 
 /// The same parent when it may decline.
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.audit", evaluation = fresh, question = Fan, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.audit", question = Fan, output = u64, refusal = TurnedDown, reads(Solid::AREA), outgoing(Contact), uses(Measure))]
 pub struct Audit;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.edit", writes(Solid, Contact))]
+#[worth(name = "assembly.edit", writes(Solid, Contact))]
 pub struct Edit {}
 
 worth_program! {
@@ -128,7 +124,7 @@ worth_program! {
     relations: [Contact],
     indexes: [Areas, Heights],
     queries: [Low],
-    producers: [Measure, Report, Audit],
+    recipes: [Measure, Report, Audit],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -263,7 +259,7 @@ pub fn region() -> IndexProbe {
 
 /// How a child depends on the assembly.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "assembly.kind")]
+#[worth(name = "assembly.kind")]
 #[repr(u8)]
 pub enum Kind {
     Row = 1,
@@ -364,120 +360,5 @@ impl Board {
     }
 }
 
-/// What `gauge` reads, counted in `runs` for a board's children.
-pub fn measured(c: &Confined<'_, Assembly, Measure>, gauge: &Gauge, runs: &Runs) -> Said {
-    let count = |n: usize| u64::try_from(n).unwrap();
-    let (kind, ids) = match gauge {
-        Gauge::Child(kind, ids) => (*kind, ids),
-        Gauge::Grandchild(at, id) => {
-            runs.one(usize::from(*at));
-            return Ok(height(c, *id)?);
-        }
-        Gauge::Height(id) => return Ok(height(c, *id)?),
-        Gauge::Exists(id) => return Ok(u64::from(c.exists(*id)?)),
-        Gauge::Touching(id) => {
-            return Ok(match c.neighbors::<Contact>(*id, 8)?.as_slice() {
-                [] => 0,
-                [only] => height(c, *only)?,
-                _ => panic!("unexpected edge target"),
-            })
-        }
-        Gauge::Key(key) => return Ok(u64::from(*key)),
-    };
-    runs.one(KINDS.iter().position(|k| *k == kind).unwrap());
-    Ok(match kind {
-        Kind::Row => height(c, ids[0])?,
-        Kind::AbsentRow => {
-            let absent = Id::keyed(SCOPE, b"absent");
-            u64::from(c.find(absent)?.is_some())
-        }
-        Kind::Edges => count(c.neighbors::<Contact>(ids[0], 8)?.len()),
-        Kind::EmptyRange => count(c.neighbors_in::<Contact>(ids[0], 8)?.len()),
-        Kind::OneEdge => count(c.neighbors::<Contact>(ids[0], 1)?.len()),
-        Kind::Probe => count(c.probe::<Areas>(&region())?.len()),
-        Kind::Query => {
-            let first = c.query(Low { ceiling: 4 })?;
-            let mut seen = first.rows().len();
-            if let Some(next) = first.next() {
-                let page = c.query_after(Low { ceiling: 4 }, next)?;
-                for row in page.rows() {
-                    let last = row.value(Solid::HEIGHT)?.present().unwrap();
-                    seen += usize::try_from(last).unwrap();
-                }
-            }
-            count(seen)
-        }
-        Kind::Grandchildren => {
-            let heights = [(8, ids[0]), (9, ids[1])].map(|(at, id)| Gauge::Grandchild(at, id));
-            let heights = c.ask_each::<Measure>(&heights)?;
-            let [tens, ones] = <[_; 2]>::try_from(heights).unwrap().map(answered);
-            tens * 10 + ones
-        }
-    })
-}
-
-/// The answers of `gauges`, asked one by one or as one batch.
-pub fn each<W: WorthProducer + Uses<Measure>>(
-    c: &Confined<'_, Assembly, W>,
-    gauges: &[Gauge],
-    batch: bool,
-) -> Result<Vec<u64>, Demanded<W::Refusal>> {
-    let answers = match batch {
-        true => c.ask_each::<Measure>(gauges)?,
-        false => (gauges.iter())
-            .map(|gauge| c.ask::<Measure>(gauge))
-            .collect::<Result<_, _>>()?,
-    };
-    Ok(answers.into_iter().map(answered).collect())
-}
-
-/// Every child's answer, brought together.
-pub fn brought<W: WorthProducer + Uses<Measure>>(
-    c: &Confined<'_, Assembly, W>,
-    fan: &Fan,
-) -> Result<u64, Demanded<W::Refusal>> {
-    let answers = each(c, &fan.of, fan.batch)?;
-    Ok(answers.into_iter().fold(0, |sum, next| sum * 100 + next))
-}
-
-/// Every child's answer, added up.
-pub fn summed(c: &Confined<'_, Assembly, Report>, fan: &Fan) -> Said {
-    Ok(each(c, &fan.of, fan.batch)?.into_iter().sum())
-}
-
-pub fn height<W>(c: &Confined<'_, Assembly, W>, id: Id) -> Result<u64, Error> {
-    Ok(u64::try_from(c.view(id)?.height).unwrap())
-}
-
-/// The parent's answer within `ctx`.
-pub fn report(ctx: &JobContext<'_, Assembly>, fan: &Fan) -> Result<u64, Error> {
-    Ok(answered(ctx.ask::<Report>(fan)?))
-}
-
-/// The same, saved with all it was given.
-pub fn saved(
-    home: &Home<Assembly>,
-    ctx: &JobContext<'_, Assembly>,
-    fan: &Fan,
-) -> Result<u64, Error> {
-    Ok(answered(home.memo_writer().ask::<Report>(ctx, fan)?))
-}
-
-/// A job on the session's head that may spend this much.
-pub fn job(s: &Session<Assembly>, units: u64) -> worth_query_host::ManagedComputeJob<Assembly> {
-    let stop = worth_query_host::CancellationSource::new().token();
-    s.compute_job(budget(units, 1 << 20), stop).unwrap()
-}
-
-/// The board's parent on the head: how often it ran, its children's runs
-/// and its answer.
-pub fn observe(
-    home: &Home<Assembly>,
-    s: &Session<Assembly>,
-    board: &Board,
-    batch: bool,
-) -> (u64, [u64; 10], u64) {
-    let ask = || request(s, |ctx| report(ctx, &board.fan(batch))).unwrap();
-    let (answer, parents) = runs::<Assembly, Report, _>(home, &s.pin().unwrap(), ask);
-    (parents, board.runs(), answer)
-}
+mod measurements;
+pub use measurements::{brought, each, height, job, measured, observe, report, saved, summed};

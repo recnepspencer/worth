@@ -1,6 +1,6 @@
 //! Subject authors across ordinary history and replayed merges.
 
-use worth_query_decl::{Ability, Value};
+use worth_query_decl::{lowering::Value, Ability};
 use worth_query_host::{
     Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RamDisk, RefusalKind,
     Run, MAIN,

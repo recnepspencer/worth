@@ -35,8 +35,8 @@ fn digest(resolved: impl IntoIterator<Item = ResolvedName<EntityId>>) -> u64 {
 
 impl Tracer {
     fn trace<
-        C: worth_query_decl::ReadsNames<StudNames>
-            + worth_query_decl::ReadsField<Member, { Member::BIAS.position() }>,
+        C: worth_query_decl::lowering::ReadsNames<StudNames>
+            + worth_query_decl::lowering::ReadsField<Member, { Member::BIAS.position() }>,
     >(
         &self,
         r: &mut ProducerReads<'_, C>,

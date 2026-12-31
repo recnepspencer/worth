@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthProducer, WorthSchema,
+    ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
@@ -17,32 +17,32 @@ use worth_query_host::{
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.desk")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.desk")]
 pub struct Desk {
     pub name: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.ticket", disclosed_with = Desk)]
+#[derive(WorthEntity)]
+#[worth(name = "shop.ticket", disclosed_with = Desk)]
 pub struct Ticket {
     pub desk: EntityRef<Desk>,
     pub hours: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.label")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.label")]
 pub struct Label {
     pub text: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shop.file", writes(Desk, Ticket, Label))]
+#[worth(name = "shop.file", writes(Desk, Ticket, Label))]
 pub struct File {}
 
 /// The hours of the tickets the reader sees.
-#[derive(WorthProducer)]
-#[worth(producer = "shop.hours", evaluation = fresh, question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
 pub struct Hours;
 
 worth_program! {
@@ -51,7 +51,7 @@ worth_program! {
     version: 1,
     entities: [Desk, Ticket, Label],
     actions: [File],
-    producers: [Hours],
+    recipes: [Hours],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -4,14 +4,14 @@
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Disclosed, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{Acted, Home, HomeConfig, RamDisk, RamMedia, Run};
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shelf.note", view = "NoteRow")]
+#[derive(WorthEntity)]
+#[worth(name = "shelf.note", view = "NoteRow")]
 pub struct Note {
     pub title: BoundedString<16>,
     #[worth(sensitive)]
@@ -24,7 +24,7 @@ pub struct NoteView {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shelf.write", writes(Note))]
+#[worth(name = "shelf.write", writes(Note))]
 pub struct WriteNote {}
 
 worth_program! {

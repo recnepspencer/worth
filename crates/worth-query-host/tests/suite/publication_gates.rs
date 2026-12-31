@@ -6,9 +6,9 @@
 mod references;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    BranchProtection, EntityRef, Landing, PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope,
-    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    lowering::PublicationEdit, worth_program, Ability, BranchAuthorization, BranchGateDecl,
+    BranchPolicyDecl, BranchProtection, EntityRef, Landing, RebacPolicy, RefMove, RefOrigin, Scope,
+    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, Error, GateReadiness, Home, RamDisk, RamMedia, RefTransaction, Run,
@@ -19,15 +19,15 @@ use RefOrigin::{BranchHead, LandedCommit};
 
 use super::fixture::{config, principal, OWNER, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "ship.item")]
+#[derive(WorthEntity)]
+#[worth(name = "ship.item")]
 pub struct Item {
     pub amount: i64,
     pub package: Option<worth_query_decl::BlobField<i64>>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ship.edit", writes(Item))]
+#[worth(name = "ship.edit", writes(Item))]
 pub struct ShipEdit {}
 
 const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -36,7 +36,7 @@ const ONE: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast 
     distinct_from_authors: true,
 };
 #[derive(WorthAction)]
-#[worth(action = "ship.authorize", writes(Item), branch_quorum=ONE)]
+#[worth(name = "ship.authorize", writes(Item), branch_quorum=ONE)]
 pub struct Authorize {}
 mod signed_subject;
 
@@ -121,7 +121,7 @@ impl WorthBranchPolicy for Shipping {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Shipping)]
+#[worth(name = "main", policy = Shipping)]
 pub struct Main;
 
 #[derive(WorthBranch)]

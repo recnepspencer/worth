@@ -15,12 +15,12 @@ fn a_tracked_reading_can_be_owned_with_its_unique_lease() {
 #[test]
 fn memo_declarations_and_projections_can_name_the_row_read() {
     use worth_query_decl::{
-        Declares, Entity, EntityRef, WorthProducer, WorthProjection, WorthSchema,
+        Declares, Entity, EntityRef, WorthEntity, WorthProducer, WorthProjection,
     };
     use worth_query_host::{Confined, Error};
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.item")]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.item")]
     pub struct Item {
         pub sku: u64,
     }
@@ -31,8 +31,8 @@ fn memo_declarations_and_projections_can_name_the_row_read() {
         pub sku: u64,
     }
 
-    #[derive(WorthProducer)]
-    #[worth(producer = "stock.codes", evaluation = fresh, question = EntityRef<Item>, output = u64, memo(Item::SKU), reads(Item::SKU))]
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name = "stock.codes", question = EntityRef<Item>, output = u64, memo(Item::SKU), reads(Item::SKU))]
     pub struct Codes;
 
     fn project<P: Declares<Entity, Item>, W>(
@@ -44,7 +44,7 @@ fn memo_declarations_and_projections_can_name_the_row_read() {
     let _ = project::<Control, Codes>;
     worth_query_decl::worth_program! {
         pub struct Control;
-        name: "stock", entities: [Item], producers: [Codes],
+        name: "stock", entities: [Item], recipes: [Codes],
         authorization: worth_query_decl::BranchAuthorization::all_from(worth_query_decl::RebacPolicy::new()),
     }
     assert_eq!(

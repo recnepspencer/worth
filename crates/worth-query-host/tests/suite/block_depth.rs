@@ -6,8 +6,8 @@ use std::path::Path;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityId, EntityRef, RebacPolicy, Scope,
-    ScopeRows, Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme,
-    WorthSchema,
+    ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant, WorthNameRole,
+    WorthNamingScheme,
 };
 use worth_query_host::{
     Acted, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, MAIN,
@@ -15,8 +15,8 @@ use worth_query_host::{
 
 use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.block", owned_by = PlanPart, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.block", owned_by = PlanPart, key = slot)]
 pub struct Block {
     pub slot: u16,
     pub width: i64,
@@ -26,22 +26,22 @@ pub struct Block {
     pub volume: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.face", owned_by = Block, key = top)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.face", owned_by = Block, key = top)]
 pub struct Face {
     pub top: bool,
     pub z: i64,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "stock.roles")]
+#[worth(name = "stock.roles")]
 #[repr(u16)]
 pub enum Role {
     Top = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "stock.faces", entity = Face, role = Role)]
+#[worth(name = "stock.faces", entity = Face, role = Role)]
 pub struct Faces;
 
 pub struct OrderedCaps;
@@ -72,7 +72,7 @@ impl WorthInvariant for OrderedCaps {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "stock.edit", writes(PlanPart, Block, Face))]
+#[worth(name = "stock.edit", writes(PlanPart, Block, Face))]
 pub struct Edit {}
 
 worth_program! {

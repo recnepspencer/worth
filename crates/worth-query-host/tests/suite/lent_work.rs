@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use worth_query_host::Stop;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Value, WorthAction,
-    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    lowering::Value, worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
@@ -20,8 +20,8 @@ use worth_query_host::{
 use super::fixture::{budget, config, principal, EDITOR};
 use super::one_job::AskOnce;
 
-#[derive(WorthSchema)]
-#[worth(entity = "freight.lot", unique(code))]
+#[derive(WorthEntity)]
+#[worth(name = "freight.lot", unique(code))]
 pub struct Lot {
     pub code: u64,
     pub crates: u64,
@@ -29,39 +29,38 @@ pub struct Lot {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "freight.by_route", on = Lot, each(routes))]
+#[worth(name = "freight.by_route", on = Lot, each(routes))]
 pub struct ByRoute;
 
 #[derive(WorthProducer)]
-#[worth(producer = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
+#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
 pub struct Weigh;
 
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "freight.shipment")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "freight.shipment")]
 #[repr(u8)]
 pub enum Shipment {
     Every = 1,
 }
-impl WorthQuestion for Shipment {}
 
 /// A memoized total over every lot.
-#[derive(WorthProducer)]
-#[worth(producer = "freight.manifest", evaluation = fresh, question = Shipment, output = u64, reads(Lot::CRATES))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "freight.manifest", question = Shipment, output = u64, reads(Lot::CRATES))]
 pub struct Manifest;
 
 #[derive(WorthQuery)]
-#[worth(query = "freight.lots", from = Lot, public, order_by(code))]
+#[worth(name = "freight.lots", from = Lot, public, order_by(code))]
 pub struct Lots;
 
 #[derive(WorthAction)]
-#[worth(action = "freight.move", writes(Lot))]
+#[worth(name = "freight.move", writes(Lot))]
 pub struct Move {}
 
 worth_program! {
     pub struct Freight;
     name: "freight.program",
     entities: [Lot], indexes: [ByRoute], queries: [Lots],
-    actions: [Move], producers: [Weigh, Manifest],
+    actions: [Move], producers: [Weigh], recipes: [Manifest],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

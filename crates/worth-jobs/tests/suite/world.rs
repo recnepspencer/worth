@@ -13,7 +13,7 @@ use worth_jobs::{
 use worth_query_decl::{
     worth_program, Ability, BlobField, BranchAuthorization, Declares, EntityId, EntityRef,
     EvidenceRef, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     AnswerRejection, ChargedBytes, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder,
@@ -44,14 +44,14 @@ pub const LEASE: Duration = Duration::from_secs(60);
 
 /// What a file of the desk holds.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.sheet")]
+#[worth(name = "desk.sheet")]
 pub struct Sheet {
     pub pages: u32,
 }
 
 /// The tiles a solver is asked for.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.wanted")]
+#[worth(name = "desk.wanted")]
 pub struct Wanted {
     pub tiles: Vec<u64>,
 }
@@ -63,8 +63,8 @@ impl From<Vec<u64>> for Wanted {
 }
 
 /// A quote, with the files a worker needs to answer questions about it.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.quote")]
 pub struct Quote {
     pub number: u64,
     pub wanted: Wanted,
@@ -80,21 +80,21 @@ pub struct Quote {
 
 /// What a renderer is told: the quote's number and its files.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "desk.brief")]
+#[worth(name = "desk.brief")]
 pub struct Brief {
     pub quote: u64,
     pub files: Vec<BlobField<Sheet>>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "desk.render_refusal")]
+#[worth(name = "desk.render_refusal")]
 pub enum Refused {
     #[worth(say = "quote {quote} was rendered as no pages")]
     Blank { quote: u64 },
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.briefing", question = EntityRef<Quote>, evaluation = fresh, output = Brief, refusal = Refused,
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.briefing", question = EntityRef<Quote>, output = Brief, refusal = Refused,
         reads(Quote::{NUMBER, FIRST, SECOND, SEALED}, Artifact::DATA, Restricted::DATA),
         memo(Quote::NUMBER, Quote::FIRST, Quote::SECOND, Quote::SEALED, Artifact::DATA,
         Restricted::DATA))]
@@ -145,8 +145,8 @@ impl Briefing {
 }
 
 /// A rendering someone asked for, and its page count once it came back.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.rendering", answers = Briefing)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.rendering", answers = Briefing)]
 pub struct Rendering {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)]
@@ -156,13 +156,13 @@ pub struct Rendering {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
+#[worth(name = "desk.renderings", from = Rendering, ability = Read, order_by(quote))]
 pub struct Renderings;
 
 /// Asks for a job's answer and dispatches it in the same commit.
 #[derive(WorthAction)]
 #[worth(
-    action = "desk.request",
+    name = "desk.request",
     writes(Rendering, Field, Scan, JobRun),
     effect = external
 )]
@@ -170,10 +170,7 @@ pub struct Request {}
 
 /// Edits the desk's own rows.
 #[derive(WorthAction)]
-#[worth(
-    action = "desk.edit",
-    writes(Quote, Artifact, Restricted, Worker, Tile)
-)]
+#[worth(name = "desk.edit", writes(Quote, Artifact, Restricted, Worker, Tile))]
 pub struct Edit {}
 
 worth_program! {
@@ -185,7 +182,7 @@ worth_program! {
     queries: [Renderings,Fields,Tiles],
     actions: [Request, Edit, Print],
     policies: [super::staging_races::Conditional, super::staging_races::OptionalVote, super::staging_races::Reviewed],
-    producers: [Briefing, Grid],
+    recipes: [Briefing, Grid],
     effects: [
         JobDispatch<Solve>, JobDispatch<ImportField>, JobDispatch<Archive>, JobDispatch<Render>, JobDispatch<Export>,JobDispatch<Proof>,
         JobDispatch<Extract>, JobDispatch<Import>, JobDispatch<Single>, JobDispatch<Unlimited>,
@@ -193,14 +190,14 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.print_case")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.print_case")]
 pub struct PrintCase {
     rendering: worth_query_decl::AnswerRef<Rendering>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "desk.print_case_of", evaluation = fresh, required, reads(Rendering::QUOTE), case = PrintCase)]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "desk.print_case_of", reads(Rendering::QUOTE), subject = Rendering, output = PrintCase)]
 pub struct PrintCaseOf;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -210,7 +207,7 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
+#[worth(name = "desk.print", writes(Quote::WANTED), quorum = REVIEW, approves = PrintCaseOf)]
 pub struct Print {
     pub rendering: EntityRef<Rendering>,
 }
@@ -381,231 +378,6 @@ pub fn config(id: HomeId, clock: &Arc<ManualClock>) -> HomeConfig {
     HomeConfig::new(id, clock.clone(), CursorKey::new([7; 32]))
 }
 
-impl World {
-    pub fn new() -> Test<Self> {
-        Self::crashing(worth_store::FaultPlan::none())
-    }
-
-    /// A world whose storage crashes where `plan` says.
-    pub fn crashing(plan: worth_store::FaultPlan) -> Test<Self> {
-        Self::with(plan, |config| config)
-    }
-
-    /// As [`World::crashing`], opened as `configure` leaves its config.
-    pub fn with(
-        plan: worth_store::FaultPlan,
-        configure: impl FnOnce(HomeConfig) -> HomeConfig,
-    ) -> Test<Self> {
-        let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-        let disk = RamDisk::new();
-        let media = RamMedia::with_faults(&disk, plan);
-        let builder = Home::<Desk>::builder(media, configure(config(HOME, &clock)));
-        Self::opened(clock, disk, builder)
-    }
-
-    /// The world of a new home `builder` opens.
-    pub fn opened(
-        clock: Arc<ManualClock>,
-        disk: RamDisk,
-        builder: HomeBuilder<Desk>,
-    ) -> Test<Self> {
-        let hold = Hold::default();
-        let (home, _) = checked(builder, &hold).open()?;
-        let custody = Custody::new()?;
-        let people = enroll(&home)?;
-        let jobs = JobHost::open(home.clone(), custody.signer()?)?;
-        Ok(Self {
-            clock,
-            disk,
-            custody,
-            home,
-            jobs,
-            people,
-            hold,
-        })
-    }
-
-    /// Crashes the home and opens it again, with a new recovery epoch.
-    pub fn crash_and_reopen(self) -> Test<Self> {
-        self.reopened(|w, home| {
-            drop(home);
-            w.disk.crash();
-            Ok(Home::<Desk>::builder(
-                RamMedia::new(w.disk),
-                config(HOME, w.clock),
-            ))
-        })
-    }
-
-    /// Closes the home, lets `change` at what it stored, and opens it again.
-    pub fn changed(self, change: impl FnOnce(&RamDisk, HomeConfig) -> Test) -> Test<Self> {
-        self.reopened(|w, home| {
-            home.close()?;
-            drop(home);
-            change(w.disk, config(HOME, w.clock))?;
-            Ok(Home::<Desk>::builder(
-                RamMedia::new(w.disk),
-                config(HOME, w.clock),
-            ))
-        })
-    }
-
-    /// The same desk over the home `next` builds once this one is gone.
-    pub fn reopened(
-        self,
-        next: impl FnOnce(Remains<'_>, Home<Desk>) -> Test<HomeBuilder<Desk>>,
-    ) -> Test<Self> {
-        let Self {
-            clock,
-            disk,
-            custody,
-            home,
-            jobs,
-            people,
-            hold,
-        } = self;
-        drop(jobs);
-        let remains = Remains {
-            clock: &clock,
-            disk: &disk,
-        };
-        let (home, _) = checked(next(remains, home)?, &hold).open()?;
-        let jobs = JobHost::open(home.clone(), custody.signer()?)?;
-        Ok(Self {
-            clock,
-            disk,
-            custody,
-            home,
-            jobs,
-            people,
-            hold,
-        })
-    }
-
-    pub fn advance(&self, by: Duration) -> Test {
-        Ok(self.clock.advance(by)?)
-    }
-
-    /// Ana asks for a rendering of quote `quote`, dispatched on `authority`.
-    pub fn request(&self, quote: u64, authority: JobAuthority) -> Test<JobId> {
-        let options = JobOptions {
-            authority,
-            timeout: LEASE,
-            max_attempts: 3,
-        };
-        self.request_with(quote, options)
-    }
-
-    pub fn request_with(&self, quote: u64, options: JobOptions) -> Test<JobId> {
-        Ok(self.ask::<Render>(Quote::of(quote), options)?.1)
-    }
-
-    /// Ana's question of kind `J` about `quote`, on `MAIN`.
-    pub fn ask<J: Asks>(
-        &self,
-        quote: Quote,
-        options: JobOptions,
-    ) -> Test<(EntityRef<J::Answer>, JobId)> {
-        let ana = self.home.session(self.people.ana)?;
-        Ok(J::ask(&self.jobs, &ana, quoted(&ana, quote)?, options)?)
-    }
-
-    pub fn workload(&self) -> JobAuthority {
-        JobAuthority::Workload(self.people.robot)
-    }
-
-    pub fn delegated(&self) -> JobAuthority {
-        JobAuthority::Delegated {
-            agent: self.people.bot,
-            grant: self.home.governance().grant_id(b"bot<-ana"),
-            target: GrantTarget::Scope(SCOPE),
-        }
-    }
-
-    /// A manual worker serving renderings, and where its leases arrive.
-    pub fn worker(&self) -> Test<(HomeWorker<'static, Desk>, Receiver<LeasedJob<Render>>)> {
-        let (sent, leases) = mpsc::channel();
-        let worker = self
-            .jobs
-            .serve::<Render>(self.home.worker(), move |leased| {
-                sent.send(leased).map_err(|_| Error::InvalidConfig)
-            })?
-            .on_error(|error| {
-                use std::io::Write;
-                let _written = writeln!(std::io::stderr(), "worker failed: {error}");
-                FAILURES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            })
-            .build()?;
-        Ok((worker, leases))
-    }
-
-    /// Stop on the first reissue, even if a prompt probe would also
-    /// expire the second lease within the original wait bound.
-    pub fn pump_to_retry(
-        &self,
-        worker: &mut HomeWorker<'static, Desk>,
-        job: JobId,
-        span: Duration,
-    ) -> Test {
-        let viewer = self.home.session(self.people.ana)?;
-        self.pump_until(worker, span, || {
-            matches!(
-                self.jobs.status(&viewer, job),
-                Ok(worth_jobs::JobStatus::Running { attempt: 2, .. })
-            )
-        })
-        .map(drop)
-    }
-
-    /// Runs `worker` through every wake within `span` of now, moving the
-    /// clock to each in turn and ending at `span`.
-    pub fn pump(&self, worker: &mut HomeWorker<'static, Desk>, span: Duration) -> Test {
-        self.pump_until(worker, span, || false).map(|_| ())
-    }
-
-    /// As [`World::pump`], but stops at the first wake after which `done`
-    /// holds, and answers whether it did.
-    pub fn pump_until(
-        &self,
-        worker: &mut HomeWorker<'static, Desk>,
-        span: Duration,
-        mut done: impl FnMut() -> bool,
-    ) -> Test<bool> {
-        let end = self.now()?.saturating_add(Timestamp::whole_micros(span)?);
-        loop {
-            worker.drain_due()?;
-            if FAILURES.load(std::sync::atomic::Ordering::SeqCst) != 0 {
-                return Err("a worker failed".into());
-            }
-            if done() {
-                return Ok(true);
-            }
-            let next = worker
-                .next_wake()
-                .map(|at| at.get())
-                .unwrap_or(end)
-                .min(end);
-            let now = self.now()?;
-            if next > now {
-                self.clock.advance(Duration::from_micros(next - now))?;
-                worker.wake();
-            } else if now >= end {
-                return Ok(false);
-            }
-        }
-    }
-
-    pub fn now(&self) -> Test<u64> {
-        Ok(u64::try_from(self.home.clock()?.unix_micros())?)
-    }
-
-    /// How many renderings came back to `MAIN`, whether or not the question
-    /// they answered still stands.
-    pub fn renderings(&self) -> Test<usize> {
-        Ok(rendered(&self.home.session(self.people.reader)?)?.len())
-    }
-}
-
 impl Quote {
     /// Quote `number`, asking a solver for tiles `number` and the next.
     pub fn of(number: u64) -> Self {
@@ -620,126 +392,6 @@ impl Quote {
     }
 }
 
-/// The desk's row of `quote`, filed once under everything it says.
-pub(super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<EntityRef<Quote>> {
-    let refs = [quote.first, quote.second].map(|file| file.map(|file| file.id()));
-    let named = (
-        quote.number,
-        quote.sealed.map(|file| file.id()),
-        quote.until,
-    );
-    let key = format!("{named:?}{refs:?}{:?}", quote.wanted.tiles);
-    let row = EntityRef::keyed(SCOPE, key.as_bytes());
-    if session.pin()?.exists(row)? {
-        return Ok(row);
-    }
-    let mut quote = Some(quote);
-    let acted = session.try_act::<Edit, _, Error>(Run::Fresh, session.principal(), None, |d| {
-        let quote = quote.take().ok_or(Error::InvalidConfig)?;
-        Ok(d.in_scope(SCOPE).insert_keyed(key.as_bytes(), quote)?)
-    })?;
-    Ok(acted.executed()?.0)
-}
-
-/// A kind asked about a quote.
-pub trait Asks: WorthJob {
-    /// Asks its question about `quote` as `session` and dispatches it.
-    fn ask(
-        jobs: &JobHost<Desk>,
-        session: &Session<Desk>,
-        quote: EntityRef<Quote>,
-        options: JobOptions,
-    ) -> Result<(EntityRef<Self::Answer>, JobId), Error>;
-}
-
-macro_rules! asks {
-    ($($kind:ty),*) => {$(
-        impl Asks for $kind {
-            fn ask(
-        jobs: &JobHost<Desk>,
-                session: &Session<Desk>,
-                quote: EntityRef<Quote>,
-                options: JobOptions,
-            ) -> Result<(EntityRef<Self::Answer>, JobId), Error> {
-                let acted =
-                    session.try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
-                        let asked = d.ask::<<$kind as WorthJob>::Answer>(quote)?;
-                        Ok((asked.row(), jobs.dispatch::<$kind>(d, &asked, options)?))
-                    })?;
-                Ok(acted.executed()?.0)
-            }
-        }
-    )*};
-}
-
-asks!(
-    Render,
-    Unlimited,
-    Proof,
-    Extract,
-    Import,
-    Single,
-    Solve,
-    ImportField,
-    Export,
-    Archive
-);
-
-/// The page count of every rendering that came back to `session`'s branch,
-/// whether or not the question it answered still stands.
-pub(super) fn rendered(session: &Session<Desk>) -> Test<Vec<u32>> {
-    let pin = session.pin()?;
-    let mut pages = Vec::new();
-    for row in pin.query_all(Renderings)? {
-        match pin.standing(row.id()?)? {
-            Some(Standing::Current(found)) => pages.push(*found.value()),
-            Some(Standing::Retired(found)) => pages.extend(found.historical().copied()),
-            Some(Standing::Open | Standing::Expired { .. }) | None => {}
-        }
-    }
-    pages.sort_unstable();
-    Ok(pages)
-}
-
-/// Ana and the robot hold rights on the scope's rows; the bot holds them
-/// only through Ana's delegable grant. Each also holds `MAIN` itself, to
-/// enter it, commit to it and keep job records there.
-pub(super) fn enroll(home: &Home<Desk>) -> Test<People> {
-    let g = home.governance();
-    let branch = Rights::of(&[
-        Ability::Enter,
-        Ability::Commit,
-        Ability::Read,
-        Ability::Write,
-    ]);
-    let rows = Rights::of(&[Ability::Read, Ability::Write]);
-    let mut enrolled = Vec::new();
-    for name in ["ana", "bot", "robot", "reader"] {
-        let who = g.register_principal(name.as_bytes())?;
-        let main = format!("{name}@main");
-        g.grant(&Grant::allow(
-            g.grant_id(main.as_bytes()),
-            who,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))?;
-        enrolled.push(who);
-    }
-    let [ana, bot, robot, reader] = enrolled[..] else {
-        return Err("four principals".into());
-    };
-    let scope = GrantTarget::Scope(SCOPE);
-    g.grant(&Grant::allow(g.grant_id(b"ana"), ana, rows, scope).delegable())?;
-    g.grant(&Grant::allow(g.grant_id(b"robot"), robot, rows, scope))?;
-    let reads = Rights::of(&[Ability::Read]);
-    g.grant(&Grant::allow(g.grant_id(b"reader"), reader, reads, scope))?;
-    g.grant(
-        &Grant::allow(g.grant_id(b"bot<-ana"), bot, rows, scope).delegated_from(g.grant_id(b"ana")),
-    )?;
-    Ok(People {
-        ana,
-        bot,
-        robot,
-        reader,
-    })
-}
+mod operations;
+mod workers;
+pub(super) use workers::{enroll, quoted, rendered, Asks};

@@ -1,18 +1,18 @@
 //! Reset an authenticated route while it is reading an original WAL frame.
 use crate::suite::fixture::{clock, entrant, grant, ParkedReads, HOME};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthEntity,
 };
 use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia, ReplicaSite};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "reset.operations")]
+#[worth(name = "reset.operations")]
 pub enum Operations {
     Replicate,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "reset.item")]
+#[derive(WorthEntity)]
+#[worth(name = "reset.item")]
 pub struct Item {
     pub number: u64,
 }

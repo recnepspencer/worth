@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthQuery, WorthSchema,
+    Violation, WorthAction, WorthEntity, WorthInvariant, WorthQuery,
 };
 use worth_query_host::{
     Acted, Error, Home, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session,
@@ -19,38 +19,38 @@ use worth_query_host::{
 use super::fixture::{clock, grant, principal, text, EDITED_ELSEWHERE, EDITOR, HOME};
 
 /// A recurring task, stored as data.
-#[derive(WorthSchema)]
-#[worth(entity = "day.template")]
+#[derive(WorthEntity)]
+#[worth(name = "day.template")]
 pub struct Template {
     pub title: BoundedString<32>,
     pub active: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "day.task")]
+#[derive(WorthEntity)]
+#[worth(name = "day.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub period: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "day.templates", from = Template, ability = Read)]
+#[worth(name = "day.templates", from = Template, ability = Read)]
 pub struct Templates {
     pub active: bool,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "day.tasks", from = Task, ability = Read, order_by(period, title))]
+#[worth(name = "day.tasks", from = Task, ability = Read, order_by(period, title))]
 pub struct Tasks;
 
 /// Keeps the templates and defines the recurrence.
 #[derive(WorthAction)]
-#[worth(action = "day.plan", writes(Template, Task))]
+#[worth(name = "day.plan", writes(Template, Task))]
 pub struct PlanDay {}
 
 /// What the recurrence does each period: copy every active template.
 #[derive(WorthAction)]
-#[worth(action = "day.recur", writes(Task))]
+#[worth(name = "day.recur", writes(Task))]
 pub struct Recur {}
 
 /// At most four tasks in all.

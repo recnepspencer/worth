@@ -7,13 +7,14 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_decl::lowering::ProgramParts;
 
 use worth_id::HomeId;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, Declares, Detailed, EntityId,
-    EntityRef, FieldRef, InlineBytes, NoRefusal, OpenOf, PairProducer, RebacPolicy, Rights,
-    ScopeKey, Settled, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthPairProducer,
-    WorthProgram, WorthSchema, WorthSettledRow,
+    lowering::OpenOf, worth_program, Ability, BoundedString, BranchAuthorization, Declares,
+    Detailed, EntityId, EntityRef, FieldRef, InlineBytes, NoRefusal, PairProducer, RebacPolicy,
+    Rights, ScopeKey, Settled, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthPairProducer, WorthProgram, WorthSettledRow,
 };
 use worth_query_host::{
     AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch, Draft,
@@ -134,8 +135,8 @@ fn positive_controls_compile_for_publication_schedule_and_effect_doors() {
 
 #[test]
 fn positive_control_named_scope_and_subject_construct_cleanly() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "catalog.part")]
+    #[derive(WorthEntity)]
+    #[worth(name = "catalog.part")]
     pub struct Part {
         pub complete: bool,
     }
@@ -167,21 +168,21 @@ fn positive_control_chunked_commit_frames_wide_records_through_admission() {
 #[test]
 fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
     #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "cad.solid_payload")]
+    #[worth(name = "cad.solid_payload")]
     pub struct SolidPayload {
         pub shell_bytes: InlineBytes<{ 32 << 20 }>,
         pub face_count: u32,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "cad.solid_body")]
+    #[derive(WorthEntity)]
+    #[worth(name = "cad.solid_body")]
     pub struct SolidBody {
         pub name: BoundedString<128>,
         pub solid: SolidPayload,
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "cad.create_body", writes(SolidBody))]
+    #[worth(name = "cad.create_body", writes(SolidBody))]
     pub struct CreateBody {}
 
     worth_program! {
@@ -273,14 +274,14 @@ mod draft_group_read;
 mod move_scope_door {
     use super::*;
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "scope.row")]
+    #[derive(WorthEntity)]
+    #[worth(name = "scope.row")]
     pub struct Row {
         pub rank: i64,
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "scope.change", writes(Row))]
+    #[worth(name = "scope.change", writes(Row))]
     pub struct Change {}
 
     worth_program! {
@@ -342,163 +343,4 @@ mod image_puller_door {
     }
 }
 
-#[test]
-fn inspected_revert_and_merge_keep_distinct_doors() {
-    fn lawful<P: WorthProgram>(
-        s: &Session<P>,
-        id: worth_query_host::CommitId,
-        source: worth_query_host::BranchId,
-    ) -> Result<(), Error> {
-        let b = s.branches();
-        let r = b.review_revert(id)?;
-        r.inspect_sides(|_, _, _| Ok(()))?;
-        let (shown, ()) = r.inspect(|_| Ok(()))?;
-        b.land_revert(shown)?;
-        let mut merge: worth_query_host::MergeReview<P> = b.review(source)?;
-        if let Some(field) = merge.field_conflicts().first().cloned() {
-            merge.choose(&field, worth_query_host::Side::Target)?;
-        }
-        let _ = merge.digest();
-        b.land(merge, None)?;
-        Ok(())
-    }
-    let _ = lawful::<move_scope_door::Records>;
-}
-
-#[test]
-fn positive_controls_compile_for_pair_producers() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "fence.part")]
-    pub struct Part {
-        pub size: u64,
-    }
-
-    #[derive(WorthSettledRow)]
-    #[worth(settled = "fence.pair", key(left, right), witnessed_by(left, right))]
-    pub struct Pair {
-        pub left: EntityRef<Part>,
-        pub right: EntityRef<Part>,
-        pub gap: u64,
-        #[worth(sensitive)]
-        pub price: Detailed<i64, NoRefusal>,
-    }
-
-    fn reads_each_side<
-        W: WorthPairProducer<Left = Part, Right = Part> + worth_query_decl::ReadsField<Part, 0>,
-    >(
-        reads: &mut ProducerReads<'_, W>,
-        (left, right): (EntityRef<Part>, EntityRef<Part>),
-        size: FieldRef<Part, u64, 0>,
-    ) -> Result<u64, ProducerStop> {
-        Ok(reads.field(left, size)? + reads.field(right, size)?)
-    }
-
-    fn installs<P, W>(builder: HomeBuilder<P>) -> HomeBuilder<P>
-    where
-        P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
-        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
-            + worth_query_decl::ReadsField<Part, 0>,
-    {
-        builder.produce_pairs_with_detail::<W>(
-            |reads, left, right| {
-                let gap = reads_each_side(reads, (left, right), Part::SIZE)?;
-                Ok::<Option<OpenOf<Pair>>, _>(Some(PairOpen { gap }))
-            },
-            |_, _, _, _| Ok(0),
-        )
-    }
-
-    #[allow(dead_code)]
-    fn check<P, W>(builder: HomeBuilder<P>)
-    where
-        P: WorthProgram + Declares<PairProducer, W> + Declares<Settled, Pair>,
-        W: WorthPairProducer<Left = Part, Right = Part, Row = Pair>
-            + worth_query_decl::ReadsField<Part, 0>,
-    {
-        let _ = installs::<P, W>(builder);
-    }
-}
-
-#[test]
-fn strict_name_controls() {
-    use pick_parts::*;
-    use worth_query_decl::*;
-    #[derive(WorthSchema)]
-    #[worth(entity = "pick.assembly", structural)]
-    pub struct Assembly {
-        pub version: u64,
-    }
-    #[derive(WorthSchema)]
-    #[worth(entity = "pick.use", disclosed_with = Assembly)]
-    pub struct Pick {
-        pub assembly: EntityRef<Assembly>,
-        #[worth(link = Uses)]
-        pub part: EntityRef<Part>,
-        #[worth(within = part, on_broken = clear, standing = state)]
-        pub face: Option<NamedRef<Names>>,
-        pub state: Option<NameStanding>,
-    }
-    #[derive(WorthSchema)]
-    #[worth(relation = "pick.uses", from = Pick, to = Part, max_out = 1, on_delete = block)]
-    pub struct Uses;
-    let parts = ProgramParts::new()
-        .entities(&[Assembly::ENTITY, Part::ENTITY, Face::ENTITY, Pick::ENTITY])
-        .naming(&[Names::SCHEME])
-        .relations(&[Uses::RELATION]);
-    ProgramDecl::assemble("pick", 1, &parts).unwrap();
-}
-
-#[test]
-fn imported_ask_is_discovered_without_a_field_list() {
-    use pick_parts::{Face, Imported, Names, Part};
-    use worth_query_decl::*;
-    #[derive(WorthReferenceGate)]
-    #[worth(gate = "release.references")]
-    struct ReleaseReferences;
-
-    const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
-        "release.policy",
-        &[BranchGateDecl::reference::<ReleaseReferences>()],
-        &[],
-    );
-    let parts = ProgramParts::new()
-        .entities(&[Part::ENTITY, Face::ENTITY, Imported::ENTITY])
-        .naming(&[Names::SCHEME])
-        .policies(&[POLICY]);
-    let program = ProgramDecl::assemble("pick", 1, &parts).unwrap();
-    assert_eq!(
-        program.reference_fields(ReleaseReferences::NAME),
-        Some([(Imported::ENTITY.table(), Imported::FACE.index())].as_slice())
-    );
-}
-
-#[test]
-fn structural_labels_and_nested_typed_values_compile() {
-    use worth_query_decl::{AdmittedIn, BoundedVec, Label, Structural, WorthEntity, WorthProducer};
-    #[derive(WorthBinaryValue)]
-    #[worth(namespace = "stock.point", structural)]
-    struct Point {
-        coordinates: [i32; 3],
-    }
-    #[derive(WorthBinaryValue)]
-    #[repr(u8)]
-    #[worth(namespace = "stock.status")]
-    enum Status {
-        Open = 1,
-        Closed = 2,
-    }
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.pick", structural)]
-    struct Pick {
-        title: Label<80>,
-        status: Status,
-        points: BoundedVec<Option<Point>, 8>,
-    }
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.show", evaluation=fresh, output=bool, labels(Pick::TITLE), reads(Pick::TITLE))]
-    struct Show;
-    fn admitted<T: AdmittedIn<Structural>>() {}
-    admitted::<BoundedVec<Option<Point>, 8>>();
-    assert!(Pick::ENTITY.is_structural());
-    assert_eq!(Show::PRODUCER.label_fields(), &[Pick::TITLE.id()]);
-}
+mod authoring_controls;

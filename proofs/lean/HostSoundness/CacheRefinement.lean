@@ -71,7 +71,7 @@ Assumptions:
 
 Modeled Rust paths:
   crates/worth-query-host/src/read/memo/asking.rs: JobContext::ask
-  crates/worth-query-host/src/read/memo/engine.rs: Engine::settle
+  crates/worth-query-host/src/read/memo/engine/settle.rs: Engine::settle
   crates/worth-query-host/src/read/memo/disclosure.rs: MemoDisclosure::current
   crates/worth-relational/src/readings.rs: ReadingKey::new
   crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record

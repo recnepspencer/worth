@@ -11,30 +11,30 @@ use worth_query_host::{
     HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.part")]
+#[derive(WorthEntity)]
+#[worth(name = "plate.part")]
 pub struct Part {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.feature", disclosed_with = Part)]
+#[derive(WorthEntity)]
+#[worth(name = "plate.feature", disclosed_with = Part)]
 pub struct Feature {
     pub part: EntityRef<Part>,
     pub position: u64,
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.cavity", disclosed_with = Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "plate.cavity", disclosed_with = Part, via=part, local_key=Ordinal)]
 pub struct Cavity {
     pub part: EntityRef<Part>,
     pub area: SpatialBox<2>,
     pub label: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plate.strip", disclosed_with = Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "plate.strip", disclosed_with = Part, via=part, local_key=Ordinal)]
 pub struct Strip {
     pub part: EntityRef<Part>,
     pub area: SpatialBox<2>,
@@ -42,37 +42,37 @@ pub struct Strip {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plate.cavities", on = Cavity, spatial(area))]
+#[worth(name = "plate.cavities", on = Cavity, spatial(area))]
 pub struct Cavities;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plate.strips", on = Strip, spatial(area))]
+#[worth(name = "plate.strips", on = Strip, spatial(area))]
 pub struct Strips;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.place", subject = Feature, output = SpatialBox<2>, rank = Feature::POSITION, owner = Feature::PART, reads(Feature::{AREA, PART}), reads_earlier(Cavity::LABEL), probes_earlier(Cavities))]
+#[worth(name = "plate.place", subject = Feature, output = SpatialBox<2>, rank = Feature::POSITION, owner = Feature::PART, reads(Feature::{AREA, PART}), reads_earlier(Cavity::LABEL), probes_earlier(Cavities))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.machine", subject = Feature, output = u64, emits(Cavity), rank = Feature::POSITION, owner = Feature::PART, footprint = Place, reads(Feature::PART, Cavity::LABEL), probes_earlier(Cavities), uses(Place))]
+#[worth(name = "plate.machine", subject = Feature, output = u64, emits(Cavity), rank = Feature::POSITION, owner = Feature::PART, footprint = Place, reads(Feature::PART, Cavity::LABEL), probes_earlier(Cavities), uses(Place))]
 pub struct Machine;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.trim", subject = Cavity, output = u64, emits(Strip), reads(Cavity::{AREA, LABEL}))]
+#[worth(name = "plate.trim", subject = Cavity, output = u64, emits(Strip), reads(Cavity::{AREA, LABEL}))]
 pub struct Trim;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.grade", subject = Strip, output = u64, reads(Strip::LABEL))]
+#[worth(name = "plate.grade", subject = Strip, output = u64, reads(Strip::LABEL))]
 pub struct Grade;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.finish", subject = Strip, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Grade))]
+#[worth(name = "plate.finish", subject = Strip, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Grade))]
 pub struct Finish;
 
 #[derive(WorthProducer)]
-#[worth(producer = "plate.tally", subject = Part, output = u64, reads(Cavity::{AREA, LABEL}), probes(Cavities), uses(Trim))]
+#[worth(name = "plate.tally", subject = Part, output = u64, reads(Cavity::{AREA, LABEL}), probes(Cavities), uses(Trim))]
 pub struct Tally;
 #[derive(WorthProducer)]
-#[worth(producer = "plate.ledger", subject = Part, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Finish))]
+#[worth(name = "plate.ledger", subject = Part, output = u64, reads(Strip::{AREA, LABEL, PART}), probes(Strips), uses(Finish))]
 pub struct Ledger;
 
 #[derive(WorthAction)]
-#[worth(action = "plate.edit", writes(Part, Feature))]
+#[worth(name = "plate.edit", writes(Part, Feature))]
 pub struct Edit {}
 
 worth_program! {
@@ -363,5 +363,5 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
+#[worth(name="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);

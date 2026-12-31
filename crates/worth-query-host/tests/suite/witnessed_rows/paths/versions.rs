@@ -2,8 +2,8 @@ use super::*;
 use std::collections::BTreeSet;
 use worth_query_host::Error;
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.configured")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.configured")]
 pub struct Configured {
     #[worth(weak_ref = "expansion root")]
     pub container: EntityRef<Container>,
@@ -12,7 +12,7 @@ pub struct Configured {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.configure", writes(Container, Configured, Step))]
+#[worth(name = "assembly.configure", writes(Container, Configured, Step))]
 pub struct Configure {}
 
 // Keep the stored names and all inputs identical across the three programs.
@@ -21,17 +21,17 @@ macro_rules! installation {
         mod $module {
             use super::*;
             #[derive(WorthSettledRow)]
-            #[worth(settled = "assembly.position", version = $row, key(root), witnessed_by(path))]
+            #[worth(name = "assembly.position", version = $row, key(root), witnessed_by(path))]
             pub struct Position {
                 pub root: EntityRef<Configured>,
                 pub area: SpatialBox<3>,
             }
             #[derive(WorthMultikeyIndex)]
-            #[worth(index = "assembly.positions", on = Position, spatial(root; area))]
+            #[worth(name = "assembly.positions", on = Position, spatial(root; area))]
             pub struct Positions;
 
             #[derive(WorthPathProducer)]
-            #[worth(paths = "assembly.positioning", version = $producer, root = Configured,
+            #[worth(name = "assembly.positioning", version = $producer, root = Configured,
                                 start = Configured::CONTAINER, inward = Inner, steps = Members,
                                 row = Position, max_depth = 64, reads(Configured::OFFSETS))]
             pub struct Positioning;

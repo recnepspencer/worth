@@ -57,7 +57,7 @@ mod suite {
     mod table_collisions;
     mod target_and_action_abilities;
 
-    use worth_query_decl::CheckReads;
+    use worth_query_decl::lowering::CheckReads;
 
     /// What a host that neither bounds the check nor lets it look beyond its
     /// rows hands it.

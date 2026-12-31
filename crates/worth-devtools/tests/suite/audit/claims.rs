@@ -5,9 +5,9 @@ use worth_devtools::{
     AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
 };
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    InvariantScope, Landing, RebacPolicy, Rights, Value, WorthAbilities, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthSchema,
+    lowering::InvariantScope, lowering::Value, worth_program, Ability, BoundedString,
+    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Landing, RebacPolicy, Rights,
+    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
     Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia,
@@ -15,19 +15,19 @@ use worth_query_host::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "build.abilities")]
+#[worth(name = "build.abilities")]
 pub enum BuildAbility {
     Override,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "build.result")]
+#[derive(WorthEntity)]
+#[worth(name = "build.result")]
 pub struct Build {
     pub evidence: BoundedString<192>,
     pub status: i64,
 }
 #[derive(WorthAction)]
-#[worth(action = "build.record", writes(Build))]
+#[worth(name = "build.record", writes(Build))]
 pub struct Record {}
 fn whole(_: &Landing) -> InvariantScope {
     InvariantScope::Table
@@ -40,7 +40,7 @@ impl WorthBranchPolicy for Policy {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new("build.policy", &[CHECK], &[]);
 }
 #[derive(WorthBranch)]
-#[worth(branch="main",policy=Policy)]
+#[worth(name="main",policy=Policy)]
 pub struct Main;
 worth_program! {
  pub struct Builds; name:"build",entities:[Build],actions:[Record],abilities:[BuildAbility],

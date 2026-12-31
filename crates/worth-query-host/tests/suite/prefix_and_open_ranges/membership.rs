@@ -1,7 +1,7 @@
 use super::{lexicon, QueryPlan, Word, WorthQuery, RANKS, TEXTS};
 
 #[derive(WorthQuery)]
-#[worth(query = "lex.ranks", from = Word, public, require_index, select(rank))]
+#[worth(name = "lex.ranks", from = Word, public, require_index, select(rank))]
 pub struct Ranks {
     #[worth(on = rank, cmp = "in")]
     pub ranks: Vec<i64>,

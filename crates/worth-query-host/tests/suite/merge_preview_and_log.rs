@@ -5,7 +5,9 @@
 
 mod cancelled_settlement;
 
-use worth_query_decl::{Ability, BranchProtection, DisclosedField, EntityRef, Rights, Value};
+use worth_query_decl::{
+    lowering::DisclosedField, lowering::Value, Ability, BranchProtection, EntityRef, Rights,
+};
 use worth_query_host::{Acted, ChangeKind, Grant, GrantTarget, Home, Run, Session, MAIN};
 
 use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, PartsAtX, SCOPE};

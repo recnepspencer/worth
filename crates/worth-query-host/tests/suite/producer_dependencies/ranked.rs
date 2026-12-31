@@ -3,21 +3,21 @@ mod boundaries;
 mod footprint;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
 use worth_query_host::{
     Acted, DerivedReport, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run, Stamp,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.account")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.account")]
 pub struct Account {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.entry", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.entry", disclosed_with = Account)]
 pub struct Entry {
     pub account: EntityRef<Account>,
     pub position: u64,
@@ -28,18 +28,18 @@ pub struct Entry {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement, Posted), reads(Entry::{AMOUNT, CARRY}), outgoing(Link), incoming(Link))]
+#[worth(name = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement, Posted), reads(Entry::{AMOUNT, CARRY}), outgoing(Link), incoming(Link))]
 pub struct Posted;
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted), uses_earlier(Statement), reads(Entry::CARRY))]
+#[worth(name = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted), uses_earlier(Statement), reads(Entry::CARRY))]
 pub struct Statement;
 
-#[derive(WorthSchema)]
-#[worth(relation = "ledger.link", from = Entry, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "ledger.link", from = Entry, to = Entry)]
 pub struct Link;
 #[derive(WorthAction)]
-#[worth(action = "ledger.write", writes(Account, Entry, Link))]
+#[worth(name = "ledger.write", writes(Account, Entry, Link))]
 pub struct Write {}
 
 worth_program! {
@@ -342,74 +342,4 @@ fn other_owners_have_independent_ranks_and_hidden_balances_read_as_absent() {
     ));
 }
 
-#[test]
-fn catching_a_same_stage_self_read_cannot_publish_a_default() {
-    let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
-        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
-            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
-        })
-        .produce::<Posted>(|r, id| {
-            let _ = r.earlier().output::<Posted>(id);
-            Ok(0)
-        })
-        .produce::<Statement>(|_, _| Ok(Vec::new()))
-        .open()
-        .unwrap()
-        .0;
-    let who = principal(&home, "writer", EDITOR);
-    let refused = home
-        .session(who)
-        .unwrap()
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
-            let account = d.insert(Account { number: 1 })?;
-            d.insert(entry(account, 1, 2))
-        });
-    assert!(matches!(
-        refused,
-        Err(Error::ProducerDefect {
-            defect: worth_query_host::ProducerDefect::OutOfOrder,
-            ..
-        })
-    ));
-}
-
-#[test]
-fn authored_peer_fields_obey_the_same_rank_boundary() {
-    let home = Home::<Ledger>::builder(RamMedia::new(&RamDisk::new()), config())
-        .footprint(Entry::ACCOUNT, |account: EntityRef<Account>| {
-            worth_query_decl::Footprint::Keys(vec![account.id().slot()])
-        })
-        .produce::<Posted>(|r, id| {
-            let source = r.field(id, Entry::CARRY)?.unwrap_or(id);
-            Ok(r.field(source, Entry::AMOUNT)?)
-        })
-        .produce::<Statement>(|_, _| Ok(Vec::new()))
-        .open()
-        .unwrap()
-        .0;
-    let who = principal(&home, "writer", EDITOR);
-    let session = home.session(who).unwrap();
-    let ((a, b), _) = session
-        .act::<Write, _>(Run::Fresh, who, None, |d| {
-            let account = d.insert(Account { number: 1 })?;
-            let a = d.insert(entry(account, 1, 2))?;
-            let b = d.insert(entry(account, 2, 3))?;
-            d.set(b, Entry::CARRY, Some(a))?;
-            Ok((a, b))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    assert_eq!(
-        session.pin().unwrap().produced::<Posted>(b).unwrap(),
-        Some(2)
-    );
-    let refused =
-        session.act::<Write, _>(Run::Fresh, who, None, |d| d.set(a, Entry::CARRY, Some(b)));
-    assert!(matches!(
-        refused,
-        Err(Error::ProducerDefect {
-            defect: worth_query_host::ProducerDefect::OutOfOrder,
-            ..
-        })
-    ));
-}
+mod rank_order;

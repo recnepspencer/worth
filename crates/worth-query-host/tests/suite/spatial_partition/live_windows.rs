@@ -5,7 +5,7 @@ use worth_query_decl::{SpatialBox, WorthQuery};
 use worth_query_host::{GrantTarget, Pace, QueryPlan, RamDisk, Session};
 
 #[derive(WorthQuery)]
-#[worth(query = "map.rooms_in_view", from = Room, public)]
+#[worth(name = "map.rooms_in_view", from = Room, public)]
 pub struct RoomsInView {
     #[worth(on = Room::FLOOR, cmp = Eq)]
     pub floor: u64,

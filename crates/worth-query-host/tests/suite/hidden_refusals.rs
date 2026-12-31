@@ -4,14 +4,14 @@
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy,
-    WorthAction, WorthProducer, WorthSchema,
+    WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{Acted, CancellationSource, Error, Home, RamDisk, RamMedia, Run, Session};
 
 use super::fixture::{budget, config, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "mill.casting")]
+#[derive(WorthEntity)]
+#[worth(name = "mill.casting")]
 pub struct Casting {
     pub size: i64,
     #[worth(sensitive)]
@@ -19,7 +19,7 @@ pub struct Casting {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "mill.unquoted")]
+#[worth(name = "mill.unquoted")]
 pub enum Unquoted {
     #[worth(say = "nothing of size 0 is worth {cost}")]
     Loss { cost: i64 },
@@ -28,7 +28,7 @@ pub enum Unquoted {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "mill.unlabelled")]
+#[worth(name = "mill.unlabelled")]
 pub enum Unlabelled {
     #[worth(say = "no quote")]
     NoQuote,
@@ -36,7 +36,7 @@ pub enum Unlabelled {
 
 #[derive(WorthProducer)]
 #[worth(
-    producer = "mill.quote", subject = Casting, output = i64, refusal = Unquoted,
+    name = "mill.quote", subject = Casting, output = i64, refusal = Unquoted,
     reads(Casting::{SIZE, COST})
 )]
 pub struct Quote;
@@ -44,12 +44,12 @@ pub struct Quote;
 /// Prints the quote, and speaks for itself when there is none.
 #[derive(WorthProducer)]
 #[worth(
-    producer = "mill.label", subject = Casting, output = i64, refusal = Unlabelled, uses(Quote)
+    name = "mill.label", subject = Casting, output = i64, refusal = Unlabelled, uses(Quote)
 )]
 pub struct Label;
 
 #[derive(WorthAction)]
-#[worth(action = "mill.cast", writes(Casting))]
+#[worth(name = "mill.cast", writes(Casting))]
 pub struct Cast {}
 
 worth_program! {

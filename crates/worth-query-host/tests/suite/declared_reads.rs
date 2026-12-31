@@ -11,14 +11,15 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, FormulaField, IndexProbe, RebacPolicy, Value, WorthProducer,
+    lowering::Value, worth_program, BranchAuthorization, FormulaField, IndexProbe, RebacPolicy,
+    WorthProducer,
 };
 use worth_query_host::{Acted, Error, Home, ProducerDefect, RamDisk, RamMedia, Run};
 
 type Missing = Unlisted<Claims>;
 
 #[derive(WorthProducer)]
-#[worth(producer="tasks.audit",subject=Task,output=u64,includes(Missing,Position),reads(Task::BOARD))]
+#[worth(name="tasks.audit",subject=Task,output=u64,includes(Missing,Position),reads(Task::BOARD))]
 pub struct Audit;
 
 worth_program! {

@@ -9,7 +9,7 @@ use std::{num::NonZeroU8, sync::Arc};
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
     QuorumExpr, RebacPolicy, Rights, ScopeKey, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
     ApprovalDiscard, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, PrincipalStatus,
@@ -17,14 +17,14 @@ use worth_query_host::{
 };
 use worth_sso::{FederatedSubject, RelyingParty};
 
-#[derive(WorthSchema)]
-#[worth(entity = "review.part")]
+#[derive(WorthEntity)]
+#[worth(name = "review.part")]
 pub struct Part {
     pub size: u32,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "review.edit", writes(Part))]
+#[worth(name = "review.edit", writes(Part))]
 pub struct Edit {}
 
 const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
@@ -33,7 +33,7 @@ const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
 };
 
 #[derive(WorthAction)]
-#[worth(action = "review.release", writes(Part), branch_quorum = TEAMS)]
+#[worth(name = "review.release", writes(Part), branch_quorum = TEAMS)]
 pub struct Release {}
 
 pub struct Review;
@@ -50,7 +50,7 @@ impl WorthBranchPolicy for Review {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Review, forbid_direct_writes)]
+#[worth(name = "main", policy = Review, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {

@@ -7,16 +7,16 @@
 //! alike, including any declared rule tag (S8).
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    EntityRef, InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    lowering::InvariantScope, worth_program, Ability, BoundedString, BranchAuthorization,
+    BranchGateDecl, BranchPolicyDecl, EntityRef, Landing, Principal, RebacPolicy, RefMove, Scope,
+    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
 
 use super::fixture::{config, grant, text, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "review.doc")]
+#[derive(WorthEntity)]
+#[worth(name = "review.doc")]
 pub struct Doc {
     pub title: BoundedString<32>,
     pub state: i64,
@@ -108,11 +108,11 @@ impl WorthBranchPolicy for Reviewed {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Reviewed)]
+#[worth(name = "main", policy = Reviewed)]
 pub struct Main;
 
 #[derive(WorthAction)]
-#[worth(action = "review.edit", writes(Doc))]
+#[worth(name = "review.edit", writes(Doc))]
 pub struct ReviewEdit {}
 
 worth_program! {

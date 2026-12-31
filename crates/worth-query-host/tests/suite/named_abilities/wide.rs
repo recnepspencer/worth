@@ -4,7 +4,7 @@
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, Disclosed, EntityId, EntityRef, RebacPolicy,
-    Rights, WorthAbilities, WorthAction, WorthSchema,
+    Rights, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, Run};
 
@@ -12,7 +12,7 @@ use super::super::fixture::{principal, EDITOR, SCOPE};
 use super::{holder, open};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "wide.abilities")]
+#[worth(name = "wide.abilities")]
 pub enum Wide {
     A00,
     A01,
@@ -86,8 +86,8 @@ pub enum Wide {
     A69,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "wide.dossier")]
+#[derive(WorthEntity)]
+#[worth(name = "wide.dossier")]
 pub struct Dossier {
     #[worth(capability = Wide::A03)]
     pub low: i64,
@@ -96,7 +96,7 @@ pub struct Dossier {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "wide.file", writes(Dossier))]
+#[worth(name = "wide.file", writes(Dossier))]
 pub struct File {}
 
 worth_program! {

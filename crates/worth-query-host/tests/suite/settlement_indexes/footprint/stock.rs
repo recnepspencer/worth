@@ -8,18 +8,18 @@ mod restart;
 use super::*;
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
-#[worth(namespace = "stock.unplaced")]
+#[worth(name = "stock.unplaced")]
 pub enum Unplaced {
     #[worth(say = "nothing earlier holds the stock")]
     NoStock,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place", refusal = Unplaced, subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
+#[worth(name="shop.place", refusal = Unplaced, subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, START, TRACK}), reads_earlier(Span::LABEL), probes_earlier(Areas), uses_earlier(Machine))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.machine", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(Place))]
+#[worth(name="shop.machine", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(Place))]
 pub struct Machine;
 
 worth_program! {

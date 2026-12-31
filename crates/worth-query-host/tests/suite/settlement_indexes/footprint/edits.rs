@@ -1,16 +1,16 @@
 //! Compare the same probes and keyed rows against strict serial execution.
 use super::*;
-use worth_query_decl::{Action, Declares, Emits, Entity, Producer, WorthProgram};
+use worth_query_decl::{lowering::Emits, Action, Declares, Entity, Producer, WorthProgram};
 use worth_query_host::{ProducerReads, ProducerStop, RowSet};
 
 pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.area", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
+#[worth(name="schedule.area", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::AREA))]
 pub struct ResolveArea;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.reserve", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=ResolveArea, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(ResolveArea))]
+#[worth(name="schedule.reserve", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint=ResolveArea, reads(Booking::{END, TRACK}, Span::LABEL), probes_earlier(Areas), uses(ResolveArea))]
 pub struct Reserve;
 
 worth_program! {
@@ -40,11 +40,11 @@ fn spatial(b: SpatialBox<2>) -> Footprint {
 pub(super) fn reserve<
     W: WorthProducer
         + Emits<Span>
-        + worth_query_decl::ReadsField<Booking, { Booking::END.position() }>
-        + worth_query_decl::ReadsField<Booking, { Booking::TRACK.position() }>
-        + worth_query_decl::ReadsField<Span, { Span::LABEL.position() }>
-        + worth_query_decl::Ranked
-        + worth_query_decl::ProbesEarlier<Areas>,
+        + worth_query_decl::lowering::ReadsField<Booking, { Booking::END.position() }>
+        + worth_query_decl::lowering::ReadsField<Booking, { Booking::TRACK.position() }>
+        + worth_query_decl::lowering::ReadsField<Span, { Span::LABEL.position() }>
+        + worth_query_decl::lowering::Ranked
+        + worth_query_decl::lowering::ProbesEarlier<Areas>,
 >(
     r: &mut ProducerReads<'_, W>,
     id: EntityRef<Booking>,

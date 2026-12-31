@@ -5,9 +5,10 @@ use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
 use worth_query_decl::{
-    worth_part, Ability, BlobField, BranchAuthorization, EntityRef, IndexDecl, IndexKind,
-    IndexProbe, Member, PartAt, Place, ProgramParts, ProgramScope, RebacPolicy, Rights, ScopeKey,
-    Value, WorthAction, WorthBinaryValue, WorthIndex, WorthManagedIndex, WorthProgram, WorthSchema,
+    __macro::Member, __macro::PartAt, __macro::Place, lowering::IndexDecl, lowering::IndexKind,
+    lowering::ProgramParts, lowering::ProgramScope, lowering::Value, worth_part, Ability,
+    BlobField, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthProgram,
 };
 use worth_query_host::{
     Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig, HomeId,
@@ -15,20 +16,20 @@ use worth_query_host::{
 };
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "probe.data")]
+#[worth(name = "probe.data")]
 pub struct Data {
     pub value: u8,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "probe.file")]
+#[derive(WorthEntity)]
+#[worth(name = "probe.file")]
 pub struct File {
     pub index: u32,
     pub payload: Option<BlobField<Data>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "probe.unused")]
+#[derive(WorthEntity)]
+#[worth(name = "probe.unused")]
 pub struct Unused {
     pub f0: i64,
     pub f1: i64,
@@ -45,11 +46,11 @@ pub struct Unused {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "probe.edit", writes(File))]
+#[worth(name = "probe.edit", writes(File))]
 pub struct Edit {}
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "probe.by_index", on = File, ordered(index))]
+#[worth(name = "probe.by_index", on = File, ordered(index))]
 pub struct ByIndex;
 
 // The first 346 permutations of three distinct fields, without compiling
@@ -104,7 +105,7 @@ impl<const N: usize> PartAt<Probe> for Files<N> {
 impl<const N: usize> ProgramScope for Files<N> {
     const OWN: ProgramParts = ProgramParts::new().indexes(INDEXES.split_at(N + 1).0.split_at(1).1);
     type Declared = ();
-    type Kind = worth_query_decl::ScopeKind<true>;
+    type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>, Member<Probe>),),);
 }
 

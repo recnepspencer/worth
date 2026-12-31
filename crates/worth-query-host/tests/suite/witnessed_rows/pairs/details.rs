@@ -1,6 +1,7 @@
 //! A price that cannot be computed, and the price itself, are told only to
 //! who may read prices.
 use super::*;
+use worth_query_decl::lowering::WitnessedProducer;
 use worth_query_decl::Disclosed;
 
 /// A shop with one pair, and readers of its owners with and without the

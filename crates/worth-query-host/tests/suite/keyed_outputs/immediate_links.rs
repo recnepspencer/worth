@@ -3,53 +3,53 @@
 use super::*;
 use worth_query_decl::WorthKey;
 
-#[derive(WorthSchema)]
-#[worth(entity = "receipt.order")]
+#[derive(WorthEntity)]
+#[worth(name = "receipt.order")]
 pub struct Order {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="receipt.line",disclosed_with=Order,via=order,local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="receipt.line",disclosed_with=Order,via=order,local_key=Ordinal)]
 pub struct Line {
     pub order: EntityRef<Order>,
     #[worth(link=Source)]
     pub source: EntityRef<Order>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="receipt.source",from=Line,to=Order,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="receipt.source",from=Line,to=Order,max_out=1,on_delete=block)]
 pub struct Source;
-#[derive(WorthSchema)]
-#[worth(entity="receipt.receipt",disclosed_with=Order,via=order,local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="receipt.receipt",disclosed_with=Order,via=order,local_key=Ordinal)]
 pub struct Receipt {
     pub order: EntityRef<Order>,
     pub verified: bool,
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key="receipt.number",version=1,life=owner)]
+#[worth(name="receipt.number",version=1,life=owner)]
 pub struct Number(u64);
-#[derive(WorthSchema)]
-#[worth(entity="receipt.summary",disclosed_with=Order,via=order,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="receipt.summary",disclosed_with=Order,via=order,emitted_key=Number)]
 pub struct Summary {
     pub order: EntityRef<Order>,
     pub number: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="receipt.itemize", subject = Order, output=u64, emits(Line), reads(Order::NUMBER))]
+#[worth(name="receipt.itemize", subject = Order, output=u64, emits(Line), reads(Order::NUMBER))]
 pub struct Itemize;
 #[derive(WorthProducer)]
-#[worth(producer="receipt.issue", subject = Line, output=u64, emits(Receipt), reads(Line::{ORDER, SOURCE}))]
+#[worth(name="receipt.issue", subject = Line, output=u64, emits(Receipt), reads(Line::{ORDER, SOURCE}))]
 pub struct Issue;
 #[derive(WorthProducer)]
-#[worth(producer="receipt.total", subject = Order, output=u64, emits(Summary), reads(Order::NUMBER))]
+#[worth(name="receipt.total", subject = Order, output=u64, emits(Summary), reads(Order::NUMBER))]
 pub struct Total;
 #[derive(WorthAction)]
-#[worth(action = "receipt.place", writes(Order))]
+#[worth(name = "receipt.place", writes(Order))]
 pub struct Place {}
 #[derive(WorthQuery)]
-#[worth(query="receipt.lines",from=Line,public)]
+#[worth(name="receipt.lines",from=Line,public)]
 pub struct Lines;
 worth_program! {
     pub struct Shop;

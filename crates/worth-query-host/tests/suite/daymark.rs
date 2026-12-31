@@ -2,21 +2,21 @@
 
 use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIEWER};
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, DisclosedField, EntityId,
-    EntityRef, RebacPolicy, ScopeKey, Value, WorthAction, WorthSchema,
+    lowering::DisclosedField, lowering::Value, worth_program, Ability, BoundedString,
+    BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ChangeKind, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "daymark.task")]
+#[derive(WorthEntity)]
+#[worth(name = "daymark.task")]
 pub struct Task {
     pub title: BoundedString<32>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "daymark.move_task", writes(Task))]
+#[worth(name = "daymark.move_task", writes(Task))]
 pub struct MoveTask {}
 
 worth_program! {

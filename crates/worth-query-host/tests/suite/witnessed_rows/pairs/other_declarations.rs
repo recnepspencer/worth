@@ -5,15 +5,15 @@ use crate::suite::fixture::{config, principal, EDITOR};
 use worth_query_decl::*;
 use worth_query_host::{Error, Home, RamDisk, RamMedia, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stack.block")]
+#[derive(WorthEntity)]
+#[worth(name = "stack.block")]
 pub struct Block {
     pub area: SpatialBox<3>,
     pub load: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stack.block")]
+#[derive(WorthEntity)]
+#[worth(name = "stack.block")]
 pub struct OtherBlock {
     pub area: SpatialBox<3>,
     pub load: u64,
@@ -21,11 +21,11 @@ pub struct OtherBlock {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "stack.areas", on = Block, spatial(area))]
+#[worth(name = "stack.areas", on = Block, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "stack.touch", key(left, right), witnessed_by(left, right))]
+#[worth(name = "stack.touch", key(left, right), witnessed_by(left, right))]
 pub struct Touch {
     pub left: EntityRef<Block>,
     pub right: EntityRef<Block>,
@@ -33,12 +33,12 @@ pub struct Touch {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "stack.find", left = Areas, right = Areas, row = Touch, pad = 0.0,
+#[worth(name = "stack.find", left = Areas, right = Areas, row = Touch, pad = 0.0,
     reads(Block::LOAD, OtherBlock::LOAD))]
 pub struct Find;
 
 #[derive(WorthAction)]
-#[worth(action = "stack.edit", writes(Block))]
+#[worth(name = "stack.edit", writes(Block))]
 pub struct Edit {}
 
 worth_program! {

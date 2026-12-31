@@ -19,23 +19,24 @@ use super::fixture::{config, principal, OWNER};
 use crate::suite::fixture::PlanKey;
 use worth_id::EntityId;
 use worth_query_decl::{
-    worth_program, Action, BoundedString, BranchAuthorization, Declares, Emits, Entity, EntityRef,
-    Footprint, NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthProgram, WorthQuery, WorthSchema,
+    lowering::Emits, worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity,
+    EntityRef, Footprint, NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthProgram,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, Committed, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, ProducerStop,
     RamDisk, RamMedia, RowSet, Run, Session, Unproduced,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.frame")]
+#[derive(WorthEntity)]
+#[worth(name = "framing.frame")]
 pub struct Frame {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.member", disclosed_with = Frame)]
+#[derive(WorthEntity)]
+#[worth(name = "framing.member", disclosed_with = Frame)]
 pub struct Member {
     pub frame: EntityRef<Frame>,
     pub position: u64,
@@ -49,8 +50,8 @@ pub struct Member {
     pub blind: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "framing.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "framing.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
 pub struct Stud {
     pub frame: EntityRef<Frame>,
     pub key: BoundedString<16>,
@@ -58,37 +59,37 @@ pub struct Stud {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "framing.roles")]
+#[worth(name = "framing.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "framing.side", role = Role)]
+#[worth(name = "framing.side", role = Role)]
 pub struct Side {
     pub index: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "framing.stud_names", entity = Stud, role = Role, split(Side = Side))]
+#[worth(name = "framing.stud_names", entity = Stud, role = Role, split(Side = Side))]
 pub struct StudNames;
 
 #[derive(WorthQuery)]
-#[worth(query = "framing.studs", from = Stud, public, order_by(length))]
+#[worth(name = "framing.studs", from = Stud, public, order_by(length))]
 pub struct Studs;
 
 #[derive(WorthProducer)]
-#[worth(names(StudNames), producer = "framing.layout", subject = Member, output = u64, emits(Stud), uses_earlier(Layout), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, BLIND, HOST, PLAN}, Stud::LENGTH))]
+#[worth(names(StudNames), name = "framing.layout", subject = Member, output = u64, emits(Stud), uses_earlier(Layout), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, BLIND, HOST, PLAN}, Stud::LENGTH))]
 pub struct Layout;
 
 /// Reads only names, a stage after every stud settles.
 #[derive(WorthProducer)]
-#[worth(names(StudNames), producer = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
+#[worth(names(StudNames), name = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
 pub struct Trace;
 
 #[derive(WorthAction)]
-#[worth(action = "framing.build", writes(Frame, Member))]
+#[worth(name = "framing.build", writes(Frame, Member))]
 pub struct Build {}
 
 worth_program! {

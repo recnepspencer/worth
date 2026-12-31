@@ -1,58 +1,58 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, CheckVerdict, EntityRef, ProducerRefusal, RebacPolicy,
-    Verdict, WorthAction, WorthGroup, WorthProducer, WorthSchema,
+    Verdict, WorthAction, WorthEntity, WorthGroup, WorthProducer,
 };
 use worth_query_host::{ChargedBytes, Error, HomeBuilder, PinnedSnapshot, ProducerStop};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bins.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "bins.bin")]
 pub struct Bin {
     pub counted: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bins.carton", disclosed_with = Bin, via = bin)]
+#[derive(WorthEntity)]
+#[worth(name = "bins.carton", disclosed_with = Bin, via = bin)]
 pub struct Carton {
     pub bin: EntityRef<Bin>,
     pub lot: i64,
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "bins.lots", groups(Carton by (Carton::LOT)))]
+#[worth(name = "bins.lots", groups(Carton by (Carton::LOT)))]
 pub struct Lots;
 
 #[derive(WorthGroup)]
-#[worth(group = "bins.other_lots", groups(Carton by (Carton::LOT)))]
+#[worth(name = "bins.other_lots", groups(Carton by (Carton::LOT)))]
 pub struct OtherLots;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "bins.count_reason")]
+#[worth(name = "bins.count_reason")]
 pub enum CountReason {
     #[worth(say = "short by {by}")]
     Short { by: i64 },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "bins.weight_reason")]
+#[worth(name = "bins.weight_reason")]
 pub enum WeightReason {
     #[worth(say = "not weighed")]
     NotWeighed,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bins.check_count", subject = Bin, check(pass = i64, fail = CountReason), reads(Bin::COUNTED))]
+#[worth(name = "bins.check_count", subject = Bin, check(pass = i64, fail = CountReason), reads(Bin::COUNTED))]
 pub struct CheckCount;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bins.check_lot", subject = Lots, check(pass = i64, fail = CountReason))]
+#[worth(name = "bins.check_lot", subject = Lots, check(pass = i64, fail = CountReason))]
 pub struct CheckLot;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bins.weight", subject = Bin, output = i64, refusal = WeightReason)]
+#[worth(name = "bins.weight", subject = Bin, output = i64, refusal = WeightReason)]
 pub struct Weight;
 
 #[derive(WorthAction)]
-#[worth(action = "bins.edit", writes(Bin, Carton))]
+#[worth(name = "bins.edit", writes(Bin, Carton))]
 pub struct Edit {}
 
 worth_program! {

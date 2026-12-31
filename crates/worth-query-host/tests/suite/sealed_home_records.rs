@@ -5,8 +5,9 @@
 //! An action that reads it must be able to reveal it.
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, DisclosedField, EntityId,
-    RebacPolicy, SecretEnvelope, TableId, Value, WorthAction, WorthRecord, WorthSchema,
+    lowering::DisclosedField, lowering::SecretEnvelope, lowering::Value, worth_program, Ability,
+    BoundedString, BranchAuthorization, EntityId, RebacPolicy, TableId, WorthAction, WorthEntity,
+    WorthRecord,
 };
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, CursorKey, Error, Home, HomeConfig, HomeId, KmsScope,
@@ -18,21 +19,21 @@ use super::directory_open::in_directory;
 use super::fixture::{clock, principal, HOME};
 
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(record = "vault.locker", key(name))]
+#[worth(name = "vault.locker", key(name))]
 pub struct Locker {
     pub name: BoundedString<8>,
     pub combination: SecretEnvelope,
 }
 
 /// A branch row, which undo rewinds.
-#[derive(WorthSchema)]
-#[worth(entity = "vault.note")]
+#[derive(WorthEntity)]
+#[worth(name = "vault.note")]
 pub struct Note {
     pub text: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "vault.store", writes(Locker, Note))]
+#[worth(name = "vault.store", writes(Locker, Note))]
 pub struct Store {}
 
 worth_program! {

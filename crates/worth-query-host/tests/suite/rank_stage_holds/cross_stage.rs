@@ -9,33 +9,34 @@ use super::*;
 use crate::suite::fixture::{principal, OWNER};
 use std::sync::OnceLock;
 use worth_query_decl::{
-    Action, IndexProbe, NoRefusal, Producer, Relation, Value, WorthManagedIndex, WorthProgram,
+    lowering::Value, Action, IndexProbe, NoRefusal, Producer, Relation, WorthManagedIndex,
+    WorthProgram,
 };
 use worth_query_host::{Acted, HomeBuilder, ProducerStop, Run};
 
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
 pub struct Note;
 
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.anchor", from = Frame, to = Stud, on_delete = block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.anchor", from = Frame, to = Stud, on_delete = block)]
 pub struct Anchor;
 
 /// An authored link whose two ends are both emitted, by any two layouts.
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.tie", from = Stud, to = Stud, on_delete = detach, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.tie", from = Stud, to = Stud, on_delete = detach, cross_context)]
 pub struct Tie;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "rigging.lengths", on = Peg, ordered(length))]
+#[worth(name = "rigging.lengths", on = Peg, ordered(length))]
 pub struct Lengths;
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
+#[worth(name = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
 pub struct Annotate {}
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.fasten", writes(Member, Tie))]
+#[worth(name = "rigging.fasten", writes(Member, Tie))]
 pub struct Fasten {}
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -45,15 +46,15 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.sign", writes(Frame), branch_quorum = REVIEW)]
+#[worth(name = "rigging.sign", writes(Frame), branch_quorum = REVIEW)]
 pub struct Sign {}
 
 #[derive(WorthProducer)]
-#[worth(names(PegNames), producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
+#[worth(names(PegNames), name = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
+#[worth(name = "rigging.lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct Lift;
 
 worth_program! {
@@ -83,23 +84,23 @@ worth_program! {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "rigging.sizes", on = Tag, ordered(length))]
+#[worth(name = "rigging.sizes", on = Tag, ordered(length))]
 pub struct Sizes;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.scout", subject = Member, output = u64, emits(Tag), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Peg::FRAME), probes_earlier(Lengths))]
+#[worth(name = "rigging.scout", subject = Member, output = u64, emits(Tag), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Peg::FRAME), probes_earlier(Lengths))]
 pub struct Scout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.scouted_layout", subject = Member, output = u64, uses(Scout), emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH, Tag::FRAME), probes(Sizes))]
+#[worth(name = "rigging.scouted_layout", subject = Member, output = u64, uses(Scout), emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH, Tag::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.late_raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
+#[worth(name = "rigging.late_raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct LateRaise;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.late_lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = ScoutedLayout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
+#[worth(name = "rigging.late_lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = ScoutedLayout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct LateLift;
 
 worth_program! {
@@ -220,7 +221,9 @@ fn at_length(at: u64) -> IndexProbe {
     }
 }
 
-fn has_peg<C: worth_query_decl::Ranked + worth_query_decl::ProbesEarlier<Lengths>>(
+fn has_peg<
+    C: worth_query_decl::lowering::Ranked + worth_query_decl::lowering::ProbesEarlier<Lengths>,
+>(
     r: &mut ProducerReads<'_, C>,
     frame: EntityRef<Frame>,
     at: u64,
@@ -247,7 +250,7 @@ fn refined(change: Change) {
 trait LayoutChoice:
     worth_query_decl::SettledProducer<
         Subject = Member,
-        Door = worth_query_decl::RowWriter,
+        Door = worth_query_decl::lowering::RowWriter,
         Output = u64,
     > + Emits<Stud>
     + Sized
@@ -311,173 +314,5 @@ impl LayoutChoice for ScoutedLayout {
         Ok(Some(if larger { 2 } else { 1 }))
     }
 }
-fn check<P, L, W>(builder: HomeBuilder<P>, change: Change)
-where
-    L: LayoutChoice
-        + worth_query_decl::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::ReadsField<Member, { Member::FRAME.position() }>
-        + worth_query_decl::ReadsField<Member, { Member::PLAN.position() }>,
-    W: worth_query_decl::SettledProducer<
-            Subject = Member,
-            Door = worth_query_decl::RowWriter,
-            Output = u64,
-        > + Emits<Peg>
-        + worth_query_decl::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::ReadsField<Member, { Member::PEGS.position() }>
-        + worth_query_decl::ReadsField<Stud, { Stud::LENGTH.position() }>,
-    P: WorthProgram
-        + Declares<Entity, Member>
-        + Declares<Entity, Frame>
-        + Declares<Entity, Stud>
-        + Declares<Action, Annotate>
-        + Declares<Relation, Note>
-        + Declares<Relation, Anchor>
-        + Declares<Producer, L>
-        + Declares<Producer, W>
-        + Declares<Query, Studs>
-        + Declares<Query, Pegs>,
-{
-    let name = Arc::new(OnceLock::new());
-    let trigger = Arc::new(OnceLock::new());
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let (peg, stud, attempts) = (name.clone(), trigger.clone(), seen.clone());
-    let home = builder
-        .footprint(Member::POSITION, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<L>(move |r, id, rows| {
-            let frame = r.field(id, Member::FRAME)?;
-            let rank = r.field(id, Member::POSITION)?;
-            if rank == 1 {
-                // Only Scout sees the moving probe in the three-stage programs.
-                let keep = L::keep(r, id, frame, change, peg.get())?;
-                attempts.lock().unwrap().push(keep);
-                if !keep {
-                    return Ok(rank);
-                }
-            }
-            let plan = r.field(id, Member::PLAN)?;
-            let size = if rank == 0 { L::size(r, frame)? } else { None };
-            lay::<_, StudNames, _>(rows, plan.as_str(), |key, length| NewStud {
-                key: text(key),
-                length: size.unwrap_or(length),
-            })?;
-            Ok(rank)
-        })
-        .produce_rows::<W>(move |r, id, rows| {
-            if r.field(id, Member::POSITION)? == 0 {
-                let plan = if r.field(id, Member::PEGS)?.as_str().is_empty() {
-                    "n:3=n0"
-                } else {
-                    match (change, r.field(*stud.get().unwrap(), Stud::LENGTH)?) {
-                        (Change::Retire, 2) | (Change::Revive, 1) => "n:3!",
-                        (Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove, 2) => {
-                            "n:4=n0"
-                        }
-                        _ => "n:3=n0",
-                    }
-                };
-                lay::<_, PegNames, _>(rows, plan, |key, length| NewPeg {
-                    key: text(key),
-                    length,
-                })?;
-            }
-            Ok(0)
-        })
-        .open()
-        .unwrap()
-        .0;
-    let who = principal(&home, "rigger", OWNER);
-    let s = home.session(who).unwrap();
-    let unnamed = matches!(change, Change::MoveUnnamed { .. });
-    let block = matches!(change, Change::MoveUnnamed { block: true });
-    let ((frame, first, second), _) = s
-        .act::<Annotate, _>(Run::Fresh, who, None, |d| {
-            let frame = d.insert(Frame { revision: 0 })?;
-            let member = |position, plan| Member {
-                frame,
-                position,
-                plan: text(plan),
-                pegs: text(""),
-                host: None,
-                after: None,
-                bias: 0,
-            };
-            Ok((
-                frame,
-                d.insert(member(0, "t:1=t0"))?,
-                d.insert(member(1, if unnamed { "s:3" } else { "s:3=s0" }))?,
-            ))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    let pin = s.pin().unwrap();
-    let studs = pin.query(Studs).unwrap();
-    trigger.set(studs.rows()[0].id().unwrap()).unwrap();
-    let linked = studs.rows()[1].id().unwrap();
-    assert_eq!(pin.name_of(linked.id()).unwrap().is_none(), unnamed);
-    let n = pin.query(Pegs).unwrap().rows()[0].id().unwrap();
-    name.set(pin.name_of(n.id()).unwrap().unwrap()).unwrap();
-    // Subscribe the peg writer to t, so the layout change wakes it.
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
-        d.set(first, Member::PEGS, text("watch"))?;
-        if matches!(
-            change,
-            Change::Move | Change::MoveUnnamed { .. } | Change::ScoutedMove
-        ) {
-            d.set(second, Member::BIAS, 3)?;
-        }
-        if block {
-            d.relate::<Anchor>(frame, linked)?;
-        }
-        d.relate::<Note>(frame, linked)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    let links = || {
-        s.pin()
-            .unwrap()
-            .neighbors::<Note>(frame, 2)
-            .unwrap()
-            .rows()
-            .map(|row| row.id().unwrap())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(links(), [linked]);
-    if change == Change::Revive {
-        assert!(matches!(
-            s.pin()
-                .unwrap()
-                .resolve_name(*name.get().unwrap(), NameSelection::Exact)
-                .unwrap(),
-            ResolvedName::Retired { .. }
-        ));
-    }
-    seen.lock().unwrap().clear();
-    s.act::<Annotate, _>(Run::Fresh, who, None, |d| {
-        if change == Change::ScoutedMove {
-            d.set(first, Member::BIAS, 1)?;
-        } else {
-            d.set(first, Member::PLAN, text("t:2=t0"))?;
-        }
-        d.set(second, Member::BIAS, 4)
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    let attempts = seen.lock().unwrap();
-    assert_eq!(attempts.first(), Some(&false));
-    assert_eq!(attempts.last(), Some(&true));
-    let restored = s.pin().unwrap().query(Studs).unwrap().rows()[1]
-        .id()
-        .unwrap();
-    assert_eq!((restored, links()), (linked, vec![linked]));
-    if block {
-        let pin = s.pin().unwrap();
-        let anchors = pin.neighbors::<Anchor>(frame, 2).unwrap();
-        assert_eq!(
-            anchors
-                .rows()
-                .map(|row| row.id().unwrap())
-                .collect::<Vec<_>>(),
-            [linked]
-        );
-    }
-}
+mod settlement;
+use settlement::check;

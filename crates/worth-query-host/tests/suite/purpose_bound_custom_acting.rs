@@ -8,7 +8,7 @@ use std::num::NonZeroU8;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, QuorumExpr, RebacPolicy,
-    Rights, ScopeKey, WorthAbilities, WorthAction, WorthSchema,
+    Rights, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     action_intent, Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, RamDisk,
@@ -21,14 +21,14 @@ const PURPOSE: PurposeId = PurposeId::new(71);
 const FLOOR: ScopeKey = ScopeKey::DEFAULT;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "vault.abilities")]
+#[worth(name = "vault.abilities")]
 pub enum VaultAbility {
     Approve,
     Resolve,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "vault.order")]
+#[derive(WorthEntity)]
+#[worth(name = "vault.order")]
 pub struct Order {
     #[worth(manual_when = "theirs < ours", resolved_by = VaultAbility::Resolve)]
     pub price: i64,
@@ -36,16 +36,16 @@ pub struct Order {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "vault.edit", writes(Order))]
+#[worth(name = "vault.edit", writes(Order))]
 pub struct EditOrder {}
 
 #[derive(WorthAction)]
-#[worth(action = "vault.approve", writes(Order), requires = VaultAbility::Approve)]
+#[worth(name = "vault.approve", writes(Order), requires = VaultAbility::Approve)]
 pub struct ApproveOrder {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "vault.certify",
+    name = "vault.certify",
     writes(Order),
     requires = VaultAbility::Approve,
     fresh_auth(max_age_secs = 60, single_use)
@@ -60,7 +60,7 @@ const ONE_APPROVAL: QuorumExpr = QuorumExpr::AtLeast {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "vault.authorize_merge",
+    name = "vault.authorize_merge",
     writes(Order),
     requires = VaultAbility::Approve,
     branch_quorum = ONE_APPROVAL

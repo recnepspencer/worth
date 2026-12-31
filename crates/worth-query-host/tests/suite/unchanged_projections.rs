@@ -7,8 +7,8 @@ use super::fixture::{config, principal, OWNER, SCOPE};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run,
@@ -17,22 +17,22 @@ use worth_query_host::{
 
 mod merge_steps;
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.machine")]
+#[derive(WorthEntity)]
+#[worth(name = "drive.machine")]
 pub struct Machine {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.settings", disclosed_with = Machine)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.settings", disclosed_with = Machine)]
 pub struct Settings {
     pub machine: EntityRef<Machine>,
     pub width: u64,
     pub travel: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.feature", disclosed_with = Machine)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.feature", disclosed_with = Machine)]
 pub struct Feature {
     pub machine: EntityRef<Machine>,
     pub position: u64,
@@ -42,31 +42,31 @@ pub struct Feature {
 }
 
 /// The dimension a projection picked, as a row of its own.
-#[derive(WorthSchema)]
-#[worth(entity = "drive.dimension", disclosed_with = Machine, via=machine, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.dimension", disclosed_with = Machine, via=machine, local_key=Ordinal)]
 pub struct Dimension {
     pub machine: EntityRef<Machine>,
     pub value: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.project", subject = Feature, output = u64, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE, reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}, Settings::{TRAVEL, WIDTH}))]
+#[worth(name = "drive.project", subject = Feature, output = u64, emits(Dimension), rank = Feature::POSITION, owner = Feature::MACHINE, reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}, Settings::{TRAVEL, WIDTH}))]
 pub struct Project;
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.shape", subject = Feature, output = u64, rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project), reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}))]
+#[worth(name = "drive.shape", subject = Feature, output = u64, rank = Feature::POSITION, owner = Feature::MACHINE, uses(Project), reads(Feature::{FOLLOWS_TRAVEL, SETTINGS}))]
 pub struct Shape;
 
 #[derive(WorthProducer)]
-#[worth(producer = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
+#[worth(name = "drive.annotate", subject = Dimension, output = u64, reads(Dimension::VALUE))]
 pub struct Annotate;
 
 #[derive(WorthAction)]
-#[worth(action = "drive.edit", writes(Machine, Settings, Feature))]
+#[worth(name = "drive.edit", writes(Machine, Settings, Feature))]
 pub struct Edit {}
 
 #[derive(WorthQuery)]
-#[worth(query = "drive.dimensions", from = Dimension, public, order_by(value))]
+#[worth(name = "drive.dimensions", from = Dimension, public, order_by(value))]
 pub struct Dimensions;
 
 worth_program! {

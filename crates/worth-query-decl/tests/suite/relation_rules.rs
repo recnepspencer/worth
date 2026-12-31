@@ -6,32 +6,32 @@
 
 use super::no_lookups;
 use worth_query_decl::{
-    BoundedString, ChangedKey, ChangedRow, EdgeDirection, EntityId, Error, FieldDecl, Follow,
-    RelationDecl, RuleDecl, Scope, ScopeKey, ScopeRows, StoredRow, Value, Violation, WorthEntity,
-    WorthInvariant, WorthRelation, WorthRow, WorthSchema,
+    lowering::ChangedRow, lowering::FieldDecl, lowering::RelationDecl, lowering::StoredRow,
+    lowering::Value, BoundedString, ChangedKey, EdgeDirection, EntityId, Error, Follow, RuleDecl,
+    Scope, ScopeKey, ScopeRows, Violation, WorthEntity, WorthInvariant, WorthRelation, WorthRow,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub done: bool,
 }
 
 /// A task waits on the tasks it is blocked by.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.blocked_by", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.milestone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.milestone")]
 pub struct Milestone {
     pub reached: bool,
 }
 
 /// A task counts toward the milestones it is part of.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.part_of", from = Task, to = Milestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.part_of", from = Task, to = Milestone)]
 pub struct PartOf;
 
 /// No done task has a blocker that is not done.

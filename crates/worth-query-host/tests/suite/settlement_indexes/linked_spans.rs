@@ -1,16 +1,16 @@
 //! Only the booking has producers. Its linked span has no index of its own.
 use super::*;
 
-#[derive(WorthSchema)]
-#[worth(relation="timetable.has_span",from=Booking,to=Span)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="timetable.has_span",from=Booking,to=Span)]
 pub struct HasSpan;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.split", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, START}))]
+#[worth(name="timetable.split", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, START}))]
 pub struct Split;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL), outgoing(HasSpan))]
+#[worth(name="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL), outgoing(HasSpan))]
 pub struct Check;
 
 worth_program! {
@@ -78,20 +78,20 @@ fn unindexed_spans_follow_downward_reorders_and_value_edits() {
     assert_eq!(checked(), Some(9));
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="timetable.assigned_to",from=Span,to=Track)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="timetable.assigned_to",from=Span,to=Track)]
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.count", subject = Booking, output=u64, uses_earlier(LatestSpan), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::MARKER, Track::CALENDAR), reads_earlier(Span::LABEL), outgoing(HasSpan, AssignedTo))]
+#[worth(name="timetable.count", subject = Booking, output=u64, uses_earlier(LatestSpan), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::MARKER, Track::CALENDAR), reads_earlier(Span::LABEL), outgoing(HasSpan, AssignedTo))]
 pub struct Count;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.allocate", subject = Booking, output=u64, emits(Span,HasSpan,AssignedTo), rank=Booking::POSITION, owner=Booking::TRACK, uses(Count), reads(Booking::{AREA, END, POSITION, START, TRACK}, Track::CALENDAR))]
+#[worth(name="timetable.allocate", subject = Booking, output=u64, emits(Span,HasSpan,AssignedTo), rank=Booking::POSITION, owner=Booking::TRACK, uses(Count), reads(Booking::{AREA, END, POSITION, START, TRACK}, Track::CALENDAR))]
 pub struct Allocate;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.latest_span", subject = Booking, output=Option<EntityRef<Span>>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, MARKER, POSITION, START, TRACK}, Span::LABEL), outgoing(HasSpan))]
+#[worth(name="timetable.latest_span", subject = Booking, output=Option<EntityRef<Span>>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, MARKER, POSITION, START, TRACK}, Span::LABEL), outgoing(HasSpan))]
 pub struct LatestSpan;
 
 worth_program! {

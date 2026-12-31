@@ -1,11 +1,12 @@
 //! Required indexes must narrow the candidate set for every call.
 use worth_query_decl::{
-    BoundedString, Comparison, Error, IndexDecl, IndexKind, ParamDecl, ProgramDecl, ProgramParts,
-    QueryDecl, QueryParam, QuerySource, SpatialBox, WorthEntity, WorthQuery, WorthSchema,
+    lowering::IndexDecl, lowering::IndexKind, lowering::ParamDecl, lowering::ProgramParts,
+    lowering::QueryDecl, lowering::QueryParam, lowering::QuerySource, BoundedString, Comparison,
+    Error, ProgramDecl, SpatialBox, WorthEntity, WorthQuery,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.row")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.row")]
 struct Row {
     #[worth(index(ordered))]
     name: BoundedString<16>,
@@ -16,7 +17,7 @@ struct Row {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.names", from = Row, public, require_index))]
+#[worth(name = "plan.names", from = Row, public, require_index)]
 struct Names {
     #[worth(cmp = "starts_with")]
     name: BoundedString<16>,
@@ -79,9 +80,9 @@ fn a_required_index_needs_a_bound_on_the_leading_key_and_every_key_open() {
     assemble(&[EARLIER], BY_SEQUENCE).unwrap();
 }
 
-#[derive(WorthSchema)]
+#[derive(WorthEntity)]
 #[worth(
-    entity = "plan.line",
+    name = "plan.line",
     unique(number),
     unique(sku, revision),
     unique(team, cost),
@@ -154,8 +155,8 @@ fn a_unique_key_needs_an_open_tuple_and_a_required_leading_bound() {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.zone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.zone")]
 struct Zone {
     floor: i64,
     #[worth(sensitive)]
@@ -166,7 +167,7 @@ struct Zone {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.floor", from = Zone, public, require_index))]
+#[worth(name = "plan.floor", from = Zone, public, require_index)]
 struct OnFloor {
     floor: i64,
     #[worth(overlaps, within = floor)]
@@ -174,7 +175,7 @@ struct OnFloor {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.floors", from = Zone, public, require_index))]
+#[worth(name = "plan.floors", from = Zone, public, require_index)]
 struct OnFloors {
     #[worth(on = floor, cmp = "in")]
     floors: Vec<i64>,
@@ -183,7 +184,7 @@ struct OnFloors {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1"))]
+#[worth(name = "plan.first", from = Zone, public, require_index, filter = "floor == 1")]
 struct OnFirstFloor {
     #[worth(on = floor, cmp = "in")]
     floors: Vec<i64>,
@@ -192,7 +193,7 @@ struct OnFirstFloor {
 }
 
 #[derive(WorthQuery)]
-#[worth(query(name = "plan.wing", from = Zone, public, require_index))]
+#[worth(name = "plan.wing", from = Zone, public, require_index)]
 struct InWing {
     wing: i64,
     #[worth(overlaps, within = wing)]
@@ -281,8 +282,8 @@ fn a_shared_unique_probe_has_the_same_name_in_either_query_order() {
     assert_eq!(first.indexes().first().unwrap().name(), "plan.lookup");
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.item", unique(code), unique(sku), unique(number))]
+#[derive(WorthEntity)]
+#[worth(name = "plan.item", unique(code), unique(sku), unique(number))]
 struct Item {
     number: i64,
     sku: i64,

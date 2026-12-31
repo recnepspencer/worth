@@ -29,7 +29,7 @@ def main():
         project = pathlib.Path(temp) / HERE.name
         shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake"))
         config = project / "lakefile.toml"
-        config.write_text(config.read_text().replace("../../relational", str((HERE / "../../relational").resolve())))
+        config.write_text(config.read_text().replace("../../relational", (HERE / "../../relational").resolve().as_posix()))
         for label, old, new in MUTANTS:
             if source.count(old) != 1:
                 raise SystemExit(f"stale mutant {label}")

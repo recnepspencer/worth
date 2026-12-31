@@ -1,8 +1,8 @@
 //! Each booking samples earlier readings in one or more sensor zones.
 use super::*;
 
-#[derive(WorthSchema)]
-#[worth(entity="monitor.reading", disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="monitor.reading", disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Reading {
     pub track: EntityRef<Track>,
     pub area: SpatialBox<3>,
@@ -10,11 +10,11 @@ pub struct Reading {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index="monitor.areas",on=Reading,spatial(area))]
+#[worth(name="monitor.areas",on=Reading,spatial(area))]
 pub struct Zones;
 
 #[derive(WorthProducer)]
-#[worth(producer="monitor.sample", subject = Booking, output=i64, emits(Reading), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Reading::LEVEL), probes_earlier(Zones))]
+#[worth(name="monitor.sample", subject = Booking, output=i64, emits(Reading), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Reading::LEVEL), probes_earlier(Zones))]
 pub struct Sample;
 
 worth_program! {

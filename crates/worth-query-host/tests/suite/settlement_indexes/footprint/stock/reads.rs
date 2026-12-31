@@ -3,11 +3,11 @@ use super::*;
 use std::sync::OnceLock;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]
+#[worth(name="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(producer="shop.link", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, MARKER, START}, Span::TRACK))]
+#[worth(name="shop.link", subject = Booking, output=u64, emits(Span,HasSpan), rank=Booking::POSITION, owner=Booking::TRACK, footprint=Place, reads(Booking::{END, MARKER, START}, Span::TRACK))]
 pub struct Link;
 
 worth_program! {

@@ -22,8 +22,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, DisclosedField, EntityId, EntityRef,
-    FieldRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema, WritableField,
+    lowering::DisclosedField, lowering::WritableField, worth_program, BoundedString,
+    BranchAuthorization, EntityId, EntityRef, FieldRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, Draft, Home, HomeConfig, Live, ManualClock, RamDisk, RamMedia, Run, Session,
@@ -31,8 +32,8 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "ledger.entry")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "ledger.entry")]
 pub struct Entry {
     pub amount: i64,
     pub label: BoundedString<32>,
@@ -43,11 +44,11 @@ pub struct Entry {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
+#[worth(name = "ledger.entries", from = Entry, public, select(amount, label, tags, risk))]
 pub struct Entries;
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "ledger.account")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "ledger.account")]
 pub struct Account {
     pub label: BoundedString<32>,
     pub rank: i64,
@@ -58,15 +59,15 @@ pub struct Account {
     pub open: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.customer")]
 pub struct Customer {
     pub name: BoundedString<32>,
 }
 
 /// A wide row: a title and nine cells.
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "ledger.sheet")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "ledger.sheet")]
 pub struct Sheet {
     pub title: BoundedString<16>,
     pub c0: i64,
@@ -99,14 +100,14 @@ impl Sheet {
 
 /// The three lowest-ranked accounts: their label, rank and risk.
 #[derive(WorthQuery)]
-#[worth(query = "ledger.top_accounts", from = Account, public, order_by(rank),
+#[worth(name = "ledger.top_accounts", from = Account, public, order_by(rank),
         select(label, rank, risk), limit = 3)]
 pub struct TopAccounts;
 
 /// The open accounts of one code by label, showing their rank: it
 /// compares `code`, filters on `open`, orders by `label` and selects `rank`.
 #[derive(WorthQuery)]
-#[worth(query = "ledger.open_by_code", from = Account, public, filter = "open > 0",
+#[worth(name = "ledger.open_by_code", from = Account, public, filter = "open > 0",
         order_by(label), select(rank))]
 pub struct OpenByCode {
     pub code: i64,
@@ -114,57 +115,54 @@ pub struct OpenByCode {
 
 /// Every sheet's title, by title: one field of ten.
 #[derive(WorthQuery)]
-#[worth(query = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
+#[worth(name = "ledger.titles", from = Sheet, public, order_by(title), select(title))]
 pub struct Titles;
 
 /// Every account's label, by label.
 #[derive(WorthQuery)]
-#[worth(query = "ledger.labels", from = Account, public, order_by(label), select(label))]
+#[worth(name = "ledger.labels", from = Account, public, order_by(label), select(label))]
 pub struct Labels;
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.member", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.member", principal)]
 pub struct Member {
     pub code: i64,
     pub rank: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.members_by_code", from = Member, public, select(rank))]
+#[worth(name = "ledger.members_by_code", from = Member, public, select(rank))]
 pub struct MembersByCode {
     pub code: i64,
 }
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "ledger.member_code", on = Member, ordered(code))]
+#[worth(name = "ledger.member_code", on = Member, ordered(code))]
 pub struct MemberCode;
 #[derive(WorthQuery)]
-#[worth(query = "ledger.codes", from = Account, public, order_by(code), select(code))]
+#[worth(name = "ledger.codes", from = Account, public, order_by(code), select(code))]
 pub struct Codes;
 
 #[derive(WorthAction)]
-#[worth(
-    action = "ledger.edit",
-    writes(Account, Customer, Sheet, Member, Entry)
-)]
+#[worth(name = "ledger.edit", writes(Account, Customer, Sheet, Member, Entry))]
 pub struct Edit {}
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "ledger.by_code", on = Account, ordered(code))]
+#[worth(name = "ledger.by_code", on = Account, ordered(code))]
 pub struct ByCode;
 
 #[derive(worth_query_decl::WorthManagedIndex)]
-#[worth(index = "ledger.by_risk", on = Account, ordered(risk))]
+#[worth(name = "ledger.by_risk", on = Account, ordered(risk))]
 pub struct ByRisk;
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.by_rank", from = Account, public, select(code))]
+#[worth(name = "ledger.by_rank", from = Account, public, select(code))]
 pub struct ByRank {
     pub rank: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ledger.at_risk", from = Account, public, select(rank))]
+#[worth(name = "ledger.at_risk", from = Account, public, select(rank))]
 pub struct AtRisk {
     pub risk: i64,
 }
@@ -375,54 +373,4 @@ pub fn matches_fresh(page: &Held<Ledger, TopAccounts>, session: &Session<Ledger>
     );
 }
 
-#[test]
-fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
-    use super::fixture::{editor_home, Cad, Count, Edit as PartEdit, Part, PartCount};
-    use super::live_frames::{install, offered};
-    use worth_query_host::{DisplayFrame, Shown};
-    for edits in [1, 100] {
-        let (home, s) = editor_home();
-        let a = super::live_queries::insert(&s, "a", 3);
-        let b = super::live_queries::insert(&s, "b", 0);
-        let mut d = s.live_display().unwrap();
-        install(&mut d);
-        let demand = |v: &Shown<Cad>| {
-            for tag in 0..20 {
-                let x = v.pin().once::<PartCount>(Count::X(a).tagged(tag));
-                assert_eq!(x.unwrap(), 3);
-            }
-        };
-        demand(d.shown().unwrap());
-        assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
-        for i in 1..=edits {
-            s.act::<PartEdit, _>(worth_query_host::Run::Fresh, s.principal(), None, |w| {
-                w.set(b, Part::X, i)
-            })
-            .and_then(worth_query_host::Acted::executed)
-            .unwrap();
-        }
-        let next = offered(&mut d);
-        let stats = || {
-            home.diagnostics()
-                .question_stats::<PartCount>(next.shown().pin(), None)
-                .unwrap()
-        };
-        let start = stats();
-        demand(next.shown());
-        let diff = stats().since(start).unwrap();
-        assert_eq!((diff.executions, diff.memo_hits), (0, 20));
-    }
-}
-
-#[test]
-fn a_display_resets_after_window_overflow_under_continuous_rights() {
-    use super::live_frames::{install, offered};
-    use worth_query_host::DisplayChange;
-    let World { editor, viewer, .. } = configured(|c| c.live_capacity(std::num::NonZeroUsize::MIN));
-    let mut d = viewer.live_display().unwrap();
-    install(&mut d);
-    insert(&editor, "one", 1);
-    insert(&editor, "two", 2);
-    assert!(matches!(offered(&mut d).change(), DisplayChange::Reset));
-    assert!(d.shown().is_some());
-}
+mod display_windows;

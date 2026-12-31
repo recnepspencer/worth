@@ -6,15 +6,15 @@ use super::fixture::{clock, config_at, principal, OWNER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
     Landing, RebacPolicy, RefMove, Scope, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
     Acted, Error, GateReadiness, Home, PreparedPreview, RamDisk, RamMedia, Run, RunKey, Session,
     SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.waiver")]
+#[derive(WorthEntity)]
+#[worth(name = "release.waiver")]
 pub struct Waiver {
     #[worth(sensitive)]
     pub expires: Timestamp,
@@ -22,7 +22,7 @@ pub struct Waiver {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Waiver))]
+#[worth(name = "release.edit", writes(Waiver))]
 pub struct Edit {}
 
 struct Current;
@@ -63,7 +63,7 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release)]
+#[worth(name = "main", policy = Release)]
 pub struct Main;
 
 worth_program! {

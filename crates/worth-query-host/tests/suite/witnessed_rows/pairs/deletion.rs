@@ -10,23 +10,19 @@ use std::sync::{
 use worth_query_decl::*;
 use worth_query_host::{Home, RamDisk, RamMedia, Run};
 
-#[derive(WorthSchema)]
-#[worth(entity = "layout.block", disclosed_with = Recipe)]
+#[derive(WorthEntity)]
+#[worth(name = "layout.block", disclosed_with = Recipe)]
 pub struct Block {
     pub owner: EntityRef<Recipe>,
     pub area: SpatialBox<3>,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "layout.areas", on = Block, spatial(area))]
+#[worth(name = "layout.areas", on = Block, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(
-    settled = "layout.overlap",
-    key(left, right),
-    witnessed_by(left, right)
-)]
+#[worth(name = "layout.overlap", key(left, right), witnessed_by(left, right))]
 pub struct Overlap {
     pub left: EntityRef<Block>,
     pub right: EntityRef<Block>,
@@ -34,21 +30,21 @@ pub struct Overlap {
 }
 
 #[derive(WorthPairProducer)]
-#[worth(pairs = "layout.find", left = Areas, right = Areas, row = Overlap, pad = 0.0, reads(Block::AREA))]
+#[worth(name = "layout.find", left = Areas, right = Areas, row = Overlap, pad = 0.0, reads(Block::AREA))]
 pub struct Find;
 
-#[derive(WorthProducer)]
-#[worth(producer = "layout.count", evaluation = fresh, question = EntityRef<Block>, output = u64, reads(Overlap::LEFT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "layout.count", question = EntityRef<Block>, output = u64, reads(Overlap::LEFT))]
 pub struct Count;
 
 #[derive(WorthAction)]
-#[worth(action = "layout.edit", writes(Recipe, Block))]
+#[worth(name = "layout.edit", writes(Recipe, Block))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Layout;
     name: "layout.program", entities: [Recipe, Block], indexes: [Areas],
-    settled: [Overlap], pair_producers: [Find], producers: [Count], actions: [Edit],
+    settled: [Overlap], pair_producers: [Find], recipes: [Count], actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -19,14 +19,14 @@ use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.invoice")]
+#[derive(WorthEntity)]
+#[worth(name = "billing.invoice")]
 pub struct Invoice {
     pub quantity: u64,
     pub price: u64,
@@ -34,8 +34,8 @@ pub struct Invoice {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.line", unique(code), disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.line", unique(code), disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Line {
     pub number: u64,
     pub code: u64,
@@ -44,8 +44,8 @@ pub struct Line {
     pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.charge", disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.charge", disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Charge {
     pub total: u64,
 
@@ -53,52 +53,46 @@ pub struct Charge {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "billing.lines", from = Line, public, order_by(number))]
+#[worth(name = "billing.lines", from = Line, public, order_by(number))]
 pub struct Lines;
 
 #[derive(WorthQuery)]
-#[worth(query = "billing.charges", from = Charge, public, order_by(total))]
+#[worth(name = "billing.charges", from = Charge, public, order_by(total))]
 pub struct Charges;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.itemize", subject = Invoice, output = u64, emits(Line), reads(Invoice::{OFFSET, PRICE, QUANTITY, REVISION}))]
+#[worth(name = "billing.itemize", subject = Invoice, output = u64, emits(Line), reads(Invoice::{OFFSET, PRICE, QUANTITY, REVISION}))]
 pub struct Itemize;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
+#[worth(name = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
 pub struct Bill;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "billing.untaxed")]
+#[worth(name = "billing.untaxed")]
 pub enum Untaxed {
     #[worth(say = "zero charge")]
     ZeroCharge,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.tax", refusal = Untaxed, subject = Charge, output = u64, reads(Charge::TOTAL))]
+#[worth(name = "billing.tax", refusal = Untaxed, subject = Charge, output = u64, reads(Charge::TOTAL))]
 pub struct Tax;
 
 /// The tax of a charge, shown on its invoice.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "billing.taxed")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "billing.taxed")]
 pub struct Taxed {
     charge: EntityRef<Charge>,
     shown_on: EntityRef<Invoice>,
 }
 
-impl WorthQuestion for Taxed {
-    fn about(&self) -> Option<worth_query_decl::EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "billing.summary", evaluation = fresh, question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
 pub struct Summary;
 
 #[derive(WorthAction)]
-#[worth(action = "billing.edit", writes(Invoice))]
+#[worth(name = "billing.edit", writes(Invoice))]
 pub struct Edit {}
 
 worth_program! {
@@ -106,7 +100,7 @@ worth_program! {
     name: "billing.core",
     entities: [Invoice, Line, Charge],
     actions: [Edit],
-    producers: [Itemize, Bill, Tax, Summary],
+    producers: [Itemize, Bill, Tax], recipes: [Summary],
     queries: [Lines, Charges],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -217,8 +211,8 @@ fn change<const I: u16>(
     value: u64,
 ) -> Result<Committed, Error>
 where
-    Invoice: worth_query_decl::WritableField<I>,
-    Edit: worth_query_decl::WritesField<Invoice, I>,
+    Invoice: worth_query_decl::lowering::WritableField<I>,
+    Edit: worth_query_decl::lowering::WritesField<Invoice, I>,
 {
     session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {
@@ -339,76 +333,4 @@ fn duplicate_local_keys_unique_collisions_and_late_refusals_publish_nothing() {
     change(&s, other, Invoice::OFFSET, 6).unwrap();
 }
 
-#[test]
-fn undo_redo_fork_and_reopen_keep_each_branchs_ownership() {
-    let disk = RamDisk::new();
-    let (home, s, invoice) = start(&disk);
-    let who = s.principal();
-    let ids = lines(&s);
-    let fees = charges(&s);
-    change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(lines(&s), ids);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
-    assert_eq!(lines(&s), &ids[..1]);
-    let fork = s.branches().create("alternative").unwrap();
-    s.branches().switch(fork).unwrap();
-    change(&s, invoice, Invoice::QUANTITY, 2).unwrap();
-    let fork_ids = lines(&s);
-    assert_ne!(fork_ids[1], ids[1]);
-    s.branches().switch(MAIN).unwrap();
-    assert_eq!(lines(&s), &ids[..1]);
-    home.checkpoint().unwrap();
-    drop(s);
-    drop(home);
-    let home = open(&disk);
-    let s = home.session(who).unwrap();
-    change(&s, invoice, Invoice::PRICE, 11).unwrap();
-    assert_eq!(lines(&s), &ids[..1]);
-    assert_eq!(charges(&s), &fees[..1]);
-    s.branches().switch(fork).unwrap();
-    change(&s, invoice, Invoice::PRICE, 12).unwrap();
-    assert_eq!(lines(&s), fork_ids);
-    assert_eq!(s.pin().unwrap().row(fork_ids[0]).unwrap().price, 12);
-}
-
-#[test]
-fn replay_without_a_checkpoint_restores_keys_before_the_next_edit() {
-    let disk = RamDisk::new();
-    let (home, s, invoice) = start(&disk);
-    let who = s.principal();
-    let ids = lines(&s);
-    let fees = charges(&s);
-    drop(s);
-    drop(home);
-    disk.crash();
-    let home = open(&disk);
-    let s = home.session(who).unwrap();
-    change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
-    assert_eq!(lines(&s), &ids[..1]);
-    assert_eq!(charges(&s), &fees[..1]);
-    change(&s, invoice, Invoice::PRICE, 15).unwrap();
-    assert_eq!(s.pin().unwrap().produced::<Tax>(fees[0]).unwrap(), Some(3));
-}
-
-#[test]
-fn replacing_the_subject_releases_claims_but_never_reuses_its_keys() {
-    let (_home, s, invoice) = start(&RamDisk::new());
-    let ids = lines(&s);
-    let fees = charges(&s);
-    s.act::<Edit, _>(Run::Fresh, s.principal(), None, |d| {
-        d.delete(invoice)?;
-        d.insert(Invoice {
-            quantity: 2,
-            price: 15,
-            offset: 0,
-            revision: 0,
-        })
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    assert_eq!(lines(&s).len(), 2);
-    assert_eq!(charges(&s).len(), 2);
-    assert!(lines(&s).iter().all(|id| !ids.contains(id)));
-    assert!(charges(&s).iter().all(|id| !fees.contains(id)));
-}
+mod replacements;

@@ -2,8 +2,8 @@
 //! ordering each other. A wide perimeter coalesces without its interior.
 use super::*;
 
-#[derive(WorthSchema)]
-#[worth(entity="layout.tile",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="layout.tile",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Tile {
     pub track: EntityRef<Track>,
     pub floor: u64,
@@ -12,11 +12,11 @@ pub struct Tile {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index="layout.floors",on=Tile,spatial(floor; area))]
+#[worth(name="layout.floors",on=Tile,spatial(floor; area))]
 pub struct Floors;
 
 #[derive(WorthProducer)]
-#[worth(producer="layout.place", subject = Booking, output=i64, emits(Tile), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Tile::LEVEL), probes_earlier(Floors))]
+#[worth(name="layout.place", subject = Booking, output=i64, emits(Tile), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, START, TRACK}, Tile::LEVEL), probes_earlier(Floors))]
 pub struct Place;
 
 worth_program! {

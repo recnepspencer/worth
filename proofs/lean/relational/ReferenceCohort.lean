@@ -28,10 +28,11 @@ addresses and generational lives. Atomic head selection is an environment
 assumption. Mutants drop ownership deltas, ignore changed keys, stopped attempts and missing edges.
   crates/worth-query-host/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
 Rust witnesses:
+  crates/worth-query-host/tests/suite/bank_world/linked_ledger/disclosure.rs::disclosure_twins_foreign_keys_are_absent
   crates/worth-query-host/tests/suite/merge_review_drafts/references.rs::independent_births_keep_the_target_lot
   crates/worth-query-host/tests/suite/keyed_outputs/withdrawn_targets.rs::renewal_preserves_the_holder_but_requires_an_explicit_new_request
   crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::identity_cycle_accepts_only_identity_edges
-  crates/worth-query-host/tests/suite/bank_world/linked_ledger.rs::linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition
+  crates/worth-query-host/tests/suite/bank_world/linked_ledger/transfers.rs::linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition
 -/
 import Std
 namespace ReferenceCohort

@@ -18,7 +18,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthQuery, WorthSchema,
+    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     BranchId, CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KmsScope,

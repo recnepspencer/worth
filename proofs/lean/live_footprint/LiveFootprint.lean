@@ -193,7 +193,7 @@ Unmodeled Rust paths: a cursor's encoding and authentication
 
 Rust witnesses:
   crates/worth-query-host/tests/suite/live_groups/buckets.rs::a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery
-  crates/worth-query-host/tests/suite/live_changes.rs::a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves
+  crates/worth-query-host/tests/suite/live_changes/window.rs::a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves
   crates/worth-query-host/tests/suite/live_queries/owed.rs::a_debounced_page_waits_and_delivers_as_the_delivery_model_proves
   crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves
   crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_page_frames_exactly_as_the_patch_model_proves
@@ -2553,7 +2553,7 @@ theorem hidden_debt_is_quiet (fp h : List Nat) (alike : Bool) (edits : List Edit
 /-! ### Conformance vectors
 
 A Rust stream runs the first script
-(crates/worth-query-host/tests/suite/live_changes.rs) and a Rust page the
+(crates/worth-query-host/tests/suite/live_changes/window.rs) and a Rust page the
 second (crates/worth-query-host/tests/suite/live_queries/owed.rs). -/
 
 /-- Unread commits a subscription retains before it lags. -/

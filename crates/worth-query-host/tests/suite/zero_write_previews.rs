@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, ChangedKey, RebacPolicy, RuleChanges, RuleDecl,
     Scope, ScopeRows, Violation, Watch, WorthAction, WorthBoundChangeRule, WorthBoundInvariant,
-    WorthProducer, WorthRule, WorthSchema,
+    WorthEntity, WorthProducer, WorthRule,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Draft, Error, Home, HomeBuilder, HomeConfig,
@@ -41,8 +41,8 @@ use worth_query_host::{
 use super::directory_open::image;
 use super::fixture::{clock, Drawing, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.sheet")]
 pub struct Sheet {
     pub kind: i64,
     pub size: u32,
@@ -52,11 +52,11 @@ pub struct Sheet {
 
 /// A sheet's rendering: `size` bytes, out of line past one page.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
+#[worth(name = "sheet.render", subject = Sheet, output = Vec<u8>, reads(Sheet::SIZE))]
 pub struct Render;
 
 #[derive(WorthAction)]
-#[worth(action = "sheet.draw", writes(Sheet))]
+#[worth(name = "sheet.draw", writes(Sheet))]
 pub struct Draw {}
 
 pub const KINDS: &str = "sheet.kinds";

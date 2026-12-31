@@ -2,13 +2,13 @@
 #![forbid(unsafe_code)]
 
 use worth_query_decl::{
-    worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope, ScopeRows, Value,
-    Violation, WorthInvariant, WorthManagedIndex, WorthProducer, WorthSchema,
+    lowering::Value, worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope,
+    ScopeRows, Violation, WorthEntity, WorthInvariant, WorthManagedIndex, WorthProducer,
 };
 use worth_query_host::{Error, PartBuilder, PinnedSnapshot, ProducerReads, Unproduced};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.body")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.body")]
 pub struct Body {
     pub radius: i64,
     #[worth(sensitive)]
@@ -16,7 +16,7 @@ pub struct Body {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.by_radius", on = Body, ordered(radius))]
+#[worth(name = "cad.by_radius", on = Body, ordered(radius))]
 pub struct ByRadius;
 
 pub struct PositiveRadius;
@@ -40,14 +40,14 @@ impl WorthInvariant for PositiveRadius {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "cad.diameter_refusal")]
+#[worth(name = "cad.diameter_refusal")]
 pub enum DiameterRefusal {
     #[worth(say = "a radius of {radius} has no diameter")]
     Overflow { radius: i64 },
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.diameter", refusal = DiameterRefusal, subject = Body, output = i64, reads(Body::RADIUS))]
+#[worth(name = "cad.diameter", refusal = DiameterRefusal, subject = Body, output = i64, reads(Body::RADIUS))]
 pub struct Diameter;
 
 worth_part! {

@@ -12,7 +12,7 @@ use super::{commit, held, insert, matches_fresh, set, world, Account, Ledger, To
 #[test]
 fn entering_and_reset_rows_do_not_expose_the_live_cache_through_text() {
     use std::sync::Arc;
-    use worth_query_decl::Value;
+    use worth_query_decl::lowering::Value;
     use worth_query_host::DisclosedEntity;
 
     fn label(row: &DisclosedEntity<Account>) -> &Arc<str> {

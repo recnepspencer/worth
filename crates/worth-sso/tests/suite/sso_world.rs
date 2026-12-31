@@ -12,7 +12,7 @@ use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::{
     worth_program, Ability, AuthChallengePolicy, BoundedString, BranchAuthorization, EntityId,
     EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue,
-    WorthProgram, WorthSchema,
+    WorthEntity, WorthProgram,
 };
 use worth_query_host::{
     CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
@@ -32,15 +32,15 @@ pub const PATIENCE: Duration = Duration::from_secs(5);
 /// How old a step-up proof may be, in microseconds.
 const MAX_AGE: u64 = 60_000_000;
 
-#[derive(WorthSchema)]
-#[worth(entity = "vault.locker")]
+#[derive(WorthEntity)]
+#[worth(name = "vault.locker")]
 pub struct Locker {
     pub number: i64,
     pub pin: Option<SecretField<Pin>>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "vault.edit", writes(Locker))]
+#[worth(name = "vault.edit", writes(Locker))]
 pub struct Edit {}
 
 worth_program! {

@@ -5,14 +5,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, GraphLaw, IndexKind,
-    ProgramDecl, RebacPolicy, SpatialBox, WorthAction, WorthBinaryValue, WorthIndex,
-    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole, WorthProducer,
-    WorthRecord, WorthRelation, WorthSchema,
+    lowering::GraphLaw, lowering::IndexKind, worth_program, BlobField, BoundedString,
+    BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, SpatialBox, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthMultikeyIndex,
+    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthRecord, WorthRelation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "netlist.pins")]
+#[worth(name = "netlist.pins")]
 pub enum PinRole {
     Input = 1,
     Output = 2,
@@ -20,14 +20,14 @@ pub enum PinRole {
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "netlist.pin_slot", role = PinRole)]
+#[worth(name = "netlist.pin_slot", role = PinRole)]
 pub struct PinSlot {
     pub bus: u16,
     pub bit: u16,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "netlist.cell_kind")]
+#[worth(name = "netlist.cell_kind")]
 #[repr(u8)]
 pub enum CellKind {
     And = 1,
@@ -37,8 +37,8 @@ pub enum CellKind {
     Lut { inputs: u8 } = 5,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "netlist.cell")]
+#[derive(WorthEntity)]
+#[worth(name = "netlist.cell")]
 pub struct Cell {
     pub kind: CellKind,
     pub name: u64,
@@ -46,25 +46,25 @@ pub struct Cell {
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "netlist.cell.placement", aspect_of = Cell)]
+#[worth(name = "netlist.cell.placement", aspect_of = Cell)]
 pub struct Placement {
     pub layer: u8,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "netlist.drives", from = Cell, to = Cell, acyclic, no_self_edge, max_in = 8)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "netlist.drives", from = Cell, to = Cell, acyclic, no_self_edge, max_in = 8)]
 pub struct Drives {
     pub pin: PinSlot,
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "netlist.samples")]
+#[worth(name = "netlist.samples")]
 pub struct Samples {
     pub bits: Vec<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "netlist.waveform")]
+#[derive(WorthEntity)]
+#[worth(name = "netlist.waveform")]
 pub struct Waveform {
     #[worth(weak_ref = "sampled cell at recording time")]
     pub cell: EntityRef<Cell>,
@@ -73,39 +73,39 @@ pub struct Waveform {
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "netlist.levels")]
+#[worth(name = "netlist.levels")]
 pub struct Levels {
     pub depth: BTreeMap<EntityRef<Cell>, u32>,
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "netlist.slack", version = 2)]
+#[worth(name = "netlist.slack", version = 2)]
 pub struct Slack {
     pub worst_picos: i64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "netlist.levels", subject = Cell, output = Levels, reads(Cell::KIND), memo(Cell::KIND), outgoing(Drives))]
+#[worth(name = "netlist.levels", subject = Cell, output = Levels, reads(Cell::KIND), memo(Cell::KIND), outgoing(Drives))]
 pub struct LogicLevels;
 
 #[derive(WorthProducer)]
-#[worth(producer = "netlist.slack", subject = Cell, output = Slack, outgoing(Drives))]
+#[worth(name = "netlist.slack", subject = Cell, output = Slack, outgoing(Drives))]
 pub struct TimingSlack;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "netlist.placement_grid", on = Cell, spatial(footprint))]
+#[worth(name = "netlist.placement_grid", on = Cell, spatial(footprint))]
 pub struct PlacementGrid;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "netlist.waveform_tags", on = Waveform, each(tags))]
+#[worth(name = "netlist.waveform_tags", on = Waveform, each(tags))]
 pub struct WaveformTags;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "netlist.waveforms_by_cell", on = Waveform, ordered(cell))]
+#[worth(name = "netlist.waveforms_by_cell", on = Waveform, ordered(cell))]
 pub struct WaveformsByCell;
 
 #[derive(WorthAction)]
-#[worth(action = "netlist.place", writes(Cell, Placement))]
+#[worth(name = "netlist.place", writes(Cell, Placement))]
 pub struct Place {
     pub cell: EntityRef<Cell>,
     pub footprint: SpatialBox<2>,

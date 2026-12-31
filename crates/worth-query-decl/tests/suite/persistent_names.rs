@@ -4,7 +4,7 @@
 use worth_query_decl::WorthNameRole;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "outline.parts")]
+#[worth(name = "outline.parts")]
 #[repr(u16)]
 pub enum Part {
     Heading = 1,

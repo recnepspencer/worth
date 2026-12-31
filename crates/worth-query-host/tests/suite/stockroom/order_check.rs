@@ -9,15 +9,15 @@ use super::pick_order::Wave;
 use crate::suite::fixture::{config, principal, OWNER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, CheckVerdict, EntityRef, Footprint,
-    ProducerRefusal, RebacPolicy, TopologicalRank, Verdict, WorthAction, WorthProducer, WorthReach,
-    WorthRelation, WorthSchema,
+    ProducerRefusal, RebacPolicy, TopologicalRank, Verdict, WorthAction, WorthEntity,
+    WorthProducer, WorthReach, WorthRelation,
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, TraversalLimit,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.pick", disclosed_with = Wave)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.pick", disclosed_with = Wave)]
 pub struct Pick {
     pub wave: EntityRef<Wave>,
     pub rank: u64,
@@ -27,20 +27,20 @@ pub struct Pick {
     pub bonus: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.pick_wave", from = Pick, to = Wave)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.pick_wave", from = Pick, to = Wave)]
 pub struct InWave;
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.before", from = Pick, to = Pick)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.before", from = Pick, to = Pick)]
 pub struct Before;
 
 #[derive(WorthReach)]
-#[worth(reach = "stock.next", over = Pick, along(Before), rows = 2, edges = 1)]
+#[worth(name = "stock.next", over = Pick, along(Before), rows = 2, edges = 1)]
 pub struct Next;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "stock.order_reason")]
+#[worth(name = "stock.order_reason")]
 pub enum OrderReason {
     #[worth(say = "the first pick does not lead here")]
     Unreached,
@@ -50,13 +50,13 @@ pub enum OrderReason {
 
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_order", subject = Pick, rank = Pick::RANK, owner = Pick::WAVE,
+    name = "stock.check_order", subject = Pick, rank = Pick::RANK, owner = Pick::WAVE,
     check(pass = i64, fail = OrderReason), reads(Pick::{FIRST, BONUS}), reaches(Next)
 )]
 pub struct CheckOrder;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.reorder", writes(Wave, Pick, InWave, Before))]
+#[worth(name = "stock.reorder", writes(Wave, Pick, InWave, Before))]
 pub struct Reorder {}
 
 worth_program! {

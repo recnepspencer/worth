@@ -4,15 +4,15 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, CheckVerdict, EntityRef, ExactSum, ProducerRefusal,
-    RebacPolicy, Verdict, WorthAction, WorthGroup, WorthProducer, WorthReduction, WorthSchema,
+    RebacPolicy, Verdict, WorthAction, WorthEntity, WorthGroup, WorthProducer, WorthReduction,
 };
 use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
 use super::fixture::{config, entrant, principal, OWNER, VIEWER};
 
 /// One room is counted against what it should hold.
-#[derive(WorthSchema)]
-#[worth(entity = "stock.room")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.room")]
 pub struct Room {
     pub expected: i64,
     pub counted: Option<i64>,
@@ -20,8 +20,8 @@ pub struct Room {
     pub cost_cents: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.carton", disclosed_with = Room, via = room)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.carton", disclosed_with = Room, via = room)]
 pub struct Carton {
     pub room: EntityRef<Room>,
     pub lot: i64,
@@ -29,15 +29,15 @@ pub struct Carton {
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "stock.by_lot", groups(Carton by (Carton::LOT)))]
+#[worth(name = "stock.by_lot", groups(Carton by (Carton::LOT)))]
 pub struct ByLot;
 
 #[derive(WorthReduction)]
-#[worth(reduction = "stock.lot_units", group = ByLot, leaf(Carton::UNITS), summary = ExactSum<i64>)]
+#[worth(name = "stock.lot_units", group = ByLot, leaf(Carton::UNITS), summary = ExactSum<i64>)]
 pub struct LotUnits;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "stock.count_reason")]
+#[worth(name = "stock.count_reason")]
 pub enum CountReason {
     #[worth(say = "short by {by}")]
     Short { by: i64 },
@@ -49,7 +49,7 @@ pub enum CountReason {
 
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_count", subject = Room,
+    name = "stock.check_count", subject = Room,
     check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
 )]
 pub struct CheckCount;
@@ -57,7 +57,7 @@ pub struct CheckCount;
 /// A whole lot holds at least [`FULL_LOT`] units.
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_lot", subject = ByLot,
+    name = "stock.check_lot", subject = ByLot,
     check(pass = i64, fail = CountReason), reductions(LotUnits)
 )]
 pub struct CheckLot;
@@ -65,13 +65,13 @@ pub struct CheckLot;
 /// Its verdict shows what the room cost.
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_cost", subject = Room,
+    name = "stock.check_cost", subject = Room,
     check(pass = i64, fail = CountReason), reads(Room::COST_CENTS)
 )]
 pub struct CheckCost;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.count", writes(Room, Carton))]
+#[worth(name = "stock.count", writes(Room, Carton))]
 pub struct Count {}
 
 worth_program! {
@@ -266,40 +266,40 @@ mod managed_outputs {
     use worth_query_decl::WorthComponents;
     type Inspection = (u64, (bool, bool));
 
-    #[derive(WorthSchema)]
-    #[worth(relation="stock.tied", from=Carton, to=Carton, same_partition, on_delete=detach)]
+    #[derive(worth_query_decl::WorthRelation)]
+    #[worth(name="stock.tied", from=Carton, to=Carton, same_partition, on_delete=detach)]
     pub struct Tied;
 
     #[derive(WorthComponents)]
-    #[worth(components="stock.bundle", of=Carton, joined_by(Tied))]
+    #[worth(name="stock.bundle", of=Carton, joined_by(Tied))]
     pub struct Bundle;
 
     #[derive(WorthProducer)]
-    #[worth(producer="stock.size", subject=Bundle, output=u64)]
+    #[worth(name="stock.size", subject=Bundle, output=u64)]
     pub struct Size;
 
     #[derive(WorthProducer)]
-    #[worth(producer="stock.ready", subject=Bundle, uses(Size, CheckLot), output=u64)]
+    #[worth(name="stock.ready", subject=Bundle, uses(Size, CheckLot), output=u64)]
     pub struct Ready;
 
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.inspect", evaluation=fresh, question=EntityRef<Carton>,
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.inspect", question=EntityRef<Carton>,
         uses(Size, CheckLot, CheckCost), output=Inspection)]
     pub struct Inspect;
 
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.only_lot", evaluation=fresh, question=EntityRef<Carton>,
+    #[derive(worth_query_decl::WorthRecipe)]
+    #[worth(name="stock.only_lot", question=EntityRef<Carton>,
         reads(Carton::LOT), output=bool)]
     pub struct OnlyLot;
 
     #[derive(WorthAction)]
-    #[worth(action = "stock.pack", writes(Room, Carton, Tied))]
+    #[worth(name = "stock.pack", writes(Room, Carton, Tied))]
     pub struct Pack {}
 
     worth_program! {
         pub struct Packing;
         name:"stock.packing", entities:[Room, Carton], relations:[Tied], actions:[Pack],
-        reductions:[LotUnits], producers:[Size, CheckLot, CheckCost, Ready, Inspect, OnlyLot],
+        reductions:[LotUnits], producers: [Size, CheckLot, CheckCost, Ready], recipes: [Inspect, OnlyLot],
         authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 

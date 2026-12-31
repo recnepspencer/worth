@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
     shutil.copytree(HERE, project, ignore=shutil.ignore_patterns(".lake"))
     config = project / "lakefile.toml"
     source = "../../HostSoundness"
-    config.write_text(config.read_text().replace(source, str((HERE / source).resolve())))
+    config.write_text(config.read_text().replace(source, (HERE / source).resolve().as_posix()))
     clean = build(project)
     if clean.returncode:
         raise SystemExit(clean.stdout + clean.stderr)

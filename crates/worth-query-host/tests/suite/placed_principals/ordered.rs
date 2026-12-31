@@ -1,32 +1,32 @@
 //! Moving a registered row with an unchanged ordered key preserves its posting.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthManagedIndex,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    WorthManagedIndex, WorthQuery,
 };
 use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run};
 
 use super::super::fixture::{config, grant, principal, EDITOR, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "directory.member", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "directory.member", principal)]
 pub struct Member {
     pub code: i64,
     pub rank: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "directory.by_code", on = Member, ordered(code))]
+#[worth(name = "directory.by_code", on = Member, ordered(code))]
 pub struct ByCode;
 
 #[derive(WorthQuery)]
-#[worth(query = "directory.members_by_code", from = Member, ability = Read, order_by(rank))]
+#[worth(name = "directory.members_by_code", from = Member, ability = Read, order_by(rank))]
 pub struct MembersByCode {
     pub code: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "directory.place", writes(Member))]
+#[worth(name = "directory.place", writes(Member))]
 pub struct Place {}
 
 worth_program! {

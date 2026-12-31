@@ -2,25 +2,23 @@
 use super::kits::{Edit, Grams, Item, Line, Mass};
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::one_job::{answered, SaveOnce};
-use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Reduced, WorthProducer,
-};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, Reduced};
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run};
 
-#[derive(WorthProducer)]
-#[worth(producer="cost.freight", evaluation=fresh, question=EntityRef<Item>, output=u64, folds(Mass))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
 pub struct FreightBand;
-#[derive(WorthProducer)]
-#[worth(producer="cost.landed", evaluation=fresh, question=EntityRef<Item>, output=u64, uses(FreightBand))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="cost.landed", question=EntityRef<Item>, output=u64, uses(FreightBand))]
 pub struct LandedCost;
-#[derive(WorthProducer)]
-#[worth(producer="cost.quote", evaluation=fresh, question=EntityRef<Item>, output=u64, uses(LandedCost))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="cost.quote", question=EntityRef<Item>, output=u64, uses(LandedCost))]
 pub struct KitQuote;
 
 worth_program! {
     pub struct Costing;
     name:"kits.costing",entities:[Item],relations:[Line],actions:[Edit],folds:[Mass],
-    producers:[KitQuote, LandedCost, FreightBand],
+    recipes: [KitQuote, LandedCost, FreightBand],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

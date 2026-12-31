@@ -4,7 +4,7 @@ use worth_query_decl::Ability;
 use worth_query_host::GrantTarget;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.private_span", on = Entry, interval(number, note))]
+#[worth(name = "records.private_span", on = Entry, interval(number, note))]
 pub struct PrivateSpan;
 
 worth_program! {

@@ -1,38 +1,30 @@
 //! What the suite asks of the yard's clashes, and the recipes that answer.
 use std::sync::{Arc, Mutex};
 
-use worth_query_decl::{WorthBinaryValue, WorthQuestion};
+use worth_query_decl::WorthBinaryValue;
 use worth_query_host::HomeBuilder;
 
 use super::*;
 use crate::suite::fixture::{answered, Interlude};
 
 /// The part whose clashes are counted, and the one that shows the number.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "yard.clashes_of")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "yard.clashes_of")]
 pub struct ClashesOf {
     pub part: EntityRef<Part>,
     pub shown_on: EntityRef<Part>,
 }
 
-impl WorthQuestion for ClashesOf {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
 /// The band the clash with `right` is in, or zero while none is shown,
 /// asked through a chain of `depth` reports.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "yard.clash_band")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "yard.clash_band")]
 pub struct Band {
     pub right: EntityRef<Part>,
     pub depth: u32,
     /// Whether a report also asks what its child asked first.
     pub shared: bool,
 }
-
-impl WorthQuestion for Band {}
 
 /// The depths reported, in order, and a hold on each report once it has
 /// read what it answers.

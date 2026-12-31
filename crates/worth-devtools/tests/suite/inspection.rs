@@ -2,14 +2,14 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthManagedIndex, WorthQuery, WorthSchema,
+    Violation, WorthAction, WorthEntity, WorthInvariant, WorthManagedIndex, WorthQuery,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, Session};
 
 use super::fixture::{config, owner};
 
-#[derive(WorthSchema)]
-#[worth(entity = "trace.row")]
+#[derive(WorthEntity)]
+#[worth(name = "trace.row")]
 pub struct Row {
     pub x: i64,
     #[worth(derived = "x + 1")]
@@ -18,8 +18,8 @@ pub struct Row {
     pub z: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "trace.detail", disclosed_with = Row)]
+#[derive(WorthEntity)]
+#[worth(name = "trace.detail", disclosed_with = Row)]
 pub struct Detail {
     pub parent: EntityRef<Row>,
     #[worth(sensitive, derived = "parent.x + 1")]
@@ -27,21 +27,21 @@ pub struct Detail {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "trace.rows", from = Row, public, order_by(x), limit = 2)]
+#[worth(name = "trace.rows", from = Row, public, order_by(x), limit = 2)]
 pub struct Rows;
 
 #[derive(WorthQuery)]
-#[worth(query = "trace.at_x", from = Row, public)]
+#[worth(name = "trace.at_x", from = Row, public)]
 pub struct AtX {
     pub x: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "trace.by_x", on = Row, ordered(x))]
+#[worth(name = "trace.by_x", on = Row, ordered(x))]
 pub struct ByX;
 
 #[derive(WorthAction)]
-#[worth(action = "trace.write", writes(Row, Detail))]
+#[worth(name = "trace.write", writes(Row, Detail))]
 pub struct Write {}
 
 pub struct Increasing;

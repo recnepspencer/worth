@@ -5,11 +5,11 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
 use worth_query_decl::{
-    worth_program, AuthChallengePolicy, BlobField, BoundedString, BranchAuthorization, ChangedKey,
-    Counter, EntityRef, InvariantScope, ProducerRefusal, Reads, RebacPolicy, Scope, ScopeKey,
-    ScopeRows, SecretField, SpatialBox, Timestamp, Violation, WorthAction, WorthBinaryValue,
-    WorthBranch, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRecord,
-    WorthSchema, Writes, WritesField,
+    lowering::InvariantScope, lowering::Reads, lowering::WritesField, worth_program,
+    AuthChallengePolicy, BlobField, BoundedString, BranchAuthorization, ChangedKey, Counter,
+    EntityRef, ProducerRefusal, RebacPolicy, Scope, ScopeKey, ScopeRows, SecretField, SpatialBox,
+    Timestamp, Violation, WorthAction, WorthBinaryValue, WorthBranch, WorthEntity, WorthInvariant,
+    WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRecord, Writes,
 };
 use worth_query_host::{
     AuthenticatedEvent, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator, GrantTarget, Home,
@@ -51,8 +51,8 @@ pub use plan::{
 };
 pub use refused_reads::RefusedReads;
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.part", one_of(stage = [Drafted, Released]))]
+#[derive(WorthEntity)]
+#[worth(name = "cad.part", one_of(stage = [Drafted, Released]))]
 pub struct Part {
     pub name: BoundedString<64>,
     pub x: i64,
@@ -63,8 +63,8 @@ pub struct Part {
     pub revisions: Counter,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.hole", owned_by = Part, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "cad.hole", owned_by = Part, key = slot)]
 pub struct Hole {
     pub slot: u16,
     pub depth: i64,
@@ -72,13 +72,13 @@ pub struct Hole {
 
 /// A stored drawing; vault rows reference its bytes as a blob.
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.drawing")]
+#[worth(name = "cad.drawing")]
 pub struct Drawing {
     pub strokes: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.vault")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.vault")]
 pub struct Vault {
     pub label: BoundedString<32>,
     pub pin: Option<SecretField<BoundedString<32>>>,
@@ -87,8 +87,8 @@ pub struct Vault {
 }
 
 /// A placed region: its sensitive footprint and its tags.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.region")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.region")]
 pub struct Region {
     pub name: BoundedString<32>,
     #[worth(sensitive)]
@@ -97,22 +97,22 @@ pub struct Region {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad.regions_by_area", on = Region, spatial(area))]
+#[worth(name = "cad.regions_by_area", on = Region, spatial(area))]
 pub struct RegionsByArea;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad.regions_by_tag", on = Region, each(tags))]
+#[worth(name = "cad.regions_by_tag", on = Region, each(tags))]
 pub struct RegionsByTag;
 
 /// A part's stage: drafted or released, never both.
 #[derive(WorthRecord)]
-#[worth(record = "cad.part.drafted", aspect_of = Part)]
+#[worth(name = "cad.part.drafted", aspect_of = Part)]
 pub struct Drafted {
     pub by: BoundedString<16>,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "cad.part.released", aspect_of = Part)]
+#[worth(name = "cad.part.released", aspect_of = Part)]
 pub struct Released {
     #[worth(sensitive)]
     pub lot: i64,
@@ -120,7 +120,7 @@ pub struct Released {
 
 /// A unit of measure every branch shares.
 #[derive(WorthRecord)]
-#[worth(record = "cad.unit", key(code))]
+#[worth(name = "cad.unit", key(code))]
 pub struct Unit {
     pub code: BoundedString<8>,
     pub per_metre: i64,
@@ -129,57 +129,57 @@ pub struct Unit {
 }
 
 /// A supplier every branch shares; an order keeps it alive.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.supplier", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "cad.supplier", scope = home)]
 pub struct Supplier {
     pub name: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.order")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.order")]
 pub struct Order {
     #[worth(weak_ref = "supplier of record on the order")]
     pub supplier: EntityRef<Supplier>,
 }
 
 /// A mount point that exists only while some part holds it.
-#[derive(WorthSchema)]
-#[worth(entity = "cad.mount")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.mount")]
 pub struct Mount {
     pub label: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "cad.holds", from = Part, to = Mount, min_reachability = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "cad.holds", from = Part, to = Mount, min_reachability = 1)]
 pub struct Holds;
 
-#[derive(WorthSchema)]
-#[worth(relation = "cad.attached", from = Part, to = Part, acyclic, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "cad.attached", from = Part, to = Part, acyclic, no_self_edge)]
 pub struct Attached;
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.parts_at_x", from = Part, ability = Read, order_by(y), limit = 2)]
+#[worth(name = "cad.parts_at_x", from = Part, ability = Read, order_by(y), limit = 2)]
 pub struct PartsAtX {
     pub x: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.parts_by_name", from = Part, public, order_by(name), limit = 2)]
+#[worth(name = "cad.parts_by_name", from = Part, public, order_by(name), limit = 2)]
 pub struct PartsByName;
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.costly", from = Part, ability = ReadSensitive, order_by(name))]
+#[worth(name = "cad.costly", from = Part, ability = ReadSensitive, order_by(name))]
 pub struct Costly {
     #[worth(on = cost, cmp = ">=")]
     pub at_least: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.parts_by_x", on = Part, ordered(x))]
+#[worth(name = "cad.parts_by_x", on = Part, ordered(x))]
 pub struct ByX;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "cad.part_notes", on = Part, bm25(notes))]
+#[worth(name = "cad.part_notes", on = Part, bm25(notes))]
 pub struct PartNotes;
 
 /// The holes of one part are at most 100 deep in total.
@@ -254,14 +254,14 @@ impl WorthInvariant for VaultCeiling {
 
 /// Retags a region: a pure action, so a gesture may run it.
 #[derive(WorthAction)]
-#[worth(action = "cad.retag", writes(Region))]
+#[worth(name = "cad.retag", writes(Region))]
 pub struct Retag {
     pub region: EntityRef<Region>,
 }
 
 /// Bills a part: an external effect behind a single-use step-up.
 #[derive(WorthAction)]
-#[worth(action = "cad.invoice", writes(Part), effect = external,
+#[worth(name = "cad.invoice", writes(Part), effect = external,
         fresh_auth(max_age_secs = 60, single_use))]
 pub struct Invoice {
     pub part: EntityRef<Part>,
@@ -271,7 +271,7 @@ pub struct Invoice {
 /// about the rows it writes rather than the action writing them.
 #[derive(WorthAction)]
 #[worth(
-    action = "cad.edit",
+    name = "cad.edit",
     writes(
         Part, Hole, Vault, Region, Mount, Supplier, Order, Drafted, Released, Unit, Attached, Holds
     )
@@ -279,14 +279,14 @@ pub struct Invoice {
 pub struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "cad.apply_batch", writes(Part), basis = reviewed)]
+#[worth(name = "cad.apply_batch", writes(Part), basis = reviewed)]
 pub struct ApplyBatch {}
 
 /// Retags a region, with a hand-written bound past its declaration: a
 /// write the derive would never have admitted compiles, and the run-time
 /// confinement behind the bound refuses it.
 #[derive(WorthAction)]
-#[worth(action = "cad.stray", writes(Region))]
+#[worth(name = "cad.stray", writes(Region))]
 pub struct Stray {}
 
 impl Reads<Part> for Stray {}
@@ -297,7 +297,7 @@ impl Writes<Supplier> for Stray {}
 
 /// The refusal of every test producer that may decline its question.
 #[derive(Clone, Debug, PartialEq, ProducerRefusal)]
-#[worth(namespace = "suite.turned_down")]
+#[worth(name = "suite.turned_down")]
 pub enum TurnedDown {
     #[worth(say = "turned down for reason {code}")]
     Because { code: u32 },
@@ -319,7 +319,7 @@ worth_program! {
     indexes: [ByX, PartNotes, RegionsByArea, RegionsByTag],
     rules: [DrillBudget, TwoVaultsPerScope, VaultCeiling],
     actions: [Edit, ApplyBatch, Retag, Stray, Invoice],
-    producers: [PartCount, PartAudit, Screening],
+    recipes: [PartCount, PartAudit, Screening],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -327,99 +327,11 @@ worth_program! {
 pub const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 pub const HOME: HomeId = HomeId::from_bytes([42; 16]);
 
-pub fn clock() -> Arc<ManualClock> {
-    Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)))
-}
-
-/// The cad home's configuration: its declared step-up action bound to
-/// [`issuer`], as a home must be to open.
-pub fn config() -> HomeConfig {
-    config_at(clock())
-}
-
-/// [`config`] reading time from `clock`.
-pub fn config_at(clock: Arc<dyn worth_query_host::Clock>) -> HomeConfig {
-    HomeConfig::new(HOME, clock, worth_query_host::CursorKey::new([7; 32]))
-        .action_issuer::<Invoice, _>(issuer())
-}
-
-/// A budget of `work_units` work units and `charged_bytes` charged bytes.
-pub fn budget(work_units: u64, charged_bytes: u64) -> worth_query_host::ExecutionBudget {
-    let ceiling = |ceiling| std::num::NonZeroU64::new(ceiling).expect("a positive ceiling");
-    worth_query_host::ExecutionBudget::bounded(ceiling(work_units), ceiling(charged_bytes))
-}
-
-pub fn open_on(media: impl Media + 'static, config: HomeConfig) -> Home<Cad> {
-    cad(Home::<Cad>::builder(media, config))
-        .open()
-        .expect("the cad home opens")
-        .0
-}
-
-pub fn ram_home() -> Home<Cad> {
-    open_on(RamMedia::new(&RamDisk::new()), config())
-}
-
-pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
-    BoundedString::new(value).expect("bounded text")
-}
-
-pub fn part(name: &str, x: i64, y: i64) -> Part {
-    Part {
-        name: text(name),
-        x,
-        y,
-        cost: x * 10,
-        notes: text(&format!("{name} bracket steel")),
-        revisions: Counter::new(0),
-    }
-}
-
-/// An editor's session on a fresh RAM home.
-pub fn editor_home() -> (Home<Cad>, Session<Cad>) {
-    let home = ram_home();
-    let editor = principal(&home, "editor", EDITOR);
-    for scope in EDITED_ELSEWHERE {
-        let label = format!("editor@{}", scope.get());
-        grant(&home, (&label, editor), EDITOR, GrantTarget::Scope(scope));
-    }
-    let session = home.session(editor).expect("a session opens");
-    (home, session)
-}
-
-/// Codes that authenticate any request, observed at the fixture's instant.
-pub struct Codes;
-
-impl FreshAuthenticator for Codes {
-    type Credential = u64;
-
-    fn authenticate(&self, _: FreshAuthRequest<'_>, nonce: &u64) -> Option<AuthenticatedEvent> {
-        Some(AuthenticatedEvent::new(
-            *nonce,
-            Timestamp::from_unix_micros(1_000_000),
-        ))
-    }
-}
-
-pub fn issuer() -> &'static FreshAuthIssuer<Codes> {
-    static ISSUER: OnceLock<FreshAuthIssuer<Codes>> = OnceLock::new();
-    ISSUER.get_or_init(|| FreshAuthIssuer::new(Codes))
-}
-
-/// A home whose reveals and protected actions need a fresh, single-use
-/// proof from [`issuer`].
-pub fn guarded_home() -> Home<Cad> {
-    let policy = AuthChallengePolicy::new(60_000_000)
-        .trusting(issuer())
-        .single_use();
-    open_on(RamMedia::new(&RamDisk::new()), config().fresh_auth(policy))
-}
-
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.ordinal",version=1,life=owner)]
+#[worth(name="fixture.ordinal",version=1,life=owner)]
 pub struct Ordinal(pub i64);
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, worth_query_decl::WorthKey)]
-#[worth(key="fixture.plankey",version=1,life=owner)]
+#[worth(name="fixture.plankey",version=1,life=owner)]
 pub struct PlanKey {
     pub group: u64,
     pub index: u64,
@@ -446,3 +358,9 @@ impl PlanKey {
         }
     }
 }
+
+mod homes;
+pub use homes::{
+    budget, clock, config, config_at, editor_home, guarded_home, issuer, open_on, part, ram_home,
+    text,
+};

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_decl::{IndexProbe, SpatialBox, Value};
+use worth_query_decl::{lowering::Value, IndexProbe, SpatialBox};
 use worth_query_host::{Acted, Run, Session};
 
 use super::fixture::{

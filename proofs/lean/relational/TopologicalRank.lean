@@ -4,7 +4,7 @@ Delta::rises reads both endpoint ranks. The branch receipt supplies Valid
 for this exact family before the delta. touched invalidates that premise
 on rank and membership writes (rank_edit_forces_rebuild). Rust controls:
 crates/worth-query-host/tests/suite/stockroom/pick_order.rs::edge_only_repair_reads_two_ranks_at_every_owner_size
-and crates/worth-query-host/tests/suite/topological_ranks.rs::equal_ranks_follow_entity_order_after_eligible_predecessors.
+and crates/worth-query-host/tests/suite/topological_ranks/rank_changes.rs::equal_ranks_follow_entity_order_after_eligible_predecessors.
 Other guarantees: rejects_cycle, zero_writes and deterministic.
 Modeled Rust paths: crates/worth-relational/src/commit/topological.rs
 settle_topological_ranks and Graph::ordered test completeness (missing,
@@ -21,7 +21,7 @@ at u64::MAX.
 Rust witnesses:
   crates/worth-query-host/tests/suite/topological_ranks.rs::disjoint_constraints_reuse_sparse_positions_and_merge_without_choices
   crates/worth-query-host/tests/suite/topological_ranks.rs::crossed_precedence_is_repaired_before_ranked_production
-  crates/worth-query-host/tests/suite/topological_ranks.rs::equal_ranks_follow_entity_order_after_eligible_predecessors
+  crates/worth-query-host/tests/suite/topological_ranks/rank_changes.rs::equal_ranks_follow_entity_order_after_eligible_predecessors
   crates/worth-query-host/tests/suite/topological_ranks.rs::cycle_across_kinds_and_branches_blocks_review_and_commit
 Unmodeled Rust paths: touch discovery, half-edge maintenance, heap and
 map representation, provisional field reconciliation, access and storage.

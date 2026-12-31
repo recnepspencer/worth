@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, JobRun, JobStatus, LeasedJob};
-use worth_query_decl::{Ability, PurposeId, Rights, Value};
+use worth_query_decl::{lowering::Value, Ability, PurposeId, Rights};
 use worth_query_host::{Error as HomeError, Grant, GrantTarget, MAIN};
 
 use super::world::{Render, Test, World, RENDER_PURPOSE, SCOPE};

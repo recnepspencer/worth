@@ -3,7 +3,7 @@
 //! home entity are shared by every branch and never rewind; and a branch
 //! row keeps the home entity it names alive.
 
-use worth_query_decl::{Ability, DisclosedField, PurposeId, Rights, Value};
+use worth_query_decl::{lowering::DisclosedField, lowering::Value, Ability, PurposeId, Rights};
 use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, MAIN};
 
 use super::fixture::{

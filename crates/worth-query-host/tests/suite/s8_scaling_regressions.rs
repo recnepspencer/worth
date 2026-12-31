@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityId,
     EntityRef, Hop, PathRule, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
-    WorthProgram, WorthQuery, WorthRelation, WorthSchema,
+    WorthEntity, WorthProgram, WorthQuery, WorthRelation,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
@@ -26,26 +26,26 @@ fn private_scope() -> ScopeKey {
 }
 const SUPPLIER_PURPOSE: PurposeId = PurposeId::new(42);
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "s8reg.node")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "s8reg.node")]
 pub struct Node {
     pub label: BoundedString<64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "s8reg.parent", from = Node, to = Node)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "s8reg.parent", from = Node, to = Node)]
 pub struct Parent;
 
-#[derive(WorthSchema)]
-#[worth(relation = "s8reg.conflict", from = Node, to = Node)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "s8reg.conflict", from = Node, to = Node)]
 pub struct Conflict;
 
 #[derive(WorthQuery)]
-#[worth(query = "s8reg.all_nodes", from = Node, public, order_by(label))]
+#[worth(name = "s8reg.all_nodes", from = Node, public, order_by(label))]
 pub struct AllNodes;
 
 #[derive(WorthAction)]
-#[worth(action = "s8reg.mutate", writes(Node, Parent, Conflict))]
+#[worth(name = "s8reg.mutate", writes(Node, Parent, Conflict))]
 pub struct Mutate {}
 
 worth_program! {

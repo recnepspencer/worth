@@ -6,7 +6,7 @@ use std::sync::Arc;
 use worth_net::{ConnectionId, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
 use worth_query_decl::{
     worth_program, Ability, BlobField, BranchAuthorization, EntityId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue, WorthSchema,
+    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
     CommitId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
@@ -20,19 +20,19 @@ const MIB: usize = 1 << 20;
 const WIDE: usize = 34 * MIB;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "sheets.operations")]
+#[worth(name = "sheets.operations")]
 pub enum Operations {
     Replicate,
 }
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sheets.drawing")]
+#[worth(name = "sheets.drawing")]
 pub struct Drawing {
     pub strokes: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheets.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "sheets.sheet")]
 pub struct Sheet {
     pub number: u64,
     #[worth(sensitive)]
@@ -40,7 +40,7 @@ pub struct Sheet {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sheets.draw", writes(Sheet))]
+#[worth(name = "sheets.draw", writes(Sheet))]
 pub struct Draw {}
 
 worth_program! {

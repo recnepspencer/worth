@@ -7,7 +7,7 @@
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Disclosed, EntityId, EntityRef,
     Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuestion, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerDefect, ProducerReads,
@@ -16,8 +16,8 @@ use worth_query_host::{
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.panel")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.panel")]
 pub struct Panel {
     pub width: i64,
     pub height: i64,
@@ -27,29 +27,23 @@ pub struct Panel {
 
 /// A panel's area, settled with its perimeter.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.area", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
+#[worth(name = "sheet.area", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Area;
 
 /// A panel's area, shown as the cost of another panel.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "sheet.measured")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "sheet.measured")]
 pub struct Measured {
     panel: EntityRef<Panel>,
     shown_on: EntityRef<Panel>,
 }
 
-impl WorthQuestion for Measured {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "sheet.measure", evaluation = fresh, question = Measured, publishes = Panel::COST, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "sheet.measure", question = Measured, publishes = Panel::COST, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct Measure;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "sheet.unbounded")]
+#[worth(name = "sheet.unbounded")]
 pub enum Unbounded {
     #[worth(say = "a negative perimeter")]
     NegativePerimeter,
@@ -57,11 +51,11 @@ pub enum Unbounded {
 
 /// A panel's perimeter; a negative one refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.perimeter", refusal = Unbounded, subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
+#[worth(name = "sheet.perimeter", refusal = Unbounded, subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Perimeter;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "sheet.unpriced")]
+#[worth(name = "sheet.unpriced")]
 pub enum Unpriced {
     #[worth(say = "an empty panel has no unit price")]
     EmptyPanel,
@@ -69,12 +63,12 @@ pub enum Unpriced {
 
 /// A panel's cost per unit of area; an empty panel refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.unit_price", refusal = Unpriced, subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[worth(name = "sheet.unit_price", refusal = Unpriced, subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct UnitPrice;
 
 /// Edits panels.
 #[derive(WorthAction)]
-#[worth(action = "sheet.edit", writes(Panel))]
+#[worth(name = "sheet.edit", writes(Panel))]
 pub struct Edit {}
 
 worth_program! {
@@ -83,13 +77,13 @@ worth_program! {
     version: 1,
     entities: [Panel],
     actions: [Edit],
-    producers: [Area, Perimeter, UnitPrice, Measure],
+    producers: [Area, Perimeter, UnitPrice], recipes: [Measure],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 /// A rate card, which may sit in a scope a panel's viewer cannot read.
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.rate_card")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.rate_card")]
 pub struct RateCard {
     pub rate: i64,
 }
@@ -97,7 +91,7 @@ pub struct RateCard {
 /// A panel's price from a rate card: it reads another entity's rows, whose
 /// scope its output, disclosed with the panel, would not carry.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH, RateCard::RATE))]
+#[worth(name = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH, RateCard::RATE))]
 pub struct ListPrice;
 
 worth_program! {
@@ -110,8 +104,8 @@ worth_program! {
 }
 
 /// A locker whose code is secret.
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.locker")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.locker")]
 pub struct Locker {
     pub size: i64,
     pub code: Option<SecretField<BoundedString<16>>>,
@@ -123,7 +117,7 @@ pub struct LockerCode;
 
 /// Whether a locker is locked: it reads the secret code.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.locked", subject = Locker, output = i64, includes(LockerCode))]
+#[worth(name = "sheet.locked", subject = Locker, output = i64, includes(LockerCode))]
 pub struct Locked;
 
 worth_program! {
@@ -138,8 +132,8 @@ worth_program! {
 /// A panel's width and height: two tracked field reads, so an edit of its
 /// cost alone never re-evaluates what reads only these.
 fn extent<
-    C: worth_query_decl::ReadsField<Panel, { Panel::WIDTH.position() }>
-        + worth_query_decl::ReadsField<Panel, { Panel::HEIGHT.position() }>,
+    C: worth_query_decl::lowering::ReadsField<Panel, { Panel::WIDTH.position() }>
+        + worth_query_decl::lowering::ReadsField<Panel, { Panel::HEIGHT.position() }>,
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Panel>,
@@ -330,116 +324,6 @@ fn a_home_missing_a_required_producer_never_opens() {
     assert!(matches!(refused, Error::RecipeBinding { .. }), "{refused}");
 }
 
-#[test]
-fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
-    let (home, editor) = sheet();
-    let id = insert(&editor, (3, 4));
-    // Only the unit price reads cost. Area remains visible beside it.
-    let viewer = principal(&home, "viewer", VIEWER);
-    let seen = viewer.pin().unwrap();
-    assert_eq!(seen.view(id).unwrap().cost, Disclosed::Withheld);
-    let withheld = seen.produced::<UnitPrice>(id).err().unwrap();
-    assert!(
-        matches!(
-            withheld,
-            Error::Withheld {
-                field: "sheet.unit_price"
-            }
-        ),
-        "{withheld}"
-    );
-    assert_eq!(seen.produced::<Area>(id).unwrap(), Some(12));
-    // A stranger sees neither the row nor its output: hidden is absent.
-    let stranger = principal(&home, "stranger", &[]);
-    let hidden = stranger.pin().unwrap().produced::<Area>(id);
-    let hidden = hidden.err().unwrap();
-    let absent = insert(&editor, (1, 1));
-    editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(absent))
-        .and_then(Acted::executed)
-        .unwrap();
-    let missing = editor.pin().unwrap().produced::<Area>(absent);
-    let missing = missing.err().unwrap();
-    assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
-    let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.to_string(), "<id>");
-    assert_eq!(
-        (hidden.spec(), scrub(&hidden, id.id())),
-        (missing.spec(), scrub(&missing, absent.id()))
-    );
-}
-
-#[test]
-fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
-    // Reading another entity is refused when the home opens: its output
-    // would be disclosed with the panel, under the panel's scope alone.
-    let media = RamMedia::new(&RamDisk::new());
-    let refused = (Home::<Priced>::builder(media, config()))
-        .produce::<ListPrice>(|reads, id| Ok(reads.field(id, Panel::WIDTH)?))
-        .open()
-        .err()
-        .unwrap();
-    assert!(
-        matches!(
-            &refused,
-            Error::Unsupported {
-                item: "sheet.list_price",
-                ..
-            }
-        ),
-        "{refused}"
-    );
-    // Reading another row of its own entity, which may live in another
-    // scope, refuses the commit that would settle it.
-    let neighbour = builder().produce::<UnitPrice>(|reads, id| {
-        let subject = id.id();
-        let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
-        let other = EntityRef::<Panel>::new(other).unwrap();
-        Ok(reads.field(other, Panel::COST)?)
-    });
-    let (home, _) = neighbour.open().unwrap();
-    let editor = principal(&home, "editor", EDITOR);
-    let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            w.insert(Panel {
-                width: 1,
-                height: 1,
-                cost: 1,
-            })
-        })
-        .and_then(Acted::executed)
-        .err()
-        .unwrap();
-    assert!(
-        matches!(
-            &refused,
-            Error::ProducerDefect {
-                defect: ProducerDefect::OutsideClass,
-                ..
-            }
-        ),
-        "{refused}"
-    );
-}
-
-#[test]
-fn a_producer_reading_a_secret_field_never_registers() {
-    // Its output would be disclosed as merely sensitive, unsealing what
-    // the secret field keeps sealed: the declaration itself refuses, so no
-    // home opens it.
-    let refused = ProgramDecl::of::<Lockers>().map(|_| ()).unwrap_err();
-    assert!(
-        matches!(&refused, DeclError::InvalidDeclaration { item, .. } if item == "sheet.locked"),
-        "{refused}"
-    );
-    let media = RamMedia::new(&RamDisk::new());
-    let opened = (Home::<Lockers>::builder(media, config()))
-        .produce::<Locked>(|reads, id| Ok(i64::from(reads.scoped::<LockerCode>().exists(id)?)))
-        .open()
-        .map(|_| ())
-        .unwrap_err();
-    assert!(
-        matches!(&opened, Error::Declaration(inner) if **inner == refused),
-        "{opened}"
-    );
-}
 mod causes;
+
+mod output_privacy;
