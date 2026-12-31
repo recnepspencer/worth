@@ -264,7 +264,7 @@ pub enum Transition {}
 
 impl<T: ?Sized> Reads<T> for Transition {}
 impl<T: ?Sized> Writes<T> for Transition {}
-impl<E: ?Sized, const F: u16> WritesField<E, F> for Transition {}
+impl<E: ?Sized, F> WritesField<E, F> for Transition {}
 
 /// Sealed marker emitted solely by `#[derive(WorthAction)]` on zero-field
 /// action structs so external code cannot hand-implement [`WorthEmptyAction`]
@@ -341,7 +341,7 @@ pub trait Writes<T: ?Sized>: Reads<T> {}
     note = "add the field (`Entity::FIELD`) or the whole entity to the action's `#[worth(writes(..))]`"
 )]
 // v2-guard: law-trait
-pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
+pub trait WritesField<E: ?Sized, F>: 'static {}
 
 /// Field `F` of a row is writable by action `A`: derived fields are never
 /// writable, and fields annotated with `#[worth(written_by(...))]` are
@@ -352,12 +352,4 @@ pub trait WritesField<E: ?Sized, const F: u16>: 'static {}
     note = "if the field is guarded by `written_by(...)`, run one of the listed actions; if it is derived, write its source fields instead"
 )]
 // v2-guard: law-trait
-pub trait WritableField<const F: u16, A: ?Sized> {}
-
-// Unconstructible sentinel slots (`FieldRef::new` refuses any index past
-// `R::FIELDS.len()`, and `UNPLACED` is `u16::MAX`) ensure every `(E, A)` pair
-// has at least two candidate impls of `WritableField<?F, A>`, so rustc never
-// eagerly infers `F = 0` on a single-unguarded-field entity and always emits
-// the `#[diagnostic::on_unimplemented]` message above.
-impl<E: ?Sized, A: ?Sized> WritableField<65_534, A> for E {}
-impl<E: ?Sized, A: ?Sized> WritableField<65_533, A> for E {}
+pub trait WritableField<F, A: ?Sized> {}

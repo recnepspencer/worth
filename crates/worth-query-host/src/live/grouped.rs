@@ -43,7 +43,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     /// Groups the rows the query admits by the disclosed value of `key` and
     /// folds `field` over each group, watching only the key, `field`, and what
     /// admits a row to the query.
-    pub fn grouped<K: FieldType + Ord, T: Foldable, const KI: u16, const FI: u16>(
+    pub fn grouped<K: FieldType + Ord, T: Foldable, KI, FI>(
         self,
         key: FieldRef<Q::From, K, KI>,
         field: FieldRef<Q::From, T, FI>,

@@ -284,7 +284,7 @@ impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
         self.inner.pinned_arc()
     }
 
-    fn runtime_why_derived<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_why_derived<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -296,7 +296,7 @@ impl<P> RuntimeSnapshot<P> for PinnedSnapshot<P> {
         self.inner.why_derived::<E, T, I>(entity, field, budget)
     }
 
-    fn runtime_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         entity: EntityRef<E>,
         field: FieldRef<E, T, I>,

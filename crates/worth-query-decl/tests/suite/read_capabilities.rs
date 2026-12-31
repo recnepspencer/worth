@@ -16,8 +16,7 @@ struct Balance;
 
 #[test]
 fn placed_handle_selects_the_matching_permission_and_manifest_entry() {
-    fn accepts<C: ReadsField<E, F>, E: WorthRow, T: FieldType, const F: u16>(_: FieldRef<E, T, F>) {
-    }
+    fn accepts<C: ReadsField<E, F>, E: WorthRow, T: FieldType, F>(_: FieldRef<E, T, F>) {}
     accepts::<Balance, _, _, _>(Account::CREDIT);
     assert_eq!(Balance::READS, &[Read::Field(Account::CREDIT.id())]);
 }

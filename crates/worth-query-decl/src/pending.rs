@@ -230,7 +230,7 @@ impl<E: EmittedEntity> RowSink<E> {
             }
         }
     }
-    fn push<T: FieldType, const I: u16>(
+    fn push<T: FieldType, I>(
         &mut self,
         field: FieldRef<E, T, I>,
         value: PendingValue,
@@ -248,7 +248,7 @@ impl<E: EmittedEntity> RowSink<E> {
         Ok(())
     }
     #[doc(hidden)]
-    pub fn field<T: FieldType, const I: u16>(
+    pub fn field<T: FieldType, I>(
         &mut self,
         field: FieldRef<E, T, I>,
         value: T,
@@ -256,7 +256,7 @@ impl<E: EmittedEntity> RowSink<E> {
         self.push(field, PendingValue::Field(value.write_slot()?), false)
     }
     #[doc(hidden)]
-    pub fn link<T: __LinkField, const I: u16>(
+    pub fn link<T: __LinkField, I>(
         &mut self,
         field: FieldRef<E, T, I>,
         value: T::Input,

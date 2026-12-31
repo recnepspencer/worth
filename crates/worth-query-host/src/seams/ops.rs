@@ -196,7 +196,7 @@ impl<P: ProgramScope> RuntimeSessionOps<P> for Session<P> {
         self.signed_merge_status_inner(ticket, expected)
     }
 
-    fn runtime_live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn runtime_live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

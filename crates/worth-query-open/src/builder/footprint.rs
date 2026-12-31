@@ -93,7 +93,7 @@ registrations! {
     pub fn bind_footprint<
         E: WorthEntity,
         T: FieldType + 'static,
-        const I: u16,
+        I: 'static,
         F: Into<RankedFootprint>,
     >(
         mut self,

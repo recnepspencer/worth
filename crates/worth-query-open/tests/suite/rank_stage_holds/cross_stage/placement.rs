@@ -70,17 +70,17 @@ impl LayoutChoice for ScoutedLayout {
 pub(super) fn check<P, L, W>(builder: HomeBuilder<P>, change: Change)
 where
     L: LayoutChoice
-        + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::FRAME.position() }>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::PLAN.position() }>,
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::POSITION.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::FRAME.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::PLAN.position() }>>::Marker>,
     W: worth_query_decl::lowering::SettledProducer<
             Subject = Member,
             Door = worth_query_decl::lowering::RowWriter,
             Output = u64,
         > + Emits<Peg>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::POSITION.position() }>
-        + worth_query_decl::lowering::ReadsField<Member, { Member::PEGS.position() }>
-        + worth_query_decl::lowering::ReadsField<Stud, { Stud::LENGTH.position() }>,
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::POSITION.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::PEGS.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Stud, <Stud as worth_query_decl::lowering::GroupField<{ Stud::LENGTH.position() }>>::Marker>,
     P: WorthProgram
         + Declares<Entity, Member>
         + Declares<Entity, Frame>

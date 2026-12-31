@@ -63,8 +63,8 @@ pub(crate) fn disclosed_with(
             type Owner = #owner;
             const VIA: u16 = #index;
         }
-        const _: ::worth_query_decl::lowering::FieldRef<#ident, ::worth_query_decl::EntityRef<#owner>, #index> =
-            #ident::#field;
+        const _: ::worth_query_decl::lowering::FieldRef<#ident, ::worth_query_decl::EntityRef<#owner>> =
+            #ident::#field.unplaced();
     };
     Ok((call, check))
 }

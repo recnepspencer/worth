@@ -50,7 +50,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Seals `value` into secret `field` of `id` under the caller's key
     /// custody.
     #[inline]
-    pub fn seal<E: WorthEntity + WritableField<I, A>, S: SecretSlot, const I: u16>(
+    pub fn seal<E: WorthEntity + WritableField<I, A>, S: SecretSlot, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -67,7 +67,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Re-wraps secret `field` of `id` under key `version`; `false` when
     /// it already was.
     #[inline]
-    pub fn rotate<E: WorthEntity + WritableField<I, A>, S: SecretSlot, const I: u16>(
+    pub fn rotate<E: WorthEntity + WritableField<I, A>, S: SecretSlot, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -84,7 +84,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
 }
 
 impl crate::write::DraftCore<'_> {
-    pub(crate) fn seal<E: WorthEntity, S: SecretSlot, const I: u16>(
+    pub(crate) fn seal<E: WorthEntity, S: SecretSlot, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -100,7 +100,7 @@ impl crate::write::DraftCore<'_> {
             .set_slot(layout, cell, Some(Value::secret(envelope)))
     }
 
-    pub(crate) fn rotate<E: WorthEntity, S: SecretSlot, const I: u16>(
+    pub(crate) fn rotate<E: WorthEntity, S: SecretSlot, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

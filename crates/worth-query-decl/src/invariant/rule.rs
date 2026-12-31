@@ -51,10 +51,7 @@ impl Violation {
     /// Names `field` of row type `R` as a witness of the violation: the
     /// refusal reports it as `row.field`.
     #[must_use]
-    pub fn witness<R: WorthRow, T: FieldType, const I: u16>(
-        mut self,
-        field: FieldRef<R, T, I>,
-    ) -> Self {
+    pub fn witness<R: WorthRow, T: FieldType, I>(mut self, field: FieldRef<R, T, I>) -> Self {
         if let Some(decl) = R::FIELDS.get(field.index()) {
             self.witnesses.push((R::ROW_NAME, decl.name()));
         }

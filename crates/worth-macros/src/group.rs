@@ -28,7 +28,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         )
     });
     Ok(quote! {
-        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#fields.group_position()}>>::Value, {#fields.position()}> = #fields;)*
+        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#fields.group_position()}>>::Value> = #fields.unplaced();)*
         impl ::worth_query_decl::lowering::WorthGroup for #ty {
             type Row = #row;
             type Owner = #owner;

@@ -405,8 +405,10 @@ fn fill(
 }
 
 fn buckets<
-    C: worth_query_decl::lowering::ReadsField<Bucket, { Bucket::TIME.position() }>
-        + worth_query_decl::lowering::Probes<BucketTimes>,
+    C: worth_query_decl::lowering::ReadsField<
+            Bucket,
+            <Bucket as worth_query_decl::lowering::GroupField<{ Bucket::TIME.position() }>>::Marker,
+        > + worth_query_decl::lowering::Probes<BucketTimes>,
 >(
     r: &mut ProducerReads<'_, C>,
     track: EntityRef<Track>,

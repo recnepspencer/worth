@@ -134,7 +134,7 @@ impl crate::write::DraftCore<'_> {
     pub(in crate::write) fn attach_blob<
         E: WorthEntity,
         F: worth_query_decl::lowering::BlobSlot,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: EntityRef<E>,
@@ -154,7 +154,7 @@ impl crate::write::DraftCore<'_> {
         Ok(blob)
     }
 
-    pub(in crate::write) fn add<E: WorthEntity, const I: u16>(
+    pub(in crate::write) fn add<E: WorthEntity, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,

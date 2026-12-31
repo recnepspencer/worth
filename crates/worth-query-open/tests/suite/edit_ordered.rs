@@ -272,7 +272,13 @@ pub struct OrderedStray {
     pub(super) row: EntityRef<Part>,
     pub(super) mode: u8,
 }
-impl WritesField<Part, { Part::X.position() }> for OrderedStray {}
+impl
+    WritesField<
+        Part,
+        <Part as worth_query_decl::lowering::GroupField<{ Part::X.position() }>>::Marker,
+    > for OrderedStray
+{
+}
 
 impl worth_query_host::InstalledAction<OrderedCad> for OrderedStray {
     type Output = ();

@@ -14,7 +14,7 @@ pub(super) struct FieldAuthority {
 pub(super) fn emit(
     ty: &Ident,
     field_ty: &Type,
-    declared: u16,
+    declared: &Ident,
     attrs: &mut Attrs,
     can_write: bool,
     allow_authority: bool,
@@ -55,15 +55,15 @@ pub(super) fn emit(
     let writable_impls = if !can_write {
         TokenStream::new()
     } else if writers.is_empty() {
-        quote!(impl<__WorthAction: ?::core::marker::Sized> ::worth_query_decl::lowering::WritableField<#declared, __WorthAction> for #ty {})
+        quote!(#[diagnostic::do_not_recommend] impl<__WorthAction: ?::core::marker::Sized> ::worth_query_decl::lowering::WritableField<#declared, __WorthAction> for #ty {})
     } else {
         quote! {
             const _: fn() = || {
                 fn is_action<A: ::worth_query_decl::lowering::WorthAction>() {}
                 #(is_action::<#writers>();)*
             };
-            #(impl ::worth_query_decl::lowering::WritableField<#declared, #writers> for #ty {})*
-            impl ::worth_query_decl::lowering::WritableField<#declared, ::worth_query_decl::lowering::Transition> for #ty {}
+            #(#[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::WritableField<#declared, #writers> for #ty {})*
+            #[diagnostic::do_not_recommend] impl ::worth_query_decl::lowering::WritableField<#declared, ::worth_query_decl::lowering::Transition> for #ty {}
         }
     };
     Ok(FieldAuthority {

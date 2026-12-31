@@ -127,7 +127,7 @@ fn projection(
         );
     }
     let decls = quote! {
-        #(const _: ::worth_query_decl::lowering::FieldRef<#row, #types, {#fields.position()}> = #fields;)*
+        #(const _: ::worth_query_decl::lowering::FieldRef<#row, #types> = #fields.unplaced();)*
         #vis struct #ty { #(pub #names: #types,)* }
     };
     let read = quote! {

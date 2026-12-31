@@ -294,7 +294,10 @@ fn apply_edit_ops<A>(
 where
     A: worth_query_decl::lowering::WorthAction
         + worth_query_decl::lowering::Writes<Ticket>
-        + worth_query_decl::lowering::WritesField<Ticket, 1>,
+        + worth_query_decl::lowering::WritesField<
+            Ticket,
+            <Ticket as worth_query_decl::lowering::GroupField<1>>::Marker,
+        >,
 {
     hooks.edit_runs.fetch_add(1, Ordering::SeqCst);
     let mut out = OpsOut::default();
@@ -352,7 +355,10 @@ fn apply_notify_ops<A>(
 where
     A: worth_query_decl::lowering::WorthAction
         + worth_query_decl::lowering::Writes<Ticket>
-        + worth_query_decl::lowering::WritesField<Ticket, 1>,
+        + worth_query_decl::lowering::WritesField<
+            Ticket,
+            <Ticket as worth_query_decl::lowering::GroupField<1>>::Marker,
+        >,
 {
     hooks.notify_runs.fetch_add(1, Ordering::SeqCst);
     let mut out = OpsOut::default();

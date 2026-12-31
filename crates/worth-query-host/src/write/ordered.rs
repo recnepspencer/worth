@@ -35,7 +35,7 @@ impl<P, A> EditView<'_, P, A> {
 
     /// As [`Draft::read_field`], including absence, withholding and derived operands.
     #[inline]
-    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -88,7 +88,7 @@ pub(super) struct EditStageCore<'a> {
 impl<P, A> EditStage<'_, P, A> {
     /// Set exactly a field writable by the enclosing action.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -121,7 +121,7 @@ impl<'a> crate::write::EditStageCore<'a> {
         }
     }
 
-    pub(super) fn set<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn set<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

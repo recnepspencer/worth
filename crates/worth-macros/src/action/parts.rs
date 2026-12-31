@@ -146,11 +146,12 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
             });
         let mut row = path.clone();
         if field {
+            let marker = crate::fields::marker(&path);
             row.segments.pop();
             row.segments.pop_punct();
             targets.push(quote!(::worth_query_decl::lowering::ActionWrite::Field(#path.id())));
             impls.extend(quote! {
-                impl ::worth_query_decl::lowering::WritesField<#row, { #path.position() }> for #action {}
+                impl ::worth_query_decl::lowering::WritesField<#row, #marker> for #action {}
             });
         } else {
             whole_rows.push(row.clone());
@@ -159,7 +160,7 @@ pub(super) fn written(action: &Ident, writes: &[Path]) -> Result<Written> {
             )));
             impls.extend(quote! {
                 impl ::worth_query_decl::lowering::Writes<#row> for #action {}
-                impl<const F: u16> ::worth_query_decl::lowering::WritesField<#row, F> for #action {}
+                impl<F> ::worth_query_decl::lowering::WritesField<#row, F> for #action {}
             });
         }
         match rows.insert(key(&row), field) {

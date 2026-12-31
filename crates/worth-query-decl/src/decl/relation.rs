@@ -304,7 +304,7 @@ pub struct TopologicalRank {
 
 impl TopologicalRank {
     /// The owner relation runs from the ranked row to its disclosure owner.
-    pub const fn new<T: WorthEntity, const F: u16>(
+    pub const fn new<T: WorthEntity, F>(
         field: crate::row::FieldRef<T, u64, F>,
         owner: &'static RelationDecl,
         edges: &'static [RelationDecl],

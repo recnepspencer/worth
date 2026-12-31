@@ -149,7 +149,7 @@ impl Conflict {
     }
 
     /// If this is a [`Self::Field`] conflict on `field`, return its typed entity reference.
-    pub fn matches_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn matches_field<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Option<EntityRef<E>> {

@@ -64,7 +64,7 @@ impl LinkedInput {
 impl ProducerDecl {
     /// Typed cross-class input, separate from ordinary row access: a
     /// `public_projection` field of the subject's sole `R` target.
-    pub const fn linked_field<R: WorthRelation, T: FieldType, const I: u16>(
+    pub const fn linked_field<R: WorthRelation, T: FieldType, I>(
         field: FieldRef<R::To, T, I>,
     ) -> LinkedInput {
         LinkedInput {
@@ -76,9 +76,7 @@ impl ProducerDecl {
 
     /// The same input one link further: out to the subject's sole `R`
     /// target, then back to the sole row whose `S` edge names that target.
-    pub const fn linked_through<R, S, T, const I: u16>(
-        field: FieldRef<S::From, T, I>,
-    ) -> LinkedInput
+    pub const fn linked_through<R, S, T, I>(field: FieldRef<S::From, T, I>) -> LinkedInput
     where
         R: WorthRelation,
         S: WorthRelation<To = R::To>,
@@ -92,12 +90,7 @@ impl ProducerDecl {
     }
 
     /// A public projection of a keyed child of the subject's sole `R` target.
-    pub const fn linked_keyed<
-        R: WorthRelation,
-        E: ClassChild<Owner = R::To>,
-        T: FieldType,
-        const I: u16,
-    >(
+    pub const fn linked_keyed<R: WorthRelation, E: ClassChild<Owner = R::To>, T: FieldType, I>(
         field: FieldRef<E, T, I>,
     ) -> LinkedInput {
         LinkedInput {

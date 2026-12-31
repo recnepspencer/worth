@@ -175,7 +175,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     pub fn attach_blob<
         E: WorthEntity + WritableField<I, A>,
         F: worth_query_decl::lowering::BlobSlot,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: EntityRef<E>,
@@ -193,7 +193,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
 
     /// Sets one field of row `id`. Pass `None` to clear an optional field.
     #[inline]
-    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, const I: u16>(
+    pub fn set<E: WorthEntity + WritableField<I, A>, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -212,7 +212,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
     /// two branches merge by summing.
     #[inline]
-    pub fn add<E: WorthEntity + WritableField<I, A>, const I: u16>(
+    pub fn add<E: WorthEntity + WritableField<I, A>, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, Counter, I>,

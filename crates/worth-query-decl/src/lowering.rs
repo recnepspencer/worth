@@ -71,8 +71,8 @@ pub use crate::program::{
 pub use crate::reduction::{ReductionRegistry, WorthReduction};
 pub use crate::refusal::{NoRefusal, ProducerRefusal};
 pub use crate::row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowSlots, Seal, Sealed,
-    Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldMarker, FieldRef, OnBroken, RowSlots, Seal,
+    Sealed, Shown, ViewSlots, WorthRow,
 };
 pub use crate::verdict::CheckVerdict;
 pub use worth_authz::{

@@ -32,8 +32,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         let persisted = persisted(&field.ident);
         positions.push(quote_spanned! {ty.span()=>
             {
-                const HANDLE: ::worth_query_decl::lowering::FieldRef<#of, #ty, { #of::#handle.position() }> =
-                    #of::#handle;
+                const HANDLE: ::worth_query_decl::lowering::FieldRef<#of, #ty> =
+                    #of::#handle.unplaced();
                 HANDLE.index()
             }
         });

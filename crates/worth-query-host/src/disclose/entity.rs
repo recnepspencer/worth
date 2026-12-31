@@ -215,10 +215,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
 
 impl<E: WorthRow> DisclosedEntity<E> {
     /// The field as disclosed; `None` when the field is absent.
-    pub fn field<T: FieldType, const I: u16>(
-        &self,
-        field: FieldRef<E, T, I>,
-    ) -> Option<&DisclosedField> {
+    pub fn field<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Option<&DisclosedField> {
         self.slots.get(field.index()).and_then(Option::as_ref)
     }
 
@@ -227,10 +224,7 @@ impl<E: WorthRow> DisclosedEntity<E> {
     /// and holding nothing, and [`Disclosed::Withheld`] when the reader may
     /// not observe it (a secret seen only as its summary included), which
     /// never tells whether it holds a value.
-    pub fn value<T: FieldType, const I: u16>(
-        &self,
-        field: FieldRef<E, T, I>,
-    ) -> Result<Disclosed<T>, Error> {
+    pub fn value<T: FieldType, I>(&self, field: FieldRef<E, T, I>) -> Result<Disclosed<T>, Error> {
         observed(self.field(field))
     }
 

@@ -303,12 +303,16 @@ pub(crate) fn emit_row(
             merging.extend(quote!(.derived(#expression)));
         }
         let declared = declared_index(index, field.ident.span())?;
-        let can_write =
-            !settled && !field.packed && derived.is_none() && field.standing_for.is_none();
+        let marker = format_ident!("{}Field{}", ty, constant(&field.ident));
+        let can_write = !matches!(mode, RowMode::Action | RowMode::Record)
+            && !settled
+            && !field.packed
+            && derived.is_none()
+            && field.standing_for.is_none();
         let auth = authority::emit(
             ty,
             field_ty,
-            declared,
+            &marker,
             &mut field.attrs,
             can_write,
             allow_authority,
@@ -343,9 +347,12 @@ pub(crate) fn emit_row(
         let ident = &field.ident;
         reads.push(quote!(#ident: slots.field(#index)?));
         let key_ty = crate::fields::option_inner(field_ty).unwrap_or(field_ty);
-        writable.push(quote!(impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Value = #field_ty; type Key = #key_ty; }));
+        writable.push(quote!(
+        #[doc(hidden)] #[allow(non_camel_case_types)] pub struct #marker;
+        impl ::worth_query_decl::lowering::FieldMarker for #marker { const POSITION:u16 = #declared; }
+        impl ::worth_query_decl::lowering::GroupField<#declared> for #ty { type Marker = #marker; type Value = #field_ty; type Key = #key_ty; }));
         handles.push(quote! {
-            #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #declared> =
+            #vis const #handle: ::worth_query_decl::lowering::FieldRef<#ty, #field_ty, #marker> =
                 ::worth_query_decl::lowering::FieldRef::new(#declared);
         });
         writable.push(auth.writable_impls);
@@ -392,3 +399,10 @@ pub(crate) fn emit_row(
 }
 
 pub(crate) use authority::option_inner;
+
+pub(crate) fn marker(path: &syn::Path) -> TokenStream {
+    let mut row = path.clone();
+    row.segments.pop();
+    row.segments.pop_punct();
+    quote!(<#row as ::worth_query_decl::lowering::GroupField<{#path.position()}>>::Marker)
+}

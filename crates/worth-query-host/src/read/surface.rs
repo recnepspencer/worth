@@ -126,7 +126,7 @@ pub trait SnapshotRead<P>: source::Source<P> {
     }
 
     /// An invisible row discloses every field as absent.
-    fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    fn field<E: WorthEntity, T: FieldType, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -187,7 +187,7 @@ pub trait SnapshotRead<P>: source::Source<P> {
     }
 
     /// Evaluated formula value for `field` of row `id`.
-    fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
+    fn formula_value<E: WorthEntity, T: FieldType, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, FormulaField<T>, I>,
@@ -290,7 +290,7 @@ pub trait SnapshotRead<P>: source::Source<P> {
     neighborhood!(neighbors_in, To, From, In);
 
     /// Open the blob selected by the disclosed field on this snapshot.
-    fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
+    fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, I>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,

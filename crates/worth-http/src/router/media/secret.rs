@@ -31,7 +31,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// A reveal whose credential the issuer refuses, empty included, or
     /// whose proof is stale, spent or not enough for the row, answers
     /// `401` with the [`StepUpChallenge`] to authenticate for.
-    pub fn secret<A, E, S, const I: u16>(
+    pub fn secret<A, E, S, I: 'static>(
         &mut self,
         path: &'static str,
         target: impl Fn(&QueryParams) -> Result<EntityRef<E>, Error> + Send + Sync + 'static,
@@ -112,7 +112,7 @@ struct Authority {
 }
 
 impl Authority {
-    fn execute<P, A, E, S, const I: u16>(
+    fn execute<P, A, E, S, I: 'static>(
         &self,
         session: &Session<P>,
         id: EntityRef<E>,

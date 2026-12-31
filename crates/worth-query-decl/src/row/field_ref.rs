@@ -11,25 +11,37 @@ use crate::row::{FieldDecl, WorthRow};
 /// The position of a field handle that names no one declared field in its
 /// type: it may be passed wherever a field is read, but never written
 /// through a field-scoped action.
-pub const UNPLACED: u16 = u16::MAX;
+const UNPLACED: u16 = u16::MAX;
+
+/// Nominal identity of a generated column. The unplaced handle is read-only.
+// v2-guard: law-trait
+pub trait FieldMarker {
+    const POSITION: u16;
+}
+impl FieldMarker for () {
+    const POSITION: u16 = UNPLACED;
+}
 
 /// Field `index` of row type `R`, holding a `T`, at declared position `F`.
 /// Each declared field gets one as an associated constant
 /// (`Account::BALANCE`), its position in its type, so a field of one table
 /// can never address another table's rows and an action declaring
 /// `writes(Account::LABEL)` writes no other field.
-pub struct FieldRef<R, T, const F: u16 = UNPLACED> {
+pub struct FieldRef<R, T, F = ()> {
     index: u16,
-    field: PhantomData<fn() -> (R, T)>,
+    field: PhantomData<fn() -> (R, T, F)>,
 }
 
-impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+impl<R: WorthRow, T: FieldType, F> FieldRef<R, T, F> {
     /// Refuses, at compile time when used in a constant, an index past `R`'s
     /// fields, a `T` other than the declared field's Rust type, or a
     /// placed position other than `index`.
-    pub const fn new(index: u16) -> Self {
+    pub const fn new(index: u16) -> Self
+    where
+        F: FieldMarker,
+    {
         assert!(
-            F == UNPLACED || F == index,
+            F::POSITION == UNPLACED || F::POSITION == index,
             "FieldRef position differs from its index; use the generated field constant"
         );
         let declared = declared_field::<R>(index);
@@ -64,12 +76,15 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     /// The derive supplies the path's owner explicitly. An associated
     /// constant borrowed from another row cannot grant that row's slot.
     #[doc(hidden)]
-    pub const fn __producer_id(self, settled: bool, evaluates: bool) -> FieldId {
+    pub const fn __producer_id(self, settled: bool, evaluates: bool) -> FieldId
+    where
+        F: FieldMarker,
+    {
         assert!(
-            F != UNPLACED,
+            F::POSITION != UNPLACED,
             "use a placed field constant in producer reads"
         );
-        if let Some(field) = declared_field::<R>(F) {
+        if let Some(field) = declared_field::<R>(F::POSITION) {
             assert!(
                 !settled || !matches!(field.shape().policy(), worth_authz::FieldPolicy::Secret),
                 "a secret field cannot feed a settled producer"
@@ -125,7 +140,7 @@ impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
     }
 }
 
-impl<R, T: MultikeyField, const F: u16> FieldRef<R, T, F> {
+impl<R, T: MultikeyField, F> FieldRef<R, T, F> {
     /// How an `each` index over this collection field reads its element
     /// keys.
     pub const fn element_keys(self) -> ElementKeys {
@@ -133,15 +148,15 @@ impl<R, T: MultikeyField, const F: u16> FieldRef<R, T, F> {
     }
 }
 
-impl<R, T, const F: u16> Clone for FieldRef<R, T, F> {
+impl<R, T, F> Clone for FieldRef<R, T, F> {
     fn clone(&self) -> Self {
         *self
     }
 }
 
-impl<R, T, const F: u16> Copy for FieldRef<R, T, F> {}
+impl<R, T, F> Copy for FieldRef<R, T, F> {}
 
-impl<R: WorthRow, T: FieldType, const F: u16> fmt::Debug for FieldRef<R, T, F> {
+impl<R: WorthRow, T: FieldType, F> fmt::Debug for FieldRef<R, T, F> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "FieldRef({}.{})", R::ROW_NAME, self.name())
     }

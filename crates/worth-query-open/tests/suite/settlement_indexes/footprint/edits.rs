@@ -43,9 +43,9 @@ fn spatial(b: SpatialBox<2>) -> Footprint {
 pub(super) fn reserve<
     W: WorthProducer
         + Emits<Span>
-        + worth_query_decl::lowering::ReadsField<Booking, { Booking::END.position() }>
-        + worth_query_decl::lowering::ReadsField<Booking, { Booking::TRACK.position() }>
-        + worth_query_decl::lowering::ReadsField<Span, { Span::LABEL.position() }>
+        + worth_query_decl::lowering::ReadsField<Booking, <Booking as worth_query_decl::lowering::GroupField<{ Booking::END.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Booking, <Booking as worth_query_decl::lowering::GroupField<{ Booking::TRACK.position() }>>::Marker>
+        + worth_query_decl::lowering::ReadsField<Span, <Span as worth_query_decl::lowering::GroupField<{ Span::LABEL.position() }>>::Marker>
         + worth_query_decl::lowering::Ranked
         + worth_query_decl::lowering::ProbesEarlier<Areas>,
 >(
@@ -54,7 +54,7 @@ pub(super) fn reserve<
     rows: &mut RowSet<W>,
     area: SpatialBox<2>,
     calls: &Visits,
-) -> Result<u64, ProducerStop> {
+) -> Result<u64, ProducerStop>{
     let track = r.read_field(id, Booking::TRACK)?;
     let mut label = r.read_field(id, Booking::END)? as u64;
     let rank = r.rank()?.unwrap();

@@ -18,7 +18,7 @@ pub trait WorthReadSet: 'static {
 }
 
 #[doc(hidden)]
-pub struct ReadSlot<E, const KIND: u8, const F: u16 = 0>(PhantomData<E>);
+pub struct ReadSlot<E, const KIND: u8, F = ()>(PhantomData<(E, F)>);
 
 #[doc(hidden)]
 // v2-guard: law-trait
@@ -62,13 +62,13 @@ pub enum Scalar {}
 pub enum RowWriter {}
 
 macro_rules! read_capabilities {
-    ($($bound:ident $(<$ty:ident $(, const $field:ident: u16 $(= $default:literal)?)?>)? => $kind:literal, $message:literal;)*) => {
+    ($($bound:ident $(<$ty:ident $(, $field:ident $(= $default:ty)?)?>)? => $kind:literal, $message:literal;)*) => {
         $(
             #[diagnostic::on_unimplemented(message = $message)]
             // v2-guard: law-trait
-            pub trait $bound $(<$ty $(, const $field: u16 $(= $default)?)?>)?:
+            pub trait $bound $(<$ty $(, $field $(= $default)?)?>)?:
                 HasRead<ReadSlot<read_capabilities!(@type $($ty)?), $kind $($(, $field)?)?>> {}
-            impl<C $(, $ty $(, const $field: u16)?)?> $bound $(<$ty $(, $field)?>)? for C
+            impl<C $(, $ty $(, $field)?)?> $bound $(<$ty $(, $field)?>)? for C
             where C: HasRead<ReadSlot<read_capabilities!(@type $($ty)?), $kind $($(, $field)?)?>> {}
         )*
     };
@@ -77,18 +77,18 @@ macro_rules! read_capabilities {
 }
 
 read_capabilities! {
-    ReadsField<E, const F: u16> => 0, "declare reads({E}::FIELD) on {Self} for position {F}";
-    EvaluatesField<E, const F: u16> => 1, "declare evaluates({E}::FIELD) on {Self} for position {F}";
+    ReadsField<E, F> => 0, "declare reads({E}::FIELD) on {Self} for {F}";
+    EvaluatesField<E, F> => 1, "declare evaluates({E}::FIELD) on {Self} for {F}";
     ReadsOutgoing<R> => 2, "declare outgoing({R}) on {Self}";
     ReadsIncoming<R> => 3, "declare incoming({R}) on {Self}";
     Uses<P> => 4, "declare uses({P}) on {Self}";
     Probes<I> => 5, "declare probes({I}) on {Self}";
     ReadsNames<S> => 6, "declare names({S}) on {Self}";
-    ReadsLinked<L, const F: u16 = 0> => 7, "declare linked({L}) on {Self}";
-    ReadsEarlierField<E, const F: u16> => 8, "declare reads_earlier({E}::FIELD) on {Self} for position {F}";
+    ReadsLinked<L, F = ()> => 7, "declare linked({L}) on {Self}";
+    ReadsEarlierField<E, F> => 8, "declare reads_earlier({E}::FIELD) on {Self} for {F}";
     UsesEarlier<P> => 9, "declare uses_earlier({P}) on {Self}";
     ProbesEarlier<I> => 10, "declare probes_earlier({I}) on {Self}";
-    ReadsDeparting<E, const F: u16> => 11, "declare departing({E}::FIELD) on {Self} for position {F}";
+    ReadsDeparting<E, F> => 11, "declare departing({E}::FIELD) on {Self} for {F}";
     ReadsPredecessor<R> => 12, "declare predecessor({R}) on {Self}";
     Disputes<S> => 13, "declare disputes({S}) on {Self}";
     Reaches<R> => 14, "declare reaches({R}) on {Self}";
@@ -113,7 +113,7 @@ impl<S: WorthReadSet> WorthReadSet for WitnessFields<S> {
     const READS: &'static [Read] = S::READS;
 }
 
-impl<S, E, const F: u16> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+impl<S, E, F> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
 where
     S: ReadAt<ReadSlot<E, 0, F>>,
 {

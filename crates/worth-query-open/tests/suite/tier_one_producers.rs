@@ -186,8 +186,13 @@ worth_program! {
 /// A panel's width and height: two tracked field reads, so an edit of its
 /// cost alone never re-evaluates what reads only these.
 fn extent<
-    C: worth_query_decl::lowering::ReadsField<Panel, { Panel::WIDTH.position() }>
-        + worth_query_decl::lowering::ReadsField<Panel, { Panel::HEIGHT.position() }>,
+    C: worth_query_decl::lowering::ReadsField<
+            Panel,
+            <Panel as worth_query_decl::lowering::GroupField<{ Panel::WIDTH.position() }>>::Marker,
+        > + worth_query_decl::lowering::ReadsField<
+            Panel,
+            <Panel as worth_query_decl::lowering::GroupField<{ Panel::HEIGHT.position() }>>::Marker,
+        >,
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Panel>,

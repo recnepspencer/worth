@@ -38,12 +38,12 @@ fn digest(resolved: impl IntoIterator<Item = ResolvedName<EntityId>>) -> u64 {
 impl Tracer {
     fn trace<
         C: worth_query_decl::lowering::ReadsNames<StudNames>
-            + worth_query_decl::lowering::ReadsField<Member, { Member::BIAS.position() }>,
+            + worth_query_decl::lowering::ReadsField<Member, <Member as worth_query_decl::lowering::GroupField<{ Member::BIAS.position() }>>::Marker>,
     >(
         &self,
         r: &mut ProducerReads<'_, C>,
         id: EntityRef<Member>,
-    ) -> Result<u64, ProducerStop> {
+    ) -> Result<u64, ProducerStop>{
         // The bias is read only so that editing it runs the tracer.
         r.read_field(id, Member::BIAS)?;
         let plan = self.plan.lock().unwrap().clone();

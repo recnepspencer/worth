@@ -976,7 +976,7 @@ pub fn stray(d: &mut Draft<'_, Cad, Stray>, op: StrayOp) -> Result<(), Error> {
 
 impl Reads<Part> for Stray {}
 impl Writes<Part> for Stray {}
-impl<const F: u16> WritesField<Part, F> for Stray {}
+impl<F> WritesField<Part, F> for Stray {}
 impl Reads<Supplier> for Stray {}
 impl Writes<Supplier> for Stray {}
 

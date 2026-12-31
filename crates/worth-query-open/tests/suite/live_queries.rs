@@ -46,7 +46,7 @@ pub(super) fn live(session: &Session<Cad>, pace: Pace) -> Held<Cad, PartsByName>
 
 /// A live fold of `field` over every part the session observes, as of its
 /// first poll.
-fn fold<const F: u16>(
+fn fold<F>(
     session: &Session<Cad>,
     field: worth_query_decl::lowering::FieldRef<Part, i64, F>,
 ) -> worth_query_host::Live<Cad, PartsByName> {

@@ -141,7 +141,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|(t, v)| quote!(<#t as ::worth_query_decl::lowering::FieldType>::from_value(#v)?));
     Ok(quote! {
         #owner_group_def
-        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#all.position()}>>::Value, {#all.position()}> = #all;)*
+        #(const _: ::worth_query_decl::lowering::FieldRef<#row, <#row as ::worth_query_decl::lowering::GroupField<{#all.position()}>>::Value> = #all.unplaced();)*
         const _: usize = ::worth_query_decl::lowering::summary_wire_bound::<#summary>();
         impl ::worth_query_decl::lowering::WorthReduction for #ident {
             type Group = #group_ty;

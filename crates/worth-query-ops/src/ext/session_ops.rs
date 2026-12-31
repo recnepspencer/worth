@@ -178,7 +178,7 @@ pub trait OpsSessionExt<P: ProgramScope> {
     fn follows(&self, moves: &worth_signal::DeliveryCursor<BranchId>) -> bool;
     fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error>;
     fn commit_info(&self, commit: CommitId) -> Result<Option<CommitRecord>, Error>;
-    fn live_impact<E: WorthEntity, T: FieldType, const I: u16>(
+    fn live_impact<E: WorthEntity, T: FieldType, I>(
         &self,
         field: FieldRef<E, T, I>,
     ) -> Result<Vec<LiveId>, Error>

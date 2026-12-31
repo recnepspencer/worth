@@ -112,7 +112,7 @@ impl<P, Q: WorthQuery> Live<P, Q> {
     /// query admits, and watches it from now on; the next poll delivers a
     /// `Reset` with the fold available via [`Live::folded`].
     #[must_use]
-    pub fn with_fold<T: Foldable, const I: u16>(self, field: FieldRef<Q::From, T, I>) -> Self {
+    pub fn with_fold<T: Foldable, I>(self, field: FieldRef<Q::From, T, I>) -> Self {
         self.refold(true, Fold::of(field.index()))
     }
 

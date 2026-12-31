@@ -42,7 +42,7 @@ impl<P: ProgramScope, A> Draft<'_, P, A> {
     /// `None` when the field holds nothing; refused when the row is absent
     /// or the field is withheld from the writer.
     #[inline]
-    pub fn read_field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub fn read_field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,
@@ -176,7 +176,7 @@ pub(super) struct Fields<'a> {
 }
 
 impl Fields<'_> {
-    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
+    pub(super) fn field<E: WorthEntity, T: FieldType, I>(
         &mut self,
         id: EntityRef<E>,
         field: FieldRef<E, T, I>,

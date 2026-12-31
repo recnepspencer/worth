@@ -265,7 +265,7 @@ impl crate::write::DraftCore<'_> {
     pub(super) fn set_home<
         E: worth_query_decl::lowering::WorthEntity,
         T: worth_query_decl::lowering::FieldType,
-        const I: u16,
+        I,
     >(
         &mut self,
         id: worth_query_decl::EntityRef<E>,
