@@ -324,7 +324,7 @@ impl fmt::Display for Error {
             Self::DerivedField { row, field, cause } => write!(f, "the derived field `{row}.{field}` has no value: {cause}"),
             Self::Formula { entity, field, span: Some((start, end)), reason } => write!(f, "the formula written to `{entity}.{field}` does not admit at bytes {start}..{end}: {reason}"),
             Self::Formula { entity, field, span: None, reason } => write!(f, "the formula written to `{entity}.{field}` does not admit: {reason}"),
-            Self::OutsideFootprint { reading, row, reduction: Some(source) } => write!(f, "reading `{reading}` requires reduction `{source}` on `{row}` outside its field-only memo footprint. Declare `reductions({source})` on the recipe"),
+            Self::OutsideFootprint { reading, row, reduction: Some(source) } => write!(f, "reading `{reading}` requires reduction `{source}` on `{row}` outside its field-only memo footprint. Add the reduction type to `reductions(...)` on the recipe"),
             Self::OutsideFootprint { reading, row, reduction: None } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
             Self::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
             Self::ObservationUnavailable => f.write_str("a required observation is unavailable"),
