@@ -51,7 +51,7 @@ DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", 
 # application builds on worth-query-decl + worth-query-host and the public
 # edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
 USERLAND_FACADE = frozenset({
-    "worth-query-decl", "worth-query-host", "worth-macros",
+    "worth-query-decl", "worth-query-host",
     "worth-http", "worth-net", "worth-sso", "worth-jobs", "worth-devtools"})
 PROC_MACRO = "worth-macros"
 # Court trees that stand in for userland: CAD's end-to-end journeys name only

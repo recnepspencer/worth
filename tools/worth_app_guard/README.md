@@ -46,7 +46,7 @@ positive and two negative cases per rule.
 
 | Rule | Severity | Refuses |
 |---|---|---|
-| `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. |
+| `facade-only` | error | Cargo dependencies (`[workspace.dependencies]`, `package =` aliases and `target.'..'` tables resolved) on a `worth-*` package other than a userland facade (`v2_guard_rules.USERLAND_FACADE`) or the app's own code, which is a `path` dependency inside the root. A git, registry or outside path dependency is never exempt, even if a local crate has the same name. Rust paths are checked against the dependencies of the file's own package. Import derives from `worth_query_decl`. Direct `worth-macros` dependencies and imports of `worth_query_decl::lowering` or `worth_query_decl::__macro` are rejected. |
 | `memo-smuggle` | error | Ignoring the recipe arguments to probe with `Err(Error::NotExecuted { .. })` or put a bare precomputed value with `Ok(mass)`. Compute inside the callback. |
 | | advisory | An installed `recipe` closure mentions an outer `pin`, `snapshot`, `session` or `home`. Use `Confined::ask` for child readings. The scan checks common inline forms by name and cannot resolve aliases or local shadowing. |
 | `conflict-ladder` | error | Comparing a field conflict's `.row` or `.field` to a string or `ROW_NAME`, or calling `choose_field`. Use `conflict.is(Task::DUE_DATE)` for typed dispatch. |
@@ -62,7 +62,7 @@ positive and two negative cases per rule.
 
 The names `ScopeKey`, `ExecutionBudget`, `CancellationToken`,
 `Arc`, `Weak`, `Home`, `PinnedSnapshot`, `Session`, `EntityRef`,
-`WorthSchema`, `WorthBinaryValue` and `FieldType` are followed through
+`WorthEntity`, `WorthRelation`, `WorthBinaryValue` and `FieldType` are followed through
 `use .. as` renames and `type` aliases (`names.py`). A binding applies only where it is in scope: inside the block
 that writes it or, when written at a file's top level, in that file and
 wherever another file imports it.

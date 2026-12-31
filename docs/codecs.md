@@ -32,7 +32,7 @@ use worth_query_decl::WorthBinaryValue;
 fn calibrated() -> u16 { 7 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 3)]
+#[worth(name = "acme.reading", version = 3)]
 pub struct Reading {
     pub celsius: i64,
     #[worth(since = 2)]
@@ -123,7 +123,7 @@ iCalendar body or a signed blob from another system, is a newtype over
 use worth_query_decl::WorthBinaryValue;
 
 #[derive(WorthBinaryValue)]
-#[worth(opaque(namespace = "acme.ics", layout = 1, max_bytes = 4096))]
+#[worth(name = "acme.ics", opaque(layout = 1, max_bytes = 4096))]
 pub struct RawIcs(pub Vec<u8>);
 ```
 

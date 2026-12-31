@@ -28,7 +28,24 @@ def crate(package: str) -> str:
 
 
 def refused(dep: Dependency) -> bool:
+    if dep.package == "worth-macros":
+        return True
     return dep.package.startswith("worth-") and dep.package not in USERLAND_FACADE and not dep.local
+
+
+def platform_imports(code: str, roots: set[str]):
+    """Find qualified paths and grouped imports, including renamed crate roots."""
+    while True:
+        names = "|".join(map(re.escape, sorted(roots)))
+        aliases = set(re.findall(rf"\b(?:{names})\s+as\s+(\w+)", code))
+        for group in re.finditer(rf"\b(?:{names})\s*::\s*\{{([^;]*)\}}", code):
+            aliases.update(re.findall(r"\bself\s+as\s+(\w+)", group[1]))
+        if aliases <= roots:
+            break
+        roots |= aliases
+    for path in re.finditer(rf"\b(?:{names})\s*::\s*(\{{[^;]*\}}|(?:r#)?\w+)", code):
+        for private in re.finditer(r"(?:^|[,{])\s*(?:r#)?(lowering|__macro)\b", path[1]):
+            yield path.start(1) + private.start(1), private[1]
 
 
 def check(app: App):
@@ -50,6 +67,10 @@ def check(app: App):
         allowed |= {crate(d.key) for d in deps if not refused(d)}
         allowed |= {crate(package.package)} if package else set()
         banned = {crate(d.key) for d in deps if refused(d)}
+        decl = {"worth_query_decl"} | {crate(d.key) for d in deps if d.package == "worth-query-decl"}
+        for offset, module in platform_imports(s.sanitized, decl):
+            yield Finding(s.path, s.line(offset),
+                          f"import declarations from worth_query_decl; {module} is platform-only")
         seen = set()
         for pattern in (USE_ROOT, PATH_ROOT):
             for m in pattern.finditer(s.code):

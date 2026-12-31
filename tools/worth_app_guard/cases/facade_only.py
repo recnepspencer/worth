@@ -29,6 +29,25 @@ def workspace(extra: str, deps: str, src: str) -> dict[str, str]:
 
 
 CASES = [
+    Case("direct derive dependency", {
+        "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nworth-macros = "1"\n',
+        "src/lib.rs": "use worth_query_decl::WorthEntity;\n",
+    }, errors=1),
+    Case("platform descriptors and expansion details", {
+        "src/lib.rs": "use worth_query_decl::lowering::FieldDecl;\n"
+                      "use worth_query_decl::{WorthEntity, __macro as internals};\n",
+    }, errors=2),
+    Case("aliased declaration crate", {
+        "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nd = { package = "worth-query-decl", version = "1" }\n',
+        "src/lib.rs": "use d as decl;\nuse decl::lowering;\n",
+    }, errors=1),
+    Case("grouped self rename and raw module identifier", {
+        "src/lib.rs": "use worth_query_decl::{self as decl, WorthEntity};\n"
+                      "use decl::r#lowering::ProgramParts;\n",
+    }, errors=1),
+    Case("a lawful declaration can have a local rename", {
+        "src/lib.rs": "use worth_query_decl::{WorthEntity as lowering};\n",
+    }),
     Case("direct core dependency and import", {
         "Cargo.toml": '[package]\nname = "app"\n\n[dependencies]\nworth-id = "0.1"\n',
         "src/lib.rs": "use worth_id::ScopeKey;\n",

@@ -16,7 +16,8 @@ FIELD = re.compile(r"(?s)^((?:#\s*\[.*?\]\s*)*)(?:pub(?:\s*\([^)]*\))?\s+)?(\w+)
 
 
 def check(app: App):
-    entity_ref, schema = app.names("EntityRef"), app.names("WorthSchema")
+    entity_ref = app.names("EntityRef")
+    schema = app.names("WorthEntity", "WorthRelation")
     for s in app.sources:
         for d in DERIVE.finditer(s.code):
             if not any(re.match(r"\s*(?:,|$)", d.group(1)[m.end() - d.start(1):])

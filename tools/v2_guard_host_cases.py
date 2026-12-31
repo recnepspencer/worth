@@ -109,7 +109,7 @@ JOB_HOST = 'crates/worth-jobs/src/host.rs'
 APP = 'packages/bank-program/src/lib.rs'
 HOST_CASES += [
  ("stored answer digest", APP, '\nuse ',
-  '\n#[worth(entity = "app.finding", answers = Analyze)]\npub struct Finding { pub input_digest: [u8; 32] }\nuse ', ANSWER_DIGEST),
+  '\n#[worth(name = "app.finding", answers = Analyze)]\npub struct Finding { pub input_digest: [u8; 32] }\nuse ', ANSWER_DIGEST),
  ("viewer-less job status", JOB_HOST, '\nuse ',
   '\nimpl<P> JobHost<P> { pub fn status_of(&self, job: JobId) -> Result<JobStatus, Error> {} }\nuse ', JOB_VIEWER),
  ("viewer-less job watch", JOB_HOST, '\nuse ',
@@ -117,7 +117,7 @@ HOST_CASES += [
 ]
 HOST_CONTROLS += [
  ("ordinary digest", APP, '\nuse ',
-  '\n#[worth(entity = "app.part")] pub struct Part { input_digest: [u8; 32] }\nuse ', ANSWER_DIGEST),
+  '\n#[worth(name = "app.part")] pub struct Part { input_digest: [u8; 32] }\nuse ', ANSWER_DIGEST),
  ("viewer-bound job status", JOB_HOST, '\nuse ',
   '\nimpl<P> JobHost<P> { pub fn status(&self, who: &crate::Session<P>, job: JobId) {} }\nuse ', JOB_VIEWER),
 ]
