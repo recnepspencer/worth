@@ -1799,7 +1799,7 @@ only what that reader may see.
 
 ### Placement of a disclosed row
 
-`Session::replicated_row` admits one reader on the source through
+`OpsSessionExt::replicated_row` (in `worth-query-ops`) admits one reader on the source through
 `Core::open_view`. Placement requires the whole durable prefix to be shown,
 the admitted root to still be current and a matching authenticated receipt.
 One expiring grant binds that point, the reader and purpose, branch, row,
@@ -2000,7 +2000,7 @@ prefix scans, packs them into bounded signed `RevocationDelta` pages (each well
 within `worth-net`'s 16 KiB frame cap, eliminating the single-row 12 KiB
 `WindowFull` cliff), and writes all pages for the epoch into
 `RevocationWatermark`. Periodic publishing is driven by a declared
-`Draft::schedule` heartbeat every `PUBLISH_INTERVAL` (10 s) plus a
+`OpsDraftExt::schedule` heartbeat (the `worth-query-ops` extension trait on `Draft`) every `PUBLISH_INTERVAL` (10 s) plus a
 commit-triggered schedule on revocation or key retirement, serviced by
 `IdentityHome::worker()`. `net_server` serves each page over `worth-net` via
 `watermark_stream()` (page 0) and `watermark_page_stream(page)`: a PQ-mTLS peer

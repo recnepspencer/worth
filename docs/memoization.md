@@ -105,7 +105,7 @@ Reclaiming pages or reopening before landing can cost this reuse.
 ## Measuring work
 
 From the operator's home, sample
-`home.diagnostics().question_stats::<Price>(&pin, Some(&item))?` before and
+`OpsHome::new(&home).diagnostics().question_stats::<Price>(&pin, Some(&item))?` before and
 after a request. Use `None` for all questions under that disclosure posture
 and relation epoch. Counting starts at the first sample. Use
 `after.since(before)` to reject unrelated selections or resets. Inspect
@@ -157,7 +157,7 @@ The blob of a retired output is reclaimed by the same turn once nothing else
 holds it. To retire entries yourself, call
 
 ```rust
-let step = home
+let step = OpsHome::new(&home)
     .retire_memos_within_budget(MemoSweepLimits::new(1024, 4096))?;
 ```
 

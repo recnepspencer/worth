@@ -15,7 +15,7 @@ has no image. An undecidable position goes to every destination in its
 group, while the other positions keep their own matches. The release
 fence decides what is visible. Permission interrupts run independently.
 
-Sample `home.diagnostics().live_dispatch()` before and after a publication.
+Sample `OpsHome::new(&home).diagnostics().live_dispatch()` before and after a publication.
 The difference in `judged` counts distinct query footprints submitted to
 the judge. `widened` counts destinations included because a position or
 posture was uncertain. Both totals are operator-only and start at open.
