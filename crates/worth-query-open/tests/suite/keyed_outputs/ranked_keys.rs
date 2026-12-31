@@ -262,7 +262,7 @@ fn disclosure_twins_hide_the_ranked_keys_contest_in_both_orders() {
     }
     let (shown, _) = combine(&shop_that(true), false, false);
     assert!(
-        matches!(shown, ref e if e.kind() == worth_query_host::ErrorKind::ProducerRefusal),
+        matches!(shown, ref e if e.category() == worth_query_host::ErrorKind::ProducerRefusal),
         "{shown:?}"
     );
 }

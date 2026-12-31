@@ -215,7 +215,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
     let r = Review::new(&RamDisk::new());
     let id = r.eco.id();
     let direct = r.author.act(Run::fresh(id, INPUT), |_, _| Ok(()));
-    assert_eq!(direct.unwrap_err().refusal_kind(), RefusalKind::Approval);
+    assert_eq!(direct.unwrap_err().kind(), RefusalKind::Approval);
     assert!(r
         .author
         .approve(&r.plan)
@@ -249,10 +249,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         ApprovalDiscard::AuthorCannotApprove
     );
     assert_eq!(readiness.verdict, GateReadiness::Fail);
-    assert_eq!(
-        r.release(KEYED).unwrap_err().refusal_kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(KEYED).unwrap_err().kind(), RefusalKind::Approval);
     r.approve(1);
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     assert!(matches!(r.release(KEYED).unwrap(), Acted::Executed(..)));
@@ -280,10 +277,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         r.author.plan_action(id, INPUT).unwrap().digest(),
         r.plan.digest()
     );
-    assert_eq!(
-        r.release(None).unwrap_err().refusal_kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }
 
 #[test]
@@ -303,13 +297,13 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
         .plan_action(id, ReleaseEco { revision: 8 })
         .unwrap();
     assert_ne!(changed.digest(), r.plan.digest());
-    assert_eq!(refused(&changed).refusal_kind(), RefusalKind::Approval);
+    assert_eq!(refused(&changed).kind(), RefusalKind::Approval);
     r.author
         .act(Run::fresh(id, Edit {}), |w, _| {
             w.set(r.eco, Eco::REVISION, 8)
         })
         .unwrap();
-    assert_eq!(refused(&r.plan).refusal_kind(), RefusalKind::StalePlan);
+    assert_eq!(refused(&r.plan).kind(), RefusalKind::StalePlan);
     let current = r.author.plan_action(id, INPUT).unwrap();
     assert_ne!(current.digest(), r.plan.digest());
     assert_eq!(
@@ -317,7 +311,7 @@ fn a_changed_payload_or_stored_field_refuses_before_running_writes() {
             .approve(&r.plan)
             .map(|vote| vote.outcome())
             .unwrap_err()
-            .refusal_kind(),
+            .kind(),
         RefusalKind::StalePlan
     );
     let progress = r

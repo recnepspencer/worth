@@ -164,7 +164,7 @@ impl Error {
             return false;
         };
         error.closed_effect().is_some()
-            || error.refusal_kind() == worth_query_host::RefusalKind::Authz
+            || error.kind() == worth_query_host::RefusalKind::Authz
             || error.code() == "HOST_ANSWER_CLOSED"
             || error.not_found().is_some()
     }
@@ -174,7 +174,7 @@ impl Error {
     /// rights is missing, nor which file it may not read.
     pub(crate) fn undelivered(error: worth_query_host::Error) -> Self {
         use worth_query_host::RefusalKind as Kind;
-        if matches!(error.refusal_kind(), Kind::Authz | Kind::NotFound) {
+        if matches!(error.kind(), Kind::Authz | Kind::NotFound) {
             return Self::LeaseRefused;
         }
         Self::Home(error)

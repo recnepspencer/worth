@@ -26,7 +26,7 @@ fn private_row(home: &Home<Lots>, owner: &Session<Lots>) -> Row {
 #[track_caller]
 fn refused<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(
-        matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "expected a row authority refusal, got {result:?}"
     );
 }

@@ -38,11 +38,14 @@ impl DraftCore<'_> {
         let layout = self.core.lowered.layout(row.table())?;
         self.core.installed.answers.run(
             layout.name(),
-            (asking.question.as_bytes(), value.as_bytes()),
+            (
+                worth_query_runtime::asking_question(&asking).as_bytes(),
+                value.as_bytes(),
+            ),
             (parts, self.core.rel.blobs()),
             work,
         )?;
-        asking.value = Some(value);
+        worth_query_runtime::asking_set_value(&mut asking, Some(value));
         let payload = asking.encode()?;
         (self.tx.field_writes()).put(row, answer_aspect(layout.name()), payload)?;
         self.log.wrote(layout.name());

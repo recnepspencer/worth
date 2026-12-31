@@ -32,7 +32,7 @@ fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
     // Undo walks back through the second life, the deletion and the edit.
     editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert!(
-        matches!(x_of(&editor), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(x_of(&editor), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(x_of(&editor).unwrap(), 2);
@@ -104,7 +104,7 @@ fn a_gesture_inserting_a_key_lands_on_adoption_and_leaves_nothing_cancelled() {
     insert(&cancelled, 1);
     cancelled.cancel().unwrap();
     assert!(
-        matches!(x_of(&editor), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(x_of(&editor), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     let adopted = editor.begin_gesture().unwrap();
     insert(&adopted, 2);

@@ -103,7 +103,7 @@ fn a_move_breaking_the_new_parents_invariant_refuses_whole() {
     hole(&editor, right, 2, 60);
     let refused = reparent(&editor, deep, right).unwrap_err();
     assert!(
-        matches!(refused, ref __e if __e.kind() == worth_query_host::ErrorKind::Invariant),
+        matches!(refused, ref __e if __e.category() == worth_query_host::ErrorKind::Invariant),
         "{refused}"
     );
     // Nothing moved: `left` still owns it.
@@ -128,17 +128,17 @@ fn a_writer_refused_either_parent_cannot_move_the_row() {
     let (outbound, inbound) = (hole(&editor, open, 1, 10), hole(&editor, guarded, 2, 10));
     let into = reparent(&fitter, outbound, guarded).unwrap_err();
     assert!(
-        matches!(into, ref e if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(into, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "into a parent it may not write: {into}"
     );
     let out = reparent(&fitter, inbound, open).unwrap_err();
     assert!(
-        matches!(out, ref e if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(out, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "out of a parent it may not write: {out}"
     );
     let in_place = reparent(&fitter, inbound, guarded).unwrap_err();
     assert!(
-        matches!(in_place, ref e if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(in_place, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "nor in place, which would tell it the parent: {in_place}"
     );
     // The editor, who writes both, moves it.
@@ -221,7 +221,7 @@ fn a_row_whose_parent_is_hidden_answers_as_absent_and_stays_put() {
     // Naming the hidden parent itself finds it absent, as any read would.
     let named = reparent(&fitter, moved, hidden).unwrap_err();
     assert!(
-        matches!(named, ref e if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(named, ref e if e.category() == worth_query_host::ErrorKind::NotFound),
         "{named}"
     );
     // Nothing moved: deleting its parent still takes it.

@@ -223,7 +223,7 @@ fn lines_past_recent_steps_are_deleted_with_their_records_and_answer_a_truncated
         .unwrap();
     let probed = stranger.checkout_history(first);
     assert!(
-        matches!(probed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(probed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{probed:?}"
     );
     assert_eq!(head_y(&session, bolt), 19);
@@ -292,7 +292,7 @@ fn a_reader_without_write_cannot_move_history_or_bookmark() {
         viewer.begin_gesture().map(|_| ()),
     ] {
         assert!(
-            matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{refused:?}"
         );
     }
@@ -313,7 +313,7 @@ fn a_branch_forbidding_direct_writes_refuses_undo_and_gestures() {
         editor.begin_gesture().map(|_| ()),
     ] {
         assert!(
-            matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{refused:?}"
         );
     }
@@ -335,7 +335,7 @@ fn a_principal_without_read_on_a_line_neither_checks_it_out_nor_follows_its_book
         .unwrap();
     let refused = stranger.checkout_history(MAIN).map(|_| ());
     assert!(
-        matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
     );
     for hidden in [

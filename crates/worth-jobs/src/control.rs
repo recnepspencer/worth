@@ -28,10 +28,7 @@ fn require_requester<P, const WRITE: bool>(
     for ability in [Ability::Enter, Ability::Read] {
         d.require_branch_right(caller, run.origin(), ability)
             .map_err(|error| {
-                if matches!(
-                    error.refusal_kind(),
-                    RefusalKind::Authz | RefusalKind::NotFound
-                ) {
+                if matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound) {
                     Error::UnknownJob
                 } else {
                     Error::Home(error)

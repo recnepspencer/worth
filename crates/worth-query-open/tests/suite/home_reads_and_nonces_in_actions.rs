@@ -271,7 +271,7 @@ fn a_record_read_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the_s
     // A withheld reply would hide a commit that landed: check the home.
     assert!(!editor.is_nonce_spent(SPACE, &1_i64.to_le_bytes()).unwrap());
     assert!(
-        matches!(landed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(landed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{landed:?}"
     );
 }
@@ -285,14 +285,14 @@ fn a_durable_write_under_a_lapsing_right_lands_nothing_once_it_lapses_before_the
     let spent = across_the_lapse(&clock, &clerk, |w| w.spend_nonce(SPACE, b"code-1"));
     assert!(!editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     assert!(
-        matches!(spent, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(spent, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{spent:?}"
     );
     let (clock, editor, clerk) = lapsing(COMMITS, &[Ability::Write]);
     let put = across_the_lapse(&clock, &clerk, |w| w.put_record(unit(7)));
     assert_eq!(rate(&editor), 1);
     assert!(
-        matches!(put, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(put, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{put:?}"
     );
 }

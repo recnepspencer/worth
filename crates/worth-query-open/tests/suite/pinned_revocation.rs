@@ -96,7 +96,7 @@ fn a_snapshot_pinned_before_a_revocation_answers_a_revoked_row_exactly_as_an_abs
     let revoked = pinned.view(ids[0]).map(|_| ());
     let absent = pinned.view(ghost).map(|_| ());
     assert!(
-        matches!(revoked, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(revoked, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
         "{revoked:?}"
     );
     assert_eq!(

@@ -68,7 +68,7 @@ fn a_branch_reusing_the_name_is_never_deleted_for_the_one_looked_at() {
     assert_eq!(kept.head(), seen.head.head());
 
     let gone = delete(&main, &seen).unwrap_err();
-    assert_eq!(gone.refusal_kind(), RefusalKind::Authz);
+    assert_eq!(gone.kind(), RefusalKind::Authz);
     let mistaken = Seen {
         branch: replacement,
         ..seen
@@ -236,7 +236,7 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     grant(&home, ("editor@draft", editor), EDITOR, on_draft);
     let editor = home.session(editor).unwrap();
     let refused = delete(&editor, &look(&draft)).unwrap_err();
-    assert_eq!(refused.refusal_kind(), RefusalKind::Authz);
+    assert_eq!(refused.kind(), RefusalKind::Authz);
 
     let guarded = BranchProtection::open().forbid_delete();
     let governance = worth_query_ops::OpsHome::new(&home).governance();
@@ -244,7 +244,7 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
         .protect(draft.branch().unwrap(), guarded)
         .unwrap();
     let refused = delete(&main, &look(&draft)).unwrap_err();
-    assert_eq!(refused.refusal_kind(), RefusalKind::Protection);
+    assert_eq!(refused.kind(), RefusalKind::Protection);
     assert_eq!(code(delete(&main, &look(&main))), "REL_MAIN_BRANCH");
 
     // An undone future belongs to its line's history, not to whoever
@@ -284,7 +284,7 @@ fn a_reopened_home_holds_the_whole_deletion_or_none_of_it() {
         let branches = ada.branches();
         assert_eq!(branches.list("").unwrap(), [("kept".to_owned(), kept)]);
         let refused = branches.switch(gone.branch).unwrap_err();
-        assert_eq!(refused.refusal_kind(), RefusalKind::Authz);
+        assert_eq!(refused.kind(), RefusalKind::Authz);
         ada.branches().switch(kept).unwrap();
         assert_eq!(ada.branch_head().unwrap(), head);
         assert_eq!(parts(&ada), 1);

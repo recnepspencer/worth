@@ -184,7 +184,7 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
         |_, _| Ok(()),
     );
     assert!(
-        matches!(replayed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "purpose-bound custom grant must not replay keyed receipt: {replayed:?}"
     );
 
@@ -194,7 +194,7 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
         Ok(())
     });
     assert!(
-        matches!(fresh, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(fresh, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "purpose-bound custom grant must not admit fresh action: {fresh:?}"
     );
     assert!(
@@ -235,7 +235,7 @@ fn purpose_bound_custom_grant_cannot_pass_action_step_up() {
     assert!(
         matches!(
             refused,
-            Err(ref e) if matches!(e.kind(), worth_query_host::ErrorKind::Unauthorized | worth_query_host::ErrorKind::StepUpRequired)
+            Err(ref e) if matches!(e.category(), worth_query_host::ErrorKind::Unauthorized | worth_query_host::ErrorKind::StepUpRequired)
         ),
         "purpose-bound custom grant must not pass action step-up: {refused:?}"
     );

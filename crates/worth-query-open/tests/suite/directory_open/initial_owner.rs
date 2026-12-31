@@ -194,10 +194,7 @@ fn only_explicit_targets_open_and_principals_use_the_declared_table() {
             .unwrap()
             .0;
         home.session(owner).unwrap();
-        assert_eq!(
-            edit(&home, owner).unwrap_err().refusal_kind(),
-            RefusalKind::Authz
-        );
+        assert_eq!(edit(&home, owner).unwrap_err().kind(), RefusalKind::Authz);
     });
 }
 
@@ -236,10 +233,7 @@ fn no_repair(path: &Path, suspend: bool) {
             home.govern_read(|tx| tx.list_grants(scope)).unwrap().len(),
             usize::from(suspend)
         );
-        assert_eq!(
-            edit(home, owner).unwrap_err().refusal_kind(),
-            RefusalKind::Authz
-        );
+        assert_eq!(edit(home, owner).unwrap_err().kind(), RefusalKind::Authz);
     };
     let disk = RamDisk::new();
     let fork = config(HomeId::from_bytes([19; 16]));
@@ -411,7 +405,7 @@ pub(super) fn read_then_edit(path: &Path, expected: i64) -> (String, String) {
     assert_eq!(sizes(&home, owner), [expected]);
     assert!(sizes(&home, guest).is_empty());
     let denied = edit(&home, guest).unwrap_err();
-    assert_eq!(denied.refusal_kind(), RefusalKind::Authz);
+    assert_eq!(denied.kind(), RefusalKind::Authz);
     edit(&home, owner).unwrap();
     drop(home);
     let (home, _) = open(path, ExistingOnly, HOME).unwrap();

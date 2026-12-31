@@ -33,14 +33,15 @@ STD_PREFIXES = ("std::", "core::", "alloc::")
 
 # Explicit reviewed exemption list for engine-only inherent/trait methods and
 # third-party/spine generic bounds on re-exported foreign types that userland
-# never names directly (e.g. spine error types converted via `?` into opaque
-# `worth_query_host::Error`, or internal codec/custody/wiring methods).
-# Every entry is scoped to an exact `(type, member)` or `(type, generics)` key.
+# never calls or names directly (lower-crate error returns on re-exported
+# spine/exec/store/signal/id handles, internal codec/custody/wiring helpers,
+# and KMS implementer methods). Every entry is scoped to an exact
+# `(type, member)` or `(type, generics)` key.
 FOREIGN_METHOD_EXEMPTIONS: dict[str, set[str]] = {
     # Third-party zeroization bound on `RevealedSecret<T: zeroize::Zeroize>`.
     "worth_value::secrets::custody::RevealedSecret::generics": {"zeroize::Zeroize"},
     "worth_value::secrets::custody::RevealedSecret::expose": {"zeroize::Zeroize"},
-    # Lower-crate `?`-converted error returns & engine-only inherent methods on spine handles.
+    # Lower-crate error returns & engine-only inherent methods on re-exported foreign handles.
     "worth_authz::facts::grant::Grant::effect": {"worth_authz::facts::grant::GrantEffect"},
     "worth_authz::facts::grant::Grant::parts": {"worth_authz::facts::grant::GrantParts"},
     "worth_authz::facts::grant::Grant::from_parts": {"worth_authz::facts::grant::GrantParts"},

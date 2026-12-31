@@ -89,6 +89,8 @@ pub use webauthn::cose::CoseAlg;
 pub use workload::{
     CertFingerprint, WorkloadCredential, WorkloadKind, WorkloadRegistration, WorkloadSpec,
 };
+/// Policy vocabulary for provider key refresh and single-flight deduplication.
+pub use worth_http::{Backoff, FlightPolicy, RetryLimit, RetryPolicy};
 /// The custody vocabulary [`HybridSigningKey::create`] and
 /// [`HybridSigningKey::open`] name: what a key's seeds are sealed to.
 pub use worth_value::{MasterKey, SecretBinding, SecretEnvelope};

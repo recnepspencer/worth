@@ -349,7 +349,9 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
         )
     })
     .unwrap();
-    assert!(matches!(apply(), Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+    assert!(
+        matches!(apply(), Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized)
+    );
 }
 
 #[test]
@@ -376,7 +378,7 @@ fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
     assert!(session.pin().unwrap().exists(row).unwrap());
     let retry = apply();
     assert!(
-        matches!(retry, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(retry, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{retry:?}"
     );
 }

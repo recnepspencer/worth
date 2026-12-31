@@ -47,7 +47,7 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
     let holder = home.session(holder).unwrap();
     assert!(matches!(
         holder.pin().unwrap().view(secret),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     assert!(holder
         .pin()
         .unwrap()
@@ -138,7 +138,7 @@ fn a_merge_lands_only_rows_its_actor_may_write_on_the_target() {
     let head = editor.pin().unwrap().commit();
     let refused = (merger.branches()).merge_branch(touches_secret, None, None);
     assert!(
-        matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
     );
     assert_eq!(editor.pin().unwrap().commit(), head, "nothing landed");

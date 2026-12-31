@@ -44,7 +44,7 @@ pub struct Call<'c> {
 /// never had.
 pub fn passing(error: &Error) -> bool {
     let environmental = matches!(
-        error.refusal_kind(),
+        error.kind(),
         RefusalKind::Internal | RefusalKind::Unavailable
     );
     matches!(

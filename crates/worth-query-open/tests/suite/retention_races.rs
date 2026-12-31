@@ -118,7 +118,7 @@ fn a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
             assert_eq!(tested.pin().unwrap().branch(), line);
         } else {
             assert!(
-                matches!(stepped, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+                matches!(stepped, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
                 "{stepped:?}"
             );
             assert_eq!(tested.pin().unwrap().branch(), stood);

@@ -57,7 +57,7 @@ fn gated(refusal: &worth_query_host::Error) -> bool {
 
 /// Whether `refusal` is `MAIN`'s price gate, refusing for `reason`.
 fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
-    refusal.refusal_kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
+    refusal.kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
 }
 
 fn accept_bolts(
@@ -89,7 +89,7 @@ fn out_of_scope(refusal: &worth_jobs::Error) -> bool {
 /// as though the row were not there.
 fn unwritable(refusal: &worth_jobs::Error) -> bool {
     let kinds = [RefusalKind::Authz, RefusalKind::NotFound];
-    matches!(refusal, worth_jobs::Error::Home(e) if kinds.contains(&e.refusal_kind()))
+    matches!(refusal, worth_jobs::Error::Home(e) if kinds.contains(&e.kind()))
 }
 
 fn refused_by_gate<T>(result: Result<T, Error>) -> bool {

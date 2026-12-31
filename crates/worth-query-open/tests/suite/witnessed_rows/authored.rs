@@ -133,7 +133,7 @@ fn writes_require_the_subject_and_reading_each_contributor() {
         user(&w, "viewer", VIEWER, VIEWER),
     ] {
         assert!(
-            matches!(publish(&w, &writer, 7), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+            matches!(publish(&w, &writer, 7), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
         );
     }
     let case = w.parts[0].id();
@@ -151,7 +151,7 @@ fn writes_require_the_subject_and_reading_each_contributor() {
     assert_eq!(bytes(&w.pin(), id).unwrap(), 7u64.to_le_bytes());
     act(case, id).unwrap();
     assert!(
-        matches!(bytes(&w.pin(), id), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(bytes(&w.pin(), id), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
 }
 
@@ -168,7 +168,7 @@ fn a_supplier_can_delete_without_seeing_the_dependent() {
         let pin = reader.pin().unwrap();
         assert!(!pin.exists(id).unwrap());
         assert!(
-            matches!(bytes(&pin, id), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+            matches!(bytes(&pin, id), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
         );
     }
 }
@@ -276,7 +276,7 @@ fn landing_and_cold_reopen_preserve_the_joint_blob_or_drop_it_with_a_lost_witnes
                 assert_eq!(bytes(&pin, id).unwrap(), 7u64.to_le_bytes());
             } else {
                 assert!(
-                    matches!(bytes(&pin, id), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+                    matches!(bytes(&pin, id), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
                 );
             }
         }

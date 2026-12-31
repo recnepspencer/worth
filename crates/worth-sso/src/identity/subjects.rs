@@ -99,9 +99,7 @@ pub(super) fn require_active(
 ) -> Result<(), Error> {
     match w.require_principal_key_active(subject) {
         Ok(_) => Ok(()),
-        Err(refused) if refused.refusal_kind() == RefusalKind::Authz => {
-            Err(Error::PrincipalSuspended)
-        }
+        Err(refused) if refused.kind() == RefusalKind::Authz => Err(Error::PrincipalSuspended),
         Err(error) => Err(error.into()),
     }
 }

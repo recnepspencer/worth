@@ -30,17 +30,19 @@ pub struct CaseOutput<'read, C> {
     read: PhantomData<&'read ()>,
 }
 
-impl<'read, C> CaseOutput<'read, C> {
-    pub fn from_confined(row: C) -> Self {
-        Self {
-            row,
-            read: PhantomData,
-        }
+/// Runtime-only constructor for [`CaseOutput`], called exclusively by
+/// `Confined::case`. Never re-exported on public facades.
+pub fn case_output_from_confined<'read, C>(row: C) -> CaseOutput<'read, C> {
+    CaseOutput {
+        row,
+        read: PhantomData,
     }
+}
 
-    pub fn into_row(self) -> C {
-        self.row
-    }
+/// Runtime-only destructor for [`CaseOutput`], called exclusively during
+/// confined approval-case evaluation. Never re-exported on public facades.
+pub fn case_output_into_row<C>(output: CaseOutput<'_, C>) -> C {
+    output.row
 }
 
 /// Poller behind `worth_query_ops::RecordWatch`.

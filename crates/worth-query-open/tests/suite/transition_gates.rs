@@ -183,7 +183,7 @@ fn set_state(session: &Session<Reviews>, doc: EntityRef<Doc>, state: i64) -> Res
 fn refused_by<T: std::fmt::Debug>(outcome: Result<T, Error>, gate: BranchGateDecl) -> String {
     let refusal = outcome.map(drop).unwrap_err();
     assert_eq!(
-        (refusal.refusal_kind(), refusal.gate().map(|g| g.gate())),
+        (refusal.kind(), refusal.gate().map(|g| g.gate())),
         (RefusalKind::Gate, Some(gate.id())),
         "{refusal:?}"
     );

@@ -257,7 +257,7 @@ fn a_firing_an_invariant_refuses_lands_nothing_and_fires_again() {
         .tick_schedules(MAIN)
         .unwrap_err();
     assert!(
-        matches!(refused, ref __e if __e.kind() == worth_query_host::ErrorKind::Invariant),
+        matches!(refused, ref __e if __e.category() == worth_query_host::ErrorKind::Invariant),
         "{refused:?}"
     );
     assert_eq!(planner.pin().unwrap().commit(), head, "nothing landed");

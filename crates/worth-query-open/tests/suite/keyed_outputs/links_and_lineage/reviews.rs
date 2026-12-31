@@ -48,7 +48,7 @@ fn a_hidden_divergent_birth_is_private_until_admission() {
         hidden(&w, b);
         let result = w.s.branches().merge_branch(b, None, None);
         assert!(
-            matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{result:?}"
         );
     }
@@ -136,7 +136,7 @@ fn a_hidden_duplicate_endpoint_is_private_until_admission() {
         manifest_hidden(&w, b, false);
         assert!(matches!(
             w.s.branches().merge_branch(b, None, None),
-            Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+            Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     }
 }
 

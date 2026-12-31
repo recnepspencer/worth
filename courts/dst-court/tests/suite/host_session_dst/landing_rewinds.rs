@@ -292,7 +292,7 @@ fn taking_a_landing_back_still_needs_every_row_it_wrote() {
     merge(&bob, feature);
     let landing = head(&bob);
     let refused = |result: Result<(), Error>| match result {
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized => {}
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized => {}
         other => panic!("a merge carrying a hidden row: {other:?}"),
     };
     refused(

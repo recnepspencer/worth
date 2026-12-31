@@ -40,7 +40,7 @@ fn both_heads_and_the_exact_choices_bind_the_reviewed_digest() {
             .unwrap()
             .land(choices.clone(), None)
             .unwrap_err();
-        assert_eq!(err.refusal_kind(), RefusalKind::Stale);
+        assert_eq!(err.kind(), RefusalKind::Stale);
         let worth_query_host::LandingOutcome::NotReady { review, reopened } =
             branches.land(choices, None).unwrap()
         else {
@@ -88,8 +88,8 @@ fn changed_protection_and_revoked_write_refuse_like_an_unreviewed_merge() {
             .land(choices.clone(), None)
             .unwrap_err();
         assert_eq!(
-            branches.land(choices, None).unwrap_err().refusal_kind(),
-            exact.refusal_kind()
+            branches.land(choices, None).unwrap_err().kind(),
+            exact.kind()
         );
         assert_eq!(actor.pin().unwrap().commit(), before);
     }
@@ -126,7 +126,7 @@ fn racing_a_save_never_substitutes_its_choices_or_resurrects_the_draft() {
             .land(choices.clone(), None)
             .unwrap();
         if let Err(error) = save.join().unwrap() {
-            assert_eq!(error.refusal_kind(), RefusalKind::Stale);
+            assert_eq!(error.kind(), RefusalKind::Stale);
         }
     });
     let row = actor.pin().unwrap().view(bolt).unwrap();

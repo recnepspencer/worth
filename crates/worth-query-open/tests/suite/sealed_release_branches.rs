@@ -25,7 +25,7 @@ fn steward(home: &Home<Cad>) -> Session<Cad> {
 }
 
 fn refused_kind(result: Result<impl std::fmt::Debug, Error>) -> RefusalKind {
-    result.unwrap_err().refusal_kind()
+    result.unwrap_err().kind()
 }
 
 #[test]

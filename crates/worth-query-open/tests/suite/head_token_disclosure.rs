@@ -54,7 +54,7 @@ fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
     grant(&home, ("outsider rows", outsider), &[Ability::Read], scope);
     let outsider = home.session(outsider).unwrap();
     let refused = outsider.branch_head().unwrap_err();
-    assert_eq!(refused.refusal_kind(), RefusalKind::Authz);
+    assert_eq!(refused.kind(), RefusalKind::Authz);
 }
 
 fn commit_hidden_part(editor: &Session<Cad>) {

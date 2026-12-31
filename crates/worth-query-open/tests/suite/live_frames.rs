@@ -259,7 +259,7 @@ fn row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings() {
     let missing = EntityRef::keyed(super::fixture::SCOPE, b"missing");
     let failed = next.pin().once::<PartCount>(Count::X(missing));
     assert!(
-        matches!(failed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(failed, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
         "{failed:?}"
     );
     assert!(!d.withdrawn().unwrap());

@@ -127,7 +127,7 @@ where
                 }
                 Ok(status)
             }
-            Err(Error::Home(error)) if error.refusal_kind() == RefusalKind::Authz => {
+            Err(Error::Home(error)) if error.kind() == RefusalKind::Authz => {
                 self.reject(key, RejectReason::Authority)
             }
             Err(error) => Err(error),
@@ -324,7 +324,7 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
                     record.state().was_sent() && outbound_event(&key) == correlation.event;
                 Ok(matches.then_some(key))
             }
-            Err(error) if error.refusal_kind() == RefusalKind::NotFound => Ok(None),
+            Err(error) if error.kind() == RefusalKind::NotFound => Ok(None),
             Err(error) => Err(error.into()),
         }
     }

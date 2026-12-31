@@ -39,7 +39,7 @@ fn a_revoked_approver_replays_no_keyed_receipt() {
     revoke_approval(&home);
     let replayed = approve();
     assert!(
-        matches!(replayed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{replayed:?}"
     );
 }
@@ -142,7 +142,7 @@ fn a_subject_the_approver_may_not_see_refuses_as_an_absent_one() {
             .and_then(Acted::executed)
             .map(drop);
         assert!(
-            matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{refused:?}"
         );
         format!("{refused:?}").replace(&format!("{:?}", subject.id()), "SUBJECT")
@@ -275,7 +275,7 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
     assert!(session.pin().unwrap().view(po).unwrap().approved);
     branches.switch(MAIN).unwrap();
     assert!(
-        matches!(certify(), Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired)
+        matches!(certify(), Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired)
     );
     assert!(!session.pin().unwrap().view(po).unwrap().approved);
 }
@@ -323,10 +323,10 @@ fn action_requires_step_up_checks_the_declared_ability_without_write() {
         )
     };
     assert!(
-        matches!(certify(None), Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired)
+        matches!(certify(None), Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired)
     );
     certify(Some(&proof)).and_then(Acted::executed).unwrap();
     assert!(matches!(
         certify(Some(&proof)),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired));
 }

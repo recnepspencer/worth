@@ -110,7 +110,7 @@ fn a_storage_failure_reaches_the_parent_and_no_answer_over_it_is_kept() {
                     assert!(ran, "{by:?} on {count} workers: an answer was kept");
                     match by {
                         Handler::Nobody | Handler::Decoder => {
-                            let kind = answer.as_ref().map_err(Error::refusal_kind);
+                            let kind = answer.as_ref().map_err(Error::kind);
                             assert_eq!(kind, Err(RefusalKind::Internal), "{answer:?}");
                         }
                         Handler::Parent | Handler::Child => {
@@ -136,7 +136,7 @@ fn an_answer_over_a_missing_attachment_does_not_outlive_its_absence() {
             assert!(ran, "{by:?}: an answer was kept");
             match by {
                 Handler::Nobody | Handler::Decoder => {
-                    let kind = answer.as_ref().map_err(Error::refusal_kind);
+                    let kind = answer.as_ref().map_err(Error::kind);
                     assert_eq!(kind, Err(RefusalKind::NotFound), "{answer:?}");
                 }
                 Handler::Parent | Handler::Child => assert_eq!(answer.unwrap(), 0),

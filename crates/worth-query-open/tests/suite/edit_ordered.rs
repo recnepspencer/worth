@@ -237,7 +237,7 @@ fn caught_stage_failure_restores_reference_edges_home_writes_and_declarations() 
                     },
                 );
                 if catch {
-                    assert!(matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+                    assert!(matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
                 } else {
                     result?;
                 }

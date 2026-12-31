@@ -42,8 +42,8 @@ pub use worth_home::{
     BreakGlassAudit, BreakGlassReason, BreakGlassRequest, Dispatch, DriveReport, EffectDriver,
     EffectPin, Elevation, Fired, LiveDispatch, Occurrence, PostureChange, PrefixReport, Probe,
     ProbeResumption, ProviderAttempt, ProviderFence, Reconciled, ReconciliationStatus,
-    RecordedAccount, ScheduleTick, TransactionEvent, TransactionKind, WorkDue, WorkLaneMask,
-    MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
+    RecordedAccount, ReplicaStatus, ScheduleTick, TransactionEvent, TransactionKind, WorkDue,
+    WorkLaneMask, MAX_BREAK_GLASS_REASON, MAX_BREAK_GLASS_TTL,
 };
 pub use worth_id::RecoveryEpoch;
 pub use worth_query_host::{Error, RelayedPage};
@@ -57,17 +57,18 @@ pub use worth_query_runtime::{
 pub use worth_query_settle::SettledWork;
 pub use worth_relational::{
     job_access, job_admission, job_disclosure, job_identity, AttemptStats, Attempts, CausalBudget,
-    DerivedCauseTree, DriverOutcome, EffectDisposition, EffectInput, EffectIntent, EffectPayload,
-    EffectPosture, EffectQuestion, EffectRecord, EffectStanding, EffectState, Fence, FieldMerge,
-    HeadWire, HolderCensus, IdempotencyKey, ImpactReport, Inbound, JobDecision, LeaseState,
-    MemoSweepLimits, MergeDecision, MergePosture, NameInput, NameKind, NameSpec, NamingBatch,
-    OfEntity, ReconcileOutcome, ReferenceBreach, SchedulePosture, SplitPosture, StandingVerdict,
-    TraversalLimit, DEFAULT_RACE_RETRY_LIMIT,
+    CommitMeta, DerivedCauseTree, DriverOutcome, EffectDisposition, EffectInput, EffectIntent,
+    EffectPayload, EffectPosture, EffectQuestion, EffectRecord, EffectStanding, EffectState, Fence,
+    FieldMerge, HeadWire, HolderCensus, IdempotencyKey, ImpactReport, Inbound, InvariantSetDigest,
+    JobDecision, LeaseState, MemoSweepLimits, MergeDecision, MergePosture, NameInput, NameKind,
+    NameSpec, NamingBatch, OfEntity, ReconcileOutcome, ReferenceBreach, SchedulePosture,
+    SettlementCounts, SplitPosture, StandingVerdict, TraversalLimit, DEFAULT_RACE_RETRY_LIMIT,
 };
 pub use worth_signal::{MissedTicks, Temporal};
 pub use worth_store::{
     AnchorRequest, ArchiveEnd, ArchiveId, ArchivePlan, ArchiveState, ArchiveStatus, AuditInterval,
-    AuditSigner, BackupId, BackupReceipt, BackupRequest, CacheStats, Media, MediaCounterSnapshot,
-    RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint, ReplicaPoint,
-    ReseedReason, ScrubReport, SignedAnchor, StorageBudgetEnvelope, VerifiedChain,
+    AuditSigner, BackupCut, BackupId, BackupReceipt, BackupRequest, CacheStats, Media,
+    MediaCounterSnapshot, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits,
+    RecoveryPoint, ReplicaPoint, ReseedReason, ScrubReport, SignedAnchor, StorageBudgetEnvelope,
+    VerifiedChain,
 };

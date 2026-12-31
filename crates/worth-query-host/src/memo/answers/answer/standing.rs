@@ -81,7 +81,7 @@ impl<P> PinnedSnapshot<P> {
             let Some(found) = inspect(pinned, view, row.id(), work)? else {
                 return Ok(None);
             };
-            let value = (found.asking.value.as_ref())
+            let value = worth_query_runtime::asking_value(&found.asking)
                 .map(|value| decode_evolved::<A::Value>(value.as_bytes(), DecodeBudget::STORED))
                 .transpose()?;
             let pin = std::marker::PhantomData;
@@ -119,10 +119,13 @@ impl<P> PinnedSnapshot<P> {
         pinned.read(|view| {
             let found = inspect(pinned, view, row.id(), &pinned.core.review_work())?;
             Ok(found
-                .filter(|found| found.asking.value.is_some())
+                .filter(|found| worth_query_runtime::asking_value(&found.asking).is_some())
                 .map(|found| {
                     let current = found.verdict == StandingVerdict::Current;
-                    (current, found.asking.family)
+                    (
+                        current,
+                        worth_query_runtime::asking_into_family(found.asking),
+                    )
                 }))
         })
     }

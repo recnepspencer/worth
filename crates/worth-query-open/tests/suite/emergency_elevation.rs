@@ -182,7 +182,7 @@ fn breaking_glass_needs_the_ability_on_the_branch() {
         .governance()
         .activate_break_glass(&request);
     assert!(
-        matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
     );
     assert!(worth_query_ops::OpsHome::new(&home)

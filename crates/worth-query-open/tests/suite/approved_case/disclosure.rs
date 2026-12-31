@@ -27,7 +27,7 @@ fn scope_epoch_or_changed_fold_retires_relation_references_but_keeps_field_refer
             assert_eq!(progress.verdict, GateReadiness::Fail);
             assert_eq!(progress.reason, Some(ReadinessReason::AnswerNotCurrent));
             assert_eq!(
-                r.land(None).unwrap_err().refusal_kind(),
+                r.land(None).unwrap_err().kind(),
                 worth_query_host::RefusalKind::StalePlan
             );
         } else {
@@ -79,7 +79,7 @@ fn a_decoded_citation_cannot_reveal_an_answer_hidden_from_the_reviewer() {
     reader.plan_action(r.row.id(), visible).unwrap();
     assert!(matches!(
         reader.plan_action(r.row.id(), r.input),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     assert!(reader.approve(&r.plan).is_err());
     assert!(!r.progress(&r.plan).met());
 }

@@ -247,10 +247,10 @@ fn a_truncated_origin_leaves_the_bookmark_governed_by_its_pin() {
     assert_eq!(viewer.bookmarks().unwrap().len(), 1);
     assert!(matches!(
         viewer.goto_bookmark("saved"),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert!(matches!(
         viewer.remove_bookmark("saved"),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     history.goto_bookmark("saved").unwrap();
     assert_eq!(
         history.lines().unwrap().len(),

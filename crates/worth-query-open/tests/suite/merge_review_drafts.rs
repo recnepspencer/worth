@@ -131,21 +131,15 @@ fn either_head_moving_invalidates_the_draft() {
             attempted
                 .choose(&old.field_conflicts()[0], Side::Source)
                 .unwrap_err()
-                .refusal_kind(),
+                .kind(),
             RefusalKind::Stale
         );
         assert_eq!(
-            branches
-                .resume_merge_review(source)
-                .unwrap_err()
-                .refusal_kind(),
+            branches.resume_merge_review(source).unwrap_err().kind(),
             RefusalKind::Stale
         );
         assert_eq!(
-            choices
-                .with_candidate(|_| Ok(()))
-                .unwrap_err()
-                .refusal_kind(),
+            choices.with_candidate(|_| Ok(())).unwrap_err().kind(),
             RefusalKind::Stale
         );
         assert_eq!(
@@ -154,14 +148,14 @@ fn either_head_moving_invalidates_the_draft() {
                 .unwrap()
                 .land(choices.clone(), None)
                 .unwrap_err()
-                .refusal_kind(),
+                .kind(),
             RefusalKind::Stale
         );
         assert_eq!(
             branches
                 .save_merge_review_choices(&choices)
                 .unwrap_err()
-                .refusal_kind(),
+                .kind(),
             RefusalKind::Stale
         );
     }
@@ -298,7 +292,7 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
         .unwrap();
         let result = branches.resume_merge_review(source);
         if ability == Ability::Enter {
-            assert_eq!(result.unwrap_err().refusal_kind(), RefusalKind::Authz);
+            assert_eq!(result.unwrap_err().kind(), RefusalKind::Authz);
         } else {
             assert!(result.unwrap().is_none());
         }

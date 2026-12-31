@@ -75,7 +75,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
     assert_eq!(revealed.expose().as_str(), "1234");
     let spent = (secrets.reveal(vault, Vault::PIN, &first, &keys, &kms())).map(|_| ());
     assert!(
-        matches!(spent, Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired),
+        matches!(spent, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "a single-use proof is spent: {spent:?}"
     );
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
@@ -123,7 +123,7 @@ fn a_proof_is_spent_before_decryption_so_a_failed_reveal_still_consumes_it() {
         .is_err());
     let replayed = (secrets.reveal(vault, Vault::PIN, &once, &keys, &kms())).map(|_| ());
     assert!(
-        matches!(replayed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired),
+        matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "the proof was spent before the failed decryption: {replayed:?}"
     );
 }
@@ -162,7 +162,7 @@ fn a_home_without_a_step_up_policy_refuses_every_reveal() {
     let proof = proof(9, &owner, vault);
     assert!(matches!(
         owner.reveal(vault, Vault::PIN, &proof, &keys, &kms()),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired));
 }
 
 #[test]
@@ -241,6 +241,6 @@ fn environment_fork_rejects_copied_ciphertext_even_after_authorized_step_up() {
         if matches!(*e, worth_relational::Error::Value(worth_value::Error::SecretTampered)))
     );
     assert!(
-        matches!(reveal(&copied), Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired)
+        matches!(reveal(&copied), Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired)
     );
 }

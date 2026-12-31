@@ -97,7 +97,7 @@ fn a_session_without_write_access_is_not_told_a_branch_is_a_pin() {
         set_y(&viewer, bolt, 9).unwrap_err()
     });
     assert!(
-        matches!(on_plain, ref e if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(on_plain, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{on_plain:?}"
     );
     assert_eq!(on_pin.spec(), on_plain.spec());

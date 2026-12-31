@@ -70,7 +70,7 @@ fn an_ungranted_reader_cannot_tell_a_hidden_row_from_an_absent_one() {
         .and_then(Acted::executed)
         .map(|_| ())
         .unwrap_err();
-    assert!(matches!(write, ref e if e.kind() == worth_query_host::ErrorKind::NotFound));
+    assert!(matches!(write, ref e if e.category() == worth_query_host::ErrorKind::NotFound));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 //! A consumer acts on what kind of refusal it met without reading its
-//! text: `Error::refusal_kind`, the kind its owner's spec row states, names an
+//! text: `Error::kind`, the kind its owner's spec row states, names an
 //! authorization, a protection, a graph law, a stale plan, a taken name or
 //! a malformed value, and it never tells a row withheld from the reader
 //! from a row that never existed. Storage and digest refusals reach a
@@ -18,7 +18,7 @@ use super::fixture::{
 fn kind<T>(result: Result<T, Error>) -> RefusalKind {
     match result {
         Ok(_) => panic!("the front door admitted what it should refuse"),
-        Err(error) => error.refusal_kind(),
+        Err(error) => error.kind(),
     }
 }
 
@@ -133,7 +133,7 @@ fn storage_and_digest_refusals_reach_a_front_door_result_through_the_question_ma
         (spec.kind, spec.http_status),
         (RefusalKind::Validation, 400)
     );
-    assert_eq!(malformed.refusal_kind(), spec.kind);
+    assert_eq!(malformed.kind(), spec.kind);
     let digest = ApprovalDigest::from_bytes([9; 32]);
     assert_eq!(parsed(&digest.to_string()).unwrap(), digest);
     let file = std::env::temp_dir().join(format!("worth-refusal-kinds-{}", std::process::id()));

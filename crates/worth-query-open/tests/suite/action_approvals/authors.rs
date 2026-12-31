@@ -160,10 +160,7 @@ fn missing_author_evidence_beyond_the_walk_limit_refuses_the_quorum() {
         .discarded
         .iter()
         .all(|(_, why)| *why == ApprovalDiscard::AuthorsUnknown));
-    assert_eq!(
-        r.release(None).unwrap_err().refusal_kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }
 
 #[test]
@@ -264,8 +261,5 @@ fn a_home_can_refuse_partial_author_evidence_after_two_commits() {
         readiness.reason,
         Some(worth_query_host::ReadinessReason::HistoryBoundExceeded)
     );
-    assert_eq!(
-        r.release(None).unwrap_err().refusal_kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
 }

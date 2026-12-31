@@ -55,7 +55,7 @@ fn lifting_one_protection_rule_keeps_every_other_rule() {
     );
     editor.branches().switch(release).unwrap();
     assert_eq!(
-        insert(&editor, "early").unwrap_err().refusal_kind(),
+        insert(&editor, "early").unwrap_err().kind(),
         RefusalKind::Protection
     );
     let governance = worth_query_ops::OpsHome::new(&home).governance();
@@ -67,7 +67,7 @@ fn lifting_one_protection_rule_keeps_every_other_rule() {
     insert(&editor, "direct").unwrap();
     editor.branches().switch(MAIN).unwrap();
     let deleted = editor.branches().delete("release/1.0");
-    assert_eq!(deleted.unwrap_err().refusal_kind(), RefusalKind::Protection);
+    assert_eq!(deleted.unwrap_err().kind(), RefusalKind::Protection);
 }
 
 #[test]
@@ -78,13 +78,10 @@ fn a_fork_is_deleted_by_a_delete_holder_who_holds_no_merge_right() {
     let bo = home.session(principal(&home, "bo", EDITOR)).unwrap();
     ada.branches().create("ada/sandbox").unwrap();
     let refused = bo.branches().delete("ada/sandbox");
-    assert_eq!(refused.unwrap_err().refusal_kind(), RefusalKind::Authz);
+    assert_eq!(refused.unwrap_err().kind(), RefusalKind::Authz);
     ada.branches().delete("ada/sandbox").unwrap();
     assert_eq!(
-        ada.branches()
-            .lookup("ada/sandbox")
-            .unwrap_err()
-            .refusal_kind(),
+        ada.branches().lookup("ada/sandbox").unwrap_err().kind(),
         RefusalKind::NotFound
     );
     // A fork's ceiling decides whether `Delete` reaches it.
@@ -94,7 +91,7 @@ fn a_fork_is_deleted_by_a_delete_holder_who_holds_no_merge_right() {
         .fork("ada/pinned", durable, ForkGrantCeiling::at_most(kept))
         .unwrap();
     let pinned = ada.branches().delete("ada/pinned");
-    assert_eq!(pinned.unwrap_err().refusal_kind(), RefusalKind::Authz);
+    assert_eq!(pinned.unwrap_err().kind(), RefusalKind::Authz);
 }
 
 #[test]
@@ -183,5 +180,5 @@ fn a_write_refusing_with_the_applications_error_lands_nothing() {
     let Err(Filing::Refused(error)) = refused.and_then(|acted| Ok(acted.executed()?)) else {
         panic!("a viewer's write is the front door's refusal");
     };
-    assert_eq!(error.refusal_kind(), RefusalKind::Authz);
+    assert_eq!(error.kind(), RefusalKind::Authz);
 }

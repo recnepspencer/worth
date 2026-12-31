@@ -269,7 +269,7 @@ fn hidden_subjects_disclose_neither_liveness_nor_channel_pressure() {
         .unwrap();
     assert!(matches!(
         w.worker.report(2, health(99)),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
 }
 
 #[test]

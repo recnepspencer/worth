@@ -84,7 +84,7 @@ fn kept(answer: Result<i64, Error>, refuses: bool) {
     match refuses {
         false => assert_eq!(answer.unwrap(), 7),
         true => assert!(
-            matches!(answer, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+            matches!(answer, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
             "{answer:?}"
         ),
     }
@@ -122,7 +122,7 @@ fn refiling_a_row_only_inspect_read_out_of_reach_withholds_its_answer_and_its_re
         withheld(refiled);
         let back = inspected(&filer, doc, refuses, || {});
         assert!(
-            matches!(back, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+            matches!(back, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
             "{back:?}"
         );
     }

@@ -256,7 +256,7 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
             Ok((id, bundle))
         })?;
         assert!(
-            matches!(writer.pin()?.view(id), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+            matches!(writer.pin()?.view(id), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
         );
         let change =
             |actor: &Session<Parts>, value| edit(actor, |d| d.set(bundle, Bundle::MANIFEST, value));

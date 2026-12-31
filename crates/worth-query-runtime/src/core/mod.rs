@@ -27,7 +27,10 @@ use worth_store::{Media, StoreSource};
 use worth_value::Timestamp;
 
 pub use answers::{
-    read_part, AnswerChecks, AnswerRejection, Asking, BoundPart, Supplying, UploadedParts,
+    asking_basis, asking_branch, asking_evidence, asking_family, asking_into_family, asking_new,
+    asking_question, asking_set_family, asking_set_value, asking_until, asking_value, read_part,
+    supplying_into_parts, supplying_new, supplying_push_part, AnswerChecks, AnswerRejection,
+    Asking, BoundPart, Supplying, UploadedParts,
 };
 pub use backup::{
     audit_publications, backup_archive_mut, inspect_audit, verified_prefix_parts, BackupArchive,
@@ -52,10 +55,10 @@ pub use schedules::{
     ScheduleRegistration, ScheduleRegistry,
 };
 pub use seams::{
-    CaseCallback, CaseOutput, EffectField, FamilyInspector, RecordWatchPoller, RuntimeCaseBuilder,
-    RuntimeDraft, RuntimeGovernanceTx, RuntimeHome, RuntimeHomeReview, RuntimeRecipeBuilder,
-    RuntimeRefTransaction, RuntimeScheduleWrite, RuntimeSession, RuntimeSessionSupply,
-    RuntimeSnapshot,
+    case_output_from_confined, case_output_into_row, CaseCallback, CaseOutput, EffectField,
+    FamilyInspector, RecordWatchPoller, RuntimeCaseBuilder, RuntimeDraft, RuntimeGovernanceTx,
+    RuntimeHome, RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeRefTransaction,
+    RuntimeScheduleWrite, RuntimeSession, RuntimeSessionSupply, RuntimeSnapshot,
 };
 pub use standing::{Occupancy, Retiring, Standing};
 pub use standing_binding::{StandingBinding, StandingBindings};

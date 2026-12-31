@@ -72,7 +72,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
         .unwrap();
     for session in [&editor, &destination] {
         assert!(
-            matches!(relocate(session, row), Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized)
+            matches!(relocate(session, row), Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized)
         );
         let pin = session.pin().unwrap();
         assert_eq!(pin.partition::<Task>(SCOPE).unwrap().len(), 1);

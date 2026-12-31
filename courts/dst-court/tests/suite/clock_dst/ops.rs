@@ -196,7 +196,7 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     }
     let landed = match written {
         Ok(_) => true,
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized => false,
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized => false,
         Err(other) => return Err(other),
     };
     Ok(Applied::Delayed {

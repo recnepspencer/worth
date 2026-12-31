@@ -17,7 +17,7 @@ use super::fixture::{
 
 fn refused<T: std::fmt::Debug>(result: Result<T, Error>) {
     assert!(
-        matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{result:?}"
     );
 }

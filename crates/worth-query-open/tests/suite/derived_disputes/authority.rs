@@ -15,7 +15,7 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
                 .clone()
                 .choose_derived(conflict, Side::Source)
                 .unwrap_err()
-                .refusal_kind(),
+                .kind(),
             RefusalKind::Stale
         );
     }
@@ -27,7 +27,7 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
             .unwrap()
             .land(choices.clone(), None)
             .unwrap_err()
-            .refusal_kind(),
+            .kind(),
         RefusalKind::Stale
     );
     insert(&w.actor, w.source, w.billing, b"c", Allow);
@@ -35,7 +35,7 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
         choices
             .choose_derived(conflict, Side::Source)
             .unwrap_err()
-            .refusal_kind(),
+            .kind(),
         RefusalKind::Stale
     );
 
@@ -46,7 +46,7 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
             .unwrap()
             .land(choices.clone(), None)
             .unwrap_err()
-            .refusal_kind(),
+            .kind(),
         RefusalKind::Stale
     );
 }
@@ -107,9 +107,7 @@ fn withheld_and_absent_inputs_have_identical_disclosed_candidates_and_diagnostic
                 assert!(!p.exists(local)?);
                 Ok((
                     p.output::<EffectivePolicy>(w.billing)?,
-                    p.output::<EffectivePolicy>(w.reports)
-                        .unwrap_err()
-                        .refusal_kind(),
+                    p.output::<EffectivePolicy>(w.reports).unwrap_err().kind(),
                 ))
             })
             .unwrap();
@@ -242,9 +240,7 @@ fn a_hidden_shared_dispute_and_agreement_give_the_same_approval_preview() {
         let withheld = review
             .with_candidate(|p| {
                 assert!(p.exists(visible)?);
-                Ok(p.output::<EffectivePolicy>(w.reports)
-                    .unwrap_err()
-                    .refusal_kind())
+                Ok(p.output::<EffectivePolicy>(w.reports).unwrap_err().kind())
             })
             .unwrap();
         let before = w.actor.pin().unwrap().commit();

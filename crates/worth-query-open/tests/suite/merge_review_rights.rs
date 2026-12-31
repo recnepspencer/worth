@@ -158,9 +158,9 @@ fn an_approver_without_merge_previews_the_plan_it_approves() {
     assert_eq!(landing.landed_of::<Ticket>().unwrap().len(), 2);
     assert_eq!(approving.landed_of::<Ticket>().unwrap().len(), 1);
     let reading = desks.carol.branches().review(source);
-    assert_eq!(reading.unwrap_err().refusal_kind(), RefusalKind::Authz);
+    assert_eq!(reading.unwrap_err().kind(), RefusalKind::Authz);
     let refused = desks.carol.branches().merge_branch(source, None, None);
-    assert_eq!(refused.unwrap_err().refusal_kind(), RefusalKind::Authz);
+    assert_eq!(refused.unwrap_err().kind(), RefusalKind::Authz);
 }
 
 #[test]
@@ -216,7 +216,7 @@ fn readiness_for_another_lander_discards_that_landers_own_approval() {
         .alice
         .branches()
         .readiness_for(&plan, desks.bob.principal());
-    assert_eq!(probing.unwrap_err().refusal_kind(), RefusalKind::Authz);
+    assert_eq!(probing.unwrap_err().kind(), RefusalKind::Authz);
     let own = desks
         .alice
         .branches()
@@ -278,14 +278,14 @@ fn divergence_counts_each_sides_commits_since_their_merge_base() {
         .divergence(BranchId::new(999))
         .unwrap_err();
     assert!(matches!(
-        (hidden.kind(), absent.kind()),
+        (hidden.category(), absent.category()),
         (
             worth_query_host::ErrorKind::Unauthorized,
             worth_query_host::ErrorKind::Unauthorized
         )
     ));
     assert_eq!(
-        (hidden.refusal_kind(), absent.refusal_kind()),
+        (hidden.kind(), absent.kind()),
         (RefusalKind::Authz, RefusalKind::Authz)
     );
 }

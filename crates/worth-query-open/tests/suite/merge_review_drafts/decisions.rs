@@ -77,10 +77,7 @@ fn a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices()
     choices.choose(cost, Side::Source).unwrap();
     let earlier = save(&actor, source, &choices);
     assert_eq!(earlier.field_conflicts().len(), 3);
-    assert_eq!(
-        earlier.chosen(cost).unwrap_err().refusal_kind(),
-        RefusalKind::Stale
-    );
+    assert_eq!(earlier.chosen(cost).unwrap_err().kind(), RefusalKind::Stale);
     let mut decisions = earlier.clone();
     for field in earlier.field_conflicts() {
         if earlier.chosen(field).unwrap().is_none() {
@@ -91,7 +88,7 @@ fn a_repair_reopens_one_of_three_and_each_save_replaces_the_review_and_choices()
     let mut repaired = b.review(source).unwrap();
     let carried = repaired.carry(&decisions).unwrap();
     assert_eq!(
-        b.resume_merge_review(source).unwrap_err().refusal_kind(),
+        b.resume_merge_review(source).unwrap_err().kind(),
         RefusalKind::Stale
     );
     let mut observed = Vec::new();

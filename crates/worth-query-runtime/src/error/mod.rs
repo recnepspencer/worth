@@ -4,6 +4,7 @@
 //! `Result<_, Error>` stays one machine word on hot paths and never exposes
 //! raw internal engine error enums on the userland `worth-query-host` root.
 
+mod constructors;
 mod convert;
 mod demanded;
 mod detail;
@@ -14,14 +15,14 @@ mod unknown;
 
 use std::fmt;
 
-use worth_id::{CommitId, EntityId, RefusalKind};
+use worth_id::{BranchId, CommitId, EntityId, RefusalKind};
 use worth_query_decl::{WorthAnswer, WorthProducer};
 
 pub use demanded::Demanded;
 pub use detail::{
     error_closed_effect, error_foreign_home, error_from_answer_refusal, error_from_inner,
     error_inner, error_into_inner, error_is_store_outside_coverage, error_revoked_later,
-    error_schedule_failures, fatal_schedule_cause,
+    error_schedule_failures, error_speculative_cut, fatal_schedule_cause,
 };
 pub use inner::ErrorInner;
 pub use types::{
@@ -55,19 +56,19 @@ impl Error {
         self.0.inner
     }
 
+    /// Coarse S8-safe refusal kind from [`Self::spec`].
+    pub fn kind(&self) -> RefusalKind {
+        self.spec().kind
+    }
+
     /// Closed userland refusal category.
-    pub fn kind(&self) -> ErrorKind {
+    pub fn category(&self) -> ErrorKind {
         spec::error_kind(self)
     }
 
     /// Stable machine-readable refusal metadata, including S8 oracle posture.
     pub fn spec(&self) -> worth_id::ErrorSpec {
         spec::refusal_spec(self)
-    }
-
-    /// Coarse S8-safe refusal kind from [`Self::spec`].
-    pub fn refusal_kind(&self) -> RefusalKind {
-        self.spec().kind
     }
 
     /// Stable SCREAMING_SNAKE error code from [`Self::spec`].
@@ -228,76 +229,87 @@ impl Error {
         Some(*field)
     }
 
-    /// Construct a `NotFound` refusal for `entity`.
-    pub fn not_found_entity(entity: EntityId) -> Self {
-        Self::from_inner(ErrorInner::NotFound(entity))
+    /// The producer name, subject, and contract defect when a producer broke
+    /// its declared contract (S8-masked before reaching unauthorized readers).
+    pub fn producer_defect(
+        &self,
+    ) -> Option<(&'static str, EntityId, worth_relational::ProducerDefect)> {
+        let ErrorInner::ProducerDefect {
+            producer,
+            subject,
+            defect,
+        } = self.inner()
+        else {
+            return None;
+        };
+        Some((*producer, *subject, *defect))
     }
 
-    /// Construct a declared invariant refusal for `rule` and `message`.
-    pub fn invariant_violation(rule: &'static str, message: impl Into<Box<str>>) -> Self {
-        Self::from_inner(ErrorInner::Invariant(Violation::new(rule, message.into())))
+    /// The ordering problem name and stable reader-to-supplier dependency path
+    /// when declared producers form an illegal cycle or ordering violation.
+    pub fn producer_order(&self) -> Option<(&'static str, Vec<String>)> {
+        let ErrorInner::ProducerOrder { problem, path } = self.inner() else {
+            return None;
+        };
+        let label = match problem {
+            worth_relational::OrderProblem::Cycle => "cycle",
+            worth_relational::OrderProblem::LateInput => "late_input",
+            worth_relational::OrderProblem::WrongRoot => "wrong_root",
+            worth_relational::OrderProblem::MissingSupplier => "missing_supplier",
+            worth_relational::OrderProblem::DepthOverflow => "depth_overflow",
+        };
+        let steps = path
+            .iter()
+            .map(|step| {
+                format!(
+                    "{:?} -> {:?} ({:?}, {:?})",
+                    step.reader, step.writer, step.observed, step.reach
+                )
+            })
+            .collect();
+        Some((label, steps))
     }
 
-    /// Construct a `ReleaseUnavailable` refusal.
-    pub fn release_unavailable() -> Self {
-        Self::from_inner(ErrorInner::ReleaseUnavailable)
+    /// The declared reach name and exhausted traversal limit when a reach
+    /// query could not finish within its bound.
+    pub fn reach_incomplete(&self) -> Option<(&'static str, worth_relational::TraversalLimit)> {
+        let ErrorInner::ReachIncomplete { reach, limit } = self.inner() else {
+            return None;
+        };
+        Some((*reach, *limit))
     }
 
-    /// Construct a `SnapshotStale` refusal.
-    pub fn snapshot_stale(commit: CommitId) -> Self {
-        Self::from_inner(ErrorInner::SnapshotStale { commit })
+    /// The row and field name when a derived field formula could not be evaluated.
+    pub fn derived_field(&self) -> Option<(&'static str, &'static str)> {
+        let ErrorInner::DerivedField { row, field, .. } = self.inner() else {
+            return None;
+        };
+        Some((*row, *field))
     }
 
-    /// Construct a `Contended` refusal.
-    pub fn contended(attempts: u8) -> Self {
-        Self::from_inner(ErrorInner::Contended { attempts })
+    /// The producer and root table names when opening refused a ranked
+    /// producer missing its scheduling footprint or global barrier.
+    pub fn missing_ranked_footprint(&self) -> Option<(&'static str, &'static str)> {
+        let ErrorInner::Schema { producer, root } = self.inner() else {
+            return None;
+        };
+        Some((*producer, *root))
     }
 
-    /// Construct a `LeaseChanged` refusal.
-    pub fn lease_changed() -> Self {
-        Self::from_inner(ErrorInner::LeaseChanged)
+    /// The stale commit id on a `SnapshotStale` refusal.
+    pub fn snapshot_stale_commit(&self) -> Option<CommitId> {
+        let ErrorInner::SnapshotStale { commit } = self.inner() else {
+            return None;
+        };
+        Some(*commit)
     }
 
-    /// Construct a `ForeignView` refusal.
-    pub fn foreign_view() -> Self {
-        Self::from_inner(ErrorInner::ForeignView)
-    }
-
-    /// Construct a `LiveClosed` refusal.
-    pub fn live_closed() -> Self {
-        Self::from_inner(ErrorInner::LiveClosed)
-    }
-
-    /// Construct an `EffectHandler` refusal.
-    pub fn effect_handler(reason: impl Into<Box<str>>) -> Self {
-        Self::from_inner(ErrorInner::EffectHandler {
-            reason: reason.into(),
-        })
-    }
-
-    /// Construct an `ObservationUnavailable` refusal.
-    pub fn observation_unavailable() -> Self {
-        Self::from_inner(ErrorInner::ObservationUnavailable)
-    }
-
-    /// Construct an `InvalidReport` refusal.
-    pub fn invalid_report() -> Self {
-        Self::from_inner(ErrorInner::InvalidReport)
-    }
-
-    /// Construct an `ObservationCapacity` refusal.
-    pub fn observation_capacity() -> Self {
-        Self::from_inner(ErrorInner::ObservationCapacity)
-    }
-
-    /// Construct an `Undeclared` refusal.
-    pub fn undeclared(name: &'static str) -> Self {
-        Self::from_inner(ErrorInner::Undeclared { name })
-    }
-
-    /// Construct an `Unsupported` refusal.
-    pub fn unsupported(item: &'static str, why: &'static str) -> Self {
-        Self::from_inner(ErrorInner::Unsupported { item, why })
+    /// The moved branch id on a `HeadMoved` refusal.
+    pub fn head_moved_branch(&self) -> Option<BranchId> {
+        let ErrorInner::HeadMoved { branch } = self.inner() else {
+            return None;
+        };
+        Some(*branch)
     }
 }
 

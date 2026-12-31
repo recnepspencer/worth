@@ -298,7 +298,7 @@ impl PurchaseDesk {
                 Ok(Some(ERP_DRAFT)) => {}
                 Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
                 Ok(None) => return Err(Error::UnknownOrder(number)),
-                Err(e) if e.refusal_kind() == RefusalKind::NotFound => {
+                Err(e) if e.kind() == RefusalKind::NotFound => {
                     return Err(Error::UnknownOrder(number))
                 }
                 Err(e) => return Err(e.into()),

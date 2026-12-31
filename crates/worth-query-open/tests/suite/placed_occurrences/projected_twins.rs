@@ -88,7 +88,7 @@ fn librarians_world(designs: u64, x: i64) -> Vec<String> {
     let seen = [Some(1), None].map(|size| {
         let refused = resize(&librarian, part, size).unwrap_err();
         assert!(
-            matches!(refused, ref e if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(refused, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{refused:?}"
         );
         assert_eq!(refused.gate(), None);

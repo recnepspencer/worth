@@ -115,7 +115,7 @@ fn a_right_revoked_during_a_batch_releases_none_of_it() {
     assert_eq!(gone.unwrap(), 0, "no child kept what the reader lost");
     let kept = request(&reader, |ctx| report(ctx, &fan));
     assert!(
-        matches!(kept, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(kept, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
         "{kept:?}"
     );
 }

@@ -130,10 +130,7 @@ impl<P, const WRITE: bool> OpsGovernanceTxExt<P, WRITE> for GovernanceTx<'_, P, 
         for right in [Ability::Enter, Ability::Read] {
             if let Err(error) = tx.require_branch_access(actor, branch, right) {
                 let error = Error::from(error);
-                if matches!(
-                    error.refusal_kind(),
-                    RefusalKind::Authz | RefusalKind::NotFound
-                ) {
+                if matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound) {
                     return Ok(false);
                 }
                 return Err(error);

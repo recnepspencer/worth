@@ -48,7 +48,7 @@ fn refusal(answer: Result<Option<HistoryStep>, Error>) -> usize {
         // The model holds no boundary: a truncated line is an unknown one.
         Ok(Some(HistoryStep::TruncatedBoundary)) => 2,
         Ok(_) => 0,
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized => 1,
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized => 1,
         Err(ref e) if e.code() == "HOST_UNKNOWN_BOOKMARK" => 3,
         Err(ref e) if e.code() == "HOST_BRANCH_NAME_TAKEN" => 6,
         Err(ref __e) if __e.code() == "REL_NOTHING_TO_UNDO" => 4,

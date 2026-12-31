@@ -112,7 +112,7 @@ fn a_class_owner_moves_all_children_and_keeps_their_formula_dependencies() {
         .collect::<Vec<_>>();
     let refused = act::<Teller, _>(&teller, |w| w.move_scope(children[0], SOUTH));
     assert_eq!(
-        refused.unwrap_err().refusal_kind(),
+        refused.unwrap_err().kind(),
         worth_query_host::RefusalKind::GraphLaw
     );
     let before = teller.pin().unwrap();

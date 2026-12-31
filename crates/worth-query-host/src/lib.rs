@@ -95,8 +95,8 @@ pub use worth_exec::{
     Reading as MeterReading, Usage, Work, WorkLedger,
 };
 pub use worth_home::{
-    ApprovalProposal, ApprovalReadiness, BlobUpload, BranchIntent, CommitNotice, Divergence,
-    ExtraClauses, Receipt, RecordKey, RecordPage, TransactionKind,
+    timestamp_of, try_tick_of, ApprovalProposal, ApprovalReadiness, BlobUpload, BranchIntent,
+    CommitNotice, Divergence, ExtraClauses, Receipt, RecordKey, RecordPage, TransactionKind,
 };
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
@@ -109,8 +109,8 @@ pub use worth_relational::{
     grant_named, ApprovalOutcome, ApprovalProgress, Birth, BranchHead, ClassOwner, ConflictKind,
     DerivedChoice, DerivedReport, DurabilityPolicy, EdgeChangeKind, EffectRecord, EntityLineage,
     EntityName, ExpectedSharingToken, ForkGrantCeiling, GateReadiness, LeaseGrant, NameSelection,
-    OfEntity, PersistentName, ReadinessReason, Refusal, ResolvedName, Sharing, Side, SplitLabel,
-    StagedBlobId, WalkLimit, MAIN,
+    OfEntity, PersistentName, ProducerDefect, ReadinessReason, Refusal, ResolvedName, Sharing,
+    Side, SplitLabel, StagedBlobId, TraversalLimit, WalkLimit, MAIN,
 };
 pub use worth_signal::{DeliveryCursor, Tick, TickSpan};
 pub use worth_store::BlobReader;

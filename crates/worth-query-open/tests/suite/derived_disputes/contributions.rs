@@ -305,7 +305,7 @@ fn saved_choices_report_only_their_own_unreadable_history() {
         .unwrap()
         .land(visible.clone(), None);
     assert!(
-        matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{result:?}"
     );
     let branches = session.branches();

@@ -162,7 +162,7 @@ fn a_pick_is_bound_to_its_reader_branch_and_source_protection() {
         Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     assert!(matches!(
         b.review_cherry_pick(selected),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(maker.branch_head().unwrap(), before);
 }
 

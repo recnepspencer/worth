@@ -165,20 +165,23 @@ impl<P, W> Draft<'_, P, W> {
         W: Writes<C::Owner>,
     {
         grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
-        let slots = C::metadata_slots(open.row, key, metadata)?;
+        let slots = C::metadata_slots(open.row(), key, metadata)?;
         let coordinate = key.coordinate();
         let id = self
             .inner
-            .insert_part::<C>(open.row.id(), coordinate, slots)?;
+            .insert_part::<C>(open.row().id(), coordinate, slots)?;
         let blob = self.inner.attach_blob(id, C::PAYLOAD, ticket)?;
         // The upload's own limits bound it. The budget the question opened
         // is left to the check, which reads only the parts it must judge.
         let work = self.inner.core.admission_work();
         read_part::<C::Payload>(self.inner.core.rel.blobs(), blob, &work)?;
-        open.parts.push(BoundPart {
-            key: coordinate,
-            blob,
-        });
+        worth_query_runtime::supplying_push_part(
+            open,
+            BoundPart {
+                key: coordinate,
+                blob,
+            },
+        );
         self.row(id)
     }
 
@@ -225,12 +228,7 @@ impl<P, W> Draft<'_, P, W> {
         let asking = self
             .inner
             .open_question(&pin.inner, row.id(), right, &work)?;
-        Ok(Supplying {
-            row,
-            asking,
-            parts: Vec::new(),
-            work,
-        })
+        Ok(worth_query_runtime::supplying_new(row, asking, work))
     }
 
     fn settle_answer<A: WorthAnswer>(
@@ -239,13 +237,8 @@ impl<P, W> Draft<'_, P, W> {
         value: &A::Value,
         directory: RawBytes,
     ) -> Result<(), Error> {
-        let Supplying {
-            row,
-            mut asking,
-            parts,
-            work,
-        } = open;
-        asking.family = directory;
+        let (row, mut asking, parts, work) = worth_query_runtime::supplying_into_parts(open);
+        worth_query_runtime::asking_set_family(&mut asking, directory);
         let value = column_of(value)?;
         self.inner
             .settle_answer(row.id(), (asking, value), &parts, &work)

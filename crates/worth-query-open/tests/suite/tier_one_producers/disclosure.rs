@@ -28,8 +28,8 @@ fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
     let missing = editor.pin().unwrap().output::<Area>(absent);
     let missing = missing.err().unwrap();
     assert!(
-        matches!(hidden, ref e if e.kind() == worth_query_host::ErrorKind::NotFound)
-            && matches!(missing, ref e if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(hidden, ref e if e.category() == worth_query_host::ErrorKind::NotFound)
+            && matches!(missing, ref e if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.to_string(), "<id>");
     assert_eq!(

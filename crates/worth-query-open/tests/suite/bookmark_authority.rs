@@ -113,7 +113,7 @@ fn a_right_to_write_that_lapses_during_a_history_operation_lands_nothing() {
                 break;
             }
             assert!(
-                matches!(outcome, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+                matches!(outcome, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
                 "{name} with the right gone at reading {lapsed}: {outcome:?}"
             );
             assert_eq!(world.state(), before, "{name} lapsing at {lapsed}");

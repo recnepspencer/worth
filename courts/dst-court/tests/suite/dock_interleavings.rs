@@ -164,7 +164,7 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
                 .expect("revoke viewer");
             let refusal = dock.refresh(&viewer);
             assert!(
-                matches!(refusal, Err(worth_devtools::Error::Host(e)) if matches!(*e, ref e if e.kind() == worth_query_host::ErrorKind::Unauthorized))
+                matches!(refusal, Err(worth_devtools::Error::Host(e)) if matches!(*e, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized))
             );
             assert!(dock.model().view.is_none() && dock.model().health.is_none());
             assert_eq!(

@@ -8,18 +8,8 @@ use http::request::Parts;
 use mio::Waker;
 use std::{num::NonZeroUsize, sync::Arc, time::Duration};
 use worth_query_decl::Timestamp;
-use worth_query_host::CancellationToken;
-use worth_signal::{
-    Completion, Obligation, ObligationPool, ObligationTicket, Serving, Tick, TickSpan,
-};
-
-fn try_tick_of(ts: Timestamp) -> Option<Tick> {
-    u64::try_from(ts.unix_micros()).ok().map(Tick::new)
-}
-
-fn timestamp_of(tick: Tick) -> Timestamp {
-    Timestamp::from_unix_micros(i64::try_from(tick.get()).unwrap_or(i64::MAX))
-}
+use worth_query_host::{timestamp_of, try_tick_of, CancellationToken};
+use worth_signal::{Completion, Obligation, ObligationPool, ObligationTicket, Serving, TickSpan};
 
 /// One admitted request, ready for its handler.
 pub(crate) struct Call {

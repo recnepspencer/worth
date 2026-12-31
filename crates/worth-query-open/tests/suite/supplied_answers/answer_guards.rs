@@ -53,7 +53,10 @@ fn the_check_refuses_with_its_typed_reason_and_a_stop_is_never_a_verdict() {
     let Err(ref refusal) = w.answer(row, 8) else {
         panic!("expected the declared refusal")
     };
-    assert_eq!(refusal.kind(), worth_query_host::ErrorKind::AnswerRefusal);
+    assert_eq!(
+        refusal.category(),
+        worth_query_host::ErrorKind::AnswerRefusal
+    );
     let reason = Refused::TooLarge {
         measured: 8,
         asked: 7,

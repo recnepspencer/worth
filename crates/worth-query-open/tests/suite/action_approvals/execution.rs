@@ -17,7 +17,7 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
             w.set(r.eco, Eco::RELEASED, 7)
         });
         assert_eq!(
-            refused.unwrap_err().refusal_kind(),
+            refused.unwrap_err().kind(),
             if concurrent {
                 RefusalKind::Conflict
             } else {
@@ -25,10 +25,7 @@ fn a_revocation_before_or_during_execution_removes_the_approval() {
             }
         );
         assert_eq!(calls, usize::from(concurrent));
-        assert_eq!(
-            r.release(None).unwrap_err().refusal_kind(),
-            RefusalKind::Approval
-        );
+        assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
         assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
         assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
         r.approve(2);
@@ -67,10 +64,7 @@ fn concurrent_executors_spend_one_nonce_even_when_the_subject_is_unchanged() {
         results.into_iter().find_map(Result::err),
         Some(ref e) if matches!(worth_query_runtime::error_inner(e), worth_query_runtime::ErrorInner::HeadMoved { branch: MAIN })
     ));
-    assert_eq!(
-        r.release(None).unwrap_err().refusal_kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().verdict, GateReadiness::Fail);
 }
 
@@ -85,7 +79,7 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
         .act(Run::approved(&plan), |_, _| -> Result<(), Error> {
             Err(worth_query_host::Error::not_found_entity(id))
         });
-    assert!(matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+    assert!(matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     worth_query_ops::OpsHome::new(&r.home).checkpoint().unwrap();
     drop((r.home, r.qa, r.author));
     let home = open(&disk);
@@ -98,7 +92,7 @@ fn rollback_preserves_approvals_and_recovery_preserves_the_spend() {
         .session(actor)
         .unwrap()
         .act(Run::approved(&plan), |_, _| Ok(()));
-    assert_eq!(repeated.unwrap_err().refusal_kind(), RefusalKind::Approval);
+    assert_eq!(repeated.unwrap_err().kind(), RefusalKind::Approval);
 }
 
 #[test]
@@ -108,7 +102,7 @@ fn a_declared_bypass_requires_its_branch_ability_and_records_the_rule() {
     let plan = r.author.plan_action(id, Override {}).unwrap();
     assert_ne!(plan.digest(), r.plan.digest());
     let run = || r.author.act(Run::approved(&plan), |_, _| Ok(()));
-    assert_eq!(run().unwrap_err().refusal_kind(), RefusalKind::Approval);
+    assert_eq!(run().unwrap_err().kind(), RefusalKind::Approval);
     grant(
         &r.home,
         ("override", r.author.principal()),
@@ -161,14 +155,11 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
             .unwrap();
     };
     assert!(
-        matches!(certify(None), Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired)
+        matches!(certify(None), Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired)
     );
     revise(8);
     for offered in [Some(&proof), None] {
-        assert_eq!(
-            certify(offered).unwrap_err().refusal_kind(),
-            RefusalKind::StalePlan
-        );
+        assert_eq!(certify(offered).unwrap_err().kind(), RefusalKind::StalePlan);
     }
     assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 0);
     revise(7);
@@ -176,7 +167,7 @@ fn changed_case_precedes_step_up_and_preserves_the_single_use_proof() {
     assert_eq!(r.author.pin().unwrap().row(r.eco).unwrap().released, 7);
     assert!(matches!(
         certify(Some(&proof)),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired));
 }
 
 #[test]
@@ -230,7 +221,7 @@ fn a_keyed_retry_challenges_then_replays_when_the_action_changed_its_own_case() 
     );
     let unused = Some(RunKey::unbounded([6; 32]).with_request([3; 32]));
     assert_eq!(
-        certify(unused, None).unwrap_err().refusal_kind(),
+        certify(unused, None).unwrap_err().kind(),
         RefusalKind::StalePlan
     );
     let denied = certify(KEYED, Some(&original));

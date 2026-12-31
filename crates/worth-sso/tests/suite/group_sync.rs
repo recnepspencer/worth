@@ -57,7 +57,7 @@ fn holds(w: &Enterprise, sub: &str) -> Test<bool> {
         .and_then(|pin| pin.query(RevocationWatermark { page: 0 }));
     match read {
         Ok(page) => Ok(page.rows().len() == 1),
-        Err(e) if e.refusal_kind() == worth_query_host::RefusalKind::Authz => Ok(false),
+        Err(e) if e.kind() == worth_query_host::RefusalKind::Authz => Ok(false),
         Err(e) => Err(e.into()),
     }
 }

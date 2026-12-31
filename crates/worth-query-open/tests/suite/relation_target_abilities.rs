@@ -38,7 +38,7 @@ fn a_link_holder_relates_and_unrelates_a_part_it_may_not_write() {
         })
         .and_then(Acted::executed);
     assert!(
-        matches!(edit, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(edit, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{edit:?}"
     );
     assert_eq!(
@@ -55,7 +55,7 @@ fn a_reader_without_the_target_ability_may_not_link() {
     let head = planner.pin().unwrap().commit();
     let refused = relate::<Uses>(&planner, order, part);
     assert!(
-        matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
     );
     assert_eq!(planner.pin().unwrap().commit(), head, "nothing landed");
@@ -84,7 +84,7 @@ fn a_link_without_read_answers_relate_as_for_an_absent_part() {
     let (planner, order) = planning(&home, &[LINK]);
     let pin = planner.pin().unwrap();
     assert!(
-        matches!(pin.view(part), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(pin.view(part), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     assert!(pin.neighbors::<Uses>(order, 8).unwrap().steps().is_empty());
     let head = pin.commit();
@@ -113,7 +113,7 @@ fn deleting_a_linked_part_detaches_sources_its_deleter_may_not_see() {
     relate::<Uses>(&planner, order, part).unwrap();
     let pin = curator.pin().unwrap();
     assert!(
-        matches!(pin.view(order), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(pin.view(order), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     assert!(pin
         .neighbors_in::<Uses>(part, 8)
@@ -159,7 +159,7 @@ fn an_edge_its_deleter_unrelates_itself_needs_write_on_the_source() {
             })
             .and_then(Acted::executed);
         assert!(
-            matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{refused:?}"
         );
         assert_eq!(reviewer.pin().unwrap().commit(), head, "nothing landed");
@@ -240,7 +240,7 @@ fn target_ability_applies_to_fast_forward_and_three_way_merge() {
         let head = planner.pin().unwrap().commit();
         let refused = writer.branches().merge_branch(source, None, None);
         assert!(
-            matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{refused:?}"
         );
         assert_eq!(planner.pin().unwrap().commit(), head);
@@ -300,7 +300,7 @@ fn target_ability_does_not_cover_a_field_merged_with_the_link() {
     let head = planner.pin().unwrap().commit();
     let refused = planner.branches().merge_branch(branch, None, None);
     assert!(
-        matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
     );
     assert_eq!(planner.pin().unwrap().commit(), head);
@@ -330,7 +330,7 @@ fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
         .unwrap();
     let refused = gesture.adopt();
     assert!(
-        matches!(refused, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(refused, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{refused:?}"
     );
     assert_eq!(planner.pin().unwrap().commit(), head);
@@ -369,7 +369,7 @@ fn adopting_an_unlink_the_parent_also_made_still_needs_the_target_ability() {
         let adopted = gesture.adopt();
         if revoked {
             assert!(
-                matches!(adopted, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+                matches!(adopted, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
                 "{adopted:?}"
             );
             assert_eq!(planner.pin().unwrap().commit(), head);

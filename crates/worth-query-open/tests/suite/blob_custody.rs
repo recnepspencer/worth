@@ -98,7 +98,7 @@ fn a_blob_opens_only_through_a_disclosed_field_and_seeks() {
         Err(ref __e) if __e.code() == "HOST_WITHHELD"));
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger.open_blob(vault, Vault::DRAWING).map(|_| ());
-    assert!(matches!(hidden, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+    assert!(matches!(hidden, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
 }
 
 #[test]
@@ -146,7 +146,7 @@ fn a_refused_or_overwritten_attachment_is_retryable_and_keyed_replay_skips_consu
         draft.insert(empty())
     });
     assert!(
-        matches!(refused, Err(ref __e) if __e.kind() == worth_query_host::ErrorKind::Invariant),
+        matches!(refused, Err(ref __e) if __e.category() == worth_query_host::ErrorKind::Invariant),
         "{refused:?}"
     );
     let cleared = owner.act(Run::fresh(who, Edit {}), |draft, _| {

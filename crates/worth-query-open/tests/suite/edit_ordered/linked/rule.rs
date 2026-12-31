@@ -107,7 +107,7 @@ fn a_deletion_only_gate_sees_the_former_link_and_only_surviving_hits() {
             .and_then(Acted::executed)
     };
     assert_eq!(
-        delete().err().unwrap().refusal_kind(),
+        delete().err().unwrap().kind(),
         worth_query_host::RefusalKind::Gate
     );
     assert!(editor.pin().unwrap().exists(leaf).unwrap());
@@ -145,7 +145,7 @@ fn a_mistyped_gate_probe_cannot_authorize_a_write() {
             })
             .and_then(Acted::executed);
         assert_eq!(
-            refused.err().unwrap().refusal_kind(),
+            refused.err().unwrap().kind(),
             worth_query_host::RefusalKind::Gate
         );
         assert_eq!(editor.pin().unwrap().view(id).unwrap().end, 5);

@@ -138,7 +138,7 @@ fn rewrite_refused(world: &World) -> bool {
         .and_then(Acted::executed);
     match &written {
         Ok(_) => false,
-        Err(err) if err.kind() == worth_query_host::ErrorKind::Unauthorized => true,
+        Err(err) if err.category() == worth_query_host::ErrorKind::Unauthorized => true,
         Err(_) => panic!("refused for another reason: {written:?}"),
     }
 }

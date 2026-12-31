@@ -77,7 +77,7 @@ fn a_clean_close_discards_memory_only_forks_and_frees_their_names() {
     let home = closed_and_reopened(home, &disk);
     let session = home.session(owner).unwrap();
     let gone = session.branches().lookup("scratch").unwrap_err();
-    assert_eq!(gone.refusal_kind(), RefusalKind::NotFound);
+    assert_eq!(gone.kind(), RefusalKind::NotFound);
     session.branches().lookup("kept").unwrap();
     session.branches().create("scratch").unwrap();
 }
@@ -101,7 +101,7 @@ fn a_memory_only_fork_whose_protection_forbids_deleting_it_outlives_the_close() 
         .unwrap();
     assert!(protection.forbids_delete());
     let gone = session.branches().lookup("try").unwrap_err();
-    assert_eq!(gone.refusal_kind(), RefusalKind::NotFound);
+    assert_eq!(gone.kind(), RefusalKind::NotFound);
 }
 
 #[test]

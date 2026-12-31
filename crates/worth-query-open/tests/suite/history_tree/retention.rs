@@ -20,7 +20,7 @@ fn a_visible_bookmark_cannot_cost_an_editor_their_last_future() {
     assert_eq!(viewer.bookmarks().unwrap().len(), 1);
     assert!(matches!(
         viewer.goto_bookmark("start"),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(viewer.branch().unwrap(), MAIN);
     assert_eq!(editor.lines().unwrap()[0].line(), future);
     editor.checkout_history(future).unwrap();
@@ -58,7 +58,7 @@ fn refused_redo_keeps_the_original_standing() {
                 .find(|o| o.line() == MAIN)
                 .unwrap()
         ),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(limited.branch().unwrap(), original);
     assert_eq!(head_y(&editor, part), 0);
 }

@@ -45,37 +45,47 @@ never describe a focused pass as a full gate pass.
 
 ## The crate DAG
 
-The workspace has one Cargo DAG of 21 core packages including five edge crates. `tools/v2_guard.py`
-pins every edge:
+The workspace has one Cargo DAG of 24 core packages including the internal
+query runtime, the three query role facades (`worth-query-host`,
+`worth-query-open`, `worth-query-ops`) and five edge crates. `tools/v2_guard.py`
+and `tools/v2_guard_boundaries.py` pin every edge:
 
 ```text
- 1 worth-id          ← (none)
- 2 worth-value       ← id
- 3 worth-expr        ← id, value
- 4 worth-ptree       ← id, value
- 5 worth-exec        ← (none)
- 6 worth-merge       ← id
- 7 worth-signal      ← id, ptree, exec
- 8 worth-store       ← id
- 9 worth-authz       ← id, value, ptree
-10 worth-schema      ← id, value, ptree, authz
-11 worth-relational  ← id, value, ptree, exec, merge, signal, store, authz, schema
-12 worth-home        ← id, value, ptree, exec, merge, signal, store, authz, relational
-13 worth-macros      ← id                      (the only proc-macro crate)
-14 worth-query-decl  ← id, value, expr, authz, macros
+ 1 worth-id           ← (none)
+ 2 worth-value        ← id
+ 3 worth-expr         ← id, value
+ 4 worth-ptree        ← id, value
+ 5 worth-exec         ← (none)
+ 6 worth-merge        ← id
+ 7 worth-signal       ← id, ptree, exec
+ 8 worth-store        ← id
+ 9 worth-authz        ← id, value, ptree
+10 worth-schema       ← id, value, ptree, authz
+11 worth-relational   ← id, value, ptree, exec, merge, signal, store, authz, schema
+12 worth-home         ← id, value, ptree, exec, merge, signal, store, authz, relational
+13 worth-macros       ← id                      (the only proc-macro crate)
+14 worth-query-decl   ← id, value, expr, authz, macros
 15 worth-query-settle ← id, value, exec, authz, relational, decl
-16 worth-query-host  ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge
-17 worth-http        ← decl, host
-18 worth-net         ← decl, http, host
-19 worth-devtools    ← decl, host, store
-20 worth-sso         ← value, decl, host, http, net
-21 worth-jobs        ← value, decl, host, http, sso
+16 worth-query-runtime ← id, value, decl, settle, relational, home, signal, store, exec, authz, merge (internal, allowlisted)
+17 worth-query-host   ← id, value, decl, settle, runtime, relational, home, signal, store, exec, authz, merge
+18 worth-query-open   ← id, value, decl, settle, runtime, host, relational, home, signal, store, exec, authz
+19 worth-query-ops    ← id, value, decl, settle, runtime, host, relational, home, signal, store, exec, authz
+20 worth-http         ← id, signal, decl, host
+21 worth-net          ← decl, http, host, ops
+22 worth-devtools     ← decl, host, open, ops, store
+23 worth-sso          ← value, decl, host, open, ops, http, net
+24 worth-jobs         ← value, decl, host, open, ops, http, sso
 ```
 
 - `packages/*` are userland and may import only `worth-query-decl`,
-  `worth-query-host`, `worth-http`, `worth-net`, `worth-sso`,
-  `worth-jobs` and `worth-devtools` from WORTH. Import derives from the root of
-  `worth_query_decl`. Its `lowering` and `__macro` modules are platform-only.
+  `worth-query-host`, `worth-query-open`, `worth-query-ops`, `worth-http`,
+  `worth-net`, `worth-sso`, `worth-jobs` and `worth-devtools` from WORTH
+  (direct `worth-macros`, `worth-query-settle` and `worth-query-runtime`
+  imports are forbidden by `tools/worth_app_guard/` and `tools/v2_guard_boundaries.py`).
+  Import derives from the root of `worth_query_decl`. Its `lowering` and
+  `__macro` modules are platform-only.
+- `worth-query-runtime` is internal to `tools/host-runtime-callers.txt`
+  (`worth-query-host`, `worth-query-open`, `worth-query-ops`).
 - `courts/*` are tier-2 test crates. No core package may depend on one.
 - `worth-net` uses the binary transport in `worth-http` with its HTTP feature disabled.
 - The guard prints each package's current size and blast radius.

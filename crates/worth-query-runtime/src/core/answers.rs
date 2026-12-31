@@ -189,26 +189,24 @@ impl AnswerChecks {
 }
 
 /// Stored metadata of one asked answer row.
-// v2-guard: plain-data
 pub struct Asking {
-    pub branch: worth_id::BranchId,
-    pub asker: worth_id::EntityId,
-    pub basis: [u8; 32],
-    pub until: Option<worth_value::Timestamp>,
-    pub value: Option<worth_value::RawBytes>,
-    pub question: worth_value::RawBytes,
-    pub family: worth_value::RawBytes,
-    pub evidence: Vec<worth_value::Value>,
+    branch: worth_id::BranchId,
+    asker: worth_id::EntityId,
+    basis: [u8; 32],
+    until: Option<worth_value::Timestamp>,
+    value: Option<worth_value::RawBytes>,
+    question: worth_value::RawBytes,
+    family: worth_value::RawBytes,
+    evidence: Vec<worth_value::Value>,
 }
 
 /// An open question one attempt is supplying the value of, with the parts
 /// bound to it so far, and the budget its check judges them within.
-// v2-guard: plain-data
 pub struct Supplying<A: WorthAnswer> {
-    pub row: worth_query_decl::EntityRef<A>,
-    pub asking: Asking,
-    pub parts: Vec<BoundPart>,
-    pub work: Work,
+    row: worth_query_decl::EntityRef<A>,
+    asking: Asking,
+    parts: Vec<BoundPart>,
+    work: Work,
 }
 
 impl<A: WorthAnswer> Supplying<A> {
@@ -224,6 +222,94 @@ impl<A: WorthAnswer> Supplying<A> {
     pub fn decode_question(&self) -> Result<worth_query_decl::QuestionOf<A>, Error> {
         Ok(decode_admitted(self.question(), DecodeBudget::STORED)?)
     }
+}
+
+/// Runtime-only constructor for [`Supplying`].
+pub fn supplying_new<A: WorthAnswer>(
+    row: worth_query_decl::EntityRef<A>,
+    asking: Asking,
+    work: Work,
+) -> Supplying<A> {
+    Supplying {
+        row,
+        asking,
+        parts: Vec::new(),
+        work,
+    }
+}
+
+/// Runtime-only part recorder on [`Supplying`].
+pub fn supplying_push_part<A: WorthAnswer>(open: &mut Supplying<A>, part: BoundPart) {
+    open.parts.push(part);
+}
+
+/// Runtime-only destructor for [`Supplying`].
+pub fn supplying_into_parts<A: WorthAnswer>(
+    open: Supplying<A>,
+) -> (worth_query_decl::EntityRef<A>, Asking, Vec<BoundPart>, Work) {
+    (open.row, open.asking, open.parts, open.work)
+}
+
+/// Runtime-only constructor for [`Asking`].
+pub fn asking_new(
+    origin: (worth_id::BranchId, worth_id::EntityId, [u8; 32]),
+    window: (
+        Option<worth_value::Timestamp>,
+        Option<worth_value::RawBytes>,
+    ),
+    content: (worth_value::RawBytes, worth_value::RawBytes),
+    evidence: Vec<worth_value::Value>,
+) -> Asking {
+    Asking {
+        branch: origin.0,
+        asker: origin.1,
+        basis: origin.2,
+        until: window.0,
+        value: window.1,
+        question: content.0,
+        family: content.1,
+        evidence,
+    }
+}
+
+pub fn asking_branch(asking: &Asking) -> worth_id::BranchId {
+    asking.branch
+}
+
+pub fn asking_basis(asking: &Asking) -> [u8; 32] {
+    asking.basis
+}
+
+pub fn asking_until(asking: &Asking) -> Option<worth_value::Timestamp> {
+    asking.until
+}
+
+pub fn asking_value(asking: &Asking) -> Option<&worth_value::RawBytes> {
+    asking.value.as_ref()
+}
+
+pub fn asking_question(asking: &Asking) -> &worth_value::RawBytes {
+    &asking.question
+}
+
+pub fn asking_family(asking: &Asking) -> &worth_value::RawBytes {
+    &asking.family
+}
+
+pub fn asking_into_family(asking: Asking) -> worth_value::RawBytes {
+    asking.family
+}
+
+pub fn asking_evidence(asking: &Asking) -> &[worth_value::Value] {
+    &asking.evidence
+}
+
+pub fn asking_set_value(asking: &mut Asking, value: Option<worth_value::RawBytes>) {
+    asking.value = value;
+}
+
+pub fn asking_set_family(asking: &mut Asking, family: worth_value::RawBytes) {
+    asking.family = family;
 }
 
 impl Asking {

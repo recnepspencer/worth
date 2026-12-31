@@ -89,7 +89,7 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
         Movement::EditedRestore => {
             assert!(matches!(
                 branches.merge_branch(source, None, None),
-                Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+                Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
             assert_eq!(supplier.pin().unwrap().commit(), before.commit());
         }
         Movement::Pick | Movement::PickEdited => {
@@ -105,7 +105,7 @@ fn supplier_view(hidden: bool, movement: Movement) -> (bool, usize, Vec<RowChang
     if let Some(id) = id {
         assert!(!pin.exists(id).unwrap());
         assert!(
-            matches!(bytes(&pin, id), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+            matches!(bytes(&pin, id), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
         );
         if reverting {
             w.author.branches().switch(source).unwrap();

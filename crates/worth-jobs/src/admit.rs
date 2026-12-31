@@ -287,10 +287,7 @@ pub(crate) fn opened<P: JobProgram, S: WorthAction, J: WorthJob>(
 /// Whether `error` says the caller may not enter a branch, or that it is
 /// gone, rather than that the home could not tell.
 fn denies_entry(error: &worth_query_host::Error) -> bool {
-    matches!(
-        error.refusal_kind(),
-        RefusalKind::Authz | RefusalKind::NotFound
-    )
+    matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound)
 }
 
 fn output_digest(encoded: &[u8], limit: usize) -> Result<[u8; 32], Error> {

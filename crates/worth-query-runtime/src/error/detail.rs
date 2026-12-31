@@ -4,7 +4,7 @@
 //! inherent methods on `Error`, so `worth-query-host` never exposes internal
 //! engine error payloads to userland callers.
 
-use worth_id::{EntityId, HomeId};
+use worth_id::{BranchId, EntityId, HomeId};
 use worth_query_decl::ProducerRefusal;
 
 use super::{AnswerRefusal, Error, ErrorInner};
@@ -59,6 +59,15 @@ pub fn error_schedule_failures(error: &Error) -> Option<&[(EntityId, Error)]> {
         return None;
     };
     Some(failures)
+}
+
+pub fn error_speculative_cut(
+    error: &Error,
+) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)> {
+    let ErrorInner::SpeculativeCut { point, gesture } = error.inner() else {
+        return None;
+    };
+    Some((point.as_ref(), *gesture))
 }
 
 pub fn error_from_answer_refusal(

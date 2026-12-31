@@ -208,7 +208,7 @@ fn measure(
             hits
         }
         Look::Optional(id) => match r.view(*id) {
-            Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound => 0,
+            Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound => 0,
             seen => seen.map(|_| 1)?,
         },
         Look::Strict(id) => r.view(*id).map(|_| 1)?,

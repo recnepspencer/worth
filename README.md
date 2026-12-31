@@ -191,9 +191,9 @@ Correctness is checked at four independent layers. See
 
 ## Workspace layout
 
-The workspace is a single strictly acyclic Cargo DAG of 21 core packages.
-`tools/v2_guard.py` enforces the dependency edges and the banned tokens on
-every PR.
+The workspace is a single strictly acyclic Cargo DAG of 24 core packages.
+`tools/v2_guard.py` and `tools/v2_guard_boundaries.py` enforce the dependency
+edges and the banned tokens on every PR.
 
 | Path | Package | Role | Prod LOC |
 |---|---|---|---:|
@@ -201,30 +201,33 @@ every PR.
 | | `worth-value` | One value model, schema descriptors, canonical codecs, secret custody, clocks | 6.3k |
 | | `worth-expr` | Typed, metered, bitwise-deterministic expression language | 12.5k |
 | | `worth-ptree` | The one persistent CoW B+tree: `O(1)` clone, summaries, paged `Resident`/`Cold` nodes | 4.0k |
-| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.4k |
+| | `worth-exec` | Budgeted, cancellable work whose answer does not depend on the thread count | 3.5k |
 | | `worth-merge` | Verus-proved three-way merge decisions and ancestry walks | 3.7k |
 | | `worth-signal` | Pure, zero-I/O reactive graph: glitch-free settle, early cutoff, async nodes, `why_changed` | 12.9k |
-| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 27.2k |
+| | `worth-store` | WAL with group commit, recovery epochs, unified checkpoint, paged cache, blobs, `Media` | 27.4k |
 | | `worth-authz` | ReBAC authorization and S8 disclosure over a borrowed `FactReader` | 10.4k |
 | | `worth-schema` | Aspect, relation, index, disclosure, naming, invariant and branch policy declarations | 2.6k |
-| | `worth-relational` | Installed schemas, MVCC rows, commit validation, tracked producers, indexes, naming and read views | 84.2k |
+| | `worth-relational` | Installed schemas, MVCC rows, commit validation, tracked producers, indexes, naming and read views | 84.6k |
 | | `worth-home` | Home runtime, commit publication, recovery, subscriptions, effect dispatch and schedules | 23.7k |
-| | `worth-macros` | Declaration derives and `worth_program!` | 6.4k |
-| | `worth-query-decl` | **Consumer facade:** declarations as types | 17.7k |
+| | `worth-macros` | Declaration derives and `worth_program!` | 6.5k |
+| | `worth-query-decl` | **Consumer facade:** declarations as types | 18.0k |
 | | `worth-query-settle` | Governed lowering, producer bindings and confined settlement | 8.8k |
-| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors | 36.9k |
+| | `worth-query-runtime` | Internal shared core behind `host`, `open`, and `ops` (allowlisted callers only) | 8.5k |
+| | `worth-query-host` | **Consumer facade:** `Home`, `Session`, the write/read/live doors, opaque 8-byte `Error` | 27.1k |
+| | `worth-query-open` | **Composition & boot facade:** `HomeBuilder`, `PartBuilder`, `HomeConfig`, `IsolatedHome`, recovery | 1.4k |
+| | `worth-query-ops` | **Operator facade:** `OpsHome`, `HomeWorkerBuilder`, backups, archives, effects, schedules, diagnostics, replicas | 2.9k |
 | | `worth-http` | Typed HTTP, SSE, WebSocket and shared binary framing | 8.2k |
 | | `worth-net` | Mutual TLS, binary live projections and the daemon | 3.3k |
 | | `worth-devtools` | Governed inspector dock, transaction tap, effect provider checks, offline store inspection CLI | 5.3k |
 | | `worth-sso` | Access tokens signed by ML-DSA-65 and Ed25519 together, the signing key ring and HTTP admission | 10.2k |
 | | `worth-jobs` | External job leases and admission of signed results | 8.8k |
-| `packages/` | `worth-review-pkg` | Userland change review built on the two facades alone (the firewall proof) | — |
+| `packages/` | `worth-review-pkg` | Userland change review built on `worth-query-decl` and `worth-query-host` alone (the firewall proof) | — |
 | `courts/` | `dst-court`, `store-perf-court`, `signal-perf-court`, `cad-graph-court` | Deterministic simulation and allocation/perf gates, outside the core | — |
 | `proofs/` | — | Lean 4 projects and Quint models with recorded ITF traces | — |
-| `tools/` | — | `v2_guard*.py`, `proof_scope.py`, Verus/Lean/Quint runners | — |
+| `tools/` | — | `v2_guard*.py`, `query_host_surface.py`, `proof_scope.py`, Verus/Lean/Quint runners | — |
 | `skills/` | — | Repository review and QA skills for agents | — |
 
-**An application depends on `worth-query-decl` and `worth-query-host` only.**
+**Application domain logic depends on `worth-query-decl` and `worth-query-host` only; entrypoints add `worth-query-open` to boot/recover homes and `worth-query-ops` for operator maintenance, workers, backups, and diagnostics.**
 
 ## Quick start
 

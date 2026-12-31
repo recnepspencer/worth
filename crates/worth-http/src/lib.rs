@@ -93,3 +93,4 @@ pub use wire::{WorthBin, WorthFrame};
 pub use worker::{Finished, Worker};
 pub use worth_query_decl::{Declares, Observed, Query, WorthProgram, WorthQuery};
 pub use worth_query_host::LiveStreamController;
+pub use worth_signal::{Backoff, FlightPolicy, RetryLimit, RetryPolicy};

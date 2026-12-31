@@ -1,7 +1,7 @@
 use super::*;
 
 fn stale<T>(answer: Result<T, Error>) {
-    assert!(matches!(answer, Err(ref e) if e.refusal_kind() == RefusalKind::Stale));
+    assert!(matches!(answer, Err(ref e) if e.kind() == RefusalKind::Stale));
 }
 
 #[test]

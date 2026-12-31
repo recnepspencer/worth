@@ -179,10 +179,10 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                         .expect("in place");
                     assert!(matches!(
                         reader.goto_bookmark("saved"),
-                        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+                        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
                     assert!(matches!(
                         reader.remove_bookmark("saved"),
-                        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+                        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
                     assert_eq!(reader.branch().expect("unmoved"), MAIN);
                     assert_eq!(head(&reader), previous);
                     assert_eq!(history.bookmarks().expect("unchanged"), marks);

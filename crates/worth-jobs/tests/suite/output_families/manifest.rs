@@ -231,7 +231,7 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
         result
             .err()
             .ok_or("release landed on current family")?
-            .refusal_kind(),
+            .kind(),
         worth_query_host::RefusalKind::StalePlan
     );
     assert_eq!(writer.branch_head()?, before);
@@ -252,10 +252,7 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     let before = writer.branch_head()?;
     let review = writer.branches().review(fork);
     assert_eq!(
-        review
-            .err()
-            .ok_or("review cleared a current tile")?
-            .refusal_kind(),
+        review.err().ok_or("review cleared a current tile")?.kind(),
         worth_query_host::RefusalKind::StalePlan
     );
     assert!(writer.branches().merge_branch(fork, None, None).is_err());

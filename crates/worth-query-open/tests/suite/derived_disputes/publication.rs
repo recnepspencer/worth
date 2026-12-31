@@ -24,7 +24,7 @@ fn votes_do_not_transfer_to_another_direction() {
             .unwrap()
             .land(theirs.clone(), Some(&vote))
             .unwrap_err()
-            .refusal_kind(),
+            .kind(),
         RefusalKind::Stale
     );
     assert!(

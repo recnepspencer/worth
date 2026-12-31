@@ -99,7 +99,7 @@ fn an_unauthorized_revoke_of_a_hidden_grant_answers_as_of_a_grant_never_written(
         .map(|grant| eve.revoke(a, grant).unwrap_err())
         .collect();
     for refusal in &refusals {
-        assert_eq!(refusal.refusal_kind(), RefusalKind::Authz);
+        assert_eq!(refusal.kind(), RefusalKind::Authz);
     }
     let normalized = |error: &worth_query_host::Error| {
         let worth_query_runtime::ErrorInner::Authz(refusal) =

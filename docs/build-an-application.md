@@ -171,7 +171,7 @@ evaluated and what came out unchanged), and a `quantize` that rounds an
 edit away stops it at the field. `Draft::set` of a derived field does not
 compile; reading one in the draft evaluates it over the attempt's own
 writes. Writing a formula that does not admit refuses the write with
-`Error::Formula { entity, field, span, reason }`, the byte span counted in
+`Error::formula()` (returning `Option<&FormulaFault>` with entity, field, byte span, and reason), the byte span counted in
 the source as written, as does one reading a formula field withheld from
 its writer, whatever that field holds. A formula's value is absent until
 its commit settles it, and settles absent when it fails to evaluate
@@ -314,22 +314,25 @@ The caller matches on the error:
 
 ```rust,ignore
 match session.act(Run::fresh(account, PlaceHold {}), |draft, _| place(draft)) {
-    Err(Error::ProducerRefused(refused)) => match refused.of::<Hold>() {
-        Some(reason) => show(reason?),            // HoldRefusal, not text
-        None => show_other(refused.producer(), refused.subject()),
-    },
+    Err(error) if error.producer_refusal_meta().is_some() => {
+        if let Some(reason) = error.producer_refusal::<Hold>() {
+            show(reason); // HoldRefusal, not text
+        } else if let Some((producer, subject)) = error.producer_refusal_meta() {
+            show_other(producer, subject);
+        }
+    }
     Err(error) if error.interruption().is_some() => retry_later(),
     answered => finish(answered?),
 }
 ```
 
-`Error::ProducerDefect` names a broken declaration or codec and
-`Error::DerivedField` a formula that could not be evaluated. A refusal keeps
+`Error::producer_defect()` names a broken declaration or codec and
+`Error::derived_field()` a formula that could not be evaluated. A refusal keeps
 its author. A producer that reads the output of a refusing one fails under
 that producer's name, even if it catches the error and refuses for itself.
-An actor that may not see the author's output is told
-`Error::ReleaseUnavailable` and nothing else, also when that output stopped
-because storage could not be read or broke a key or reference law. The output
+An actor that may not see the author's output receives `HOST_RELEASE_UNAVAILABLE`
+(`Error::code() == "HOST_RELEASE_UNAVAILABLE"`) and nothing else, also when that
+output stopped because storage could not be read or broke a key or reference law. The output
 of a pair or a path is seen by a reader of every row that witnesses it, and a
 failed `Detailed` answer by one that may read that field as well.
 
@@ -618,7 +621,7 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-let (home, _) = Home::<ComposedCadApp>::builder(media, config)
+let (home, _) = HomeBuilder::<ComposedCadApp>::new(media, config)
     .part::<AssemblyPart>(install_assembly)
     .part::<ModelPart>(install_model)
     .open()?;
@@ -750,8 +753,8 @@ impl WorthRule for ProjectCap {
 // A changed-row rule uses `RuleDecl::bound_changes::<R>()` instead.
 
 let cap = Arc::new(tenant.task_cap);
-let (home, _) = Home::<Planner>::builder(media, config)
-    .recipe::<TaskCount>(count_tasks)
+let (home, _) = HomeBuilder::<Planner>::new(media, config)
+    .bind_recipe::<TaskCount>(count_tasks)
     .bind_invariant::<ProjectCap>(move |_, tasks| match tasks.iter().count() > *cap {
         true => Err(Violation::new("project over its task cap")),
         false => Ok(()),
@@ -860,15 +863,22 @@ other crate can name `Whole` or say that `Store` fronts another program.
 
 ## 4. Open a home and grant rights
 
+Opening and configuring a home lives in `worth-query-open` (`HomeBuilder`,
+`HomeConfig`, `CursorKey`, media and clock adapters), while runtime sessions
+and reads live in `worth-query-host`, and operator maintenance/governance
+helpers live in `worth-query-ops` (`OpsHome`).
+
 ```rust
 use std::sync::Arc;
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{grant_named, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN};
+use worth_query_host::{grant_named, Grant, GrantTarget, HomeId, SnapshotRead, MAIN};
+use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::OpsHome;
 
 let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
 let config = HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([7; 32]));
-let (home, _report) = Home::<Planner>::builder(RamMedia::new(&RamDisk::new()), config)
-    .recipe::<TaskCount>(count_tasks)
+let (home, _report) = HomeBuilder::<Planner>::new(RamMedia::new(&RamDisk::new()), config)
+    .bind_recipe::<TaskCount>(count_tasks)
     .open()?;
 
 let (ada, _) = home.govern(|tx| tx.set_principal(b"ada", true))?;
@@ -885,7 +895,7 @@ home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada@main"), ada, branch,
 let session = home.session(ada)?;
 ```
 
-`home.governance().find_principal(b"ada")` returns the principal a key names and
+`OpsHome::new(&home).governance().find_principal(b"ada")` returns the principal a key names and
 its `PrincipalStatus` (`Active`, `Suspended` or `Unknown`) without
 registering or reactivating it. Only the home's owner can enumerate grants.
 Use `home.govern_read` to inspect several facts on one snapshot, without a
@@ -1314,10 +1324,10 @@ pub struct ReleaseEco {
     pub revision: i64,
 }
 
-let (home, _) = Home::<Qms>::builder(media, config)
-    .approval_case::<ReleaseEco>(|reads, id, _input| {
+let (home, _) = HomeBuilder::<Qms>::new(media, config)
+    .bind_case::<ReleaseEco>(|reads, id, _input| {
         let revision = reads.field(EntityRef::new(id)?, Eco::REVISION)?
-            .present().ok_or(Error::NotFound(id))?;
+            .present().ok_or_else(|| Error::not_found_entity(id))?;
         Ok(reads.case(ReleaseBasis { revision }))
     })
     .open()?;
@@ -1549,7 +1559,7 @@ account, including a label assigned earlier in the same batch.
 draft.edit_ordered(
     &copies,
     |view, &(from, to)| {
-        let label = view.read_field(from, Account::LABEL)?.ok_or(Error::NotFound(from.id()))?;
+        let label = view.read_field(from, Account::LABEL)?.ok_or_else(|| Error::not_found_entity(from.id()))?;
         Ok((to, label))
     },
     |stage, (to, label)| stage.set(to, Account::LABEL, label),
@@ -1834,7 +1844,7 @@ counts as one row, at depth zero. Optional `depth` defaults to `rows`.
 A settled rank can exclude a branch at or above the target, but only a
 path proves a positive answer. Drafts follow provisional edges without
 using ranks. If the walk cannot decide within its budget, propagate
-`Error::ReachIncomplete { reach, limit }`. The limit is
+`Error::reach_incomplete()` (returning `Option<(&'static str, TraversalLimit)>`). The limit is
 `TraversalLimit::Depth`, `Rows` or `Edges`. Only a completed negative
 search returns `Ok(false)`. See the
 [stockroom tests](../crates/worth-query-host/tests/suite/stockroom/pick_order.rs).
@@ -1862,14 +1872,15 @@ WORTH infers order from the subject, fields, links, indexes, names and
 footprint inputs. Register the producers in any order. A recursive group
 must share a rank root and every cycle must cross a strict rank decrease.
 Editable formula groups check the active expression on each edit. For an
-illegal cycle, `Error::ProducerOrder` gives the problem and a stable path
+illegal cycle, `Error::producer_order()` gives the problem and a stable path
 from each reader to its supplier.
 
 **Declaring footprints.** Every ranked producer needs a scheduling
-contract. `HomeBuilder::open` returns `Error::Schema { producer, root }`
+contract. `HomeBuilder::open` returns a refusal whose
+`Error::missing_ranked_footprint()` names `(producer, root)`
 when a binding is missing. An authored root projection is inherited by
 all stages without an override. A producer naming a source must also
-register its own `stage_footprint`, even when the root has a projection.
+register its own `bind_stage_footprint`, even when the root has a projection.
 A sibling's override cannot satisfy a missing declaration.
 
 Bind a cheap, deterministic projection of one
@@ -1879,7 +1890,7 @@ binding can be as small as this.
 ```rust,ignore
 use worth_query_decl::Footprint;
 
-let builder = builder.footprint(Feature::BOUNDS, |bounds| {
+let builder = builder.bind_footprint(Feature::BOUNDS, 1, |bounds| {
     Footprint::SpatialBox3D { scope: None, min: bounds.min(), max: bounds.max() }
 });
 ```
@@ -1939,13 +1950,13 @@ offset, then return the resolved coordinate as an `i64`.
 pub struct Occupy;
 
 let builder = builder
-    .footprint(Booking::POSITION, |rank| Footprint::Keys(vec![rank]))
-    .stage_footprint::<Occupy>(1, |x| {
+    .bind_footprint(Booking::POSITION, 1, |rank| Footprint::Keys(vec![rank]))
+    .bind_stage_footprint::<Occupy>(1, |x| {
         Footprint::Interval { low: x, high: x + 1 }.into()
     });
 ```
 
-The first argument versions the projection. Register both producers as
+The version argument versions the projection. Register both producers as
 usual. The callback receives the declared source's output type. The
 source must be an open ranked output on this root, small enough to
 materialize inline. The source edge participates in cycle detection
@@ -1955,7 +1966,7 @@ For an independently authored child use `rank = Booking::POSITION`,
 `owner = Task::BOOKING` and `reads(Task::BOOKING, Booking::START)`. A projection on
 `Booking` covers the child. To refine it, add `footprint = ComputeBounds`
 where `ComputeBounds` produces one value per ranked booking. Register
-`stage_footprint::<Charge>(1, project)` for the child producer `Charge`.
+`bind_stage_footprint::<Charge>(1, project)` for the child producer `Charge`.
 WORTH tracks the parent's output and reprojects when it changes. A
 per-child output cannot supply a unique image for the whole root.
 
@@ -1974,7 +1985,7 @@ the authored roots a footprint that predicts this dependency to avoid
 a speculative read. For a shared base at rank zero, use
 
 ```rust,ignore
-let builder = builder.footprint(Revision::POSITION, |rank| {
+let builder = builder.bind_footprint(Revision::POSITION, 1, |rank| {
     if rank == 0 { Footprint::All } else { Footprint::Keys(vec![rank]) }
 });
 ```
@@ -2084,7 +2095,7 @@ demand for work and bytes must fit, even when a meter spent less than it
 requested. A discarded attempt cannot pay for its retry. Dropping an entry drops its credit.
 
 Return a domain refusal as data, such as `Ok(None)`. A budget or cancellation stop latches
-through the caller and leaves no answer. `home.diagnostics().shared_attempts::<Closed>()`
+through the caller and leaves no answer. `OpsHome::new(&home).diagnostics().shared_attempts::<Closed>()`
 counts executions and stopped executions, excluding hits. See
 [the ranked and grouped example](../crates/worth-query-host/tests/suite/shared_inputs.rs).
 
@@ -2350,12 +2361,23 @@ the WAL but its outcome is left to recovery.
 closure refusing with its own error lands nothing, and the error reaches the
 caller unchanged; a keyed run is not recorded, so a retry runs again.
 
-**Refusals.** `Error::kind()` returns a `RefusalKind`: `Authz`, `Protection`,
+**Refusals.** `Error` is an opaque 8-byte refusal type shared by
+`worth-query-host`, `worth-query-open`, and `worth-query-ops`.
+`Error::kind()` returns a `RefusalKind`: `Authz`, `Protection`,
 `Approval`, `Gate`, `Conflict`, `Stale`, `StalePlan`, `GraphLaw`, `NotFound`, `Validation`,
 `Unavailable` or `Internal`. It is the `kind` of the refusal's `Error::spec()`
 row, beside its code and HTTP status, set where the refusal is owned. Branch on
-it instead of matching the error's text or nested variants. For a `Gate`
-refusal, compare `error.gate()` with `Some(BranchGateDecl::of::<MyGate>().id())`.
+`Error::kind()`, `Error::category()`, `Error::code()`, and the typed accessors
+(`invariant()`, `formula()`, `gate()`, `not_found()`, `step_up_subject()`,
+`cursor_refusal()`, `withheld_field()`, `producer_refusal::<W>()`,
+`answer_refusal::<A>()`, `producer_defect()`, `producer_order()`,
+`reach_incomplete()`, `derived_field()`, `missing_ranked_footprint()`,
+`snapshot_stale_commit()`, `head_moved_branch()`, `interruption()`) instead of
+matching the error's text. For operator-only refusals (`backup_indeterminate()`,
+`speculative_cut()`, `revoked_later()`, `schedule_failures()`, `closed_effect()`,
+`foreign_home()`), import `worth_query_ops::OpsErrorExt`. For a `Gate`
+refusal, compare `error.gate().map(|g| g.gate())` with
+`Some(BranchGateDecl::of::<MyGate>().id())`.
 Use `error.spec().gate_reason` for a declared public rule tag. A
 row withheld from the reader and a row that never existed are both `NotFound`.
 
@@ -2638,7 +2660,7 @@ another edit. For the current head, use `session.open_blob(vault, Vault::DRAWING
 Both check disclosure at open time. An empty slot returns `None`. A reader
 keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
-`home.reclaim_within_budget(limits)?`. Durable memo entries have
+`OpsHome::new(&home).reclaim_within_budget(limits)?`. Durable memo entries have
 [their own retirement](memoization.md#retiring-durable-entries), which
 releases the blobs of their outputs. A running worker does both.
 
@@ -3208,7 +3230,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 - **Installed questions.** Declare `question = EntityRef<Item>` for a single
   subject or derive `WorthQuestion` and `WorthBinaryValue` on a type containing all
   operands. Add `#[worth(subject = item)]` to identify the subject through
-  the `item: EntityRef<Item>` field. Otherwise `about()` returns `None`. Register each implementation once with `builder.recipe::<W>(...)`.
+  the `item: EntityRef<Item>` field. Otherwise `about()` returns `None`. Register each implementation once with `builder.bind_recipe::<W>(...)`.
   Use `pin.with_job(|job| job.ask::<W>(&question))?` or `job.ask::<W>(&question)?`. To persist
   the answer use `home.memo_writer().persist_answer::<W>(job, &question)?`.
   Inside the recipe, use `confined.field`, `project`, queries and probes for
@@ -3217,9 +3239,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   See [installed questions](memoization.md#installed-questions) for
   validation, ordered work, stop handling and domain refusals.
 - **Measure producer work.** From the trusted home, sample
-  `home.diagnostics().question_stats::<W>(&pin, Some(&question))?` or use `None` for all
+  `OpsHome::new(&home).diagnostics().question_stats::<W>(&pin, Some(&question))?` or use `None` for all
   readings of a fresh producer under that disclosure posture and relation epoch. For required
-  producers use `home.diagnostics().settlement_stats::<W>(Some(subject.id()))?`
+  producers use `OpsHome::new(&home).diagnostics().settlement_stats::<W>(Some(subject.id()))?`
   or `None` for all subjects. This latter measurement covers this
   open home alone: an environment fork counts apart, from zero. Keep it
   private to operators.
@@ -3234,7 +3256,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   answer computed for one of them adds to neither, and shows as a replay in
   `attempts`. Verification does not contribute. Attribution visits
   matching spatial partitions while active. When finished call
-  `home.reset_producer_stats()?` to release selections and stop attribution.
+  `OpsHome::new(&home).reset_producer_stats()?` to release selections and stop attribution.
 - **Display one face at a time.** Keep one pin for the frame. For each
   face include its ID, scale and every other rendering option in the
   typed question and
@@ -3409,10 +3431,10 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       #[worth(answer)] pub value: Option<u64>,
   }
 
-  let (home, _) = Home::<Bank>::builder(media, config)
-      .recipe::<Price>(|reads, lot| {
+  let (home, _) = HomeBuilder::<Bank>::new(media, config)
+      .bind_recipe::<Price>(|reads, lot| {
           let size = reads.field(*lot, Property::SIZE)?.present()
-              .ok_or(Error::NotFound(lot.id()))?;
+              .ok_or_else(|| Error::not_found_entity(lot.id()))?;
           Ok(2 * size)
       })
       .open()?;
@@ -3461,13 +3483,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       #[worth(answer = person)] pub measured: Option<u64>,
   }
 
-  let (home, _) = Home::<Floor>::builder(media, config)
-      .recipe::<Inspect>(|reads, part| {
+  let (home, _) = HomeBuilder::<Floor>::new(media, config)
+      .bind_recipe::<Inspect>(|reads, part| {
           let size = reads.field(*part, Part::SIZE)?.present()
-              .ok_or(Error::NotFound(part.id()))?;
+              .ok_or_else(|| Error::not_found_entity(part.id()))?;
           Ok(size)
       })
-      .admit_answer::<Inspection>(|asked, measured, _parts, work| {
+      .bind_answer_check::<Inspection>(|asked, measured, _parts, work| {
           work.charge(1, ChargedBytes::new(0))?;
           if measured > asked {
               return Err(AnswerRejection::refused(Refused::TooLarge));
@@ -3965,8 +3987,8 @@ List them in `worth_program!` under `settled: [Near]` and
 `pair_producers: [FindNear]`, then give the home both callbacks:
 
 ```rust
-let (home, _) = Home::<Floor>::builder(media, config)
-    .produce_pairs_with_detail::<FindNear>(
+let (home, _) = HomeBuilder::<Floor>::new(media, config)
+    .bind_pair_producer::<FindNear>(
         |reads, left, right| {
             let mut load = 0;
             for part in [left, right] {
@@ -4719,7 +4741,7 @@ impl WorthJob for ExtractQuote {
 
 // Give the agent `Enter` and `Read` on `MAIN` and nothing more there;
 // its row rights come from scope or entity grants as usual.
-home.governance().protect(MAIN, BranchProtection::open().require_distinct_approver())?;
+OpsHome::new(&home).governance().protect(MAIN, BranchProtection::open().require_distinct_approver())?;
 
 let admitted = jobs.complete::<ExtractQuote>(token, &quote)?;
 let intake = admitted.intake.expect("a staged result names its intake");
@@ -4801,7 +4823,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   own. Its review shows them, so read the review before approving.
 - **Replies & outbound signing.** A quarantined or direct webhook reply
   immediately confirms the outbound effect it answers via
-  `Home::confirm_effect` right after its admission commit (leaving
+  `OpsHome::confirm_effect` right after its admission commit (leaving
   probes for crash recovery). Connectors sign hybrid webhook requests with the
   public `worth_jobs::sign_webhook_request` helper.
 
@@ -4816,6 +4838,7 @@ same destination and operation share a provider key within a Home.
 ```rust
 use worth_query_decl::WorthBinaryValue;
 use worth_query_decl::WorthEffect;
+use worth_query_ops::HomeWorkerBuilder;
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "orders.dispatch")]
@@ -4826,7 +4849,7 @@ impl WorthEffect for DispatchPo {
 }
 // worth_program! { pub struct Orders; … effects: [DispatchPo], … }
 
-let worker = home.worker()
+let worker = HomeWorkerBuilder::new(&home)
     .on_effect::<DispatchPo>(|send, po| provider_send(send, po))
     .on_reconcile::<DispatchPo>(|probe, po| provider_status(probe, po))
     .on_schedule::<ExpireQuotes>(|draft, occurrence| expire(draft, occurrence))
@@ -4857,16 +4880,18 @@ the thread is still alive. Give provider I/O a timeout because both
 Stop the worker before closing the Home. One worker at a time can supply
 additional schedule handlers. Its registrations expire when it stops.
 
-For process-local requests, import `Graph`, `Signal`, `AsyncPolicy`,
-`Batch`, `Command` and `Completion` from `worth_query_host`. A
-`Signal::request` supplies a completion token for each start. Use the
-durable ledger below for provider operations that must survive restart.
+For process-local deduplicated fetches (such as OIDC key refresh), use
+`worth_http::SingleFlight` (configured with `FlightPolicy`, `RetryPolicy`,
+`RetryLimit`, and `Backoff`, re-exported from both `worth_http` and `worth_sso`).
+Use the durable `OpsHome` effect ledger below for provider operations that must
+survive restart.
 
-- **Sending.** An `effect = external` action calls `draft.send_effect(intent)`.
+- **Sending.** An `effect = external` action calls `OpsDraftExt::send_effect` (or
+  `draft.send(&msg)` for typed declared effects).
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
-- **Driving delivery.** Implement `EffectDriver` and call
-  `home.drive_effects(&driver, 8)?` from a trusted worker. Eight
+- **Driving delivery.** Implement `worth_query_ops::EffectDriver` and call
+  `OpsHome::new(&home).drive_effects(&driver, 8)?` from a trusted worker. Eight
   is the total turn budget across sends and probes. Use `next_due()?`
   and the Home's due-work notification to wake the worker. Register the
   driver with `WorthNetDaemon::set_effect_driver` when serving over Net.
@@ -4911,8 +4936,8 @@ durable ledger below for provider operations that must survive restart.
   let report = check_provider(
       &bench,
       run, // new for each run if the provider remembers keys
-      |media, config| Ok(Home::<Planner>::builder(media, config)
-          .recipe::<TaskCount>(count_tasks).open()?.0),
+      |media, config| Ok(HomeBuilder::<Planner>::new(media, config)
+          .bind_recipe::<TaskCount>(count_tasks).open()?.0),
       |home, number| enqueue_notice(home, number),
   )?;
   assert!(report.conforms(), "{:?}", report.findings);
@@ -4932,21 +4957,21 @@ durable ledger below for provider operations that must survive restart.
   fresh question budget. An exhausted known-unsent operation needs a new
   authorized business decision.
 - **Emergency hold and forks.** Call
-  `home.set_effect_posture(EffectPosture::Inert)?` to stop new
+  `OpsHome::new(&home).set_effect_posture(EffectPosture::Inert)?` to stop new
   releases, renewals and probes. A hold cannot recall an earlier send.
   Restore up to 256 selected destinations with `Scoped`. With `Live`,
   the driver rotates through bounded pages across all destinations.
   Neither setting limits how many destinations sessions can enqueue.
   Ordinary branches share the Home ledger. To create a separate Home,
-  call `home.environment_fork(media, config)?` with fresh media, a
+  call `OpsHome::new(&home).environment_fork(media, config)?` with fresh media, a
   different Home id and the same program transition policy. A media
   fork starts with schedules paused and dispatch inert. A nested fork
   starts the same way. Use synthetic data. A distinct Home id prevents
   revealing copied sealed fields even with the original keys, but the
   copy still contains ordinary data and history.
-- **Same-Home previews.** `home.fork_environment(&session, "rollout")?`
+- **Same-Home previews.** `OpsHome::new(&home).fork_environment(&session, "rollout")?`
   captures the current head and returns a new branch ID. Switch with
-  `session.branches().switch(id)?` and inspect `session.branches().effect_posture()?`.
+  `session.branches().switch(id)?` and inspect `OpsSessionExt::branch_effect_posture(&session)?`.
   After a lost reply, check `session.branches().lookup("rollout")?` before
   retrying. These previews are permanently inert. A durable preview
   may enqueue held effects, but cannot dispatch, reveal secrets, change
@@ -4963,18 +4988,19 @@ durable ledger below for provider operations that must survive restart.
   backlog, including effects from each catch-up batch.
 
   ```rust
-  assert_eq!(preview.schedule_posture()?, SchedulePosture::Paused);
-  assert_eq!(preview.effect_posture()?, EffectPosture::Inert);
-  preview.set_schedule_posture(SchedulePosture::Running)?;
-  let fired = preview.tick_schedules(MAIN)?;
-  preview.set_schedule_posture(SchedulePosture::Paused)?;
+  let ops = OpsHome::new(&preview);
+  assert_eq!(ops.schedule_posture()?, SchedulePosture::Paused);
+  assert_eq!(ops.effect_posture()?, EffectPosture::Inert);
+  ops.set_schedule_posture(SchedulePosture::Running)?;
+  let fired = ops.tick_schedules(MAIN)?;
+  ops.set_schedule_posture(SchedulePosture::Paused)?;
   for firing in fired {
       for &id in firing.receipt.effects() {
-          let held = preview.effect(id)?;
+          let held = ops.effect(id)?;
           println!("held {id} for destination {}", held.intent().destination);
       }
   }
-  preview.checkpoint()?;
+  ops.checkpoint()?;
   preview.close()?;
   ```
 
@@ -4984,11 +5010,11 @@ durable ledger below for provider operations that must survive restart.
   occurrences per schedule per tick. Check `next_wake(MAIN)?` again for
   remaining work. Enabling a destination separately can release only the
   fork's own effects, even while timers are paused.
-- **Schedules.** `draft.schedule::<A>(name, Temporal::..)` defines a
-  schedule on `MAIN`. Other branches never fire schedules. `HomeBuilder::on_schedule::<A>(..)` registers what
-  it does. `home.tick_schedules(branch)` fires everything due by the home's
+- **Schedules.** `OpsDraftExt::schedule::<A>(draft, name, Temporal::..)` defines a
+  schedule on `MAIN`. Other branches never fire schedules. `HomeBuilder::bind_schedule::<A>(..)` registers what
+  it does. `OpsHome::new(&home).tick_schedules(branch)` fires everything due by the home's
   clock, each firing as its own commit made as the defining principal, and
-  `home.next_wake(branch)` says when to tick next. Nothing in the core
+  `OpsHome::new(&home).next_wake(branch)` says when to tick next. Nothing in the core
   sleeps. A handler reads with `draft.query(Q)`, which returns the rows the
   definer may see as they stood when the firing began, under the authority
   it began with, and writes in the same draft: a recurring task copies its
@@ -5048,15 +5074,16 @@ let release = builder.installed_release(deployment)?;
 let (home, _) = builder.open()?;
 let mut archive = BackupArchive::create(destination)?;
 let request = BackupRequest { attempt, deployment, limits };
-let receipt = home.backup(&mut archive, request)?;
+let receipt = OpsHome::new(&home).backup(&mut archive, request)?;
 let trusted_id = receipt.id.to_bytes();
 ```
 
 Save all 64 bytes of `trusted_id` outside the backup. The attempt locates
 the descriptor; its digest authenticates it against that external record.
-For `Error::BackupIndeterminate { id }`, retain that exact ID. A visible
-descriptor may not survive a crash. `archive.confirm_completion(*id, limits)`
-rechecks the entire copy and durably reinstalls the same descriptor under
+When a backup fails with `err.code() == "STORE_BACKUP_INDETERMINATE"`, a
+visible descriptor may not survive a crash. Retain the exact ID from your
+external record (or confirm the copy with `archive.confirm_completion(id, limits)`)
+which rechecks the entire copy and durably reinstalls the same descriptor under
 one lock. Repeat with the same ID if still indeterminate. If absent or
 conflicting, investigate and use a fresh attempt for a new copy. Never use
 `discover(attempt)` as the source of an expected digest.
@@ -5084,13 +5111,14 @@ durable custody record. Use a fresh 32-byte archive ID and attempt for each
 enrollment. Schedule bounded calls with one borrower per destination.
 
 ```rust
+let ops = OpsHome::new(&home);
 let plan = ArchivePlan {
     archive_id, request, hold_bytes_cap: 1 << 30, max_frames_per_range: 256,
 };
-let base = home.start_archive(&mut archive, plan)?;
+let base = ops.start_archive(&mut archive, plan)?;
 custody.save_base(base.id.to_bytes())?;
-home.activate_archive(&base)?;
-let status = home.archive_step(&mut archive, 128)?;
+ops.activate_archive(&base)?;
+let status = ops.archive_step(&mut archive, 128)?;
 if let Some(tip) = status.acknowledged {
     custody.save_tip(tip.to_bytes())?;
 }
@@ -5182,15 +5210,16 @@ selected from verified coverage.
 
 ```rust
 let point = coverage.at_lsn(operator_confirmed_lsn)?;
-let (child, report) = Home::<Bank>::directory(&incident_path, DirectoryMode::CreateOnly, incident_config)
-    .recovery_source(source_home, deployment)
+let (child, report) = HomeBuilder::<Bank>::directory(&incident_path, DirectoryMode::CreateOnly, incident_config)
+    .recovery_source(RecoveryOptions::new(source_home, deployment))
     .restore_through(coverage.select(point)?)?;
 assert_eq!(report.point(), point);
 child.close()?;
 ```
 
 If the archive withdraws access after the point, the restore publishes
-nothing and answers `Error::RevokedLater` with the inspection. Decide on
+nothing and answers a refusal whose `OpsErrorExt::revoked_later(&err)` returns
+the `PrefixReport` inspection. Decide on
 the builder, then select the point again.
 
 - `.later_authority(LaterAuthority::Apply)` publishes the point with those
@@ -5216,15 +5245,15 @@ reports applied frames, authority floor, MAIN, retained keyed receipts,
 effect states and excluded upload custody. A missing receipt, a pending
 effect, an in-flight claim and a completed effect have different meanings.
 Later provider history remains unknown. Never resend work based on a drill.
-`Error::SpeculativeCut` returns the refused point and identifies an active
+`OpsErrorExt::speculative_cut(&err)` returns the refused `RecoveryPoint` and identifies an active
 gesture or memory-only branch. Inspect it offline or explicitly choose
 another point.
 
 Reopen the checkpoint child independently of the source and archive.
 
 ```rust
-let child = Home::<Bank>::directory(&child_path, DirectoryMode::ExistingOnly, child_config)
-    .recovery_source(source_home, deployment)
+let child = HomeBuilder::<Bank>::directory(&child_path, DirectoryMode::ExistingOnly, child_config)
+    .recovery_source(RecoveryOptions::new(source_home, deployment))
     .open_isolated()?;
 let pin = child.inspect_branch(principal, MAIN)?;
 if let Some(commit) = pin.tag(7)? {

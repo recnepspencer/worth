@@ -102,7 +102,7 @@ impl<P: WorthProgram> ReviewCandidate<P> {
         let branches = reviewer.branches();
         let draft = match branches.resume_merge_review(source) {
             Ok(saved) => saved,
-            Err(error) if error.refusal_kind() == RefusalKind::Stale => None,
+            Err(error) if error.kind() == RefusalKind::Stale => None,
             Err(error) => return Err(error.into()),
         };
         let review = match draft {

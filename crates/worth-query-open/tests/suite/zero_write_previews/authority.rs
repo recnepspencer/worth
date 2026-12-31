@@ -129,7 +129,7 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
     };
     let missing = previewed(None);
     assert!(
-        matches!(missing, Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired),
+        matches!(missing, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "{missing:?}"
     );
     assert_eq!(previewed(Some(&once)).unwrap(), 2);
@@ -144,7 +144,7 @@ fn a_preview_demands_a_single_use_step_up_without_spending_it() {
         .unwrap();
     let spent = previewed(Some(&once));
     assert!(
-        matches!(spent, Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired),
+        matches!(spent, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "{spent:?}"
     );
 }

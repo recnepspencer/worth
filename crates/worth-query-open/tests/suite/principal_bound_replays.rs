@@ -39,7 +39,7 @@ fn register(home: &Home<Cad>, name: &str) -> EntityId {
 
 fn refused(result: Result<Receipt, Error>) {
     assert!(
-        matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{result:?}"
     );
 }

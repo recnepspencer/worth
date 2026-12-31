@@ -195,7 +195,7 @@ fn a_home_row_refusal_revoked_at_release_is_withheld() {
     let (_, editor, acme) = world(&race_clock());
     let gone = editor.home_row(acme).map(drop);
     assert!(
-        matches!(gone, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(gone, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
         "{gone:?}"
     );
     unavailable(at_release(

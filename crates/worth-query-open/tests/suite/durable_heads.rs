@@ -57,7 +57,7 @@ fn a_preview_reader_cannot_certify_a_gesture_even_after_cancellation() {
     assert!(preview.durable_shown().is_ok());
     assert!(matches!(
         preview.branches().is_speculative(branch),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
 }
 
 #[test]

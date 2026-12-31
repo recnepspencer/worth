@@ -90,7 +90,7 @@ fn a_principal_placed_out_of_sight_refuses_as_one_never_registered() {
     // A writer who sees the row is told it is placed already.
     let twice = organize(&ops, |w| w.in_scope(TEAM_B).place_principal(ceo, row()));
     assert!(
-        matches!(twice, Err(ref error) if !matches!(error, e if e.kind() == worth_query_host::ErrorKind::NotFound)),
+        matches!(twice, Err(ref error) if !matches!(error, e if e.category() == worth_query_host::ErrorKind::NotFound)),
         "{twice:?}"
     );
 }
@@ -117,10 +117,7 @@ fn a_manager_edge_on_a_fork_grants_approval_there_alone() {
         .edge::<Manages>(chart.ada, chart.bob)
         .unwrap());
     let refused = chart.approve(&on_main);
-    assert_eq!(
-        refused.map_err(|e| e.refusal_kind()),
-        Err(RefusalKind::Authz)
-    );
+    assert_eq!(refused.map_err(|e| e.kind()), Err(RefusalKind::Authz));
     chart.approve(&on_reorg).unwrap();
     assert!(
         on_reorg
@@ -132,13 +129,10 @@ fn a_manager_edge_on_a_fork_grants_approval_there_alone() {
     );
     assert!(matches!(
         on_main.pin().unwrap().view(chart.expense),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     chart.manages(reorg, false);
     let revoked = chart.approve(&on_reorg);
-    assert_eq!(
-        revoked.map_err(|e| e.refusal_kind()),
-        Err(RefusalKind::Authz)
-    );
+    assert_eq!(revoked.map_err(|e| e.kind()), Err(RefusalKind::Authz));
 }
 
 #[test]
@@ -175,7 +169,7 @@ fn deleting_a_placed_principal_keeps_its_standing_and_drops_its_edges() {
     organize(&chart.hr, |w| w.delete(chart.ada)).unwrap();
     let pin = chart.hr.pin().unwrap();
     assert!(
-        matches!(pin.view(chart.ada), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(pin.view(chart.ada), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     assert!(pin
         .neighbors_in::<Manages>(chart.bob, 8)
@@ -188,10 +182,7 @@ fn deleting_a_placed_principal_keeps_its_standing_and_drops_its_edges() {
     // Ada still acts as herself, holding only what her grants say.
     assert!(ada.pin().is_ok());
     let refused = chart.approve(&ada);
-    assert_eq!(
-        refused.map_err(|e| e.refusal_kind()),
-        Err(RefusalKind::Authz)
-    );
+    assert_eq!(refused.map_err(|e| e.kind()), Err(RefusalKind::Authz));
     // Placed again under the same id, her standing is the one she kept.
     let again = organize(&chart.hr, |w| {
         w.place_principal(chart.ada.id(), Employee { name: text("ada") })
@@ -221,7 +212,7 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
     chart.hr.undo(&chart.hr.branch_head().unwrap()).unwrap();
     let pin = chart.hr.pin().unwrap();
     assert!(
-        matches!(pin.view(carol_ref), Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(pin.view(carol_ref), Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
     );
     assert!(pin
         .neighbors_in::<Manages>(chart.bob, 8)

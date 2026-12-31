@@ -106,7 +106,7 @@ fn propose(seed: u64, trace: &mut Trace) {
         }
         Lapse::Revoked { .. } | Lapse::Expired { .. } => {
             assert!(
-                matches!(merged, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+                matches!(merged, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
                 "{merged:?}"
             );
             assert_eq!(

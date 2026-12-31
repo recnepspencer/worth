@@ -197,7 +197,7 @@ impl HomeConfig {
     }
 
     /// The secret every pagination cursor is authenticated with.
-    pub fn cursor_secret(&self) -> &[u8; 32] {
+    pub(crate) fn cursor_secret(&self) -> &[u8; 32] {
         &self.cursor_key.0
     }
 

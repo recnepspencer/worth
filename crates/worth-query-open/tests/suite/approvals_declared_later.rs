@@ -74,7 +74,7 @@ fn may_commit<P: WorthProgram>(home: &Home<P>, owner: EntityId) -> bool {
         None => assert!(may, "a door opened onto a closed branch"),
         Some(refused) => {
             assert!(!may, "refused what `can` allows: {refused}");
-            assert_eq!(refused.refusal_kind(), RefusalKind::Protection, "{refused}");
+            assert_eq!(refused.kind(), RefusalKind::Protection, "{refused}");
         }
     };
     decided(session.begin_gesture().and_then(|g| g.cancel()).err());

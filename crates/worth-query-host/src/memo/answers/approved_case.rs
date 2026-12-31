@@ -59,7 +59,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     /// }
     /// ```
     pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
-        CaseOutput::from_confined(row)
+        worth_query_runtime::case_output_from_confined(row)
     }
 }
 
@@ -89,7 +89,10 @@ fn current(
 ) -> Result<super::answer::Inspected, Error> {
     let found =
         super::answer::inspect(pinned, view, row, work)?.ok_or(Error::not_found_entity(row))?;
-    if !found.verdict.citable(found.asking.value.is_some()) {
+    if !found
+        .verdict
+        .citable(worth_query_runtime::asking_value(&found.asking).is_some())
+    {
         return Err(worth_relational::Error::StalePlan.into());
     }
     Ok(found)
@@ -128,7 +131,7 @@ impl<P> PinnedSnapshot<P> {
                     reads: &reads,
                 });
                 let case = produce(&confined, action.entity())?;
-                evaluated = Some(case.into_row().into_slots()?);
+                evaluated = Some(worth_query_runtime::case_output_into_row(case).into_slots()?);
                 // The slots stay typed here. Nothing keeps this answer.
                 Ok(Value::Bool(true))
             };
@@ -165,9 +168,7 @@ impl<P> PinnedSnapshot<P> {
             }
             // A decoded or previously issued citation grants no standing.
             let found = current(pinned, view, *row, &work)?;
-            let value = found
-                .asking
-                .value
+            let value = worth_query_runtime::asking_value(&found.asking)
                 .ok_or(worth_relational::Error::StalePlan)?;
             let (identity, until) = found.line.reference()?;
             ids.push(worth_id::derive(
@@ -176,7 +177,7 @@ impl<P> PinnedSnapshot<P> {
                     b"case-answer",
                     &identity,
                     value.as_bytes(),
-                    found.asking.family.as_bytes(),
+                    worth_query_runtime::asking_family(&found.asking).as_bytes(),
                 ],
             ));
             deadline = deadline.into_iter().chain(until).min();

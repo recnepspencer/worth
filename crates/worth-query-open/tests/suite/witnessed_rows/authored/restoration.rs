@@ -90,7 +90,7 @@ fn refused(new_part: bool, pick: bool, diverge: bool) {
         branches.merge_branch(source, None, None).map(|_| ())
     };
     assert!(
-        matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{result:?}"
     );
     assert_eq!(w.author.pin().unwrap().commit(), before);
@@ -207,7 +207,7 @@ fn after_landing(insert: bool, route: Return) {
         }
     };
     assert!(
-        matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{result:?}"
     );
     assert_eq!(w.pin().commit(), landed);
@@ -289,7 +289,7 @@ fn merge_retired(new_part: bool, undo: bool) {
         let result = branches.revert_commit(deletion);
         assert!(!w.pin().exists(row).unwrap());
         assert!(
-            matches!(result, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+            matches!(result, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
             "{result:?}"
         );
         assert_eq!(w.pin().commit(), landed.commit());

@@ -166,7 +166,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
         .and_then(Acted::executed)
         .err();
     assert!(
-        matches!(refused, Some(ref __e) if __e.kind() == worth_query_host::ErrorKind::NotFound)
+        matches!(refused, Some(ref __e) if __e.category() == worth_query_host::ErrorKind::NotFound)
     );
     assert!(worth_query_ops::OpsHome::new(ledger)
         .due_effects(8)

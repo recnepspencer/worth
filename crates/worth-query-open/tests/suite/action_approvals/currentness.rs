@@ -71,12 +71,9 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
         .govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"one")))
         .unwrap();
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::OutOfReach);
-    assert_eq!(
-        r.release(None).unwrap_err().refusal_kind(),
-        RefusalKind::Approval
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::Approval);
     let denied = r.qa[0].approve(&r.plan).map(|vote| vote.outcome());
-    assert_eq!(denied.unwrap_err().refusal_kind(), RefusalKind::NotFound);
+    assert_eq!(denied.unwrap_err().kind(), RefusalKind::NotFound);
 }
 
 #[test]
@@ -95,10 +92,7 @@ fn a_concurrent_edit_of_another_subject_field_invalidates_the_attempt() {
         w.set(r.eco, Eco::RELEASED, input.revision)
     });
     assert!(matches!(outcome, Err(ref __e) if __e.code() == "REL_HEAD_MOVED"));
-    assert_eq!(
-        r.release(None).unwrap_err().refusal_kind(),
-        RefusalKind::StalePlan
-    );
+    assert_eq!(r.release(None).unwrap_err().kind(), RefusalKind::StalePlan);
     assert_eq!(calls, 1);
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
 }
@@ -124,7 +118,7 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
         clock.advance(Duration::from_secs(10)).unwrap();
         w.set(r.eco, Eco::RELEASED, input.revision)
     });
-    assert_eq!(result.unwrap_err().refusal_kind(), RefusalKind::Approval);
+    assert_eq!(result.unwrap_err().kind(), RefusalKind::Approval);
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::LacksAbility);
     assert_eq!(r.author.pin().unwrap().view(r.eco).unwrap().released, 0);
     r.approve(2);
@@ -180,7 +174,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
             .approve(plan)
             .map(|vote| vote.outcome())
             .unwrap_err()
-            .refusal_kind()
+            .kind()
     };
     assert_eq!(denied(), RefusalKind::Approval);
     let subject = worth_query_decl::EntityRef::<Restricted>::new(plan.subject()).unwrap();

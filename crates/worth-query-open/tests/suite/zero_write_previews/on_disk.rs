@@ -193,7 +193,7 @@ fn a_write_refusing_after_staging_edits_and_a_drawing_leaves_every_file_unchange
             })
         });
         assert!(
-            matches!(refused, ref e if e.kind() == worth_query_host::ErrorKind::NotFound),
+            matches!(refused, ref e if e.category() == worth_query_host::ErrorKind::NotFound),
             "{refused:?}"
         );
         assert_eq!(session.pin().unwrap().view(base).unwrap().size, 100);

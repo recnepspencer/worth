@@ -43,7 +43,7 @@ fn adopting_a_value_the_parent_already_holds_still_needs_its_write_right() {
         let adopted = gesture.adopt();
         if revoked {
             assert!(
-                matches!(adopted, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+                matches!(adopted, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
                 "{adopted:?}"
             );
             assert_eq!(session.pin().unwrap().commit(), head);

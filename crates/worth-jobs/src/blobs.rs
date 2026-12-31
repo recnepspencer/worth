@@ -190,9 +190,7 @@ impl<P: JobProgram> JobHost<P> {
             OpsHome::new(self.home())
                 .open_effect_input(token.effect(), index, token.agent(), token.purpose())
                 .map_err(|error| {
-                    if error.code() == "REL_LEASE_CHANGED"
-                        || error.refusal_kind() == RefusalKind::Authz
-                    {
+                    if error.code() == "REL_LEASE_CHANGED" || error.kind() == RefusalKind::Authz {
                         Error::LeaseRefused
                     } else {
                         Error::Home(error)

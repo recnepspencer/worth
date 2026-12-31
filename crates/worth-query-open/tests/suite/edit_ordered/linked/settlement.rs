@@ -192,7 +192,7 @@ fn caught_probe_refusal_fences_a_competing_phantom_and_discards_structural_write
                 },
             );
             match refused {
-                Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound => {
+                Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound => {
                     answers.push(false)
                 }
                 Ok(()) => answers.push(true),

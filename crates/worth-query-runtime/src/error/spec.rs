@@ -63,7 +63,19 @@ pub(super) fn error_kind(error: &Error) -> ErrorKind {
             },
             RefusalKind::Internal => ErrorKind::Internal,
         },
-        ErrorInner::Authz(_) => ErrorKind::Unauthorized,
+        ErrorInner::Authz(_) => match error.spec().kind {
+            RefusalKind::Gate => ErrorKind::Gate,
+            RefusalKind::Authz | RefusalKind::Protection | RefusalKind::Approval => {
+                ErrorKind::Unauthorized
+            }
+            RefusalKind::NotFound => ErrorKind::NotFound,
+            RefusalKind::Conflict | RefusalKind::Stale | RefusalKind::StalePlan => {
+                ErrorKind::Conflict
+            }
+            RefusalKind::GraphLaw | RefusalKind::Validation => ErrorKind::Invalid,
+            RefusalKind::Unavailable => ErrorKind::Unavailable,
+            RefusalKind::Internal => ErrorKind::Internal,
+        },
         ErrorInner::Store(_) => match error.spec().kind {
             RefusalKind::NotFound => ErrorKind::NotFound,
             RefusalKind::Conflict | RefusalKind::Stale | RefusalKind::StalePlan => {

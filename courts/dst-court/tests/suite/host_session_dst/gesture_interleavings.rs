@@ -372,7 +372,9 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
         let attempt = a.act(Run::fresh(a.principal(), Change {}), |w, _| {
             w.set(row, Ledger::AMOUNT, value)
         });
-        assert!(matches!(attempt, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+        assert!(
+            matches!(attempt, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound)
+        );
     }
     (values, events)
 }

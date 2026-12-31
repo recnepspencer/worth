@@ -297,7 +297,7 @@ fn first_embedded_deadline_closes_the_plan_before_its_row_expires() {
         Some(ReadinessReason::CaseExpired)
     );
     assert_eq!(
-        r.land(None).unwrap_err().refusal_kind(),
+        r.land(None).unwrap_err().kind(),
         worth_query_host::RefusalKind::StalePlan
     );
     assert!(!r.owner.pin().unwrap().row(r.row).unwrap().released);

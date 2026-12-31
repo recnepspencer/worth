@@ -102,7 +102,7 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
         .act(Run::fresh(bolt, Invoice { part: bolt }), |_, _| Ok(()))
         .map(|_| ());
     assert!(
-        matches!(missing, Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired),
+        matches!(missing, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "{missing:?}"
     );
     let once = proof(7, &editor, bolt);
@@ -118,7 +118,7 @@ fn a_protected_action_spends_its_proof_in_its_own_commit() {
     invoice(&once).unwrap();
     let replayed = invoice(&once);
     assert!(
-        matches!(replayed, Err(ref e) if e.kind() == worth_query_host::ErrorKind::StepUpRequired),
+        matches!(replayed, Err(ref e) if e.category() == worth_query_host::ErrorKind::StepUpRequired),
         "{replayed:?}"
     );
 }
@@ -184,13 +184,13 @@ fn a_branch_named_by_a_branch_rule_is_protected_from_its_creation() {
         .and_then(Acted::executed)
         .map(|_| ());
     assert!(
-        matches!(direct, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(direct, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{direct:?}"
     );
     editor.branches().switch(worth_query_host::MAIN).unwrap();
     let deleted = editor.branches().delete("release/1.0");
     assert!(
-        matches!(deleted, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(deleted, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{deleted:?}"
     );
     let scratch = editor.branches().create("scratch").unwrap();

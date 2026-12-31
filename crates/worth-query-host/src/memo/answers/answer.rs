@@ -71,16 +71,16 @@ pub(crate) struct Observation {
 
 impl Observation {
     pub(crate) fn encode(&self, line: &AnswerLine, view: &ReadView) -> Result<Vec<Value>, Error> {
-        Asking {
-            branch: view.branch(),
-            asker: view.audience().principal(),
-            basis: line.evidence_stamp(),
-            until: line.deadline(),
-            value: self.value.clone(),
-            question: self.question.0.clone(),
-            family: RawBytes::from_array(&[]),
-            evidence: self.reads.evidence(&self.witnesses)?,
-        }
+        worth_query_runtime::asking_new(
+            (
+                view.branch(),
+                view.audience().principal(),
+                line.evidence_stamp(),
+            ),
+            (line.deadline(), self.value.clone()),
+            (self.question.0.clone(), RawBytes::from_array(&[])),
+            self.reads.evidence(&self.witnesses)?,
+        )
         .encode()
     }
 }
@@ -103,7 +103,8 @@ pub(crate) struct Inspected {
 impl Inspected {
     /// Whether the question still stands and waits for its value.
     pub(crate) fn is_open(&self) -> bool {
-        self.verdict == StandingVerdict::Current && self.asking.value.is_none()
+        self.verdict == StandingVerdict::Current
+            && worth_query_runtime::asking_value(&self.asking).is_none()
     }
 }
 
@@ -123,7 +124,11 @@ pub(crate) fn inspect(
     };
     let asking = Asking::decode(payload, family)?;
     let program = &pinned.core.program;
-    let Some(metadata) = worth_query_runtime::stored_metadata(program, &asking.evidence, None)?
+    let Some(metadata) = worth_query_runtime::stored_metadata(
+        program,
+        worth_query_runtime::asking_evidence(&asking),
+        None,
+    )?
     else {
         return Ok(None);
     };
@@ -135,8 +140,11 @@ pub(crate) fn inspect(
     let mut line = view.resume_answer_line(
         (row, layout.aspect_of(1)?),
         reads.clone(),
-        (asking.branch, CommitId::from_bytes(asking.basis)),
-        asking.until,
+        (
+            worth_query_runtime::asking_branch(&asking),
+            CommitId::from_bytes(worth_query_runtime::asking_basis(&asking)),
+        ),
+        worth_query_runtime::asking_until(&asking),
     );
     let verdict = inspect_onward(pinned, view, &mut line, work)?;
     Ok(
@@ -234,8 +242,10 @@ pub(crate) fn install_families(core: &Arc<crate::home::Core>) -> Result<(), Erro
                 })?;
                 Ok(found.map(|answer| worth_relational::FamilyOwner {
                     standing: answer.verdict,
-                    supplied: answer.asking.value.is_some(),
-                    directory_empty: answer.asking.family.as_bytes().is_empty(),
+                    supplied: worth_query_runtime::asking_value(&answer.asking).is_some(),
+                    directory_empty: worth_query_runtime::asking_family(&answer.asking)
+                        .as_bytes()
+                        .is_empty(),
                 }))
             },
         ))?;

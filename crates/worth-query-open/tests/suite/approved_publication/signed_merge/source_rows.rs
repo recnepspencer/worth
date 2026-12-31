@@ -44,7 +44,7 @@ fn rows_created_on_the_source_are_signed_and_released_in_one_commit() {
     for row in [part, material] {
         assert!(matches!(
             r.actor.pin().unwrap().row(row),
-            Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+            Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
     }
     let Status::Published(receipt) = r.actor.publish_signed_merge(stage).unwrap() else {
         panic!("no receipt")
@@ -95,7 +95,7 @@ fn a_source_that_moves_after_staging_releases_none_of_its_rows() {
     assert!(matches!(r.status(&p), Status::Unused));
     assert!(matches!(
         r.actor.pin().unwrap().row(part),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound));
 }
 
 #[test]

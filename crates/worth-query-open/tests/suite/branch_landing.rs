@@ -149,7 +149,7 @@ fn rename(session: &Session<Depot>, bin: EntityRef<Bin>, name: &str) {
 
 fn refused(outcome: Result<LandingOutcome<Depot>, Error>) {
     assert!(
-        matches!(outcome, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(outcome, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{outcome:?}"
     );
 }

@@ -65,7 +65,7 @@ fn an_aspect_record_is_exclusive_with_its_group_and_disclosed_like_its_row() {
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
     let hidden = stranger.pin().unwrap().aspect::<Released>(bolt).map(|_| ());
     assert!(
-        matches!(hidden, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(hidden, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
         "{hidden:?}"
     );
 }
@@ -123,7 +123,7 @@ fn a_keyed_home_record_is_shared_by_every_branch_and_never_rewinds() {
         })
         .and_then(Acted::executed);
     assert!(
-        matches!(written, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+        matches!(written, Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized),
         "{written:?}"
     );
     editor
@@ -169,7 +169,7 @@ fn a_home_entity_lives_while_a_branch_row_references_it() {
         .unwrap();
     let gone = editor.home_row(acme).map(|_| ());
     assert!(
-        matches!(gone, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound),
+        matches!(gone, Err(ref e) if e.category() == worth_query_host::ErrorKind::NotFound),
         "{gone:?}"
     );
     let gesture = editor.begin_gesture().unwrap();

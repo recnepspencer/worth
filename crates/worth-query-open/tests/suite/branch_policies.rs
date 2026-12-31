@@ -238,7 +238,7 @@ fn a_gate_refuses_a_commit_unless_its_bypass_holder_lands_it_on_the_record() {
         "{refused:?}"
     );
     let refusal = refused.map(drop).unwrap_err();
-    assert_eq!(refusal.refusal_kind(), RefusalKind::Gate);
+    assert_eq!(refusal.kind(), RefusalKind::Gate);
     assert_eq!(refusal.gate().map(|g| g.gate()), Some(PRICED.id()));
     stock(&carol, "loss leader", -1).unwrap();
     let log = carol.commit_log(None, 1).unwrap();
@@ -264,7 +264,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let mut resolutions = review.clone();
     assert!(matches!(
         resolutions.choose(&review.field_conflicts()[0], Side::Source),
-        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized));
     assert_eq!(
         resolutions.clone().refresh().unwrap().0.digest(),
         review.digest()
@@ -282,7 +282,7 @@ fn a_price_cut_waits_for_a_resolution_by_a_holder_of_the_pricing_ability() {
     let request = resolved;
     let refused = alice.branches().land(request.clone(), None);
     assert_eq!(
-        refused.unwrap_err().refusal_kind(),
+        refused.unwrap_err().kind(),
         worth_query_host::RefusalKind::Stale
     );
     let outcome = carol.branches().land(request, None).unwrap();
@@ -339,7 +339,7 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
         r.choose(&r.field_conflicts()[0], RevertSide::RestoreBefore)
     };
     assert!(
-        matches!(resolve(), Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized)
+        matches!(resolve(), Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized)
     );
     let give = || {
         grant(

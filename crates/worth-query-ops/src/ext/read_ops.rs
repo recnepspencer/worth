@@ -3,7 +3,7 @@
 
 use worth_authz::DisclosedOptional;
 use worth_home::{PrefixReport, ReleaseFence};
-use worth_id::{EntityId, HomeId};
+use worth_id::{BranchId, EntityId, HomeId};
 use worth_query_decl::{
     lowering::FieldId, lowering::ObservedChannelDecl, Declares, Entity, EntityRef, FieldRef,
     FieldType, Observed, Producer, WorthAction, WorthAnswer, WorthEntity, WorthObservedChannel,
@@ -12,8 +12,8 @@ use worth_query_decl::{
 use worth_query_host::{Acted, Draft, Error, Home, PinnedSnapshot, Session, SnapshotRead};
 use worth_query_runtime::{
     error_closed_effect, error_foreign_home, error_is_store_outside_coverage, error_revoked_later,
-    error_schedule_failures, FieldRevision, PlatformRecordGrant, ProducerStats, ReplicaRow,
-    RuntimeHome, RuntimeSession, RuntimeSessionSupply, RuntimeSnapshot,
+    error_schedule_failures, error_speculative_cut, FieldRevision, PlatformRecordGrant,
+    ProducerStats, ReplicaRow, RuntimeHome, RuntimeSession, RuntimeSessionSupply, RuntimeSnapshot,
 };
 use worth_relational::{CausalBudget, DerivedCauseTree, FieldMerge, ImpactReport};
 use worth_value::{Timestamp, Value};
@@ -307,6 +307,7 @@ pub trait OpsErrorExt {
     fn revoked_later(&self) -> Option<&PrefixReport>;
     fn is_outside_coverage(&self) -> bool;
     fn schedule_failures(&self) -> Option<&[(EntityId, Error)]>;
+    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)>;
 }
 
 impl OpsErrorExt for Error {
@@ -328,6 +329,10 @@ impl OpsErrorExt for Error {
 
     fn schedule_failures(&self) -> Option<&[(EntityId, Error)]> {
         error_schedule_failures(self)
+    }
+
+    fn speculative_cut(&self) -> Option<(&worth_store::RecoveryPoint, Option<BranchId>)> {
+        error_speculative_cut(self)
     }
 }
 
