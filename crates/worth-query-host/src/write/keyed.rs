@@ -17,9 +17,9 @@ use super::act::{withheld, Write};
 use super::action::ActionRun;
 use super::preview::Staging;
 use super::Acted;
-use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
 use crate::Error;
+use worth_query_runtime::IdempotencyUnknownReason;
 
 /// An idempotency key: windowed by the instant its caller first issued
 /// the request, or unbounded.
@@ -187,7 +187,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
                 }
                 Landed::Staged(preview) => {
                     let (Some(staging), Some(view)) = (staging.as_mut(), basis.as_ref()) else {
-                        return Err(Error::ReleaseUnavailable.into());
+                        return Err(Error::release_unavailable().into());
                     };
                     let settled = (staging.settle)(action, answer, *preview, view);
                     return settled.map_err(Refused::Caller);
@@ -203,7 +203,10 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
             KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
             KeyedOutcome::IdempotencyUnknown => {
                 let reason = IdempotencyUnknownReason::RetentionExpired;
-                return Err(Error::IdempotencyUnknown { reason }.into());
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::IdempotencyUnknown { reason },
+                )
+                .into());
             }
         };
         Ok(acted.into())

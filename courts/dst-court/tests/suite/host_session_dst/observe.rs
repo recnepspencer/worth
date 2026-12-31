@@ -301,10 +301,13 @@ fn read_only_surfaces(
         .dock
         .refresh(&world.alice)
         .map_err(|error| error.to_string())?;
-    world.home.reconciliation_status().map_err(e)?;
-    world.home.effect_posture().map_err(e)?;
-    world
-        .home
+    worth_query_ops::OpsHome::new(&world.home)
+        .reconciliation_status()
+        .map_err(e)?;
+    worth_query_ops::OpsHome::new(&world.home)
+        .effect_posture()
+        .map_err(e)?;
+    worth_query_ops::OpsHome::new(&world.home)
         .governance()
         .protection(worth_query_host::MAIN)
         .map_err(e)?;

@@ -5,9 +5,13 @@ use worth_query_decl::{
     Ability, BranchProtection, EntityId, EntityRef, Label, Rights, ScopeKey, Timestamp,
 };
 use worth_query_host::{
-    CursorKey, Error, ExecutionBudget, ExecutionProfile, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, Run, SnapshotRead, MAIN,
+    ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, SnapshotRead, MAIN,
 };
+use worth_query_open::{
+    CursorKey, ExecutionProfile, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk,
+    RamMedia,
+};
+use worth_query_ops::{HomeWorker, OpsHome};
 
 use std::{
     io::{Read, Write},
@@ -18,7 +22,7 @@ use std::{
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_jobs::{JobAuthority, JobHost, JobOptions, JobStatus, ReadPin};
 use worth_query_decl::encode_column;
-use worth_query_host::{KmsScope, LocalKmsProvider, Standing};
+use worth_query_host::{KmsScope, Standing};
 use worth_sso::{
     FederatedRevocationCache, HybridSigningKey, MasterKey, SecretBinding, SecretEnvelope,
     SsoAuthenticator,
@@ -243,7 +247,8 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
         })?;
     }
     let (second, id) = request_var(&jobs, &s, scenario, options(staged), VarMode::Staged)?;
-    h.governance()
+    OpsHome::new(&h)
+        .governance()
         .protect(MAIN, BranchProtection::open().require_distinct_approver())?;
     worker.drain_due()?;
     // Lose the first delivery. Custody must reissue on its own clock.
@@ -348,7 +353,7 @@ fn close_signed_period(
     let key = RunKey::unbounded([5; 32]);
     assert!(matches!(
         s.act_reviewed::<RecordRiskSignoff, _>(head, key, signoff.id(), None, |_| Ok(())),
-        Err(Error::Unsupported { .. })
+        Err(ref err) if err.code() == "HOST_UNSUPPORTED"
     ));
     sign(s, head, key, signoff)?.executed()?;
     assert!(matches!(
@@ -388,7 +393,7 @@ fn close_signed_period(
             AccountingPeriod::NAME,
             Label::new("amended")?
         )),
-        Err(Error::Frozen { .. })
+        Err(ref err) if err.code() == "REL_FROZEN"
     ));
     Ok(())
 }
@@ -409,7 +414,7 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
         ),
         ..Default::default()
     });
-    let (h, _) = install(Home::<FundProgram>::builder(
+    let (h, _) = install(HomeBuilder::<FundProgram>::new(
         RamMedia::new(&RamDisk::new()),
         config,
     ))
@@ -436,7 +441,7 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
 pub(super) struct Custody {
     pub(super) jobs: JobHost<FundProgram>,
     pub(super) server: WorthHttpServer<FundProgram>,
-    pub(super) worker: worth_query_host::HomeWorker<'static, FundProgram>,
+    pub(super) worker: HomeWorker<'static, FundProgram>,
     pub(super) frames: std::sync::mpsc::Receiver<Vec<u8>>,
 }
 impl Custody {

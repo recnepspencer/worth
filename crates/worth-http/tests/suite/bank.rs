@@ -10,10 +10,8 @@ use worth_query_decl::{
     Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate, WorthQuery,
     WorthRelation,
 };
-use worth_query_host::{
-    CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock, Pace,
-    RamDisk, RamMedia, Run, Session, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Grouped, Home, HomeId, Live, Pace, Run, Session, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -192,7 +190,9 @@ pub fn world(
         CursorKey::new([3; 32]),
     )
     .birth_key(crate::suite::paired_key()?);
-    let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+            .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {
@@ -247,12 +247,7 @@ pub fn world(
         },
     )?;
     routes.action::<Update, Json>("/refuse", |_, _| {
-        Err(worth_query_host::Error::DerivedField {
-            row: "hidden",
-            field: "hidden",
-            cause: worth_query_decl::lowering::FormulaCause::Overflow,
-        }
-        .into())
+        Err(worth_query_host::Error::invariant_violation("hidden", "hidden").into())
     })?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
     Ok(World {

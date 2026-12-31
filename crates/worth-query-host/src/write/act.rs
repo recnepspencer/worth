@@ -110,7 +110,7 @@ fn fresh<P, A, R, E: From<Error>>(
                     ..
                 }) = staged.take()
                 else {
-                    return Err(Error::ReleaseUnavailable.into());
+                    return Err(Error::release_unavailable().into());
                 };
                 if !Arc::ptr_eq(&origin, core) || owner != actor {
                     return Err(Error::from(worth_relational::Error::ForeignView).into());
@@ -159,10 +159,12 @@ fn fresh<P, A, R, E: From<Error>>(
             }
         };
     }
-    Err(Error::Contended {
-        attempts: DEFAULT_RACE_RETRY_LIMIT,
-    }
-    .into())
+    Err(
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Contended {
+            attempts: DEFAULT_RACE_RETRY_LIMIT,
+        })
+        .into(),
+    )
 }
 
 /// What an action's run answered once released, or [`Acted::Withheld`]

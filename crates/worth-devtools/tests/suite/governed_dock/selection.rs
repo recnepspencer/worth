@@ -27,16 +27,17 @@ fn selecting_an_existing_branch_wakes_a_parked_dock_without_an_edit(
 #[test]
 fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::error::Error>> {
     use worth_query_decl::{Ability, Rights, Timestamp};
-    use worth_query_host::{
-        CursorKey, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, MAIN,
-    };
+    use worth_query_host::{Grant, GrantTarget, MAIN};
+    use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
     let config = HomeConfig::new(
         super::super::fixture::HOME,
         clock.clone(),
         CursorKey::new([7; 32]),
     );
-    let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?.0;
+    let home = worth_query_open::HomeBuilder::<Desk>::new(RamMedia::new(&RamDisk::new()), config)
+        .open()?
+        .0;
     let editor = owner(&home);
     insert_in(&editor, PUBLIC, "private history", task("record", 3));
     let target = GrantTarget::Branch(MAIN);
@@ -61,7 +62,12 @@ fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::
     clock.advance(std::time::Duration::from_micros(10))?;
     assert!(dock.refresh(&viewer).is_err());
     assert!(dock.model().view.is_none());
-    assert_eq!(home.census()?.live_subscriptions, 0);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&home)
+            .census()?
+            .live_subscriptions,
+        0
+    );
     assert!(!dock.render_html().contains("private history"));
     Ok(())
 }

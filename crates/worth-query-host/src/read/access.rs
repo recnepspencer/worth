@@ -13,7 +13,8 @@ use worth_relational::{EntityName, NameSelection, ResolvedName};
 use super::PinnedSnapshot;
 use crate::disclose::{self, disclose_rows, record_slots, DisclosedEntity};
 use crate::query::{self, Cursor, QueryCall, QueryPage, Ranked, Window};
-use crate::{Error, LeaseState, Stop};
+use crate::{Error, Interruption};
+use worth_relational::LeaseState;
 
 impl<P> PinnedSnapshot<P> {
     /// The current Home lease of a subject visible at MAIN's head.
@@ -71,11 +72,11 @@ impl crate::read::PinnedCore {
     }
 
     pub(super) fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_row(id)?.ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(crate) fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
-        self.get_view(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_view(id)?.ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(crate) fn get_view<E: WorthEntity>(
@@ -116,7 +117,7 @@ impl crate::read::PinnedCore {
         let pinned = self.pinned()?;
         pinned.read(|view| {
             if !view.exists(entity.id())? {
-                return Err(Error::NotFound(entity.id()));
+                return Err(Error::not_found_entity(entity.id()));
             }
             let aspect = pinned.core.lowered.aspect(R::ROW_NAME)?;
             Ok(view
@@ -134,7 +135,9 @@ impl crate::read::PinnedCore {
             .core
             .lowered
             .group_table(&std::any::TypeId::of::<C>())
-            .ok_or(Error::Undeclared { name: C::NAME })?;
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name: C::NAME },
+            ))?;
         pinned.read(|view| {
             view.component_of(table, member.id())?
                 .map(|(owner, label)| {
@@ -155,7 +158,7 @@ impl crate::read::PinnedCore {
             let subject =
                 if let Some((subject_type, key)) = &group {
                     if !view.exists(id)? {
-                        return Err(Error::NotFound(id));
+                        return Err(Error::not_found_entity(id));
                     }
                     let table = *pinned.core.lowered.group_table(subject_type).ok_or(
                         Error::unsupported(W::PRODUCER.name(), "unregistered group subject"),
@@ -185,8 +188,19 @@ impl crate::read::PinnedCore {
     ) -> Result<CheckVerdict, Error> {
         match result {
             Ok(verdict) => Ok(CheckVerdict::from_disclosed(verdict.as_ref())),
-            Err(Error::Withheld { .. }) => Ok(CheckVerdict::NotRun),
-            Err(error) if matches!(error.interruption(), Some(Stop::Execution(_))) => {
+            Err(ref error) if error.withheld_field().is_some() => Ok(CheckVerdict::NotRun),
+            Err(error)
+                if matches!(
+                    error.interruption(),
+                    Some(
+                        Interruption::Cancelled
+                            | Interruption::TimedOut
+                            | Interruption::BudgetExceeded
+                            | Interruption::NestedBudgetExceeded
+                            | Interruption::WorkerPanicked
+                    )
+                ) =>
+            {
                 Ok(CheckVerdict::Stopped)
             }
             Err(error) => Err(error),
@@ -270,14 +284,16 @@ pub(super) fn read_output(
         ));
     }
     if !view.exists(entity)? {
-        return Err(Error::NotFound(entity));
+        return Err(Error::not_found_entity(entity));
     }
     let Some(row) = view.get(entity, aspect)? else {
         return Ok(None);
     };
     match row.field(0) {
         Some(DisclosedField::Value(value)) => Ok(Some(value.clone())),
-        Some(_) => Err(Error::Withheld { field: name }),
+        Some(_) => Err(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Withheld { field: name },
+        )),
         None => Ok(None),
     }
 }

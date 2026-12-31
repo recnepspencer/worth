@@ -25,7 +25,7 @@ impl crate::write::DraftCore<'_> {
         subject: EntityId,
     ) -> Result<C, Error> {
         if !self.tx.allows_on_branch(Ability::Enter)? || !self.tx.permits(Ability::Read, subject)? {
-            return Err(Error::NotFound(subject));
+            return Err(Error::not_found_entity(subject));
         }
         self.tx.require(Ability::Read, subject);
         self.view.exists(subject)?;
@@ -37,7 +37,7 @@ impl crate::write::DraftCore<'_> {
         {
             ObservedValue::Fresh { value, .. } => Ok(value),
             ObservedValue::Stale { .. } | ObservedValue::Absent => {
-                Err(Error::ObservationUnavailable)
+                Err(Error::observation_unavailable())
             }
         }
     }

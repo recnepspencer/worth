@@ -6,8 +6,9 @@ use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, GroupRef, Label, NameStanding, Reduced};
 use worth_query_host::{
-    CancellationSource, Error, Home, LandingOutcome, PinnedSnapshot, Run, SnapshotRead, Standing,
+    CancellationSource, Home, LandingOutcome, PinnedSnapshot, Run, SnapshotRead, Standing,
 };
+use worth_query_ops::OpsHome;
 
 fn consolidate(s: &User, m: &Market, t: EntityRef<Trade>) -> Result {
     let original = lot_name(s, 7)?;
@@ -64,7 +65,8 @@ fn what_if(h: &Home<FundProgram>, s: &User, t: EntityRef<Trade>) -> Result {
     let gesture = stage_trade(&desk, t, 4200)?;
     let ask = |pin: PinnedSnapshot<FundProgram>| -> Result<u64> {
         let count = || {
-            h.diagnostics()
+            OpsHome::new(h)
+                .diagnostics()
                 .question_stats::<Blotter>(&pin, None)
                 .map(|x| x.settlement.executions)
         };
@@ -132,9 +134,9 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
         return Err("missing VaR".into());
     };
     super::value_at_risk::reference_losses(4000, 10_000, current.value())?;
-    let before = home.blob_reads();
+    let before = OpsHome::new(&home).blob_reads();
     let part = pin.part::<VarScenarioSliceRow>(run, (10, 299))?;
-    assert_eq!(home.blob_reads() - before, 1);
+    assert_eq!(OpsHome::new(&home).blob_reads() - before, 1);
     assert_eq!(
         (part.path_count, part.question, part.quantile_bucket),
         (34, current.value().question, 299)
@@ -195,7 +197,7 @@ fn reviewed_risk_survives_next_month_trades_and_freezes_the_period() -> Result {
             PeriodNote::TEXT,
             Label::new("changed")?
         )),
-        Err(Error::Frozen { .. })
+        Err(ref err) if err.code() == "REL_FROZEN"
     ));
     assert_eq!(desk.pin()?.row(note)?.text.as_str(), "reconciled");
     what_if(&home, &desk, t)

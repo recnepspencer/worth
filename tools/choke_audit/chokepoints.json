@@ -4,760 +4,2305 @@
     {
       "id": "foreign-meter",
       "workspace": true,
-      "match": {"kind": "reference", "names": ["of_meter", "unit_ceiling", "byte_ceiling"], "except_paths": [["worth_query_host", "Work", "byte_ceiling"]]},
+      "match": {
+        "kind": "reference",
+        "names": [
+          "of_meter",
+          "unit_ceiling",
+          "byte_ceiling"
+        ],
+        "except_paths": [
+          [
+            "worth_query_host",
+            "Work",
+            "byte_ceiling"
+          ]
+        ]
+      },
       "allow": [
-        {"dir": "crates/worth-exec/tests"},
-        {"file": "crates/worth-home/tests/suite/lent_work.rs", "fn": "meter"},
-        {"file": "crates/worth-query-host/tests/suite/shared_inputs.rs", "fn": "metered"},
-        {"file": "crates/worth-query-host/tests/suite/ordered_demands/sibling_answers.rs", "fn": "a_shared_loan_declined_without_spending_still_needs_its_question_to_fit"}
+        {
+          "dir": "crates/worth-exec/tests"
+        },
+        {
+          "file": "crates/worth-home/tests/suite/lent_work.rs",
+          "fn": "meter"
+        },
+        {
+          "file": "crates/worth-query-open/tests/suite/shared_inputs.rs",
+          "fn": "metered"
+        },
+        {
+          "file": "crates/worth-query-open/tests/suite/ordered_demands/sibling_answers.rs",
+          "fn": "a_shared_loan_declined_without_spending_still_needs_its_question_to_fit"
+        }
       ],
       "why": "only the foreign meter adapter may read a loan balance or construct a reading. Phase 20 supplies that adapter"
     },
     {
       "id": "retired-export-doors",
-      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-net"],
-      "match": {"kind": "ident", "names": ["durable_lsn", "read_durable_range", "replica_transfer"]},
+      "crates": [
+        "worth-store",
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-net",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "durable_lsn",
+          "read_durable_range",
+          "replica_transfer"
+        ]
+      },
       "allow": [],
       "why": "export requires a shown, manifest-covered range and source-issued cursor"
     },
     {
       "id": "store-wal-progress",
-      "crates": ["worth-store"],
-      "match": {"kind": "ident", "names": ["drive", "synced_through"]},
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "drive",
+          "synced_through"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-store/src/store/admission.rs", "fn": "Store::assign"},
-        {"file": "crates/worth-store/src/store.rs", "fn": "Store::complete"},
-        {"file": "crates/worth-store/src/store.rs", "fn": "Store::sync_through"},
-        {"file": "crates/worth-store/src/manifest.rs", "fn": "OpenManifest::cover"},
-        {"dir": "crates/worth-store/src/wal"},
-        {"dir": "crates/worth-store/src/cluster"}
+        {
+          "file": "crates/worth-store/src/store/admission.rs",
+          "fn": "Store::assign"
+        },
+        {
+          "file": "crates/worth-store/src/store.rs",
+          "fn": "Store::complete"
+        },
+        {
+          "file": "crates/worth-store/src/store.rs",
+          "fn": "Store::sync_through"
+        },
+        {
+          "file": "crates/worth-store/src/manifest.rs",
+          "fn": "OpenManifest::cover"
+        },
+        {
+          "dir": "crates/worth-store/src/wal"
+        },
+        {
+          "dir": "crates/worth-store/src/cluster"
+        }
       ],
       "why": "only publication and WAL owners may drive or sample device progress"
     },
     {
       "id": "archive-maintenance",
-      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
-      "match": {"kind": "ident", "names": ["cover_archive_tail", "cover_held_tail"]},
+      "crates": [
+        "worth-store",
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "cover_archive_tail",
+          "cover_held_tail"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-store/src/store.rs"},
-        {"file": "crates/worth-home/src/archive.rs"},
-        {"file": "crates/worth-home/src/close.rs", "fn": "Home::close"},
-        {"file": "crates/worth-home/src/publish/cut/batch.rs", "fn": "Batch::flush_inner"}
+        {
+          "file": "crates/worth-store/src/store.rs"
+        },
+        {
+          "file": "crates/worth-home/src/archive.rs"
+        },
+        {
+          "file": "crates/worth-home/src/close.rs",
+          "fn": "Home::close"
+        },
+        {
+          "file": "crates/worth-home/src/publish/cut/batch.rs",
+          "fn": "Batch::flush_inner"
+        }
       ],
       "why": "only explicit maintenance, close and reservation refusal can request coverage of a held tail"
     },
     {
       "id": "store-wal-loan",
-      "crates": ["worth-store"],
-      "match": {"kind": "ident", "names": ["loan"]},
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "loan"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-store/src/store/cursor.rs"},
-        {"file": "crates/worth-store/src/wal/group_commit/cursor.rs"},
-        {"file": "crates/worth-store/src/cluster/log.rs"}
+        {
+          "file": "crates/worth-store/src/store/cursor.rs"
+        },
+        {
+          "file": "crates/worth-store/src/wal/group_commit/cursor.rs"
+        },
+        {
+          "file": "crates/worth-store/src/cluster/log.rs"
+        }
       ],
       "why": "only the covered reader may borrow standalone WAL extents"
     },
     {
       "id": "shown-export-limit",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
-      "match": {"kind": "ident", "names": ["covered_range", "try_covered_range"]},
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "covered_range",
+          "try_covered_range"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-home/src/backup.rs", "fn": "Home::shown_range"},
-        {"file": "crates/worth-home/src/backup.rs", "fn": "Home::available_range"}
+        {
+          "file": "crates/worth-home/src/backup.rs",
+          "fn": "Home::shown_range"
+        },
+        {
+          "file": "crates/worth-home/src/backup.rs",
+          "fn": "Home::available_range"
+        }
       ],
       "why": "no export can supply a peer limit or the assigned end in place of the shown prefix"
     },
     {
       "id": "store-export-frames",
-      "crates": ["worth-store"],
-      "match": {"kind": "ident", "names": ["original_frames"]},
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "original_frames"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-store/src/store/cursor.rs"},
-        {"file": "crates/worth-store/src/archive/range.rs", "fn": "BackupArchive::prepare"},
-        {"file": "crates/worth-store/src/archive/tail.rs", "fn": "BackupArchive::check_tail"},
-        {"file": "crates/worth-store/src/replica/transfer.rs", "fn": "CoveredRange::next_extension"}
+        {
+          "file": "crates/worth-store/src/store/cursor.rs"
+        },
+        {
+          "file": "crates/worth-store/src/archive/range.rs",
+          "fn": "BackupArchive::prepare"
+        },
+        {
+          "file": "crates/worth-store/src/archive/tail.rs",
+          "fn": "BackupArchive::check_tail"
+        },
+        {
+          "file": "crates/worth-store/src/replica/transfer.rs",
+          "fn": "CoveredRange::next_extension"
+        }
       ],
       "why": "original WAL bytes stay behind the checked range loan"
     },
     {
       "id": "authority-wall",
-      "match": {"kind": "method", "names": ["wall"]},
+      "match": {
+        "kind": "method",
+        "names": [
+          "wall"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-home/src/clock.rs", "fn": "AuthorityClock::sample"},
-        {"file": "crates/worth-query-host/src/config/mod.rs", "fn": "HomeConfig::effect_retry"}
+        {
+          "file": "crates/worth-home/src/clock.rs",
+          "fn": "AuthorityClock::sample"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/config/mod.rs",
+          "fn": "HomeConfig::effect_retry"
+        }
       ],
       "why": "only the authority clock and pre-open configuration read wall time; a replica latches its admissions on its own authority clock"
     },
     {
       "id": "authority-wall-qualified",
-      "match": {"kind": "path", "paths": [["Clock", "wall"]]},
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "Clock",
+            "wall"
+          ]
+        ]
+      },
       "allow": [],
       "why": "qualified wall reads bypass the authority clock"
     },
     {
       "id": "exec-worker-creation",
-      "match": {"kind": "path", "paths": [["thread", "spawn"], ["thread", "scope"], ["thread", "Builder"]],
-                "crate_paths": ["rayon"]},
-      "allow": [{"crate": "worth-exec"}, {"file": "crates/worth-http/src/worker.rs", "fn": "Worker::new"}],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "thread",
+            "spawn"
+          ],
+          [
+            "thread",
+            "scope"
+          ],
+          [
+            "thread",
+            "Builder"
+          ]
+        ],
+        "crate_paths": [
+          "rayon"
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-exec"
+        },
+        {
+          "file": "crates/worth-http/src/worker.rs",
+          "fn": "Worker::new"
+        }
+      ],
       "why": "starts or imports parallel work outside worth-exec; use Work so nested calls share the request's worker lease"
     },
     {
       "id": "relational-effect-dispatch",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "method", "names": ["dispatch", "reconcile"]},
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "dispatch",
+          "reconcile"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-home/src/publish/driving.rs", "fn": "AdmittedDriver::run"},
-        {"file": "crates/worth-home/src/merging/landing.rs", "fn": "Home::merge_with"},
-        {"file": "crates/worth-home/src/transition.rs", "fn": "Home::with_program_transition"},
-        {"file": "crates/worth-home/src/reconcile.rs", "fn": "Home::reconcile_branch"},
-        {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::between"},
-        {"file": "crates/worth-relational/src/git/counter.rs", "fn": "SharedCounters::weigh_replay"}
+        {
+          "file": "crates/worth-home/src/publish/driving.rs",
+          "fn": "AdmittedDriver::run"
+        },
+        {
+          "file": "crates/worth-home/src/merging/landing.rs",
+          "fn": "Home::merge_with"
+        },
+        {
+          "file": "crates/worth-home/src/transition.rs",
+          "fn": "Home::with_program_transition"
+        },
+        {
+          "file": "crates/worth-home/src/reconcile.rs",
+          "fn": "Home::reconcile_branch"
+        },
+        {
+          "file": "crates/worth-relational/src/git/counter.rs",
+          "fn": "SharedCounters::between"
+        },
+        {
+          "file": "crates/worth-relational/src/git/counter.rs",
+          "fn": "SharedCounters::weigh_replay"
+        }
       ],
       "why": "calls the provider outside durable single-use admission"
     },
     {
       "id": "exec-thread-import",
-      "match": {"kind": "use", "path": ["thread"]},
-      "allow": [{"crate": "worth-exec"}],
+      "match": {
+        "kind": "use",
+        "path": [
+          "thread"
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-exec"
+        }
+      ],
       "why": "imports the thread module outside worth-exec; use the ordered operations on Work"
     },
     {
       "id": "exec-root-issuers",
-      "match": {"kind": "reference", "names": ["issue_root_work", "uncancellable_token", "unbounded_budget"]},
+      "match": {
+        "kind": "reference",
+        "names": [
+          "issue_root_work",
+          "uncancellable_token",
+          "unbounded_budget"
+        ]
+      },
       "allow": [
-        {"crate": "worth-exec"},
-        {"file": "crates/worth-query-host/src/compute/mod.rs"},
-        {"file": "crates/worth-query-host/src/config/mod.rs"},
-        {"file": "crates/worth-query-host/src/live/admitted.rs"},
-        {"file": "crates/worth-query-host/src/query/mod.rs"},
-        {"file": "crates/worth-query-host/src/write/ordered.rs"},
-        {"file": "crates/worth-relational/src/commit/seal.rs"},
-        {"file": "crates/worth-relational/src/commit/tx/open.rs"},
-        {"file": "crates/worth-relational/src/constraints/scoped.rs"},
-        {"file": "crates/worth-relational/src/view/causal.rs"},
-        {"file": "crates/worth-signal/src/edge/mod.rs"}
+        {
+          "crate": "worth-exec"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/config/mod.rs"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/core/mod.rs"
+        },
+        {
+          "file": "crates/worth-query-ops/src/ext/read_ops.rs"
+        },
+        {
+          "file": "crates/worth-query-host/src/live/admitted.rs"
+        },
+        {
+          "file": "crates/worth-query-host/src/query/mod.rs"
+        },
+        {
+          "file": "crates/worth-query-host/src/write/ordered.rs"
+        },
+        {
+          "file": "crates/worth-relational/src/commit/seal.rs"
+        },
+        {
+          "file": "crates/worth-relational/src/commit/tx/open.rs"
+        },
+        {
+          "file": "crates/worth-relational/src/constraints/scoped.rs"
+        },
+        {
+          "file": "crates/worth-relational/src/view/causal.rs"
+        },
+        {
+          "file": "crates/worth-signal/src/edge/mod.rs"
+        }
       ],
       "why": "issues root work, a never-cancelled token or an unbounded budget outside the platform owners that bound a request; a caller spends under the `&Work` the managed job or live read hands it, within a bounded budget, and the host re-exports none of these doors"
     },
     {
       "id": "exec-pool-owner",
-      "match": {"kind": "reference", "names": ["ExecPool"]},
-      "allow": [{"crate": "worth-exec"}],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "ExecPool"
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-exec"
+        }
+      ],
       "why": "names the unmetered worker pool outside worth-exec; a caller's parallel work runs under the Work a platform owner issued, never a pool the host re-exports"
     },
     {
       "id": "action-approval-spend",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "ident", "names": ["spend_approval", "spend_action_approval", "record_branch_action"]},
-      "allow": [{"file": "crates/worth-query-host/src/write/action.rs", "fn": "ActionRun::seal"}],
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "spend_approval",
+          "spend_action_approval",
+          "record_branch_action"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-query-host/src/write/action.rs",
+          "fn": "ActionRun::seal"
+        }
+      ],
       "why": "spends an action approval outside the transaction fence shared by fresh and keyed runs"
     },
     {
       "id": "http-authenticated-dispatch",
-      "crates": ["worth-http"],
-      "match": {"kind": "method", "names": ["session"]},
+      "crates": [
+        "worth-http"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "session"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-http/src/server.rs", "fn": "WorthHttpServer::open_session"}
+        {
+          "file": "crates/worth-http/src/server.rs",
+          "fn": "WorthHttpServer::open_session"
+        }
       ],
       "why": "opens a session without an authenticated Caller"
     },
     {
       "id": "net-handshake-handoff",
-      "crates": ["worth-net"],
-      "match": {"kind": "method", "names": ["dangerous_into_kernel_connection", "dangerous_extract_secrets"]},
-      "allow": [{"file": "crates/worth-net/src/tls/parked.rs", "fn": "Channel::establish"}],
+      "crates": [
+        "worth-net"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "dangerous_into_kernel_connection",
+          "dangerous_extract_secrets"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-net/src/tls/parked.rs",
+          "fn": "Channel::establish"
+        }
+      ],
       "why": "only the authenticated TLS state transition may transfer record state"
     },
     {
       "id": "net-session-path",
-      "crates": ["worth-net"],
-      "match": {"kind": "method", "names": ["open_session"]},
-      "allow": [{"file": "crates/worth-net/src/server/peer.rs", "fn": "Peer::subscribe"}],
+      "crates": [
+        "worth-net"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "open_session"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-net/src/server/peer.rs",
+          "fn": "Peer::subscribe"
+        }
+      ],
       "why": "only an authenticated subscription may request a session"
     },
     {
       "id": "net-authenticated-dispatch",
-      "crates": ["worth-net"],
-      "match": {"kind": "method", "names": ["session"]},
-      "allow": [{"file": "crates/worth-net/src/server.rs", "fn": "Service::open_session"}],
+      "crates": [
+        "worth-net"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "session"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-net/src/server.rs",
+          "fn": "Service::open_session"
+        }
+      ],
       "why": "only a verified client certificate with active standing may open a session"
     },
     {
       "id": "http-dispatch-path",
-      "crates": ["worth-http"],
-      "match": {"kind": "method", "names": ["open_session"]},
+      "crates": [
+        "worth-http"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "open_session"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-http/src/connection/http.rs", "fn": "ParkedConn::dispatch"},
-        {"file": "crates/worth-http/src/connection/mod.rs", "fn": "ParkedConn::command"}
+        {
+          "file": "crates/worth-http/src/connection/http.rs",
+          "fn": "ParkedConn::dispatch"
+        },
+        {
+          "file": "crates/worth-http/src/connection/mod.rs",
+          "fn": "ParkedConn::command"
+        }
       ],
       "why": "opens a session outside authenticated dispatch. Only an active directory lookup issues a Caller"
     },
     {
       "id": "http-transport-admission",
-      "crates": ["worth-http"],
-      "match": {"kind": "path", "call": true, "paths": [["ParkedConn", "new"]]},
-      "allow": [{"file": "crates/worth-http/src/reactor.rs", "fn": "Reactor::admit"}],
+      "crates": [
+        "worth-http"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "ParkedConn",
+            "new"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-http/src/reactor.rs",
+          "fn": "Reactor::admit"
+        }
+      ],
       "why": "creates a connection outside the shared connection and drain fence"
     },
     {
       "id": "http-no-registration",
-      "crates": ["worth-http","worth-net"],
-      "match": {"kind": "method", "names": ["register_principal"]},
+      "crates": [
+        "worth-http",
+        "worth-net"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "register_principal"
+        ]
+      },
       "allow": [],
       "why": "registration would reactivate a suspended caller"
     },
     {
       "id": "store-raw-media-mutation",
-      "crates": ["worth-store"],
-      "match": {"kind": "method", "receivers": ["inner"],
-                "names": ["write_at", "append", "sync", "sync_namespace", "atomic_replace", "truncate", "remove"]},
-      "allow": [{"file": "crates/worth-store/src/media/fused.rs"},
-                {"file": "crates/worth-store/src/media/scratch.rs"}],
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "method",
+        "receivers": [
+          "inner"
+        ],
+        "names": [
+          "write_at",
+          "append",
+          "sync",
+          "sync_namespace",
+          "atomic_replace",
+          "truncate",
+          "remove"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-store/src/media/fused.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/scratch.rs"
+        }
+      ],
       "why": "mutates the raw media handle outside `FusedMedia`; every write, sync, replace and remove goes through the fused handle so the first device failure poisons all later durability claims"
     },
     {
       "id": "store-fuse-at-birth",
-      "crates": ["worth-store"],
-      "match": {"kind": "path", "call": true, "paths": [["FusedMedia", "new"]]},
-      "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::recovered"}],
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "FusedMedia",
+            "new"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-store/src/store.rs",
+          "fn": "Store::recovered"
+        }
+      ],
       "why": "wraps media in a `FusedMedia` outside `Store::recovered`; the store fuses its media exactly once, where it opens"
     },
     {
       "id": "store-snapshot-at-birth",
-      "crates": ["worth-store"],
-      "match": {"kind": "path", "call": true, "paths": [["FusedMedia", "snapshot"]]},
-      "allow": [{"file": "crates/worth-store/src/store/snapshot.rs", "fn": "Store::capture"}],
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "FusedMedia",
+            "snapshot"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-store/src/store/snapshot.rs",
+          "fn": "Store::capture"
+        }
+      ],
       "why": "only standalone snapshot capture may construct a read-only fused handle without a writer lease"
     },
     {
       "id": "store-subsystem-media-handles",
-      "crates": ["worth-store"],
-      "match": {"kind": "path", "call": true,
-                "paths": [["WalLog", "open"], ["PagedNodeStore", "open"], ["BlobStore", "scan"]]},
-      "allow": [{"file": "crates/worth-store/src/store.rs", "fn": "Store::assemble"}],
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "WalLog",
+            "open"
+          ],
+          [
+            "PagedNodeStore",
+            "open"
+          ],
+          [
+            "BlobStore",
+            "scan"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-store/src/store.rs",
+          "fn": "Store::assemble"
+        }
+      ],
       "why": "opens a media-holding subsystem outside `Store::assemble`; the WAL, page store and blob store receive only the fused handle supplied at open"
     },
     {
       "id": "store-os-files",
-      "crates": ["worth-store"],
-      "match": {"kind": "ident", "names": ["fs", "File", "OpenOptions"]},
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "fs",
+          "File",
+          "OpenOptions"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-store/src/media/fs_media.rs"},
-        {"file": "crates/worth-store/src/media/fs_media/opening.rs"},
-        {"file": "crates/worth-store/src/media/fs_media/readers.rs"},
-        {"file": "crates/worth-store/src/media/fs_media/windows_namespace.rs"},
-        {"file": "crates/worth-store/src/media/fs_media/windows_namespace/dos_path.rs"},
-        {"file": "crates/worth-store/src/media/append_handles.rs"},
-        {"file": "crates/worth-store/src/media/os_synchronization.rs"},
-        {"file": "crates/worth-store/src/media/os_synchronization_windows.rs"}
+        {
+          "file": "crates/worth-store/src/media/fs_media.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/fs_media/opening.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/fs_media/readers.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/fs_media/windows_namespace.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/fs_media/windows_namespace/dos_path.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/append_handles.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/os_synchronization.rs"
+        },
+        {
+          "file": "crates/worth-store/src/media/os_synchronization_windows.rs"
+        }
       ],
       "why": "touches the OS file system outside the media devices; storage bytes reach a device only through the `Media` seam"
     },
     {
       "id": "store-os-file-writes",
-      "crates": ["worth-store"],
-      "match": {"kind": "method", "names": ["write_all", "sync_all", "sync_data", "set_len"]},
-      "allow": [{"dir": "crates/worth-store/src/media"}],
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "write_all",
+          "sync_all",
+          "sync_data",
+          "set_len"
+        ]
+      },
+      "allow": [
+        {
+          "dir": "crates/worth-store/src/media"
+        }
+      ],
       "why": "writes or flushes an OS file outside the media devices; storage bytes reach a device only through the `Media` seam"
     },
     {
       "id": "store-full-sync-gate",
-      "crates": ["worth-store"],
-      "match": {"kind": "path", "paths": [["SyncStrength", "Full"]]},
-      "allow": [{"dir": "crates/worth-store/src/media"}],
+      "crates": [
+        "worth-store"
+      ],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "SyncStrength",
+            "Full"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "dir": "crates/worth-store/src/media"
+        }
+      ],
       "why": "asks for a full sync outside the media module; every durability point outside it calls `sync_full`, which refuses a sync that reaches less than power-loss durability"
     },
     {
       "id": "sha2-derivation-owner",
-      "match": {"kind": "ident", "names": ["sha2"]},
+      "match": {
+        "kind": "ident",
+        "names": [
+          "sha2"
+        ]
+      },
       "allow": [
-        {"dir": "crates/worth-id/src"},
-        {"dir": "crates/worth-store/src/blob"}
+        {
+          "dir": "crates/worth-id/src"
+        },
+        {
+          "dir": "crates/worth-store/src/blob"
+        }
       ],
       "why": "hashes with `sha2` outside `worth-id` and the plain content digests of blob bytes; every other digest is a `worth_id::Derivation` in one `Domain`, so no two kinds of digest collide and no label is spelled twice"
     },
     {
       "id": "media-devices",
-      "match": {"kind": "trait_impl", "trait": "Media"},
+      "match": {
+        "kind": "trait_impl",
+        "trait": "Media"
+      },
       "allow": [
-        {"dir": "crates/worth-store/src/media"},
-        {"file": "crates/worth-devtools/src/store/overlay.rs"}
+        {
+          "dir": "crates/worth-store/src/media"
+        },
+        {
+          "file": "crates/worth-devtools/src/store/overlay.rs"
+        }
       ],
       "why": "implements the `Media` seam outside the store's media module and the devtools overlay; a new device is a media-module decision"
     },
     {
       "id": "host-batch-disclosure",
-      "match": {"kind": "ident", "names": ["fields_many", "ordered_fields", "scan_fields"]},
+      "match": {
+        "kind": "ident",
+        "names": [
+          "fields_many",
+          "ordered_fields",
+          "scan_fields"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-relational/src/view/fields.rs"},
-        {"file": "crates/worth-query-host/src/disclose/entity.rs"}
+        {
+          "file": "crates/worth-relational/src/view/fields.rs"
+        },
+        {
+          "file": "crates/worth-query-host/src/disclose/entity.rs"
+        }
       ],
       "why": "batch disclosure belongs to the pinned read path in disclose"
     },
     {
       "id": "host-probe-disclosure",
-      "match": {"kind": "ident", "names": ["probe_fields", "stab_fields", "spatial_fields"]},
+      "match": {
+        "kind": "ident",
+        "names": [
+          "probe_fields",
+          "stab_fields",
+          "spatial_fields"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-relational/src/view/probe.rs"},
-        {"file": "crates/worth-relational/src/view/query.rs"},
-        {"file": "crates/worth-query-host/src/disclose/probe.rs"}
+        {
+          "file": "crates/worth-relational/src/view/probe.rs"
+        },
+        {
+          "file": "crates/worth-relational/src/view/query.rs"
+        },
+        {
+          "file": "crates/worth-query-host/src/disclose/probe.rs"
+        }
       ],
       "why": "projected probes belong to the pinned read path in disclose"
     },
     {
       "id": "host-history-movements",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "method", "names": ["undo_keeping", "redo"]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "undo_keeping",
+          "redo"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-query-host/src/history/mod.rs", "fn": "undo"},
-        {"file": "crates/worth-query-host/src/history/redo.rs", "fn": "RedoOffer::publish"}
+        {
+          "file": "crates/worth-query-host/src/history/mod.rs",
+          "fn": "undo"
+        },
+        {
+          "file": "crates/worth-query-host/src/history/redo.rs",
+          "fn": "RedoOffer::publish"
+        }
       ],
       "why": "only the history module may publish a fenced Home undo or redo"
     },
     {
       "id": "host-qualified-history-movements",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "path", "paths": [["Home", "undo_keeping"], ["Home", "redo"]]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "Home",
+            "undo_keeping"
+          ],
+          [
+            "Home",
+            "redo"
+          ]
+        ]
+      },
       "allow": [],
       "why": "qualified Home calls bypass history offers and movement receipts"
     },
     {
       "id": "host-spine-read-door",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "method",
+        "receivers": [
+          "rel"
+        ],
+        "names": [
+          "view",
+          "posture"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-query-host/src/home/fenced.rs", "fn": "Core::decide"},
-        {"file": "crates/worth-query-host/src/home/fenced.rs", "fn": "Core::posture"}
+        {
+          "file": "crates/worth-query-runtime/src/core/fenced.rs",
+          "fn": "Core::decide"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/core/fenced.rs",
+          "fn": "Core::posture"
+        }
       ],
       "why": "reads a spine view or posture outside `Core::decide` (behind `Core::open_view`) and `Core::posture`; take the view and the posture it was disclosed under from the one read door"
     },
     {
       "id": "host-field-history",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from", "edge_diff_from"]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "why_changed",
+          "why_merged",
+          "diff_from",
+          "edge_diff_from"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-query-host/src/disclose/revision.rs", "fn": "Pinned::revisions"},
-        {"file": "crates/worth-query-host/src/home/pinned/comparison.rs", "fn": "Pinned::field_merge"},
-        {"file": "crates/worth-query-host/src/home/pinned/comparison.rs", "fn": "Pinned::snapshot_diff"},
-        {"file": "crates/worth-query-host/src/home/pinned/comparison.rs", "fn": "Pinned::snapshot_edge_diff"}
+        {
+          "file": "crates/worth-query-runtime/src/core/pinned/revision.rs",
+          "fn": "Pinned::revisions"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/core/pinned/comparison.rs",
+          "fn": "Pinned::field_merge"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/core/pinned/comparison.rs",
+          "fn": "Pinned::snapshot_diff"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/core/pinned/comparison.rs",
+          "fn": "Pinned::snapshot_edge_diff"
+        }
       ],
       "why": "reads field history or a snapshot diff outside Pinned, which fences each snapshot before reading"
     },
     {
       "id": "host-qualified-field-history",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "path", "paths": [["ReadView", "why_changed"], ["ReadView", "why_merged"], ["ReadView", "diff_from"], ["ReadView", "edge_diff_from"]]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "ReadView",
+            "why_changed"
+          ],
+          [
+            "ReadView",
+            "why_merged"
+          ],
+          [
+            "ReadView",
+            "diff_from"
+          ],
+          [
+            "ReadView",
+            "edge_diff_from"
+          ]
+        ]
+      },
       "allow": [],
       "why": "bypasses the pinned history methods through a qualified ReadView call"
     },
     {
       "id": "live-cursor-drain",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "method", "receivers": ["cursor"], "names": ["poll"]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "method",
+        "receivers": [
+          "cursor"
+        ],
+        "names": [
+          "poll"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-query-host/src/live/changes.rs", "fn": "Changes::poll"},
-        {"file": "crates/worth-query-host/src/live/display.rs", "fn": "LiveDisplay::withdrawn"},
-        {"file": "crates/worth-query-host/src/live/page.rs", "fn": "Live::drive"},
-        {"file": "crates/worth-query-host/src/live/record.rs", "fn": "RecordWatch::changed"},
-        {"file": "crates/worth-query-host/src/live/relation_fold.rs", "fn": "LiveFold::poll"}
+        {
+          "file": "crates/worth-query-host/src/live/changes.rs",
+          "fn": "Changes::poll"
+        },
+        {
+          "file": "crates/worth-query-host/src/live/display.rs",
+          "fn": "LiveDisplay::withdrawn"
+        },
+        {
+          "file": "crates/worth-query-host/src/live/page.rs",
+          "fn": "Live::drive"
+        },
+        {
+          "file": "crates/worth-query-host/src/seams/mod.rs",
+          "fn": "Session::runtime_watch_record"
+        },
+        {
+          "file": "crates/worth-query-host/src/live/relation_fold.rs",
+          "fn": "LiveFold::poll"
+        }
       ],
       "why": "drains a live cursor outside the five readers that settle its debt; a new reader must call `LiveCursor::delivered` once it told what the cursor owed, and never before"
     },
     {
       "id": "live-cursor-drain-qualified",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "path", "paths": [["LiveCursor", "poll"]]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "LiveCursor",
+            "poll"
+          ]
+        ]
+      },
       "allow": [],
       "why": "drains a live cursor through a qualified call, past the rule that confines its five readers"
     },
     {
       "id": "host-spine-write-doors",
-      "crates": ["worth-query-host", "worth-query-settle"],
-      "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"]},
+      "crates": [
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "method",
+        "receivers": [
+          "rel"
+        ],
+        "names": [
+          "begin"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_tx"},
-        {"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_home_tx"}
+        {
+          "file": "crates/worth-query-runtime/src/core/mod.rs",
+          "fn": "Core::open_tx"
+        },
+        {
+          "file": "crates/worth-query-runtime/src/core/mod.rs",
+          "fn": "Core::open_home_tx"
+        }
       ],
       "why": "opens a spine transaction outside the two write doors; an authenticated write takes `Core::open_tx`, a home-plane change bound to no principal takes `Core::open_home_tx`"
     },
     {
       "id": "authz-disclosed-field-construction",
-      "match": {"kind": "construct", "type": "DisclosedField",
-                "variants": ["Value", "Withheld", "Redacted", "Revealable"]},
-      "allow": [{"crate": "worth-authz"}],
+      "match": {
+        "kind": "construct",
+        "type": "DisclosedField",
+        "variants": [
+          "Value",
+          "Withheld",
+          "Redacted",
+          "Revealable"
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-authz"
+        }
+      ],
       "why": "builds a `DisclosedField` outside worth-authz; take it from the one disclosure (`RowDisclosure`, `DisclosedOptional::into_field`) and only match on it here"
     },
     {
       "id": "relational-commit-pipeline",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "path", "call": true, "paths": [["seal"], ["admit_prepared"]]},
-      "allow": [{"file": "crates/worth-relational/src/commit/mod.rs", "fn": "Prepared::seal_tx"},
-                {"file": "crates/worth-relational/src/view/tx_view.rs", "fn": "Prepared::admit_on_root"}],
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "seal"
+          ],
+          [
+            "admit_prepared"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-relational/src/commit/mod.rs",
+          "fn": "Prepared::seal_tx"
+        },
+        {
+          "file": "crates/worth-relational/src/view/tx_view.rs",
+          "fn": "Prepared::admit_on_root"
+        }
+      ],
       "why": "seals or admits a transaction outside the closed submission path; every commit runs the full stage pipeline (edits, expectations, effect posture, derived settling, fence) through the one commit door"
     },
     {
       "id": "effect-ledger-codec",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": ["decode_effect", "encode_effect"]},
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "decode_effect",
+          "encode_effect"
+        ]
+      },
       "allow": [
-        {"dir": "crates/worth-relational/src/effects"},
-        {"file": "crates/worth-relational/src/lib.rs", "fn": null},
-        {"crate": "worth-home"}
+        {
+          "dir": "crates/worth-relational/src/effects"
+        },
+        {
+          "file": "crates/worth-relational/src/lib.rs",
+          "fn": null
+        },
+        {
+          "crate": "worth-home"
+        }
       ],
       "why": "only the engine and Home can construct or encode ledger rows from raw cells"
     },
     {
       "id": "home-effect-transitions",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": ["reserve_effect", "schedule_effect", "revise_effect"]},
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "reserve_effect",
+          "schedule_effect",
+          "revise_effect"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-relational/src/effects/mod.rs", "fn": null},
-        {"file": "crates/worth-relational/src/lib.rs", "fn": null},
-        {"file": "crates/worth-home/src/publish/driving.rs"},
-        {"file": "crates/worth-home/src/effects.rs"},
-        {"file": "crates/worth-home/src/operation.rs"}
+        {
+          "file": "crates/worth-relational/src/effects/mod.rs",
+          "fn": null
+        },
+        {
+          "file": "crates/worth-relational/src/lib.rs",
+          "fn": null
+        },
+        {
+          "file": "crates/worth-home/src/publish/driving.rs"
+        },
+        {
+          "file": "crates/worth-home/src/effects.rs"
+        },
+        {
+          "file": "crates/worth-home/src/operation.rs"
+        }
       ],
       "why": "only the Home writer may revise effect records through the engine's exported transitions"
     },
     {
       "id": "home-engine-open",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "path", "paths": [["Tx", "new"], ["ReadView", "at"]]},
-      "allow": [{"crate": "worth-relational"}, {"crate": "worth-home"}],
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "Tx",
+            "new"
+          ],
+          [
+            "ReadView",
+            "at"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-relational"
+        },
+        {
+          "crate": "worth-home"
+        }
+      ],
       "why": "constructs a raw transaction or read view outside the engine and Home, bypassing the host doors"
     },
     {
       "id": "home-engine-access",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": [
-        "bind_schedule", "bind_transition", "edit_draft", "schedule_draft",
-        "record_keyed_receipt", "opening_root", "branch_draft", "into_preview",
-        "set_previewer", "set_advance", "record_movement", "record_admission",
-        "record_resolutions", "record_landing", "record_replay", "record_transfer",
-        "acquire_for", "renew_for", "with_facts", "reclaim_landing",
-        "disclose_over", "decide_key", "refresh_authority", "prepare_merged_placements",
-        "settle_unsealed", "follow_identified_edges"]},
-      "allow": [{"crate": "worth-relational"}, {"crate": "worth-home"}],
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "bind_schedule",
+          "bind_transition",
+          "edit_draft",
+          "schedule_draft",
+          "record_keyed_receipt",
+          "opening_root",
+          "branch_draft",
+          "into_preview",
+          "set_previewer",
+          "set_advance",
+          "record_movement",
+          "record_admission",
+          "record_resolutions",
+          "record_landing",
+          "record_replay",
+          "record_transfer",
+          "acquire_for",
+          "renew_for",
+          "with_facts",
+          "reclaim_landing",
+          "disclose_over",
+          "decide_key",
+          "refresh_authority",
+          "prepare_merged_placements",
+          "settle_unsealed",
+          "follow_identified_edges"
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-relational"
+        },
+        {
+          "crate": "worth-home"
+        }
+      ],
       "why": "accesses raw drafts, disclosure inputs or transaction authority outside the engine and Home"
     },
     {
       "id": "home-fresh-auth-landing",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "method", "names": ["take_spends", "land"]},
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "method",
+        "names": [
+          "take_spends",
+          "land"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-home/src/publish/group.rs", "fn": "Submission::details"},
-        {"file": "crates/worth-home/src/publish/cut.rs", "fn": "Cut::resolve"}
+        {
+          "file": "crates/worth-home/src/publish/group.rs",
+          "fn": "Submission::details"
+        },
+        {
+          "file": "crates/worth-home/src/publish/cut.rs",
+          "fn": "Cut::resolve"
+        }
       ],
       "why": "vouches that a step-up was spent outside the cut that published and flushed the commit spending it"
     },
     {
       "id": "home-seal-tx",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": ["seal_tx"]},
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "seal_tx"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-home/src/session.rs", "fn": "Home::seal_draft"}
+        {
+          "file": "crates/worth-home/src/session.rs",
+          "fn": "Home::seal_draft"
+        }
       ],
       "why": "submits a transaction outside the Home session fence, or the preview fence that runs it unpublished"
     },
     {
       "id": "home-admit-on-root",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": ["admit_on_root"]},
+      "crates": [
+        "worth-relational",
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-http",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "admit_on_root"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-home/src/session.rs", "fn": "Home::validate_prepared"}
+        {
+          "file": "crates/worth-home/src/session.rs",
+          "fn": "Home::validate_prepared"
+        }
       ],
       "why": "submits a transaction outside `Home::validate_prepared`, the one validation the Home session fence and the preview fence that runs it unpublished share"
     },
     {
       "id": "relational-derived-reads-subject",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "path", "call": true, "paths": [["DerivedReads", "new"]]},
-      "allow": [{"file": "crates/worth-relational/src/derived/state.rs", "fn": "DerivedState::declare"}],
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "DerivedReads",
+            "new"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-relational/src/derived/state.rs",
+          "fn": "DerivedState::declare"
+        }
+      ],
       "why": "builds a producer's reads outside `DerivedState::declare`; a producer's reads take their subject from the target being declared, so its co-disclosure guard admits rows disclosed with that subject alone"
     },
     {
       "id": "relational-live-footprint-door",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "reference", "names": ["judged"], "call": true},
-      "allow": [{"file": "crates/worth-home/src/live.rs", "fn": "Home::notify_live"}],
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "judged"
+        ],
+        "call": true
+      },
+      "allow": [
+        {
+          "file": "crates/worth-home/src/live.rs",
+          "fn": "Home::notify_live"
+        }
+      ],
       "why": "narrows a commit's changes by a subscription's footprint outside `Home::notify_live`; a footprint narrows only the program rows that reach the release fence there, so system rows still move postures and every posture move still wakes"
     },
     {
       "id": "home-release-judge",
-      "crates": ["worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": ["still_disclosed"], "call": true},
-      "allow": [{"file": "crates/worth-home/src/release.rs", "fn": "Home::matches"}],
+      "crates": [
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "still_disclosed"
+        ],
+        "call": true
+      },
+      "allow": [
+        {
+          "file": "crates/worth-home/src/release.rs",
+          "fn": "Home::matches"
+        }
+      ],
       "why": "judges whether a view may still be released outside the release door; an answer is handed over only by `Home::release_after`, after it judges every view behind the answer, a refusal included"
     },
     {
       "id": "home-release-door",
-      "crates": ["worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
-      "match": {"kind": "reference", "names": ["release_on", "releases"], "call": true},
+      "crates": [
+        "worth-home",
+        "worth-query-host",
+        "worth-query-settle",
+        "worth-net",
+        "worth-devtools",
+        "worth-query-runtime",
+        "worth-query-open",
+        "worth-query-ops"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "release_on",
+          "releases"
+        ],
+        "call": true
+      },
       "allow": [
-        {"file": "crates/worth-home/src/release.rs", "fn": "Home::release_after"},
-        {"file": "crates/worth-home/src/release.rs", "fn": "Home::release"},
-        {"file": "crates/worth-home/src/commit_preview.rs", "fn": "CommitPreview::releases"}
+        {
+          "file": "crates/worth-home/src/release.rs",
+          "fn": "Home::release_after"
+        },
+        {
+          "file": "crates/worth-home/src/release.rs",
+          "fn": "Home::release"
+        },
+        {
+          "file": "crates/worth-home/src/commit_preview.rs",
+          "fn": "CommitPreview::releases"
+        }
       ],
       "why": "judges a release outside `Home::release_after`; the door runs the answer first and judges it whatever it answered, so no caller can release a value or a refusal on its own judgement"
     },
     {
       "id": "relational-transition-registry-exhaustive",
-      "files": ["crates/worth-relational/src/lifecycle/transition.rs"],
-      "match": {"kind": "catch_all"},
+      "files": [
+        "crates/worth-relational/src/lifecycle/transition.rs"
+      ],
+      "match": {
+        "kind": "catch_all"
+      },
       "allow": [],
       "why": "lets a transition or a law column go undecided in the transition registry; every row names every transition and every field, so a new transition or column is a compile error until it is decided"
     },
     {
       "id": "relational-manual-merge-by-law",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "construct", "type": "ManualMerge", "variants": ["Escalate", "Off"]},
-      "allow": [{"file": "crates/worth-relational/src/lifecycle/transition.rs", "fn": "Transition::manual_merge"}],
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "construct",
+        "type": "ManualMerge",
+        "variants": [
+          "Escalate",
+          "Off"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-relational/src/lifecycle/transition.rs",
+          "fn": "Transition::manual_merge"
+        }
+      ],
       "why": "decides manual fields outside the transition registry shared by merge publication, preview and field history"
     },
     {
       "id": "relational-stage-laws",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "path", "call": true, "paths": [["check_stage"]]},
-      "allow": [{"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::check"}],
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "check_stage"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-relational/src/commit/tx_laws.rs",
+          "fn": "Tx::check"
+        }
+      ],
       "why": "runs the stage law checks outside `Tx::check`; the laws a stage checks are the registry row of the transition the transaction's operation fixed when it began"
     },
     {
       "id": "relational-reconcile-by-law",
-      "crates": ["worth-relational", "worth-home"],
-      "match": {"kind": "path", "call": true, "paths": [["reconcile_by_law"], ["review_by_law"]]},
+      "crates": [
+        "worth-relational",
+        "worth-home"
+      ],
+      "match": {
+        "kind": "path",
+        "call": true,
+        "paths": [
+          [
+            "reconcile_by_law"
+          ],
+          [
+            "review_by_law"
+          ]
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-relational/src/commit/tx_laws.rs", "fn": "Tx::review"},
-        {"file": "crates/worth-relational/src/constraints/mod.rs", "fn": "reconcile_by_law"},
-        {"file": "crates/worth-home/src/reconcile.rs", "fn": "fast_forward_reconciled"},
-        {"file": "crates/worth-home/src/reconcile.rs", "fn": "fast_forward_reviewed"}
+        {
+          "file": "crates/worth-relational/src/commit/tx_laws.rs",
+          "fn": "Tx::review"
+        },
+        {
+          "file": "crates/worth-relational/src/constraints/mod.rs",
+          "fn": "reconcile_by_law"
+        },
+        {
+          "file": "crates/worth-home/src/reconcile.rs",
+          "fn": "fast_forward_reconciled"
+        },
+        {
+          "file": "crates/worth-home/src/reconcile.rs",
+          "fn": "fast_forward_reviewed"
+        }
       ],
       "why": "runs the whole-branch reconcile outside a transaction's own transition and the fast-forward that makes none (one door for the merge, one for its trusted preview); every other door reconciles through `Tx::reconcile` or `Tx::review`"
     },
     {
       "id": "duration-micros-owner",
-      "match": {"kind": "reference", "names": ["as_micros"]},
+      "match": {
+        "kind": "reference",
+        "names": [
+          "as_micros"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-value/src/scalar/temporal.rs"},
-        {"file": "crates/worth-signal/src/time/tick.rs"}
+        {
+          "file": "crates/worth-value/src/scalar/temporal.rs"
+        },
+        {
+          "file": "crates/worth-signal/src/time/tick.rs"
+        }
       ],
       "why": "turns a `Duration` into microseconds outside the two time owners, by method, qualified path or a renamed `Duration`; a configured span takes `Timestamp::whole_micros` or `TickSpan::from_whole_micros`, a transport deadline `Timestamp::saturating_add_duration` or `TickSpan::from_duration_ceil`, so no span is silently truncated, clamped or wrapped"
     },
     {
       "id": "grant-parent-walk",
-      "match": {"kind": "reference", "names": ["parent_grant"]},
+      "match": {
+        "kind": "reference",
+        "names": [
+          "parent_grant"
+        ]
+      },
       "allow": [
-        {"dir": "crates/worth-authz/src"},
-        {"file": "crates/worth-relational/src/constraints/grant_rows.rs", "fn": "grant_cell"}
+        {
+          "dir": "crates/worth-authz/src"
+        },
+        {
+          "file": "crates/worth-relational/src/constraints/grant_rows.rs",
+          "fn": "grant_cell"
+        }
       ],
       "why": "reads a grant's parent outside `worth-authz` and the grant cell codec; whether a delegated grant stands is `Authorizer::delegated_rights` alone, every ancestor's window, delegability and grantor standing included, and `Governance::grant_stands` answers it for an application. `Grant::is_delegated` says only that a parent exists"
     },
     {
       "id": "signal-graph-owner",
-      "match": {"kind": "path", "paths": [["Graph"]]},
-      "allow": [{"crate": "worth-relational"}, {"crate": "worth-signal"}],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "Graph"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "crate": "worth-relational"
+        },
+        {
+          "crate": "worth-signal"
+        }
+      ],
       "why": "names the raw signal `Graph` outside the MVCC derived engine and the signal kernel; an edge takes `EdgeGraph`, `ObligationPool` or `FlightTable`, which own the commit sequence, serial work and demand an edge would otherwise fake"
     },
     {
       "id": "sso-untracked-standing-reads",
-      "crates": ["worth-sso"],
-      "match": {"kind": "reference", "names": ["find_principal", "principal_status", "grant_stands", "standing_of", "active_principal"]},
+      "crates": [
+        "worth-sso"
+      ],
+      "match": {
+        "kind": "reference",
+        "names": [
+          "find_principal",
+          "principal_status",
+          "grant_stands",
+          "standing_of",
+          "active_principal"
+        ]
+      },
       "allow": [
-        {"file": "crates/worth-sso/src/identity/subjects.rs", "fn": "standing"},
-        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::federated_principal"},
-        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::link_federated_author"},
-        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::standing_of"},
-        {"file": "crates/worth-sso/src/identity/revocation.rs", "fn": "RevocationView::admits"},
-        {"file": "crates/worth-sso/src/identity/stepup.rs", "fn": "IdentityHome::step_up"},
-        {"file": "crates/worth-sso/src/identity/federation.rs", "fn": "IdentityHome::is_active"}
+        {
+          "file": "crates/worth-sso/src/identity/subjects.rs",
+          "fn": "standing"
+        },
+        {
+          "file": "crates/worth-sso/src/identity/federation.rs",
+          "fn": "IdentityHome::federated_principal"
+        },
+        {
+          "file": "crates/worth-sso/src/identity/federation.rs",
+          "fn": "IdentityHome::link_federated_author"
+        },
+        {
+          "file": "crates/worth-sso/src/identity/federation.rs",
+          "fn": "IdentityHome::standing_of"
+        },
+        {
+          "file": "crates/worth-sso/src/identity/revocation.rs",
+          "fn": "RevocationView::admits"
+        },
+        {
+          "file": "crates/worth-sso/src/identity/stepup.rs",
+          "fn": "IdentityHome::step_up"
+        },
+        {
+          "file": "crates/worth-sso/src/identity/federation.rs",
+          "fn": "IdentityHome::is_active"
+        }
       ],
       "why": "reads principal or grant standing outside the tracked doors: a decision reads it through `require_active` (`Draft::require_principal_key_active`) inside `act`, or through `GovernanceTx` inside `govern`, so a racing change reruns it; an untracked `governance()` read serves only read-only doors"
     },
     {
       "id": "decl-declares-decision",
-      "crates": ["worth-query-decl"],
-      "match": {"kind": "ident", "names": ["Holds"]},
-      "allow": [{"file": "crates/worth-query-decl/src/program/listed.rs"}],
+      "crates": [
+        "worth-query-decl"
+      ],
+      "match": {
+        "kind": "ident",
+        "names": [
+          "Holds"
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-query-decl/src/program/listed.rs"
+        }
+      ],
       "why": "names the sealed trait behind `Declares`; exported, it would let any crate claim a declaration for its own program"
     },
     {
       "id": "decl-program-assembly",
-      "match": {"kind": "path", "paths": [["ProgramDecl", "assemble"]]},
-      "allow": [{"file": "crates/worth-query-decl/src/program/listed.rs", "fn": "ProgramDecl::of"}],
+      "match": {
+        "kind": "path",
+        "paths": [
+          [
+            "ProgramDecl",
+            "assemble"
+          ]
+        ]
+      },
+      "allow": [
+        {
+          "file": "crates/worth-query-decl/src/program/listed.rs",
+          "fn": "ProgramDecl::of"
+        }
+      ],
       "why": "assembles a program without checking that it installs what it lists; every door lowers a program with `ProgramDecl::of`"
     }
   ],
   "seals": [
-    {"id": "store-sync-through", "file": "crates/worth-store/src/store.rs", "item": "Store::sync_through", "max": "private",
-     "why": "only Store publication may advance the durable manifest floor"},
-    {"id": "home-covered-range", "file": "crates/worth-home/src/backup.rs", "item": "Home::shown_range", "max": "pub(super)",
-     "why": "only Home supplies relational dependency closure and the contiguous shown limit"},
-    {"id": "transfer-coveredrange-store", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.store", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-coveredrange-through", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.through", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-coveredrange-archive", "file": "crates/worth-store/src/store/cursor.rs", "item": "CoveredRange.archive", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-durablerange-loan", "file": "crates/worth-store/src/store/cursor.rs", "item": "DurableRange.loan", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-durablerange-frames", "file": "crates/worth-store/src/store/cursor.rs", "item": "DurableRange::original_frames", "max": "pub(crate)",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-exportcursor-open", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.open", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-exportcursor-binding", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.binding", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-exportcursor-acknowledged", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.acknowledged", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-exportcursor-offered", "file": "crates/worth-store/src/replica/transfer.rs", "item": "ExportCursor.offered", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "transfer-routes-cursor", "file": "crates/worth-query-host/src/home/replica/source.rs", "item": "Routes.cursor", "max": "private",
-     "why": "only the issuing owner may bind export evidence to an open and a prefix"},
-    {"id": "accepted-time", "file": "crates/worth-home/src/clock.rs", "item": "Accepted.at", "max": "private",
-     "why": "only the open clock can mint an accepted time"},
-    {"id": "accepted-floor", "file": "crates/worth-home/src/clock.rs", "item": "Accepted.below_floor", "max": "private",
-     "why": "only the open clock judges a wall sample against the covered floor"},
-    {"id": "receipt-position", "file": "crates/worth-home/src/publish/cut.rs", "item": "Receipt.stamp", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "receipt-support", "file": "crates/worth-home/src/publish/cut.rs", "item": "Receipt.need", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "publication-candidate", "file": "crates/worth-home/src/publish/cut.rs", "item": "Candidate", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "publication-release", "file": "crates/worth-home/src/publish/cut.rs", "item": "Released", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "publication-resolve", "file": "crates/worth-home/src/publish/cut.rs", "item": "Cut::resolve", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "archive-custody", "file": "crates/worth-store/src/store.rs", "item": "ArchiveControl.store", "max": "pub(crate)",
-     "why": "archive enrollment must never expose the Home writer's Store"},
-    {"id": "dispatch-issue", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Dispatch::issue", "max": "private",
-     "why": "only a released, covered reservation may issue a send"},
-    {"id": "provider-dispatch", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Dispatch.pin", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "provider-probe", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Probe.pin", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "home-store", "file": "crates/worth-home/src/lib.rs", "item": "Home::store", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "committed-receipt", "file": "crates/worth-query-host/src/write/act.rs", "item": "Committed.receipt", "max": "private",
-     "why": "only the publication owner may issue evidence or release a decision for this position"},
-    {"id": "http-caller", "file": "crates/worth-http/src/server.rs", "item": "Caller.0", "max": "private",
-     "why": "only a verified active caller can open a session, and it acts for a purpose only when the credential verifier says so"},
-    {"id": "http-permit", "file": "crates/worth-http/src/server.rs", "item": "Permit.gate", "max": "private",
-     "why": "only admission issues the permit that keeps shutdown waiting"},
-    {"id": "http-standing-principal", "file": "crates/worth-http/src/server.rs", "item": "Standing.principal", "max": "private",
-     "why": "only the standing gate decides which active principal a session opens for"},
-    {"id": "http-standing-purpose", "file": "crates/worth-http/src/server.rs", "item": "Standing.purpose", "max": "private",
-     "why": "only the standing gate decides the purpose a session acts for"},
-    {"id": "tx-transition", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.transition", "max": "pub(super)",
-     "why": "a transaction's transition is fixed by the operation that began it; no door relabels it to borrow another row's laws"},
-    {"id": "tx-reconciles", "file": "crates/worth-relational/src/commit/tx.rs", "item": "Tx.reconciles", "max": "pub(super)",
-     "why": "a commit stamps the program's rule set only when `Tx::reconcile` ran the whole-branch check its transition demands"},
-    {"id": "whole-branch-check", "file": "crates/worth-relational/src/constraints/mod.rs", "item": "check_all", "max": "private",
-     "why": "the whole-branch law check runs only behind `review_by_law`, as a transition's registry row decides"},
-    {"id": "fused-raw-handle", "file": "crates/worth-store/src/media/fused.rs", "item": "FusedMedia.inner", "max": "private",
-     "why": "only `FusedMedia` itself may reach the unfused device"},
-    {"id": "fused-type", "file": "crates/worth-store/src/media/fused.rs", "item": "FusedMedia", "max": "pub(crate)",
-     "why": "the fused handle is the store's own; callers hand the store raw media"},
-    {"id": "fuse-state", "file": "crates/worth-store/src/media/fused.rs", "item": "Health.0", "max": "private",
-     "why": "the fuse moves only through `Health::check`/`Health::fuse`, never by a direct store"},
-    {"id": "spine-raw-read", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::decide", "max": "private",
-     "why": "the one raw spine read stays private to fenced.rs, so rustc proves every view comes through `open_view`/`require`/`try_open_view`"},
-    {"id": "spine-read-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::open_view", "max": "pub(crate)",
-     "why": "the read door is the front door's own, never part of its public API"},
-    {"id": "spine-posture-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::posture", "max": "pub(crate)",
-     "why": "the posture door is the front door's own, never part of its public API"},
-    {"id": "spine-preview-door", "file": "crates/worth-query-host/src/home/fenced.rs", "item": "Core::preview_view", "max": "pub(crate)",
-     "why": "the settled head of an unpublished commit is read only through the front door's preview, never its public API"},
-    {"id": "spine-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_tx", "max": "pub(crate)",
-     "why": "the write door is the front door's own, never part of its public API"},
-    {"id": "spine-home-write-door", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::open_home_tx", "max": "pub(crate)",
-     "why": "the home-plane door is the front door's own, never part of its public API"},
-    {"id": "store-full-sync", "file": "crates/worth-store/src/media/seam.rs", "item": "sync_full", "max": "pub(crate)",
-     "why": "the full-sync gate is the store's own durability rule; no embedder reports durability through it"},
-    {"id": "wal-validated-record", "file": "crates/worth-store/src/wal/frame.rs", "item": "ValidatedRecord", "max": "pub(crate)",
-     "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"},
-    {"id": "wal-chunked-record", "file": "crates/worth-store/src/wal/frame.rs", "item": "ChunkedRecord", "max": "pub(crate)",
-     "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"},
-    {"id": "wal-chunk-encoder", "file": "crates/worth-store/src/wal/frame.rs", "item": "ChunkedRecord::encode_chunk", "max": "pub(crate)",
-     "why": "chunk frames are encoded only from a record the WAL owner validated, stamped and holds"},
-    {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/opening.rs", "item": "Core::initialize_main", "max": "private",
-     "why": "a branch takes the protection its program's rules declare only where the front door names it"},
-    {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "SessionCore::admit_home", "max": "private",
-     "why": "a home-row read or write is admitted only by the records module that performs it"},
-    {"id": "host-core", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core", "max": "pub(crate)",
-     "why": "the spine handle behind both doors never leaves the front door"},
-    {"id": "row-disclosure-visible", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.visible", "max": "private",
-     "why": "a `RowDisclosure` is decided by worth-authz alone; private fields make every literal an authz literal"},
-    {"id": "row-disclosure-disclosed", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.disclosed", "max": "private",
-     "why": "a `RowDisclosure` is decided by worth-authz alone"},
-    {"id": "row-disclosure-revealable", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.revealable", "max": "private",
-     "why": "a `RowDisclosure` is decided by worth-authz alone"},
-    {"id": "row-disclosure-sealed", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure.sealed", "max": "private",
-     "why": "a `RowDisclosure` is decided by worth-authz alone"},
-    {"id": "row-disclosure-from-rights", "file": "crates/worth-authz/src/disclosure/decision.rs", "item": "RowDisclosure::from_rights", "max": "pub(crate)",
-     "why": "raw rights become a disclosure only inside worth-authz"},
-    {"id": "disclosed-row-fields", "file": "crates/worth-authz/src/disclosure/row.rs", "item": "DisclosedRow.fields", "max": "private",
-     "why": "a disclosed row's fields come only from `DisclosedRow::project`"},
-    {"id": "commit-seal", "file": "crates/worth-relational/src/commit/seal.rs", "item": "seal", "max": "pub(crate)",
-     "why": "sealing a transaction is the spine's own pipeline stage"},
-    {"id": "dispatch-admission", "file": "crates/worth-home/src/publish/cut/provider.rs", "item": "Dispatch.home", "max": "private",
-     "why": "only the admitted driver may construct a borrowed send"},
-    {"id": "publish-decided", "file": "crates/worth-home/src/publish/cut/decide.rs", "item": "Home::publish_decided", "max": "private",
-     "why": "a decided publication runs only behind `Home::publish` and its siblings in decide.rs"},
-    {"id": "merge-gate-verdict", "file": "crates/worth-relational/src/constraints/gates.rs", "item": "gate_holds", "max": "private",
-     "why": "a branch-policy gate's verdict is decided only by the gate checks of gates.rs"},
-    {"id": "derived-reads-subject", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.subject", "max": "private",
-     "why": "the subject a producer's co-disclosure guard compares against is fixed when its reads are built"},
-    {"id": "derived-reads-schema", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.schema", "max": "private",
-     "why": "the co-disclosure registry and field policies a producer's guards read are the schema's own"},
-    {"id": "derived-reads-output", "file": "crates/worth-relational/src/schema/producer_reads/mod.rs", "item": "DerivedReads.output", "max": "private",
-     "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"},
-    {"id": "commit-admit", "file": "crates/worth-relational/src/commit/fence.rs", "item": "admit_prepared", "max": "pub(crate)",
-     "why": "fence admission is the spine's own pipeline stage"},
-    {"id": "effect-retry-lease", "file": "crates/worth-relational/src/effects/retry.rs", "item": "EffectRetry.lease", "max": "pub(crate)",
-     "why": "only validated durations may reach the durable retry policy"},
-    {"id": "effect-retry-max-runtime", "file": "crates/worth-relational/src/effects/retry.rs", "item": "EffectRetry.max_runtime", "max": "pub(crate)",
-     "why": "only validated durations may reach the durable retry policy"},
-    {"id": "effect-record-id", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.id", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-intent", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.intent", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-origin", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.origin", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-origin-clock", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.origin_clock", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-origin-incarnation", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.origin_incarnation", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-state", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.state", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-claims", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.claims", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-progress", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.progress", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-record-dispatchable", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord.dispatchable", "max": "pub(crate)",
-     "why": "applications can inspect ledger evidence but cannot rewrite it"},
-    {"id": "effect-revision-bump", "file": "crates/worth-relational/src/effects/record.rs", "item": "EffectRecord::bump", "max": "pub(super)",
-     "why": "only ledger transitions can advance the recorded revision"},
-    {"id": "live-footprint-aspects", "file": "crates/worth-relational/src/view/footprint.rs", "item": "WatchFootprint.aspects", "max": "private",
-     "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"},
-    {"id": "live-footprint-judged", "file": "crates/worth-home/src/live/footprint.rs", "item": "judged", "max": "pub(super)",
-     "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"},
-    {"id": "live-watch-footprint", "file": "crates/worth-home/src/live.rs", "item": "Interest.footprint", "max": "private",
-     "why": "a query's footprint is narrowed only by `Subscription::narrow`"},
-    {"id": "home-release", "file": "crates/worth-home/src/release.rs", "item": "Home::release", "max": "pub(super)",
-     "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"},
-    {"id": "home-release-on", "file": "crates/worth-home/src/release.rs", "item": "Home::release_on", "max": "pub(super)",
-     "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"},
-    {"id": "home-release-settled", "file": "crates/worth-home/src/commit_preview.rs", "item": "CommitPreview::releases", "max": "pub(super)",
-     "why": "a previewed head is released only through `ReleaseFence::Settled` at `Home::release_after`"},
-    {"id": "spill-ref-admitted", "file": "crates/worth-relational/src/rows/spill.rs", "item": "SpillRef::admitted", "max": "pub(crate)",
-     "why": "a long field's reference is minted only from bytes the row classified, or from a stored image the wire codec admitted"},
-    {"id": "spill-ref-kind", "file": "crates/worth-relational/src/rows/spill.rs", "item": "SpillRef.kind", "max": "private",
-     "why": "no embedder names the kind of a long field's bytes: a struct literal of `SpillRef` does not compile outside its module"},
-    {"id": "spill-ref-blob", "file": "crates/worth-relational/src/rows/spill.rs", "item": "SpillRef.blob", "max": "private",
-     "why": "no embedder names a blob as a long field's bytes: a struct literal of `SpillRef` does not compile outside its module"},
-    {"id": "stored-value-cold", "file": "crates/worth-relational/src/rows/spill.rs", "item": "StoredValue::cold", "max": "pub(crate)",
-     "why": "a stored field without its bytes comes only from a decoded page or log record"},
-    {"id": "stored-value-inline-only", "file": "crates/worth-relational/src/rows/spill.rs", "item": "StoredValue::inline_only", "max": "pub(crate)",
-     "why": "a field held in place is admitted only below the spill threshold, so a value has one stored image"},
-    {"id": "stored-value-materialize", "file": "crates/worth-relational/src/rows/spill.rs", "item": "StoredValue::materialize", "max": "pub(crate)",
-     "why": "a long field's bytes are read from the store only inside the relational crate, after `view/fields.rs::disclosable` has taken the row's verdict"}
+    {
+      "id": "store-sync-through",
+      "file": "crates/worth-store/src/store.rs",
+      "item": "Store::sync_through",
+      "max": "private",
+      "why": "only Store publication may advance the durable manifest floor"
+    },
+    {
+      "id": "home-covered-range",
+      "file": "crates/worth-home/src/backup.rs",
+      "item": "Home::shown_range",
+      "max": "pub(super)",
+      "why": "only Home supplies relational dependency closure and the contiguous shown limit"
+    },
+    {
+      "id": "transfer-coveredrange-store",
+      "file": "crates/worth-store/src/store/cursor.rs",
+      "item": "CoveredRange.store",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-coveredrange-through",
+      "file": "crates/worth-store/src/store/cursor.rs",
+      "item": "CoveredRange.through",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-coveredrange-archive",
+      "file": "crates/worth-store/src/store/cursor.rs",
+      "item": "CoveredRange.archive",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-durablerange-loan",
+      "file": "crates/worth-store/src/store/cursor.rs",
+      "item": "DurableRange.loan",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-durablerange-frames",
+      "file": "crates/worth-store/src/store/cursor.rs",
+      "item": "DurableRange::original_frames",
+      "max": "pub(crate)",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-exportcursor-open",
+      "file": "crates/worth-store/src/replica/transfer.rs",
+      "item": "ExportCursor.open",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-exportcursor-binding",
+      "file": "crates/worth-store/src/replica/transfer.rs",
+      "item": "ExportCursor.binding",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-exportcursor-acknowledged",
+      "file": "crates/worth-store/src/replica/transfer.rs",
+      "item": "ExportCursor.acknowledged",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-exportcursor-offered",
+      "file": "crates/worth-store/src/replica/transfer.rs",
+      "item": "ExportCursor.offered",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "transfer-routes-cursor",
+      "file": "crates/worth-query-runtime/src/core/replica/source.rs",
+      "item": "Routes.cursor",
+      "max": "private",
+      "why": "only the issuing owner may bind export evidence to an open and a prefix"
+    },
+    {
+      "id": "accepted-time",
+      "file": "crates/worth-home/src/clock.rs",
+      "item": "Accepted.at",
+      "max": "private",
+      "why": "only the open clock can mint an accepted time"
+    },
+    {
+      "id": "accepted-floor",
+      "file": "crates/worth-home/src/clock.rs",
+      "item": "Accepted.below_floor",
+      "max": "private",
+      "why": "only the open clock judges a wall sample against the covered floor"
+    },
+    {
+      "id": "receipt-position",
+      "file": "crates/worth-home/src/publish/cut.rs",
+      "item": "Receipt.stamp",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "receipt-support",
+      "file": "crates/worth-home/src/publish/cut.rs",
+      "item": "Receipt.need",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "publication-candidate",
+      "file": "crates/worth-home/src/publish/cut.rs",
+      "item": "Candidate",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "publication-release",
+      "file": "crates/worth-home/src/publish/cut.rs",
+      "item": "Released",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "publication-resolve",
+      "file": "crates/worth-home/src/publish/cut.rs",
+      "item": "Cut::resolve",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "archive-custody",
+      "file": "crates/worth-store/src/store.rs",
+      "item": "ArchiveControl.store",
+      "max": "pub(crate)",
+      "why": "archive enrollment must never expose the Home writer's Store"
+    },
+    {
+      "id": "dispatch-issue",
+      "file": "crates/worth-home/src/publish/cut/provider.rs",
+      "item": "Dispatch::issue",
+      "max": "private",
+      "why": "only a released, covered reservation may issue a send"
+    },
+    {
+      "id": "provider-dispatch",
+      "file": "crates/worth-home/src/publish/cut/provider.rs",
+      "item": "Dispatch.pin",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "provider-probe",
+      "file": "crates/worth-home/src/publish/cut/provider.rs",
+      "item": "Probe.pin",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "home-store",
+      "file": "crates/worth-home/src/lib.rs",
+      "item": "Home::store",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "committed-receipt",
+      "file": "crates/worth-query-host/src/write/act.rs",
+      "item": "Committed.receipt",
+      "max": "private",
+      "why": "only the publication owner may issue evidence or release a decision for this position"
+    },
+    {
+      "id": "http-caller",
+      "file": "crates/worth-http/src/server.rs",
+      "item": "Caller.0",
+      "max": "private",
+      "why": "only a verified active caller can open a session, and it acts for a purpose only when the credential verifier says so"
+    },
+    {
+      "id": "http-permit",
+      "file": "crates/worth-http/src/server.rs",
+      "item": "Permit.gate",
+      "max": "private",
+      "why": "only admission issues the permit that keeps shutdown waiting"
+    },
+    {
+      "id": "http-standing-principal",
+      "file": "crates/worth-http/src/server.rs",
+      "item": "Standing.principal",
+      "max": "private",
+      "why": "only the standing gate decides which active principal a session opens for"
+    },
+    {
+      "id": "http-standing-purpose",
+      "file": "crates/worth-http/src/server.rs",
+      "item": "Standing.purpose",
+      "max": "private",
+      "why": "only the standing gate decides the purpose a session acts for"
+    },
+    {
+      "id": "tx-transition",
+      "file": "crates/worth-relational/src/commit/tx.rs",
+      "item": "Tx.transition",
+      "max": "pub(super)",
+      "why": "a transaction's transition is fixed by the operation that began it; no door relabels it to borrow another row's laws"
+    },
+    {
+      "id": "tx-reconciles",
+      "file": "crates/worth-relational/src/commit/tx.rs",
+      "item": "Tx.reconciles",
+      "max": "pub(super)",
+      "why": "a commit stamps the program's rule set only when `Tx::reconcile` ran the whole-branch check its transition demands"
+    },
+    {
+      "id": "whole-branch-check",
+      "file": "crates/worth-relational/src/constraints/mod.rs",
+      "item": "check_all",
+      "max": "private",
+      "why": "the whole-branch law check runs only behind `review_by_law`, as a transition's registry row decides"
+    },
+    {
+      "id": "fused-raw-handle",
+      "file": "crates/worth-store/src/media/fused.rs",
+      "item": "FusedMedia.inner",
+      "max": "private",
+      "why": "only `FusedMedia` itself may reach the unfused device"
+    },
+    {
+      "id": "fused-type",
+      "file": "crates/worth-store/src/media/fused.rs",
+      "item": "FusedMedia",
+      "max": "pub(crate)",
+      "why": "the fused handle is the store's own; callers hand the store raw media"
+    },
+    {
+      "id": "fuse-state",
+      "file": "crates/worth-store/src/media/fused.rs",
+      "item": "Health.0",
+      "max": "private",
+      "why": "the fuse moves only through `Health::check`/`Health::fuse`, never by a direct store"
+    },
+    {
+      "id": "spine-raw-read",
+      "file": "crates/worth-query-runtime/src/core/fenced.rs",
+      "item": "Core::decide",
+      "max": "private",
+      "why": "the one raw spine read stays private to fenced.rs, so rustc proves every view comes through `open_view`/`require`/`try_open_view`"
+    },
+    {
+      "id": "store-full-sync",
+      "file": "crates/worth-store/src/media/seam.rs",
+      "item": "sync_full",
+      "max": "pub(crate)",
+      "why": "the full-sync gate is the store's own durability rule; no embedder reports durability through it"
+    },
+    {
+      "id": "wal-validated-record",
+      "file": "crates/worth-store/src/wal/frame.rs",
+      "item": "ValidatedRecord",
+      "max": "pub(crate)",
+      "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"
+    },
+    {
+      "id": "wal-chunked-record",
+      "file": "crates/worth-store/src/wal/frame.rs",
+      "item": "ChunkedRecord",
+      "max": "pub(crate)",
+      "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"
+    },
+    {
+      "id": "wal-chunk-encoder",
+      "file": "crates/worth-store/src/wal/frame.rs",
+      "item": "ChunkedRecord::encode_chunk",
+      "max": "pub(crate)",
+      "why": "chunk frames are encoded only from a record the WAL owner validated, stamped and holds"
+    },
+    {
+      "id": "host-branch-protection",
+      "file": "crates/worth-query-runtime/src/core/mod.rs",
+      "item": "Core::initialize_main",
+      "max": "private",
+      "why": "a branch takes the protection its program's rules declare only where the front door names it"
+    },
+    {
+      "id": "host-home-row-admission",
+      "file": "crates/worth-query-host/src/session/records.rs",
+      "item": "SessionCore::admit_home",
+      "max": "private",
+      "why": "a home-row read or write is admitted only by the records module that performs it"
+    },
+    {
+      "id": "row-disclosure-visible",
+      "file": "crates/worth-authz/src/disclosure/decision.rs",
+      "item": "RowDisclosure.visible",
+      "max": "private",
+      "why": "a `RowDisclosure` is decided by worth-authz alone; private fields make every literal an authz literal"
+    },
+    {
+      "id": "row-disclosure-disclosed",
+      "file": "crates/worth-authz/src/disclosure/decision.rs",
+      "item": "RowDisclosure.disclosed",
+      "max": "private",
+      "why": "a `RowDisclosure` is decided by worth-authz alone"
+    },
+    {
+      "id": "row-disclosure-revealable",
+      "file": "crates/worth-authz/src/disclosure/decision.rs",
+      "item": "RowDisclosure.revealable",
+      "max": "private",
+      "why": "a `RowDisclosure` is decided by worth-authz alone"
+    },
+    {
+      "id": "row-disclosure-sealed",
+      "file": "crates/worth-authz/src/disclosure/decision.rs",
+      "item": "RowDisclosure.sealed",
+      "max": "private",
+      "why": "a `RowDisclosure` is decided by worth-authz alone"
+    },
+    {
+      "id": "row-disclosure-from-rights",
+      "file": "crates/worth-authz/src/disclosure/decision.rs",
+      "item": "RowDisclosure::from_rights",
+      "max": "pub(crate)",
+      "why": "raw rights become a disclosure only inside worth-authz"
+    },
+    {
+      "id": "disclosed-row-fields",
+      "file": "crates/worth-authz/src/disclosure/row.rs",
+      "item": "DisclosedRow.fields",
+      "max": "private",
+      "why": "a disclosed row's fields come only from `DisclosedRow::project`"
+    },
+    {
+      "id": "commit-seal",
+      "file": "crates/worth-relational/src/commit/seal.rs",
+      "item": "seal",
+      "max": "pub(crate)",
+      "why": "sealing a transaction is the spine's own pipeline stage"
+    },
+    {
+      "id": "dispatch-admission",
+      "file": "crates/worth-home/src/publish/cut/provider.rs",
+      "item": "Dispatch.home",
+      "max": "private",
+      "why": "only the admitted driver may construct a borrowed send"
+    },
+    {
+      "id": "publish-decided",
+      "file": "crates/worth-home/src/publish/cut/decide.rs",
+      "item": "Home::publish_decided",
+      "max": "private",
+      "why": "a decided publication runs only behind `Home::publish` and its siblings in decide.rs"
+    },
+    {
+      "id": "merge-gate-verdict",
+      "file": "crates/worth-relational/src/constraints/gates.rs",
+      "item": "gate_holds",
+      "max": "private",
+      "why": "a branch-policy gate's verdict is decided only by the gate checks of gates.rs"
+    },
+    {
+      "id": "derived-reads-subject",
+      "file": "crates/worth-relational/src/schema/producer_reads/mod.rs",
+      "item": "DerivedReads.subject",
+      "max": "private",
+      "why": "the subject a producer's co-disclosure guard compares against is fixed when its reads are built"
+    },
+    {
+      "id": "derived-reads-schema",
+      "file": "crates/worth-relational/src/schema/producer_reads/mod.rs",
+      "item": "DerivedReads.schema",
+      "max": "private",
+      "why": "the co-disclosure registry and field policies a producer's guards read are the schema's own"
+    },
+    {
+      "id": "derived-reads-output",
+      "file": "crates/worth-relational/src/schema/producer_reads/mod.rs",
+      "item": "DerivedReads.output",
+      "max": "private",
+      "why": "the output aspect whose field policies bound a producer's reads is fixed when its reads are built"
+    },
+    {
+      "id": "commit-admit",
+      "file": "crates/worth-relational/src/commit/fence.rs",
+      "item": "admit_prepared",
+      "max": "pub(crate)",
+      "why": "fence admission is the spine's own pipeline stage"
+    },
+    {
+      "id": "effect-retry-lease",
+      "file": "crates/worth-relational/src/effects/retry.rs",
+      "item": "EffectRetry.lease",
+      "max": "pub(crate)",
+      "why": "only validated durations may reach the durable retry policy"
+    },
+    {
+      "id": "effect-retry-max-runtime",
+      "file": "crates/worth-relational/src/effects/retry.rs",
+      "item": "EffectRetry.max_runtime",
+      "max": "pub(crate)",
+      "why": "only validated durations may reach the durable retry policy"
+    },
+    {
+      "id": "effect-record-id",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.id",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-intent",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.intent",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-origin",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.origin",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-origin-clock",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.origin_clock",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-origin-incarnation",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.origin_incarnation",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-state",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.state",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-claims",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.claims",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-progress",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.progress",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-record-dispatchable",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord.dispatchable",
+      "max": "pub(crate)",
+      "why": "applications can inspect ledger evidence but cannot rewrite it"
+    },
+    {
+      "id": "effect-revision-bump",
+      "file": "crates/worth-relational/src/effects/record.rs",
+      "item": "EffectRecord::bump",
+      "max": "pub(super)",
+      "why": "only ledger transitions can advance the recorded revision"
+    },
+    {
+      "id": "live-footprint-aspects",
+      "file": "crates/worth-relational/src/view/footprint.rs",
+      "item": "WatchFootprint.aspects",
+      "max": "private",
+      "why": "a footprint watches only what `WatchFootprint::with` added; no caller reads or rewrites its set around it"
+    },
+    {
+      "id": "live-footprint-judged",
+      "file": "crates/worth-home/src/live/footprint.rs",
+      "item": "judged",
+      "max": "pub(super)",
+      "why": "a footprint narrows a commit's changes only inside the live module, ahead of its release fence"
+    },
+    {
+      "id": "live-watch-footprint",
+      "file": "crates/worth-home/src/live.rs",
+      "item": "Interest.footprint",
+      "max": "private",
+      "why": "a query's footprint is narrowed only by `Subscription::narrow`"
+    },
+    {
+      "id": "home-release",
+      "file": "crates/worth-home/src/release.rs",
+      "item": "Home::release",
+      "max": "pub(super)",
+      "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"
+    },
+    {
+      "id": "home-release-on",
+      "file": "crates/worth-home/src/release.rs",
+      "item": "Home::release_on",
+      "max": "pub(super)",
+      "why": "a release is judged for a caller only by `Home::release_after`, which runs the answer before it judges"
+    },
+    {
+      "id": "home-release-settled",
+      "file": "crates/worth-home/src/commit_preview.rs",
+      "item": "CommitPreview::releases",
+      "max": "pub(super)",
+      "why": "a previewed head is released only through `ReleaseFence::Settled` at `Home::release_after`"
+    },
+    {
+      "id": "spill-ref-admitted",
+      "file": "crates/worth-relational/src/rows/spill.rs",
+      "item": "SpillRef::admitted",
+      "max": "pub(crate)",
+      "why": "a long field's reference is minted only from bytes the row classified, or from a stored image the wire codec admitted"
+    },
+    {
+      "id": "spill-ref-kind",
+      "file": "crates/worth-relational/src/rows/spill.rs",
+      "item": "SpillRef.kind",
+      "max": "private",
+      "why": "no embedder names the kind of a long field's bytes: a struct literal of `SpillRef` does not compile outside its module"
+    },
+    {
+      "id": "spill-ref-blob",
+      "file": "crates/worth-relational/src/rows/spill.rs",
+      "item": "SpillRef.blob",
+      "max": "private",
+      "why": "no embedder names a blob as a long field's bytes: a struct literal of `SpillRef` does not compile outside its module"
+    },
+    {
+      "id": "stored-value-cold",
+      "file": "crates/worth-relational/src/rows/spill.rs",
+      "item": "StoredValue::cold",
+      "max": "pub(crate)",
+      "why": "a stored field without its bytes comes only from a decoded page or log record"
+    },
+    {
+      "id": "stored-value-inline-only",
+      "file": "crates/worth-relational/src/rows/spill.rs",
+      "item": "StoredValue::inline_only",
+      "max": "pub(crate)",
+      "why": "a field held in place is admitted only below the spill threshold, so a value has one stored image"
+    },
+    {
+      "id": "stored-value-materialize",
+      "file": "crates/worth-relational/src/rows/spill.rs",
+      "item": "StoredValue::materialize",
+      "max": "pub(crate)",
+      "why": "a long field's bytes are read from the store only inside the relational crate, after `view/fields.rs::disclosable` has taken the row's verdict"
+    }
   ]
 }

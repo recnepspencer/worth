@@ -30,9 +30,12 @@ fn pipelined_finishes_share_one_verification_per_turn() -> Test {
     let mut rest = wire.as_slice();
     for turn in 1..=6 {
         let mut reply = Vec::new();
-        let before = w.home.media_counters();
+        let before = worth_query_ops::OpsHome::new(&w.home).media_counters();
         let p = r.step(id, rest, &mut reply)?;
-        let read = w.home.media_counters().since(&before).read_bytes;
+        let read = worth_query_ops::OpsHome::new(&w.home)
+            .media_counters()
+            .since(&before)
+            .read_bytes;
         assert!(
             (65536..131072).contains(&read),
             "turn {turn} read {read} bytes"

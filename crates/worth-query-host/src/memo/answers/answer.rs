@@ -3,15 +3,16 @@
 //! walk. Only this reader opens the payload aspect, under the row's
 //! witnesses.
 use super::{asking, disclosure, engine, PinnedSnapshot};
-use crate::{Error, StandingVerdict, Work};
+use crate::{Error, Work};
 use std::sync::Arc;
 use worth_authz::Rights;
-use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
+use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_query_decl::{
-    lowering::decode_atomic, lowering::encode_atomic, Answer, Declares, Entity, EntityRef,
-    FamilyAnswer, FamilyPart, Producer, WorthAnswer, WorthBinaryValue,
+    Answer, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, Producer, WorthAnswer,
+    WorthBinaryValue,
 };
 use worth_query_settle::answer_aspect;
+use worth_relational::StandingVerdict;
 use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};
 use worth_value::{
     decode_evolved, encode_column, BlobRef, DecodeBudget, RawBytes, Timestamp, Value,
@@ -84,58 +85,7 @@ impl Observation {
     }
 }
 
-/// The two stored fields of one asked row: what it holds, and the directory
-/// of its family. Everything but the value and its family is fixed by the ask.
-pub(crate) struct Asking {
-    branch: BranchId,
-    asker: EntityId,
-    basis: [u8; 32],
-    until: Option<Timestamp>,
-    /// The value's column, once supplied.
-    pub(crate) value: Option<RawBytes>,
-    /// The question's output column, for whoever answers it.
-    pub(crate) question: RawBytes,
-    /// The directory of the parts that came with the value; empty without.
-    pub(crate) family: RawBytes,
-    evidence: Vec<Value>,
-}
-
-impl Asking {
-    pub(crate) fn encode(self) -> Result<Vec<Value>, Error> {
-        let mut fields = vec![
-            Value::UInt(self.branch.get()),
-            Value::Entity(self.asker),
-            encode_atomic(&self.basis)?,
-            encode_atomic(&self.until)?,
-            encode_atomic(&self.value)?,
-            Value::Bytes(self.question),
-        ];
-        fields.extend(self.evidence);
-        Ok(vec![encode_atomic(&fields)?, Value::Bytes(self.family)])
-    }
-
-    fn decode(payload: &Value, family: &Value) -> Result<Self, Error> {
-        let mut fields: Vec<Value> = decode_atomic(payload)?;
-        let evidence = fields.split_off(fields.len().min(6));
-        let (
-            [Value::UInt(branch), Value::Entity(asker), basis, until, value, Value::Bytes(question)],
-            Value::Bytes(family),
-        ) = (fields.as_slice(), family)
-        else {
-            return Err(corrupt());
-        };
-        Ok(Self {
-            branch: BranchId::new(*branch),
-            asker: *asker,
-            basis: decode_atomic(basis)?,
-            until: decode_atomic(until)?,
-            value: decode_atomic(value)?,
-            question: question.clone(),
-            family: family.clone(),
-            evidence,
-        })
-    }
-}
+use worth_query_runtime::Asking;
 
 fn corrupt() -> Error {
     worth_relational::Error::Corrupt("answer evidence").into()
@@ -173,7 +123,8 @@ pub(crate) fn inspect(
     };
     let asking = Asking::decode(payload, family)?;
     let program = &pinned.core.program;
-    let Some(metadata) = crate::memo::stored::metadata(program, &asking.evidence, None)? else {
+    let Some(metadata) = worth_query_runtime::stored_metadata(program, &asking.evidence, None)?
+    else {
         return Ok(None);
     };
     let witnesses = disclosure::witnesses(&metadata.witnesses).ok_or_else(corrupt)?;
@@ -230,66 +181,63 @@ pub(crate) fn column_of<T: WorthBinaryValue>(value: &T) -> Result<RawBytes, Erro
     Ok(RawBytes::try_new(encode_column(value)?.into_vec())?)
 }
 
-impl crate::home::Core {
-    /// A packed part has exactly one entity field (the owner) and one
-    /// blob field (the payload). The derive permits only scalar metadata.
-    pub(crate) fn install_families(self: &Arc<Self>) -> Result<(), Error> {
-        let mut parts = std::collections::BTreeMap::new();
-        for part in self.program.parts().entities {
-            let Some(owner) = part.part_of() else {
-                continue;
-            };
-            let layout = self.lowered.layout(part.table())?;
-            let via = layout
-                .fields()
-                .iter()
-                .position(|f| f.shape().target() == Some(owner))
-                .ok_or_else(corrupt)?;
-            let payload = layout
-                .fields()
-                .iter()
-                .position(|f| f.shape().kind() == worth_value::ValueKind::Blob)
-                .ok_or_else(corrupt)?;
-            parts.insert(
-                part.table(),
-                (layout.aspect_of(via)?, layout.aspect_of(payload)?),
-            );
-        }
-        if parts.is_empty() {
-            return Ok(());
-        }
-        let home = Arc::downgrade(self);
-        self.rel
-            .install_families(worth_relational::FamilyCustody::new(
-                parts,
-                move |view, row, work| {
-                    let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;
-                    let reader = view.audience().into();
-                    let fenced = crate::home::Fenced {
-                        posture: view.posture()?.into(),
-                        view,
-                    };
-                    let pin = super::Pinned::in_attempt(core, fenced, reader);
-                    let found = inspect(&pin, pin.origin(), row, work).map_err(|error| {
-                        if let Error::Relational(e) = error {
-                            return *e;
-                        }
-                        if let Error::Store(e) = error {
-                            return worth_relational::Error::Store(*e);
-                        }
-                        if let Error::Exec(e) = error {
-                            return e.into();
-                        }
-                        work.first_stop()
-                            .map_or(worth_relational::Error::ReleaseUnavailable, Into::into)
-                    })?;
-                    Ok(found.map(|answer| worth_relational::FamilyOwner {
-                        standing: answer.verdict,
-                        supplied: answer.asking.value.is_some(),
-                        directory_empty: answer.asking.family.as_bytes().is_empty(),
-                    }))
-                },
-            ))?;
-        Ok(())
+pub(crate) fn install_families(core: &Arc<crate::home::Core>) -> Result<(), Error> {
+    let mut parts = std::collections::BTreeMap::new();
+    for part in core.program.parts().entities {
+        let Some(owner) = part.part_of() else {
+            continue;
+        };
+        let layout = core.lowered.layout(part.table())?;
+        let via = layout
+            .fields()
+            .iter()
+            .position(|f| f.shape().target() == Some(owner))
+            .ok_or_else(corrupt)?;
+        let payload = layout
+            .fields()
+            .iter()
+            .position(|f| f.shape().kind() == worth_value::ValueKind::Blob)
+            .ok_or_else(corrupt)?;
+        parts.insert(
+            part.table(),
+            (layout.aspect_of(via)?, layout.aspect_of(payload)?),
+        );
     }
+    if parts.is_empty() {
+        return Ok(());
+    }
+    let home = Arc::downgrade(core);
+    core.rel
+        .install_families(worth_relational::FamilyCustody::new(
+            parts,
+            move |view, row, work| {
+                let core = home.upgrade().ok_or(worth_relational::Error::HomeClosed)?;
+                let reader = view.audience().into();
+                let fenced = crate::home::Fenced {
+                    posture: view.posture()?.into(),
+                    view,
+                };
+                let pin = super::Pinned::in_attempt(core, fenced, reader);
+                let found = inspect(&pin, pin.origin(), row, work).map_err(|error| {
+                    let inner = worth_query_runtime::error_into_inner(error);
+                    if let worth_query_runtime::ErrorInner::Relational(e) = inner {
+                        return *e;
+                    }
+                    if let worth_query_runtime::ErrorInner::Store(e) = inner {
+                        return worth_relational::Error::Store(*e);
+                    }
+                    if let worth_query_runtime::ErrorInner::Exec(e) = inner {
+                        return e.into();
+                    }
+                    work.first_stop()
+                        .map_or(worth_relational::Error::ReleaseUnavailable, Into::into)
+                })?;
+                Ok(found.map(|answer| worth_relational::FamilyOwner {
+                    standing: answer.verdict,
+                    supplied: answer.asking.value.is_some(),
+                    directory_empty: answer.asking.family.as_bytes().is_empty(),
+                }))
+            },
+        ))?;
+    Ok(())
 }

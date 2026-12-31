@@ -8,7 +8,8 @@ use worth_jobs::{
     SignedJobLease, StagingPolicy, WorthJob,
 };
 use worth_query_decl::{Ability, BranchProtection, Declares, Effect, EntityId, PurposeId, Rights};
-use worth_query_host::{Approval, BranchId, Grant, GrantTarget, HomeWorker, Session, MAIN};
+use worth_query_host::{Approval, BranchId, Grant, GrantTarget, Session, MAIN};
+use worth_query_ops::HomeWorker;
 use worth_store::FaultPlan;
 
 use super::world::{quoted, rendered, Asks, Desk, Quote, Rendering, Test, World, LEASE, SCOPE};
@@ -139,7 +140,9 @@ impl Staging {
     /// `MAIN` merges only under an approver other than the merging one.
     pub fn require_approval(&self) -> Test {
         let protection = BranchProtection::open().require_distinct_approver();
-        Ok(self.w.home.governance().protect(MAIN, protection)?)
+        Ok(worth_query_ops::OpsHome::new(&self.w.home)
+            .governance()
+            .protect(MAIN, protection)?)
     }
 
     /// Ana asks kind `K` about each quote, on `authority`; a worker
@@ -195,9 +198,10 @@ impl Staging {
         let worker = self
             .w
             .jobs
-            .serve::<K>(self.w.home.worker(), move |leased| {
-                sent.send(leased.lease).map_err(|_| Error::InvalidConfig)
-            })?
+            .serve::<K>(
+                worth_query_ops::HomeWorkerBuilder::new(&self.w.home),
+                move |leased| sent.send(leased.lease).map_err(|_| Error::InvalidConfig),
+            )?
             .build()?;
         Ok((worker, received))
     }
@@ -302,7 +306,7 @@ pub(super) fn feature(s: &Staging) -> Test<BranchId> {
         &[Ability::Fork, Ability::Protect, Ability::Delete],
     )?;
     let ana = s.session(s.w.people.ana)?;
-    Ok(s.w.home.fork_feature(&ana, "feature")?)
+    Ok(worth_query_ops::OpsHome::new(&s.w.home).fork_feature(&ana, "feature")?)
 }
 
 pub(super) fn request<J: Asks>(

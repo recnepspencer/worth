@@ -19,7 +19,9 @@ use worth_query_decl::{lowering::Expiring, lowering::Permanent, Declares, Record
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 
-use super::{read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home};
+use super::{
+    durable_layout, read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home,
+};
 use crate::Error;
 use worth_query_settle::HomeLayout;
 
@@ -105,43 +107,18 @@ pub(super) fn transact<P, R, E: From<Error>>(
         }
         return Ok((answer, outcome.into_result().map_err(Error::from)?));
     }
-    Err(Error::Contended {
-        attempts: DEFAULT_RACE_RETRY_LIMIT,
-    }
-    .into())
+    Err(
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Contended {
+            attempts: DEFAULT_RACE_RETRY_LIMIT,
+        })
+        .into(),
+    )
 }
 
 impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
-    /// Require the question answer row `row` asked, complete for both its
-    /// audiences, through governance publication.
-    pub fn require_effect_question(
-        &mut self,
-        question: crate::EffectQuestion,
-        row: EntityId,
-    ) -> Result<(), Error> {
-        let fence = self.core.effect_fence(self.tx, question, row)?;
-        self.tx.require_effect_fence(fence);
-        Ok(())
-    }
-
     /// Identity of the home whose governance records this attempt reads.
     pub fn home_id(&self) -> worth_id::HomeId {
         self.core.rel.home_id()
-    }
-
-    /// Fence an external worker's right to read its live dispatch on the
-    /// original line, including branch deletion and rewind.
-    /// Returns the claim generation tracked through this commit.
-    pub fn require_current_effect(
-        &mut self,
-        effect: u64,
-        origin: BranchId,
-        agent: EntityId,
-        purpose: PurposeId,
-    ) -> Result<u64, Error> {
-        Ok(self
-            .tx
-            .require_effect_access(effect, origin, agent, Some(purpose), self.now()?)?)
     }
 
     /// The home's clock, read afresh; rely on it only through
@@ -150,11 +127,11 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         self.core.now()
     }
 
-    /// Refuses with [`Error::LeaseChanged`] once `deadline` has passed, now
+    /// Refuses with [`Error::lease_changed()`] once `deadline` has passed, now
     /// and again when the commit seals.
     pub fn require_before(&mut self, deadline: Timestamp) -> Result<(), Error> {
         if deadline.is_expired_at(self.now()?) {
-            return Err(Error::LeaseChanged);
+            return Err(Error::lease_changed());
         }
         self.tx.require_before(deadline);
         Ok(())
@@ -273,7 +250,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     pub(super) fn durable(&self, name: &'static str) -> Result<HomeLayout, Error> {
-        Ok(super::records::durable(self.core, name)?.clone())
+        Ok(durable_layout(self.core, name)?.clone())
     }
 }
 

@@ -6,7 +6,8 @@
 use std::fmt;
 
 use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthBinaryValue};
-use worth_query_host::{BranchId, HomeId, RecoveryEpoch};
+use worth_query_host::{BranchId, HomeId};
+use worth_query_ops::RecoveryEpoch;
 use worth_sso::{HybridSigningKey, HybridVerifyingKey};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 

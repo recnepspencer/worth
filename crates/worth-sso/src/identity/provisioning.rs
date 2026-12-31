@@ -19,7 +19,8 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use worth_query_decl::BoundedString;
-use worth_query_host::{PrincipalStatus, StandingBindings};
+use worth_query_host::PrincipalStatus;
+use worth_query_ops::{OpsGovernanceTxExt, StandingBindings};
 
 /// Serialize SCIM writes with binding. Apply vetoes before committing a
 /// suspension, lift them only after committing activation. Repeated writes

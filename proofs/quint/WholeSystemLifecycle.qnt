@@ -212,8 +212,8 @@
 //   crates/worth-relational/src/view/fresh_auth.rs: ReadView::step_up
 //   crates/worth-relational/src/commit/fresh_auth.rs: Tx::spend_fresh_auth
 //   crates/worth-query-host/src/memo/answers/asking.rs: JobContext::ask, encoded
-//   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire
-//   crates/worth-query-host/src/memo/resident.rs: MemoStore::record
+//   crates/worth-query-runtime/src/memo/store.rs: MemoStore::acquire
+//   crates/worth-query-runtime/src/memo/resident.rs: MemoStore::record
 //   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send
 //   crates/worth-home/src/effects.rs: Home::report
 //   crates/worth-home/src/open.rs: Home::open_shared
@@ -251,7 +251,7 @@
 //     `close`, WAL torn frames and double crashes
 //     (store/DoubleCrashRecovery.qnt), blob GC (store/BlobStagingGc.qnt);
 //   the rest of the tier-two memo: shared flights
-//     (crates/worth-query-host/src/memo/store.rs), outputs persisted across a
+//     (crates/worth-query-runtime/src/memo/store.rs), outputs persisted across a
 //     reopen (crates/worth-query-host/src/memo/answers/persisted.rs), and footprint
 //     frontiers (crates/worth-relational/src/readings/branch.rs);
 //   worth-signal obligations and debounce (AsyncAndTemporalLifecycle.qnt);

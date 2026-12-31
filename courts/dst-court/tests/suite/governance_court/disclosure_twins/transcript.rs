@@ -110,7 +110,7 @@ impl Reader {
             memo(session, public)?,
             memo(session, public.get(..1).unwrap_or_default())?,
         );
-        let stats = home.memo_stats()?;
+        let stats = worth_query_ops::OpsHome::new(home).memo_stats()?;
         Ok(vec![
             format!("page {rows:?} next {}", page.next().is_some()),
             format!(

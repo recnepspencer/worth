@@ -1,0 +1,272 @@
+//! Exhaustive S8 refusal specifications, `ErrorKind` classification, and display formatting.
+
+use std::fmt::{self, Display};
+
+use worth_id::{ErrorSpec, RefusalKind};
+
+use super::{EmissionOwner, Error, ErrorInner, ErrorKind, RefusalSpec};
+
+const RETRY: bool = true;
+const FINAL: bool = false;
+const SAFE: bool = true;
+/// The variant or its payload can reveal what the principal may not see.
+const ORACLE: bool = false;
+
+pub(super) fn error_kind(error: &Error) -> ErrorKind {
+    match error.inner() {
+        ErrorInner::NotFound(_)
+        | ErrorInner::UnknownBookmark
+        | ErrorInner::BranchName { exists: false } => ErrorKind::NotFound,
+        ErrorInner::StepUpRequired(_) => ErrorKind::StepUpRequired,
+        ErrorInner::Invariant(_) => ErrorKind::Invariant,
+        ErrorInner::Formula(_) | ErrorInner::DerivedField { .. } => ErrorKind::Formula,
+        ErrorInner::ProducerRefused(_) => ErrorKind::ProducerRefusal,
+        ErrorInner::AnswerRefused(_) => ErrorKind::AnswerRefusal,
+        ErrorInner::AccessDenied { .. } | ErrorInner::Withheld { .. } => ErrorKind::Unauthorized,
+        ErrorInner::Exec(e) => match e.stop() {
+            worth_exec::ExecutionStop::Cancelled => ErrorKind::Cancelled,
+            worth_exec::ExecutionStop::BudgetExceeded
+            | worth_exec::ExecutionStop::NestedBudgetExceeded => ErrorKind::BudgetExceeded,
+            worth_exec::ExecutionStop::TimedOut | worth_exec::ExecutionStop::WorkerPanicked => {
+                ErrorKind::Unavailable
+            }
+        },
+        ErrorInner::DemandStopped(stop) => match stop {
+            worth_exec::ExecutionStop::Cancelled => ErrorKind::Cancelled,
+            worth_exec::ExecutionStop::BudgetExceeded
+            | worth_exec::ExecutionStop::NestedBudgetExceeded => ErrorKind::BudgetExceeded,
+            worth_exec::ExecutionStop::TimedOut | worth_exec::ExecutionStop::WorkerPanicked => {
+                ErrorKind::Unavailable
+            }
+        },
+        ErrorInner::Relational(_) => match error.spec().kind {
+            RefusalKind::Gate => ErrorKind::Gate,
+            RefusalKind::Authz | RefusalKind::Protection | RefusalKind::Approval => {
+                ErrorKind::Unauthorized
+            }
+            RefusalKind::NotFound => ErrorKind::NotFound,
+            RefusalKind::Conflict | RefusalKind::Stale | RefusalKind::StalePlan => {
+                ErrorKind::Conflict
+            }
+            RefusalKind::GraphLaw | RefusalKind::Validation => ErrorKind::Invalid,
+            RefusalKind::Unavailable => match error.interruption() {
+                Some(super::Interruption::Cancelled) => ErrorKind::Cancelled,
+                Some(
+                    super::Interruption::BudgetExceeded | super::Interruption::NestedBudgetExceeded,
+                ) => ErrorKind::BudgetExceeded,
+                Some(
+                    super::Interruption::TimedOut
+                    | super::Interruption::WorkerPanicked
+                    | super::Interruption::Storage,
+                )
+                | None => ErrorKind::Unavailable,
+            },
+            RefusalKind::Internal => ErrorKind::Internal,
+        },
+        ErrorInner::Authz(_) => ErrorKind::Unauthorized,
+        ErrorInner::Store(_) => match error.spec().kind {
+            RefusalKind::NotFound => ErrorKind::NotFound,
+            RefusalKind::Conflict | RefusalKind::Stale | RefusalKind::StalePlan => {
+                ErrorKind::Conflict
+            }
+            RefusalKind::Authz | RefusalKind::Protection | RefusalKind::Approval => {
+                ErrorKind::Unauthorized
+            }
+            RefusalKind::Gate => ErrorKind::Gate,
+            RefusalKind::Validation | RefusalKind::GraphLaw => ErrorKind::Invalid,
+            RefusalKind::Unavailable => ErrorKind::Unavailable,
+            RefusalKind::Internal => ErrorKind::Internal,
+        },
+        ErrorInner::Contended { .. }
+        | ErrorInner::HeadMoved { .. }
+        | ErrorInner::SnapshotStale { .. }
+        | ErrorInner::LeaseChanged
+        | ErrorInner::AnswerClosed(_)
+        | ErrorInner::NotExecuted { .. }
+        | ErrorInner::BranchName { exists: true }
+        | ErrorInner::IdempotencyUnknown { .. }
+        | ErrorInner::ObservationUnavailable
+        | ErrorInner::ContestedKey { .. } => ErrorKind::Conflict,
+        ErrorInner::ReleaseUnavailable
+        | ErrorInner::ObservationCapacity
+        | ErrorInner::ScheduleFailures(_)
+        | ErrorInner::EffectHandler { .. }
+        | ErrorInner::LiveClosed => ErrorKind::Unavailable,
+        ErrorInner::UnlawfulSummary { .. }
+        | ErrorInner::ProducerUnregistered { .. }
+        | ErrorInner::RecipeBinding { .. }
+        | ErrorInner::ProducerDefect { .. } => ErrorKind::Internal,
+        ErrorInner::BrokenReference(_)
+        | ErrorInner::ReachIncomplete { .. }
+        | ErrorInner::Declaration(_)
+        | ErrorInner::SpeculativeBranches
+        | ErrorInner::SpeculativeCut { .. }
+        | ErrorInner::RevokedLater(_)
+        | ErrorInner::Unsupported { .. }
+        | ErrorInner::Undeclared { .. }
+        | ErrorInner::Frozen { .. }
+        | ErrorInner::Cursor(_)
+        | ErrorInner::UnconfinedRead
+        | ErrorInner::ForeignView
+        | ErrorInner::SpeculativeBranch { .. }
+        | ErrorInner::NoMergeContribution
+        | ErrorInner::SpeculativeEffect { .. }
+        | ErrorInner::UndeclaredWrite { .. }
+        | ErrorInner::ProducerOrder { .. }
+        | ErrorInner::EmissionOwner(_)
+        | ErrorInner::Schema { .. }
+        | ErrorInner::CyclicProducerDependency
+        | ErrorInner::QuestionTooLarge
+        | ErrorInner::QuestionDeclined { .. }
+        | ErrorInner::OutsideFootprint { .. }
+        | ErrorInner::UndeclaredEffect
+        | ErrorInner::InvalidReport => ErrorKind::Invalid,
+    }
+}
+
+#[rustfmt::skip]
+pub(super) fn refusal_spec(error: &Error) -> RefusalSpec {
+    use RefusalKind::{Authz, Conflict, Internal, NotFound, Stale, Unavailable, Validation};
+    match error.inner() {
+        ErrorInner::Relational(e) => e.spec(),
+        ErrorInner::Store(e) => e.spec(),
+        ErrorInner::SpeculativeCut { .. } => ErrorSpec::new("HOST_SPECULATIVE_CUT", Validation, FINAL, ORACLE, 409, "Inspect this point offline or select a durable point explicitly."),
+        ErrorInner::RevokedLater(_) => ErrorSpec::new("HOST_REVOKED_LATER", Validation, FINAL, ORACLE, 409, "Apply the later revocations with later_authority, or acknowledge the reported ones; any counted as inapplicable can only be acknowledged."),
+        ErrorInner::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.spec(),
+        ErrorInner::Declaration(_) => ErrorSpec::new("HOST_DECLARATION", Validation, FINAL, SAFE, 422, "Fix the program declaration or the typed value it names."),
+        ErrorInner::Authz(e) => e.spec(),
+        ErrorInner::Exec(_) | ErrorInner::DemandStopped(_) => ErrorSpec::new("HOST_EXECUTION_STOPPED", Unavailable, FINAL, SAFE, 503, "Raise the work budget or deadline, or narrow the request."),
+        ErrorInner::Unsupported { .. } => ErrorSpec::new("HOST_UNSUPPORTED", Validation, FINAL, SAFE, 501, "Drop or remodel the declaration the front door cannot lower."),
+        ErrorInner::Undeclared { .. } => ErrorSpec::new("HOST_UNDECLARED", Validation, FINAL, SAFE, 404, "Add the declaration to worth_program!."),
+        ErrorInner::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.spec(),
+        ErrorInner::NotFound(_) => ErrorSpec::new("HOST_NOT_FOUND", NotFound, FINAL, SAFE, 404, "Name an entity that exists and is visible on the branch."),
+        ErrorInner::Cursor(_) => ErrorSpec::new("HOST_CURSOR", Validation, FINAL, SAFE, 400, "Restart the query from its first page."),
+        ErrorInner::Invariant(_) => ErrorSpec::new("HOST_INVARIANT", Validation, FINAL, ORACLE, 409, "Change the write so the declared invariant holds."),
+        ErrorInner::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.spec(),
+        ErrorInner::AccessDenied { .. } => ErrorSpec::new("HOST_ACCESS_DENIED", Authz, FINAL, SAFE, 403, "Read the owned record in an action that declares it."),
+        ErrorInner::UnconfinedRead => ErrorSpec::new("HOST_UNCONFINED_READ", Validation, FINAL, SAFE, 500, "Read rows through the Confined or ProducerReads the producer is handed."),
+        ErrorInner::LeaseChanged => worth_relational::Error::LeaseChanged.spec(),
+        ErrorInner::ForeignView => worth_relational::Error::ForeignView.spec(),
+        ErrorInner::Contended { .. } => ErrorSpec::new("HOST_CONTENDED", Conflict, RETRY, SAFE, 409, "Retry the write later."),
+        ErrorInner::ReleaseUnavailable => ErrorSpec::new("HOST_RELEASE_UNAVAILABLE", Unavailable, FINAL, SAFE, 403, ""),
+        ErrorInner::NotExecuted { .. } => ErrorSpec::new("HOST_NOT_EXECUTED", Conflict, FINAL, SAFE, 409, "Match on Acted: the keyed run was replayed, is in flight or conflicts."),
+        ErrorInner::UnknownBookmark => ErrorSpec::new("HOST_UNKNOWN_BOOKMARK", NotFound, FINAL, SAFE, 404, "List the bookmarks and name one of them."),
+        ErrorInner::BranchName { exists: true } => ErrorSpec::new("HOST_BRANCH_NAME_TAKEN", Conflict, FINAL, ORACLE, 409, "Pick another branch name, or list the branches."),
+        ErrorInner::BranchName { exists: false } => ErrorSpec::new("HOST_BRANCH_NAME_UNKNOWN", NotFound, FINAL, ORACLE, 404, "List the branches and name one of them."),
+        ErrorInner::StepUpRequired(_) => ErrorSpec::new("HOST_STEP_UP_REQUIRED", Authz, FINAL, SAFE, 401, "Present a fresh step-up proof from the trusted issuer."),
+        ErrorInner::Withheld { .. } => ErrorSpec::new("HOST_WITHHELD", Authz, FINAL, SAFE, 403, "Read the row through its view with PinnedSnapshot::view."),
+        ErrorInner::SpeculativeBranch { .. } => ErrorSpec::new("HOST_SPECULATIVE_BRANCH", Validation, FINAL, SAFE, 409, "Select a durable branch before acquiring its head."),
+        ErrorInner::NoMergeContribution => ErrorSpec::new("HOST_NO_MERGE_CONTRIBUTION", Validation, FINAL, false, 409, "Select a source with new work."),
+        ErrorInner::SpeculativeEffect { .. } => ErrorSpec::new("HOST_SPECULATIVE_EFFECT", Validation, FINAL, SAFE, 409, "Run the effectful action on a durable branch."),
+        ErrorInner::UndeclaredWrite { .. } => ErrorSpec::new("HOST_UNDECLARED_WRITE", Validation, FINAL, SAFE, 422, "Declare the written field or row in the action's `writes`."),
+        ErrorInner::ReachIncomplete { reach, limit } => worth_relational::Error::ReachIncomplete { reach, limit: *limit }.spec(),
+        ErrorInner::UnlawfulSummary { .. } => ErrorSpec::new("HOST_UNLAWFUL_SUMMARY", Internal, FINAL, ORACLE, 500, "The declared summary failed its laws."),
+        ErrorInner::SnapshotStale { .. } => ErrorSpec::new("HOST_SNAPSHOT_STALE", Stale, FINAL, SAFE, 409, "Pin the branch again to establish a current disclosure basis."),
+        ErrorInner::ProducerUnregistered { .. } => ErrorSpec::new("HOST_PRODUCER_UNREGISTERED", Internal, FINAL, SAFE, 500, "Register every required producer with HomeBuilder::produce before opening."),
+        ErrorInner::IdempotencyUnknown { .. } => ErrorSpec::new("HOST_IDEMPOTENCY_UNKNOWN", Conflict, FINAL, SAFE, 409, "Reconcile the request out of band; its receipt retired with the retention watermark."),
+        ErrorInner::CyclicProducerDependency => ErrorSpec::new("HOST_MEMO_CYCLE", Validation, FINAL, ORACLE, 422, "Remove the cyclic memoized producer call."),
+        ErrorInner::RecipeBinding { .. } => ErrorSpec::new("HOST_RECIPE_BINDING", Internal, FINAL, SAFE, 500, "Register every declared question exactly once with HomeBuilder::recipe before opening."),
+        ErrorInner::QuestionDeclined { .. } => ErrorSpec::new("HOST_QUESTION_DECLINED", Validation, FINAL, ORACLE, 422, "Ask the recipe itself for the reason it declines."),
+        ErrorInner::QuestionTooLarge => ErrorSpec::new("HOST_QUESTION_TOO_LARGE", Validation, FINAL, ORACLE, 422, "Keep encoded questions within 4096 bytes."),
+        ErrorInner::EmissionOwner(_) => ErrorSpec::new("HOST_EMISSION_OWNER", Validation, FINAL, ORACLE, 422, "Make the emitted row a direct child of the producer's disclosure root."),
+        ErrorInner::Schema { .. } => ErrorSpec::new("HOST_RANKED_FOOTPRINT", Validation, FINAL, ORACLE, 422, "Bind the ranked footprint or declare an explicit global barrier."),
+        ErrorInner::BrokenReference(_) => ErrorSpec::new("REL_BROKEN_REFERENCE", Validation, FINAL, ORACLE, 422, "Supply a live target in the same disclosure class."),
+        ErrorInner::ContestedKey { .. } => ErrorSpec::new("REL_CONTESTED_KEY", Validation, FINAL, ORACLE, 422, "Emit each owner-wide key once."),
+        ErrorInner::ProducerOrder { .. } => ErrorSpec::new("HOST_PRODUCER_ORDER", Validation, FINAL, ORACLE, 422, "Remove the cyclic producer dependency."),
+        ErrorInner::ProducerRefused(_) => ErrorSpec::new("HOST_PRODUCER_REFUSED", Validation, FINAL, ORACLE, 422, "Change the batch so every required producer accepts what it reads."),
+        ErrorInner::ProducerDefect { .. } => ErrorSpec::new("HOST_PRODUCER_DEFECT", Internal, FINAL, ORACLE, 500, "Correct the producer or its declaration."),
+        ErrorInner::DerivedField { .. } => ErrorSpec::new("HOST_DERIVED_FIELD", Validation, FINAL, ORACLE, 422, "Change the values the derived field's formula reads."),
+        ErrorInner::Formula(_) => ErrorSpec::new("HOST_FORMULA_REFUSED", Validation, FINAL, SAFE, 422, "Correct the formula at the reported span: name fields of the row or its owner, of matching types, disclosed no more strictly than the field."),
+        ErrorInner::OutsideFootprint { .. } => ErrorSpec::new("HOST_OUTSIDE_FOOTPRINT", Validation, FINAL, SAFE, 422, "Declare every row a memoized reading reads in its Footprint."),
+        ErrorInner::UndeclaredEffect => ErrorSpec::new("HOST_UNDECLARED_EFFECT", Validation, FINAL, SAFE, 422, "Send external effects only from an action declaring `effect = external`."),
+        ErrorInner::ObservationUnavailable => ErrorSpec::new("HOST_OBSERVATION_UNAVAILABLE", Conflict, RETRY, SAFE, 409, "Retry after a fresh report."),
+        ErrorInner::InvalidReport => ErrorSpec::new("HOST_INVALID_REPORT", Validation, FINAL, SAFE, 422, "Use a positive increasing sequence and a representable deadline."),
+        ErrorInner::ObservationCapacity => ErrorSpec::new("HOST_OBSERVATION_CAPACITY", Unavailable, FINAL, ORACLE, 503, "Review the channel entry limit on this branch."),
+        ErrorInner::ScheduleFailures(_) => ErrorSpec::new("HOST_SCHEDULE_FAILURES", Unavailable, !error.is_fatal(), ORACLE, 503, "Inspect the failed schedules and their causes."),
+        ErrorInner::EffectHandler { .. } => ErrorSpec::new("HOST_EFFECT_HANDLER", Unavailable, RETRY, ORACLE, 503, "Inspect the effect handler error reported to on_error."),
+        ErrorInner::AnswerClosed(_) => ErrorSpec::new("HOST_ANSWER_CLOSED", Stale, FINAL, ORACLE, 409, "Ask the question again on the current head; the new row waits for a new answer."),
+        ErrorInner::AnswerRefused(_) => ErrorSpec::new("HOST_ANSWER_REFUSED", Validation, FINAL, SAFE, 422, "Correct the value for the reason the answer's check names."),
+        ErrorInner::LiveClosed => ErrorSpec::new("HOST_LIVE_CLOSED", Unavailable, FINAL, SAFE, 410, "Open a new live handle with Session::live or Session::changes."),
+    }
+}
+
+pub(super) fn fmt_inner(inner: &ErrorInner, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match inner {
+        ErrorInner::Declaration(e) => write!(f, "declaration: {e}"),
+        ErrorInner::Relational(e) => write!(f, "{e}"),
+        ErrorInner::Store(e) => write!(f, "store: {e}"),
+        ErrorInner::SpeculativeCut { point, gesture: Some(branch) } => write!(f, "active gesture on {branch:?} at recovery point {point:?}"),
+        ErrorInner::RevokedLater(found) => write!(f, "the archive revokes access after recovery point {:?}: {:?}", found.point, found.later_revocations),
+        ErrorInner::SpeculativeCut { point, gesture: None } => write!(f, "memory-only branch at recovery point {point:?}"),
+        ErrorInner::SpeculativeBranches => worth_relational::Error::SpeculativeBranches.fmt(f),
+        ErrorInner::Authz(e) => write!(f, "authorization: {e}"),
+        ErrorInner::Exec(e) => write!(f, "execution stopped: {e}"),
+        ErrorInner::DemandStopped(stop) => write!(f, "execution stopped: {stop:?}"),
+        ErrorInner::Unsupported { item, why } => write!(f, "`{item}` cannot open: {why}"),
+        ErrorInner::Undeclared { name } => write!(f, "`{name}` is not declared by the program; add it to worth_program!"),
+        ErrorInner::Frozen { owner } => worth_relational::Error::Frozen { owner: *owner }.fmt(f),
+        ErrorInner::NotFound(entity) => write!(f, "{entity} does not exist on this branch or is not visible to this principal"),
+        ErrorInner::Cursor(refusal) => write!(f, "pagination cursor refused ({refusal:?}); restart the query from its first page"),
+        ErrorInner::Invariant(v) => write!(f, "invariant `{}` refused the write: {}", v.rule(), v.message()),
+        ErrorInner::HeadMoved { branch } => worth_relational::Error::HeadMoved { branch: *branch }.fmt(f),
+        ErrorInner::AccessDenied { record } => write!(f, "`{record}` is owned by the actions that declare it; read it in one of them"),
+        ErrorInner::UnconfinedRead => f.write_str("untracked PinnedSnapshot read in producer: use Confined or ProducerReads"),
+        ErrorInner::LeaseChanged => worth_relational::Error::LeaseChanged.fmt(f),
+        ErrorInner::AnswerClosed(row) => write!(f, "{row} no longer waits for this answer; ask the question again"),
+        ErrorInner::AnswerRefused(refusal) => refusal.fmt(f),
+        ErrorInner::ForeignView => worth_relational::Error::ForeignView.fmt(f),
+        ErrorInner::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
+        ErrorInner::ReleaseUnavailable => f.write_str("release unavailable"),
+        ErrorInner::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
+        ErrorInner::UnknownBookmark => f.write_str("no bookmark has that name; list them with Session::bookmarks"),
+        ErrorInner::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
+        ErrorInner::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
+        ErrorInner::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),
+        ErrorInner::Withheld { field } => write!(f, "field `{field}` is not disclosed to this reader; read the row through its view with PinnedSnapshot::view"),
+        ErrorInner::SpeculativeBranch { branch } => write!(f, "branch {} is speculative; select a durable branch", branch.get()),
+        ErrorInner::NoMergeContribution => f.write_str("the target already contains this contribution"),
+        ErrorInner::SpeculativeEffect { action } => write!(f, "action `{action}` sends an external effect; run it on a durable branch, not a memory-only branch or an unadopted gesture"),
+        ErrorInner::UndeclaredWrite { action, wrote } => write!(f, "action `{action}` exceeded its declared writes on `{wrote}`"),
+        ErrorInner::ReachIncomplete { reach, limit } => write!(f, "reach {reach} exhausted its {limit:?} bound"),
+        ErrorInner::UnlawfulSummary { reduction, law } => write!(f, "summary {reduction} violates {law}"),
+        ErrorInner::SnapshotStale { commit } => write!(f, "commit {commit} can no longer be disclosed on this basis; pin the branch again"),
+        ErrorInner::ProducerUnregistered { producer } => write!(f, "required producer `{producer}` has no implementation; register it with HomeBuilder::produce"),
+        ErrorInner::IdempotencyUnknown { reason } => write!(f, "the keyed run's outcome is unknown ({reason:?}): its key predates the retention watermark and no receipt answers it; reconcile out of band, never retry blindly"),
+        ErrorInner::CyclicProducerDependency => f.write_str("cyclic memoized producer dependency"),
+        ErrorInner::RecipeBinding { recipe } => write!(f, "question `{recipe}` needs exactly one implementation; register it once with HomeBuilder::recipe"),
+        ErrorInner::QuestionDeclined { recipe } => write!(f, "recipe `{recipe}` declined the question"),
+        ErrorInner::QuestionTooLarge => f.write_str("encoded question exceeds 4096 bytes"),
+        ErrorInner::EmissionOwner(detail) => {
+            let EmissionOwner { producer, table, root, required } = detail.as_ref();
+            write!(f, "schema: producer `{producer}` emits `{table}` from class root `{root}`, but the row requires direct owner `{required}`")
+        }
+        ErrorInner::Schema { producer, root } => write!(f, "schema: ranked producer {producer} on root table {root} requires a registered footprint or an explicit global barrier"),
+        ErrorInner::BrokenReference(b) => write!(f, "{}.{} on subject {}: {:?} reference", b.row, b.field, b.subject, b.breach),
+        ErrorInner::ContestedKey { row, subject } => write!(f, "duplicate key for {row} on subject {subject}"),
+        ErrorInner::ProducerOrder { problem, path } => write!(f, "producer order {problem:?}: {path:?}"),
+        ErrorInner::ProducerRefused(refused) => write!(f, "required producer `{}` refused the commit over {}; read its reason with Error::producer_refusal", refused.producer(), refused.subject()),
+        ErrorInner::ProducerDefect { producer, subject, defect } => write!(f, "producer `{producer}` broke its contract over {subject}: {defect:?}"),
+        ErrorInner::DerivedField { row, field, cause } => write!(f, "the derived field `{row}.{field}` has no value: {cause}"),
+        ErrorInner::Formula(fault) => match fault.span() {
+            Some((start, end)) => write!(f, "the formula written to `{}.{}` does not admit at bytes {start}..{end}: {}", fault.entity(), fault.field(), fault.reason()),
+            None => write!(f, "the formula written to `{}.{}` does not admit: {}", fault.entity(), fault.field(), fault.reason()),
+        },
+        ErrorInner::OutsideFootprint { reading, row, reduction: Some(source) } => write!(f, "reading `{reading}` requires reduction `{source}` on `{row}` outside its field-only memo footprint. Add the reduction type to `reductions(...)` on the recipe"),
+        ErrorInner::OutsideFootprint { reading, row, reduction: None } => write!(f, "reading `{reading}` read `{row}`, outside its declared footprint; declare it in the reading's Footprint"),
+        ErrorInner::UndeclaredEffect => f.write_str("a write sent an external effect from an action that does not declare `effect = external`"),
+        ErrorInner::ObservationUnavailable => f.write_str("a required observation is unavailable"),
+        ErrorInner::InvalidReport => f.write_str("invalid observation sequence or deadline"),
+        ErrorInner::ObservationCapacity => f.write_str("observation channel at capacity"),
+        ErrorInner::ScheduleFailures(failures) => {
+            for (index, (id, cause)) in failures.iter().enumerate() {
+                if index != 0 {
+                    f.write_str(", ")?;
+                }
+                write!(f, "schedule {id} failed: {cause}")?;
+            }
+            Ok(())
+        }
+        ErrorInner::EffectHandler { reason } => write!(f, "effect handler failed: {reason}"),
+        ErrorInner::LiveClosed => f.write_str("the live handle is closed; open another with Session::live or Session::changes"),
+    }
+}

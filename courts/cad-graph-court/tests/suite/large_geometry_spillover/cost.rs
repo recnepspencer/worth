@@ -8,7 +8,8 @@ use std::time::Duration;
 
 use cad_graph_court::allocations_during;
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{Clock, DirectoryMode, FsMedia, HomeId, SnapshotRead, SystemClock, MAIN};
+use worth_query_host::{HomeId, SnapshotRead, MAIN};
+use worth_query_open::{Clock, DirectoryMode, FsMedia, SystemClock};
 
 use super::program::{
     config_of, directory, edit, principal, scratch, shell, sweep, sweep_solid, text, wrap_cut,
@@ -137,7 +138,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     for (at, quote) in quotes.iter().enumerate().take(CHECKPOINTS) {
         let name = text(&format!("renamed_{at}"));
         edit(&session, |d| d.set(*quote, Quote::NAME, name.clone())).unwrap();
-        home.checkpoint().unwrap();
+        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     }
     drop(session);
     home.close().unwrap();
@@ -156,10 +157,13 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     drop(pin);
 
     let fork_dir = scratch("lgs-cost-ceiling-fork");
-    let source = home.media_counters();
+    let source = worth_query_ops::OpsHome::new(&home).media_counters();
     let (fork, forked) = timed(|| {
         let media = FsMedia::open(&fork_dir).unwrap();
-        home.environment_fork(media, config_of(FORKED)).unwrap().0
+        worth_query_ops::OpsHome::new(&home)
+            .environment_fork(media, config_of(FORKED))
+            .unwrap()
+            .0
     });
     let pin = fork.session(engineer).unwrap().pin().unwrap();
     assert_eq!(
@@ -167,8 +171,10 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
         wrap_cut_solid(34, 0)
     );
     // The fork copies every page its root reaches, history included.
-    let copied = fork.media_counters();
-    let read = home.media_counters().since(&source);
+    let copied = worth_query_ops::OpsHome::new(&fork).media_counters();
+    let read = worth_query_ops::OpsHome::new(&home)
+        .media_counters()
+        .since(&source);
     // Pages go out in runs of adjacent slots and blobs in batches, so
     // writes follow the bytes, not the ~90k pages and 300 meshes; the
     // flushes are a fresh store's fixed ones (two manifests, the log's
@@ -179,7 +185,7 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
     drop((pin, fork));
     let (_, branched) = timed(|| session.branches().create("probe").unwrap());
 
-    let before = home.media_counters();
+    let before = worth_query_ops::OpsHome::new(&home).media_counters();
     let ((_, allocated), committed) = timed(|| {
         allocations_during(|| {
             for (at, quote) in quotes.iter().enumerate().take(COMMITS) {
@@ -188,7 +194,9 @@ fn a_large_cad_home_records_its_reopen_fork_and_commit_ceiling() {
             }
         })
     });
-    let moved = home.media_counters().since(&before);
+    let moved = worth_query_ops::OpsHome::new(&home)
+        .media_counters()
+        .since(&before);
     let per = COMMITS as u64;
     let peak = peak_resident_bytes().map_or("unrecorded".to_owned(), |bytes| {
         format!("{} MiB", bytes / MIB as u64)

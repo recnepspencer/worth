@@ -70,6 +70,7 @@ import sys
 import tomllib
 from collections.abc import Callable
 
+import v2_guard_boundaries
 import v2_guard_doors
 import v2_guard_ownership
 
@@ -86,6 +87,11 @@ from v2_guard_syntax import line_of, sanitize
 from v2_guard_tree import Tree
 
 EDGE_SHELLS = {"worth-http", "worth-net", "worth-sso", "worth-jobs"}
+TEST_ONLY_FACADE_DEV = {
+    "worth-query-open": frozenset({"worth-query-ops"}),
+    "worth-http": frozenset({"worth-query-open", "worth-query-ops"}),
+    "worth-net": frozenset({"worth-query-open"}),
+}
 RUNTIMES = {"mio", "httparse", "rustls", "aws-lc-rs"}
 FORBIDDEN = {"tokio", "hyper", "hyper-util", "h2", "tokio-rustls", "axum", "axum-core", "tower", "tower-http", "tower-service",
               "multer", "actix-web", "warp", "tonic", "prost", "ring", "toml", "toml_edit"}
@@ -196,7 +202,8 @@ class Guard(SourceChecks):
         External adapters use Cargo's version-qualified lock graph.
         """
         root = "worth-query-settle"
-        forbidden = {"worth-home", "worth-query-host", "worth-http", "worth-net",
+        forbidden = {"worth-home", "worth-query-runtime", "worth-query-host",
+                     "worth-query-open", "worth-query-ops", "worth-http", "worth-net",
                      "worth-sso", "worth-jobs", "worth-devtools"}
         spine_only = {"worth-store", "worth-merge", "worth-signal"}
         for dep in every.keys() - CORE[root]:
@@ -236,11 +243,12 @@ class Guard(SourceChecks):
             if dep.startswith("worth-") and dep not in allowed:
                 self.error(where, f"{dep} is not an allowed dependency of {name} (allowed: {sorted(allowed) or 'none'})")
         upstream = self.closure(name)
+        allowed_dev = upstream | TEST_ONLY_FACADE_DEV.get(name, frozenset())
         for dep, spec in every.items():
             path = str(spec.get("path", ""))
             if dep in courts or "courts/" in path:
                 self.error(where, f"core package depends on Tier-2 court {dep}")
-            elif dep.startswith("worth-") and dep not in upstream:
+            elif dep.startswith("worth-") and dep not in allowed_dev:
                 self.error(where, f"dev-dependency {dep} is not upstream of {name}")
             features = spec.get("features", [])
             if name != "worth-http" and "serde_json" in dep:
@@ -320,6 +328,7 @@ class Guard(SourceChecks):
             if member != f"crates/{name}" or name not in CORE:
                 self.error(member, "workspace member is neither a core package in crates/, a userland package in packages/ nor a court in courts/")
         check_userland_courts(self)
+        v2_guard_boundaries.check(self, ROOT, workspace)
         for crate in sorted((ROOT / "crates").iterdir()):
             if not (crate / "Cargo.toml").exists():
                 continue

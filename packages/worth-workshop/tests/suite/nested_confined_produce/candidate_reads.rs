@@ -10,9 +10,9 @@ use worth_query_decl::{
     Ability, EntityRef, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
-    Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Session, SnapshotRead,
-    MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, ResolvedName, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::RamDisk;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(name = "assembly.roles")]
@@ -138,7 +138,7 @@ fn a_hidden_candidate_name_and_producer_subject_answer_like_an_absent_one() -> T
             let resolve = p.resolve_name(name, NameSelection::Exact).map_err(refusal);
             assert!(verify.is_err() && resolve.is_err());
             let output = p.once::<Weight>(Inspection::Placement(row));
-            assert!(matches!(output, Err(Error::NotFound(_))));
+            assert!(matches!(output, Err(ref e) if e.not_found().is_some()));
             Ok((verify, resolve, output.map_err(refusal)))
         })
     };
@@ -171,23 +171,29 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     edit(&s, |w| w.set(owner, Occurrence::TRANSFORM, 5))?;
     let reading = Inspection::Assembly(owner);
     assert_eq!(home.memo_writer().save::<Weight>(&s.pin()?, reading)?, 20);
-    home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&home).checkpoint()?;
     let before = b.list("")?;
     let head = s.pin()?.commit();
-    let memo = home.memo_stats()?;
-    let writes = home.media_counters().writes;
+    let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
+    let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
     let review = b.review(source)?;
     assert!(!review.fast_forward());
     let candidate = review.with_candidate(|p| {
         let value = p.once::<Weight>(reading)?;
         assert_eq!(value, 10 + 8 + 14 + 7 + 6);
-        assert_eq!(home.memo_stats()?, memo);
+        assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
         assert_eq!(b.list("")?, before);
-        assert_eq!(home.media_counters().writes, writes);
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&home).media_counters().writes,
+            writes
+        );
         disk.crash();
         Ok(value)
     })?;
-    assert_eq!(home.media_counters().writes, writes);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        writes
+    );
     drop((s, home));
     let (home, report) = open_with_report(&disk)?;
     assert!(report.from_checkpoint);
@@ -196,7 +202,7 @@ fn nested_candidate_reads_match_landing_and_leave_no_writes_even_at_crash() -> T
     assert_eq!(s.pin()?.commit(), head);
     assert_eq!(s.branches().list("")?, before);
     assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, 20);
-    assert_eq!(home.memo_stats()?.misses, 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?.misses, 0);
     s.branches().merge_branch(source, None, None)?;
     assert_eq!(home.save::<Weight>(&s.pin()?, reading)?, candidate);
     Ok(())
@@ -217,7 +223,8 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     let source = b.create("assembly")?;
     let reading = Inspection::Assembly(owner);
     let sample = || {
-        home.diagnostics()
+        worth_query_ops::OpsHome::new(&home)
+            .diagnostics()
             .question_stats::<Weight>(&s.pin()?, Some(&reading))
     };
     let before = sample()?;
@@ -259,6 +266,6 @@ fn withdrawal_before_release_withholds_candidate_name_and_nested_output() -> Tes
         withdraw(&home, &s, row)?;
         Ok((found, value))
     });
-    assert!(matches!(answer, Err(Error::ReleaseUnavailable)));
+    assert!(matches!(answer, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     Ok(())
 }

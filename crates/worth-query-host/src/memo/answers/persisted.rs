@@ -6,6 +6,7 @@
 //! node. Recompute when the comparison cannot be made.
 
 mod gesture;
+pub(crate) use gesture::capture as capture_gesture;
 
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
@@ -19,10 +20,10 @@ use super::dependencies::{self, Compared};
 use super::engine::Mode;
 use super::{asking, MemoDisclosure};
 use crate::home::{Core, DisclosureFingerprint, Home, Pinned};
-use crate::memo::stored::{self, Demand, MemoBinding};
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::read::JobContext;
 use crate::Error;
+use worth_query_runtime::{Cached, FlightKey, Landed, Lookup, MemoStore};
+use worth_query_runtime::{StoredDemand as Demand, StoredMemoBinding as MemoBinding};
 use worth_query_settle::{digest_u32_after_u64, digest_u64};
 
 const OUTPUT: SchemaAspectId = SchemaAspectId::new(1);
@@ -190,19 +191,23 @@ impl Slot {
         &self,
         pinned: &Pinned,
         decl: ProducerDecl,
-        offer: Option<&stored::GestureOffer>,
+        offer: Option<&worth_query_runtime::StoredGestureOffer>,
     ) -> Result<Option<Cached>, Error> {
         let program = &pinned.core.program;
         pinned.core.readings.lock()?.durable_lookups += 1;
-        stored::decode(
+        worth_query_runtime::stored_decode(
             &pinned.core.rel,
             (self.id(), OUTPUT),
             program,
             self.demand,
             offer,
             (
-                stored::generation(program, decl, pinned.core.config.query.default_page_size),
-                stored::stamp(decl),
+                worth_query_runtime::stored_generation(
+                    program,
+                    decl,
+                    pinned.core.query_policy().default_page_size,
+                ),
+                worth_query_runtime::stored_stamp(decl),
             ),
         )
     }
@@ -314,10 +319,10 @@ impl Slot {
             if let Some(at) = slot.superseding(pinned, save.decl, &save.cached)? {
                 claim.saved(at, Arc::default());
             } else if slot.disclosure.current(pinned)? {
-                let row = stored::encode(
+                let row = worth_query_runtime::stored_encode(
                     (
                         &pinned.core.program,
-                        pinned.core.config.query.default_page_size,
+                        pinned.core.query_policy().default_page_size,
                     ),
                     save.decl,
                     (binding, pinned.branch()),
@@ -329,7 +334,7 @@ impl Slot {
                 writes.push((slot.id(), Some(row)));
                 claims.push((claim, binding, save));
             } else {
-                return Err(Error::ReleaseUnavailable);
+                return Err(Error::release_unavailable());
             }
         }
         if !writes.is_empty() {
@@ -339,7 +344,7 @@ impl Slot {
             for (_, binding, save) in &claims {
                 memo.backing.written(*binding, &save.cached, retirement);
                 if let Some(slots) = memo.gestures.get_mut(&pinned.branch()) {
-                    slots.record(pinned, save);
+                    gesture::record_slot(slots, pinned, save);
                 }
             }
         }

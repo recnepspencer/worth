@@ -13,9 +13,8 @@ use std::time::Duration;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, BranchProtection, EntityId, Rights, Timestamp};
-use worth_query_host::{
-    Acted, Approval, Error, Grant, GrantTarget, Home, RamDisk, Run, Session, MAIN,
-};
+use worth_query_host::{Acted, Approval, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
     self, administer, administrator, allow, enter, Edit, Gov, Item, SetClock, OPEN, START,
@@ -106,7 +105,10 @@ fn propose(seed: u64, trace: &mut Trace) {
             assert_ne!(replanned, digest, "the moved target changed the plan");
         }
         Lapse::Revoked { .. } | Lapse::Expired { .. } => {
-            assert!(matches!(merged, Err(Error::Authz(_))), "{merged:?}");
+            assert!(
+                matches!(merged, Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized),
+                "{merged:?}"
+            );
             assert_eq!(
                 merger.pin().expect("pins").commit(),
                 head,
@@ -165,7 +167,8 @@ impl Proposal {
         let home = governed_home::open(&disk, &clock);
         let admin = administrator(&home, MAIN);
         let protection = BranchProtection::open().require_distinct_approver();
-        home.governance()
+        worth_query_ops::OpsHome::new(&home)
+            .governance()
             .protect(MAIN, protection)
             .expect("protects main");
         let feature = (home.session(admin).expect("a session").branches())

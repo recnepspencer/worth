@@ -12,9 +12,9 @@ use worth_query_decl::{
     WorthEntity,
 };
 use worth_query_host::{
-    ApprovalDiscard, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, PrincipalStatus,
-    RamDisk, RamMedia, Run, Session, MAIN,
+    ApprovalDiscard, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Run, Session, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::{FederatedSubject, RelyingParty};
 
 #[derive(WorthEntity)]
@@ -98,7 +98,8 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
         w.clock.clone(),
         CursorKey::new([17; 32]),
     );
-    let (app, _) = Home::<App>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (app, _) =
+        worth_query_open::HomeBuilder::<App>::new(RamMedia::new(&RamDisk::new()), config).open()?;
     auth.bind(&app)?;
     assert!(auth.clone().bind(&w.bank).is_err());
     let token = w.scim_token(OKTA, 1)?;
@@ -123,7 +124,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     let local = signer(&app, b"local")?;
     let reviewer = signer(&app, &alice.principal_key())?;
     let other = signer(&app, b"idp:okta:sub:other")?;
-    let g = app.governance();
+    let g = worth_query_ops::OpsHome::new(&app).governance();
     let quality = app.govern(|tx| tx.set_principal(b"quality", true))?.0;
     let structural = app.govern(|tx| tx.set_principal(b"structural", true))?.0;
     let one = NonZeroU8::MIN;

@@ -7,7 +7,8 @@ use worth_jobs::{
     HybridWebhookVerifier, InstalledPlugin, JobCompletions, LeasedJob, PluginHost,
     WebhookAdmission, WebhookConfig, WebhookMount,
 };
-use worth_query_host::{Approval, BranchId, HomeWorkerBuilder, MergeReview, Session};
+use worth_query_host::{Approval, BranchId, MergeReview, Session};
+use worth_query_ops::HomeWorkerBuilder;
 use worth_sso::HybridVerifyingKey;
 
 use crate::desk::PurchaseDesk;

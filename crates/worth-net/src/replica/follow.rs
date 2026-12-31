@@ -1,6 +1,6 @@
 use super::{challenge, handshake, Digest, ReplicaTag, Sealed, CHUNK};
 use crate::Error;
-use worth_query_host::ReadReplica;
+use worth_query_ops::ReadReplica;
 
 pub(crate) struct Follower<P> {
     replica: ReadReplica<P>,

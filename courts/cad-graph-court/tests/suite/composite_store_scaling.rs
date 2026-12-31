@@ -16,9 +16,9 @@ use worth_query_decl::{
     WorthManagedIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
-    Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, Run, Session, SnapshotRead, MAIN,
+    Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
 
 const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
 const ROOTS: usize = 25;
@@ -96,7 +96,7 @@ worth_program! {
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).storage(
-        worth_query_host::StoragePolicy {
+        worth_query_open::StoragePolicy {
             max_commit_bytes: 64 << 20,
             ..Default::default()
         },
@@ -104,8 +104,8 @@ fn config() -> HomeConfig {
 }
 
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
-    Home::<CompositeProgram>::directory(dir, mode, config())
-        .produce::<PartMetricsProducer>(|reads, id| {
+    worth_query_open::HomeBuilder::<CompositeProgram>::directory(dir, mode, config())
+        .bind_producer::<PartMetricsProducer>(|reads, id| {
             let name = reads.read_field(id, CompositePart::NAME)?;
             let geom = reads.read_field(id, CompositePart::GEOM)?;
             let sum = geom
@@ -217,7 +217,7 @@ fn composite_placement_scales_flat_across_25_roots() {
             Ok(())
         });
         drop(session);
-        home.checkpoint().unwrap();
+        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
         who
     };
@@ -270,18 +270,22 @@ fn composite_placement_scales_flat_across_25_roots() {
         drop(before);
         drop(session);
 
-        home.checkpoint().unwrap();
+        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         home.close().unwrap();
         drop(home);
 
         // Cold reopen + tiny read (like `plugin list`)
         let ((count, raw_r, raw_a, open_read_bytes), open_alloc) = allocations_during(|| {
             let (home, a_open) = allocations_during(|| open_dir(&dir, DirectoryMode::ExistingOnly));
-            let r_open = home.media_counters().read_bytes;
+            let r_open = worth_query_ops::OpsHome::new(&home)
+                .media_counters()
+                .read_bytes;
             let session = home.session(engineer).unwrap();
             let pin = session.pin().unwrap();
             let found = pin.query(ListPlugins).unwrap().rows().len();
-            let reads = home.media_counters().read_bytes;
+            let reads = worth_query_ops::OpsHome::new(&home)
+                .media_counters()
+                .read_bytes;
             drop(pin);
             drop(session);
             home.close().unwrap();

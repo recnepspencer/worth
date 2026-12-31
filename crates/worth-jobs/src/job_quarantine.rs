@@ -19,7 +19,8 @@
 use crate::record::uploads::RunUploads;
 use crate::record::{RunControl, RunState};
 use worth_query_decl::{Declares, Entity, WorthAction, Writes};
-use worth_query_host::{Draft, GrantTarget, Stamp, Supplying};
+use worth_query_host::{Draft, GrantTarget, Stamp};
+use worth_query_ops::{OpsGovernanceTxExt, OpsSessionExt, Supplying};
 
 use crate::admit::{opened, Fence};
 use crate::host::Inner;
@@ -64,8 +65,8 @@ impl<P: JobProgram> Inner<P> {
             // withheld, the record's own refusal is told instead.
             Err(error) => {
                 let withheld = matches!(
-                    error,
-                    Error::Home(worth_query_host::Error::ReleaseUnavailable)
+                    &error,
+                    Error::Home(host) if host.code() == "HOST_RELEASE_UNAVAILABLE"
                 );
                 match self.home.govern_read(|d| Self::pending(d, fence, &intake)) {
                     Ok(None) => Ok(None),

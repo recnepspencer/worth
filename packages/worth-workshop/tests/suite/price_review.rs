@@ -8,8 +8,9 @@
 use worth_jobs::{InboxStatus, PluginHost};
 use worth_query_decl::BoundedString;
 use worth_query_host::{
-    Acted, BranchId, FreshAuthProof, HomeWorker, RefusalKind, ReviewedHead, Run, RunKey, Session,
+    Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
 };
+use worth_query_ops::HomeWorker;
 use worth_workshop::{
     line_key, line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftOrder, Error, PoLine,
     PriceEvent, RevisePrice, SupplierPrice, Workshop,
@@ -56,7 +57,7 @@ fn gated(refusal: &worth_query_host::Error) -> bool {
 
 /// Whether `refusal` is `MAIN`'s price gate, refusing for `reason`.
 fn gated_for(refusal: &worth_query_host::Error, reason: &str) -> bool {
-    refusal.kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
+    refusal.refusal_kind() == RefusalKind::Gate && refusal.spec().gate_reason == Some(reason)
 }
 
 fn accept_bolts(
@@ -88,7 +89,7 @@ fn out_of_scope(refusal: &worth_jobs::Error) -> bool {
 /// as though the row were not there.
 fn unwritable(refusal: &worth_jobs::Error) -> bool {
     let kinds = [RefusalKind::Authz, RefusalKind::NotFound];
-    matches!(refusal, worth_jobs::Error::Home(e) if kinds.contains(&e.kind()))
+    matches!(refusal, worth_jobs::Error::Home(e) if kinds.contains(&e.refusal_kind()))
 }
 
 fn refused_by_gate<T>(result: Result<T, Error>) -> bool {
@@ -133,7 +134,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     let unproven = accept_bolts(&buyer, shown.head(), key, QUOTED, None);
     assert!(matches!(
         &unproven,
-        Err(worth_query_host::Error::StepUpRequired(_))
+        Err(e) if e.step_up_subject().is_some()
     ));
     let proof = w.step_up(BOLTS)?;
     let (_, committed) =
@@ -182,7 +183,7 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
     assert!(matches!(
         moved,
-        Err(worth_query_host::Error::HeadMoved { .. })
+        Err(ref e) if e.is_lost_race()
     ));
     accept_bolts(
         &buyer,

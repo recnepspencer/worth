@@ -7,7 +7,7 @@
 // ChangedOnly loses an unchanged posting. No auth changes or media faults.
 // ITF trace standing_release.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/host_quint_trace/standing_release.rs::ten_unrelated_commits_and_cold_reopen_leave_the_first_break_in_scope
+//   crates/worth-query-open/tests/suite/host_quint_trace/standing_release.rs::ten_unrelated_commits_and_cold_reopen_leave_the_first_break_in_scope
 module StandingProtocol {
   const FULL: bool
   type Model = {event: str, broken: bool, posted: bool, cold: bool, unrelated: bool, admitted: bool}

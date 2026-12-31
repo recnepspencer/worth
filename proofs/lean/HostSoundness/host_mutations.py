@@ -15,6 +15,15 @@ F = "FieldSelection.lean"
 D = "DynamicReads.lean"
 N = "WitnessProjection.lean"
 MUTANTS: list[tuple[str, str, str, str]] = [
+    ('bypass host admission', 'OpenAndOpsBoundary.lean', 'checked && bindings &&', 'bindings &&'),
+    ('allow unbound program', 'OpenAndOpsBoundary.lean', 'checked && bindings &&', 'checked &&'),
+    ('forge prefix', 'OpenAndOpsBoundary.lean', 'verified && same', 'same'),
+    ('ignore deployment', 'OpenAndOpsBoundary.lean', 'verified && same', 'verified'),
+    ('overwrite worker', 'OpenAndOpsBoundary.lean', 's.isNone && !fixed', '!fixed'),
+    ('shadow home handler', 'OpenAndOpsBoundary.lean', 's.isNone && !fixed', 's.isNone'),
+    ('withdraw other claim', 'OpenAndOpsBoundary.lean', 'if s == some who then', 'if s.isSome then'),
+    ('dispatch before persistence', 'OpenAndOpsBoundary.lean', 's = .pending ∧ durable', 's = .pending'),
+    ('dispatch stale generation', 'OpenAndOpsBoundary.lean', 'current == g', 'true'),
     ("second host scope", "SettleBoundary.lean", "registered == some i.scope", "registered == some (i.scope + 1)"),
     ("unregistered helper", "SettleBoundary.lean", "worker := caller", "worker : Option Nat := none"),
     ("swallowed refusal", "SettleBoundary.lean", "answered && !refused", "answered"),

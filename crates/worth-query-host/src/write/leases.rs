@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 
 use super::Draft;
-use crate::{Error, Home, LeaseGrant};
+use crate::{Error, LeaseGrant};
 use worth_query_decl::Timestamp;
 
 impl<P: WorthProgram, A: WorthAction> Draft<'_, P, A> {
@@ -73,7 +73,7 @@ impl<P: ProgramScope, A: WorthAction> Draft<'_, P, A> {
         self.inner.now()
     }
 
-    /// Refuses with [`Error::LeaseChanged`] once `deadline` has passed, now
+    /// Refuses with [`Error::lease_changed()`] once `deadline` has passed, now
     /// and again when the commit seals; the earliest deadline required wins.
     #[inline]
     pub fn require_before(&mut self, deadline: Timestamp) -> Result<(), Error> {
@@ -93,14 +93,16 @@ impl crate::write::DraftCore<'_> {
             .program
             .entity(name)
             .filter(|e| *e == expected)
-            .ok_or(Error::Undeclared { name })?;
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name },
+            ))?;
         let (field, _) = declared
             .deadline()
             .ok_or(Error::unsupported(name, "reliance requires valid_until"))?;
         let slots = self
             .fields()?
             .read_slots((declared.table(), row), &[usize::from(field)])?
-            .ok_or(Error::NotFound(row))?;
+            .ok_or(Error::not_found_entity(row))?;
         match slots.as_slice() {
             [Some(worth_value::Value::Timestamp(end))] => self.require_before(*end),
             [None]
@@ -111,7 +113,7 @@ impl crate::write::DraftCore<'_> {
             {
                 Ok(())
             }
-            _ => Err(Error::LeaseChanged),
+            _ => Err(Error::lease_changed()),
         }
     }
 
@@ -121,18 +123,9 @@ impl crate::write::DraftCore<'_> {
 
     pub(super) fn require_before(&mut self, deadline: Timestamp) -> Result<(), Error> {
         if deadline.is_expired_at(self.now()?) {
-            return Err(Error::LeaseChanged);
+            return Err(Error::lease_changed());
         }
         self.tx.require_before(deadline);
         Ok(())
-    }
-}
-
-impl<P> Home<P> {
-    /// Earliest unreleased lease expiry strictly after [`Home::clock`].
-    #[inline]
-    pub fn next_lease_expiry(&self) -> Result<Option<Timestamp>, Error> {
-        self.core.require_open()?;
-        Ok(self.core.rel.next_lease_expiry()?)
     }
 }

@@ -9,10 +9,8 @@ use worth_query_decl::{
     Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
     WorthInvariant, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{
-    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
-    ReviewedHead, Run, Session, MAIN,
-};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, ReviewedHead, Run, Session, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub use super::super::bank::Test;
 
@@ -235,7 +233,9 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let home = HomeId::from_bytes([8; 16]);
     let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]))
         .birth_key(crate::suite::paired_key()?);
-    let (home, _) = Home::<Twin>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Twin>::new(RamMedia::new(&RamDisk::new()), config)
+            .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     let all = [Ability::Read, Ability::Write, Ability::ReadSensitive];

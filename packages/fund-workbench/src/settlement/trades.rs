@@ -9,10 +9,10 @@ pub fn precede(
 ) -> Result<Acted<()>, Error> {
     s.act(Run::fresh(first, TradeOrder {}), |d, _| {
         if d.reaches::<SettlementDep>(next, first)? {
-            return Err(Error::Invariant {
-                rule: "fund.precedes",
-                message: "settlement would be cyclic".into(),
-            });
+            return Err(Error::invariant_violation(
+                "fund.precedes",
+                "settlement would be cyclic",
+            ));
         }
         d.relate::<Precedes>(first, next)
     })
@@ -30,7 +30,7 @@ pub fn cancel_trade(
     receipt
         .commit()
         .map(CancelledTrade)
-        .ok_or(Error::NotFound(trade.id()))
+        .ok_or_else(|| Error::not_found_entity(trade.id()))
 }
 
 pub fn reinstate_trade(
@@ -52,10 +52,10 @@ pub fn rebook(
         let from = d.row(source)?.desk;
         let to = d.row(destination)?.desk;
         if from == to || d.read_field(from, Desk::FUND)? != d.read_field(to, Desk::FUND)? {
-            return Err(Error::Invariant {
-                rule: "fund.rebook",
-                message: "choose a sibling desk".into(),
-            });
+            return Err(Error::invariant_violation(
+                "fund.rebook",
+                "choose a sibling desk",
+            ));
         }
         // Test both adjacency predicates on the transaction's tracked prefix.
         d.edit_ordered(
@@ -66,10 +66,10 @@ pub fn rebook(
             },
             |_, linked| {
                 if linked {
-                    return Err(Error::Invariant {
-                        rule: "fund.rebook",
-                        message: "release settlement dependencies before rebooking".into(),
-                    });
+                    return Err(Error::invariant_violation(
+                        "fund.rebook",
+                        "release settlement dependencies before rebooking",
+                    ));
                 }
                 Ok(())
             },
@@ -87,14 +87,9 @@ pub fn rebook(
                 second,
                 first_cents,
             } => {
-                let remainder =
-                    moved
-                        .value_cents
-                        .checked_sub(first_cents)
-                        .ok_or_else(|| Error::Invariant {
-                            rule: "fund.rebook",
-                            message: "split amount overflows".into(),
-                        })?;
+                let remainder = moved.value_cents.checked_sub(first_cents).ok_or_else(|| {
+                    Error::invariant_violation("fund.rebook", "split amount overflows")
+                })?;
                 vec![(first, first_cents), (second, remainder)]
             }
         };

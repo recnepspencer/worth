@@ -4,8 +4,8 @@ use super::{
     Field, Flawed, Parts, Quote, ReadPin, Run, Solve, Staging, Test, Tile, Tiles,
 };
 use crate::suite::formal_vectors::lean_vector;
+use worth_id::Domain;
 use worth_query_decl::Derivation;
-use worth_query_host::Domain;
 use worth_query_host::SnapshotRead;
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/AdmissionSoundness/AnswerFamily.lean");
@@ -231,7 +231,7 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
         result
             .err()
             .ok_or("release landed on current family")?
-            .kind(),
+            .refusal_kind(),
         worth_query_host::RefusalKind::StalePlan
     );
     assert_eq!(writer.branch_head()?, before);
@@ -252,7 +252,10 @@ fn picking_only_a_release_cannot_strip_a_current_family() -> Test {
     let before = writer.branch_head()?;
     let review = writer.branches().review(fork);
     assert_eq!(
-        review.err().ok_or("review cleared a current tile")?.kind(),
+        review
+            .err()
+            .ok_or("review cleared a current tile")?
+            .refusal_kind(),
         worth_query_host::RefusalKind::StalePlan
     );
     assert!(writer.branches().merge_branch(fork, None, None).is_err());

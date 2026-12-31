@@ -73,7 +73,10 @@ impl<P, A> Draft<'_, P, A> {
 impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Applies a naming batch to schemes without typed split rules.
     #[inline]
-    pub fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error> {
+    pub(crate) fn rename_inner(
+        &mut self,
+        batch: &NamingBatch<OfEntity>,
+    ) -> Result<Vec<Vec<EntityName>>, Error> {
         self.inner.rename(batch)
     }
 }

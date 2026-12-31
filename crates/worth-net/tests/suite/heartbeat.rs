@@ -12,10 +12,8 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
     Timestamp, WorthAction, WorthEntity, WorthObservedChannel, WorthRelation,
 };
-use worth_query_host::{
-    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
-    RamMedia, Run, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, ObservedValue, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(
@@ -79,7 +77,9 @@ impl World {
             clock.clone(),
             CursorKey::new([3; 32]),
         );
-        let (home, _) = Home::<Cell>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Cell>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         let worker = home.govern(|tx| tx.set_principal(b"worker", true))?.0;
         let planner = home.govern(|tx| tx.set_principal(b"planner", true))?.0;
         let enter = GrantTarget::Branch(MAIN);

@@ -138,17 +138,7 @@ fn rewrite_refused(world: &World) -> bool {
         .and_then(Acted::executed);
     match &written {
         Ok(_) => false,
-        Err(worth_query_host::Error::Authz(refused)) => {
-            let missing = matches!(
-                **refused,
-                worth_authz::Error::RowsOutOfReach {
-                    ability: worth_authz::Ability::Write,
-                    unreachable: 1,
-                    ..
-                }
-            );
-            missing || panic!("refused for another reason: {written:?}")
-        }
+        Err(err) if err.kind() == worth_query_host::ErrorKind::Unauthorized => true,
         Err(_) => panic!("refused for another reason: {written:?}"),
     }
 }

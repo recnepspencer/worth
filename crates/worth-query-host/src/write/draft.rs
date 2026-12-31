@@ -132,7 +132,7 @@ impl<'a> crate::write::DraftCore<'a> {
             || self.tx.field_reader()?.visible(entity)?
         {
             true => Ok(()),
-            false => Err(Error::NotFound(entity)),
+            false => Err(Error::not_found_entity(entity)),
         }
     }
 
@@ -159,7 +159,7 @@ impl crate::write::EditStageCore<'_> {
         if self.created(entity) || self.tx.visible(entity)? {
             Ok(())
         } else {
-            Err(Error::NotFound(entity))
+            Err(Error::not_found_entity(entity))
         }
     }
 

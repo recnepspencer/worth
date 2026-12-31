@@ -14,7 +14,7 @@ Modeled Rust paths under crates/worth-relational/src
   prefix_waits protects all later ranks behind a blocked prerequisite.
   Its job list includes reachable clean vertices. The first dirty wave
   determines which clean vertices still have incoming edges. The bridge
-  edit in crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs
+  edit in crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock/cascade.rs
   checks this cut. The model assumes that re-entering a lower stage
   invalidates every downstream projection before reuse. Concurrent wake
   discovery and attribution of adjacency reads are tested in Rust only.
@@ -23,7 +23,7 @@ Modeled Rust paths under crates/worth-relational/src
   projection and execution (early-prefix mutant). The environment supplies
   the sorted honest jobs in each finite wave and complete tracked wakes.
   dependent_retraction covers a moved or shrunken writer (drop-old-prefix
-  mutant). crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs
+  mutant). crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock.rs
   exercises the last stock stage, eight placements
   and a universal barrier represented by explicit predecessor references.
   crates/worth-relational/src/derived/wave/dag.rs FootprintIndex::plan projects changed roots (early and
@@ -39,18 +39,18 @@ Modeled Rust paths under crates/worth-relational/src
   FootprintIndex::take retains compatible images or rebuilds on demand
   (skip-log, wrong-undo and stale-version mutants). Compatible images
   assume intact pages. The conformance vector uses the two projected
-  offsets of crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement.rs.
-  The vacated interval comes from crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs
+  offsets of crates/worth-query-open/tests/suite/settlement_indexes/footprint/refinement.rs.
+  The vacated interval comes from crates/worth-query-open/tests/suite/settlement_indexes/footprint/edits.rs
   and abstracts the spatial index to closed intervals on its varying axis.
 Unmodeled Rust paths. Page encoding, disclosure, row encoding, version
 selection by application code and recovery from physical media faults.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock/cascade.rs::a_clean_blocked_placement_holds_back_a_dirty_later_rank
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement.rs::resizing_only_the_origin_replans_both_unchanged_offsets
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
-  crates/worth-query-host/tests/suite/settlement_indexes/footprint/refinement/conformance.rs::rotated_envelopes_and_refusals_follow_the_selected_revision
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock/cascade.rs::a_clean_blocked_placement_holds_back_a_dirty_later_rank
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/stock.rs::eight_dependent_features_share_a_wave_after_the_stock_has_published
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/refinement.rs::resizing_only_the_origin_replans_both_unchanged_offsets
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/edits.rs::moving_into_a_vacated_box_sees_the_retracted_index
+  crates/worth-query-open/tests/suite/settlement_indexes/footprint/refinement/conformance.rs::rotated_envelopes_and_refusals_follow_the_selected_revision
 -/
 import FootprintDag
 namespace Refined

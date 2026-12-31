@@ -5,7 +5,7 @@ mod follow;
 use crate::{wire::report::packet, Error, MAX_FRAME_BYTES};
 use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 pub(crate) use follow::Follower;
-use worth_query_host::ReplicaSite;
+use worth_query_ops::ReplicaSite;
 
 pub(crate) type Digest = [u8; 32];
 pub(crate) const CHUNK: usize = MAX_FRAME_BYTES - 64;

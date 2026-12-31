@@ -131,7 +131,9 @@ impl<'l> Partition<'l> {
     ) -> Result<Self, Error> {
         let index = lowered.index(name)?;
         let (by, side, key) =
-            partitioned(lowered, name, probe)?.ok_or(Error::Undeclared { name })?;
+            partitioned(lowered, name, probe)?.ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name },
+            ))?;
         Ok(Self {
             lowered,
             layout: lowered.layout(index.table())?,

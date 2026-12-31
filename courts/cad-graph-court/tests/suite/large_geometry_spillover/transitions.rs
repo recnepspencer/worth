@@ -4,9 +4,10 @@
 
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    DirectoryMode, Home, NameSelection, PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits,
-    ReclaimReport, ResolvedName, Session, SnapshotRead, MAIN,
+    Home, NameSelection, PinnedSnapshot, ResolvedName, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::{DirectoryMode, RamDisk, RamMedia};
+use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::program::{
     directory, edit, open, principal, scratch, sweep, sweep_solid, text, wrap_cut, wrap_cut_solid,
@@ -38,7 +39,9 @@ fn revise(session: &Session<Parts>, cut: EntityRef<WrapCutFeature>, revision: u3
 
 fn reclaim(home: &Home<Parts>) -> ReclaimReport {
     let limits = ReclaimLimits::UNBOUNDED;
-    home.reclaim_within_budget(limits).unwrap()
+    worth_query_ops::OpsHome::new(home)
+        .reclaim_within_budget(limits)
+        .unwrap()
 }
 
 #[test]
@@ -63,7 +66,7 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     assert_eq!(solid.shell_bytes.as_bytes().len(), WRAP_CUT);
     assert_eq!((cut_of(&pin, cut), sweep_of(&pin, part)), ((34, 0), 0));
     drop((pin, session));
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(home);
 
     // Cold: nothing of either solid is in memory.
@@ -107,7 +110,7 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     session.redo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
     drop(session);
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(home);
 
     let home = directory(&dir, DirectoryMode::ExistingOnly);
@@ -141,11 +144,11 @@ fn a_deleted_parts_derived_solids_are_reclaimed_to_their_last_chunk() {
     assert_eq!(cut_of(&session.pin().unwrap(), gone), (33, 1));
     edit(&session, |d| d.delete(gone)).unwrap();
     branches.switch(MAIN).unwrap();
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     assert_eq!(reclaim(&home), ReclaimReport::default(), "scrap reads both");
 
     branches.delete("scrap").unwrap();
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let report = reclaim(&home);
     assert_eq!(
         (report.objects_removed, report.chunks_removed),

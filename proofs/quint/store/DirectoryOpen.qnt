@@ -35,7 +35,7 @@
 // ITF trace directory.itf.json
 // Rust witnesses:
 //   crates/worth-store/tests/suite/writer_ownership.rs::writable_handles_retain_the_lease_but_observers_do_not
-//   crates/worth-query-host/tests/suite/directory_open/trace.rs::explicit_open_trace_matches_the_store_model
+//   crates/worth-query-open/tests/suite/directory_open/trace.rs::explicit_open_trace_matches_the_store_model
 module DirectoryOpen {
   const defect: str
   type State = { disk: str, phase: str, owner: str, creates: int,

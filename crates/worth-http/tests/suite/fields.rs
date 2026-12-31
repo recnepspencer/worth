@@ -6,11 +6,12 @@ use worth_query_decl::{
     EntityId, EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction,
     WorthEntity, WorthQuery,
 };
-use worth_query_host::{
-    AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
-    Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock, RamDisk,
-    RamMedia, ReclaimLimits, Run, MAIN,
+use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
+use worth_query_open::{
+    AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
+    HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
+use worth_query_ops::ReclaimLimits;
 
 mod downloads;
 mod outcomes;
@@ -136,12 +137,12 @@ fn database_at(
         CursorKey::new([7; 32]),
     )
     .birth_key(crate::suite::paired_key()?)
-    .delivery(worth_query_host::DeliveryPolicy {
+    .delivery(worth_query_open::DeliveryPolicy {
         recent_steps: 1,
         ..Default::default()
     })
     .fresh_auth(if once { policy.single_use() } else { policy });
-    let (home, _) = Home::<Files>::open(media, config)?;
+    let (home, _) = worth_query_open::HomeBuilder::<Files>::new(media, config).open()?;
     Ok((home, issuer))
 }
 

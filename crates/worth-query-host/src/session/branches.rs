@@ -11,13 +11,13 @@
 
 use super::Session;
 use crate::{
-    error::Unknown,
     home::{Core, Standing},
-    EffectPosture, Error, Home,
+    Error,
 };
 use worth_authz::{Ability, BranchProtection, Rights};
 use worth_home::{DeleteNote, ForkNote, ForkPlan, ForkProtection};
 use worth_id::BranchId;
+use worth_query_runtime::Unknown;
 use worth_relational::{
     BranchHead, DurabilityPolicy, ExpectedSharingToken, ForkGrantCeiling, Sharing,
 };
@@ -54,80 +54,7 @@ fn fork_named(
     Ok(core.rel.fork(from, plan, ForkNote::Name(name.to_owned()))?)
 }
 
-impl<P: worth_query_decl::WorthProgram> Home<P> {
-    /// Authorizes a durable feature fork to send external effects and write
-    /// keyed records. The source must itself dispatch and allow this actor to fork.
-    /// Ordinary forks, including further forks of this branch, remain inert.
-    #[inline]
-    pub fn fork_feature(&self, source: &Session<P>, name: &str) -> Result<BranchId, Error> {
-        self.core.fork_feature(&source.inner, name)
-    }
-
-    /// Shares the admitted branch head in a durable, permanently inert environment.
-    #[inline]
-    pub fn fork_environment(&self, source: &Session<P>, name: &str) -> Result<BranchId, Error> {
-        self.core.fork_environment(&source.inner, name)
-    }
-}
-
-impl crate::home::Core {
-    fn fork_feature(
-        self: &std::sync::Arc<Self>,
-        source: &crate::session::SessionCore,
-        name: &str,
-    ) -> Result<BranchId, Error> {
-        if !std::sync::Arc::ptr_eq(self, &source.core) {
-            return Err(Error::BranchName { exists: false });
-        }
-        let from = source.branch()?;
-        source.require_branch(from, Ability::Enter)?;
-        if !self.rel.branch(from)?.dispatches() {
-            self.require_live(from)?;
-        }
-        fork_named(
-            self,
-            (from, source.principal()),
-            ForkProtection::Feature(self.program.protection_for(name), source.reader()),
-            name,
-            DurabilityPolicy::PowerLossDurable,
-            ForkGrantCeiling::inherit_all(),
-        )
-    }
-
-    fn fork_environment(
-        self: &std::sync::Arc<Self>,
-        source: &crate::session::SessionCore,
-        name: &str,
-    ) -> Result<BranchId, Error> {
-        if !std::sync::Arc::ptr_eq(self, &source.core) {
-            return Err(Error::BranchName { exists: false });
-        }
-        self.require_open()?;
-        let from = source.branch()?;
-        let reader = source.reader();
-        let protection = ForkProtection::Environment(self.program.protection_for(name), reader);
-        fork_named(
-            self,
-            (from, reader.principal()),
-            protection,
-            name,
-            DurabilityPolicy::PowerLossDurable,
-            ForkGrantCeiling::inherit_all(),
-        )
-    }
-}
-
 impl<'s, P> SessionBranches<'s, P> {
-    /// The effective dispatch policy at the captured branch.
-    #[inline]
-    pub fn effect_posture(&self) -> Result<EffectPosture, Error> {
-        let branch = self.session.branch()?;
-        self.require(branch, Ability::Enter)?;
-        if !self.core().rel.branch(branch)?.dispatches() {
-            return Ok(EffectPosture::Inert);
-        }
-        Ok(self.core().rel.effect_posture()?)
-    }
     pub(super) fn new(session: &'s Session<P>) -> Self {
         Self {
             session,
@@ -234,7 +161,7 @@ impl<'s, P> SessionBranches<'s, P> {
     /// let head = draft.branch_head()?;
     /// // The user reviews the draft and abandons it.
     /// match elsewhere.branches().delete_expected(branch, &head, &sharing) {
-    ///     Err(Error::HeadMoved { .. }) => println!("someone else committed; keep it"),
+    ///     Err(error) if error.is_lost_race() => println!("someone else committed; keep it"),
     ///     deleted => deleted?,
     /// }
     /// # Ok(())
@@ -305,7 +232,9 @@ impl super::SessionCore {
         self.core.require_open()?;
         match lookup(&self.core, name)? {
             Some(branch) if self.branch_readable(branch)? => Ok(branch),
-            _ => Err(Error::BranchName { exists: false }),
+            _ => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::BranchName { exists: false },
+            )),
         }
     }
 
@@ -319,7 +248,14 @@ impl super::SessionCore {
         // The directory snapshot can still name a branch the live writer
         // deleted or revoked. A withheld view must not reveal that name.
         match self.readable(branch) {
-            Err(Error::ReleaseUnavailable) => Ok(false),
+            Err(ref e)
+                if matches!(
+                    worth_query_runtime::error_inner(e),
+                    worth_query_runtime::ErrorInner::ReleaseUnavailable
+                ) =>
+            {
+                Ok(false)
+            }
             result => result,
         }
     }

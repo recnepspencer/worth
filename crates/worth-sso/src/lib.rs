@@ -12,14 +12,16 @@
 //! ```
 //! use std::{sync::Arc, time::Duration};
 //! use worth_query_decl::Timestamp;
-//! use worth_query_host::{Home, KmsScope, LocalKmsProvider};
+//! use worth_query_host::KmsScope;
+//! use worth_query_open::LocalKmsProvider;
 //! use worth_sso::{Identity, IdentityHome, KeyCustody, SubjectAuth, SubjectId, TokenPolicy};
-//! # use worth_query_host::{CursorKey, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia};
+//! # use worth_query_host::HomeId;
+//! # use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! # use worth_value::MasterKey;
 //! # let home_id = HomeId::from_bytes([1; 16]);
 //! # let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
 //! # let config = HomeConfig::new(home_id, clock, CursorKey::new([7; 32]));
-//! # let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+//! # let (home, _) = HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config).open()?;
 //! # let master = LocalKmsProvider::from_master_key(MasterKey::hybrid([7; 32]));
 //! let custody = KeyCustody { provider: Arc::new(master), scope: KmsScope::new("worth.sso")?, home: home_id };
 //! let idp = IdentityHome::open(home, custody)?;

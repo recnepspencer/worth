@@ -159,7 +159,7 @@ impl LiveCursor {
 
     /// Calls `wake` whenever something the reader may observe lands, or
     /// its posture moves; `wake` should only schedule a poll.
-    pub(super) fn rouse(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
+    pub(crate) fn rouse(&self, wake: impl Fn() + Send + Sync + 'static) -> Result<(), Error> {
         let wakes = self.wakes.clone();
         let wake: Callback = Arc::new(move || {
             wakes.fetch_add(1, Ordering::Relaxed);
@@ -179,7 +179,7 @@ impl LiveCursor {
         &self,
         notify: impl Fn(crate::CommitNotice) + Send + Sync + 'static,
     ) -> Result<(), Error> {
-        let subscription = self.subscription.as_ref().ok_or(Error::LiveClosed)?;
+        let subscription = self.subscription.as_ref().ok_or(Error::live_closed())?;
         let stream = Arc::downgrade(subscription);
         let host = Arc::downgrade(&self.core);
         let (branch, reader) = (self.branch, self.reader);
@@ -212,7 +212,7 @@ impl LiveCursor {
                 } else {
                     pending.extend(batch.changes.iter().map(|c| **c));
                 }
-                if pending.len() > core.config.engine.delivery_policy().live_capacity.get() {
+                if pending.len() > core.engine_config().delivery_policy().live_capacity.get() {
                     return;
                 }
                 let Some(notice) = pending.pop_front() else {
@@ -335,7 +335,7 @@ impl LiveCursor {
         demand: &Arc<super::demand::Demand>,
     ) -> Result<LiveDelivery, Error> {
         Ok(LiveDelivery(
-            Arc::downgrade(self.subscription.as_ref().ok_or(Error::LiveClosed)?),
+            Arc::downgrade(self.subscription.as_ref().ok_or(Error::live_closed())?),
             Arc::downgrade(demand),
         ))
     }
@@ -348,7 +348,7 @@ impl LiveCursor {
     }
 
     fn subscription(&self) -> Result<&Subscription, Error> {
-        self.subscription.as_deref().ok_or(Error::LiveClosed)
+        self.subscription.as_deref().ok_or(Error::live_closed())
     }
 }
 

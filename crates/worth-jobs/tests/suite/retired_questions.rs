@@ -14,10 +14,8 @@ use worth_query_decl::{
     IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
     WorthAnswer, WorthEntity, WorthMultikeyIndex,
 };
-use worth_query_host::{
-    Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
-    Standing, MAIN,
-};
+use worth_query_host::{Confined, Draft, Grant, GrantTarget, Home, Run, Session, Standing, MAIN};
+use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 type Host<T> = Result<T, worth_query_host::Error>;
 
@@ -161,17 +159,17 @@ impl World {
     fn new() -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let media = RamMedia::new(&RamDisk::new());
-        let (home, _) = Home::<Yard>::builder(media, config(HOME, &clock))
-            .recipe::<Scale>(Scale::evaluate)
-            .recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
+        let (home, _) = worth_query_open::HomeBuilder::<Yard>::new(media, config(HOME, &clock))
+            .bind_recipe::<Scale>(Scale::evaluate)
+            .bind_recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
                 worth_query_decl::Answer::Answered(value) => Ok(value),
                 worth_query_decl::Answer::Declined(never) => match never {},
             })
-            .recipe::<Load>(Load::evaluate)
-            .recipe::<Gate>(Gate::evaluate)
-            .admit_answer::<Weighed>(|_, _, _, _| Ok(()))
-            .admit_answer::<Inspected>(|_, _, _, _| Ok(()))
-            .admit_answer::<Cleared>(|_, _, _, _| Ok(()))
+            .bind_recipe::<Load>(Load::evaluate)
+            .bind_recipe::<Gate>(Gate::evaluate)
+            .bind_answer_check::<Weighed>(|_, _, _, _| Ok(()))
+            .bind_answer_check::<Inspected>(|_, _, _, _| Ok(()))
+            .bind_answer_check::<Cleared>(|_, _, _, _| Ok(()))
             .open()?;
         let rows = [Ability::Read, Ability::Write];
         let branch = [
@@ -250,7 +248,7 @@ impl World {
             .executed()?
             .0;
         let (sent, leased) = mpsc::channel();
-        let worker = self.home.worker();
+        let worker = worth_query_ops::HomeWorkerBuilder::new(&self.home);
         let worker = self.jobs.serve::<J>(worker, move |job| {
             sent.send(job.lease).map_err(|_| Error::InvalidConfig)
         })?;

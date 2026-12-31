@@ -83,7 +83,7 @@ impl<T: Clone + Eq> LiveFold<T> {
             return Ok(Frame::Quiet);
         }
         let value = (self.evaluate)(&self.changes, work)?;
-        let notify = crate::kernel::fold_notify(reset, self.held.as_ref() == Some(&value));
+        let notify = worth_query_runtime::fold_notify(reset, self.held.as_ref() == Some(&value));
         self.changes.cursor.delivered();
         if !notify {
             return Ok(Frame::Quiet);

@@ -4,7 +4,8 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
     Violation, WorthAction, WorthEntity, WorthInvariant, WorthManagedIndex, WorthQuery,
 };
-use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Home, Run, Session};
+use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, owner};
 
@@ -76,9 +77,11 @@ worth_program! {
 }
 
 pub fn trace() -> (Home<Trace>, Session<Trace>) {
-    let home = Home::<Trace>::open(RamMedia::new(&RamDisk::new()), config())
-        .expect("opens")
-        .0;
+    let home =
+        worth_query_open::HomeBuilder::<Trace>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .expect("opens")
+            .0;
     let writer = owner(&home);
     (home, writer)
 }

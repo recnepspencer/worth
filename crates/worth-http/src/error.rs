@@ -127,13 +127,20 @@ impl Error {
         use host::RefusalKind::*;
         let mut gate_reason = None;
         let (status, code, kind, retryable, hint) = match self {
-            Self::Host(host::Error::ReleaseUnavailable) => {
+            Self::Host(error) if error.code() == "HOST_RELEASE_UNAVAILABLE" => {
                 return (
                     StatusCode::FORBIDDEN,
                     json!({"code":"RELEASE_UNAVAILABLE","status":403}),
                 );
             }
-            Self::InvalidPage | Self::Host(host::Error::Cursor(_)) => (
+            Self::InvalidPage => (
+                400,
+                "INVALID_PAGE",
+                Validation,
+                false,
+                "Use the next cursor from this query and a limit from 1 to 1000.",
+            ),
+            Self::Host(error) if error.cursor_refusal().is_some() => (
                 400,
                 "INVALID_PAGE",
                 Validation,

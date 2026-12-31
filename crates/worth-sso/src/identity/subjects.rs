@@ -9,6 +9,7 @@ use super::{
 use crate::Error;
 use worth_query_decl::EntityId;
 use worth_query_host::{Draft, GovernanceTx, PrincipalStatus, RefusalKind};
+use worth_query_ops::OpsGovernanceTxExt;
 
 /// A person or service an organization signs in, named for good.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -50,7 +51,7 @@ pub(crate) fn unhex(text: &str) -> Option<Vec<u8>> {
     (hex(&bytes) == text).then_some(bytes)
 }
 
-pub(crate) use worth_query_host::encode_hex as hex;
+pub(crate) use worth_id::encode_hex as hex;
 
 impl IdentityHome {
     /// Registers `subject` as a principal of the identity home, active,
@@ -98,7 +99,9 @@ pub(super) fn require_active(
 ) -> Result<(), Error> {
     match w.require_principal_key_active(subject) {
         Ok(_) => Ok(()),
-        Err(refused) if refused.kind() == RefusalKind::Authz => Err(Error::PrincipalSuspended),
+        Err(refused) if refused.refusal_kind() == RefusalKind::Authz => {
+            Err(Error::PrincipalSuspended)
+        }
         Err(error) => Err(error.into()),
     }
 }

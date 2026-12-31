@@ -11,7 +11,7 @@ in crates/worth-relational/src. Stockroom waves replay the vector on Home.
 Unmodeled Rust paths: storage encoding, disclosure checks and name splits.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stockroom/waves/conformance.rs::group_subject_vector
+  crates/worth-query-open/tests/suite/stockroom/waves/conformance.rs::group_subject_vector
 -/
 namespace GroupSubjects
 

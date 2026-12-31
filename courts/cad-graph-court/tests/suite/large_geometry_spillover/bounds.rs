@@ -8,7 +8,7 @@
 //! checkpoint adds, the parts tree leaf and the derived delta included,
 //! spans at most two pages.
 
-use worth_query_host::{Home, Media, RamDisk, RamMedia};
+use worth_query_open::{Media, RamDisk, RamMedia};
 
 use super::program::{
     config, edit, principal, sized, sweep, wrap_cut, Parts, SweepFeature, WrapCutFeature, ENGINEER,
@@ -53,18 +53,18 @@ fn dirtied(before: &[u8], after: &[u8]) -> usize {
 /// by the checkpoint after it).
 fn costs(sweep_len: usize, cut_len: usize) -> Vec<(u64, usize)> {
     let disk = RamDisk::new();
-    let builder = Home::<Parts>::builder(RamMedia::new(&disk), config());
+    let builder = worth_query_open::HomeBuilder::<Parts>::new(RamMedia::new(&disk), config());
     let (home, _) = sized(builder, sweep_len, cut_len).open().unwrap();
     let session = home
         .session(principal(&home, "engineer", ENGINEER))
         .unwrap();
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     let mut costs = Vec::new();
     let mut measure = |step: &mut dyn FnMut()| {
         let (pages, log) = (slots(&disk), logged(&disk));
         step();
         let wrote = logged(&disk) - log;
-        home.checkpoint().unwrap();
+        worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
         costs.push((wrote, dirtied(&pages, &slots(&disk))));
     };
     let (mut cut, mut part) = (None, None);

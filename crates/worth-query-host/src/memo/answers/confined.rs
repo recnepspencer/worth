@@ -186,11 +186,11 @@ impl ConfinedCore<'_> {
     }
 
     pub(super) fn outside(&self, row: &'static str) -> Error {
-        Error::OutsideFootprint {
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::OutsideFootprint {
             reading: self.reads.recipe,
             reduction: None,
             row,
-        }
+        })
     }
 
     fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {

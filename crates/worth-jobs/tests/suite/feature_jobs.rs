@@ -33,9 +33,14 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
     let first = lease(&s, branch)?;
     let token = s.w.jobs.verify(&first)?;
     assert_eq!(token.origin(), branch);
-    assert_eq!(s.w.home.effect(token.effect())?.origin(), branch);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&s.w.home)
+            .effect(token.effect())?
+            .origin(),
+        branch
+    );
     let job = token.job();
-    s.w.home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&s.w.home).checkpoint()?;
     let s = s.reopen()?;
     assert!(matches!(s.w.jobs.verify(&first), Err(Error::LeaseRefused)));
     assert!(matches!(
@@ -240,12 +245,11 @@ fn deleted_job(issued: bool) -> Test {
     let branch = feature(&s)?;
     let job = request::<Export>(&s, branch, s.w.workload())?;
     let (mut worker, rx) = s.worker::<Export>()?;
-    let id =
-        s.w.home
-            .due_effects(1)?
-            .first()
-            .ok_or("missing dispatch")?
-            .id();
+    let id = worth_query_ops::OpsHome::new(&s.w.home)
+        .due_effects(1)?
+        .first()
+        .ok_or("missing dispatch")?
+        .id();
     let active = if issued {
         worker.drain_due()?;
         Some(s.w.jobs.verify(&rx.try_recv()?)?)
@@ -267,8 +271,8 @@ fn deleted_job(issued: bool) -> Test {
     s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
     assert!(rx.try_recv().is_err());
     assert_eq!(
-        s.w.home.effect(id)?.state(),
-        worth_query_host::EffectState::Cancelled
+        worth_query_ops::OpsHome::new(&s.w.home).effect(id)?.state(),
+        worth_query_ops::EffectState::Cancelled
     );
     assert!(matches!(
         s.w.jobs.status(&s.session(s.w.people.ana)?, job),
@@ -293,7 +297,7 @@ fn undo_of_the_emitting_commit_refuses_the_pending_job() -> Test {
     let branch = feature(&s)?;
     let job = request::<Render>(&s, branch, s.w.workload())?;
     assert_eq!(s.status(job)?, JobStatus::Pending);
-    s.w.home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&s.w.home).checkpoint()?;
     let s = s.reopen()?;
     assert_eq!(s.status(job)?, JobStatus::Pending);
     let ana = s.session(s.w.people.ana)?;

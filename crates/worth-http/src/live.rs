@@ -11,9 +11,8 @@ use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex, Weak};
 use worth_query_decl::{EntityId, PurposeId, Timestamp};
-use worth_query_host::{
-    BranchId, DeliveryCursor, LiveStreamController, Session, SharedWindow, Wakes,
-};
+use worth_query_host::{BranchId, DeliveryCursor, LiveStreamController, Session};
+use worth_signal::{SharedWindow, Wakes};
 
 /// Publications that carry no value. A listener acts once, then hears
 /// nothing more until its cursor catches up.

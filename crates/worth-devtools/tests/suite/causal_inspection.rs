@@ -2,7 +2,9 @@
 
 use worth_devtools::DevToolsDock;
 use worth_query_decl::{lowering::FieldId, EntityId, EntityRef, PurposeId};
-use worth_query_host::{Acted, CausalBudget, Error, GrantTarget, Pace, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Pace, Run, Session, MAIN};
+use worth_query_ops::CausalBudget;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::fixture::{contractor, PUBLIC};
 use super::inspection::{insert, trace, Detail, Row, Rows, Trace, Write};
@@ -119,7 +121,7 @@ fn hidden_dependents_and_absent_twins_give_identical_escaped_panels_at_each_budg
 
 #[test]
 fn the_renderer_escapes_invariant_text_even_outside_the_declaration_alphabet() {
-    let forward = worth_query_host::ImpactReport::<()> {
+    let forward = worth_query_ops::ImpactReport::<()> {
         derived: Vec::new(),
         invariants: vec!["trace.<increasing>&\"'"],
         truncated: false,

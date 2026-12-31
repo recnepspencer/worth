@@ -11,9 +11,9 @@ use worth_query_decl::{
     EntityRef, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ConflictKind, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, ConflictKind, Grant, GrantTarget, Home, HomeId, Run, Session, Side, SnapshotRead, MAIN,
 };
+use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 use worth_review_pkg::{Error, ReviewCandidate};
 
 #[derive(WorthEntity)]
@@ -71,14 +71,13 @@ fn part(name: &str, x: i64, y: i64) -> Part {
 #[test]
 fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
-    let (home, _) = Home::<Cad>::open(
-        RamMedia::new(&RamDisk::new()),
-        HomeConfig::new(
-            HomeId::from_bytes([3; 16]),
-            clock,
-            worth_query_host::CursorKey::new([3; 32]),
-        ),
+    let media = RamMedia::new(&RamDisk::new());
+    let counters = media.observer();
+    let (home, _) = HomeBuilder::<Cad>::new(
+        media,
+        HomeConfig::new(HomeId::from_bytes([3; 16]), clock, CursorKey::new([3; 32])),
     )
+    .open()
     .unwrap();
     let rows = GrantTarget::Scope(ScopeKey::DEFAULT);
     let designer = grant(
@@ -90,7 +89,15 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     grant(&home, "designer", DESIGNING, GrantTarget::Branch(MAIN));
     let reviewer = grant(&home, "reviewer", &[Ability::Read], rows);
     grant(&home, "reviewer", REVIEWING, GrantTarget::Branch(MAIN));
-    home.governance()
+    let admin = grant(
+        &home,
+        "admin",
+        &[Ability::Enter, Ability::Protect],
+        GrantTarget::Branch(MAIN),
+    );
+    home.session(admin)
+        .unwrap()
+        .branches()
         .protect(MAIN, BranchProtection::open().require_distinct_approver())
         .unwrap();
 
@@ -111,7 +118,7 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
     drag.branches().switch(review).unwrap();
 
     let gesture = drag.begin_gesture().unwrap();
-    let before = home.media_counters();
+    let before = counters.snapshot();
     for x in 1..=60 {
         gesture
             .act(Run::fresh(gesture.principal(), Edit {}), |w, _| {
@@ -121,13 +128,13 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
             .unwrap();
     }
     assert_eq!(
-        home.media_counters().since(&before).syncs(),
+        counters.snapshot().since(&before).syncs(),
         0,
         "sixty drag commits sync nothing"
     );
-    let before = home.media_counters();
+    let before = counters.snapshot();
     gesture.adopt().unwrap();
-    let spent = home.media_counters().since(&before);
+    let spent = counters.snapshot().since(&before);
     assert_eq!(
         (spent.syncs(), spent.atomic_replaces),
         (2, 0),
@@ -199,14 +206,11 @@ fn reviewed_gesture_lands_after_three_resolved_conflicts_and_one_approval() {
 
 fn conflicting_edits() -> (Session<Cad>, Session<Cad>, Session<Cad>, EntityRef<Part>) {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
-    let (home, _) = Home::<Cad>::open(
+    let (home, _) = HomeBuilder::<Cad>::new(
         RamMedia::new(&RamDisk::new()),
-        HomeConfig::new(
-            HomeId::from_bytes([4; 16]),
-            clock,
-            worth_query_host::CursorKey::new([4; 32]),
-        ),
+        HomeConfig::new(HomeId::from_bytes([4; 16]), clock, CursorKey::new([4; 32])),
     )
+    .open()
     .unwrap();
     let rows = GrantTarget::Scope(ScopeKey::DEFAULT);
     let designer = grant(&home, "designer", &[Ability::Read, Ability::Write], rows);

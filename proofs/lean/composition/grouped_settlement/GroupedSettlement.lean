@@ -14,8 +14,8 @@ writer. The seam mutant keeps retired rows. The example keeps a sibling.
 Unmodeled Rust paths: donor identity transfer, page storage, disclosure.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stockroom/zones/connectivity.rs::component_group_lifecycle
-  crates/worth-query-host/tests/suite/stockroom/waves.rs::swap_keeps_ticket_and_last_withdrawal_retires_name
+  crates/worth-query-open/tests/suite/stockroom/zones/connectivity.rs::component_group_lifecycle
+  crates/worth-query-open/tests/suite/stockroom/waves.rs::swap_keeps_ticket_and_last_withdrawal_retires_name
 -/
 import GroupSubjects
 open GroupSubjects

@@ -47,9 +47,21 @@ fn durable(world: &World, (plan, twin): (&Plan, usize)) -> Durable {
         .collect();
     let ledger = &world.home;
     let effects = (plan.effects.iter())
-        .map(|ids| format!("{:?}", ledger.effect(ids[twin]).map(|e| e.state())))
+        .map(|ids| {
+            format!(
+                "{:?}",
+                worth_query_ops::OpsHome::new(ledger)
+                    .effect(ids[twin])
+                    .map(|e| e.state())
+            )
+        })
         .collect();
-    let protection = format!("{:?}", world.home.governance().protection(MAIN));
+    let protection = format!(
+        "{:?}",
+        worth_query_ops::OpsHome::new(&world.home)
+            .governance()
+            .protection(MAIN)
+    );
     Durable {
         postures,
         pages,
@@ -95,7 +107,9 @@ pub fn fault(
     (after, size): (bool, i64),
 ) -> (World, Answer) {
     let (world, _) = crash(world, (plan, twin));
-    let opening = world.home.media_counters().file_syncs();
+    let opening = worth_query_ops::OpsHome::new(&world.home)
+        .media_counters()
+        .file_syncs();
     let editor_docs = |world: &World| {
         world
             .editor

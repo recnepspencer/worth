@@ -1,10 +1,10 @@
 use super::{
-    config, key, verified, Home, Mart, PluginHost, PluginManifest, PluginState, SectionSchema,
-    Test, World, HOME, KEY,
+    config, key, verified, Mart, PluginHost, PluginManifest, PluginState, SectionSchema, Test,
+    World, HOME, KEY,
 };
 use std::{fs, num::NonZeroU8, path::Path};
 use worth_jobs::{Error, InstalledPlugin};
-use worth_query_host::{DirectoryMode, IsolatedHome};
+use worth_query_open::{DirectoryMode, IsolatedHome};
 
 #[test]
 fn isolated_discovery_keeps_the_opening_installations_while_the_writer_advances() -> Test {
@@ -18,11 +18,19 @@ fn isolated_discovery_keeps_the_opening_installations_while_the_writer_advances(
 
 fn inspect_while_writing(path: &Path) -> Test {
     let w = World::new()?;
-    let created = Home::<Mart>::directory(path, DirectoryMode::CreateOnly, config(HOME, &w.clock));
+    let created = worth_query_open::HomeBuilder::<Mart>::directory(
+        path,
+        DirectoryMode::CreateOnly,
+        config(HOME, &w.clock),
+    );
     let (writer, _) = super::checked(created).open()?;
     let open = || {
         let config = config(HOME, &w.clock);
-        let home = Home::<Mart>::directory(path, DirectoryMode::ExistingOnly, config);
+        let home = worth_query_open::HomeBuilder::<Mart>::directory(
+            path,
+            DirectoryMode::ExistingOnly,
+            config,
+        );
         super::checked(home).open_read_only()
     };
     let worker = key("worker")?;
@@ -60,7 +68,7 @@ fn inspect_while_writing(path: &Path) -> Test {
     };
     check(&snapshot, &active)?;
     PluginHost::upgrade(&writer, &w.idp, first.plugin_id(), version(3)?)?;
-    writer.checkpoint()?;
+    worth_query_ops::OpsHome::new(&writer).checkpoint()?;
     let latest = lookup(first.plugin_id())?;
     assert_eq!(latest.manifest().version(), 3);
     check(&snapshot, &active)?;

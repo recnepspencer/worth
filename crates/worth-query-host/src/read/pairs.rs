@@ -259,7 +259,9 @@ impl crate::read::PinnedCore {
         let lowered = &pin.core.lowered;
         let by = lowered.settling(W::Row::SETTLED.layout().table());
         let by = by.filter(|by| by.producer() == W::NAME);
-        let by = by.ok_or(Error::Undeclared { name: W::NAME })?;
+        let by = by.ok_or(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Undeclared { name: W::NAME },
+        ))?;
         pin.read(|view| {
             let (rows, gaps) = asked.answer(view, lowered, by, routes)?;
             SettledPage::disclosed(view, by, rows, gaps)

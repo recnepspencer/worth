@@ -3,7 +3,7 @@
 //! of the directory as it was.
 
 use worth_devtools::{CheckStatus, Error, StoreDirectory};
-use worth_query_host::FsMedia;
+use worth_query_open::FsMedia;
 
 use super::fixture::{cli, closed_directory_home, open_on, snapshot, TempDir, HOME};
 
@@ -212,7 +212,7 @@ fn error_source_exposes_wrapped_store_and_host_errors() {
         "Store error must expose .source()"
     );
     assert!(store.to_string().contains("read-only snapshot"));
-    let host = Error::from(worth_query_host::Error::ForeignView);
+    let host = Error::from(worth_query_host::Error::foreign_view());
     assert!(host.source().is_some(), "Host error must expose .source()");
     assert!(Error::Poisoned.source().is_none());
 }

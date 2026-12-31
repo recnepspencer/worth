@@ -67,7 +67,12 @@ fn parked_mutually_authenticated_subscribers_fit_three_kib() -> Test {
         "Parked bytes = {slab} slab + {heap} heap"
     )?;
     assert!(slab + heap <= 3072, "{slab} slab + {heap} heap");
-    assert_eq!(w.home.census()?.live_subscriptions, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1
+    );
     Ok(())
 }
 
@@ -87,10 +92,15 @@ fn only_trusted_certificates_with_active_existing_directory_records_are_admitted
         Some(Error::Unauthorized)
     ));
     assert_eq!(
-        w.home.governance().find_principal(b"unknown")?.1,
+        worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .find_principal(b"unknown")?
+            .1,
         PrincipalStatus::Unknown
     );
-    w.home.governance().deactivate_principal(w.reader)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.reader)?;
     let error = open(&mut s, &server, &client, None)
         .err()
         .ok_or("suspended was accepted")?;
@@ -99,10 +109,13 @@ fn only_trusted_certificates_with_active_existing_directory_records_are_admitted
         Some(Error::Unauthorized)
     ));
     assert_eq!(
-        w.home.governance().find_principal(b"reader")?.1,
+        worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .find_principal(b"reader")?
+            .1,
         PrincipalStatus::Suspended
     );
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -226,14 +239,14 @@ fn damaged_application_record_cannot_grant_credit_or_leave_a_holder() -> Test {
         Err(Error::Transport)
     ));
     assert!(reply.is_empty());
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
 #[test]
 fn error_display_is_human_readable_and_exposes_wrapped_sources() {
     use std::error::Error as StdError;
-    let host = Error::Host(worth_query_host::Error::ForeignView);
+    let host = Error::Host(worth_query_host::Error::foreign_view());
     assert!(host.source().is_some(), "Host error must expose .source()");
     assert!(
         !host.to_string().contains("Host("),

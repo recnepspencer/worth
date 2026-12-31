@@ -35,8 +35,8 @@ fn directory(name: &str) -> PathBuf {
 fn open_with(directory: &Path, pool: Option<SharedCachePool>) -> Result<(Home, OpenReport), Error> {
     let config = config(&clock());
     let config = match pool {
-        Some(pool) => config.storage(worth_query_host::StoragePolicy {
-            cache: worth_query_host::StorageCache::Shared(pool),
+        Some(pool) => config.storage(worth_query_open::StoragePolicy {
+            cache: worth_query_open::StorageCache::Shared(pool),
             ..Default::default()
         }),
         None => config,

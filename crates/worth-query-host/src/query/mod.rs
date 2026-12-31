@@ -164,7 +164,7 @@ fn page<E>(
     let after = match call.window {
         Window::First => None,
         Window::After(cursor) => Some(cursor::verify(
-            &pinned.core.config.cursor_key,
+            pinned.core.cursor_key(),
             &paging.binding,
             &paging.order,
             cursor,
@@ -176,8 +176,8 @@ fn page<E>(
             None
         }
     };
-    let work = pinned.core.config.engine.worker_pool().issue_root_work(
-        pinned.core.config.execution.query_budget(),
+    let work = pinned.core.engine_config().worker_pool().issue_root_work(
+        pinned.core.execution_profile().query_budget(),
         CancellationSource::new().token(),
     );
     let found = matcher.page_rows(&paging, after.as_ref(), &work)?;
@@ -205,7 +205,7 @@ impl Paging {
             order: decl.row_order(),
             limit: worth_id::u32_to_usize(
                 decl.row_limit()
-                    .unwrap_or(pinned.core.config.query.default_page_size.get()),
+                    .unwrap_or(pinned.core.query_policy().default_page_size.get()),
             )
             .max(1),
         })
@@ -235,7 +235,7 @@ impl Paging {
         plan: QueryPlan,
     ) -> Result<QueryPage<E>, Error> {
         let page = self.order.page_keyed(found, self.limit, after)?;
-        let secret = &pinned.core.config.cursor_key;
+        let secret = pinned.core.cursor_key();
         let next = (page.next())
             .map(|next| cursor::issue(secret, &self.binding, next))
             .transpose()?;
@@ -291,7 +291,7 @@ fn binding(
                 .chain([u8::from(*direction == SortDirection::Descending)])
         })
         .collect();
-    let home = pinned.core.config.engine.id().to_bytes();
+    let home = pinned.core.engine_config().id().to_bytes();
     let branch = pinned.branch().get().to_le_bytes();
     let filter = decl.filter_source().unwrap_or("").as_bytes();
     Ok(Binding::new(&[

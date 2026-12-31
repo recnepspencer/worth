@@ -1,0 +1,5 @@
+# Packages allowed to depend directly on internal `worth-query-runtime`.
+# Enforced by tools/v2_guard_boundaries.py across normal, build, and dev edges.
+worth-query-host
+worth-query-open
+worth-query-ops

@@ -1,7 +1,7 @@
 /- Assumptions & Code-Path Map
 System guarantee: reopened_release_refines connects ordered settlement to
 layout admission, child-before-parent publication and release at strict expiry.
-Modeled Rust paths: crates/worth-query-host/src/memo/stored.rs::decode
+Modeled Rust paths: crates/worth-query-runtime/src/memo/stored.rs::decode
 checks generation before reading the payload. The engine in
 crates/worth-query-host/src/memo/answers/engine.rs rebuilds obligations;
 crates/worth-query-host/src/memo/answers/persisted.rs::Slot::save writes a batch.
@@ -14,7 +14,7 @@ the disclosed DAG, the summary a lawful monoid, and the direct inputs of a
 reused parent still agree. The root mutant substitutes a stale fold.
 Modeled Rust paths: crates/worth-query-host/src/memo/answers/fold.rs::answer_root
 and crates/worth-query-host/src/memo/answers/engine/validate.rs::Engine::validate.
-Rust witnesses: crates/worth-query-host/tests/suite/stockroom/costing.rs::a_folded_question_matches_the_cold_diamond
+Rust witnesses: crates/worth-query-open/tests/suite/stockroom/costing.rs::a_folded_question_matches_the_cold_diamond
 operator_answer_survives_reopen checks a recipe over any ordered mix of
 reduced, folded and component answers. crates/worth-ptree/src/summary.rs
 and crates/worth-relational/src/relation_fold.rs supply the lawful summary
@@ -23,10 +23,10 @@ provides a framed cut. Reopening loses every resident child. The saved batch
 is intact, the recipe deterministic, its direct evidence still holds and the
 release grant is live. Mutants use opening totals, roots or labels after edits.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stockroom/kits.rs::deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answers
-  crates/worth-query-host/tests/suite/stockroom/zones.rs::split_zone_labels_and_answers_survive_cold_reopen
+  crates/worth-query-open/tests/suite/stockroom/kits.rs::deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answers
+  crates/worth-query-open/tests/suite/stockroom/zones.rs::split_zone_labels_and_answers_survive_cold_reopen
 Unmodeled Rust paths: physical recovery and the grants evaluator.
-Rust witnesses: crates/worth-query-host/tests/suite/footprint_memo/asked/conformance.rs::ordered_cutoff_matches_the_proved_vectors
+Rust witnesses: crates/worth-query-open/tests/suite/footprint_memo/asked/conformance.rs::ordered_cutoff_matches_the_proved_vectors
 -/
 import ChildCutoff
 import RelationFold

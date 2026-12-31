@@ -5,6 +5,7 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_id::Domain;
 use worth_jobs::{
     AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost, JobOptions,
     PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
@@ -13,10 +14,8 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, Derivation, InlineBytes, RebacPolicy, Rights,
     Timestamp, Value, WorthRecord,
 };
-use worth_query_host::{
-    CursorKey, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, RamDisk,
-    RamMedia, Run, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, Run, MAIN};
+use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::attempt_custody::Worker;
 use super::input_blobs::Restricted;
@@ -130,7 +129,7 @@ pub(super) fn tamper_desk(
     job: worth_jobs::JobId,
     change: impl Fn(&mut RawJobRun),
 ) -> Test {
-    let desk = Home::<TamperDesk>::builder(RamMedia::new(disk), cfg);
+    let desk = worth_query_open::HomeBuilder::<TamperDesk>::new(RamMedia::new(disk), cfg);
     tamper_job(checked(desk, &Hold::default()), job, change)
 }
 
@@ -188,8 +187,11 @@ fn open_mart_with_erp() -> Test<(RamDisk, HomeConfig, Home<Mart>, PluginId)> {
     )));
     let disk = RamDisk::new();
     let cfg = HomeConfig::new(plugin_world::HOME, clock, CursorKey::new([5; 32]));
-    let (home, _) =
-        plugin_mart::checked(Home::<Mart>::builder(RamMedia::new(&disk), cfg.clone())).open()?;
+    let (home, _) = plugin_mart::checked(worth_query_open::HomeBuilder::<Mart>::new(
+        RamMedia::new(&disk),
+        cfg.clone(),
+    ))
+    .open()?;
     let publisher = plugin_world::key("publisher")?;
     let plugin_key = plugin_world::key("plugin")?;
     let manifest_spec = plugin_world::spec("erp", &plugin_key, ERP, 0x4552_5001);
@@ -208,7 +210,8 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
     drop(home);
 
     // Overwrite slot 0 of the stored PluginRecord with unknown state 0xFE.
-    let stored = Home::<TamperMart>::builder(RamMedia::new(&disk), cfg.clone());
+    let stored =
+        worth_query_open::HomeBuilder::<TamperMart>::new(RamMedia::new(&disk), cfg.clone());
     let (tamper, _) = plugin_mart::checked(stored).open()?;
     let digest = Derivation::new(Domain::Effect)
         .fixed(b"worth.jobs.plugin_id\0")
@@ -229,8 +232,11 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
     tamper.close()?;
     drop(tamper);
 
-    let (home, _) =
-        plugin_mart::checked(Home::<Mart>::builder(RamMedia::new(&disk), cfg)).open()?;
+    let (home, _) = plugin_mart::checked(worth_query_open::HomeBuilder::<Mart>::new(
+        RamMedia::new(&disk),
+        cfg,
+    ))
+    .open()?;
     let read = PluginHost::record(&home, &plugin_id);
     assert!(
         matches!(read, Err(worth_jobs::Error::Corrupt)),
@@ -245,7 +251,7 @@ fn corrupt_and_wrapped_errors_expose_clean_display_and_source() {
     let corrupt = worth_jobs::Error::Corrupt;
     assert!(corrupt.source().is_none());
     assert!(corrupt.to_string().contains("unknown state"));
-    let home = worth_jobs::Error::from(worth_query_host::Error::ForeignView);
+    let home = worth_jobs::Error::from(worth_query_host::Error::foreign_view());
     assert!(home.source().is_some(), "Home error must expose .source()");
     assert!(home.to_string().contains("the home refused"));
 }
@@ -314,17 +320,21 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
     drop(jobs);
     home.close()?;
     drop(home);
-    let stored = Home::<TamperMart>::builder(RamMedia::new(&disk), cfg.clone());
+    let stored =
+        worth_query_open::HomeBuilder::<TamperMart>::new(RamMedia::new(&disk), cfg.clone());
     tamper_job(plugin_mart::checked(stored), job, corrupt)?;
 
-    let (home, _) =
-        plugin_mart::checked(Home::<Mart>::builder(RamMedia::new(&disk), cfg)).open()?;
+    let (home, _) = plugin_mart::checked(worth_query_open::HomeBuilder::<Mart>::new(
+        RamMedia::new(&disk),
+        cfg,
+    ))
+    .open()?;
     let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let (tx, rx) = mpsc::channel();
     let mut worker = PluginHost::serve_jobs::<Mart, SyncOrder>(
         &jobs,
         &plugin_id,
-        home.worker(),
+        worth_query_ops::HomeWorkerBuilder::new(&home),
         move |leased| {
             tx.send(leased)
                 .map_err(|_| worth_jobs::Error::InvalidConfig)
@@ -360,12 +370,15 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
     let w2 = World::new()?;
     assert_eq!(w2.request(1, w2.workload())?, job);
     let mut w2 = w2.changed(|disk, cfg| {
-        let desk = Home::<Desk>::builder(RamMedia::new(disk), cfg);
+        let desk = worth_query_open::HomeBuilder::<Desk>::new(RamMedia::new(disk), cfg);
         let (home, _) = checked(desk, &Hold::default()).open()?;
         let _ = home.govern(|tx| tx.set_principal(b"epoch-bump", true))?.0;
         Ok(home.close()?)
     })?;
-    assert_eq!(w2.home.recovery_epoch(), w1.home.recovery_epoch());
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w2.home).recovery_epoch(),
+        worth_query_ops::OpsHome::new(&w1.home).recovery_epoch()
+    );
     w2.jobs = JobHost::open(w2.home.clone(), w1.custody.signer()?)?;
     let (mut worker2, leases2) = w2.worker()?;
     worker2.drain_due()?;

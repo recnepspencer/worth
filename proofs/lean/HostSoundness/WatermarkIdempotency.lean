@@ -38,7 +38,7 @@ Assumptions:
      check is dropped.
   A2 Retirement deletes the receipts issued strictly before the raised
      watermark, with the effect ids they record, and the watermark never
-     falls (`Home::retire_keyed_runs`). Mutants: the watermark may fall,
+     falls (`OpsHome::retire_keyed_runs`). Mutants: the watermark may fall,
      the cutoff is inclusive, the recorded ids outlive the receipt.
   A3 An unbounded key is issued at `i64::MAX`, past every watermark
      (`RunKey::issued`, crates/worth-query-host/src/write/keyed.rs).
@@ -57,16 +57,16 @@ Assumptions:
      lands: the preview holds the key until then, and publication refuses
      if the receipt or watermark row its key was decided on moved.
   Reachability: `keyed_vector` replays the scripts of
-  crates/worth-query-host/tests/suite/keyed_idempotency.rs in the model.
+  crates/worth-query-open/tests/suite/keyed_idempotency.rs in the model.
 
 Modeled Rust paths:
   crates/worth-query-host/src/write/keyed.rs: RunKey, run (a keyed
     `Session::act`, `Run::with_request_key`)
   crates/worth-query-host/src/write/preview.rs: prepare_preview (a keyed
     `Session::prepare_preview`)
-  crates/worth-query-host/src/home/storage.rs: Home::retire_keyed_runs
-  crates/worth-query-host/src/effects.rs: Home::drive_effects,
-    Home::report_effect
+  crates/worth-query-ops/src/ops_home/storage.rs: OpsHome::retire_keyed_runs
+  crates/worth-query-ops/src/ops_home/effects.rs: OpsHome::drive_effects,
+    OpsHome::report_effect
   crates/worth-home/src/publish/driving.rs: reserve, Home::finish_send,
     Home::finish_probe
   crates/worth-home/src/keyed.rs: KeyedRun::staged, Home::run_keyed,
@@ -79,23 +79,23 @@ Unmodeled Rust paths: read-set conflicts re-running an action
   (`DEFAULT_RACE_RETRY_LIMIT`), preconditions bound into the receipt (`expectation_digest`),
   effect posture and destinations, cancellation by undo, the `Accepted`
   state, and crash recovery of in-flight claims (reconciled by key in
-  `Home::drive_effects`).
+  `OpsHome::drive_effects`).
 
-Conformance: `crates/worth-query-host/tests/suite/lean_vectors/keyed.rs`
+Conformance: `crates/worth-query-open/tests/suite/lean_vectors/keyed.rs`
 reads `keyedScript`, `reuseScript`, `keyed_vector` and `reuse_vector` from
 this file and replays the scripts through a keyed `Session::act`, a keyed
 `Session::prepare_preview` with `publish_preview`, and `retire_keyed_runs`
 on a real home;
-`crates/worth-query-host/tests/suite/keyed_idempotency.rs` drives the same
+`crates/worth-query-open/tests/suite/keyed_idempotency.rs` drives the same
 behaviours by hand, and HostSessionLifecycle.qnt's trace replays them too.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/keyed_idempotency.rs::a_retired_windowed_key_is_unknown_and_never_runs_twice
-  crates/worth-query-host/tests/suite/keyed_idempotency.rs::a_fresh_windowed_key_at_or_past_the_watermark_runs
-  crates/worth-query-host/tests/suite/keyed_idempotency.rs::an_unbounded_key_survives_every_retirement
-  crates/worth-query-host/tests/suite/keyed_idempotency.rs::a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects
-  crates/worth-query-host/tests/suite/lean_vectors/keyed.rs::the_reuse_script_matches_reuse_vector_at_every_door
-  crates/worth-query-host/tests/suite/lean_vectors/keyed.rs::the_keyed_script_matches_keyed_vector_at_every_door
+  crates/worth-query-open/tests/suite/keyed_idempotency.rs::a_retired_windowed_key_is_unknown_and_never_runs_twice
+  crates/worth-query-open/tests/suite/keyed_idempotency.rs::a_fresh_windowed_key_at_or_past_the_watermark_runs
+  crates/worth-query-open/tests/suite/keyed_idempotency.rs::an_unbounded_key_survives_every_retirement
+  crates/worth-query-open/tests/suite/keyed_idempotency.rs::a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects
+  crates/worth-query-open/tests/suite/lean_vectors/keyed.rs::the_reuse_script_matches_reuse_vector_at_every_door
+  crates/worth-query-open/tests/suite/lean_vectors/keyed.rs::the_keyed_script_matches_keyed_vector_at_every_door
 -/
 
 namespace WatermarkIdempotency
@@ -199,7 +199,7 @@ def gone (L : Ledger) (before raw : Nat) : Bool :=
   | some r => decide (r.issued < mark L before)
   | none => false
 
-/-- `Home::retire_keyed_runs`. -/
+/-- `OpsHome::retire_keyed_runs`. -/
 def retire (L : Ledger) (before : Nat) : Ledger :=
   { L with
     watermark := some (mark L before),
@@ -613,7 +613,7 @@ theorem uncertain_stays (L : Ledger) (x : Nat) (u : L.effects x = some .uncertai
   simp [claim, reconcile, u]
 
 /-! ## Conformance scripts
-(crates/worth-query-host/tests/suite/keyed_idempotency.rs) -/
+(crates/worth-query-open/tests/suite/keyed_idempotency.rs) -/
 
 def outcomes (L : Ledger) : List Op → List Outcome
   | [] => []

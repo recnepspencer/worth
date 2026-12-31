@@ -26,16 +26,16 @@ use worth_value::Value;
 
 use super::persisted::{binding, Slot};
 use super::MemoDisclosure;
-use crate::error::Demanded;
 use crate::home::{ends_request, passing, Call, Pinned, Question, Recipe};
-use crate::memo::stored::Demand;
-use crate::memo::{Cached, Leader, MemoStore, Recording};
 use crate::Error;
 pub(super) use publish::Left;
 use publish::{Children, Stage};
 use recall::Begun;
 pub(super) use run::Kind;
 use validate::Verify;
+use worth_query_runtime::Demanded;
+use worth_query_runtime::StoredDemand as Demand;
+use worth_query_runtime::{Cached, Leader, MemoStore, Recording};
 
 pub(super) type Identity = [u8; 32];
 /// Why a question has no answer, once a recipe's own refusal became one.

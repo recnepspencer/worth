@@ -31,7 +31,7 @@ impl Shopfront {
         let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
             &self.jobs,
             &self.id,
-            self.home.worker(),
+            worth_query_ops::HomeWorkerBuilder::new(&self.home),
             move |j| tx.send(j.lease).map_err(|_| Error::InvalidConfig),
         )
         .map_err(unchecked)?
@@ -43,7 +43,7 @@ impl Shopfront {
     }
 
     pub(super) fn review_staged_sync(&self) -> Result<QuarantineObservation, Unchecked> {
-        let g = self.home.governance();
+        let g = worth_query_ops::OpsHome::new(&self.home).governance();
         let reviewer = self
             .home
             .govern(|tx| tx.set_principal(b"reviewer", true))?

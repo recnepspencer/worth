@@ -11,11 +11,11 @@ use crate::{Error, PinnedSnapshot, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
     lowering::encode_atomic, lowering::JobAnswered, Declares, Entity, EntityRef, FamilyAnswer,
-    FamilyPart, PartKey, Person, Producer, PurposeId, QuestionOf, WorthAnswer, Writes,
+    FamilyPart, PartKey, Person, Producer, PurposeId, WorthAnswer, Writes,
 };
 use worth_query_settle::answer_aspect;
 use worth_relational::{MemoWitness, SupplyRight};
-use worth_value::{decode_admitted, BlobRef, DecodeBudget, RawBytes, Value, ValueKind};
+use worth_value::{BlobRef, RawBytes, Value, ValueKind};
 
 /// Identity of a newly asked question. Holding this receipt grants no
 /// standing on a later revision, and only the draft that asked can
@@ -40,30 +40,7 @@ impl<A: WorthAnswer> Asked<A> {
     }
 }
 
-/// An open question one attempt is supplying the value of, with the parts
-/// bound to it so far, and the budget its check judges them within.
-#[doc(hidden)]
-pub struct Supplying<A: WorthAnswer> {
-    row: EntityRef<A>,
-    asking: Asking,
-    parts: Vec<BoundPart>,
-    work: Work,
-}
-
-impl<A: WorthAnswer> Supplying<A> {
-    pub fn row(&self) -> EntityRef<A> {
-        self.row
-    }
-
-    /// The canonical column of the question as it was asked.
-    pub fn question(&self) -> &[u8] {
-        self.asking.question.as_bytes()
-    }
-
-    pub fn decode_question(&self) -> Result<QuestionOf<A>, Error> {
-        Ok(decode_admitted(self.question(), DecodeBudget::STORED)?)
-    }
-}
+use worth_query_runtime::Supplying;
 
 impl<P, W> Draft<'_, P, W> {
     fn question_basis(&self) -> Result<PinnedSnapshot<P>, Error> {
@@ -93,12 +70,14 @@ impl<P, W> Draft<'_, P, W> {
     {
         let view = self.inner.view;
         if !view.exists(subject.id())? {
-            return Err(Error::NotFound(subject.id()));
+            return Err(Error::not_found_entity(subject.id()));
         }
         if self.inner.core.program.entity(A::ENTITY.name()) != Some(&A::ENTITY) {
-            return Err(Error::Undeclared {
-                name: A::ENTITY.name(),
-            });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared {
+                    name: A::ENTITY.name(),
+                },
+            ));
         }
         let observation = self.question_basis()?.observe_question::<A>(subject)?;
         let layout = self.inner.core.lowered.layout(A::ENTITY.table())?;
@@ -108,7 +87,7 @@ impl<P, W> Draft<'_, P, W> {
             (view.branch().get(), subject.id()),
         ))?;
         let Value::Bytes(bytes) = key else {
-            return Err(Error::ReleaseUnavailable);
+            return Err(Error::release_unavailable());
         };
         let tx = &mut self.inner.tx;
         let id = tx.field_writes().insert_witnessed(
@@ -159,9 +138,9 @@ impl<P, W> Draft<'_, P, W> {
     /// Opens the question an external answerer was asked, on the asker's
     /// right to have it answered. Only the holder of the answer's permit can.
     #[doc(hidden)]
-    pub fn supplying<A: WorthAnswer<Supplier = JobAnswered>>(
+    pub(crate) fn supplying_inner<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        grant: &crate::PlatformRecordGrant<P>,
+        grant: &worth_query_runtime::PlatformRecordGrant<P>,
         row: EntityRef<A>,
     ) -> Result<Supplying<A>, Error>
     where
@@ -174,9 +153,9 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Binds one upload to its coordinate beneath the answer being supplied.
     #[doc(hidden)]
-    pub fn supply_part<C: FamilyPart<Permit = JobAnswered>>(
+    pub(crate) fn supply_part_inner<C: FamilyPart<Permit = JobAnswered>>(
         &mut self,
-        grant: &crate::PlatformRecordGrant<P>,
+        grant: &worth_query_runtime::PlatformRecordGrant<P>,
         open: &mut Supplying<C::Owner>,
         (key, metadata): (C::Key, C::Metadata),
         ticket: crate::StagedBlobId,
@@ -205,9 +184,9 @@ impl<P, W> Draft<'_, P, W> {
 
     /// Judges the value with everything bound to it, then writes it.
     #[doc(hidden)]
-    pub fn supply_answer<A: WorthAnswer<Supplier = JobAnswered>>(
+    pub(crate) fn supply_answer_inner<A: WorthAnswer<Supplier = JobAnswered>>(
         &mut self,
-        grant: &crate::PlatformRecordGrant<P>,
+        grant: &worth_query_runtime::PlatformRecordGrant<P>,
         open: Supplying<A>,
         value: &A::Value,
         directory: RawBytes,
@@ -223,7 +202,7 @@ impl<P, W> Draft<'_, P, W> {
     /// Whether the answer owning a family stands on this attempt's parent,
     /// and its directory, as [`PinnedSnapshot::answer_family`] tells.
     #[doc(hidden)]
-    pub fn answer_family<A: FamilyAnswer>(
+    pub(crate) fn answer_family_inner<A: FamilyAnswer>(
         &self,
         row: EntityRef<A>,
     ) -> Result<Option<(bool, RawBytes)>, Error>
@@ -275,13 +254,12 @@ impl<P, W> Draft<'_, P, W> {
     /// The source field of every blob the question hands over, in the
     /// question's own order, once both the asker and `agent` acting for
     /// `purpose` may read it there. Refuses a question another draft asked.
-    #[doc(hidden)]
-    pub fn asked_inputs<A: WorthAnswer>(
+    pub(crate) fn asked_inputs_inner<An: WorthAnswer>(
         &mut self,
-        asked: &Asked<A>,
+        asked: &Asked<An>,
         agent: EntityId,
         purpose: PurposeId,
-    ) -> Result<Vec<crate::EffectInput>, Error> {
+    ) -> Result<Vec<worth_relational::EffectInput>, Error> {
         self.inner.asked_inputs(
             (asked.row.id(), &asked.blobs, &asked.witnesses),
             agent,
@@ -296,7 +274,7 @@ impl<P, W> Draft<'_, P, W> {
     {
         let pin = self.question_basis()?;
         let Some(Standing::Current(answer)) = pin.standing(row)? else {
-            return Err(Error::NotFound(row.id()));
+            return Err(Error::not_found_entity(row.id()));
         };
         let below = pin
             .inner
@@ -307,3 +285,4 @@ impl<P, W> Draft<'_, P, W> {
 }
 
 mod evidence;
+pub(crate) use evidence::effect_fence;

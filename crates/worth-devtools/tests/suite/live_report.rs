@@ -238,13 +238,22 @@ fn repeated_render_neither_polls_nor_reads_storage_nor_alters_the_dock() {
     insert(&writer, 2);
     let model = dock.model().to_json();
     let stats = live.stats();
-    let holders = home.census().expect("census").live_subscriptions;
-    let media = home.media_counters();
+    let holders = worth_query_ops::OpsHome::new(&home)
+        .census()
+        .expect("census")
+        .live_subscriptions;
+    let media = worth_query_ops::OpsHome::new(&home).media_counters();
     let html = DevToolsDock::<Trace>::render_live(&report);
     assert_eq!(html, DevToolsDock::<Trace>::render_live(&report));
-    assert_eq!(media, home.media_counters());
+    assert_eq!(media, worth_query_ops::OpsHome::new(&home).media_counters());
     assert_eq!(stats, live.stats());
-    assert_eq!(holders, home.census().expect("census").live_subscriptions);
+    assert_eq!(
+        holders,
+        worth_query_ops::OpsHome::new(&home)
+            .census()
+            .expect("census")
+            .live_subscriptions
+    );
     assert_eq!(model, dock.model().to_json());
     assert!(matches!(
         poll(&mut live).frame,

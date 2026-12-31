@@ -41,7 +41,7 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
         );
         let planner = w.home.session(w.planner)?;
         let head = planner.pin()?.commit();
-        let before = w.home.media_counters();
+        let before = worth_query_ops::OpsHome::new(&w.home).media_counters();
         for value in 1..=1000u32 {
             let seq = u64::from(value);
             client.report(seq, &Health(value))?;
@@ -50,13 +50,19 @@ fn loopback_heartbeats_cost_no_wal_and_gate_a_durable_placement() -> Test {
                 Some((seq, ReportStatus::Accepted))
             );
         }
-        assert_eq!(w.home.media_counters().since(&before).write_bytes, 0);
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&w.home)
+                .media_counters()
+                .since(&before)
+                .write_bytes,
+            0
+        );
         assert_eq!(planner.pin()?.commit(), head);
         let (grant, _) = planner
             .act(Run::fresh(w.worker, Place {}), |d, _| {
                 let Health(free) = d.require_fresh::<Health>(w.worker)?;
                 if free < 1000 {
-                    return Err(worth_query_host::Error::ObservationUnavailable);
+                    return Err(worth_query_host::Error::observation_unavailable());
                 }
                 d.acquire_lease(w.worker, w.worker, None, Duration::from_secs(5))
             })?

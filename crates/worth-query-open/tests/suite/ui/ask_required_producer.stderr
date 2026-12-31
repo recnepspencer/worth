@@ -1,0 +1,75 @@
+error[E0277]: the trait bound `declared::Cost: WorthRecipe` is not satisfied
+ --> tests/suite/ui/ask_required_producer.rs:9:17
+  |
+9 |     let _ = job.ask::<Cost>(&task);
+  |                 ^^^ unsatisfied trait bound
+  |
+help: the trait `WorthRecipe` is not implemented for `declared::Cost`
+ --> tests/suite/ui/../compile_fences/declared.rs
+  |
+  | pub struct Cost;
+  | ^^^^^^^^^^^^^^^
+  = note: move settled WorthProducer declarations to producers:; list only recipes in recipes:
+help: the following other types implement trait `WorthRecipe`
+ --> tests/suite/ui/../compile_fences/declared.rs
+  |
+  | #[derive(worth_query_decl::WorthRecipe)]
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Price`
+...
+  | #[derive(worth_query_decl::WorthRecipe)]
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `declared::Bill`
+  = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `declared::Cost: WorthRecipe` is not satisfied
+  --> tests/suite/ui/ask_required_producer.rs:10:15
+   |
+10 |     let _ = c.ask::<Cost>(&task);
+   |               ^^^ unsatisfied trait bound
+   |
+help: the trait `WorthRecipe` is not implemented for `declared::Cost`
+  --> tests/suite/ui/../compile_fences/declared.rs
+   |
+   | pub struct Cost;
+   | ^^^^^^^^^^^^^^^
+   = note: move settled WorthProducer declarations to producers:; list only recipes in recipes:
+help: the following other types implement trait `WorthRecipe`
+  --> tests/suite/ui/../compile_fences/declared.rs
+   |
+   | #[derive(worth_query_decl::WorthRecipe)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Price`
+...
+   | #[derive(worth_query_decl::WorthRecipe)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `declared::Bill`
+   = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: declare uses(declared::Cost) on declared::Bill
+  --> tests/suite/ui/ask_required_producer.rs:10:15
+   |
+10 |     let _ = c.ask::<Cost>(&task);
+   |               ^^^ unsatisfied trait bound
+   |
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>` is not implemented for `declared::Bill`
+  --> tests/suite/ui/../compile_fences/declared.rs
+   |
+   | pub struct Bill;
+   | ^^^^^^^^^^^^^^^
+help: `declared::Bill` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
+  --> tests/suite/ui/../compile_fences/declared.rs
+   |
+   | #[derive(worth_query_decl::WorthRecipe)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |          |
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 0>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Board, 19>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<Price, 4>>`
+   = note: required for `declared::Bill` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Cost, 4>>`
+   = note: required for `declared::Bill` to implement `worth_query_decl::lowering::Uses<declared::Cost>`
+note: required by a bound in `worth_query_host::read::answers::asking::<impl Confined<'_, P, W>>::ask`
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/asking.rs
+   |
+   |     pub fn ask<C: WorthRecipe>(
+   |            --- required by a bound in this associated function
+...
+   |         W: Uses<C>,
+   |            ^^^^^^^ required by this bound in `worth_query_host::read::answers::asking::<impl Confined<'_, P, W>>::ask`
+   = note: this error originates in the derive macro `worth_query_decl::WorthRecipe` (in Nightly builds, run with -Z macro-backtrace for more info)

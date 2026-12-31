@@ -4,10 +4,9 @@
 
 use std::collections::BTreeSet;
 
-use worth_query_host::{
-    ArchivePlan, BackupRequest, Error, Home, HomeId, RamDisk, RamMedia, RangeReceipt, ReadReplica,
-    ReclaimLimits, RecoveryLimits, ReplicaSite, SnapshotRead, StoreError,
-};
+use worth_query_host::{HomeId, SnapshotRead};
+use worth_query_open::{RamDisk, RamMedia, ReadReplica, RecoveryLimits, ReplicaSite};
+use worth_query_ops::{ArchivePlan, BackupRequest, RangeReceipt, ReclaimLimits};
 
 use super::super::world::{config, config_of, Crashes, HOME};
 use super::{Archived, World};
@@ -22,16 +21,16 @@ impl World {
     /// past the archive's ack, so it ships that record and retries once.
     pub(super) fn sweep(&mut self) {
         self.archive_step();
-        if let Err(error) = self.home().checkpoint() {
-            assert!(
-                matches!(error, Error::Store(ref e) if matches!(**e, StoreError::ArchiveBehind)),
-                "{error:?}"
-            );
+        if let Err(error) = worth_query_ops::OpsHome::new(self.home()).checkpoint() {
+            assert_eq!(error.code(), "STORE_ARCHIVE_BEHIND", "{error:?}");
             self.archive_step();
-            self.home().checkpoint().expect("a checkpoint");
+            worth_query_ops::OpsHome::new(self.home())
+                .checkpoint()
+                .expect("a checkpoint");
         }
         let home = self.home();
-        home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)
+        worth_query_ops::OpsHome::new(home)
+            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
             .expect("the sweep");
         self.stale = true;
         self.check();
@@ -40,7 +39,7 @@ impl World {
     /// Ships every range of the log the archive does not hold yet.
     pub(super) fn archive_step(&mut self) {
         let mut archive = self.archive.take().expect("the archive is attached");
-        let storage = &self.home();
+        let storage = worth_query_ops::OpsHome::new(self.home());
         let mut shipped = None;
         loop {
             let status = storage
@@ -67,8 +66,7 @@ impl World {
     pub(super) fn replicate(&mut self) {
         let mut parted = BTreeSet::new();
         loop {
-            let next = self
-                .home()
+            let next = worth_query_ops::OpsHome::new(self.home())
                 .replica_source(self.site.clone())
                 .expect("the replica source opens")
                 .next(
@@ -87,11 +85,11 @@ impl World {
                     bytes
                 }
                 Ok(None) => break,
-                Err(Error::Store(e)) if matches!(*e, StoreError::ArchiveBehind) => {
+                Err(ref e) if e.code() == "STORE_ARCHIVE_BEHIND" => {
                     self.archive_step();
                     continue;
                 }
-                Err(Error::Store(e)) if self.stale && matches!(*e, StoreError::OutsideCoverage) => {
+                Err(ref e) if self.stale && e.code() == "STORE_OUTSIDE_COVERAGE" => {
                     self.follower = follower(&self.site);
                     self.stale = false;
                     continue;
@@ -135,11 +133,13 @@ impl World {
                     .expect("the coverage reaches the tip"),
             )
             .expect("the recovery point selects");
-        let (child, _) =
-            Home::<Crashes>::builder(RamMedia::new(&RamDisk::new()), config_of(RESTORED))
-                .recovery_source(HOME, DEPLOYMENT)
-                .restore_through(prefix)
-                .expect("the archive restores");
+        let (child, _) = worth_query_open::HomeBuilder::<Crashes>::new(
+            RamMedia::new(&RamDisk::new()),
+            config_of(RESTORED),
+        )
+        .recovery_source(worth_query_open::RecoveryOptions::new(HOME, DEPLOYMENT))
+        .restore_through(prefix)
+        .expect("the archive restores");
         let pinned = child
             .inspect(self.who)
             .expect("the restored child inspects");
@@ -174,7 +174,7 @@ pub(super) fn plan() -> ArchivePlan {
 
 /// A follower with nothing yet, which takes a base first.
 pub(super) fn follower(site: &ReplicaSite) -> ReadReplica<Crashes> {
-    Home::<Crashes>::builder(RamMedia::new(&RamDisk::new()), config())
+    worth_query_open::HomeBuilder::<Crashes>::new(RamMedia::new(&RamDisk::new()), config())
         .open_replica(site.clone())
         .expect("the replica opens")
 }

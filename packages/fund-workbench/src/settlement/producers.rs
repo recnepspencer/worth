@@ -2,8 +2,8 @@ use super::*;
 
 pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
     builder
-        .footprint(Trade::RANK, |rank| Footprint::Keys(vec![rank]))
-        .produce_rows::<TradeSettle>(|r, t, rows| {
+        .bind_footprint(Trade::RANK, 1, |rank| Footprint::Keys(vec![rank]))
+        .bind_row_producer::<TradeSettle>(|r, t, rows| {
             for prior in r.incoming::<Precedes>(t)? {
                 if r.reaches::<SettlementDep>(t, prior)? {
                     return Err(RiskRefusal::Cyclic.into());
@@ -63,7 +63,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
             )?;
             Ok(value)
         })
-        .produce::<BookExposure>(|r, book| {
+        .bind_producer::<BookExposure>(|r, book| {
             let desk = r.read_field(book, Book::DESK)?;
             let probe = worth_query_decl::IndexProbe::overlapping(r.read_field(book, Book::WATCH)?)
                 .map_err(|_| RiskRefusal::Invalid)?;
@@ -84,7 +84,7 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 bucket_gross_cents: gross,
             })
         })
-        .produce::<RiskLimitCheck>(|r, book| {
+        .bind_producer::<RiskLimitCheck>(|r, book| {
             let limit = r.read_field(book, Book::LIMIT_CENTS)?;
             Ok(match r.output::<BookExposure>(book)? {
                 Some(value)
@@ -99,13 +99,13 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                 None => Verdict::Undecided(LimitBreach::Unknown),
             })
         })
-        .produce::<MarginCallActive>(|r, book| {
+        .bind_producer::<MarginCallActive>(|r, book| {
             Ok(!matches!(
                 r.output::<RiskLimitCheck>(book)?,
                 Some(Verdict::Proved(_))
             ))
         })
-        .produce::<CollateralRequired>(|r, book| {
+        .bind_producer::<CollateralRequired>(|r, book| {
             Ok(if r.output::<MarginCallActive>(book)?.unwrap_or(true) {
                 r.read_field(book, Book::LIMIT_CENTS)?.max(0)
             } else {

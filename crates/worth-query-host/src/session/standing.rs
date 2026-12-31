@@ -27,7 +27,7 @@ impl SessionCore {
             .purpose = purpose;
     }
 
-    pub(super) fn require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
+    pub(crate) fn require_branch(&self, branch: BranchId, ability: Ability) -> Result<(), Error> {
         self.core.require_open()?;
         self.core.require(branch, self.reader(), ability)
     }
@@ -87,7 +87,9 @@ impl SessionCore {
         if let Some(expected) = from
             && standing.branch() != expected
         {
-            return Err(Error::HeadMoved { branch: expected });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::HeadMoved { branch: expected },
+            ));
         }
         if standing.branch() == branch {
             return Ok(());

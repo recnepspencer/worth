@@ -17,9 +17,10 @@ use std::{
 };
 use worth_http::StepUpChallenge;
 use worth_query_decl::{EntityId, WorthBinaryValue, WorthProgram};
-use worth_query_host::{
-    AuthenticatedEvent, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator,
-    GrantTarget, Home, IntentDigest, StandingBinding,
+use worth_query_host::{FreshAuthProof, GrantTarget, Home, IntentDigest};
+use worth_query_open::FreshAuthIssuer;
+use worth_query_ops::{
+    AuthenticatedEvent, FreshAuthRequest, FreshAuthenticator, OpsHome, StandingBinding,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 
@@ -125,14 +126,14 @@ impl SsoStepUpAuthenticator {
     /// is refused with [`Error::BindingRefused`], binding nothing: its own
     /// standing changes would otherwise rewrite the principal they change.
     pub fn bind<P: WorthProgram>(&self, app: &Home<P>) -> Result<(), Error> {
-        if self.idp.0.home.is_same_open(app) {
+        if OpsHome::new(&self.idp.0.home).is_same_open(app) {
             return Err(Error::BindingRefused);
         }
         let mut applications = self.idp.applications()?;
         if self.application.get().is_some() {
             return Err(Error::InvalidConfig);
         }
-        let binding = app.standing_binding();
+        let binding = OpsHome::new(app).standing_binding();
         self.idp.catch_up(&binding)?;
         if !applications.register(binding.clone()) {
             return Err(Error::BindingRefused);

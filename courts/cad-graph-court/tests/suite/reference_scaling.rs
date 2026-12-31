@@ -1,6 +1,6 @@
 //! Keep one inbound edge on the departing lot while the unrelated lot
 //! grows to 99,999 postings in the same disclosure class.
-#[path = "../../../../crates/worth-query-host/tests/suite/stock_ledger/world.rs"]
+#[path = "../../../../crates/worth-query-open/tests/suite/stock_ledger/world.rs"]
 mod world;
 use cad_graph_court::allocations_during;
 use std::sync::{
@@ -9,10 +9,8 @@ use std::sync::{
 };
 use world::*;
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{
-    Acted, CursorKey, Error, Grant, GrantTarget, HomeConfig, HomeId, ManualClock, RamDisk,
-    ReferenceBreach, Run, StoragePolicy, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, StoragePolicy};
 
 #[test]
 fn one_withdrawal_among_a_hundred_thousand_postings() {
@@ -102,8 +100,12 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
                 d.set(receipt, ReceiptRow::ACTIVE, false)
             })
         });
+        let err = result.unwrap_err();
+        assert_eq!(err.code(), "REL_BROKEN_REFERENCE");
+        let text = err.to_string();
         assert!(
-            matches!(result,Err(Error::BrokenReference(b)) if b.subject==issue.id() && b.breach==ReferenceBreach::Withdrawn)
+            text.contains(&issue.id().to_string()) && text.contains("Withdrawn"),
+            "{text}"
         );
         assert_eq!(calls.load(Ordering::SeqCst), before);
         assert_eq!(s.pin().unwrap().commit(), head);

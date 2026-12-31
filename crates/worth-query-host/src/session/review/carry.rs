@@ -89,7 +89,7 @@ impl<P: WorthProgram> MergeReview<P> {
                     && original.allows_on_branch(Ability::Read)?
                     && into.allows_on_branch(Ability::Read)?
                     && from.allows_on_branch(Ability::Read)?
-                    && crate::Unknown::Commit
+                    && worth_query_runtime::Unknown::Commit
                         .absent(from.revision(source).map_err(Error::from))?
                         .is_some()
             } else {

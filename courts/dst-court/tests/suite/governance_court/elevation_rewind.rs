@@ -82,8 +82,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
         audit,
         "returning to a bookmark leaves main at the audit"
     );
-    let audits = elevated
-        .home
+    let audits = worth_query_ops::OpsHome::new(&elevated.home)
         .governance()
         .break_glass_audits()
         .expect("audits");
@@ -102,12 +101,8 @@ fn head(session: &Session<Gov>) -> CommitId {
 /// Whether `refused` is the effect ledger refusing to rewind a delivered
 /// audit.
 fn rewinds_past_audit(refused: &Result<(), Error>) -> bool {
-    match refused {
-        Err(Error::Relational(inner)) => matches!(
-            **inner,
-            worth_relational::Error::EffectAlreadySent { .. }
-                | worth_relational::Error::ExternalEffectCannotRewind { .. }
-        ),
-        _ => false,
-    }
+    matches!(
+        refused,
+        Err(e) if matches!(e.code(), "REL_EFFECT_ALREADY_SENT" | "REL_EFFECT_CANNOT_REWIND")
+    )
 }

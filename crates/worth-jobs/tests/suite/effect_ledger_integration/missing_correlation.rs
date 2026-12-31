@@ -12,7 +12,9 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, InlineBytes, RebacPolicy, Timestamp, Value,
     WorthRecord,
 };
-use worth_query_host::{DriverOutcome, Home, HomeId, RamMedia};
+use worth_query_host::HomeId;
+use worth_query_open::RamMedia;
+use worth_query_ops::DriverOutcome;
 
 use super::{emit_ack, emit_notice, signing_key};
 use crate::suite::webhook_world::{
@@ -60,10 +62,13 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     let (tx, rx) = std::sync::mpsc::channel();
     let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
     let mut worker = notices
-        .serve::<ShipmentNotice>(a.home.worker(), move |signed| {
-            tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-            Ok(DriverOutcome::Uncertain)
-        })
+        .serve::<ShipmentNotice>(
+            worth_query_ops::HomeWorkerBuilder::new(&a.home),
+            move |signed| {
+                tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+                Ok(DriverOutcome::Uncertain)
+            },
+        )
         .build()?;
     emit_notice(&a, 1)?;
     worker.drain_due()?;
@@ -71,10 +76,13 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     let (tx, rx) = std::sync::mpsc::channel();
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
     emit_ack(&b, notice.effect, notice.event)?;
-    acks.serve::<PartnerAck>(b.home.worker(), move |signed| {
-        tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-        Ok(DriverOutcome::Accepted)
-    })
+    acks.serve::<PartnerAck>(
+        worth_query_ops::HomeWorkerBuilder::new(&b.home),
+        move |signed| {
+            tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+            Ok(DriverOutcome::Accepted)
+        },
+    )
     .build()?
     .drain_due()?;
     let reply = rx.try_recv()?;
@@ -86,7 +94,11 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     drop((worker, replies, notices, a.ingress));
     a.home.close()?;
     drop(a.home);
-    let (old, _) = Home::<ShopWithoutReply>::open(RamMedia::new(&disk), config(id, &clock))?;
+    let (old, _) = worth_query_open::HomeBuilder::<ShopWithoutReply>::new(
+        RamMedia::new(&disk),
+        config(id, &clock),
+    )
+    .open()?;
     let bytes = worth_value::RawBytes::try_new(key.to_bytes().to_vec())?;
     old.govern(|g| {
         let entry = g
@@ -97,7 +109,9 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     old.close()?;
     drop(old);
 
-    let (home, _) = Home::<Shop>::open(RamMedia::new(&disk), config(id, &clock))?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(&disk), config(id, &clock))
+            .open()?;
     let ingress = WorthWebhookIngress::open(home.clone())?;
     let replies = mounted(&ingress)?;
     for read in [replies.status(key), replies.admit(key)] {
@@ -109,7 +123,7 @@ fn an_admitted_reply_stored_without_its_correlation_is_refused_never_acknowledge
     let errors = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&errors);
     replies
-        .serve(home.worker())
+        .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
         .on_error(move |error| {
             if let Ok(mut seen) = seen.lock() {
                 seen.push(error.to_string());

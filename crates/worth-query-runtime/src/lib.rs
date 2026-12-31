@@ -1,0 +1,58 @@
+//! Internal shared runtime core underneath `worth-query-host`,
+//! `worth-query-open`, and `worth-query-ops`.
+//!
+//! ```
+//! use worth_query_runtime::{Error, ErrorKind};
+//! let err = Error::live_closed();
+//! assert_eq!(std::mem::size_of::<Error>(), std::mem::size_of::<usize>());
+//! assert_eq!(err.kind(), ErrorKind::Unavailable);
+//! ```
+#![forbid(unsafe_code)]
+
+mod config;
+mod core;
+mod error;
+mod kernel;
+mod memo;
+
+pub use config::{
+    config_engine, CursorKey, ExecutionProfile, HomeConfig, QueryPolicy, ReplicaRoutingPolicy,
+};
+pub use core::observed::{ReportConnection, ReportStatus};
+pub use core::{
+    action_id, again, audit_publications, backup_archive_mut, backup_release, corrupt,
+    discloses_alike, durable_layout, ends_request, governance_record_write, head_decides,
+    inspect_audit, passing, program_space, read_keyed, read_part, record_of, run_schedules,
+    scan_keyed, scan_keyed_filtered, schedulable, schedule_id, schedule_result,
+    verified_prefix_parts, write_expiring_keyed, write_keyed, AnswerChecks, AnswerRejection,
+    Asking, Asks, BackupArchive, Bindings, BoundPart, Call, CaseCallback, CaseOutput, CaseProducer,
+    Cases, Core, Coverage, DisclosureFingerprint, EffectField, Evidence, FamilyInspector, Fenced,
+    FieldRevision, Handler, InspectionRevision, Installed, InstalledRelease, KeyedScan, Mark,
+    ObservedValue, Occupancy, Pinned, PlatformRecordGrant, Question, ReadReplica, Recipe,
+    RecipeRun, Recipes, RecordWatchPoller, ReplicaConnection, ReplicaRow, ReplicaSite,
+    ReplicaSource, Retiring, Route, RuntimeCaseBuilder, RuntimeDraft, RuntimeGovernanceTx,
+    RuntimeHome, RuntimeHomeReview, RuntimeRecipeBuilder, RuntimeRefTransaction,
+    RuntimeScheduleWrite, RuntimeSession, RuntimeSessionSupply, RuntimeSnapshot,
+    ScheduleRegistration, ScheduleRegistry, Standing, StandingBinding, StandingBindings, Supplying,
+    TimeSelection, UploadedParts, VerifiedBase, VerifiedPrefix,
+};
+pub use error::{
+    error_closed_effect, error_foreign_home, error_from_answer_refusal, error_from_inner,
+    error_inner, error_into_inner, error_is_store_outside_coverage, error_revoked_later,
+    error_schedule_failures, fatal_schedule_cause, AnswerRefusal, CursorRefusal, Demanded,
+    EmissionOwner, Error, ErrorInner, ErrorKind, FormulaFault, GateRefusal,
+    IdempotencyUnknownReason, Interruption, RefusalSpec, RefusedProducer, Unknown, Violation,
+};
+pub use kernel::{
+    accept_flight, admit_page, admit_platform_record_write, admit_review, admit_schedule_claim,
+    can_carry, can_serve, child_cutoff, covers_answer, fold_notify, fold_save, plan_poll,
+    release_schedule_claim, replayable_leaf, retain_answer, same_question, stack_room, Cut,
+    PageAdmission, PollPlan, Retention,
+};
+pub use memo::{
+    stored_decode, stored_encode, stored_generation, stored_metadata, stored_producer,
+    stored_stamp, stored_standing_under, Answer, Answers, Cached, Completion, FlightKey, Landed,
+    Leader, Lookup, MemoBudget, MemoStats, MemoStore, ProducerStats, ReadingStats, Recording,
+    Reservation, SampleOrigin, Samples, Selection, StoredDemand, StoredGestureOffer,
+    StoredGestureSlots, StoredInput, StoredMemoBinding, Witness,
+};

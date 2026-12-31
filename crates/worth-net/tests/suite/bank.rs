@@ -3,10 +3,8 @@ use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
 use std::sync::Arc;
 use worth_net::*;
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
-use worth_query_host::{
-    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run,
-    MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Server = WorthNetServer<Bank>;
 pub type Client = WorthNetClient<Bank>;
@@ -37,9 +35,10 @@ impl World {
             clock.clone(),
             CursorKey::new([2; 32]),
         );
-        let (home, _) = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config)
-            .on_schedule::<Update>(move |draft, _| handler(draft))
-            .open()?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+                .bind_schedule::<Update>(move |draft, _| handler(draft))
+                .open()?;
         let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
         let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
         for (who, branch, scope) in [(reader, b"enter", b"view"), (author, b"write", b"edit")] {

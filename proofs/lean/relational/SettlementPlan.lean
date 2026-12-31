@@ -17,7 +17,7 @@ edge discovery, shuffling, diagnostic selection and the busy mask.
 Rust witnesses:
   crates/worth-relational/tests/suite/producer_fences/settlement_plan.rs::condition_between_ranked_families
   crates/worth-relational/tests/suite/producer_fences/settlement_plan.rs::index_sources_are_suppliers
-  crates/worth-query-host/tests/suite/settlement_indexes/settlement_plan.rs::a_clean_bridge_still_waits
+  crates/worth-query-open/tests/suite/settlement_indexes/settlement_plan.rs::a_clean_bridge_still_waits
 Unmodeled Rust paths. Representation of bitsets, rank footprints, callback purity.
 -/
 import Std

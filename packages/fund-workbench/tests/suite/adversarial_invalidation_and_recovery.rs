@@ -7,9 +7,11 @@ use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
 use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
 use worth_query_host::{
-    Accepted, CancellationSource, DisplayFrame, DisplayQuestion, Home, JobEnd, MemoBudget, Run,
-    SnapshotRead, Standing,
+    Accepted, CancellationSource, DisplayFrame, DisplayQuestion, Home, JobEnd, Run, SnapshotRead,
+    Standing,
 };
+use worth_query_open::MemoBudget;
+use worth_query_ops::OpsHome;
 
 pub(super) fn evict(
     h: &Home<FundProgram>,
@@ -22,12 +24,12 @@ pub(super) fn evict(
         job.run(|j| j.ask::<VarQuestion>(&model))?.0,
         Answer::Answered(_)
     ));
-    let before = h.memo_stats()?.evictions;
+    let before = OpsHome::new(h).memo_stats()?.evictions;
     assert!(matches!(
         job.run(|j| j.ask::<Blotter>(&trade))?.0,
         Answer::Answered(_)
     ));
-    assert!(h.memo_stats()?.evictions > before);
+    assert!(OpsHome::new(h).memo_stats()?.evictions > before);
     Ok(())
 }
 
@@ -140,7 +142,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
 fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open() -> Result {
     let disk = Disk::new("recovery")?;
     let h = disk.open(Default::default())?;
-    let epoch = h.recovery_epoch();
+    let epoch = OpsHome::new(&h).recovery_epoch();
     let desk = user(&h, "desk", true)?;
     let agent = user(&h, "agent", true)?;
     let who = desk.principal();
@@ -157,7 +159,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
         ));
         drop((desk, agent, c, h));
         let h = disk.open(Default::default())?;
-        assert!(h.recovery_epoch() > epoch);
+        assert!(OpsHome::new(&h).recovery_epoch() > epoch);
         let next = Custody::open(&h, &mut key)?;
         let result = next
             .jobs
@@ -209,7 +211,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
             bucket_gross_cents: 3200
         })
     );
-    let d = cold.diagnostics();
+    let d = OpsHome::new(&cold).diagnostics();
     assert_eq!(
         [
             d.settlement_stats::<TradeSettle>(None)?
@@ -251,7 +253,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let ask = || -> Result<[u64; 3]> {
         let p = s.pin()?;
         let stats = || -> Result<_> {
-            let d = h.diagnostics();
+            let d = OpsHome::new(&h).diagnostics();
             Ok([
                 d.question_stats::<FxBandQuestion>(&p, None)?
                     .settlement

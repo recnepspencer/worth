@@ -11,9 +11,10 @@ use worth_query_decl::{
     WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
+    Acted, CommitId, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session, SnapshotRead,
+    MAIN,
 };
+use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "probe.data")]
@@ -128,7 +129,9 @@ fn open<const N: usize>(path: &Path, mode: DirectoryMode) -> Home<Files<N>> {
         clock(),
         CursorKey::new([9; 32]),
     );
-    let (home, report) = Home::directory(path, mode, config).open().unwrap();
+    let (home, report) = worth_query_open::HomeBuilder::directory(path, mode, config)
+        .open()
+        .unwrap();
     assert!(!report.from_checkpoint);
     home
 }

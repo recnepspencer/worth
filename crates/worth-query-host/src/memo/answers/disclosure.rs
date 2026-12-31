@@ -10,8 +10,8 @@ use worth_id::{CommitId, EntityId, ScopeKey};
 use worth_relational::{ReadView, ReadingKey};
 
 use crate::home::{head_decides, DisclosureFingerprint, Pinned};
-use crate::memo::{Cached, Witness};
 use crate::Error;
+use worth_query_runtime::{Cached, Witness};
 
 /// The posture and view one request is answered under.
 #[derive(Clone)]
@@ -148,7 +148,14 @@ fn hands_over(pinned: &Pinned, view: &ReadView, source: Source) -> Result<bool, 
     let fence = ReleaseFence::Memo { observed, cached };
     match pinned.core.release_after(fence, None, || Ok(())) {
         Ok(()) => Ok(true),
-        Err(Error::ReleaseUnavailable) => Ok(false),
+        Err(ref e)
+            if matches!(
+                worth_query_runtime::error_inner(e),
+                worth_query_runtime::ErrorInner::ReleaseUnavailable
+            ) =>
+        {
+            Ok(false)
+        }
         Err(failed) => Err(failed),
     }
 }

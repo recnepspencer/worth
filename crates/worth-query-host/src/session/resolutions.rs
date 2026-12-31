@@ -1,7 +1,8 @@
 //! Choices can only be issued for an immutable, disclosed proposal.
 //! The original digest includes any choices from an earlier review round.
-use crate::{ApprovalProposal, ApprovalSubject, CommitId, Error, HomeId};
+use crate::{ApprovalProposal, CommitId, Error, HomeId};
 use std::sync::Arc;
+use worth_authz::ApprovalSubject;
 use worth_id::BranchMergePair;
 use worth_relational::{ConflictKind, MergeConflict as RawConflict, Reader, Side};
 

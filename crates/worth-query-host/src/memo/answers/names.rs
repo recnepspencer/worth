@@ -124,7 +124,9 @@ impl super::ConfinedCore<'_> {
                 .fields()
                 .get(field.index())
                 .and_then(|f| f.pick())
-                .ok_or(Error::Undeclared { name: field.name() })?;
+                .ok_or(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Undeclared { name: field.name() },
+                ))?;
             self.observe_fields(row.id(), &[field.index(), standing])?;
             let cell = self.snapshot.disclosed_field(row, field.index())?;
             let disclosed = cell.as_ref().and_then(worth_authz::DisclosedField::value);

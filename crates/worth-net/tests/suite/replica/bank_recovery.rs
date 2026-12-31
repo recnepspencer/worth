@@ -7,8 +7,11 @@ use std::{
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
 use worth_query_decl::Ability;
-use worth_query_host::{DirectoryMode, GrantTarget, Run, SnapshotRead, MAIN};
-use worth_query_host::{Error, KeyProvider, LocalKmsProvider, ManualClock};
+use worth_query_host::KeyProvider;
+use worth_query_host::{GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_open::DirectoryMode;
+use worth_query_open::{LocalKmsProvider, ManualClock};
+use worth_query_ops::OpsSessionExt;
 
 pub(super) fn changes(w: &World) -> Test {
     w.home.govern(|tx| {
@@ -91,7 +94,7 @@ fn follow(dir: &Path) -> Test {
         (&server.cert, &client.cert),
     )?;
     let build = |mode| {
-        Home::<Bank>::directory(
+        worth_query_open::HomeBuilder::<Bank>::directory(
             dir.join("replica"),
             mode,
             HomeConfig::new(
@@ -184,7 +187,7 @@ impl Pipe {
             assert!(self.turn(s, id, &request)?.is_empty());
             let result = task.join().map_err(|_| "reader panicked")?;
             if denied {
-                assert!(matches!(result,Err(Error::NotFound(row)) if row==w.row.id()));
+                assert!(matches!(result, Err(ref e) if e.not_found() == Some(w.row.id())));
             } else {
                 assert_eq!(result?.balance, 85);
             }
@@ -227,7 +230,7 @@ fn merged_bank_history_and_home_revocation_survive_a_cold_process() -> Test {
     pipe.drain(&mut s, id)?;
     changes(&w)?;
     pipe.drain(&mut s, id)?;
-    w.home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&w.home).checkpoint()?;
     pipe.finish(&w, 0)?;
     s.disconnect(id);
     let id = s.connect()?;
@@ -235,7 +238,12 @@ fn merged_bank_history_and_home_revocation_survive_a_cold_process() -> Test {
     pipe.read(&mut s, id, &w, false)?;
     pipe.read(&mut s, id, &w, true)?;
     pipe.finish(&w, 2)?;
-    assert_eq!(w.home.replica_source(site)?.released_rows(), 2);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .replica_source(site)?
+            .released_rows(),
+        2
+    );
     assert!(child.wait()?.success());
     fs::remove_dir_all(dir)?;
     Ok(())

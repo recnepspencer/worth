@@ -97,12 +97,14 @@ impl super::PinnedCore {
             .fields()
             .get(field.index())
             .and_then(|f| f.pick())
-            .ok_or(Error::Undeclared { name: field.name() })?;
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared { name: field.name() },
+            ))?;
         let aspects = [layout.aspect_of(field.index())?, layout.aspect_of(slot)?];
         pin.read(|view| {
             let (_, cells) = view
                 .fields(row.id(), &aspects)?
-                .ok_or(Error::NotFound(row.id()))?;
+                .ok_or(Error::not_found_entity(row.id()))?;
             let [source, state] = cells.as_slice() else {
                 return Ok(Picked::Withheld);
             };
@@ -158,8 +160,8 @@ impl super::PinnedCore {
                         Picked::Gone
                     }
                 }
-                (_, Err(Error::Relational(e)))
-                    if matches!(*e, worth_relational::Error::UnknownName(_)) =>
+                (_, Err(ref e))
+                    if matches!(worth_query_runtime::error_inner(e), worth_query_runtime::ErrorInner::Relational(r) if matches!(**r, worth_relational::Error::UnknownName(_))) =>
                 {
                     Picked::Withheld
                 }
@@ -180,9 +182,14 @@ impl super::PinnedCore {
                 view.broken_references(BranchGateDecl::reference::<G>().id(), owner.id())?
             {
                 let layout = pin.core.lowered.layout(field.table)?;
-                let source = layout.field_id(field.source).ok_or(Error::Undeclared {
-                    name: layout.name(),
-                })?;
+                let source =
+                    layout
+                        .field_id(field.source)
+                        .ok_or(worth_query_runtime::error_from_inner(
+                            worth_query_runtime::ErrorInner::Undeclared {
+                                name: layout.name(),
+                            },
+                        ))?;
                 let Some((_, cells)) = view.fields(row, &[field.standing])? else {
                     continue;
                 };
@@ -200,9 +207,11 @@ impl super::PinnedCore {
                 let field = layout
                     .fields()
                     .get(source.index())
-                    .ok_or(Error::Undeclared {
-                        name: layout.name(),
-                    })?
+                    .ok_or(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::Undeclared {
+                            name: layout.name(),
+                        },
+                    ))?
                     .name();
                 result.push(BrokenPick {
                     row,

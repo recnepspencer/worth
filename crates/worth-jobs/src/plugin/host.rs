@@ -2,7 +2,9 @@
 use std::num::NonZeroU8;
 
 use worth_query_decl::{Declares, Effect};
-use worth_query_host::{GovernanceTx, Home, HomeWorkerBuilder, IsolatedHome};
+use worth_query_host::{GovernanceTx, Home};
+use worth_query_open::IsolatedHome;
+use worth_query_ops::HomeWorkerBuilder;
 
 use super::manifest::{PluginAdmission, PluginId};
 use super::provision::audience;

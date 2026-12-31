@@ -6,7 +6,9 @@ use std::time::Duration;
 
 use worth_jobs::{Error, JobId, JobStatus, LeasedJob};
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{EffectState, Grant, GrantTarget, HomeWorker};
+use worth_query_host::{Grant, GrantTarget};
+use worth_query_ops::EffectState;
+use worth_query_ops::HomeWorker;
 
 use super::world::{Desk, Render, Test, World, SCOPE};
 
@@ -49,7 +51,12 @@ fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render
     check_refused(w, job)?;
     assert_eq!(w.renderings()?, 0);
     w.pump(worker, Duration::from_secs(10))?;
-    assert_eq!(w.home.effect(effect)?.state(), EffectState::Completed);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .effect(effect)?
+            .state(),
+        EffectState::Completed
+    );
     // Presenting it again finds the job ended.
     let again = w
         .jobs
@@ -77,7 +84,9 @@ fn a_delegated_job_lands_while_its_delegation_stands() -> Test {
 fn deactivating_the_delegating_user_mid_flight_refuses_the_result() -> Test {
     let w = World::new()?;
     let (mut worker, job, leased) = leased(&w, true)?;
-    w.home.governance().deactivate_principal(w.people.ana)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.people.ana)?;
     refused(&w, &mut worker, job, &leased)
 }
 
@@ -123,7 +132,9 @@ fn a_delegated_grant_lapsing_before_admission_refuses_the_result() -> Test {
 fn deactivating_a_workload_agent_mid_flight_refuses_the_result() -> Test {
     let w = World::new()?;
     let (mut worker, job, leased) = leased(&w, false)?;
-    w.home.governance().deactivate_principal(w.people.robot)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.people.robot)?;
     refused(&w, &mut worker, job, &leased)
 }
 
@@ -134,7 +145,9 @@ fn a_refused_job_is_never_sent_again() -> Test {
     let job = w.request(1, w.delegated())?;
     worker.drain_due()?;
     let leased = leases.try_recv()?;
-    w.home.governance().deactivate_principal(w.people.ana)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.people.ana)?;
     refused(&w, &mut worker, job, &leased)?;
     w.pump(&mut worker, Duration::from_secs(600))?;
     assert!(leases.try_recv().is_err());
@@ -247,7 +260,9 @@ fn deactivating_the_grantor_while_its_admission_is_drafted_lands_nothing() -> Te
     own_rights(&w)?;
     let (_worker, _, leased) = leased(&w, true)?;
     refused_in_flight(&w, &leased, || {
-        Ok(w.home.governance().deactivate_principal(w.people.ana)?)
+        Ok(worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .deactivate_principal(w.people.ana)?)
     })
 }
 
@@ -282,6 +297,8 @@ fn deactivating_a_workload_agent_while_its_admission_is_drafted_lands_nothing() 
     let w = World::new()?;
     let (_worker, _, leased) = leased(&w, false)?;
     refused_in_flight(&w, &leased, || {
-        Ok(w.home.governance().deactivate_principal(w.people.robot)?)
+        Ok(worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .deactivate_principal(w.people.robot)?)
     })
 }

@@ -150,8 +150,8 @@ impl crate::session::SessionCore {
                                     .with_case(current)
                                     .entity_readiness(&view)?)
                             }
-                            Err(Error::Relational(error))
-                                if matches!(*error, worth_relational::Error::StalePlan) =>
+                            Err(ref error)
+                                if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Relational(r) if matches!(**r, worth_relational::Error::StalePlan)) =>
                             {
                                 if case
                                     .deadline()
@@ -162,15 +162,20 @@ impl crate::session::SessionCore {
                                     crate::ReadinessReason::AnswerNotCurrent
                                 }
                             }
-                            Err(Error::NotFound(id)) if id == case.action().entity() => {
+                            Err(ref error) if error.not_found() == Some(case.action().entity()) => {
                                 crate::ReadinessReason::SubjectUnavailable
                             }
-                            Err(
-                                Error::NotFound(_)
-                                | Error::Withheld { .. }
-                                | Error::ForeignView
-                                | Error::SnapshotStale { .. },
-                            ) => crate::ReadinessReason::CaseUnavailable,
+                            Err(ref error)
+                                if matches!(
+                                    worth_query_runtime::error_inner(error),
+                                    worth_query_runtime::ErrorInner::NotFound(_)
+                                        | worth_query_runtime::ErrorInner::Withheld { .. }
+                                        | worth_query_runtime::ErrorInner::ForeignView
+                                        | worth_query_runtime::ErrorInner::SnapshotStale { .. }
+                                ) =>
+                            {
+                                crate::ReadinessReason::CaseUnavailable
+                            }
                             Err(error) => return Err(error),
                         };
                         let progress = crate::ApprovalProgress {

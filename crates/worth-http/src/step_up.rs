@@ -1,5 +1,6 @@
 //! What a refused reveal tells its caller to authenticate afresh for.
-use worth_query_host::{encode_hex, GrantTarget, IntentDigest};
+use worth_id::encode_hex;
+use worth_query_host::{GrantTarget, IntentDigest};
 
 /// The step-up a request needs: one intent over the subjects it covers.
 /// A route that demands one answers `401` with

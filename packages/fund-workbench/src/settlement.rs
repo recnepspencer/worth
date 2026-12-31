@@ -1,9 +1,8 @@
 //! A desk owns its settlement order, cash entries and persistent position names.
 use crate::FundProgram;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, ChargedBytes, CommitId, Error, HomeBuilder, NamePlan, Receipt, Run, Session,
-};
+use worth_query_host::{Acted, ChargedBytes, CommitId, Error, Receipt, Run, Session};
+use worth_query_open::{HomeBuilder, NamePlan};
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.fund", structural)]

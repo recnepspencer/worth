@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use worth_id::CommitId;
-use worth_query_decl::{lowering::ProducerDecl, Declares, Producer, WorthRecipe};
+use worth_query_decl::{lowering::ProducerDecl, WorthRecipe};
 
-use super::{asking, MemoDisclosure, Pinned, PinnedSnapshot};
-use crate::memo::{Completion, ProducerStats, Selection};
-use crate::{Diagnostics, Error};
+use super::{asking, MemoDisclosure, Pinned};
+use crate::Error;
+use worth_query_runtime::{Completion, ProducerStats, Selection};
 
 fn selection(
     decl: ProducerDecl,
@@ -22,44 +22,26 @@ fn selection(
     )
 }
 
-impl Diagnostics {
-    /// Sample one question or, with None, all questions of W for this
-    /// disclosure posture and relation epoch. Starts counting on first use.
-    #[inline]
-    pub fn question_stats<W: WorthRecipe>(
-        &self,
-        snapshot: &PinnedSnapshot<impl Declares<Producer, W>>,
-        question: Option<&W::Question>,
-    ) -> Result<ProducerStats, Error> {
-        self.home
-            .upgrade()
-            .ok_or(worth_relational::Error::HomeClosed)?
-            .reading_stats::<W>(&snapshot.inner, question)
+pub(crate) fn question_stats<W: WorthRecipe>(
+    core: &Arc<crate::home::Core>,
+    snapshot: &crate::read::PinnedCore,
+    question: Option<&W::Question>,
+) -> Result<ProducerStats, Error> {
+    core.lowered.confinement().check()?;
+    let decl = W::PRODUCER;
+    let pinned = snapshot.pinned()?;
+    if !Arc::ptr_eq(core, &pinned.core) {
+        return Err(Error::unsupported(decl.name(), "foreign snapshot"));
     }
-}
-
-impl crate::home::Core {
-    fn reading_stats<W: WorthRecipe>(
-        self: &std::sync::Arc<Self>,
-        snapshot: &crate::read::PinnedCore,
-        question: Option<&W::Question>,
-    ) -> Result<ProducerStats, Error> {
-        self.lowered.confinement().check()?;
-        let decl = W::PRODUCER;
-        let pinned = snapshot.pinned()?;
-        if !Arc::ptr_eq(self, &pinned.core) {
-            return Err(Error::unsupported(decl.name(), "foreign snapshot"));
-        }
-        let disclosure = MemoDisclosure::capture(pinned)?;
-        let identity = question
-            .map(|question| {
-                let (recipe, bytes) = asking::encoded::<W>(question)?;
-                Ok::<_, Error>(recipe.question_key(&bytes))
-            })
-            .transpose()?;
-        let key = selection(decl, &disclosure, identity);
-        Ok(self.memo.lock()?.samples.sample(key))
-    }
+    let disclosure = MemoDisclosure::capture(pinned)?;
+    let identity = question
+        .map(|question| {
+            let (recipe, bytes) = asking::encoded::<W>(question)?;
+            Ok::<_, Error>(recipe.question_key(&bytes))
+        })
+        .transpose()?;
+    let key = selection(decl, &disclosure, identity);
+    Ok(core.memo.lock()?.samples.sample(key))
 }
 
 /// Counts a recipe about to run for a published commit.

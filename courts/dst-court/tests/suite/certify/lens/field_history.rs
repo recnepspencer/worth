@@ -1,5 +1,7 @@
 use worth_query_host::Error;
 use worth_query_host::SnapshotRead;
+use worth_query_ops::MergeDecision;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 /// Observations of two histories differing in an inaccessible commit,
 /// a withheld write and the identity of a hidden source branch.
@@ -10,7 +12,8 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
-    use worth_query_host::{Acted, ChangeKind, GrantTarget, MergeDecision, RamDisk, Run, MAIN};
+    use worth_query_host::{Acted, ChangeKind, GrantTarget, Run, MAIN};
+    use worth_query_open::RamDisk;
     let observe = |hidden: bool| -> Result<_, Error> {
         let home = open(&RamDisk::new(), &Arc::new(SetClock::at(START)));
         let admin = administrator(&home, MAIN);

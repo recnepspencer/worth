@@ -88,7 +88,9 @@ impl crate::write::DraftCore<'_> {
         ) {
             // `field_cell` above found the field, so its name is always found.
             let name = layout.fields().get(field).map_or("", |decl| decl.name());
-            return Err(Error::Withheld { field: name });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Withheld { field: name },
+            ));
         }
         let slot = layout.slot(field)?;
         // The cell the field is stored as; nothing is the empty cell.

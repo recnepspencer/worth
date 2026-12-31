@@ -30,7 +30,11 @@ impl<P> PinnedSnapshot<P> {
         let cached = settled.cached;
         let output = match asking::decoded::<A::Question>(&cached.value)? {
             Answer::Answered(output) => output,
-            Answer::Declined(_) => return Err(Error::QuestionDeclined { recipe }),
+            Answer::Declined(_) => {
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::QuestionDeclined { recipe },
+                ))
+            }
         };
         let question = if A::ENTITY.awaits_answer() {
             let column = encode_column(&output)?;

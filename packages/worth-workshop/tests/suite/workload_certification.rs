@@ -18,10 +18,9 @@ use worth_jobs::{
     PluginHost, SignedJobLease,
 };
 use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
-use worth_query_host::{
-    BranchId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia, SnapshotRead,
-    Standing, MAIN,
-};
+use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId, SnapshotRead, Standing, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
 use super::certification::{
@@ -67,7 +66,12 @@ impl Site {
         let deliver = move |job: LeasedJob<ReviewedSync>| {
             sent.send(job.lease).map_err(|_| Error::InvalidConfig)
         };
-        let worker = PluginHost::serve_jobs(&jobs, plugin.plugin_id(), home.worker(), deliver)?;
+        let worker = PluginHost::serve_jobs(
+            &jobs,
+            plugin.plugin_id(),
+            worth_query_ops::HomeWorkerBuilder::new(&home),
+            deliver,
+        )?;
         Ok(Self {
             worker: worker.build()?,
             home,
@@ -244,9 +248,7 @@ impl Certified {
 
     fn enter_fork(&mut self) -> Test {
         let media = RamMedia::new(&RamDisk::new());
-        let (fork, _) = self
-            .site
-            .home
+        let (fork, _) = worth_query_ops::OpsHome::new(&self.site.home)
             .environment_fork(media, config(FORK, &self.w.clock))?;
         let fork = Site::open(&self.w, &self.plugin, fork)?;
         self.production = Some(std::mem::replace(&mut self.site, fork));

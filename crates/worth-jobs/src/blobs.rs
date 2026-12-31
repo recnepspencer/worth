@@ -9,6 +9,7 @@ use crate::{Error, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
 use worth_query_decl::{Declares, Effect, InlineBytes};
 use worth_query_host::{CancellationToken, ExecutionBudget, RefusalKind, WorkLedger};
+use worth_query_ops::OpsHome;
 use worth_value::encode_column;
 
 impl<P: JobProgram> JobHost<P> {
@@ -186,11 +187,11 @@ impl<P: JobProgram> JobHost<P> {
         };
         check()?;
         let open = || {
-            self.home()
+            OpsHome::new(self.home())
                 .open_effect_input(token.effect(), index, token.agent(), token.purpose())
                 .map_err(|error| {
-                    if matches!(error, worth_query_host::Error::LeaseChanged)
-                        || error.kind() == RefusalKind::Authz
+                    if error.code() == "REL_LEASE_CHANGED"
+                        || error.refusal_kind() == RefusalKind::Authz
                     {
                         Error::LeaseRefused
                     } else {
@@ -228,11 +229,11 @@ impl<P: JobProgram> JobHost<P> {
                 while !rest.is_empty() {
                     let n = reader.read_some(rest)?;
                     if n == 0 {
-                        return Err(worth_query_host::Error::LeaseChanged);
+                        return Err(worth_query_host::Error::lease_changed());
                     }
                     rest = rest
                         .get_mut(n..)
-                        .ok_or(worth_query_host::Error::LeaseChanged)?;
+                        .ok_or_else(worth_query_host::Error::lease_changed)?;
                 }
             }
             Ok(bytes)

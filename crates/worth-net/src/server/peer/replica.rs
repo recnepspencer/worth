@@ -11,7 +11,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_http::WorthProgram;
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource};
+use worth_query_ops::{
+    OpsErrorExt, OpsHome, ReplicaConnection, ReplicaPoint, ReplicaSite, ReplicaSource,
+};
 
 fn next_ping(now: Timestamp) -> Timestamp {
     now.saturating_add_duration(lease::LIFETIME / 3)
@@ -69,11 +71,7 @@ impl Shipping {
             {
                 match self.route.acknowledge(&source, &msg.data, self.pending) {
                     Ok(()) => {}
-                    Err(worth_query_host::Error::Store(error))
-                        if *error == worth_query_host::StoreError::OutsideCoverage =>
-                    {
-                        self.retired = true
-                    }
+                    Err(error) if error.is_outside_coverage() => self.retired = true,
                     Err(_) => return Err(Error::Unauthorized),
                 }
                 if self.pending.take().is_some() {
@@ -138,9 +136,7 @@ impl Shipping {
                     return self.sealed.control(ReplicaTag::Ping, &[]).map(Some);
                 }
                 Ok(None) => return Ok(None),
-                Err(worth_query_host::Error::Store(error))
-                    if *error == worth_query_host::StoreError::OutsideCoverage =>
-                {
+                Err(error) if error.is_outside_coverage() => {
                     if resume.is_empty() {
                         self.retry = Some(now.saturating_add_duration(retry));
                         return Ok(None);
@@ -181,7 +177,7 @@ impl Peer {
             return Err(Error::Invalid);
         }
         if let super::ServerPeerRole::Shipping(shipping) = &mut self.role {
-            let source = service.home.replica_source(shipping.site.clone())?;
+            let source = OpsHome::new(&service.home).replica_source(shipping.site.clone())?;
             shipping.receive(source, packet, now)?;
             self.until = self.lease(now, None)?;
             return Ok(());
@@ -195,7 +191,7 @@ impl Peer {
             return Err(Error::Unauthorized);
         }
         let principal = service.active(&identity.caller, now)?;
-        let source = service.home.replica_source(site.clone())?;
+        let source = OpsHome::new(&service.home).replica_source(site.clone())?;
         let channel = source.channel();
         let client = challenge(packet, ReplicaTag::Hello, &channel)?;
         let server = site.challenge()?;
@@ -235,7 +231,7 @@ impl Peer {
             if shipping.owed {
                 return Ok(());
             }
-            let source = service.home.replica_source(shipping.site.clone())?;
+            let source = OpsHome::new(&service.home).replica_source(shipping.site.clone())?;
             if let Some(bytes) = shipping.send(source, now, service.policy.replica_retry)? {
                 self.queue.get_or_insert_default().reply(bytes)?;
                 shipping.owed = true;

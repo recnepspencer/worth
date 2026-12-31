@@ -2,6 +2,7 @@
 //! rejecting open intake branches.
 use worth_query_decl::WorthProgram;
 use worth_query_host::{Approval, BranchId, MergeReview, Receipt, Session};
+use worth_query_ops::OpsErrorExt;
 
 use super::Intakes;
 use crate::{Error, StagingPolicy};

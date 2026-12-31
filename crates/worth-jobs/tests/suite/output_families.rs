@@ -13,10 +13,9 @@ use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
     PurposeId, WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
 };
-use worth_query_host::{
-    AnswerRejection, Confined, ReclaimLimits, Run, Session, SnapshotRead, Standing, UploadedParts,
-    Work,
-};
+use worth_query_host::{Confined, Run, Session, SnapshotRead, Standing, Work};
+use worth_query_open::{AnswerRejection, UploadedParts};
+use worth_query_ops::ReclaimLimits;
 
 pub(super) type Body = InlineBytes<4194304>;
 
@@ -56,7 +55,7 @@ impl Grid {
     {
         let quote = *quote;
         let wanted = r.field(quote, Quote::WANTED)?.present();
-        let wanted = wanted.ok_or(worth_query_host::Error::NotFound(quote.id()))?;
+        let wanted = wanted.ok_or_else(|| worth_query_host::Error::not_found_entity(quote.id()))?;
         Ok(Cells {
             files: files(r, quote)?,
             keys: wanted.tiles,

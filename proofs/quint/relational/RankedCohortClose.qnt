@@ -34,8 +34,8 @@
 // concurrent transactions, arbitrary wake chains, name allocation and OCC.
 // ITF trace ranked_cohort_close.itf.json. One public edit per observation.
 // Rust witnesses:
-// crates/worth-query-host/tests/suite/rank_stage_holds/cross_stage/quint_traces.rs::ranked_cohort_close
-// crates/worth-query-host/tests/suite/keyed_outputs/immediate_links.rs::immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen
+// crates/worth-query-open/tests/suite/rank_stage_holds/cross_stage/quint_traces.rs::ranked_cohort_close
+// crates/worth-query-open/tests/suite/keyed_outputs/immediate_links.rs::immediate_links_reach_the_next_emitter_while_an_unrelated_set_is_frozen
 module RankedCohortClose {
   const defect: str
   type St = { op:str, input:int, pc:int, ticks:int, pending:bool, awake:bool,

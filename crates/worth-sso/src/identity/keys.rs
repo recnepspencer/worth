@@ -24,6 +24,7 @@ use std::{
 };
 use worth_query_decl::{EntityId, InlineBytes, TableId, Value};
 use worth_query_host::{Draft, Home, HomeId, KeyProvider, KmsScope};
+use worth_query_ops::OpsDraftExt;
 use worth_value::SecretBinding;
 
 /// Where the identity home's signing seeds are sealed: a provider's

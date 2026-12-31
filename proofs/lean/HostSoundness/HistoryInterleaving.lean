@@ -78,11 +78,11 @@ Assumptions:
      without that recount, and the recount saving the line in the same
      schedule. No theorem covers every schedule.
      (b) a session stepping onto a line as it is deleted. `Occupancy::retire`
-     in crates/worth-query-host/src/home/standing.rs reserves a line only
+     in crates/worth-query-runtime/src/core/standing.rs reserves a line only
      while no session stands on it, and `Standing::claim` there refuses a
      line so reserved until its deletion has ended. No theorem models this
      race; the spared lines of a pass are fixed here when it begins.
-     crates/worth-query-host/tests/suite/retention_races.rs tests it.
+     crates/worth-query-open/tests/suite/retention_races.rs tests it.
      The model takes the spared lines as an arbitrary list per truncation, so
      every such choice is covered. Killed by the mutants that ignore the
      limit, the spared list, and main, and the one whose recount is skipped.
@@ -137,7 +137,7 @@ Unmodeled Rust paths: visibility and deduplication of choices, truncation
 
 Conformance: `historyVector` lists events with the refusal, main's head and
   redo tip, the number of recorded lines and three recorded lines after each.
-  crates/worth-query-host/tests/suite/history_vectors.rs::every_step_leaves_the_history_tree_the_lean_model_computes
+  crates/worth-query-open/tests/suite/history_vectors.rs::every_step_leaves_the_history_tree_the_lean_model_computes
   takes every step in
   sessions of a live home and compares the tree. Each undo there spans exactly
   one undo group. Production truncates within the step that opened a line, so
@@ -145,12 +145,12 @@ Conformance: `historyVector` lists events with the refusal, main's head and
   thread never overlaps two passes. A redo
   tip is compared by its presence, and by its commit where a redo reaches it.
   The Rust witness for `moveVector` is
-  crates/worth-query-host/tests/suite/history_tree/retention.rs::a_landed_redo_survives_a_competing_switch_and_a_later_writer
+  crates/worth-query-open/tests/suite/history_tree/retention.rs::a_landed_redo_survives_a_competing_switch_and_a_later_writer
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/retention_races.rs::a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
-  crates/worth-query-host/tests/suite/retention_races.rs::a_session_racing_retention_for_a_line_always_stands_on_a_live_branch
-  crates/worth-query-host/tests/suite/history_vectors.rs::every_step_leaves_the_history_tree_the_lean_model_computes
+  crates/worth-query-open/tests/suite/retention_races.rs::a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step
+  crates/worth-query-open/tests/suite/retention_races.rs::a_session_racing_retention_for_a_line_always_stands_on_a_live_branch
+  crates/worth-query-open/tests/suite/history_vectors.rs::every_step_leaves_the_history_tree_the_lean_model_computes
 -/
 
 /-!

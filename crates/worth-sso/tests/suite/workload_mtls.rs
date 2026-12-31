@@ -152,7 +152,7 @@ fn a_certificate_names_nobody_once_its_principal_is_deactivated() -> Test {
     register(&idp, SERVICE, WorkloadKind::Service, &peer)?;
     let named = || idp.idp.workload_for_certificate(peer.cert.as_ref());
     let caller = named().ok_or("a workload")?;
-    let g = idp.home.governance();
+    let g = worth_query_ops::OpsHome::new(&idp.home).governance();
     let (principal, _) = g.find_principal(&caller.principal_key)?;
     g.deactivate_principal(principal)?;
     assert_eq!(named(), None);

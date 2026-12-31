@@ -36,10 +36,10 @@ OWNERSHIP_CASES = [
     ("imported landing", None, {SRC + "write/ownership_probe.rs":
      "use super::act::landed;\nfn reply() { landed(core, (branch, actor), receipt, attempts)?; }"}, None, ISSUE),
     plant("schedule wake", "fn alarm(home: &Home) { home.next_wake(branch)?; }"),
-    ("duplicate coverage audit", SRC + "home/backup.rs",
+    ("duplicate coverage audit", "crates/worth-query-runtime/src/core/backup.rs",
      "audit_publications(&self.chain)",
      "audit_publications(&self.chain)?; audit_publications(&self.chain)", ISSUE),
-    ("sibling coverage audit", SRC + "home/backup.rs",
+    ("sibling coverage audit", "crates/worth-query-runtime/src/core/backup.rs",
      "Ok(self.chain.point(inclusive)?)",
      "audit_publications(&self.chain)?; Ok(self.chain.point(inclusive)?)", ISSUE),
     plant("new caller", "fn extend(h: &Home) { h.drive_effects(); }"),

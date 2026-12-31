@@ -9,10 +9,10 @@ use worth_relational::{ReadsToCompare, RecordedRead, RecordedReads, Standing};
 use super::publish::Finding;
 use super::validate::Verify;
 use super::{lock, Descent, Ended, Engine, Frame, Left, Request, Settled};
-use crate::memo::{Cached, FlightKey, Landed, Lookup, MemoStore};
 use crate::read::answers::dependencies::{self, Compared};
 use crate::read::answers::record;
 use crate::Error;
+use worth_query_runtime::{Cached, FlightKey, Landed, Lookup, MemoStore};
 
 pub(super) enum Begun {
     Done(Settled),
@@ -99,7 +99,7 @@ impl<'a> Engine<'a> {
                     true => self.observing(&settled.cached)?,
                     false => self.relying(&settled.cached)?,
                 };
-                let view = view.ok_or(Error::ReleaseUnavailable)?;
+                let view = view.ok_or(Error::release_unavailable())?;
                 left.rely(&settled.cached, view, settled.ran)?;
                 at.dues.found(frame.request.identity(), settled.publication);
                 return Ok(Begun::Done(settled));
@@ -113,7 +113,7 @@ impl<'a> Engine<'a> {
                 Lookup::Lead(lead) => frame.lead = Some(lead),
                 Lookup::Landed(Landed::Value(landed))
                     if recalls
-                        && crate::kernel::accept_flight(
+                        && worth_query_runtime::accept_flight(
                             lock(&self.book)
                                 .done
                                 .contains_key(&frame.request.identity()),
@@ -129,7 +129,7 @@ impl<'a> Engine<'a> {
                     // reader's posture moved. No recipe can answer under
                     // the old one.
                     if self.moved()? {
-                        return Err(Error::ReleaseUnavailable.into());
+                        return Err(Error::release_unavailable().into());
                     }
                 }
             }

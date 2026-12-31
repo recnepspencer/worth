@@ -12,7 +12,8 @@ use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
 use worth_query_decl::{CheckVerdict, GroupRef, Label, NameStanding, Reduced, Timestamp};
-use worth_query_host::{Error, LandingOutcome, MemoBudget, Run, SnapshotRead, Standing};
+use worth_query_host::{LandingOutcome, Run, SnapshotRead, Standing};
+use worth_query_open::MemoBudget;
 
 struct Ledger {
     trades: BTreeMap<u64, i64>,
@@ -382,7 +383,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                             AccountingPeriod::NAME,
                             Label::new("new")?
                         )),
-                        Err(Error::Frozen { .. })
+                        Err(ref err) if err.code() == "REL_FROZEN"
                     ));
                 }
                 Evict => evict(&h, &s, model, current()?)?,

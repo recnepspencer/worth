@@ -3,7 +3,9 @@ use fund_workbench::*;
 
 use std::sync::Arc;
 use worth_query_decl::{Answer, CheckVerdict, Label, Reduced, SpatialBox, Timestamp};
-use worth_query_host::{CancellationSource, Error, Home, ManualClock, RamDisk, Run, SnapshotRead};
+use worth_query_host::{CancellationSource, Home, Run, SnapshotRead};
+use worth_query_open::{ManualClock, RamDisk};
+use worth_query_ops::OpsHome;
 
 fn open(disk: &RamDisk) -> Result<Home<FundProgram>> {
     open_at(
@@ -120,19 +122,16 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     precede(&s, b, c)?.executed()?;
     assert!(matches!(
         precede(&s, c, a),
-        Err(Error::Invariant {
-            rule: "fund.precedes",
-            ..
-        })
+        Err(ref err) if err.invariant().map(|v| v.rule()) == Some("fund.precedes")
     ));
     assert!(rebook(&s, a, m.buyer).is_err());
     let p = s.pin()?;
     assert!(p.reaches::<SettlementDep>(a, c)?);
     assert!(matches!(
         p.reaches::<ShortProbe>(a, c),
-        Err(Error::ReachIncomplete { .. })
+        Err(ref err) if err.code() == "REL_REACH_INCOMPLETE"
     ));
-    let stats = h.diagnostics();
+    let stats = OpsHome::new(&h).diagnostics();
     let runs = || {
         stats
             .settlement_stats::<TradeSettle>(None)
@@ -260,7 +259,7 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
     ));
     let ask = |h: &Home<FundProgram>, s: &User| -> Result<[u64; 3]> {
         let pin = s.pin()?;
-        let d = h.diagnostics();
+        let d = OpsHome::new(h).diagnostics();
         let stats = || -> Result<[u64; 3]> {
             Ok([
                 d.question_stats::<FxBandQuestion>(&pin, None)?

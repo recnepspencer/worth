@@ -9,10 +9,9 @@ use worth_jobs::{
     WorthWebhookIngress,
 };
 use worth_query_decl::{Ability, BoundedString, EntityId, Principal, Rights};
-use worth_query_host::{
-    FreshAuthIssuer, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, Media, RefusalKind, Run,
-    Session, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
+use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
+use worth_query_ops::OpsHome;
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };
@@ -96,7 +95,7 @@ impl PurchaseDesk {
         config: HomeConfig,
     ) -> Result<Home<Workshop>, Error> {
         let config = config.action_issuer::<AcceptPrice, _>(&self.issuer);
-        Ok(self.home.environment_fork(media, config)?.0)
+        Ok(OpsHome::new(&self.home).environment_fork(media, config)?.0)
     }
 
     pub fn home(&self) -> &Home<Workshop> {
@@ -205,7 +204,7 @@ impl PurchaseDesk {
     /// lander, which the price intakes' quorum demands. The protection is
     /// extended, never replaced: the price gate's policy stays governing.
     pub fn require_distinct_approver(&self) -> Result<(), Error> {
-        let g = self.home.governance();
+        let g = OpsHome::new(&self.home).governance();
         let protection = g.protection(MAIN)?.require_distinct_approver();
         Ok(g.protect(MAIN, protection)?)
     }
@@ -299,7 +298,7 @@ impl PurchaseDesk {
                 Ok(Some(ERP_DRAFT)) => {}
                 Ok(Some(_)) => return Err(worth_jobs::Error::JobExists.into()),
                 Ok(None) => return Err(Error::UnknownOrder(number)),
-                Err(e) if e.kind() == RefusalKind::NotFound => {
+                Err(e) if e.refusal_kind() == RefusalKind::NotFound => {
                     return Err(Error::UnknownOrder(number))
                 }
                 Err(e) => return Err(e.into()),
@@ -332,9 +331,9 @@ impl PurchaseDesk {
 /// The desk's home on `media` under `config`, not yet open, with the check
 /// every acknowledgement of a sync must pass.
 pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<Workshop> {
-    Home::builder(media, config)
-        .recipe::<crate::erp::ErpHandoff>(crate::erp::ErpHandoff::evaluate)
-        .admit_answer::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
+    HomeBuilder::new(media, config)
+        .bind_recipe::<crate::erp::ErpHandoff>(crate::erp::ErpHandoff::evaluate)
+        .bind_answer_check::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
 }
 
 /// The label of `who`'s grant on the orders' rows.

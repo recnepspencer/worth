@@ -179,67 +179,7 @@ crates/worth-query-decl/src/decl/action.rs decl::action::ActionDecl::new EffectP
 crates/worth-query-decl/src/decl/action.rs decl::action::EffectPosture EffectPosture
 crates/worth-query-decl/src/decl/mod.rs reference EffectPosture
 crates/worth-query-decl/src/lib.rs reference EffectPosture
-crates/worth-query-host/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry
-crates/worth-query-host/src/effects.rs effects::Home::dead_letters EffectRecord dead_letters dead_letters
-crates/worth-query-host/src/effects.rs effects::Home::drive_effects drive_effects drive_effects
-crates/worth-query-host/src/effects.rs effects::Home::due_effects EffectRecord due_effects due_effects
-crates/worth-query-host/src/effects.rs effects::Home::effect EffectRecord
-crates/worth-query-host/src/effects.rs effects::Home::effect_pin effect_pin effect_pin
-crates/worth-query-host/src/effects.rs effects::Home::effect_posture EffectPosture effect_posture effect_posture
-crates/worth-query-host/src/effects.rs effects::Home::next_effect_due next_due
-crates/worth-query-host/src/effects.rs effects::Home::report_effect report
-crates/worth-query-host/src/effects.rs effects::Home::resume_probe resume_probe resume_probe
-crates/worth-query-host/src/effects.rs effects::Home::set_effect_posture EffectPosture set_effect_posture set_effect_posture
-crates/worth-query-host/src/effects.rs reference EffectPosture EffectRecord
-crates/worth-query-host/src/error/convert.rs error::convert::Error::from EffectPosture EffectState
-crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::confirm_completion confirm_completion confirm_completion
-crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::coverage RangeReceipt
-crates/worth-query-host/src/home/backup.rs home::backup::BackupArchive::discover discover discover
-crates/worth-query-host/src/home/backup.rs home::backup::Coverage::anchor_request anchor_request anchor_request
-crates/worth-query-host/src/home/backup.rs home::backup::Coverage::export_audit export_audit export_audit
-crates/worth-query-host/src/home/backup.rs home::backup::audit_publications audit_publications audit_publications
-crates/worth-query-host/src/home/backup.rs home::backup::inspect_audit inspect_audit
-crates/worth-query-host/src/home/backup.rs reference RangeReceipt
-crates/worth-query-host/src/home/governance.rs home::governance::Governance::watch_postures watch_posture watch_postures
-crates/worth-query-host/src/home/mod.rs home::Core::require_live EffectPosture
-crates/worth-query-host/src/home/mod.rs reference ObservedValue ReplicaConnection ReportConnection ReportStatus audit_publications inspect_audit
-crates/worth-query-host/src/home/observed.rs home::observed::BranchSlots BranchSlots Entry
-crates/worth-query-host/src/home/observed.rs home::observed::BranchSlots::reserve Entry Entry
-crates/worth-query-host/src/home/observed.rs home::observed::Channel BranchSlots Channel
-crates/worth-query-host/src/home/observed.rs home::observed::Channels Channel Channels
-crates/worth-query-host/src/home/observed.rs home::observed::Channels::channel Channel
-crates/worth-query-host/src/home/observed.rs home::observed::Channels::new Channel
-crates/worth-query-host/src/home/observed.rs home::observed::Core::branch_slots BranchSlots BranchSlots
-crates/worth-query-host/src/home/observed.rs home::observed::Core::observation ObservedValue ObservedValue ObservedValue ObservedValue ObservedValue ObservedValue require_observation
-crates/worth-query-host/src/home/observed.rs home::observed::Core::report ObservationRevision ReportConnection ReportStatus ReportStatus ReportStatus ReportStatus Slot
-crates/worth-query-host/src/home/observed.rs home::observed::Entry Entry Slot
-crates/worth-query-host/src/home/observed.rs home::observed::ObservedValue ObservedValue
-crates/worth-query-host/src/home/observed.rs home::observed::ReportStatus ReportStatus
-crates/worth-query-host/src/home/observed.rs home::observed::Slot ObservationRevision Slot
-crates/worth-query-host/src/home/observed.rs reference BranchSlots Channels Entry ObservationRevision ReportConnection
-crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::Core::enroll_reporter ReportConnection ReportConnection enroll_reporter watch_entry
-crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::Enrollment EntryWatch
-crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection ReportConnection
-crates/worth-query-host/src/home/observed/connection.rs home::observed::connection::ReportConnection::report ReportStatus report
-crates/worth-query-host/src/home/observed/connection.rs reference EntryWatch ReportConnection ReportConnection ReportStatus
-crates/worth-query-host/src/home/replica/mod.rs reference ReplicaConnection
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::Lane Lane Pending
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::Pending Pending
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection ReplicaConnection Route
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaConnection::take_request take_request
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::ReplicaSource::connect ReplicaConnection ReplicaConnection Route
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route Lane Route
-crates/worth-query-host/src/home/replica/read.rs home::replica::read::Route::request Pending ReplicaGrant
-crates/worth-query-host/src/home/replica/read.rs reference ReplicaConnection ReplicaConnection ReplicaGrant Route
-crates/worth-query-host/src/home/storage.rs home::storage::Home::activate_archive ArchiveStatus activate_archive activate_archive
-crates/worth-query-host/src/home/storage.rs home::storage::Home::archive_status ArchiveStatus archive_status archive_status
-crates/worth-query-host/src/home/storage.rs home::storage::Home::archive_step ArchiveStatus archive_step archive_step
-crates/worth-query-host/src/home/storage.rs home::storage::Home::end_archive ArchiveStatus end_archive end_archive
-crates/worth-query-host/src/home/storage.rs home::storage::Home::retire_keyed_runs retire_keyed_runs retire_keyed_runs
-crates/worth-query-host/src/home/storage.rs home::storage::Home::start_archive start_archive start_archive
-crates/worth-query-host/src/kernel/mod.rs reference plan_poll
-crates/worth-query-host/src/kernel/pacer_kernel.rs reference plan_poll
-crates/worth-query-host/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectRetry EffectState LeaseState LiveStreamController ObservedValue RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus RunKey SchedulePosture audit_publications inspect_audit
+crates/worth-query-host/src/lib.rs reference EffectRecord LiveStreamController ObservedValue ReportStatus RunKey
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted SharedPage
 crates/worth-query-host/src/live/admitted.rs live::admitted::Admitted::page_rows SharedPage
 crates/worth-query-host/src/live/admitted.rs reference SharedPage
@@ -277,36 +217,17 @@ crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage Subscript
 crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::next_posture_boundary next_posture_boundary next_posture_boundary
 crates/worth-query-host/src/live/relayed.rs live::relayed::RelayedPage::open LiveStreamController
 crates/worth-query-host/src/live/relayed.rs reference LiveStreamController Subscription
-crates/worth-query-host/src/memo/mod.rs reference FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::FlightKey FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::Leader FlightKey Leader
-crates/worth-query-host/src/memo/store.rs memo::store::Lookup Leader
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore FlightKey
-crates/worth-query-host/src/memo/store.rs memo::store::MemoStore::acquire FlightKey Leader
-crates/worth-query-host/src/memo/store.rs reference Leader Leader
-crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
-crates/worth-query-host/src/read/access.rs reference LeaseState
 crates/worth-query-host/src/memo/answers/engine/recall.rs memo::answers::engine::recall::Engine::begin FlightKey acquire
 crates/worth-query-host/src/memo/answers/engine/recall.rs reference FlightKey
 crates/worth-query-host/src/memo/answers/persisted.rs memo::answers::persisted::Slot::save FlightKey acquire
 crates/worth-query-host/src/memo/answers/persisted.rs reference FlightKey
-crates/worth-query-host/src/reconcile.rs reconcile::Home::reconciliation_status ReconciliationStatus reconciliation_status reconciliation_status
-crates/worth-query-host/src/reconcile.rs reconcile::Home::watch_reconciliation watch_reconciliation watch_reconciliation
-crates/worth-query-host/src/reconcile.rs reference ReconciliationStatus
-crates/worth-query-host/src/schedule.rs reference SchedulePosture
-crates/worth-query-host/src/schedule.rs schedule::Home::next_wake next_wake
-crates/worth-query-host/src/schedule.rs schedule::Home::schedule_posture SchedulePosture schedule_posture schedule_posture
-crates/worth-query-host/src/schedule.rs schedule::Home::set_schedule_posture SchedulePosture set_schedule_posture set_schedule_posture
-crates/worth-query-host/src/schedule.rs schedule::Home::tick_schedules tick_schedules
-crates/worth-query-host/src/schedule.rs schedule::ScheduleRegistry::tick fire_due
-crates/worth-query-host/src/session/branches.rs reference EffectPosture
-crates/worth-query-host/src/session/branches.rs session::branches::SessionBranches::effect_posture EffectPosture EffectPosture effect_posture effect_posture
+crates/worth-query-host/src/read/access.rs read::access::PinnedSnapshot::lease LeaseState
+crates/worth-query-host/src/read/access.rs reference LeaseState
 crates/worth-query-host/src/session/mod.rs reference SharedPage Watches
 crates/worth-query-host/src/session/mod.rs session::Session::act_reviewed RunKey act_reviewed
 crates/worth-query-host/src/session/mod.rs session::Session::try_act_reviewed RunKey
 crates/worth-query-host/src/session/mod.rs session::SessionCore Watches
-crates/worth-query-host/src/session/observed.rs reference ObservedValue ReportConnection ReportStatus
-crates/worth-query-host/src/session/observed.rs session::observed::Session::enroll_reporter ReportConnection enroll_reporter enroll_reporter
+crates/worth-query-host/src/session/observed.rs reference ObservedValue ReportStatus
 crates/worth-query-host/src/session/observed.rs session::observed::Session::observed ObservedValue
 crates/worth-query-host/src/session/observed.rs session::observed::Session::report ReportStatus report
 crates/worth-query-host/src/session/shared.rs session::shared::SharedPage SharedPage
@@ -330,7 +251,6 @@ crates/worth-query-host/src/write/keyed.rs write::keyed::run KeyedOutcome KeyedO
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::acquire_lease acquire_lease acquire_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::release_lease release_lease release_lease
 crates/worth-query-host/src/write/leases.rs write::leases::Draft::renew_lease renew_lease renew_lease
-crates/worth-query-host/src/write/leases.rs write::leases::Home::next_lease_expiry next_lease_expiry next_lease_expiry
 crates/worth-query-host/src/write/mod.rs reference RunKey
 crates/worth-query-host/src/write/observed.rs reference ObservedValue
 crates/worth-query-host/src/write/observed.rs write::observed::DraftCore::require_fresh ObservedValue ObservedValue ObservedValue
@@ -340,6 +260,89 @@ crates/worth-query-host/src/write/outcome.rs write::outcome::Acted::executed Com
 crates/worth-query-host/src/write/outcome.rs write::outcome::Repeat Keyed RunKey
 crates/worth-query-host/src/write/run.rs write::run::Run::resolve Keyed
 crates/worth-query-host/src/write/run.rs write::run::Run::with_request_key RunKey
+crates/worth-query-open/src/lib.rs reference EffectRetry
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::OpsSessionExt::branch_effect_posture EffectPosture
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::OpsSessionExt::enroll_reporter ReportConnection enroll_reporter
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::Session::branch_effect_posture EffectPosture EffectPosture effect_posture
+crates/worth-query-ops/src/ext/read_ops.rs ext::read_ops::Session::enroll_reporter ReportConnection enroll_reporter
+crates/worth-query-ops/src/governance.rs governance::Governance::watch_postures watch_posture watch_postures
+crates/worth-query-ops/src/lib.rs reference ArchiveState ArchiveStatus EffectPosture EffectRecord EffectState LeaseState RangeReceipt ReconciliationStatus ReplicaConnection ReportConnection ReportStatus SchedulePosture audit_publications inspect_audit
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::dead_letters EffectRecord dead_letters dead_letters
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::drive_effects drive_effects drive_effects
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::due_effects EffectRecord due_effects due_effects
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::effect EffectRecord
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::effect_pin effect_pin effect_pin
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::effect_posture EffectPosture effect_posture effect_posture
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::next_effect_due next_due
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::report_effect report
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::resume_probe resume_probe resume_probe
+crates/worth-query-ops/src/ops_home/effects.rs ops_home::effects::OpsHome::set_effect_posture EffectPosture set_effect_posture set_effect_posture
+crates/worth-query-ops/src/ops_home/effects.rs reference EffectPosture
+crates/worth-query-ops/src/ops_home/mod.rs ops_home::OpsHome::next_lease_expiry next_lease_expiry next_lease_expiry
+crates/worth-query-ops/src/ops_home/reconcile.rs ops_home::reconcile::OpsHome::reconciliation_status ReconciliationStatus reconciliation_status reconciliation_status
+crates/worth-query-ops/src/ops_home/reconcile.rs ops_home::reconcile::OpsHome::watch_reconciliation watch_reconciliation watch_reconciliation
+crates/worth-query-ops/src/ops_home/reconcile.rs reference ReconciliationStatus
+crates/worth-query-ops/src/ops_home/schedule.rs ops_home::schedule::OpsHome::next_wake next_wake
+crates/worth-query-ops/src/ops_home/schedule.rs ops_home::schedule::OpsHome::schedule_posture SchedulePosture schedule_posture schedule_posture
+crates/worth-query-ops/src/ops_home/schedule.rs ops_home::schedule::OpsHome::set_schedule_posture SchedulePosture set_schedule_posture set_schedule_posture
+crates/worth-query-ops/src/ops_home/schedule.rs ops_home::schedule::OpsHome::tick_schedules tick_schedules
+crates/worth-query-ops/src/ops_home/schedule.rs reference SchedulePosture
+crates/worth-query-ops/src/ops_home/storage.rs ops_home::storage::OpsHome::activate_archive ArchiveStatus activate_archive activate_archive
+crates/worth-query-ops/src/ops_home/storage.rs ops_home::storage::OpsHome::archive_status ArchiveStatus archive_status archive_status
+crates/worth-query-ops/src/ops_home/storage.rs ops_home::storage::OpsHome::archive_step ArchiveStatus archive_step archive_step
+crates/worth-query-ops/src/ops_home/storage.rs ops_home::storage::OpsHome::end_archive ArchiveStatus end_archive end_archive
+crates/worth-query-ops/src/ops_home/storage.rs ops_home::storage::OpsHome::retire_keyed_runs retire_keyed_runs retire_keyed_runs
+crates/worth-query-ops/src/ops_home/storage.rs ops_home::storage::OpsHome::start_archive start_archive start_archive
+crates/worth-query-runtime/src/config/mod.rs config::HomeConfig::effect_retry EffectRetry
+crates/worth-query-runtime/src/core/backup.rs core::backup::BackupArchive::confirm_completion confirm_completion confirm_completion
+crates/worth-query-runtime/src/core/backup.rs core::backup::BackupArchive::coverage RangeReceipt
+crates/worth-query-runtime/src/core/backup.rs core::backup::BackupArchive::discover discover discover
+crates/worth-query-runtime/src/core/backup.rs core::backup::Coverage::anchor_request anchor_request anchor_request
+crates/worth-query-runtime/src/core/backup.rs core::backup::Coverage::export_audit export_audit export_audit
+crates/worth-query-runtime/src/core/backup.rs core::backup::audit_publications audit_publications audit_publications
+crates/worth-query-runtime/src/core/backup.rs core::backup::inspect_audit inspect_audit
+crates/worth-query-runtime/src/core/backup.rs reference RangeReceipt
+crates/worth-query-runtime/src/core/mod.rs core::Core::require_live EffectPosture
+crates/worth-query-runtime/src/core/mod.rs reference ObservedValue ReplicaConnection audit_publications inspect_audit
+crates/worth-query-runtime/src/core/observed.rs core::observed::BranchSlots BranchSlots Entry
+crates/worth-query-runtime/src/core/observed.rs core::observed::BranchSlots::reserve Entry Entry
+crates/worth-query-runtime/src/core/observed.rs core::observed::Channel BranchSlots Channel
+crates/worth-query-runtime/src/core/observed.rs core::observed::Channels Channel Channels
+crates/worth-query-runtime/src/core/observed.rs core::observed::Channels::channel Channel
+crates/worth-query-runtime/src/core/observed.rs core::observed::Channels::new Channel
+crates/worth-query-runtime/src/core/observed.rs core::observed::Core::branch_slots BranchSlots BranchSlots
+crates/worth-query-runtime/src/core/observed.rs core::observed::Core::observation ObservedValue ObservedValue ObservedValue ObservedValue ObservedValue ObservedValue require_observation
+crates/worth-query-runtime/src/core/observed.rs core::observed::Core::report ObservationRevision ReportConnection ReportStatus ReportStatus ReportStatus ReportStatus Slot
+crates/worth-query-runtime/src/core/observed.rs core::observed::Entry Entry Slot
+crates/worth-query-runtime/src/core/observed.rs core::observed::ObservedValue ObservedValue
+crates/worth-query-runtime/src/core/observed.rs core::observed::ReportStatus ReportStatus
+crates/worth-query-runtime/src/core/observed.rs core::observed::Slot ObservationRevision Slot
+crates/worth-query-runtime/src/core/observed.rs reference BranchSlots Channels Entry ObservationRevision ReportConnection
+crates/worth-query-runtime/src/core/observed/connection.rs core::observed::connection::Core::open_reporter ReportConnection ReportConnection watch_entry
+crates/worth-query-runtime/src/core/observed/connection.rs core::observed::connection::Enrollment EntryWatch
+crates/worth-query-runtime/src/core/observed/connection.rs core::observed::connection::ReportConnection ReportConnection
+crates/worth-query-runtime/src/core/observed/connection.rs core::observed::connection::ReportConnection::report ReportStatus report
+crates/worth-query-runtime/src/core/observed/connection.rs reference EntryWatch ReportConnection ReportConnection ReportStatus
+crates/worth-query-runtime/src/core/replica/mod.rs reference ReplicaConnection
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::Lane Lane Pending
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::Pending Pending
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::ReplicaConnection ReplicaConnection Route
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::ReplicaConnection::take_request take_request
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::ReplicaSource::connect ReplicaConnection ReplicaConnection Route
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::Route Lane Route
+crates/worth-query-runtime/src/core/replica/read.rs core::replica::read::Route::request Pending ReplicaGrant
+crates/worth-query-runtime/src/core/replica/read.rs reference ReplicaConnection ReplicaConnection ReplicaGrant Route
+crates/worth-query-runtime/src/core/schedules.rs core::schedules::run_schedules fire_due
+crates/worth-query-runtime/src/error/convert.rs error::convert::Error::from EffectPosture EffectState
+crates/worth-query-runtime/src/kernel/mod.rs reference plan_poll
+crates/worth-query-runtime/src/kernel/pacer_kernel.rs reference plan_poll
+crates/worth-query-runtime/src/memo/mod.rs reference FlightKey
+crates/worth-query-runtime/src/memo/store.rs memo::store::FlightKey FlightKey
+crates/worth-query-runtime/src/memo/store.rs memo::store::Leader FlightKey Leader
+crates/worth-query-runtime/src/memo/store.rs memo::store::Lookup Leader
+crates/worth-query-runtime/src/memo/store.rs memo::store::MemoStore FlightKey
+crates/worth-query-runtime/src/memo/store.rs memo::store::MemoStore::acquire FlightKey Leader
+crates/worth-query-runtime/src/memo/store.rs reference Leader Leader
 crates/worth-relational/src/commit/expect.rs commit::expect::Tx::expect_head expect_head
 crates/worth-relational/src/commit/mod.rs reference ObservationRevision Observations
 crates/worth-relational/src/commit/observations.rs commit::observations::ObservationRevision ObservationRevision

@@ -106,7 +106,12 @@ fn a_named_branch_isolates_multipart_uploads_from_main() -> Test {
     let w = world()?;
     let fork = work_branch(&w)?;
     post(&fork, b"branch-only")?;
-    assert_eq!(w.home.census()?.blob_staging_leases, 0);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .blob_staging_leases,
+        0
+    );
     assert_eq!(split(&get(&fork, "", 200)?)?.1, b"branch-only");
     get(&w, "", 404)?;
     Ok(())
@@ -147,7 +152,8 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
     assert!(head.starts_with("HTTP/1.1 206 "));
     window.remaining = data.len() - 42 - prefix.len() - 1;
     owner.branches().delete("work")?;
-    let sweep = || w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+    let sweep =
+        || worth_query_ops::OpsHome::new(&w.home).reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     assert_eq!(sweep()?.objects_removed, 0);
     while window.remaining > 0 {
         let before = window.remaining;
@@ -158,7 +164,12 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
         }
     }
     assert_eq!(sweep()?.objects_removed, 0);
-    assert_eq!(w.home.census()?.blob_staging_leases, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .blob_staging_leases,
+        1
+    );
     window.remaining = 1;
     assert!(!r.step(id, &[], &mut window)?.wants_write);
     assert_eq!(split(&window.out)?.1, data.get(42..).ok_or("range")?);
@@ -194,7 +205,7 @@ fn a_stalled_download_ends_when_its_session_expires_or_stops_standing() -> Test 
         assert!(r.step(id, &[], &mut window)?.closed, "{credential}");
         assert_eq!(window.out.len(), 3000);
         drop(r);
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     }
     Ok(())
 }

@@ -8,9 +8,10 @@ use crate::{
 use std::num::NonZeroU8;
 use worth_query_decl::*;
 use worth_query_host::{
-    Acted, ActionPlan, AnswerRejection, ChargedBytes, Demanded::Refused, Error, HomeBuilder,
-    ReviewedHead, Run, RunKey, Session, SnapshotRead,
+    Acted, ActionPlan, ChargedBytes, Demanded::Refused, Error, ReviewedHead, Run, RunKey, Session,
+    SnapshotRead,
 };
+use worth_query_open::{AnswerRejection, HomeBuilder};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(name = "fund.period_state")]
@@ -153,16 +154,15 @@ pub struct CloseAccountingPeriod {
 }
 
 fn blocked() -> Error {
-    Error::Invariant {
-        rule: "fund.close",
-        message: "An open period requires current, matching evidence and a passing limit check"
-            .into(),
-    }
+    Error::invariant_violation(
+        "fund.close",
+        "An open period requires current, matching evidence and a passing limit check",
+    )
 }
 
 pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
     builder
-        .recipe::<SignoffQuestion>(|r, period| {
+        .bind_recipe::<SignoffQuestion>(|r, period| {
             let quote = r
                 .field(*period, AccountingPeriod::QUOTE)?
                 .present()
@@ -204,14 +204,14 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
                     .ok_or(Refused(RiskRefusal::Missing))?,
             })
         })
-        .admit_answer::<RiskSignoff>(|_, approved, _, work| {
+        .bind_answer_check::<RiskSignoff>(|_, approved, _, work| {
             work.charge(1, ChargedBytes::ZERO)?;
             if !approved {
                 return Err(AnswerRejection::refused(RiskRefusal::Invalid));
             }
             Ok(())
         })
-        .approval_case::<CloseAccountingPeriod>(|r, id, _| {
+        .bind_case::<CloseAccountingPeriod>(|r, id, _| {
             let period = EntityRef::<AccountingPeriod>::new(id)?;
             let quote = r
                 .field(period, AccountingPeriod::QUOTE)?

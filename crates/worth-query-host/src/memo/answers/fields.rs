@@ -128,7 +128,9 @@ impl super::ConfinedCore<'_> {
         let table = |row: worth_query_decl::EntityDecl, fields: &[u16]| -> Result<(), Error> {
             let via = row
                 .disclosure_owner()
-                .ok_or(Error::Undeclared { name: row.name() })?
+                .ok_or(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Undeclared { name: row.name() },
+                ))?
                 .via();
             let layout = pin.core.lowered.layout(row.table())?;
             let aspects = std::iter::once(via)
@@ -187,11 +189,13 @@ impl<P, W> Confined<'_, P, W> {
             // direct reads of the owner or members. The pin checks disclosure.
             if !inner.reads.reductions.contains(&decl) {
                 if inner.reads.fields.is_some() {
-                    return Err(Error::OutsideFootprint {
-                        reading: inner.reads.recipe,
-                        row: decl.owner.name(),
-                        reduction: Some(decl.name),
-                    });
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::OutsideFootprint {
+                            reading: inner.reads.recipe,
+                            row: decl.owner.name(),
+                            reduction: Some(decl.name),
+                        },
+                    ));
                 }
                 inner.admit(decl.row.name())?;
             }

@@ -25,11 +25,11 @@ use super::{demand::Demand, Changes};
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::home::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Mark};
-use crate::kernel::plan_poll;
 use crate::query::{self, Matcher, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
 use crate::session::{LiveId, PageRows, Session, Watches};
 use crate::Error;
+use worth_query_runtime::plan_poll;
 
 /// A live query that folds nothing.
 pub enum Unfolded {}
@@ -259,7 +259,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 
     /// Closes the live query: its subscription is released at once, any
     /// evaluation the pace still held is dropped, and every later poll
-    /// refuses with [`Error::LiveClosed`].
+    /// refuses with [`Error::live_closed()`].
     pub fn close(&mut self) {
         self.admitted.release();
         self.changes.cursor.close();
@@ -331,7 +331,7 @@ impl<P, Q, F> Live<P, Q, F> {
         changes: &mut Changes,
         first: bool,
         awaiting: bool,
-    ) -> Result<(super::cursor::Wake, crate::kernel::PollPlan), Error> {
+    ) -> Result<(super::cursor::Wake, worth_query_runtime::PollPlan), Error> {
         changes.cursor.core().require_open()?;
         let wake = changes.cursor.poll()?;
         let fresh = wake.fresh;

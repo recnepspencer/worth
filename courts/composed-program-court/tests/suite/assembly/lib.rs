@@ -5,10 +5,8 @@ use cad_model::{Body, Diameter, ModelPart, ModelRead};
 use worth_query_decl::{
     worth_part, Disclosed, EntityRef, ProducerRefusal, WorthEntity, WorthProducer,
 };
-use worth_query_host::{
-    CancellationSource, Error, ExecutionBudget, PartBuilder, PinnedSnapshot, ProducerReads,
-    SnapshotRead, Unproduced,
-};
+use worth_query_host::{CancellationSource, Error, ExecutionBudget, PinnedSnapshot, SnapshotRead};
+use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.seat", disclosed_with = Body)]
@@ -56,8 +54,8 @@ pub fn clearance(
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
     builder
-        .produce::<Clearance>(clearance)
-        .recipe::<Quote>(|reads, &id| {
+        .bind_producer::<Clearance>(clearance)
+        .bind_recipe::<Quote>(|reads, &id| {
             let model = reads.part::<ModelPart>();
             Ok(quote_bytes(
                 reads.view(id)?.radius,

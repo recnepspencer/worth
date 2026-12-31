@@ -13,8 +13,10 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant, WorthManagedIndex,
 };
 use worth_query_host::{
-    Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, MAIN,
+};
+use worth_query_open::{
+    FsMedia, HomeConfig, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia,
 };
 
 #[derive(Clone, WorthEntity)]
@@ -96,13 +98,14 @@ pub fn config() -> HomeConfig {
     HomeConfig::new(
         HOME,
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
-        worth_query_host::CursorKey::new([7; 32]),
+        worth_query_open::CursorKey::new([7; 32]),
     )
-    .birth_key(worth_query_host::BirthKey::new([19; 32]).expect("paired key"))
+    .birth_key(worth_query_open::BirthKey::new([19; 32]).expect("paired key"))
 }
 
 pub fn open_on(media: impl Media + 'static) -> Home<Desk> {
-    Home::<Desk>::open(media, config())
+    worth_query_open::HomeBuilder::<Desk>::new(media, config())
+        .open()
         .expect("the desk home opens")
         .0
 }

@@ -99,7 +99,7 @@ Unmodeled Rust paths for the earlier one-dimensional models
 Rust witnesses:
   crates/worth-exec/tests/suite/exec_vectors.rs::hidden_refusals_replay_the_proved_decision_vector
   crates/worth-exec/tests/suite/exec_vectors.rs::ordered_maps_and_conflicting_waves_replay_the_proved_vectors
-  crates/worth-query-host/tests/suite/edit_ordered/conformance.rs::lean_field_vector_observes_landed_writes_and_the_caught_read_fence
+  crates/worth-query-open/tests/suite/edit_ordered/conformance.rs::lean_field_vector_observes_landed_writes_and_the_caught_read_fence
 -/
 namespace ExecDeterminism
 

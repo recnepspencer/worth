@@ -3,7 +3,7 @@
 
 Models the authoritative disclosure posture worth-relational computes for
 the host (`crates/worth-relational/src/view/posture.rs`, read by
-`Core::open_view` in `crates/worth-query-host/src/home/fenced.rs`): the
+`Core::open_view` in `crates/worth-query-runtime/src/core/fenced.rs`): the
 authority lanes every commit carries forward from the rows it writes
 (`AuthorityLanes::advanced`,
 `crates/worth-relational/src/constraints/authority_lanes.rs`), the subjects a
@@ -89,7 +89,7 @@ Modeled Rust paths:
   crates/worth-relational/src/constraints/authority_lanes.rs: Lane,
     AuthorityLanes::advanced
   crates/worth-relational/src/commit/relation.rs: relation_epoch
-  crates/worth-query-host/src/home/fenced.rs: Core::open_view,
+  crates/worth-query-runtime/src/core/fenced.rs: Core::open_view,
     Core::posture
   crates/worth-authz/src/rebac/delegation.rs: delegated_rights, parent_link
   crates/worth-authz/src/facts/grant.rs: Grant::is_live_at
@@ -103,15 +103,15 @@ Unmodeled Rust paths: the content of lane rows beyond their count and
   commits (crates/worth-relational/src/commit/), and the caches that key
   by the posture (CacheRefinement.lean, HostSessionLifecycle.qnt).
 
-Conformance: `crates/worth-query-host/tests/suite/lean_vectors.rs` reads
+Conformance: `crates/worth-query-open/tests/suite/lean_vectors.rs` reads
 `aliceHome`, `aliceReads` and the grant and revocation that
 `revocation_moves_posture` and `bob_grant_keeps_alice_posture` state from
 this file and replays them through `PinnedSnapshot::disclosure_fingerprint`
 (`ReadView::posture`) on a real home.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/lean_vectors.rs::granting_bob_keeps_alices_posture_as_bob_grant_keeps_alice_posture_states
-  crates/worth-query-host/tests/suite/lean_vectors.rs::revoking_alices_grant_moves_her_posture_as_revocation_moves_posture_states
+  crates/worth-query-open/tests/suite/lean_vectors.rs::granting_bob_keeps_alices_posture_as_bob_grant_keeps_alice_posture_states
+  crates/worth-query-open/tests/suite/lean_vectors.rs::revoking_alices_grant_moves_her_posture_as_revocation_moves_posture_states
 -/
 
 namespace PostureSoundness

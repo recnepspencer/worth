@@ -5,6 +5,7 @@
 use crate::record::{RunControl, RunState};
 use worth_query_decl::{Declares, Record, WorthProgram};
 use worth_query_host::{BranchId, GovernanceTx, Home, RefTransaction, Session};
+use worth_query_ops::{OpsHome, OpsRefTransactionExt};
 
 use crate::inbox::{InboxKey, WebhookInbox};
 use crate::record::{IntakeDisposition, JobId, JobRun};
@@ -51,7 +52,7 @@ pub(crate) fn staging_valid(prefix: &str, max_open_branches: u16) -> bool {
 }
 
 /// `bytes` in lowercase hex.
-pub(crate) use worth_query_host::encode_hex as hex;
+pub(crate) use worth_id::encode_hex as hex;
 
 /// The 32 bytes `text` spells in lowercase hex.
 pub(crate) fn unhex(text: &str) -> Option<[u8; 32]> {
@@ -173,7 +174,7 @@ pub(crate) fn reject_job<P: WorthProgram + Declares<Record, JobRun>>(
     // Refuses a corrupt record by its own error; the deletion judges the
     // record again in its own publication.
     home.govern(|g| self::job(g, policy, name, branch))?;
-    home.delete_branch_with_record::<JobRun>(reviewer, branch, &key, move |cur| {
+    OpsHome::new(home).delete_branch_with_record::<JobRun>(reviewer, branch, &key, move |cur| {
         if let Some(run) = &cur {
             run.validate_state()?;
         }
@@ -209,7 +210,7 @@ pub(crate) fn reject_delivery<P: WorthProgram>(
     branch: BranchId,
 ) -> Result<(), Error> {
     delivery_of(policy, name).ok_or(Error::UnknownIntake)?;
-    home.delete_branch_by_id(reviewer, branch)?;
+    OpsHome::new(home).delete_branch_by_id(reviewer, branch)?;
     Ok(())
 }
 

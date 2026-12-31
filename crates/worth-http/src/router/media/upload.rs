@@ -9,12 +9,13 @@ use aws_lc_rs::hmac;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::StatusCode;
 use std::sync::Arc;
+use worth_id::Domain;
 use worth_query_decl::{
     decode_admitted, encode_column, lowering::BlobSlot, lowering::WritableField,
     lowering::WritesField, Action, Declares, DecodeBudget, Derivation, Entity, EntityRef, FieldRef,
     WorthAction, WorthEntity, WorthProgram,
 };
-use worth_query_host::{BlobUpload, BranchId, Domain, Run, Session, StagedBlobId};
+use worth_query_host::{BlobUpload, BranchId, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;
 
 type Resolve<E> = dyn Fn(&QueryParams) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync;

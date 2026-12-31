@@ -204,7 +204,9 @@ impl crate::write::DraftCore<'_> {
         let (from, to) = self.stored_ends::<R>(id.id())?;
         for end in [from.id(), to.id()] {
             match self.visible(end) {
-                Err(Error::NotFound(_)) => return Err(Error::NotFound(id.id())),
+                Err(ref e) if e.not_found().is_some() => {
+                    return Err(Error::not_found_entity(id.id()))
+                }
                 seen => seen?,
             }
         }
@@ -216,7 +218,7 @@ impl crate::write::DraftCore<'_> {
         let aspect = self.endpoints_aspect::<R>()?;
         match self.tx.get(edge, aspect)?.as_deref() {
             Some([from, to]) => Ok((EntityRef::from_value(from)?, EntityRef::from_value(to)?)),
-            _ => Err(Error::NotFound(edge)),
+            _ => Err(Error::not_found_entity(edge)),
         }
     }
 

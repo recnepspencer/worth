@@ -2,12 +2,14 @@
 use super::vectors::CLERK;
 use worth_devtools::VerifiedHistory;
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{AuditEffect, EffectPayload, MAIN};
+use worth_query_host::MAIN;
+use worth_query_ops::AuditEffect;
+use worth_query_ops::EffectPayload;
 
 /// The bank's frozen archive breaks glass at 29 and sends one transfer at
 /// 30. No other publication sends anything.
 pub(super) fn the_bank_exports_every_effect(history: &VerifiedHistory) {
-    use worth_query_host::AuditEvent::{Adopt, Delete, Fork, GestureLink};
+    use worth_query_ops::AuditEvent::{Adopt, Delete, Fork, GestureLink};
     let refs = |lsn| {
         history
             .records()

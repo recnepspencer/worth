@@ -13,34 +13,17 @@ use super::{draft::Placement, Draft};
 use crate::Error;
 use worth_query_settle::{EntityLayout, Written};
 
-/// A typed source slot, without a caller-supplied digest or storage key.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EffectField {
-    entity: EntityId,
-    index: usize,
-}
-
-impl EffectField {
-    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, const I: u16>(
-        id: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Self {
-        Self {
-            entity: id.id(),
-            index: field.index(),
-        }
-    }
-}
+use worth_query_runtime::EffectField;
 
 impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Resolve a governed attachment in this attempt for a typed effect.
     #[inline]
-    pub fn effect_input(
+    pub(crate) fn effect_input_inner(
         &mut self,
         field: EffectField,
         agent: EntityId,
         purpose: worth_query_decl::PurposeId,
-    ) -> Result<crate::EffectInput, Error> {
+    ) -> Result<worth_relational::EffectInput, Error> {
         self.inner.effect_input(field, agent, purpose)
     }
 }
@@ -110,9 +93,9 @@ impl<P, A> Draft<'_, P, A> {
     /// Clears the payload of `owner`'s part at `key`, keeping the row. The
     /// permit's holder decides that the answer is retired first.
     #[doc(hidden)]
-    pub fn release_output_part<C, T>(
+    pub(crate) fn release_output_part_inner<C, T>(
         &mut self,
-        grant: &crate::PlatformRecordGrant<P>,
+        grant: &worth_query_runtime::PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
         key: C::Key,
     ) -> Result<(), Error>

@@ -78,8 +78,14 @@ where
         _ => return Err("unexpected result branch".into()),
     };
     let storage = &s.w.home;
-    storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
-    assert_eq!(storage.scrub_step(8)?.chunks_checked, 2);
+    worth_query_ops::OpsHome::new(storage)
+        .reclaim_within_budget(worth_query_ops::ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(
+        worth_query_ops::OpsHome::new(storage)
+            .scrub_step(8)?
+            .chunks_checked,
+        2
+    );
     let reader = s.session(s.w.people.reader)?;
     reader.branches().switch(branch)?;
     let [field] = solved(&reader)?[..] else {
@@ -168,7 +174,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
             worth_query_host::ApprovalOutcome::Counted
         );
         drop((ana, worker));
-        s.w.home.checkpoint()?;
+        worth_query_ops::OpsHome::new(&s.w.home).checkpoint()?;
         let s = s.reopen()?;
         let ana = s.session(s.w.people.ana)?;
         let _other = quoted(&ana, Quote::of(2))?;

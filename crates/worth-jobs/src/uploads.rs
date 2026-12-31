@@ -1,7 +1,8 @@
 //! Descriptors and tickets for a single attempt, shared by admission and storage.
 use crate::Error;
+use worth_id::Domain;
 use worth_query_decl::{Derivation, WorthBinaryValue};
-use worth_query_host::{Domain, StagedBlobId};
+use worth_query_host::StagedBlobId;
 use worth_value::encode_column;
 
 /// Immutable metadata retained even when an attachment is released.

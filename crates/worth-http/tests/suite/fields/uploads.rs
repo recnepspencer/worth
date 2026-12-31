@@ -71,9 +71,19 @@ fn malformed_oversized_and_disconnected_forms_never_publish() -> Test {
         r.step(id, partial, &mut Vec::new())?.consumed,
         partial.len()
     );
-    assert_eq!(w.home.census()?.blob_staging_leases, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .blob_staging_leases,
+        1
+    );
     r.disconnect(id);
-    assert_eq!(w.home.census()?.blob_staging_leases, 0);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .blob_staging_leases,
+        0
+    );
     let denied = request(
         "POST",
         "/file",
@@ -85,7 +95,8 @@ fn malformed_oversized_and_disconnected_forms_never_publish() -> Test {
     let id = r.connect(None)?;
     assert_eq!(r.step(id, &denied, &mut refusal)?.consumed, denied.len());
     assert!(refusal.starts_with(b"HTTP/1.1 4"));
-    let sweep = w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    let sweep =
+        worth_query_ops::OpsHome::new(&w.home).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert_eq!(sweep.objects_removed, 1);
     assert_eq!(split(&get(&w, "", 200)?)?.1, b"original");
     Ok(())
@@ -298,7 +309,7 @@ fn offsets_and_appends_never_read_back_the_durable_prefix() -> Test {
     let mut data = Vec::new();
     for n in 0..8u8 {
         let offset = data.len();
-        let before = w.home.media_counters();
+        let before = worth_query_ops::OpsHome::new(&w.home).media_counters();
         assert_eq!(
             header(&get(&w, &query, 204)?, "Upload-Offset: ")?,
             offset.to_string()
@@ -306,7 +317,10 @@ fn offsets_and_appends_never_read_back_the_durable_prefix() -> Test {
         exchange(&w, &append(&token, offset + 1, "append", b"x"), 409)?;
         let block = vec![n; CHUNK];
         exchange(&w, &append(&token, offset, "append", &block), 204)?;
-        let read = w.home.media_counters().since(&before).read_bytes;
+        let read = worth_query_ops::OpsHome::new(&w.home)
+            .media_counters()
+            .since(&before)
+            .read_bytes;
         assert!(read < 65536, "read {read} bytes with prefix {offset}");
         data.extend_from_slice(&block);
     }
@@ -320,9 +334,12 @@ fn offsets_and_appends_never_read_back_the_durable_prefix() -> Test {
     let wire = [finish.as_slice(), &query].concat();
     let mut out = Vec::new();
     for at in 0..8 {
-        let before = w.home.media_counters();
+        let before = worth_query_ops::OpsHome::new(&w.home).media_counters();
         let p = r.step(id, if at == 0 { &wire } else { &[] }, &mut out)?;
-        let read = w.home.media_counters().since(&before).read_bytes;
+        let read = worth_query_ops::OpsHome::new(&w.home)
+            .media_counters()
+            .since(&before)
+            .read_bytes;
         assert!(
             (65536..131072).contains(&read),
             "read {read} bytes on turn {at}"

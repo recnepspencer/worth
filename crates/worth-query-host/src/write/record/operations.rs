@@ -46,7 +46,7 @@ impl<P, A> Draft<'_, P, A> {
     /// `Write` on the branch and no declaration of the action: it says only
     /// what the rest of the commit already may.
     #[doc(hidden)]
-    pub fn put_platform_record<R: PlatformRecord>(
+    pub(crate) fn put_platform_record_inner<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
         record: R,
@@ -60,7 +60,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// The platform's own record under `key`, tracked like any other read.
     #[doc(hidden)]
-    pub fn platform_record<R: PlatformRecord>(
+    pub(crate) fn platform_record_inner<R: PlatformRecord>(
         &mut self,
         grant: &PlatformRecordGrant<P>,
         key: &[Value],

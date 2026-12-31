@@ -2,6 +2,7 @@ use super::*;
 use bank_program::{Account, Update};
 use worth_net::{WorthBin, WorthFrame, LIVE, MAX_FRAME_BYTES};
 use worth_query_host::Run;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn partial_duplicate_and_old_connection_data_never_advance_the_pin() -> Test {
@@ -94,9 +95,11 @@ fn queued_replication_is_bounded_and_control_preempts_data() -> Test {
             assert_eq!(p.queued_frames, 1);
             assert!(p.queued_bytes <= MAX_FRAME_BYTES);
         }
-        w.home.checkpoint()?;
+        worth_query_ops::OpsHome::new(&w.home).checkpoint()?;
         if revoke {
-            w.home.governance().deactivate_principal(w.reader)?;
+            worth_query_ops::OpsHome::new(&w.home)
+                .governance()
+                .deactivate_principal(w.reader)?;
         } else {
             w.clock.advance(Duration::from_secs(31))?;
         }
@@ -121,7 +124,7 @@ fn grant_is_single_use_and_discarded_on_expiry_or_source_close() -> Test {
         let w = World::new()?;
         let site = site(&w, &Keys::new()?, &Keys::new()?)?;
         let r = open_replica(&w, &RamDisk::new(), &site)?;
-        let source = w.home.replica_source(site.clone())?;
+        let source = worth_query_ops::OpsHome::new(&w.home).replica_source(site.clone())?;
         let (point, base) = source.next(w.reader, &[])?.ok_or("no base")?;
         r.receive(&base)?;
         r.apply()?;

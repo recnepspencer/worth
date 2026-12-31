@@ -1,7 +1,8 @@
 //! First-parent history. Each page uses one view and one release fence.
 use super::Session;
-use crate::{diagnostics::TransactionKind, home::Fenced, Error};
+use crate::{home::Fenced, Error};
 use worth_authz::{DisclosedField, GateId};
+use worth_home::TransactionKind;
 use worth_id::CommitId;
 use worth_relational::DisclosedCommit;
 use worth_value::Timestamp;
@@ -125,11 +126,31 @@ impl<P> crate::PinnedSnapshot<P> {
     ) -> Result<CommitLogPage, Error> {
         self.inner.commit_log(after, limit)
     }
+
+    /// The disclosed account of this commit, if the front door landed it.
+    #[inline]
+    pub fn commit_info(&self) -> Result<Option<CommitRecord>, Error> {
+        self.inner.commit_info()
+    }
+
+    #[inline]
+    pub fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
+        self.inner.tag(slot)
+    }
 }
 
 impl crate::read::PinnedCore {
     fn commit_log(&self, after: Option<CommitId>, limit: usize) -> Result<CommitLogPage, Error> {
         self.pinned()?.read(|view| Ok(page(view, after, limit)?))
+    }
+
+    fn commit_info(&self) -> Result<Option<CommitRecord>, Error> {
+        self.pinned()?
+            .read(|view| Ok(view.commit_meta()?.map(CommitRecord::of)))
+    }
+
+    fn tag(&self, slot: u32) -> Result<Option<CommitId>, Error> {
+        self.pinned()?.read(|view| Ok(view.branch_tag(slot)?))
     }
 }
 

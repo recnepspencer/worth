@@ -12,10 +12,10 @@ use worth_jobs::{
     LeasedJob, SignedJobLease, WorthJob, DOWNLOAD_PATH, MAX_DOWNLOAD_BYTES,
 };
 use worth_query_decl::{EntityRef, Timestamp};
-use worth_query_host::{
-    BranchId, DirectoryMode, EffectState, ExecutionBudget, GrantTarget, Home, ManualClock, RamDisk,
-    RamMedia, RawBytes, ReclaimLimits, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{BranchId, ExecutionBudget, GrantTarget, RawBytes, Run, SnapshotRead, MAIN};
+use worth_query_open::{DirectoryMode, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::EffectState;
+use worth_query_ops::ReclaimLimits;
 use worth_store::Media;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
@@ -317,8 +317,8 @@ fn renewed_cancelled_expired_revoked_and_foreign_leases_fence_both_doors() -> Te
         let mut other;
         let home = if case == "foreign" {
             other = World::new()?;
-            let (fork, _) = w.home.environment_fork(
-                RamMedia::new(&worth_query_host::RamDisk::new()),
+            let (fork, _) = worth_query_ops::OpsHome::new(&w.home).environment_fork(
+                RamMedia::new(&worth_query_open::RamDisk::new()),
                 config(worth_query_host::HomeId::from_bytes([43; 16]), &w.clock),
             )?;
             other.jobs = JobHost::open(fork.clone(), w.custody.signer()?)?;

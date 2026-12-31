@@ -95,10 +95,11 @@ fn wide(tx: &mut Tx, cluster: u64) -> Result<EntityId, Error> {
 }
 
 fn open_wide(directory: &Path, calls: &Arc<AtomicUsize>) -> Result<Home, Error> {
+    let key = worth_store::BirthKey::new([2; 32]).unwrap_or_else(super::paired_key);
     Home::open(
         FsMedia::open(directory).unwrap(),
         wide_schema(calls.clone()),
-        config(&clock()),
+        config(&clock()).birth_key(key),
     )
     .map(|(home, _)| home)
 }

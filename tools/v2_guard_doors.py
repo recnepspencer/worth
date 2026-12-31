@@ -18,10 +18,10 @@ import pathlib
 import re
 from typing import Callable
 
-HOST = "crates/worth-query-host/src"
-FENCED_READ_FILE = "home/fenced.rs"
+RUNTIME = "crates/worth-query-runtime/src"
+FENCED_READ_FILE = "core/fenced.rs"
 DIRECT_SPINE_READ = re.compile(r"\brel\s*\.\s*(?:view|posture)\s*\(")
-WRITE_DOOR_FILE = "home/mod.rs"
+WRITE_DOOR_FILE = "core/mod.rs"
 AUTHENTICATED_BEGIN = re.compile(r"\brel\s*\.\s*begin\s*\([^;]*?\bSome\s*\(")
 DISCLOSED_VARIANT = re.compile(r"\bDisclosedField\s*::\s*(?:Value|Withheld|Redacted|Revealable)\b")
 DISCLOSURE_OWNER = "worth-authz"
@@ -29,23 +29,32 @@ DISCLOSURE_OWNER = "worth-authz"
 
 def check_doors(guard, root: pathlib.Path, sanitize: Callable[[str], str],
                 line_of: Callable[[str, int], int]) -> None:
-    host = root / HOST
-    settle = root / "crates/worth-query-settle/src"
-    for path in (*guard.tree.rust(host), *guard.tree.rust(settle)):
-        inner = path.relative_to(host).as_posix() if path.is_relative_to(host) else None
-        if inner == FENCED_READ_FILE:
+    runtime = root / RUNTIME
+    front_doors = (
+        runtime,
+        root / "crates/worth-query-settle/src",
+        root / "crates/worth-query-host/src",
+        root / "crates/worth-query-open/src",
+        root / "crates/worth-query-ops/src",
+    )
+    for src in front_doors:
+        if not src.is_dir():
             continue
-        code = sanitize(guard.tree.read(path))
-        for m in DIRECT_SPINE_READ.finditer(code):
-            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
-                        "reads a spine view or posture outside `Core::open_view`; take the view and the "
-                        "posture it was disclosed under from the one choke point in home/fenced.rs")
-        if inner == WRITE_DOOR_FILE:
-            continue
-        for m in AUTHENTICATED_BEGIN.finditer(code):
-            guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
-                        "opens an authenticated spine transaction outside `Core::open_tx`; writes take the "
-                        "one write door in home/mod.rs")
+        for path in guard.tree.rust(src):
+            inner = path.relative_to(runtime).as_posix() if path.is_relative_to(runtime) else None
+            if inner == FENCED_READ_FILE:
+                continue
+            code = sanitize(guard.tree.read(path))
+            for m in DIRECT_SPINE_READ.finditer(code):
+                guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
+                            "reads a spine view or posture outside `Core::open_view`; take the view and the "
+                            "posture it was disclosed under from the one choke point in core/fenced.rs")
+            if inner == WRITE_DOOR_FILE:
+                continue
+            for m in AUTHENTICATED_BEGIN.finditer(code):
+                guard.error(f"{guard.rel(path)}:{line_of(code, m.start())}",
+                            "opens an authenticated spine transaction outside `Core::open_tx`; writes take the "
+                            "one write door in core/mod.rs")
     crates = sorted(c for c in (root / "crates").iterdir() if c.name != DISCLOSURE_OWNER)
     for path in (p for crate in crates for p in guard.tree.rust(crate / "src")):
         code = sanitize(guard.tree.read(path))

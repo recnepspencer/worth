@@ -9,9 +9,8 @@ mod program;
 use std::sync::Arc;
 
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
-use worth_query_host::{
-    BranchId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
-};
+use worth_query_host::{BranchId, Grant, GrantTarget, Home, HomeId};
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 pub use clock::SetClock;
 pub use program::{
@@ -49,8 +48,8 @@ pub fn open(disk: &RamDisk, clock: &Arc<SetClock>) -> Home<Gov> {
 
 pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
     use worth_query_decl::EntityRef;
-    Home::<Gov>::builder(RamMedia::new(disk), config)
-        .recipe::<Seen>(|reads, tally| {
+    worth_query_open::HomeBuilder::<Gov>::new(RamMedia::new(disk), config)
+        .bind_recipe::<Seen>(|reads, tally| {
             let mut total = 0;
             match tally {
                 Tally::Amounts(items) => {
@@ -68,7 +67,7 @@ pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
             }
             Ok(total)
         })
-        .approval_case::<Revise>(|reads, id, _| {
+        .bind_case::<Revise>(|reads, id, _| {
             let field = if let Ok(folder) = EntityRef::<Folder>::new(id) {
                 reads.field(folder, Folder::LABEL)?
             } else {
@@ -76,7 +75,7 @@ pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
             };
             let value = field
                 .present()
-                .ok_or(worth_query_host::Error::NotFound(id))?;
+                .ok_or_else(|| worth_query_host::Error::not_found_entity(id))?;
             Ok(reads.case(program::Revision { value }))
         })
         .open()

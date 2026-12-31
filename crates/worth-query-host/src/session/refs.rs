@@ -73,16 +73,17 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
 
     /// Bind the origin history to this reviewed merge. The writer judges
     /// the actual merged rows before the disposition and closure escape.
-    pub fn require_effect_question(
+    pub(crate) fn require_effect_question_inner(
         mut self,
         home: &crate::Home<P>,
-        question: crate::EffectQuestion,
+        question: worth_relational::EffectQuestion,
         row: worth_query_decl::EntityId,
     ) -> Result<Self, Error> {
         if self.target_in(home) != Some(question.origin) {
-            return Err(Error::ForeignView);
+            return Err(Error::foreign_view());
         }
-        let fence = home.govern_read(|g| home.core.effect_fence(g.tx, question, row))?;
+        let fence =
+            home.govern_read(|g| crate::write::effect_fence(&home.core, g.tx, question, row))?;
         self.refs = self.refs.require_effect(fence);
         Ok(self)
     }
@@ -100,10 +101,12 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
         P: Declares<Record, R>,
     {
         if !std::sync::Arc::ptr_eq(&home.core, &self.door.session.inner.core) {
-            return Err(Error::BranchName { exists: false });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::BranchName { exists: false },
+            ));
         }
         let layout = home.core.lowered.home(R::ROW_NAME)?.clone();
-        let hook = crate::home::governance_record_write(layout, key, update)?;
+        let hook = worth_query_runtime::governance_record_write(layout, key, update)?;
         self.refs = self.refs.with_commit_write(hook);
         Ok(self)
     }
@@ -285,74 +288,5 @@ impl<P: worth_query_decl::WorthProgram> RefTransaction<'_, P> {
             (self.door.intent.clone(), self.door.proof),
             plan,
         )
-    }
-}
-
-impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
-    /// Deletes exact `branch` as `session` on this open Home, failing if
-    /// `session` belongs to another Home or lacks `Delete` on `branch`.
-    #[inline]
-    pub fn delete_branch_by_id(
-        &self,
-        session: &crate::Session<P>,
-        branch: BranchId,
-    ) -> Result<Receipt, Error> {
-        self.core.delete_branch_by_id(&session.inner, branch)
-    }
-
-    /// Deletes exact `branch` as `session` on this open Home and updates
-    /// permanent keyed record `R` under `key` in the same atomic WAL frame.
-    #[inline]
-    pub fn delete_branch_with_record<R: WorthRecord<Expiry = Permanent>>(
-        &self,
-        session: &crate::Session<P>,
-        branch: BranchId,
-        key: &[worth_query_decl::Value],
-        update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
-    ) -> Result<Receipt, Error>
-    where
-        P: Declares<Record, R>,
-    {
-        self.core
-            .delete_branch_with_record::<R>(&session.inner, branch, key, update)
-    }
-}
-
-impl crate::home::Core {
-    fn delete_branch_by_id(
-        self: &std::sync::Arc<Self>,
-        session: &crate::session::SessionCore,
-        branch: BranchId,
-    ) -> Result<Receipt, Error> {
-        if !std::sync::Arc::ptr_eq(self, &session.core) {
-            return Err(Error::BranchName { exists: false });
-        }
-        session.require_branch(branch, Ability::Delete)?;
-        Ok(self.rel.delete_branch(
-            branch,
-            Some(session.principal()),
-            worth_home::DeleteNote::Held,
-        )?)
-    }
-
-    fn delete_branch_with_record<R: WorthRecord<Expiry = Permanent>>(
-        self: &std::sync::Arc<Self>,
-        session: &crate::session::SessionCore,
-        branch: BranchId,
-        key: &[worth_query_decl::Value],
-        update: impl Fn(Option<R>) -> Result<Option<R>, Error> + Send + Sync + 'static,
-    ) -> Result<Receipt, Error> {
-        if !std::sync::Arc::ptr_eq(self, &session.core) {
-            return Err(Error::BranchName { exists: false });
-        }
-        session.require_branch(branch, Ability::Delete)?;
-        let layout = self.lowered.home(R::ROW_NAME)?.clone();
-        let hook = crate::home::governance_record_write(layout, key, move |cur, _| update(cur))?;
-        Ok(self.rel.delete_branch_with_writes(
-            branch,
-            Some(session.principal()),
-            worth_home::DeleteNote::Held,
-            hook,
-        )?)
     }
 }

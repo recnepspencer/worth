@@ -12,7 +12,12 @@ fn the_same_projection_and_action_key_are_isolated_across_principals() -> Test {
     let (clerk, first) = ws(&mut r)?;
     let (twin, second) = ws(&mut other)?;
     assert_eq!(first, second);
-    assert_eq!(w.home.census()?.live_subscriptions, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1
+    );
     let staff = |input| -> Test<Vec<u8>> {
         Ok(String::from_utf8(input)?
             .replace("Bearer verified", "Bearer staff")
@@ -26,7 +31,12 @@ fn the_same_projection_and_action_key_are_isolated_across_principals() -> Test {
     };
     assert_eq!(page.pointer("/0/fields/tax"), Some(&json!(42)));
     assert_ne!(first, response);
-    assert_eq!(w.home.census()?.live_subscriptions, 2);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        2
+    );
     let post = request("POST", "/deposit", "Idempotency-Key: overlap\r\n", "1");
     for bytes in [post.clone(), staff(post)?] {
         let id = r.connect(None)?;
@@ -39,16 +49,23 @@ fn the_same_projection_and_action_key_are_isolated_across_principals() -> Test {
     let change = step(&mut other, twin, &[])?;
     assert!(!change.is_empty());
     assert_eq!(change, step(&mut r, clerk, &[])?);
-    w.home.governance().deactivate_principal(w.clerk)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.clerk)?;
     for (reactor, socket) in [(&mut r, clerk), (&mut other, twin)] {
         assert!(reactor.wait(Some(std::time::Duration::ZERO))?);
         let mut out = Vec::new();
         assert!(reactor.step(socket, &[], &mut out)?.closed);
         assert_eq!(out, [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3]);
     }
-    assert_eq!(w.home.census()?.live_subscriptions, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1
+    );
     other.disconnect(third);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -80,12 +97,14 @@ fn a_connection_slot_is_generation_scoped_and_body_admission_is_bounded() -> Tes
     assert!(p.closed && out.starts_with(b"HTTP/1.1 431 "));
     assert_eq!(p.consumed + 1, extra.len());
     assert!(step(&mut r, first, b"1")?.is_empty());
-    w.home.governance().deactivate_principal(w.clerk)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.clerk)?;
     let mut refused = Vec::new();
     let p = r.step(first, b"5", &mut refused)?;
     assert_eq!(p.consumed, 0);
     assert!(p.closed && refused.starts_with(b"HTTP/1.1 401 "));
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -98,7 +117,7 @@ fn socket_actions_share_the_rest_replay_fence_and_require_the_disclosed_head() -
         return Err("missing reset".into());
     };
     assert!(step(&mut r, id, &binary(&WorthFrame::Unsubscribe)?)?.is_empty());
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     let action = |key: &str| {
         binary(&WorthFrame::Action {
             path: "/deposit".into(),
@@ -140,7 +159,9 @@ fn one_frame_sse_budget_preserves_the_http_preamble_when_the_first_reset_is_revo
     let get = request("GET", "/board", "Accept: text/event-stream\r\n", "");
     let p = r.step(id, &get, &mut Stalled)?;
     assert!(p.wants_write && p.queued_frames == 1);
-    w.home.governance().deactivate_principal(w.clerk)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.clerk)?;
     let mut response = Vec::new();
     assert!(r.step(id, &[], &mut response)?.closed);
     let text = String::from_utf8(response)?;
@@ -149,7 +170,7 @@ fn one_frame_sse_budget_preserves_the_http_preamble_when_the_first_reset_is_revo
         text.split_once("\r\n\r\n").map(|(_, body)| body),
         Some("data: \"Revoked\"\n\n")
     );
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -158,8 +179,7 @@ impl Write for RevokeAfterByte<'_> {
     fn write(&mut self, outgoing: &[u8]) -> io::Result<usize> {
         assert!(!outgoing.is_empty());
         assert_eq!(self.1, 0, "continued a revoked frame");
-        self.0
-            .home
+        worth_query_ops::OpsHome::new(&self.0.home)
             .governance()
             .deactivate_principal(self.0.clerk)
             .map_err(io::Error::other)?;
@@ -180,7 +200,7 @@ fn revocation_during_a_short_write_aborts_without_finishing_the_frame() -> Test 
     let mut writer = RevokeAfterByte(&w, 0);
     assert!(r.step(id, &[], &mut writer)?.closed);
     assert_eq!(writer.1, 1);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -201,6 +221,6 @@ fn a_draining_answer_rechecks_standing_between_short_writes_without_a_subscripti
     let mut writer = RevokeAfterByte(&w, 0);
     assert!(r.step(id, &[], &mut writer)?.closed);
     assert_eq!(writer.1, 1);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }

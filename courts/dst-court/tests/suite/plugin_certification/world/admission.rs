@@ -1,7 +1,8 @@
 //! Drive job, webhook and disclosure challenges against the installed plugin.
 use worth_devtools::{AdmissionLease, AdmissionWorld, Error as Unchecked};
 use worth_jobs::{Error, JobAuthority, JobHost, PluginHost};
-use worth_query_host::{GrantTarget, RamDisk, RamMedia};
+use worth_query_host::GrantTarget;
+use worth_query_open::{RamDisk, RamMedia};
 
 use super::super::shop::{config, Row, Sync, EVENT_ROW, FORK, JOB_ROW, LEASE, SCOPE};
 use super::{serve, signer, unchecked, Plugin, Shopfront};
@@ -135,8 +136,7 @@ impl AdmissionWorld for Shopfront {
     }
 
     fn fork(&mut self) -> Result<(), Unchecked> {
-        let (fork, _) = self
-            .home
+        let (fork, _) = worth_query_ops::OpsHome::new(&self.home)
             .environment_fork(RamMedia::new(&RamDisk::new()), config(FORK, &self.clock))?;
         let jobs = JobHost::open(fork.clone(), signer(&self.lease_key)).map_err(unchecked)?;
         let (worker, sent) = serve(&jobs, &self.id);

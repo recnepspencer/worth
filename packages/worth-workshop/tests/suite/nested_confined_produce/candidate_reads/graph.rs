@@ -4,9 +4,10 @@ use super::{reviewer, withdraw, Part};
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{Ability, Rights, ScopeKey};
 use worth_query_host::{
-    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, RamDisk, Run,
-    Session, SnapshotRead, MAIN,
+    ChangeKind, EdgeChangeKind, Error, Grant, GrantTarget, Home, NeighborBatch, Run, Session,
+    SnapshotRead, MAIN,
 };
+use worth_query_open::RamDisk;
 
 fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly>> {
     let who = home.govern(|tx| tx.set_principal(b"inspector", true))?.0;
@@ -62,7 +63,7 @@ fn losing_inherited_access_withholds_a_producer_only_action_preview() -> Test {
         },
     );
     assert!(
-        matches!(answer, Err(Error::ReleaseUnavailable)),
+        matches!(answer, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),
         "{answer:?}"
     );
     assert!(!s.pin()?.exists(part)?);
@@ -93,7 +94,7 @@ fn revoking_access_on_the_base_branch_withholds_the_preview_difference() -> Test
         },
     );
     assert!(
-        matches!(answer, Err(Error::ReleaseUnavailable)),
+        matches!(answer, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"),
         "{answer:?}"
     );
     Ok(())
@@ -121,10 +122,10 @@ fn both_diffs_follow_inherited_access_to_unchanged_rows_and_links() -> Test {
     let review = s.branches().review(source)?;
     let foreign = editor.pin()?;
     let candidate = review.with_candidate(|p| {
-        assert!(matches!(p.diff_from(&foreign), Err(Error::ForeignView)));
+        assert!(matches!(p.diff_from(&foreign), Err(ref e) if e.code() == "REL_FOREIGN_VIEW"));
         assert!(matches!(
             p.edge_diff_from(&foreign),
-            Err(Error::ForeignView)
+            Err(ref e) if e.code() == "REL_FOREIGN_VIEW"
         ));
         assert!(p.exists(part)?);
         Ok((p.diff_from(&base)?, p.edge_diff_from(&base)?))
@@ -162,7 +163,9 @@ fn adjacency(
     let mut pairs = Vec::new();
     for &source in sources {
         for &target in batch.for_source(source) {
-            let mass = batch.target(target).ok_or(Error::NotFound(target.id()))?;
+            let mass = batch
+                .target(target)
+                .ok_or_else(|| Error::not_found_entity(target.id()))?;
             pairs.push((source, target, mass.weight));
         }
     }
@@ -232,8 +235,8 @@ fn disclosed_batches_partition_and_deltas_match_landing_with_or_without_a_hidden
     }
     let before = (
         b.list("")?,
-        home.media_counters().writes,
-        home.memo_stats()?,
+        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        worth_query_ops::OpsHome::new(&home).memo_stats()?,
     );
     let inspect_branch = |source| {
         let review = reader.branches().review(source)?;
@@ -245,8 +248,8 @@ fn disclosed_batches_partition_and_deltas_match_landing_with_or_without_a_hidden
         before,
         (
             b.list("")?,
-            home.media_counters().writes,
-            home.memo_stats()?
+            worth_query_ops::OpsHome::new(&home).media_counters().writes,
+            worth_query_ops::OpsHome::new(&home).memo_stats()?
         )
     );
     assert_eq!(base.commit(), s.pin()?.commit());

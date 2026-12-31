@@ -8,7 +8,6 @@ use crate::read::{
     coverage::{coverage, watched},
     pairs::PairsOf,
 };
-use crate::Unknown;
 use columns::Columns;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -16,6 +15,7 @@ use std::{
     sync::Arc,
 };
 use worth_id::CommitId;
+use worth_query_runtime::Unknown;
 use worth_query_settle::{Lowered, Settling};
 use worth_relational::{
     EdgeDirection, ReadView, ReadsToCompare, RecordedRead as Read, RecordedReads, WatchFootprint,
@@ -155,7 +155,7 @@ fn same_direct(
     });
     let disclosure = validation.as_ref().unwrap_or(disclosure);
     let reads = recorded.reads();
-    let page = pinned.core.config.engine.memo_policy().diff_page_size();
+    let page = pinned.core.engine_config().memo_policy().diff_page_size();
     let mut columns = Columns::default();
     let lowered = &pinned.core.lowered;
     let mut predicates = BTreeMap::<Probe<'_>, Vec<&[u8]>>::new();

@@ -6,9 +6,11 @@ mod vectors;
 use super::fixture::{insert_in, owner, ram_home, task, TempDir, PUBLIC};
 use vectors::*;
 use worth_devtools::{AuditVerifier, Error, ExpectedInterval, TrustedAuditPolicy};
-use worth_query_host::{
-    ArchivePlan, AuditEvent, AuditInterval, AuditSigner, BackupArchive, BackupRequest, CommitId,
-    RecordedAccount, RecoveryLimits, SignedAnchor,
+use worth_query_host::CommitId;
+use worth_query_open::RecoveryLimits;
+use worth_query_ops::{
+    ArchivePlan, AuditEvent, AuditInterval, AuditSigner, BackupArchive, BackupRequest,
+    RecordedAccount, SignedAnchor,
 };
 
 const A: AuditSigner = AuditSigner {
@@ -19,7 +21,7 @@ const B: AuditSigner = AuditSigner {
     key_id: [8; 32],
     policy_epoch: 2,
 };
-const BANK: &[u8] = include_bytes!("../../../worth-query-host/tests/suite/bank_world/audit.bin");
+const BANK: &[u8] = include_bytes!("../../../worth-query-open/tests/suite/bank_world/audit.bin");
 fn bank_expected() -> ExpectedInterval {
     ExpectedInterval {
         enrollment: BANK_START,
@@ -53,7 +55,7 @@ fn scoped_births_preserve_every_audited_bank_event() {
         ..bank_expected()
     };
     check_bank(
-        include_bytes!("../../../worth-query-host/tests/suite/bank_world/scoped_births.bin"),
+        include_bytes!("../../../worth-query-open/tests/suite/bank_world/scoped_births.bin"),
         trust,
         interval,
         SCOPED_PICK,
@@ -158,10 +160,14 @@ fn audit_retry_and_rollover() {
     let editor = owner(&home);
     let mut dst = BackupArchive::create(&dir.0).expect("custody");
     let storage = &home;
-    let base = storage.start_archive(&mut dst, plan()).expect("base");
-    storage.activate_archive(&base).expect("activate");
+    let base = worth_query_ops::OpsHome::new(storage)
+        .start_archive(&mut dst, plan())
+        .expect("base");
+    worth_query_ops::OpsHome::new(storage)
+        .activate_archive(&base)
+        .expect("activate");
     insert_in(&editor, PUBLIC, "private account", task("record", 5));
-    let tip = storage
+    let tip = worth_query_ops::OpsHome::new(storage)
         .archive_step(&mut dst, 8)
         .expect("archive")
         .acknowledged
@@ -215,8 +221,10 @@ fn audit_retry_and_rollover() {
         )
         .is_err();
     observe("fail", 0, pending, -1);
-    home.checkpoint().expect("turnover");
-    let later = storage
+    worth_query_ops::OpsHome::new(&home)
+        .checkpoint()
+        .expect("turnover");
+    let later = worth_query_ops::OpsHome::new(storage)
         .backup(
             &mut dst,
             BackupRequest {
@@ -377,9 +385,9 @@ fn audit_retry_and_rollover() {
         if valid {
             let mut history = result.expect("dual signature");
             assert_eq!(history.summary().signer_transitions(), &[(2, RETRY_B)]);
-            let release = worth_query_host::Home::<super::fixture::Desk>::directory(
+            let release = worth_query_open::HomeBuilder::<super::fixture::Desk>::directory(
                 dir.0.join("absent"),
-                worth_query_host::DirectoryMode::ExistingOnly,
+                worth_query_open::DirectoryMode::ExistingOnly,
                 super::fixture::config(),
             )
             .installed_release([3; 32])

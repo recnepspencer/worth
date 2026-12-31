@@ -15,8 +15,7 @@ use worth_query_decl::{
     WorthProgram,
 };
 use worth_query_host::{
-    self as host, reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope,
-    Run, Session,
+    reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, Run, Session,
 };
 use zeroize::Zeroizing;
 
@@ -167,7 +166,7 @@ impl Authority {
                     .reveal(id, field, &proof, keys.as_ref(), kms)
                     .map_err(|error| {
                         // A row the caller may not reveal refuses alike.
-                        if matches!(error, host::Error::StepUpRequired(_)) {
+                        if error.step_up_subject().is_some() {
                             step_up()
                         } else {
                             Error::Missing

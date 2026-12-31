@@ -1,7 +1,7 @@
 use super::*;
 
 fn stale<T>(answer: Result<T, Error>) {
-    assert!(matches!(answer, Err(ref e) if e.kind() == RefusalKind::Stale));
+    assert!(matches!(answer, Err(ref e) if e.refusal_kind() == RefusalKind::Stale));
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
         })?;
         Ok(line.quantity)
     });
-    assert!(matches!(result, Err(Error::ReleaseUnavailable)));
+    assert!(matches!(result, Err(ref e) if e.code() == "HOST_RELEASE_UNAVAILABLE"));
     Ok(())
 }
 

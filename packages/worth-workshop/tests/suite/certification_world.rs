@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use worth_devtools::{AdmissionLease, AdmissionWorld, Error as Unchecked};
 use worth_jobs::{Error, JobAuthority, JobHost, LeasedJob, PluginHost, SignedJobLease};
-use worth_query_host::{Home, HomeId, HomeWorker, RamDisk, RamMedia};
+use worth_query_host::{Home, HomeId};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_workshop::{
     read_orders, ErpAck, NewOrder, SyncPurchaseOrderToErp, Workshop, ERP_SYNCED, SHIPMENT_SHIPPED,
 };
@@ -44,7 +46,7 @@ fn serve(
     let worker = PluginHost::serve_jobs::<Workshop, SyncPurchaseOrderToErp>(
         jobs,
         id,
-        jobs.home().worker(),
+        worth_query_ops::HomeWorkerBuilder::new(jobs.home()),
         deliver,
     );
     Ok((worker.map_err(unchecked)?.build()?, leased))

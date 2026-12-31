@@ -8,6 +8,7 @@ use worth_query_decl::{
     WorthBinaryValue, Writes,
 };
 use worth_query_host::{Draft, PinnedSnapshot, Shown, SnapshotRead};
+use worth_query_ops::OpsDraftExt;
 use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 
 /// Inspection only. A part of a retired answer carries no current-answer standing.

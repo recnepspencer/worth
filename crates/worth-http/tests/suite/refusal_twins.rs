@@ -115,7 +115,7 @@ fn a_write_is_refused_alike_by_a_rule_and_by_a_gate_over_unread_rows() -> Test {
 #[test]
 fn error_display_is_human_readable_and_exposes_host_source() {
     use std::error::Error as StdError;
-    let host = worth_http::Error::Host(worth_query_host::Error::ForeignView);
+    let host = worth_http::Error::Host(worth_query_host::Error::foreign_view());
     assert!(host.source().is_some(), "Host error must expose .source()");
     assert!(
         !host.to_string().contains("Host("),

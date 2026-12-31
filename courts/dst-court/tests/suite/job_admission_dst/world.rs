@@ -17,10 +17,13 @@ use worth_query_decl::{
     WorthQuery,
 };
 use worth_query_host::{
-    BranchId, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
-    HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, SnapshotRead,
-    Standing, MAIN,
+    BranchId, Confined, Grant, GrantTarget, Home, HomeId, KmsScope, Run, SnapshotRead, Standing,
+    MAIN,
 };
+use worth_query_open::{
+    CursorKey, HomeBuilder, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
+};
+use worth_query_ops::HomeWorker;
 use worth_sso::HybridSigningKey;
 use worth_value::{Clock, MasterKey, SecretBinding, SecretEnvelope};
 
@@ -67,9 +70,10 @@ pub fn serve(home: &Home<Desk>, signer: HybridSigningKey) -> Live {
     let (sent, received) = mpsc::channel();
     let staged = sent.clone();
     let worker = jobs
-        .serve::<Render>(home.worker(), move |leased| {
-            sent.send(leased.lease).map_err(|_| Error::InvalidConfig)
-        })
+        .serve::<Render>(
+            worth_query_ops::HomeWorkerBuilder::new(home),
+            move |leased| sent.send(leased.lease).map_err(|_| Error::InvalidConfig),
+        )
         .expect("a served job");
     let worker = jobs
         .serve::<Staged>(worker, move |leased| {
@@ -96,7 +100,8 @@ impl World {
             .expect("a home");
         let people = enroll(&home);
         let protection = BranchProtection::open().require_distinct_approver();
-        home.governance()
+        worth_query_ops::OpsHome::new(&home)
+            .governance()
             .protect(MAIN, protection)
             .expect("a protection");
         let custody = Custody::new();
@@ -221,7 +226,7 @@ impl World {
             Who::Ana => self.people.ana,
             Who::Importer => self.people.importer,
         };
-        let g = self.live().home.governance();
+        let g = worth_query_ops::OpsHome::new(&self.live().home).governance();
         g.deactivate_principal(principal).expect("a deactivation");
         *match who {
             Who::Robot => &mut self.robot,

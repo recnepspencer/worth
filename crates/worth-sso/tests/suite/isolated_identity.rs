@@ -14,7 +14,7 @@ use std::{
     sync::Arc,
     time::SystemTime,
 };
-use worth_query_host::{CursorKey, DirectoryMode, Home, HomeConfig, ManualClock};
+use worth_query_open::{CursorKey, DirectoryMode, HomeConfig, ManualClock};
 use worth_sso::*;
 
 fn config(clock: &Arc<ManualClock>) -> HomeConfig {
@@ -22,9 +22,9 @@ fn config(clock: &Arc<ManualClock>) -> HomeConfig {
 }
 
 fn reader(path: &Path, clock: &Arc<ManualClock>) -> Test<IsolatedIdentityHome> {
-    let snapshot = Home::directory(
+    let snapshot = worth_query_open::HomeBuilder::directory(
         path,
-        worth_query_host::DirectoryMode::ExistingOnly,
+        worth_query_open::DirectoryMode::ExistingOnly,
         config(clock),
     )
     .open_read_only()?;
@@ -84,10 +84,14 @@ fn inspecting_credentials_leaves_every_file_and_the_current_grant_untouched() ->
         let who = subject(1);
         writer.register_subject(who)?;
         let first = writer.issue_session(auth(who))?;
-        let locked = Home::<Identity>::directory(path, DirectoryMode::ExistingOnly, config(&clock))
-            .open()
-            .err()
-            .ok_or("second writer")?;
+        let locked = worth_query_open::HomeBuilder::<Identity>::directory(
+            path,
+            DirectoryMode::ExistingOnly,
+            config(&clock),
+        )
+        .open()
+        .err()
+        .ok_or("second writer")?;
         assert_eq!(locked.spec().code, "STORE_WRITER_LOCKED");
         let before = files(path)?;
         assert!(!before.is_empty());
@@ -140,7 +144,7 @@ fn inspecting_credentials_leaves_every_file_and_the_current_grant_untouched() ->
         assert_eq!(files(path)?, before);
         writer.logout(second.family_id)?;
         denied(&reader(path, &clock)?, &second)?;
-        home.checkpoint()?;
+        worth_query_ops::OpsHome::new(&home).checkpoint()?;
         denied(&reader(path, &clock)?, &second)
     })
 }
@@ -164,7 +168,9 @@ fn retirement_standing_and_expiry_are_checked_independently() -> Test {
         );
         view.authenticate_refresh(&pair.refresh, AUDIENCE)?;
         let pair = writer.rotate_refresh(&pair.refresh, AUDIENCE)?;
-        home.governance().deactivate_principal(principal)?;
+        worth_query_ops::OpsHome::new(&home)
+            .governance()
+            .deactivate_principal(principal)?;
         denied(&reader(path, &clock)?, &pair)?;
         writer.register_subject(who)?;
         writer.logout_everywhere(who)?;
@@ -242,7 +248,7 @@ fn a_reader_can_authenticate_while_the_writer_rotates_revokes_and_checkpoints() 
             let write = scope.spawn(|| -> Result<(), Error> {
                 let next = writer.rotate_refresh(&changing.refresh, AUDIENCE)?;
                 writer.logout(next.family_id)?;
-                home.checkpoint()?;
+                worth_query_ops::OpsHome::new(&home).checkpoint()?;
                 Ok(())
             });
             for _ in 0..4 {
@@ -277,16 +283,16 @@ fn later_spends_override_rewound_refresh_generation_and_active_key() -> Test {
         writer.retire_signing_key(retired)?;
         let archive = archive.end(&home)?;
         drop((writer, home));
-        use worth_query_host::{Error as HostError, LaterAuthority};
-        let Err(HostError::RevokedLater(later)) =
-            archive.restore("refuse", &clock, LaterAuthority::Refuse)
-        else {
+        use worth_query_open::LaterAuthority;
+        use worth_query_ops::OpsErrorExt;
+        let Err(refused) = archive.restore("refuse", &clock, LaterAuthority::Refuse) else {
             return Err("expected later spends".into());
         };
+        let later = *refused.revoked_later().ok_or("expected later spends")?;
         let original = IsolatedIdentityHome::new(archive.restore(
             "original",
             &clock,
-            LaterAuthority::Acknowledge(later),
+            LaterAuthority::Acknowledge(Box::new(later)),
         )?);
         original.authenticate_refresh(&pair.refresh, AUDIENCE)?;
         original.verify_bearer(&pair.access, AUDIENCE, &custody()?)?;

@@ -120,7 +120,9 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
         let work = session.inner.core.review_work();
         self.validate(reviewed, &work)?;
         if reviewed.up_to_date() {
-            return Err(Error::NoMergeContribution);
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::NoMergeContribution,
+            ));
         }
         let slots = input.into_slots()?;
         let action = session.bind_action(decl, subject, encode_column(&slots)?.as_bytes())?;
@@ -133,7 +135,7 @@ impl<P: WorthProgram> RefTransaction<'_, P> {
             |tx, view| -> Result<(), Error> {
                 if let Some(right) = decl.required_ability() {
                     if !tx.permits(right, subject)? {
-                        return Err(Error::ReleaseUnavailable);
+                        return Err(Error::release_unavailable());
                     }
                     tx.require(right, subject);
                 }
@@ -265,7 +267,9 @@ impl super::SessionCore {
         if decl.fresh_auth_policy().is_some()
             && !proof.is_some_and(|p| p.covers(worth_authz::GrantTarget::Entity(plan.subject)))
         {
-            return Err(Error::StepUpRequired(plan.subject));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::StepUpRequired(plan.subject),
+            ));
         }
         let run = ActionRun::admit(
             &self.core,

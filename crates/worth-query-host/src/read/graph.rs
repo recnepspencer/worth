@@ -90,7 +90,8 @@ impl<E> Walk<E> {
             // The walk entered only rows the view shows, so each discloses.
             steps.push((
                 distance,
-                rows.remove(&entity).ok_or(Error::NotFound(entity))?,
+                rows.remove(&entity)
+                    .ok_or(Error::not_found_entity(entity))?,
             ));
         }
         Ok(Self { steps, truncated })

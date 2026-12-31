@@ -20,7 +20,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     /// Makes `change` as the session's principal on [`MAIN`].
     fn change(&self, change: DelegatedChange) -> Result<(), Error> {
         self.inner.core.require_live(self.branch()?)?;
-        for _ in 0..crate::DEFAULT_RACE_RETRY_LIMIT {
+        for _ in 0..worth_relational::DEFAULT_RACE_RETRY_LIMIT {
             let mut tx = self.inner.core.open_tx(MAIN, self.reader())?;
             tx.govern(change)?;
             let outcome = self.inner.core.rel.commit(tx);
@@ -31,9 +31,11 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
             }
             return outcome.into_result().map(drop).map_err(Error::from);
         }
-        Err(Error::Contended {
-            attempts: crate::DEFAULT_RACE_RETRY_LIMIT,
-        })
+        Err(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Contended {
+                attempts: worth_relational::DEFAULT_RACE_RETRY_LIMIT,
+            },
+        ))
     }
 
     /// Installs `grant`, delegated from a live, delegable allow the

@@ -29,7 +29,8 @@ use crate::home::Pinned;
 use crate::home::{discloses_alike, DisclosureFingerprint, Mark};
 use crate::query::{self, Matcher, Paging, QueryPage, QueryPlan, Serves};
 use crate::session::{Point, SharedPage, Transition};
-use crate::{Error, Unknown};
+use crate::Error;
+use worth_query_runtime::Unknown;
 
 /// What the last evaluation did to the admitted rows.
 #[derive(Clone, Copy, Debug, Default)]
@@ -171,8 +172,8 @@ impl Admitted {
         let reading = Reading {
             matcher,
             order: Arc::new(matcher.decl.row_order()),
-            work: pinned.core.config.engine.worker_pool().issue_root_work(
-                pinned.core.config.execution.live_budget(),
+            work: pinned.core.engine_config().worker_pool().issue_root_work(
+                pinned.core.execution_profile().live_budget(),
                 CancellationSource::new().token(),
             ),
         };

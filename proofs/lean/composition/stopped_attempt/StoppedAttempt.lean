@@ -9,8 +9,8 @@ System guarantee
   crates/worth-relational/src/commit/settle.rs settle_unsealed never release a stopped or refused
   candidate. The seal is the environment boundary. The early-publication
   mutant drops its acceptance check.
-  crates/worth-query-host/tests/suite/keyed_outputs/reference_cancellation.rs::reference_stop_discards_private_claims_and_renewed_work_retries
-  crates/worth-query-host/tests/suite/keyed_outputs/cyclic_references.rs::a_caught_peer_read_remains_fatal
+  crates/worth-query-open/tests/suite/keyed_outputs/reference_cancellation.rs::reference_stop_discards_private_claims_and_renewed_work_retries
+  crates/worth-query-open/tests/suite/keyed_outputs/cyclic_references.rs::a_caught_peer_read_remains_fatal
   stop_is_absorbing: if a callback of a commit or preview was refused by the
   request's work, or could not read a row, the attempt answers that. No rule
   passes, no output is stored and nothing is published, for every way the
@@ -45,7 +45,7 @@ Modeled Rust paths
   do so for a producer. crates/worth-relational/src/derived/parts.rs gives a
   stopped output no encoding, and
   crates/worth-relational/src/commit/settle/materialize.rs ends the attempt.
-  crates/worth-query-host/src/home/recipe/call.rs::ends_request, Call::stopped
+  crates/worth-query-runtime/src/core/recipe/call.rs::ends_request, Call::stopped
   and Call::settled are ends, note and remembers for a demand, typed when its
   producer declares a refusal, and
   crates/worth-query-host/src/memo/answers/engine/run.rs saves only a clean one.
@@ -64,7 +64,7 @@ Assumptions
   payload policy that disclose what it settles: an author is visible when all
   of them are. crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::sees
   decides that, and
-  crates/worth-query-host/tests/suite/refusal_audience/redaction.rs::a_failed_price_is_told_only_to_a_reader_of_both_ends_and_the_price
+  crates/worth-query-open/tests/suite/refusal_audience/redaction.rs::a_failed_price_is_told_only_to_a_reader_of_both_ends_and_the_price
   drives it. Payloads remain opaque until Decode.
   A held or observed fault is one the reader may be told: always a stop of
   the request itself, and a storage fault only of an author it sees.
@@ -98,9 +98,9 @@ Rust witnesses:
   crates/worth-query-decl/tests/suite/producer_refusals.rs::disclosed_checks_replay_the_proved_vector
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
   crates/worth-home/tests/suite/lent_work.rs::handling_lent_work_replays_the_proved_vector
-  crates/worth-query-host/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector
-  crates/worth-query-host/tests/suite/memo_retirement/stopped_children/nested_refusals.rs::a_childs_refusal_replays_the_proved_memo_vector
-  crates/worth-query-host/tests/suite/memo_retirement/stopped_children/nested_refusals.rs::competing_job_stops_keep_the_first
+  crates/worth-query-open/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector
+  crates/worth-query-open/tests/suite/memo_retirement/stopped_children/nested_refusals.rs::a_childs_refusal_replays_the_proved_memo_vector
+  crates/worth-query-open/tests/suite/memo_retirement/stopped_children/nested_refusals.rs::competing_job_stops_keep_the_first
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/charges.rs::a_cancelled_preview_settlement_replays_the_proved_vector
 -/
 namespace StoppedAttempt

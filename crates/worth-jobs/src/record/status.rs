@@ -1,6 +1,7 @@
 //! Where a job and any staged intake stand, and the identity of its asking row.
+use worth_id::Domain;
 use worth_query_decl::{Derivation, EntityId, Value, WorthBinaryValue};
-use worth_query_host::{BranchId, CommitId, Domain};
+use worth_query_host::{BranchId, CommitId};
 
 use crate::{Error, WorthJob};
 
@@ -12,7 +13,7 @@ pub struct JobId([u8; 32]);
 
 impl JobId {
     pub(crate) fn for_row<J: WorthJob>(branch: BranchId, row: EntityId) -> Self {
-        let (branch, destination, operation, row) = worth_query_host::job_identity(
+        let (branch, destination, operation, row) = worth_query_ops::job_identity(
             branch.get(),
             J::DESTINATION,
             J::OPERATION,

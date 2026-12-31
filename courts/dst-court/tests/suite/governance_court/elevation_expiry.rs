@@ -9,13 +9,16 @@
 use crate::suite::{governed_home::Tally, one_job};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::BreakGlassReason;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Acted, BreakGlassReason, BreakGlassRequest, DisclosedEntity, Error, Folded, Frame, GrantTarget,
-    Home, Live, Pace, PinnedSnapshot, RamDisk, Run, Session, SnapshotRead, MAIN,
+    Acted, DisclosedEntity, Error, Folded, Frame, GrantTarget, Home, Live, Pace, PinnedSnapshot,
+    Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::RamDisk;
+use worth_query_ops::BreakGlassRequest;
 
 use super::super::governed_home::{
     self, administrator, allow, enter, Edit, Gov, Item, Items, Seen, SetClock, OPEN, START,
@@ -99,7 +102,7 @@ impl Elevated {
         }
     }
 
-    pub fn elevate(&self) -> worth_query_host::Elevation {
+    pub fn elevate(&self) -> worth_query_ops::Elevation {
         let request = BreakGlassRequest {
             principal: self.reader,
             branch: MAIN,
@@ -109,7 +112,7 @@ impl Elevated {
             ttl: self.ttl,
             reason: BreakGlassReason::new("pager: cost audit").expect("a reason"),
         };
-        (self.home.governance())
+        (worth_query_ops::OpsHome::new(&self.home).governance())
             .activate_break_glass(&request)
             .expect("breaks glass")
     }

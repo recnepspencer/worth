@@ -2,8 +2,10 @@
 //! branch undo, checkout or fork), written by dispatch, service attempts and admission.
 use std::time::Duration;
 
+use worth_id::Domain;
 use worth_query_decl::{Derivation, EntityId, InlineBytes, PurposeId, ScopeKey, Timestamp};
-use worth_query_host::{BranchId, CommitId, Domain, EffectQuestion, GrantTarget};
+use worth_query_host::{BranchId, CommitId, GrantTarget};
+use worth_query_ops::EffectQuestion;
 
 use crate::{Error, JobAuthority, WorthJob};
 
@@ -205,14 +207,14 @@ impl RunState for JobRun {
     /// Refuses unless `attempt` holds the job's live, unfenced lease.
     fn require_live(&self, attempt: &Attempt) -> Result<(), Error> {
         self.validate_state()?;
-        if worth_query_host::job_admission(
+        if worth_query_ops::job_admission(
             false,
             true,
             true,
             true,
             !self.cancelling() && !self.is_ended(),
             true,
-        ) == worth_query_host::JobDecision::JobEnded
+        ) == worth_query_ops::JobDecision::JobEnded
         {
             return Err(Error::JobEnded);
         }

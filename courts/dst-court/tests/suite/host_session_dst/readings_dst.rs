@@ -4,14 +4,14 @@ use super::program::Seen;
 use super::{observe, run, run_matrix, Op, Plan, World};
 use crate::suite::one_job;
 use dst_court::{Matrix, Rng};
-use worth_query_host::Clock;
+use worth_query_open::Clock;
 
 #[test]
 fn readings_dst() {
     run_matrix(&Matrix::new("readings_dst", 8, 64), |seed, steps, trace| {
         let limit = usize::try_from(seed % 4 + 1).expect("small budget");
         let budget =
-            worth_query_host::MemoBudget::entries(limit.try_into().expect("nonzero limit"));
+            worth_query_open::MemoBudget::entries(limit.try_into().expect("nonzero limit"));
         let mut worlds = vec![World::with_budget(budget), World::with_budget(budget)];
         let mut plan = Plan::default();
         let mut rng = Rng::new(seed);
@@ -26,7 +26,9 @@ fn readings_dst() {
             let answers = run(&mut worlds, &plan, &op);
             plan.absorb(&op, &answers, now);
             for (twin, world) in worlds.iter().enumerate() {
-                let stats = world.home.diagnostics().reading_stats();
+                let stats = worth_query_ops::OpsHome::new(&world.home)
+                    .diagnostics()
+                    .reading_stats();
                 assert!(
                     stats.nodes <= limit && stats.staged == 0,
                     "seed {seed}, step {step}: {stats:?}"

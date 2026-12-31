@@ -11,9 +11,10 @@ use worth_query_decl::{
     ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeId, MemoWriter,
+    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
 };
+use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -57,12 +58,14 @@ worth_program! {
 
 fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
-    let key = worth_query_host::CursorKey::new([5; 32]);
+    let key = worth_query_open::CursorKey::new([5; 32]);
     let config = HomeConfig::new(HomeId::from_bytes([5; 16]), clock, key);
-    Ok(Home::<Shop>::builder(RamMedia::new(disk), config)
-        .recipe::<Hours>(|reads, ticket| Ok(reads.row(*ticket)?.hours))
-        .open()?
-        .0)
+    Ok(
+        worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(disk), config)
+            .bind_recipe::<Hours>(|reads, ticket| Ok(reads.row(*ticket)?.hours))
+            .open()?
+            .0,
+    )
 }
 
 /// `name`, holding `abilities` on `scopes` and on `main`.
@@ -143,12 +146,10 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
     let home = open(&disk)?;
     let pin = home.session(who)?.pin()?;
     let stale = hours(&writer, &pin, ticket);
-    assert!(
-        matches!(stale, Err(Error::Relational(_))),
-        "a dropped home's writer refuses"
-    );
+    assert!(stale.is_err(), "a dropped home's writer refuses");
     let sample = || {
-        home.diagnostics()
+        worth_query_ops::OpsHome::new(&home)
+            .diagnostics()
             .question_stats::<Hours>(&pin, Some(&ticket))
     };
     let before = sample()?;

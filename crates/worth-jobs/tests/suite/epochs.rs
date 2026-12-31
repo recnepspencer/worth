@@ -5,9 +5,10 @@
 use std::time::Duration;
 
 use worth_jobs::{Error, JobHost, JobStatus, SignedJobLease};
-use worth_query_host::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPosture, HomeId, Probe, RamDisk,
-    RamMedia, ReconcileOutcome,
+use worth_query_host::HomeId;
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPosture, Probe, ReconcileOutcome,
 };
 
 use super::output_families::Solve;
@@ -82,11 +83,12 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
         JobStatus::DeadLettered { effect_id: effect }
     );
     assert_eq!(
-        w.home.effect(effect)?.disposition(),
-        worth_query_host::EffectDisposition::SendsExhausted
+        worth_query_ops::OpsHome::new(&w.home)
+            .effect(effect)?
+            .disposition(),
+        worth_query_ops::EffectDisposition::SendsExhausted
     );
-    assert!(w
-        .home
+    assert!(worth_query_ops::OpsHome::new(&w.home)
         .dead_letters(None, 16)?
         .iter()
         .any(|row| row.id() == effect));
@@ -103,10 +105,10 @@ fn a_lease_issued_before_a_crash_is_refused_after_reopen() -> Test {
     let job = w.request(1, w.workload())?;
     worker.drain_due()?;
     let before = leases.try_recv()?;
-    let epoch = w.home.recovery_epoch();
+    let epoch = worth_query_ops::OpsHome::new(&w.home).recovery_epoch();
     drop(worker);
     let w = w.crash_and_reopen()?;
-    assert!(w.home.recovery_epoch() > epoch);
+    assert!(worth_query_ops::OpsHome::new(&w.home).recovery_epoch() > epoch);
     assert!(matches!(
         w.jobs.verify(&before.lease),
         Err(Error::LeaseRefused)
@@ -116,7 +118,10 @@ fn a_lease_issued_before_a_crash_is_refused_after_reopen() -> Test {
     w.pump_to_retry(&mut worker, job, LEASE + Duration::from_secs(62))?;
     let after = leases.try_recv()?;
     let token = w.jobs.verify(&after.lease)?;
-    assert_eq!(token.recovery_epoch(), w.home.recovery_epoch());
+    assert_eq!(
+        token.recovery_epoch(),
+        worth_query_ops::OpsHome::new(&w.home).recovery_epoch()
+    );
     w.jobs.complete::<Render>(token, &OUT)?;
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,
@@ -133,18 +138,22 @@ fn a_fork_dispatches_nothing_and_neither_home_admits_the_others_lease() -> Test 
     worker.drain_due()?;
     let production = leases.try_recv()?;
     let job = w.request(2, w.workload())?;
-    let (fork, _) = w.home.environment_fork(
+    let (fork, _) = worth_query_ops::OpsHome::new(&w.home).environment_fork(
         RamMedia::new(&RamDisk::new()),
         config(HomeId::from_bytes([43; 16]), &w.clock),
     )?;
-    assert_eq!(fork.effect_posture()?, EffectPosture::Inert);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&fork).effect_posture()?,
+        EffectPosture::Inert
+    );
     // The fork's operator holds the same key and serves the same jobs.
     let forked = JobHost::open(fork.clone(), w.custody.signer()?)?;
     let (sent, fork_leases) = std::sync::mpsc::channel();
     let mut fork_worker = forked
-        .serve::<Render>(fork.worker(), move |leased| {
-            sent.send(leased).map_err(|_| Error::InvalidConfig)
-        })?
+        .serve::<Render>(
+            worth_query_ops::HomeWorkerBuilder::new(&fork),
+            move |leased| sent.send(leased).map_err(|_| Error::InvalidConfig),
+        )?
         .build()?;
     fork_worker.drain_due()?;
     assert!(
@@ -190,8 +199,14 @@ fn a_lease_not_signed_by_this_host_is_refused_alike() -> Test {
     // Another key, for the same home id at the same epoch, is refused too.
     let other = World::new()?;
     assert_eq!(
-        (other.home.home_id(), other.home.recovery_epoch()),
-        (w.home.home_id(), w.home.recovery_epoch())
+        (
+            other.home.home_id(),
+            worth_query_ops::OpsHome::new(&other.home).recovery_epoch()
+        ),
+        (
+            w.home.home_id(),
+            worth_query_ops::OpsHome::new(&w.home).recovery_epoch()
+        )
     );
     assert!(matches!(
         other.jobs.verify(&genuine),
@@ -294,12 +309,15 @@ fn a_dispatch_settled_while_its_admission_is_drafted_lands_nothing() -> Test {
         || w.jobs.complete::<Render>(token, &OUT),
         || {
             w.advance(Duration::from_secs(1))?;
-            w.home.drive_effects(&Confirms, 1)?;
+            worth_query_ops::OpsHome::new(&w.home).drive_effects(&Confirms, 1)?;
             Ok(())
         },
     )?;
     assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
-    assert!(w.home.effect(effect)?.state().is_terminal());
+    assert!(worth_query_ops::OpsHome::new(&w.home)
+        .effect(effect)?
+        .state()
+        .is_terminal());
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,

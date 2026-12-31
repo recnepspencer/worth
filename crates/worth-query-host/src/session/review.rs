@@ -260,9 +260,8 @@ impl<P: WorthProgram> MergeReview<P> {
         // A fork decision also depends on current access to the original
         // source. Judge all contributing branches at one release boundary.
         let earlier = match earlier_source {
-            Some(branch) => {
-                crate::Unknown::Branch.absent(into.answer_on(branch).map_err(Error::from))?
-            }
+            Some(branch) => worth_query_runtime::Unknown::Branch
+                .absent(into.answer_on(branch).map_err(Error::from))?,
             None => None,
         };
         let fence: &[&ReadView] = match &earlier {

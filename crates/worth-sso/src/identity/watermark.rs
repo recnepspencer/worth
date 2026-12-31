@@ -19,8 +19,9 @@ use crate::{
 use std::time::Duration;
 use worth_net::{ProjectionStream, WorthNetServer};
 use worth_query_decl::{InlineBytes, ScopeKey, Timestamp, Writes};
-use worth_query_host::{
-    Draft, DriverOutcome, HomeWorker, MissedTicks, ReconcileOutcome, RecordKey, Temporal, TickSpan,
+use worth_query_host::{Draft, RecordKey, TickSpan};
+use worth_query_ops::{
+    DriverOutcome, HomeWorker, HomeWorkerBuilder, MissedTicks, ReconcileOutcome, Temporal,
 };
 
 /// Every publish, heartbeats included, adds one; a restore re-applies the
@@ -217,9 +218,7 @@ where
 }
 
 fn host_err(error: Error) -> worth_query_host::Error {
-    worth_query_host::Error::EffectHandler {
-        reason: error.to_string().into_boxed_str(),
-    }
+    worth_query_host::Error::effect_handler(error.to_string())
 }
 
 impl IdentityHome {
@@ -254,10 +253,7 @@ impl IdentityHome {
         let unsealed = self.0.unsealed.clone();
         let for_effect = self.clone();
         let for_probe = self.clone();
-        let worker = self
-            .0
-            .home
-            .worker()
+        let worker = HomeWorkerBuilder::new(&self.0.home)
             .on_schedule::<PublishWatermark>(move |w, _| {
                 let now = w.now()?;
                 publish_in(w, &unsealed, now).map_err(host_err)?;

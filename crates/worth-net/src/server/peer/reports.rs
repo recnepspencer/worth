@@ -5,21 +5,18 @@ use crate::{
     Error, WorthFrame,
 };
 use worth_http::WorthProgram;
-use worth_query_host::{Error as HostError, RefusalKind, ReportConnection, Session};
+use worth_query_host::{Error as HostError, RefusalKind, Session};
+use worth_query_ops::ReportConnection;
 
 // Only the local server sees these errors. A failed command closes the
 // connection without sending a receipt or exposing host diagnostics.
 fn refusal(error: HostError) -> Error {
-    if matches!(error, HostError::ObservationCapacity) {
-        Error::Busy
-    } else if matches!(error, HostError::ObservationUnavailable)
-        || error.spec().kind == RefusalKind::Authz
-    {
-        Error::Unauthorized
-    } else if matches!(error, HostError::InvalidReport | HostError::Declaration(_)) {
-        Error::Invalid
-    } else {
-        Error::Host(error)
+    match error.code() {
+        "HOST_OBSERVATION_CAPACITY" => Error::Busy,
+        "HOST_OBSERVATION_UNAVAILABLE" => Error::Unauthorized,
+        "HOST_INVALID_REPORT" | "HOST_DECLARATION" => Error::Invalid,
+        _ if error.spec().kind == RefusalKind::Authz => Error::Unauthorized,
+        _ => Error::Host(error),
     }
 }
 

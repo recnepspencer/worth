@@ -3,9 +3,12 @@
 use std::sync::Arc;
 use worth_query_decl::{Ability, BoundedString, Principal, Rights, Timestamp};
 use worth_query_host::{
-    Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer, FreshAuthRequest,
-    FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, OpenReport,
-    RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side,
+    SnapshotRead, MAIN,
+};
+use worth_query_open::{
+    AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
+    HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia,
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
@@ -123,11 +126,11 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     let source = branches.create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     quantity(&actor, MAIN, 1, 4)?;
-    home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&home).checkpoint()?;
     let before = branches.list("")?;
     let head = actor.pin()?.commit();
-    let writes = home.media_counters().writes;
-    let memo = home.memo_stats()?;
+    let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
+    let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
     let review = branches.review(source)?;
     let mut res = review.clone();
     let [conflict] = review.field_conflicts() else {
@@ -150,8 +153,11 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     assert_eq!(summary, (7, 70, 2));
     assert_eq!(actor.pin()?.row(line_ref(1, 1))?.quantity, 4);
     assert_eq!(branches.list("")?, before);
-    assert_eq!(home.memo_stats()?, memo);
-    assert_eq!(home.media_counters().writes, writes);
+    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        writes
+    );
     drop((actor, home));
     disk.crash();
     let (home, report) = open(&disk)?;

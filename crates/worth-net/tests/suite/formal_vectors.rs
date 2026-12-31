@@ -84,6 +84,6 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
     })?;
     observation(72, "revoke", 0, 0, "ok", (0, 0))?;
     assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }

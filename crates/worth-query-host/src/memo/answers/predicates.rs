@@ -195,7 +195,9 @@ impl super::ConfinedCore<'_> {
             let layout = lowered.layout(index.table())?;
             let keys = index
                 .membership_columns()
-                .ok_or(Error::Undeclared { name })?
+                .ok_or(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Undeclared { name },
+                ))?
                 .into_iter()
                 .map(|i| layout.aspect_of(i))
                 .collect::<Result<_, _>>()?;
@@ -319,9 +321,12 @@ impl super::ConfinedCore<'_> {
             let index = pinned.core.lowered.index(name)?;
             let layout = pinned.core.lowered.layout(index.table())?;
             layout.admit_row_type::<I::On>()?;
-            let fields = index
-                .membership_columns()
-                .ok_or(Error::Undeclared { name })?;
+            let fields =
+                index
+                    .membership_columns()
+                    .ok_or(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::Undeclared { name },
+                    ))?;
             self.admit_fields(layout.name(), &fields)?;
             let keys = fields
                 .iter()

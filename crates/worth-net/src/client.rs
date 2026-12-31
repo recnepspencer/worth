@@ -43,7 +43,7 @@ impl<P> WorthNetClient<P> {
     }
     /// Follow on a fresh mutually authenticated connection. Drive step
     /// until the source closes or the operator chooses to disconnect.
-    pub fn follow(&mut self, replica: &worth_query_host::ReadReplica<P>) -> Result<(), Error> {
+    pub fn follow(&mut self, replica: &worth_query_ops::ReadReplica<P>) -> Result<(), Error> {
         if !matches!(self.role, ClientRole::Idle) || !self.outgoing.is_empty() {
             return Err(Error::Busy);
         }

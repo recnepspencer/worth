@@ -1,0 +1,309 @@
+//! A frame's members are ranked by position. Each member's layout emits
+//! the studs its plan lists and may host on one stud by id. The host is
+//! the member's footprint: it names an emitted row, which scheduling
+//! resolves to the member that currently publishes it.
+//!
+//! A plan lists `key:length=occurrence` entries. The occurrence births or
+//! restores the stud's name, so one stud can leave a member and land on
+//! another. `key:length<parent#side` splits a stud of the same plan,
+//! `key:length<a+b` merges, `key:length<<keeper+absorbed` keeps the
+//! keeper's name and `key:length!` retires.
+mod hand_downs;
+mod lineage;
+mod partitions;
+mod refined;
+mod reopen;
+mod transitions;
+
+use super::fixture::{config, principal, OWNER};
+use crate::suite::fixture::PlanKey;
+use worth_id::EntityId;
+use worth_query_decl::{
+    lowering::Emits, worth_program, Action, BoundedString, BranchAuthorization, Declares, Entity,
+    EntityRef, Footprint, NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthEntity,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthProgram,
+    WorthQuery,
+};
+use worth_query_host::{Acted, Committed, Error, Home, Run, Session, SnapshotRead};
+use worth_query_open::{
+    ExecutionRequestPolicy, HomeBuilder, NamePlan, ProducerStop, RamDisk, RamMedia, RowSet,
+    Unproduced,
+};
+
+#[derive(WorthEntity)]
+#[worth(name = "framing.frame")]
+pub struct Frame {
+    pub revision: u64,
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "framing.member", disclosed_with = Frame)]
+pub struct Member {
+    pub frame: EntityRef<Frame>,
+    pub position: u64,
+    pub plan: BoundedString<128>,
+    #[worth(weak_ref = "host may disappear during regeneration")]
+    pub host: Option<EntityRef<Stud>>,
+    #[worth(weak_ref = "prior member may be removed")]
+    pub after: Option<EntityRef<Member>>,
+    pub bias: u64,
+    /// A blind member names its host but never reads it.
+    pub blind: bool,
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "framing.stud", disclosed_with = Frame, via=frame, local_key=PlanKey)]
+pub struct Stud {
+    pub frame: EntityRef<Frame>,
+    pub key: BoundedString<16>,
+    pub length: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
+#[worth(name = "framing.roles")]
+#[repr(u16)]
+pub enum Role {
+    Side = 1,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
+#[worth(name = "framing.side", role = Role)]
+pub struct Side {
+    pub index: u64,
+}
+
+#[derive(WorthNamingScheme)]
+#[worth(name = "framing.stud_names", entity = Stud, role = Role, split(Side = Side))]
+pub struct StudNames;
+
+#[derive(WorthQuery)]
+#[worth(name = "framing.studs", from = Stud, public, order_by(length))]
+pub struct Studs;
+
+#[derive(WorthProducer)]
+#[worth(names(StudNames), name = "framing.layout", subject = Member, output = u64, emits(Stud), uses_earlier(Layout), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, BLIND, HOST, PLAN}, Stud::LENGTH))]
+pub struct Layout;
+
+/// Reads only names, a stage after every stud settles.
+#[derive(WorthProducer)]
+#[worth(names(StudNames), name = "framing.trace", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::{HOST, BIAS}, Stud::LENGTH))]
+pub struct Trace;
+
+#[derive(WorthAction)]
+#[worth(name = "framing.build", writes(Frame, Member))]
+pub struct Build {}
+
+worth_program! {
+    pub struct Framing;
+    name: "framing.core",
+    entities: [Frame, Member, Stud],
+    actions: [Build],
+    producers: [Layout, Trace],
+    queries: [Studs],
+    naming: [StudNames],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// A program that lays out frames, with or without other declarations.
+pub(super) trait Framed:
+    WorthProgram
+    + Declares<Entity, Frame>
+    + Declares<Entity, Member>
+    + Declares<Entity, Stud>
+    + Declares<Action, Build>
+    + Declares<Producer, Layout>
+    + Declares<Producer, Trace>
+    + Declares<Query, Studs>
+{
+}
+
+impl<P> Framed for P where
+    P: WorthProgram
+        + Declares<Entity, Frame>
+        + Declares<Entity, Member>
+        + Declares<Entity, Stud>
+        + Declares<Action, Build>
+        + Declares<Producer, Layout>
+        + Declares<Producer, Trace>
+        + Declares<Query, Studs>
+{
+}
+
+pub(super) fn text<const N: usize>(value: &str) -> BoundedString<N> {
+    BoundedString::new(value).unwrap()
+}
+
+/// Emit `plan` for a member of `frame`.
+pub(super) fn lay<W>(rows: &mut RowSet<W>, plan: &str) -> Result<(), ProducerStop>
+where
+    W: WorthProducer + Emits<Stud>,
+{
+    for entry in plan.split_whitespace() {
+        let at = entry.find(['=', '<', '!']).unwrap_or(entry.len());
+        let (stud, origin) = entry.split_at(at);
+        let (key, length) = stud.split_once(':').unwrap();
+        let row = NewStud {
+            key: text(key),
+            length: length.parse().unwrap(),
+        };
+        let slot = rows.put(PlanKey::word(key), row)?;
+        let name = if let Some(occurrence) = origin.strip_prefix('=') {
+            NamePlan::birth::<StudNames>(&PlanKey::word(occurrence))
+        } else if let Some(parents) = origin.strip_prefix("<<") {
+            let (keeper, absorbed) = parents.split_once('+').unwrap();
+            NamePlan::merge_keeping(PlanKey::word(keeper), &[PlanKey::word(absorbed)])
+        } else if let Some((parent, side)) =
+            origin.strip_prefix('<').and_then(|o| o.split_once('#'))
+        {
+            let side = Side {
+                index: side.parse().unwrap(),
+            };
+            NamePlan::split::<StudNames, _>(PlanKey::word(parent), Role::Side, side)
+        } else if let Some(parents) = origin.strip_prefix('<') {
+            let parents: Vec<_> = parents.split('+').map(PlanKey::word).collect();
+            NamePlan::merge(&parents)
+        } else if origin == "!" {
+            NamePlan::retire()
+        } else {
+            continue;
+        };
+        rows.name(slot, name)?;
+    }
+    Ok(())
+}
+
+/// A member's output: its bias, the hosted stud's length while it stands,
+/// and the output of the member it follows.
+pub(super) fn layout(
+    r: &mut worth_query_open::ProducerReads<'_, Layout>,
+    id: EntityRef<Member>,
+    rows: &mut RowSet<Layout>,
+) -> Result<u64, Unproduced<NoRefusal>> {
+    lay(rows, r.read_field(id, Member::PLAN)?.as_str())?;
+    let mut total = r.read_field(id, Member::BIAS)?;
+    if let Some(host) = r.read_field(id, Member::HOST)?
+        && !r.read_field(id, Member::BLIND)?
+        && r.exists(host)?
+    {
+        total += r.read_field(host, Stud::LENGTH)?;
+    }
+    if let Some(after) = r.read_field(id, Member::AFTER)? {
+        total += r.earlier().output::<Layout>(after)?.unwrap_or_default();
+    }
+    Ok(total)
+}
+
+/// A home whose members name their host as their footprint.
+pub(super) fn builder(disk: &RamDisk) -> HomeBuilder<Framing> {
+    builder_of(disk)
+}
+
+/// As [`builder`], for any program that lays out frames.
+pub(super) fn builder_of<P: Framed>(disk: &RamDisk) -> HomeBuilder<P> {
+    let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
+    worth_query_open::HomeBuilder::<P>::new(RamMedia::new(disk), config().workers(policy))
+        .bind_footprint(Member::HOST, 1, |host: Option<EntityRef<Stud>>| {
+            Footprint::Keys(Vec::new()).referencing(host.map(|stud| stud.id()))
+        })
+}
+
+pub(super) fn open(disk: &RamDisk) -> Home<Framing> {
+    let home = builder(disk).bind_row_producer::<Layout>(layout);
+    home.bind_producer::<Trace>(|_, _| Ok(0)).open().unwrap().0
+}
+
+pub(super) struct World<P: Framed = Framing> {
+    pub(super) home: Home<P>,
+    pub(super) s: Session<P>,
+    pub(super) frame: EntityRef<Frame>,
+    pub(super) members: Vec<EntityRef<Member>>,
+}
+
+/// One frame with a member at each position, laying out `plans`.
+pub(super) fn setup(disk: &RamDisk, plans: &[&str]) -> World {
+    setup_in(open(disk), plans)
+}
+
+pub(super) fn setup_in<P: Framed>(home: Home<P>, plans: &[&str]) -> World<P> {
+    let who = principal(&home, "framer", OWNER);
+    let s = home.session(who).unwrap();
+    let ((frame, members), _) = s
+        .act(Run::fresh(who, Build {}), |d, _| {
+            let frame = d.insert(Frame { revision: 0 })?;
+            let mut members = Vec::new();
+            for (position, plan) in (0..).zip(plans) {
+                members.push(d.insert(member(frame, position, plan))?);
+            }
+            Ok((frame, members))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    World {
+        home,
+        s,
+        frame,
+        members,
+    }
+}
+
+pub(super) fn member(frame: EntityRef<Frame>, position: u64, plan: &str) -> Member {
+    Member {
+        frame,
+        position,
+        plan: text(plan),
+        host: None,
+        after: None,
+        bias: 0,
+        blind: false,
+    }
+}
+
+/// An edit of one member.
+pub(super) enum Edit<'a> {
+    Plan(&'a str),
+    Host(Option<EntityRef<Stud>>),
+    Bias(u64),
+    Blind(bool),
+}
+
+impl<P: Framed> World<P> {
+    /// Apply `edits` in one commit.
+    pub(super) fn edit(&self, edits: &[(usize, Edit<'_>)]) -> Result<Committed, Error> {
+        self.s
+            .act(Run::fresh(self.s.principal(), Build {}), |d, _| {
+                for (at, edit) in edits {
+                    let id = self.members[*at];
+                    match edit {
+                        Edit::Plan(plan) => d.set(id, Member::PLAN, text(plan))?,
+                        Edit::Host(host) => d.set(id, Member::HOST, *host)?,
+                        Edit::Bias(bias) => d.set(id, Member::BIAS, *bias)?,
+                        Edit::Blind(blind) => d.set(id, Member::BLIND, *blind)?,
+                    }
+                }
+                Ok(())
+            })
+            .and_then(Acted::executed)
+            .map(|(_, receipt)| receipt)
+    }
+
+    /// The live stud keyed `key`.
+    pub(super) fn stud(&self, key: &str) -> EntityRef<Stud> {
+        let pin = self.s.pin().unwrap();
+        let page = pin.query(Studs).unwrap();
+        let mut ids = page.rows().iter().map(|r| r.id().unwrap());
+        ids.find(|&id| pin.row(id).unwrap().key.as_str() == key)
+            .unwrap()
+    }
+
+    pub(super) fn output(&self, at: usize) -> u64 {
+        let pin = self.s.pin().unwrap();
+        pin.output::<Layout>(self.members[at]).unwrap().unwrap()
+    }
+
+    pub(super) fn live(&self) -> Vec<EntityId> {
+        let pin = self.s.pin().unwrap();
+        let page = pin.query(Studs).unwrap();
+        page.rows().iter().map(|r| r.id().unwrap().id()).collect()
+    }
+}
+mod causes;

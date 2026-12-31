@@ -15,7 +15,7 @@ Its reads are those of a pinned snapshot:
 ```
 # use worth_query_decl::*;
 # use worth_query_decl::EntityId;
-# use worth_query_host::{Error, Home, JobContext, LeaseState, Session, SnapshotRead};
+# use worth_query_host::{Error, Home, JobContext, LeaseGrant, Session, SnapshotRead};
 # #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthRecipe)]
 # #[worth(name = "tag.count", question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
@@ -37,7 +37,7 @@ fn persisted(home: &Home<Tags>, job: &JobContext<'_, Tags>, tag: EntityRef<Tag>)
     let Answer::Answered(value) = home.memo_writer().persist_answer::<Count>(job, &tag)?;
     Ok(value)
 }
-fn leased(session: &Session<Tags>, subject: EntityId) -> Result<Option<LeaseState>, Error> {
+fn leased(session: &Session<Tags>, subject: EntityId) -> Result<Option<LeaseGrant>, Error> {
     session.pin()?.lease(subject)
 }
 ```

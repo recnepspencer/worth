@@ -9,9 +9,8 @@ use worth_http::{
     WorthFrame, WorthHttpRouter, WorthHttpServer,
 };
 use worth_query_decl::{Ability, EntityId, Rights, ScopeKey};
-use worth_query_host::{
-    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, Pace, RamDisk, RamMedia, Run, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, Pace, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::*;
 
 const SCOPE: ScopeKey = ScopeKey::DEFAULT;
@@ -75,7 +74,9 @@ impl World {
             idp.clock.clone(),
             CursorKey::new([3; 32]),
         );
-        let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         let clerk = member(&home, &subject(CLERK).principal_key(), CLERK)?;
         member(&home, &subject(TELLER).principal_key(), TELLER)?;
         let account = home

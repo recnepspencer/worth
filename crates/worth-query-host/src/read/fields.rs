@@ -15,21 +15,14 @@ use crate::disclose::{disclose_scan, projected, DisclosedEntity};
 use crate::Error;
 use worth_query_settle::FieldSlot;
 
-impl<P> PinnedSnapshot<P> {
-    /// How many field aspects reads through this snapshot (and its clones)
-    /// have disclosed: a projection charges exactly the fields it names.
-    #[inline]
-    pub fn aspects_read(&self) -> Result<u64, Error> {
-        self.inner.aspects_read()
-    }
-}
+impl<P> PinnedSnapshot<P> {}
 
 impl crate::read::PinnedCore {
     pub(super) fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
         self.project_many::<M>(&[id])?
             .pop()
             .map(|(_, value)| value)
-            .ok_or(Error::NotFound(id.id()))
+            .ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(super) fn project_many<M: WorthProjection>(
@@ -79,7 +72,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn aspects_read(&self) -> Result<u64, Error> {
+    pub(crate) fn aspects_read(&self) -> Result<u64, Error> {
         Ok(self.pinned()?.view()?.aspects_read())
     }
 

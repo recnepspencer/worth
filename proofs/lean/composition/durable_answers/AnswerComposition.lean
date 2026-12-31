@@ -12,8 +12,8 @@ The committed world at the original asking write is fixed. Posture, recipe
 identity, deadline acquisition, child settlement and page recovery are external.
 Mutants lose the selected cell, project the wrong parent, or erase absence.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/answer_line/history_evidence.rs::persisted_lines_match_the_lean_vector
-  crates/worth-query-host/tests/suite/footprint_memo/discovered/relationships.rs::selected_fields_and_empty_regions_follow_the_proved_vector
+  crates/worth-query-open/tests/suite/answer_line/history_evidence.rs::persisted_lines_match_the_lean_vector
+  crates/worth-query-open/tests/suite/footprint_memo/discovered/relationships.rs::selected_fields_and_empty_regions_follow_the_proved_vector
 -/
 import AnswerLine
 import DynamicReads

@@ -13,7 +13,8 @@ use worth_jobs::{
     RejectReason, StagingPolicy, WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
 use worth_query_decl::{Ability, EntityId, Rights};
-use worth_query_host::{BranchId, Draft, Grant, GrantTarget, HomeWorker, SnapshotRead, MAIN};
+use worth_query_host::{BranchId, Draft, Grant, GrantTarget, SnapshotRead, MAIN};
+use worth_query_ops::HomeWorker;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::webhook_world::{
@@ -146,7 +147,10 @@ impl Desk {
     }
 
     fn worker(&self) -> Test<HomeWorker<'static, Shop>> {
-        Ok(self.mount.serve(self.w.home.worker()).build()?)
+        Ok(self
+            .mount
+            .serve(worth_query_ops::HomeWorkerBuilder::new(&self.w.home))
+            .build()?)
     }
 
     /// Runs `worker` through its wakes until `done` holds, or an hour.

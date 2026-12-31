@@ -1,0 +1,174 @@
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:15:19
+   |
+15 |     let _ = draft.send_effect(effect);
+   |                   ^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `worth_query_ops::OpsDraftExt::send_effect`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/mod.rs
+   |
+   |     fn send_effect(&mut self, intent: EffectIntent) -> Result<(), Error>
+   |        ----------- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram;
+   |            ^^^^^^^^^^^^ required by this bound in `OpsDraftExt::send_effect`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:16:19
+   |
+16 |     let _ = draft.name_entity(id, "other.names", b"birth");
+   |                   ^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::name_entity`
+  --> $WORKSPACE/crates/worth-query-host/src/write/naming.rs
+   |
+   |     pub fn name_entity<E: WorthEntity>(
+   |            ----------- required by a bound in this associated function
+...
+   |         P: worth_query_decl::WorthProgram + Declares<Entity, E>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::naming::<impl Draft<'_, P, A>>::name_entity`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:17:19
+   |
+17 |     let _ = draft.rename(names);
+   |                   ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `worth_query_ops::OpsDraftExt::rename`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/mod.rs
+   |
+   |     fn rename(&mut self, batch: &NamingBatch<OfEntity>) -> Result<Vec<Vec<EntityName>>, Error>
+   |        ------ required by a bound in this associated function
+   |     where
+   |         P: WorthProgram;
+   |            ^^^^^^^^^^^^ required by this bound in `OpsDraftExt::rename`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: the method `spend_nonce` exists for struct `Draft<'_, Model, Edit>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:18:19
+   |
+18 |     let _ = draft.spend_nonce("app", b"nonce");
+   |                   ^^^^^^^^^^^ method cannot be called on `Draft<'_, Model, Edit>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:19:19
+   |
+19 |     let _ = draft.schedule::<Edit>(b"app", when);
+   |                   ^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `schedule`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/mod.rs
+   |
+   |     fn schedule<S: worth_query_decl::WorthAction<Basis = worth_query_decl::Latest>>(
+   |        -------- required by a bound in this associated function
+...
+   |         P: WorthProgram + Declares<worth_query_decl::Action, S>;
+   |            ^^^^^^^^^^^^ required by this bound in `OpsDraftExt::schedule`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:20:19
+   |
+20 |     let _ = draft.unschedule(b"app");
+   |                   ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `unschedule`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/mod.rs
+   |
+   |     fn unschedule(&mut self, name: &[u8]) -> Result<(), Error>
+   |        ---------- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram;
+   |            ^^^^^^^^^^^^ required by this bound in `OpsDraftExt::unschedule`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: the method `release_lease` exists for struct `Draft<'_, Model, Edit>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/part_draft_custody.rs:21:19
+   |
+21 |     let _ = draft.release_lease(draft.principal(), 1);
+   |                   ^^^^^^^^^^^^^ method cannot be called on `Draft<'_, Model, Edit>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^

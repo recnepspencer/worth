@@ -9,7 +9,6 @@ mod coverage;
 mod fields;
 mod graph;
 mod group;
-mod history;
 mod job;
 // The answer evaluator borrows private read state. Keep its code with the
 // memo store and its authority inside the read module.
@@ -35,11 +34,13 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub(crate) use answers::installed;
+pub(crate) use answers::{
+    capture_gesture, install_families, installed, question_stats, register_part_folds,
+};
 pub(crate) use answers::{column_of, inspect_answer, Asking};
 pub use answers::{
-    CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd, JobStanding,
-    JobTicket, MemoWriter, RetiredAnswer, Standing,
+    Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd, JobStanding, JobTicket,
+    MemoWriter, RetiredAnswer, Standing,
 };
 pub use graph::{NeighborBatch, Walk, WalkRelation};
 pub use job::JobContext;
@@ -233,14 +234,6 @@ impl<P> PinnedSnapshot<P> {
     pub fn disclosure_fingerprint(&self) -> Result<DisclosureFingerprint, Error> {
         self.inner.disclosure_fingerprint()
     }
-
-    /// How many rows reads through this snapshot disclosed to its
-    /// principal so far: rows it may not see never count, so the count
-    /// tells nothing about them.
-    #[inline]
-    pub fn rows_projected(&self) -> u64 {
-        self.inner.rows_projected()
-    }
 }
 
 impl crate::read::PinnedCore {
@@ -293,6 +286,11 @@ impl crate::read::PinnedCore {
         Self {
             pinned: Arc::new(Pinned::in_attempt(core.clone(), disclosed, reader)),
         }
+    }
+
+    pub(crate) fn pinned_arc(&self) -> Result<&Arc<Pinned>, Error> {
+        self.pinned.check_read()?;
+        Ok(&self.pinned)
     }
 
     pub(crate) fn pinned(&self) -> Result<&Pinned, Error> {
@@ -365,7 +363,7 @@ impl crate::read::PinnedCore {
         self.pinned()?.posture()
     }
 
-    pub(super) fn rows_projected(&self) -> u64 {
+    pub(crate) fn rows_projected(&self) -> u64 {
         self.pinned.rows_disclosed()
     }
 }

@@ -10,7 +10,8 @@ use worth_jobs::{
     WebhookAdmission, WebhookConfig, WebhookMount, WorthWebhook,
 };
 use worth_query_decl::PurposeId;
-use worth_query_host::{EffectState, GrantTarget};
+use worth_query_host::GrantTarget;
+use worth_query_ops::EffectState;
 
 use super::webhook_world::{
     paid, record, signed, Billing, InvoicePaid, RecordPayment, Shop, Test, World, BILLING, SECRET,
@@ -103,7 +104,7 @@ fn a_malformed_body_is_rejected_and_fails_its_admission_for_good() -> Test {
     let sent = signed(SECRET, "evt_bad", w.seconds()?, &body)?;
     let key = mount.receive(&sent, &body)?.key;
     let effects = &w.home;
-    let owed = effects.due_effects(8)?;
+    let owed = worth_query_ops::OpsHome::new(effects).due_effects(8)?;
     let admission = owed
         .iter()
         .find(|e| e.intent().destination == Billing::DESTINATION);
@@ -115,8 +116,15 @@ fn a_malformed_body_is_rejected_and_fails_its_admission_for_good() -> Test {
     assert_eq!(mount.status(key)?, rejected);
     assert_eq!(w.payments()?, []);
     // Its admission effect failed for good: it is never sent again.
-    assert_eq!(effects.effect(admission)?.state(), EffectState::Failed);
-    assert!(effects.due_effects(8)?.is_empty());
+    assert_eq!(
+        worth_query_ops::OpsHome::new(effects)
+            .effect(admission)?
+            .state(),
+        EffectState::Failed
+    );
+    assert!(worth_query_ops::OpsHome::new(effects)
+        .due_effects(8)?
+        .is_empty());
     assert_eq!(mount.admit(key)?, rejected);
     Ok(())
 }
@@ -177,7 +185,9 @@ fn a_stale_delivery_under_reconcile_is_superseded_then_handed_to_the_hook() -> T
     );
     assert!(matches!(missing, Err(worth_jobs::Error::InvalidConfig)));
     let mount = w.ingress.mount::<Mirror, _>(config, admission)?;
-    let mut worker = mount.serve(w.home.worker()).build()?;
+    let mut worker = mount
+        .serve(worth_query_ops::HomeWorkerBuilder::new(&w.home))
+        .build()?;
     for seq in [4, 2] {
         let body = paid(1, seq)?;
         mount.receive(

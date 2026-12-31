@@ -21,8 +21,8 @@ use super::fold::{Bucket, Fold};
 use super::page::{advance, Held, State};
 use super::{Aggregate, Foldable, Frame, Live};
 use crate::home::Core;
-use crate::kernel::{admit_page, PageAdmission};
 use crate::Error;
+use worth_query_runtime::{admit_page, PageAdmission};
 
 /// A live query folded per value of a key of type `K`
 /// ([`Live::group_by`]).

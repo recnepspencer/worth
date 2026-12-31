@@ -14,12 +14,7 @@ use worth_query_decl::{
 use worth_relational::{ActionPlan, CaseReview};
 use worth_value::Value;
 
-/// A case row bound to the producing call with all its ordered references.
-/// Only the confined reader for this evaluation can issue the output.
-pub struct CaseOutput<'read, C> {
-    row: C,
-    read: std::marker::PhantomData<&'read ()>,
-}
+use worth_query_runtime::CaseOutput;
 
 impl<'read, P, W> Confined<'read, P, W> {
     /// Seal the typed projection for this call. The derived field declarations
@@ -30,7 +25,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
     ///     WorthAction, WorthApprovalCase, WorthEntity,
     /// };
-    /// use worth_query_host::{Error, HomeBuilder};
+    /// use worth_query_host::{CaseOutput, Confined, Error};
     ///
     /// #[derive(WorthEntity)]
     /// #[worth(name = "shop.item")]
@@ -54,19 +49,17 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     name: "shop", entities: [Item], actions: [Sell],
     ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     /// }
-    /// fn install(builder: HomeBuilder<Shop>) -> HomeBuilder<Shop> {
-    ///     builder.approval_case::<Sell>(|reads, id, _| {
-    ///         let price = reads.field(EntityRef::new(id)?, Item::PRICE)?
-    ///             .present().ok_or(Error::NotFound(id))?;
-    ///         Ok(reads.case(Quote { price }))
-    ///     })
+    /// fn produce<'r>(
+    ///     reads: &Confined<'r, Shop, QuoteOf>,
+    ///     id: worth_query_decl::EntityId,
+    /// ) -> Result<CaseOutput<'r, Quote>, Error> {
+    ///     let price = reads.field(EntityRef::new(id)?, Item::PRICE)?
+    ///         .present().ok_or_else(|| Error::not_found_entity(id))?;
+    ///     Ok(reads.case(Quote { price }))
     /// }
     /// ```
     pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
-        CaseOutput {
-            row,
-            read: std::marker::PhantomData,
-        }
+        CaseOutput::from_confined(row)
     }
 }
 
@@ -94,7 +87,8 @@ fn current(
     row: EntityId,
     work: &Work,
 ) -> Result<super::answer::Inspected, Error> {
-    let found = super::answer::inspect(pinned, view, row, work)?.ok_or(Error::NotFound(row))?;
+    let found =
+        super::answer::inspect(pinned, view, row, work)?.ok_or(Error::not_found_entity(row))?;
     if !found.verdict.citable(found.asking.value.is_some()) {
         return Err(worth_relational::Error::StalePlan.into());
     }
@@ -134,7 +128,7 @@ impl<P> PinnedSnapshot<P> {
                     reads: &reads,
                 });
                 let case = produce(&confined, action.entity())?;
-                evaluated = Some(case.row.into_slots()?);
+                evaluated = Some(case.into_row().into_slots()?);
                 // The slots stay typed here. Nothing keeps this answer.
                 Ok(Value::Bool(true))
             };
@@ -161,11 +155,13 @@ impl<P> PinnedSnapshot<P> {
             };
             let layout = pinned.core.lowered.layout(row.table())?;
             if !reads.rows.contains(&layout.name()) {
-                return Err(Error::OutsideFootprint {
-                    reading: reads.recipe,
-                    row: layout.name(),
-                    reduction: None,
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::OutsideFootprint {
+                        reading: reads.recipe,
+                        row: layout.name(),
+                        reduction: None,
+                    },
+                ));
             }
             // A decoded or previously issued citation grants no standing.
             let found = current(pinned, view, *row, &work)?;

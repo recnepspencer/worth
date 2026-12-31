@@ -4,12 +4,12 @@
 use super::dependencies::{self, Compared};
 use super::persisted::{binding, Slot};
 use super::{Error, MemoDisclosure, Pinned};
-use crate::memo::stored::{self, Demand};
 use crate::read::causal::value_aspect;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use stored::Input;
 use worth_id::{EntityId, SchemaAspectId};
+use worth_query_runtime::StoredDemand as Demand;
+use worth_query_runtime::StoredInput as Input;
 use worth_relational::{MemoStanding, ReadView, RecordedRead, RecordedReads};
 
 impl super::ConfinedCore<'_> {
@@ -49,7 +49,8 @@ pub(in crate::read) fn read(
     // Published rows include the direct footprint. Its validation enforces
     // epoch equality wherever a disclosed diff is needed.
     let bound = disclosure.posture.bytes();
-    let standing = stored::standing_under(program, core.config.query.default_page_size);
+    let standing =
+        worth_query_runtime::stored_standing_under(program, core.query_policy().default_page_size);
     let mut edges = BTreeMap::<Cell, BTreeSet<(Cell, bool)>>::new();
     let visited = core.rel.visit_memos(
         (pinned.branch(), bound),
@@ -61,7 +62,7 @@ pub(in crate::read) fn read(
             Some(at)
         },
         |(id, index), from, tail| -> Result<_, Error> {
-            let Some(metadata) = stored::metadata(program, tail, None)? else {
+            let Some(metadata) = worth_query_runtime::stored_metadata(program, tail, None)? else {
                 return Ok(None);
             };
             if dependencies::unmoved(pinned, &disclosure, from, &metadata.reads)? == Compared::Moved

@@ -4,9 +4,10 @@ use worth_query_decl::{
 };
 
 use super::Session;
-use crate::home::{ObservedValue, ReportStatus};
-use crate::{Error, ReportConnection};
-use worth_query_decl::{EntityId, Timestamp};
+use crate::Error;
+use worth_query_decl::EntityId;
+use worth_query_runtime::ObservedValue;
+use worth_query_runtime::ReportStatus;
 
 impl<P: WorthProgram> Session<P> {
     /// Report only for this session's principal. Admission requires entry
@@ -47,27 +48,6 @@ impl<P: WorthProgram> Session<P> {
             .core
             .observation(self.branch()?, self.reader(), subject, None)
     }
-
-    /// Replace this principal's previous stream on this branch and channel.
-    /// The signed transport deadline is an upper bound on admission, never
-    /// an observation timestamp. A new stream inherits the registration's floor.
-    #[inline]
-    pub fn enroll_reporter<C: WorthObservedChannel>(
-        &self,
-        until: Timestamp,
-    ) -> Result<ReportConnection, Error>
-    where
-        P: Declares<Observed, C>,
-    {
-        self.inner.core.require_open()?;
-        self.inner.core.enroll_reporter(
-            self.branch()?,
-            self.reader(),
-            ObservedChannelDecl::of::<C>(),
-            until,
-            validate_report::<C>,
-        )
-    }
 }
 
 impl super::SessionCore {
@@ -78,15 +58,8 @@ impl super::SessionCore {
     ) -> Result<Vec<u8>, Error> {
         self.core.require_open()?;
         if sequence == 0 {
-            return Err(Error::InvalidReport);
+            return Err(Error::invalid_report());
         }
         Ok(value.encode_report()?)
     }
-}
-
-fn validate_report<C: WorthObservedChannel>(bytes: &[u8]) -> Result<(), Error> {
-    if C::decode_report(bytes)?.encode_report()? != bytes {
-        return Err(Error::InvalidReport);
-    }
-    Ok(())
 }

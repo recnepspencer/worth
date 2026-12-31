@@ -1,0 +1,348 @@
+//! The opaque 8-byte refusal type of the query runtime and public facades.
+//!
+//! `Error` wraps a boxed `ErrorBox` (`size_of::<Error>() == 8`) so every
+//! `Result<_, Error>` stays one machine word on hot paths and never exposes
+//! raw internal engine error enums on the userland `worth-query-host` root.
+
+mod convert;
+mod demanded;
+mod detail;
+mod inner;
+mod spec;
+mod types;
+mod unknown;
+
+use std::fmt;
+
+use worth_id::{CommitId, EntityId, RefusalKind};
+use worth_query_decl::{WorthAnswer, WorthProducer};
+
+pub use demanded::Demanded;
+pub use detail::{
+    error_closed_effect, error_foreign_home, error_from_answer_refusal, error_from_inner,
+    error_inner, error_into_inner, error_is_store_outside_coverage, error_revoked_later,
+    error_schedule_failures, fatal_schedule_cause,
+};
+pub use inner::ErrorInner;
+pub use types::{
+    AnswerRefusal, CursorRefusal, EmissionOwner, ErrorKind, FormulaFault, GateRefusal,
+    IdempotencyUnknownReason, Interruption, RefusalSpec, RefusedProducer, Violation,
+};
+pub use unknown::Unknown;
+
+/// Opaque 8-byte refusal returned by `worth-query-host`, `worth-query-open`,
+/// and `worth-query-ops`.
+#[derive(Clone, Debug)]
+pub struct Error(Box<ErrorBox>);
+
+#[derive(Clone, Debug)]
+struct ErrorBox {
+    inner: ErrorInner,
+    gate: Option<GateRefusal>,
+}
+
+impl Error {
+    pub(crate) fn from_inner(inner: ErrorInner) -> Self {
+        let gate = extract_gate(&inner);
+        Self(Box::new(ErrorBox { inner, gate }))
+    }
+
+    pub(crate) fn inner(&self) -> &ErrorInner {
+        &self.0.inner
+    }
+
+    pub(crate) fn into_inner(self) -> ErrorInner {
+        self.0.inner
+    }
+
+    /// Closed userland refusal category.
+    pub fn kind(&self) -> ErrorKind {
+        spec::error_kind(self)
+    }
+
+    /// Stable machine-readable refusal metadata, including S8 oracle posture.
+    pub fn spec(&self) -> worth_id::ErrorSpec {
+        spec::refusal_spec(self)
+    }
+
+    /// Coarse S8-safe refusal kind from [`Self::spec`].
+    pub fn refusal_kind(&self) -> RefusalKind {
+        self.spec().kind
+    }
+
+    /// Stable SCREAMING_SNAKE error code from [`Self::spec`].
+    pub fn code(&self) -> &'static str {
+        self.spec().code
+    }
+
+    /// Whether resubmitting the identical request may succeed once transient
+    /// contention clears.
+    pub fn is_retryable(&self) -> bool {
+        self.spec().retryable
+    }
+
+    /// Whether a fresh attempt can resolve this publication race.
+    pub fn is_lost_race(&self) -> bool {
+        if let ErrorInner::Relational(error) = self.inner() {
+            return error.is_lost_race();
+        }
+        matches!(self.inner(), ErrorInner::HeadMoved { .. })
+    }
+
+    /// Both transactional conflicts and contention are retryable.
+    pub fn is_conflict(&self) -> bool {
+        matches!(
+            self.inner(),
+            ErrorInner::ScheduleFailures(failures)
+                if matches!(failures.as_slice(), [(_, cause)] if cause.is_conflict())
+        ) || matches!(
+            self.inner(),
+            ErrorInner::Relational(e) if matches!(**e, worth_relational::Error::Conflict(_))
+        ) || matches!(self.inner(), ErrorInner::Contended { .. })
+    }
+
+    /// Whether the home can no longer serve requests.
+    pub fn is_fatal(&self) -> bool {
+        matches!(
+            self.inner(),
+            ErrorInner::Store(e)
+                if matches!(**e, worth_store::Error::Crashed | worth_store::Error::Poisoned)
+        ) || matches!(self.inner(), ErrorInner::Relational(e) if e.is_fatal())
+            || matches!(
+                self.inner(),
+                ErrorInner::ScheduleFailures(failures)
+                    if failures.iter().any(|(_, cause)| cause.is_fatal())
+            )
+    }
+
+    /// What interrupted the attempt before it had an answer: cancelled, timed
+    /// out, over budget, worker panic, or unreadable storage.
+    pub fn interruption(&self) -> Option<Interruption> {
+        if let ErrorInner::Exec(error) = self.inner() {
+            return Some(Interruption::from_execution_stop(error.stop()));
+        }
+        if let ErrorInner::DemandStopped(stop) = self.inner() {
+            return Some(Interruption::from_execution_stop(*stop));
+        }
+        if let ErrorInner::Relational(error) = self.inner() {
+            return match error.interruption()? {
+                worth_relational::Stop::Execution(stop) => {
+                    Some(Interruption::from_execution_stop(stop))
+                }
+                worth_relational::Stop::Storage => Some(Interruption::Storage),
+            };
+        }
+        matches!(self.inner(), ErrorInner::Store(_)).then_some(Interruption::Storage)
+    }
+
+    /// Decoded refusal payload when required producer `W` refused the commit.
+    pub fn producer_refusal<W: WorthProducer>(&self) -> Option<W::Refusal> {
+        let ErrorInner::ProducerRefused(refused) = self.inner() else {
+            return None;
+        };
+        refused.of::<W>()?.ok()
+    }
+
+    /// Checked refusal decode when required producer `W` refused the commit.
+    pub fn producer_refusal_checked<W: WorthProducer>(&self) -> Option<Result<W::Refusal, Error>> {
+        let ErrorInner::ProducerRefused(refused) = self.inner() else {
+            return None;
+        };
+        refused.of::<W>()
+    }
+
+    /// Producer name and subject when a required producer refused the commit.
+    pub fn producer_refusal_meta(&self) -> Option<(&'static str, EntityId)> {
+        let ErrorInner::ProducerRefused(refused) = self.inner() else {
+            return None;
+        };
+        Some((refused.producer(), refused.subject()))
+    }
+
+    /// Decoded refusal payload when supplied answer `A`'s check refused.
+    pub fn answer_refusal<A: WorthAnswer>(&self) -> Option<A::Refusal> {
+        let ErrorInner::AnswerRefused(refused) = self.inner() else {
+            return None;
+        };
+        refused.reason::<A>()
+    }
+
+    /// Canonical bytes of an answer refusal, when an answer check refused.
+    pub fn answer_refusal_bytes(&self) -> Option<&[u8]> {
+        let ErrorInner::AnswerRefused(refused) = self.inner() else {
+            return None;
+        };
+        Some(refused.as_bytes())
+    }
+
+    /// The declared invariant violation that refused the write.
+    pub fn invariant(&self) -> Option<&Violation> {
+        let ErrorInner::Invariant(violation) = self.inner() else {
+            return None;
+        };
+        Some(violation)
+    }
+
+    /// The formula admission fault that refused the write.
+    pub fn formula(&self) -> Option<&FormulaFault> {
+        let ErrorInner::Formula(fault) = self.inner() else {
+            return None;
+        };
+        Some(fault)
+    }
+
+    /// The branch policy gate that refused the operation.
+    pub fn gate(&self) -> Option<&GateRefusal> {
+        self.0.gate.as_ref()
+    }
+
+    /// The missing or undisclosed entity id on a `NotFound` refusal.
+    pub fn not_found(&self) -> Option<EntityId> {
+        let ErrorInner::NotFound(entity) = self.inner() else {
+            return None;
+        };
+        Some(*entity)
+    }
+
+    /// The subject requiring fresh step-up authentication.
+    pub fn step_up_subject(&self) -> Option<EntityId> {
+        let ErrorInner::StepUpRequired(entity) = self.inner() else {
+            return None;
+        };
+        Some(*entity)
+    }
+
+    /// Why a pagination cursor was refused.
+    pub fn cursor_refusal(&self) -> Option<CursorRefusal> {
+        let ErrorInner::Cursor(refusal) = self.inner() else {
+            return None;
+        };
+        Some(*refusal)
+    }
+
+    /// The field withheld or redacted from the reader.
+    pub fn withheld_field(&self) -> Option<&'static str> {
+        let ErrorInner::Withheld { field } = self.inner() else {
+            return None;
+        };
+        Some(*field)
+    }
+
+    /// Construct a `NotFound` refusal for `entity`.
+    pub fn not_found_entity(entity: EntityId) -> Self {
+        Self::from_inner(ErrorInner::NotFound(entity))
+    }
+
+    /// Construct a declared invariant refusal for `rule` and `message`.
+    pub fn invariant_violation(rule: &'static str, message: impl Into<Box<str>>) -> Self {
+        Self::from_inner(ErrorInner::Invariant(Violation::new(rule, message.into())))
+    }
+
+    /// Construct a `ReleaseUnavailable` refusal.
+    pub fn release_unavailable() -> Self {
+        Self::from_inner(ErrorInner::ReleaseUnavailable)
+    }
+
+    /// Construct a `SnapshotStale` refusal.
+    pub fn snapshot_stale(commit: CommitId) -> Self {
+        Self::from_inner(ErrorInner::SnapshotStale { commit })
+    }
+
+    /// Construct a `Contended` refusal.
+    pub fn contended(attempts: u8) -> Self {
+        Self::from_inner(ErrorInner::Contended { attempts })
+    }
+
+    /// Construct a `LeaseChanged` refusal.
+    pub fn lease_changed() -> Self {
+        Self::from_inner(ErrorInner::LeaseChanged)
+    }
+
+    /// Construct a `ForeignView` refusal.
+    pub fn foreign_view() -> Self {
+        Self::from_inner(ErrorInner::ForeignView)
+    }
+
+    /// Construct a `LiveClosed` refusal.
+    pub fn live_closed() -> Self {
+        Self::from_inner(ErrorInner::LiveClosed)
+    }
+
+    /// Construct an `EffectHandler` refusal.
+    pub fn effect_handler(reason: impl Into<Box<str>>) -> Self {
+        Self::from_inner(ErrorInner::EffectHandler {
+            reason: reason.into(),
+        })
+    }
+
+    /// Construct an `ObservationUnavailable` refusal.
+    pub fn observation_unavailable() -> Self {
+        Self::from_inner(ErrorInner::ObservationUnavailable)
+    }
+
+    /// Construct an `InvalidReport` refusal.
+    pub fn invalid_report() -> Self {
+        Self::from_inner(ErrorInner::InvalidReport)
+    }
+
+    /// Construct an `ObservationCapacity` refusal.
+    pub fn observation_capacity() -> Self {
+        Self::from_inner(ErrorInner::ObservationCapacity)
+    }
+
+    /// Construct an `Undeclared` refusal.
+    pub fn undeclared(name: &'static str) -> Self {
+        Self::from_inner(ErrorInner::Undeclared { name })
+    }
+
+    /// Construct an `Unsupported` refusal.
+    pub fn unsupported(item: &'static str, why: &'static str) -> Self {
+        Self::from_inner(ErrorInner::Unsupported { item, why })
+    }
+}
+
+fn extract_gate(inner: &ErrorInner) -> Option<GateRefusal> {
+    let ErrorInner::Relational(error) = inner else {
+        return None;
+    };
+    let gate = gate_of(error)?;
+    let spec = error.spec();
+    Some(GateRefusal::new(gate, spec.gate_reason, spec.gate_subject))
+}
+
+fn gate_of(error: &worth_relational::Error) -> Option<worth_authz::GateId> {
+    if let worth_relational::Error::GateRefused { gate, .. } = error {
+        return Some(*gate);
+    }
+    if let worth_relational::Error::Stage { cause, .. } = error {
+        return gate_of(cause);
+    }
+    None
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        spec::fmt_inner(self.inner(), f)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let ErrorInner::Declaration(error) = self.inner() {
+            return Some(error.as_ref());
+        }
+        if let ErrorInner::Relational(error) = self.inner() {
+            return Some(error.as_ref());
+        }
+        if let ErrorInner::Store(error) = self.inner() {
+            return Some(error.as_ref());
+        }
+        if let ErrorInner::Authz(error) = self.inner() {
+            return Some(error.as_ref());
+        }
+        if let ErrorInner::Exec(error) = self.inner() {
+            return Some(error);
+        }
+        None
+    }
+}

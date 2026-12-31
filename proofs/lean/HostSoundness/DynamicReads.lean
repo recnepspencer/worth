@@ -14,7 +14,7 @@ already projected. crates/worth-query-host/src/memo/answers/asking.rs encoded an
 posture (posture mutant). Reopening history under today's rights cannot
 recover yesterday's rights. We exclude authority epoch changes from hidden
 data churn, as well as eviction, admission failures and release races.
-dynamic_vector exercises all four seams through crates/worth-query-host/tests/suite/footprint_memo/discovered.rs.
+dynamic_vector exercises all four seams through crates/worth-query-open/tests/suite/footprint_memo/discovered.rs.
 
 selection_release_refines covers a released observation through pointwise
 disclosed equivalence, including withholding and an empty region. The host
@@ -27,8 +27,8 @@ a failing release are external. The withheld and empty probe mutants drop
 an address before comparison. The vector instantiates the model with one
 price, an unrelated quantity and one box, replayed warm and cold.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/footprint_memo/discovered/relationships.rs::selected_fields_and_empty_regions_follow_the_proved_vector
-  crates/worth-query-host/tests/suite/footprint_memo/discovered.rs::disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens
+  crates/worth-query-open/tests/suite/footprint_memo/discovered/relationships.rs::selected_fields_and_empty_regions_follow_the_proved_vector
+  crates/worth-query-open/tests/suite/footprint_memo/discovered.rs::disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens
 -/
 import FieldSelection
 

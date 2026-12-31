@@ -1,0 +1,19 @@
+error: lifetime may not live long enough
+ --> tests/suite/ui/producer_work_escape.rs:9:43
+  |
+9 |     let _work = reads.with_work(|_, work| Ok(work))?;
+  |                                  -      - ^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  |                                  |      |
+  |                                  |      return type of closure is Result<&'2 Work, ProducerStop>
+  |                                  has type `&'1 mut ProducerReads<'_, declared::Cost>`
+
+error[E0521]: borrowed data escapes outside of closure
+  --> tests/suite/ui/producer_work_escape.rs:16:9
+   |
+14 |     let mut kept: Option<&Work> = None;
+   |         -------- `kept` declared here, outside of the closure body
+15 |     reads.with_work(|_, work| {
+16 |         kept = Some(work);
+   |         ^^^^^^^^^^^^^^^^^ a temporary borrow escapes the closure body here
+   |
+   = help: `kept` is declared outside the closure, so any data borrowed inside the closure cannot be stored into it

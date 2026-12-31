@@ -11,11 +11,12 @@ use super::{Frame, LiveCursor};
 use crate::home::{discloses_alike, Mark};
 use crate::read::{changes_between, RowChange};
 use crate::session::Session;
-use crate::{Error, Unknown};
+use crate::Error;
+use worth_query_runtime::Unknown;
 
 /// One principal's change stream over the branch its session stands on.
 pub struct Changes {
-    pub(super) cursor: LiveCursor,
+    pub(crate) cursor: LiveCursor,
     // A page has no disclosed baseline until its first successful evaluation.
     pub(super) seen: Option<Mark>,
 }
@@ -92,7 +93,7 @@ impl Changes {
         // Refused once the reader may no longer enter the branch. Opened at
         // the head, so a row whose witness has just left is not told.
         let fenced = core.open_view(branch, reader, None)?;
-        let bytes = usize::try_from(core.config.engine.delivery_policy().change_window_bytes)
+        let bytes = usize::try_from(core.engine_config().delivery_policy().change_window_bytes)
             .unwrap_or(usize::MAX);
         let Some(from) = core.reopen(seen, reader)? else {
             return self.resync(branch, moved.commits);

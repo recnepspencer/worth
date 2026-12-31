@@ -15,7 +15,9 @@ use worth_jobs::{
     Error, HybridWebhookVerifier, IntakeDisposition, JobOptions, JobStatus, OutboundSigner,
     OutboundWebhooks, WebhookAdmission, WebhookConfig,
 };
-use worth_query_host::{DriverOutcome, EffectDisposition, EffectState, HomeId, Run, MAIN};
+use worth_query_host::{HomeId, Run, MAIN};
+use worth_query_ops::EffectState;
+use worth_query_ops::{DriverOutcome, EffectDisposition};
 use worth_sso::HybridSigningKey;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -66,10 +68,13 @@ fn webhook_reply_after_probe_exhaustion_is_admitted_and_confirmed_immediately() 
         WebhookAdmission::new(|_, _| Ok(())),
     )?;
     let (sent_tx, sent_rx) = std::sync::mpsc::channel();
-    let worker = notices.serve::<ShipmentNotice>(a.home.worker(), move |signed| {
-        sent_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-        Ok(DriverOutcome::Uncertain)
-    });
+    let worker = notices.serve::<ShipmentNotice>(
+        worth_query_ops::HomeWorkerBuilder::new(&a.home),
+        move |signed| {
+            sent_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+            Ok(DriverOutcome::Uncertain)
+        },
+    );
     let mut a_worker = replies.serve(worker).build()?;
 
     emit_notice(&a, 42)?;
@@ -78,11 +83,15 @@ fn webhook_reply_after_probe_exhaustion_is_admitted_and_confirmed_immediately() 
 
     // Exhaust all 32 default probes while no reply has arrived yet.
     for _ in 0..64 {
-        if a.home.effect(notice.effect)?.disposition() == EffectDisposition::ProbeExhausted {
+        if worth_query_ops::OpsHome::new(&a.home)
+            .effect(notice.effect)?
+            .disposition()
+            == EffectDisposition::ProbeExhausted
+        {
             break;
         }
         let now = a.home.clock()?;
-        let due = a.home.next_effect_due()?;
+        let due = worth_query_ops::OpsHome::new(&a.home).next_effect_due()?;
         let step = due
             .and_then(|at| at.unix_micros().checked_sub(now.unix_micros()))
             .and_then(|us| u64::try_from(us).ok())
@@ -91,7 +100,7 @@ fn webhook_reply_after_probe_exhaustion_is_admitted_and_confirmed_immediately() 
         a.clock.advance(step.max(Duration::from_secs(1)))?;
         a_worker.drain_due()?;
     }
-    let parked = a.home.effect(notice.effect)?;
+    let parked = worth_query_ops::OpsHome::new(&a.home).effect(notice.effect)?;
     assert_eq!(parked.disposition(), EffectDisposition::ProbeExhausted);
     assert_eq!(parked.state(), EffectState::Uncertain);
 
@@ -107,10 +116,13 @@ fn webhook_reply_after_probe_exhaustion_is_admitted_and_confirmed_immediately() 
     }
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
     let (b_tx, b_rx) = std::sync::mpsc::channel();
-    let b_worker = acks.serve::<PartnerAck>(b.home.worker(), move |signed| {
-        b_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-        Ok(DriverOutcome::Accepted)
-    });
+    let b_worker = acks.serve::<PartnerAck>(
+        worth_query_ops::HomeWorkerBuilder::new(&b.home),
+        move |signed| {
+            b_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+            Ok(DriverOutcome::Accepted)
+        },
+    );
     emit_ack(&b, notice.effect, notice.event)?;
     b_worker.build()?.drain_due()?;
     let reply = b_rx.try_recv()?;
@@ -119,7 +131,9 @@ fn webhook_reply_after_probe_exhaustion_is_admitted_and_confirmed_immediately() 
     // One admission drain (no further probe cycle!) confirms the parked effect immediately.
     a_worker.drain_due()?;
     assert_eq!(
-        a.home.effect(notice.effect)?.state(),
+        worth_query_ops::OpsHome::new(&a.home)
+            .effect(notice.effect)?
+            .state(),
         EffectState::Completed
     );
     Ok(())
@@ -142,7 +156,7 @@ fn job_with_custom_max_attempts_sends_ten_times_and_parks_in_dead_letters() -> T
         while leases.try_recv().is_ok() {
             sends += 1;
         }
-        let dead = w.home.dead_letters(None, 16)?;
+        let dead = worth_query_ops::OpsHome::new(&w.home).dead_letters(None, 16)?;
         if !dead.is_empty() {
             break;
         }
@@ -151,7 +165,7 @@ fn job_with_custom_max_attempts_sends_ten_times_and_parks_in_dead_letters() -> T
         w.clock.advance(wait.max(LEASE + Duration::from_secs(1)))?;
     }
     assert_eq!(sends, 10, "per-effect max_sends overrode home default of 5");
-    let dead = w.home.dead_letters(None, 16)?;
+    let dead = worth_query_ops::OpsHome::new(&w.home).dead_letters(None, 16)?;
     assert_eq!(dead.len(), 1);
     let record = dead.first().ok_or("dead letter record")?;
     assert_eq!(record.disposition(), EffectDisposition::SendsExhausted);
@@ -168,7 +182,10 @@ fn worker_effect_handler_error_forwards_to_on_error_callback() -> Test {
     let observed = errors.clone();
     let mut worker = w
         .jobs
-        .serve::<Render>(w.home.worker(), move |_| Err(Error::InvalidConfig))?
+        .serve::<Render>(
+            worth_query_ops::HomeWorkerBuilder::new(&w.home),
+            move |_| Err(Error::InvalidConfig),
+        )?
         .on_error(move |_| {
             observed.fetch_add(1, Ordering::SeqCst);
         })

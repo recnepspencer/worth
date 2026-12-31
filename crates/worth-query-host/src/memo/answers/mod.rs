@@ -2,13 +2,15 @@
 //! recipe and its operands. The answer rests on the reads the recipe made
 //! itself, and on the digest of every answer it was given.
 mod answer;
-pub(crate) use answer::{column_of, inspect as inspect_answer, Asking};
+pub(crate) use answer::{column_of, inspect as inspect_answer, install_families};
 pub use answer::{CurrentAnswer, RetiredAnswer, Standing};
+pub(crate) use worth_query_runtime::Asking;
 mod answer_line;
 mod approved_case;
-pub use approved_case::CaseOutput;
 mod asking;
 pub(crate) use asking::installed;
+pub(crate) use fold::register_part_folds;
+pub(crate) use stats::question_stats;
 mod blobs;
 mod confined;
 pub use confined::Confined;
@@ -23,6 +25,7 @@ mod fold;
 mod names;
 mod neighbors;
 mod persisted;
+pub(crate) use persisted::capture_gesture;
 pub use persisted::MemoWriter;
 mod predicates;
 mod record;

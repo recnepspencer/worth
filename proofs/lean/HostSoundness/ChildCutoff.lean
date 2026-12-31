@@ -3,7 +3,7 @@ System guarantee: settle_eq_cold, settle_asks_subset (ordered prefix),
 equal_revoked_never_released, evicted_child_is_recomputed.
 Modeled Rust paths: crates/worth-query-host/src/memo/answers/engine.rs
 Engine::advance, crates/worth-query-host/src/memo/answers/engine/publish.rs
-Engine::finish and crates/worth-query-host/src/kernel/child_cutoff.rs
+Engine::finish and crates/worth-query-runtime/src/kernel/child_cutoff.rs
 child_cutoff. Edge.now is the child's same-pin cold answer. Equal digests
 identify equal tagged answers (environment assumption); deterministic recipes
 whose direct observations and ordered answers agree give the same result.
@@ -12,7 +12,7 @@ crates/worth-relational/src/readings/branch.rs Branch::advance and Branch::remov
 Authority includes the final grant and strict time fence. Mutants skip a
 changed digest, continue past a mismatch, retain an eviction or bypass refusal.
 Unmodeled Rust paths: scheduling, codecs, storage and the policy evaluator.
-Rust witnesses: crates/worth-query-host/tests/suite/footprint_memo/asked/conformance.rs::ordered_cutoff_matches_the_proved_vectors
+Rust witnesses: crates/worth-query-open/tests/suite/footprint_memo/asked/conformance.rs::ordered_cutoff_matches_the_proved_vectors
 -/
 namespace ChildCutoff
 

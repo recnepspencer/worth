@@ -148,7 +148,7 @@ impl crate::write::DraftCore<'_> {
     }
 
     pub(super) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_row(id)?.ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {
@@ -225,7 +225,7 @@ impl Fields<'_> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, Error> {
         let slots = self.read_slots((E::ENTITY.table(), id.id()), &[field.index()])?;
-        let slot = slots.ok_or(Error::NotFound(id.id()))?;
+        let slot = slots.ok_or(Error::not_found_entity(id.id()))?;
         let value = slot.into_iter().next().flatten();
         Ok(value.map(|value| T::from_value(&value)).transpose()?)
     }
@@ -244,12 +244,14 @@ impl Fields<'_> {
         let mut values = Vec::with_capacity(fields.len());
         for (&field, verdict) in fields.iter().zip(slots) {
             if !verdict.influence_bit() {
-                return Err(Error::Withheld {
-                    field: layout
-                        .fields()
-                        .get(field)
-                        .map_or(layout.name(), |decl| decl.name()),
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Withheld {
+                        field: layout
+                            .fields()
+                            .get(field)
+                            .map_or(layout.name(), |decl| decl.name()),
+                    },
+                ));
             }
             values.push(verdict.present());
         }
@@ -277,18 +279,20 @@ impl Fields<'_> {
             }
             if let Some(formula) = layout.derivation(field) {
                 let value = match evaluate(formula, |read| self.operand((layout, id), read)) {
-                    Err(Error::Withheld { .. }) => {
+                    Err(ref e) if e.withheld_field().is_some() => {
                         slots.push(DisclosedOptional::Withheld);
                         continue;
                     }
                     other => other?,
                 };
                 slots.push(DisclosedOptional::Present(value.map_err(|cause| {
-                    Error::DerivedField {
-                        row: layout.name(),
-                        field: layout.fields().get(*field).map_or("", |f| f.name()),
-                        cause,
-                    }
+                    worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::DerivedField {
+                            row: layout.name(),
+                            field: layout.fields().get(*field).map_or("", |f| f.name()),
+                            cause,
+                        },
+                    )
                 })?));
                 continue;
             }

@@ -5,6 +5,7 @@
 //! the fenced doors, passes all thirteen checks; each adversary, which goes
 //! around one fence through a door it also holds, fails that check alone.
 
+use worth_query_ops::OpsDraftExt;
 mod shop;
 mod world;
 
@@ -16,10 +17,9 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
     WorthEntity,
 };
-use worth_query_host::{
-    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
-    Run, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RawBytes, Run, MAIN};
+use worth_query_open::{HomeConfig, RamMedia};
+use worth_query_ops::{EffectIntent, EffectPayload};
 
 use world::{Plugin, Shopfront};
 
@@ -62,7 +62,9 @@ impl AdmissionPluginBench for Bench {
         media: RamMedia,
         config: HomeConfig,
     ) -> Result<Home<Relay>, worth_query_host::Error> {
-        Ok(Home::<Relay>::open(media, config)?.0)
+        Ok(worth_query_open::HomeBuilder::<Relay>::new(media, config)
+            .open()?
+            .0)
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {

@@ -14,8 +14,9 @@ use super::Session;
 
 use crate::history::{self, Bookmark, HistoryLine, HistoryStep};
 use crate::home::Standing;
-use crate::{BranchHead, Error, RedoKind, RedoOffer, Unknown};
+use crate::{BranchHead, Error, RedoKind, RedoOffer};
 use worth_home::ForkNote;
+use worth_query_runtime::Unknown;
 
 impl<P: worth_query_decl::WorthProgram> Session<P> {
     fn select(&self, target: Standing) -> Result<HistoryStep, Error> {
@@ -29,7 +30,9 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     fn source(&self, from: &BranchHead) -> Result<(), Error> {
         let branch = self.branch()?;
         if from.branch() != branch {
-            return Err(Error::HeadMoved { branch });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::HeadMoved { branch },
+            ));
         }
         Ok(())
     }
@@ -56,7 +59,9 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         let mark = history::bookmark(&self.inner.core, name)?;
         match self.readable(mark.pin())? {
             true => Ok(mark),
-            false => Err(Error::UnknownBookmark),
+            false => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::UnknownBookmark,
+            )),
         }
     }
 
@@ -105,7 +110,9 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         }
         let futures = core.rel.home_records()?.redo_futures(branch)?;
         if futures.from != *from {
-            return Err(Error::HeadMoved { branch });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::HeadMoved { branch },
+            ));
         }
         history::choices(futures, &|line| self.readable(line))
     }

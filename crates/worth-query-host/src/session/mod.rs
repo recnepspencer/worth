@@ -12,7 +12,6 @@ mod branches;
 mod cherry_pick;
 mod durability;
 mod governance;
-mod isolated;
 mod landing;
 mod log;
 mod merges;
@@ -20,7 +19,6 @@ mod observed;
 mod preview;
 mod records;
 mod refs;
-mod replica;
 mod resolutions;
 mod revert;
 mod review;
@@ -67,7 +65,7 @@ pub use watches::LiveId;
 pub(crate) use watches::Watches;
 
 use crate::{
-    home::{Core, Home, InspectionRevision, Standing},
+    home::{Core, Home, Standing},
     read::PinnedSnapshot,
     write::{Acted, Draft, Run},
     Error,
@@ -92,56 +90,52 @@ pub(crate) struct SessionCore {
 }
 
 impl<P> Home<P> {
-    /// Read the selected journal and the earliest access boundary of
-    /// every branch name the inspector can display.
-    #[inline]
-    pub fn inspection_revision(&self, session: &Session<P>) -> Result<InspectionRevision, Error> {
-        self.core.inspection_revision(&session.inner)
-    }
     /// A session acting and reading as `principal` on the main branch.
     /// Every read and write it makes is authorized for `principal` alone.
     #[inline]
     pub fn session(&self, principal: EntityId) -> Result<Session<P>, Error> {
         Ok(Session {
-            inner: self.core.session(principal)?,
+            inner: SessionCore::open(&self.core, principal)?,
             program: PhantomData,
         })
     }
 }
 
-impl Core {
-    fn session(self: &Arc<Self>, principal: EntityId) -> Result<SessionCore, Error> {
-        self.require_open()?;
-        let hold = self.rel.hold_session()?;
+impl SessionCore {
+    pub(crate) fn open(core: &Arc<Core>, principal: EntityId) -> Result<Self, Error> {
+        core.require_open()?;
+        let hold = core.rel.hold_session()?;
         Ok(SessionCore {
             watches: Arc::default(),
-            standing: Arc::new(Mutex::new(Standing::on(self, MAIN))),
+            standing: Arc::new(Mutex::new(Standing::on(core, MAIN))),
             moves: std::sync::OnceLock::new(),
-            core: self.clone(),
+            core: core.clone(),
             hold: Arc::new(hold),
             actor: Reader::new(principal),
         })
     }
 
-    fn inspection_revision(
-        self: &std::sync::Arc<Self>,
-        session: &crate::session::SessionCore,
-    ) -> Result<InspectionRevision, Error> {
-        if !std::sync::Arc::ptr_eq(self, &session.core) {
-            return Err(Error::ForeignView);
-        }
-        self.require_open()?;
-        let branch = session.branch()?;
-        let view = self.open_view(branch, session.reader(), None)?;
-        let (catalog, until) = worth_home::HomeRecords::inspection_catalog(&view.view)?;
-        Ok(InspectionRevision {
-            catalog,
-            branch,
-            head: view.view.commit(),
-            access: view.posture,
-            until,
-        })
+    pub(crate) fn branch_moves_cursor(&self) -> worth_signal::DeliveryCursor<BranchId> {
+        self.branch_moves()
     }
+
+    pub(crate) fn follows_branch(&self, branch: BranchId) -> bool {
+        self.branch().is_ok_and(|current| current == branch)
+    }
+}
+
+pub(crate) use merges::{divergence as branch_divergence, saved_review};
+
+pub(crate) fn history_page(
+    core: &Arc<Core>,
+    branch: BranchId,
+    reader: Reader,
+    after: Option<CommitId>,
+    limit: usize,
+) -> Result<CommitLogPage, Error> {
+    core.require_open()?;
+    let fenced = core.open_view(branch, reader, None)?;
+    core.release_through(&fenced.view, || log::page(&fenced.view, after, limit))
 }
 
 impl<P> Session<P> {

@@ -15,11 +15,11 @@ use worth_query_decl::{Action, Declares, WorthAction};
 use worth_relational::Reader;
 
 use crate::home::Core;
-use crate::memo::stored::GestureSlots;
 use crate::read::PinnedSnapshot;
 use crate::session::Session;
 use crate::write::{Acted, Draft, Run};
 use crate::Error;
+use worth_query_runtime::StoredGestureSlots as GestureSlots;
 
 /// One open gesture.
 pub struct WorkspaceGesture<P> {
@@ -132,7 +132,7 @@ impl<P> WorkspaceGesture<P> {
         may_land(&self.core, self.parent, self.actor)?;
         let actor = self.actor.principal();
         let core = &self.core;
-        let readings = GestureSlots::capture(core, self.gesture);
+        let readings = crate::read::capture_gesture(core, self.gesture);
         let receipt = core.rel.adopt_gesture(
             self.gesture,
             ReplayActor::Principal(self.actor),

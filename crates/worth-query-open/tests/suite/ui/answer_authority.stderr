@@ -1,0 +1,171 @@
+error[E0599]: no associated function or constant named `new` found for struct `EvidenceRef<Q>` in the current scope
+  --> tests/suite/ui/answer_authority.rs:34:35
+   |
+34 |     let _ = EvidenceRef::<Price>::new();
+   |                                   ^^^ associated function or constant not found in `EvidenceRef<Price>`
+
+error[E0277]: field _ of `Appraisal` is derived: the commit computes it, and no write sets it
+  --> tests/suite/ui/answer_authority.rs:35:7
+   |
+35 |     d.set(row, Appraisal::AMOUNT, Some(9))?;
+   |       ^^^ this field is derived
+   |
+help: the trait `WritableField<_>` is not implemented for `Appraisal`
+  --> tests/suite/ui/answer_authority.rs:17:1
+   |
+17 | pub struct Appraisal {
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: write the fields its `#[worth(derived = "...")]` expression reads instead
+   = help: the following other types implement trait `WritableField<F>`:
+             `JobRun` implements `WritableField<0>`
+             `JobRun` implements `WritableField<10>`
+             `JobRun` implements `WritableField<11>`
+             `JobRun` implements `WritableField<12>`
+             `JobRun` implements `WritableField<13>`
+             `JobRun` implements `WritableField<14>`
+             `JobRun` implements `WritableField<15>`
+             `JobRun` implements `WritableField<16>`
+           and $N others
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+  --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+
+error[E0599]: no associated function or constant named `AMOUNT` found for struct `Appraisal` in the current scope
+  --> tests/suite/ui/answer_authority.rs:35:27
+   |
+17 | pub struct Appraisal {
+   | -------------------- associated function or constant `AMOUNT` not found for this struct
+...
+35 |     d.set(row, Appraisal::AMOUNT, Some(9))?;
+   |                           ^^^^^^ associated function or constant not found in `Appraisal`
+
+error[E0277]: field _ of `Appraisal` is derived: the commit computes it, and no write sets it
+  --> tests/suite/ui/answer_authority.rs:36:7
+   |
+36 |     d.set(row, FieldRef::<Appraisal, [u8; 32], 1>::new(1), [0; 32])?;
+   |       ^^^ this field is derived
+   |
+help: the trait `WritableField<_>` is not implemented for `Appraisal`
+  --> tests/suite/ui/answer_authority.rs:17:1
+   |
+17 | pub struct Appraisal {
+   | ^^^^^^^^^^^^^^^^^^^^
+   = note: write the fields its `#[worth(derived = "...")]` expression reads instead
+   = help: the following other types implement trait `WritableField<F>`:
+             `JobRun` implements `WritableField<0>`
+             `JobRun` implements `WritableField<10>`
+             `JobRun` implements `WritableField<11>`
+             `JobRun` implements `WritableField<12>`
+             `JobRun` implements `WritableField<13>`
+             `JobRun` implements `WritableField<14>`
+             `JobRun` implements `WritableField<15>`
+             `JobRun` implements `WritableField<16>`
+           and $N others
+note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+  --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |                                 ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::set`
+
+error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:37:7
+   |
+37 |     d.request_answer::<Lot>(lot)?;
+   |       ^^^^^^^^^^^^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+   |
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:7:10
+   |
+ 7 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
+   = note: required for `Lot` to implement `WorthAnswer`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:37:5
+   |
+37 |     d.request_answer::<Lot>(lot)?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+   |
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:7:10
+   |
+ 7 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
+   = note: required for `Lot` to implement `WorthAnswer`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:37:24
+   |
+37 |     d.request_answer::<Lot>(lot)?;
+   |       --------------   ^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+   |       |
+   |       required by a bound introduced by this call
+   |
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:7:10
+   |
+ 7 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
+   = note: required for `Lot` to implement `WorthAnswer`
+note: required by a bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::request_answer`
+  --> $WORKSPACE/crates/worth-query-host/src/write/answer.rs
+   |
+   |     pub fn request_answer<A: WorthAnswer>(
+   |                              ^^^^^^^^^^^ required by this bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::request_answer`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:37:5
+   |
+37 |     d.request_answer::<Lot>(lot)?;
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
+   |
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+  --> tests/suite/ui/answer_authority.rs:7:10
+   |
+ 7 | #[derive(WorthEntity)]
+   |          ^^^^^^^^^^^
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
+   = note: required for `Lot` to implement `WorthAnswer`
+note: required by a bound in `Asked`
+  --> $WORKSPACE/crates/worth-query-host/src/write/answer.rs
+   |
+   | pub struct Asked<A: WorthAnswer> {
+   |                     ^^^^^^^^^^^ required by this bound in `Asked`
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0004]: non-exhaustive patterns: `Standing::Open`, `Standing::Retired(_)` and `Standing::Expired { .. }` not covered
+  --> tests/suite/ui/answer_authority.rs:42:11
+   |
+42 |     match s {
+   |           ^ patterns `Standing::Open`, `Standing::Retired(_)` and `Standing::Expired { .. }` not covered
+   |
+note: `Standing<'_, Appraisal>` defined here
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/answer.rs
+   |
+   | pub enum Standing<'v, A: WorthAnswer> {
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |     Open,
+   |     ---- not covered
+   |     Current(CurrentAnswer<'v, A>),
+   |     Retired(RetiredAnswer<'v, A>),
+   |     ------- not covered
+   |     Expired { at: Timestamp },
+   |     ------- not covered
+   = note: the matched value is of type `Standing<'_, Appraisal>`
+help: ensure that all possible cases are being handled by adding a match arm with a wildcard pattern, a match arm with multiple or-patterns as shown, or multiple match arms
+   |
+43 ~         Standing::Current(price) => price,
+44 ~         Standing::Open | Standing::Retired(_) | Standing::Expired { .. } => todo!(),
+   |

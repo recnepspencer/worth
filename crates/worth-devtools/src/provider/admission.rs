@@ -7,7 +7,8 @@
 
 use std::fmt;
 
-use worth_query_host::{Home, HomeConfig, RamMedia};
+use worth_query_host::Home;
+use worth_query_open::{HomeConfig, RamMedia};
 
 use super::{check_provider, ProviderBench, ProviderCheck, ProviderReport};
 use crate::Error;

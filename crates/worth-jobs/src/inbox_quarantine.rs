@@ -54,9 +54,7 @@ where
             .intake(policy, self.integration, worth_query_host::MAIN, name)?;
         let reads = self.reads(key, event)?;
         let landed = match self.stage(&reads, event, digest, &intake) {
-            Ok(IntakeWrite::Busy) => {
-                return Err(worth_query_host::Error::Contended { attempts: 1 }.into())
-            }
+            Ok(IntakeWrite::Busy) => return Err(worth_query_host::Error::contended(1).into()),
             Ok(IntakeWrite::Settled) => self.record(&reads, reply, &intake),
             Err(error) => Err(error),
         };

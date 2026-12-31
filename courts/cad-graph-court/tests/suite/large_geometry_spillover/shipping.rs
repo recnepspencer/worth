@@ -11,9 +11,13 @@
 use std::time::Duration;
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    ArchivePlan, BackupArchive, BackupId, BackupRequest, CommitId, Error, Grant, GrantTarget, Home,
-    HomeId, PinnedSnapshot, RamDisk, RamMedia, RangeReceipt, ReadReplica, RecoveryLimits,
-    ReplicaSite, SnapshotRead, StoreError, MAIN,
+    CommitId, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, SnapshotRead, MAIN,
+};
+use worth_query_open::{
+    RamDisk, RamMedia, ReadReplica, RecoveryLimits, RecoveryOptions, ReplicaSite,
+};
+use worth_query_ops::{
+    ArchivePlan, BackupArchive, BackupId, BackupRequest, OpsHome, OpsSessionExt, RangeReceipt,
 };
 
 use super::program::{
@@ -73,7 +77,9 @@ fn head(home: &Home<Parts>, who: EntityId) -> CommitId {
 fn ship(home: &Home<Parts>, archive: &mut BackupArchive) -> Option<RangeReceipt> {
     let mut shipped: Option<RangeReceipt> = None;
     loop {
-        let status = home.archive_step(archive, 64).unwrap();
+        let status = worth_query_ops::OpsHome::new(home)
+            .archive_step(archive, 64)
+            .unwrap();
         let through = status.acknowledged.map(|tip| tip.through());
         if through == shipped.map(|tip| tip.through()) {
             return shipped;
@@ -109,7 +115,9 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
         limits,
     };
     let mut archive = BackupArchive::create(&dir).unwrap();
-    let receipt = home.backup(&mut archive, request).unwrap();
+    let receipt = worth_query_ops::OpsHome::new(&home)
+        .backup(&mut archive, request)
+        .unwrap();
     assert_eq!(receipt.cut.main, head(&home, who));
     drop(home);
     drop(archive);
@@ -119,15 +127,21 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
         .verify(BackupId::from_bytes(receipt.id.to_bytes()), limits)
         .unwrap();
     // The release the backup was cut under: the source home's.
-    let source = solvers(Home::<Parts>::builder(RamMedia::new(&source), config()));
+    let source = solvers(worth_query_open::HomeBuilder::<Parts>::new(
+        RamMedia::new(&source),
+        config(),
+    ));
     let release = source.installed_release(DEPLOYMENT).unwrap();
     let report = verified.inspect(&release, limits).unwrap();
     assert_eq!(report.cut, receipt.cut);
     let restored = RamMedia::new(&RamDisk::new());
-    let (child, _) = solvers(Home::<Parts>::builder(restored, config_of(RESTORED)))
-        .recovery_source(HOME, DEPLOYMENT)
-        .restore_isolated(verified)
-        .unwrap();
+    let (child, _) = solvers(worth_query_open::HomeBuilder::<Parts>::new(
+        restored,
+        config_of(RESTORED),
+    ))
+    .recovery_source(RecoveryOptions::new(HOME, DEPLOYMENT))
+    .restore_isolated(verified)
+    .unwrap();
     let pinned = child.inspect(who).unwrap();
     assert_eq!(pinned.commit(), receipt.cut.main);
     solids.held_by(&pinned);
@@ -138,7 +152,7 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
 
 /// A follower with nothing yet, which takes a base first.
 fn follower(site: &ReplicaSite) -> ReadReplica<Parts> {
-    solvers(Home::<Parts>::builder(
+    solvers(worth_query_open::HomeBuilder::<Parts>::new(
         RamMedia::new(&RamDisk::new()),
         config(),
     ))
@@ -154,7 +168,9 @@ fn read_through(
     replica: &ReadReplica<Parts>,
     solids: &Solids,
 ) {
-    let source = home.replica_source(site.clone()).unwrap();
+    let source = worth_query_ops::OpsHome::new(home)
+        .replica_source(site.clone())
+        .unwrap();
     let released = source.released_rows();
     let (client, server) = (replica.challenge().unwrap(), site.challenge().unwrap());
     let connection = ReplicaSite::connection(source.channel(), client, server);
@@ -197,12 +213,14 @@ fn replicate(
 ) -> (usize, usize) {
     let (mut parts, mut bytes) = (0, 0);
     loop {
-        let source = home.replica_source(site.clone()).unwrap();
+        let source = worth_query_ops::OpsHome::new(home)
+            .replica_source(site.clone())
+            .unwrap();
         let packet = match source.next(peer, &replica.resume().unwrap()) {
             Ok(Some((_, packet))) => packet,
             Ok(None) => return (parts, bytes),
             // A base cuts a checkpoint, which waits for the archive.
-            Err(Error::Store(e)) if matches!(*e, StoreError::ArchiveBehind) => {
+            Err(error) if error.code() == "STORE_ARCHIVE_BEHIND" => {
                 ship(home, archive);
                 continue;
             }
@@ -238,8 +256,10 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
             .unwrap();
     }
     let mut archive = BackupArchive::create(&dir).unwrap();
-    let base = home.start_archive(&mut archive, plan()).unwrap();
-    home.activate_archive(&base).unwrap();
+    let base = OpsHome::new(&home)
+        .start_archive(&mut archive, plan())
+        .unwrap();
+    OpsHome::new(&home).activate_archive(&base).unwrap();
 
     let mut solids = Solids::draw(&home, who);
     let replica = follower(&site);
@@ -262,11 +282,11 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
     let prefix = coverage
         .select(coverage.at_lsn(tip.through()).unwrap())
         .unwrap();
-    let (child, _) = solvers(Home::<Parts>::builder(
+    let (child, _) = solvers(worth_query_open::HomeBuilder::<Parts>::new(
         RamMedia::new(&RamDisk::new()),
         config_of(RESTORED),
     ))
-    .recovery_source(HOME, DEPLOYMENT)
+    .recovery_source(RecoveryOptions::new(HOME, DEPLOYMENT))
     .restore_through(prefix)
     .unwrap();
     let pinned = child.inspect(who).unwrap();

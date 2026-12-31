@@ -60,9 +60,11 @@ struct Attachment {
 impl Attachment {
     fn within(reader: worth_store::BlobReader, max_bytes: u64) -> Result<Self, Error> {
         if reader.len() > max_bytes {
-            return Err(Error::Exec(worth_exec::Error::WorkCeilingReached {
-                ceiling: max_bytes,
-            }));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Exec(worth_exec::Error::WorkCeilingReached {
+                    ceiling: max_bytes,
+                }),
+            ));
         }
         Ok(Self {
             reader,

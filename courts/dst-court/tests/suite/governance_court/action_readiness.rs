@@ -6,9 +6,10 @@ use std::sync::Arc;
 use dst_court::{Matrix, Rng};
 use worth_query_decl::Ability;
 use worth_query_host::{
-    Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, GateReadiness, GrantTarget, RamDisk,
+    Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, GateReadiness, GrantTarget,
     ReadinessReason, Run, MAIN,
 };
+use worth_query_open::RamDisk;
 
 use super::super::governed_home::{
     administrator, allow, open, register, Edit, Folder, Revise, SetClock, OPEN, START,
@@ -130,7 +131,8 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the original input again");
     }
-    home.governance()
+    worth_query_ops::OpsHome::new(&home)
+        .governance()
         .deactivate_principal(other.principal())
         .expect("the other reviewer is deactivated");
     observe();

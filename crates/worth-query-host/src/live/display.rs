@@ -124,7 +124,14 @@ impl<P> LiveDisplay<P> {
         let held = self.accepted.is_some() || self.offered.is_some();
         let wake = match self.changes.cursor.poll() {
             Ok(wake) => wake,
-            Err(Error::Authz(_) | Error::ReleaseUnavailable) if held => {
+            Err(ref e)
+                if held
+                    && matches!(
+                        worth_query_runtime::error_inner(e),
+                        worth_query_runtime::ErrorInner::Authz(_)
+                            | worth_query_runtime::ErrorInner::ReleaseUnavailable
+                    ) =>
+            {
                 self.withdraw();
                 return Ok(true);
             }
@@ -198,7 +205,12 @@ impl<P> LiveDisplay<P> {
         // commit remains queued for the next poll, even after delivered().
         match pinned.release_offer(deadline) {
             Ok(()) => {}
-            Err(Error::ReleaseUnavailable) => {
+            Err(ref e)
+                if matches!(
+                    worth_query_runtime::error_inner(e),
+                    worth_query_runtime::ErrorInner::ReleaseUnavailable
+                ) =>
+            {
                 if self.withdrawn()? {
                     return Ok(Accepted::Withdrawn);
                 }

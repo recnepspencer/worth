@@ -16,6 +16,7 @@ mod causal;
 mod field_history;
 
 use std::collections::BTreeMap;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Declares, Entity, FieldRef, Query, Timestamp, WorthQuery};
 use worth_query_host::{
@@ -275,7 +276,8 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
     };
     use std::sync::Arc;
     use worth_query_decl::Ability;
-    use worth_query_host::{Acted, GrantTarget, RamDisk, Run, MAIN};
+    use worth_query_host::{Acted, GrantTarget, Run, MAIN};
+    use worth_query_open::RamDisk;
 
     #[derive(worth_query_decl::WorthProjection)]
     #[worth(of = Item)]

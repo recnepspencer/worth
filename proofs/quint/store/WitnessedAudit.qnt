@@ -5,7 +5,7 @@
 // Modeled Rust paths: Store::acknowledge
 // (crates/worth-store/src/archive/lifecycle.rs), Store::checkpoint
 // (crates/worth-store/src/checkpoint.rs), Coverage::export_audit
-// (crates/worth-query-host/src/home/backup.rs), AuditVerifier::verify (devtools
+// (crates/worth-query-runtime/src/core/backup.rs), AuditVerifier::verify (devtools
 // crates/worth-devtools/src/audit.rs). One range, enrollment id 0 and successor id
 // 1. External signing failure is withholding the signature. Reissue must return
 // the same request. Trace observes the relative prefix and verification result.

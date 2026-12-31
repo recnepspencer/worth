@@ -39,7 +39,7 @@ impl<P> Session<P> {
     pub fn decode_reviewed_head(&self, bytes: &[u8]) -> Result<ReviewedHead, Error> {
         ReviewedHead::decode(
             bytes,
-            &self.inner.core.config.cursor_key,
+            self.inner.core.cursor_key(),
             self.reader(),
             self.durable_branch_head()?,
         )
@@ -71,7 +71,9 @@ impl crate::session::SessionCore {
     fn durable_head(&self) -> Result<(BranchHead, Fenced), Error> {
         let (branch, on_gesture) = self.selected()?;
         self.durable_view(branch, on_gesture)?
-            .ok_or(Error::SpeculativeBranch { branch })
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::SpeculativeBranch { branch },
+            ))
     }
 
     /// The branch the session stands on and whether it entered it as a

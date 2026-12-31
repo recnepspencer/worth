@@ -9,12 +9,12 @@ use worth_value::Value;
 
 use super::publish::{Children, Finding};
 use super::{lock, Body, Descent, Ended, Engine, Frame, Left, Mode, Request, Settled, SHALLOW};
-use crate::error::Demanded;
 use crate::home::{Asks, Call, Evidence, Pinned, Question};
-use crate::memo::stored::Input;
-use crate::memo::{Cached, MemoStore, Witness};
 use crate::read::answers::stats;
 use crate::Error;
+use worth_query_runtime::Demanded;
+use worth_query_runtime::StoredInput as Input;
+use worth_query_runtime::{Cached, MemoStore, Witness};
 
 /// Recipes one fresh stack holds, and the stack it takes.
 const DEEP: u32 = 48;
@@ -142,7 +142,7 @@ impl Engine<'_> {
             ran: true,
         };
         let mut settled = self.finish(at, frame, finding, left)?;
-        if crate::kernel::replayable_leaf(settled.covered, nested) {
+        if worth_query_runtime::replayable_leaf(settled.covered, nested) {
             settled.cost = cost;
         }
         Ok(settled)
@@ -229,7 +229,7 @@ impl Engine<'_> {
         let snapshot =
             Arc::new(pinned.for_producer(self.disclosure.posture, &self.disclosure.view));
         let mut evidence = Evidence::default();
-        (evidence.session).recipe(crate::memo::stored::stamp(kind.decl));
+        (evidence.session).recipe(worth_query_runtime::stored_stamp(kind.decl));
         let evidence = RefCell::new(evidence);
         let asked = RefCell::new(Asked::default());
         let inside = Descent {
@@ -299,11 +299,13 @@ impl Engine<'_> {
                     && !granted.iter().any(|id| id.row() == row && id.index() == i)
             });
             if withheld {
-                return Err(Error::OutsideFootprint {
-                    reading: decl.name(),
-                    reduction: None,
-                    row,
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::OutsideFootprint {
+                        reading: decl.name(),
+                        reduction: None,
+                        row,
+                    },
+                ));
             }
         }
         Ok(())

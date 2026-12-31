@@ -3,10 +3,9 @@ use crate::suite::fixture::{owner, task, Desk, Edit, TempDir};
 use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{
-    Acted, BackupArchive, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, RamDisk,
-    RamMedia, RecoveryLimits, Run, RunKey, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits};
+use worth_query_ops::BackupArchive;
 
 #[test]
 fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
@@ -17,8 +16,9 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         clock.clone(),
         CursorKey::new([7; 32]),
     )
-    .birth_key(worth_query_host::BirthKey::new([19; 32]).expect("paired key"));
-    let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)
+    .birth_key(worth_query_open::BirthKey::new([19; 32]).expect("paired key"));
+    let home = worth_query_open::HomeBuilder::<Desk>::new(RamMedia::new(&RamDisk::new()), config)
+        .open()
         .expect("home")
         .0;
     let editor = owner(&home);
@@ -26,8 +26,12 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     let storage = &home;
     let mut policy = plan();
     policy.max_frames_per_range = 256;
-    let base = storage.start_archive(&mut dst, policy).expect("start");
-    storage.activate_archive(&base).expect("active");
+    let base = worth_query_ops::OpsHome::new(storage)
+        .start_archive(&mut dst, policy)
+        .expect("start");
+    worth_query_ops::OpsHome::new(storage)
+        .activate_archive(&base)
+        .expect("active");
     let mut upload = editor.blob_writer().expect("writer");
     upload.push(&[0xa5; 1024]).expect("payload");
     let staged = upload.commit().expect("staged");
@@ -73,14 +77,14 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
     insert(run).and_then(Acted::executed).expect("keyed");
     clock.advance(Duration::from_secs(60)).expect("advance");
     assert_eq!(
-        storage
+        worth_query_ops::OpsHome::new(storage)
             .retire_keyed_runs(Duration::from_secs(30))
             .expect("retire"),
         1
     );
     assert!(matches!(
         insert(run),
-        Err(worth_query_host::Error::IdempotencyUnknown { .. })
+        Err(ref err) if err.code() == "HOST_IDEMPOTENCY_UNKNOWN"
     ));
     for _ in 0..1025 {
         insert(None).and_then(Acted::executed).expect("commit");
@@ -99,14 +103,14 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         .map(|_| ())
         .expect("grant");
     }
-    let mut tip = storage
+    let mut tip = worth_query_ops::OpsHome::new(storage)
         .archive_status()
         .expect("status")
         .expect("active")
         .acknowledged
         .expect("ack");
     loop {
-        let next = storage
+        let next = worth_query_ops::OpsHome::new(storage)
             .archive_step(&mut dst, 256)
             .expect("step")
             .acknowledged
@@ -116,7 +120,9 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         }
         tip = next;
     }
-    home.checkpoint().expect("retired WAL");
+    worth_query_ops::OpsHome::new(&home)
+        .checkpoint()
+        .expect("retired WAL");
     let coverage = dst
         .coverage(tip, RecoveryLimits::default())
         .expect("complete");
@@ -128,7 +134,7 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         .expect("tip");
     use super::vectors::{LONG_ID0, LONG_ID1, LONG_SIG0, LONG_SIG1, RETAINED_KEY};
     use worth_devtools::{AuditVerifier, ExpectedInterval, TrustedAuditPolicy};
-    use worth_query_host::{AuditInterval, RecordedAccount, SignedAnchor};
+    use worth_query_ops::{AuditInterval, RecordedAccount, SignedAnchor};
     let anchors = vec![
         SignedAnchor {
             request: start,

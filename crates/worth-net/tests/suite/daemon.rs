@@ -2,7 +2,9 @@ use super::bank::*;
 use bank_program::Update;
 use std::time::Duration;
 use worth_net::*;
-use worth_query_host::{MissedTicks, Run, Temporal, TickSpan, MAIN};
+use worth_query_host::{Run, TickSpan, MAIN};
+use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{MissedTicks, Temporal};
 
 #[test]
 fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
@@ -22,14 +24,20 @@ fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
             )
         })?
         .executed()?;
-    let activation = w.home.next_wake(MAIN)?.ok_or("missing activation")?;
+    let activation = worth_query_ops::OpsHome::new(&w.home)
+        .next_wake(MAIN)?
+        .ok_or("missing activation")?;
     assert_eq!(activation.get(), 100);
     assert!(!d.pump()?);
-    let due = w.home.next_wake(MAIN)?.ok_or("missing schedule")?;
+    let due = worth_query_ops::OpsHome::new(&w.home)
+        .next_wake(MAIN)?
+        .ok_or("missing schedule")?;
     assert_eq!(due.get(), activation.get() + period.get());
     w.clock.advance(Duration::from_secs(1))?;
     assert!(!d.pump()?);
-    assert!(w.home.next_wake(MAIN)?.is_some_and(|t| t > due));
+    assert!(worth_query_ops::OpsHome::new(&w.home)
+        .next_wake(MAIN)?
+        .is_some_and(|t| t > due));
     let (id, mut c, _) = open(d.server(), &server, &client, None)?;
     c.credit(LIVE, 1)?;
     send(&mut c, d.server(), id)?;
@@ -42,7 +50,7 @@ fn due_schedules_run_and_shutdown_drains_before_close() -> Test {
         read(&mut c, d.server(), id)?,
         WorthFrame::Delta { .. }
     ));
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     assert!(d.pump()?);
     assert!(w.home.session(w.reader).is_err());
     Ok(())
@@ -105,9 +113,8 @@ fn maintenance_collects_an_expired_unattached_upload() -> Test {
     writer.commit()?;
     w.clock.advance(Duration::from_secs(86401))?;
     assert!(!d.pump()?);
-    let after = w
-        .home
-        .reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
+    let after = worth_query_ops::OpsHome::new(&w.home)
+        .reclaim_within_budget(worth_query_ops::ReclaimLimits::UNBOUNDED)?;
     assert_eq!(after.objects_removed, 0);
     Ok(())
 }
@@ -178,7 +185,9 @@ fn busy_socket_cannot_starve_another_readers_revocation_or_listener_shutdown() -
             noisy.step(&[], &mut burst, now())?;
         }
         source.write_all(&burst)?;
-        w.home.governance().deactivate_principal(w.reader)?;
+        worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .deactivate_principal(w.reader)?;
         let mut buf = [0; 2048];
         loop {
             let n = socket.read(&mut buf)?;
@@ -215,9 +224,9 @@ fn busy_socket_cannot_starve_another_readers_revocation_or_listener_shutdown() -
 fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> Test {
     use std::io::Read;
     use std::sync::{mpsc, Mutex};
-    use worth_query_host::{
-        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Probe, RawBytes,
-        ReconcileOutcome,
+    use worth_query_host::RawBytes;
+    use worth_query_ops::{
+        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Probe, ReconcileOutcome,
     };
     struct Blocked(mpsc::Sender<u64>, Mutex<mpsc::Receiver<()>>);
     impl EffectDriver for Blocked {
@@ -283,7 +292,9 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
             })?
             .executed()?;
         schedule.recv_timeout(Duration::from_secs(5))?;
-        w.home.governance().deactivate_principal(w.reader)?;
+        worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .deactivate_principal(w.reader)?;
         let mut buf = [0; 2048];
         loop {
             let n = socket.read(&mut buf)?;
@@ -296,7 +307,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
                 break;
             }
         }
-        let pending = w.home.due_effects(2)?;
+        let pending = worth_query_ops::OpsHome::new(&w.home).due_effects(2)?;
         assert_eq!(pending.len(), 1);
         assert_eq!(pending.first().ok_or("pending")?.generation(), 0);
         assert!(entered.try_recv().is_err());

@@ -36,17 +36,35 @@ CORE: dict[str, frozenset[str]] = {
         "worth-id", "worth-value", "worth-expr", "worth-authz", "worth-macros"}),
     "worth-query-settle": frozenset({
         "worth-id", "worth-value", "worth-exec", "worth-authz", "worth-relational", "worth-query-decl"}),
-    "worth-query-host": frozenset({
+    "worth-query-runtime": frozenset({
         "worth-query-settle",
         "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
         "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
-    "worth-http": frozenset({"worth-query-decl", "worth-query-host"}),
-    "worth-net": frozenset({"worth-query-decl", "worth-http", "worth-query-host"}),
-    "worth-devtools": frozenset({"worth-query-decl", "worth-query-host", "worth-store"}),
+    "worth-query-host": frozenset({
+        "worth-query-runtime", "worth-query-settle",
+        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
+    "worth-query-open": frozenset({
+        "worth-query-runtime", "worth-query-host", "worth-query-settle",
+        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home",
+        "worth-store", "worth-exec", "worth-authz"}),
+    "worth-query-ops": frozenset({
+        "worth-query-runtime", "worth-query-host", "worth-query-settle",
+        "worth-id", "worth-value", "worth-query-decl", "worth-relational", "worth-home", "worth-signal",
+        "worth-store", "worth-exec", "worth-authz", "worth-merge"}),
+    "worth-http": frozenset({
+        "worth-id", "worth-signal", "worth-query-decl", "worth-query-host"}),
+    "worth-net": frozenset({
+        "worth-query-decl", "worth-http", "worth-query-host", "worth-query-ops"}),
+    "worth-devtools": frozenset({
+        "worth-signal", "worth-store", "worth-query-decl", "worth-query-host",
+        "worth-query-open", "worth-query-ops"}),
     "worth-sso": frozenset({
-        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-net"}),
+        "worth-id", "worth-value", "worth-signal", "worth-query-decl", "worth-query-host",
+        "worth-query-open", "worth-query-ops", "worth-http", "worth-net"}),
     "worth-jobs": frozenset({
-        "worth-value", "worth-query-decl", "worth-query-host", "worth-http", "worth-sso"}),
+        "worth-id", "worth-value", "worth-query-decl", "worth-query-host",
+        "worth-query-open", "worth-query-ops", "worth-http", "worth-sso"}),
 }
 DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", "worth-sso", "worth-jobs"}
 # Userland packages in packages/ sit above the facade, outside the core,
@@ -54,7 +72,7 @@ DETERMINISTIC = frozenset(CORE) - {"worth-http", "worth-net", "worth-devtools", 
 # application builds on worth-query-decl + worth-query-host and the public
 # edge facades (HTTP, PQ-mTLS, identity, jobs, devtools) alone.
 USERLAND_FACADE = frozenset({
-    "worth-query-decl", "worth-query-host",
+    "worth-query-decl", "worth-query-host", "worth-query-open", "worth-query-ops",
     "worth-http", "worth-net", "worth-sso", "worth-jobs", "worth-devtools"})
 PROC_MACRO = "worth-macros"
 # Court trees that stand in for userland: CAD's end-to-end journeys name only
@@ -64,7 +82,8 @@ USERLAND_COURTS = {
     "courts/cad-graph-court/tests/suite/large_geometry_spillover":
         ("cad_graph_court", frozenset({"allocations_during", "Allocated"})),
 }
-USERLAND_CRATES = frozenset({"worth_query_decl", "worth_query_host", "worth_macros"})
+USERLAND_CRATES = frozenset({
+    "worth_query_decl", "worth_query_host", "worth_query_open", "worth_query_ops"})
 CRATE_PATH = re.compile(r"\b(?:use|extern\s+crate)\s+(?:::\s*)?(\w+)\b|\b(worth_\w+|serde_json)\s*::")
 # -- OS time, global state, module DAG and lint configuration ----------------
 # Each source rule runs on sanitized source. OS time and sleep live in one

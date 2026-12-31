@@ -1,0 +1,31 @@
+[package]
+name = "worth-query-ops"
+description = "Role 4 operator, maintenance, worker, backup, diagnostics, governance, reconcile and replica facade over worth-query-runtime and worth-query-host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-query-runtime.workspace = true
+worth-query-host.workspace = true
+worth-query-settle.workspace = true
+worth-query-decl.workspace = true
+worth-id.workspace = true
+worth-value.workspace = true
+worth-authz.workspace = true
+worth-exec.workspace = true
+worth-signal.workspace = true
+worth-relational.workspace = true
+worth-home.workspace = true
+worth-store.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+trybuild.workspace = true

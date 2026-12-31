@@ -26,7 +26,6 @@ mod fold;
 mod grouped;
 mod page;
 mod ranked;
-mod record;
 mod reduce;
 mod relation_fold;
 mod relayed;
@@ -45,7 +44,6 @@ pub use cursor::LiveDelivery;
 pub use delta::{FieldPatch, RowDelta};
 pub use grouped::{GroupBy, GroupDelta, GroupFrame, Grouped};
 pub use page::{Folded, Live, PageFrame, Paged, Unfolded};
-pub use record::RecordWatch;
 pub use reduce::Aggregate;
 pub use relayed::RelayedPage;
 

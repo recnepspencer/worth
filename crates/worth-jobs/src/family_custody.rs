@@ -9,7 +9,8 @@ use crate::{
 };
 use std::marker::PhantomData;
 use worth_query_decl::{Declares, Effect, Entity, FamilyAnswer, FamilyPart, PartKey};
-use worth_query_host::{Draft, Supplying};
+use worth_query_host::Draft;
+use worth_query_ops::{OpsDraftExt, PlatformRecordGrant, Supplying};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 type Key<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Key;
@@ -169,7 +170,7 @@ impl JobBlobs {
         mut open: Supplying<J::Answer>,
         handles: &[JobBlob],
         value: &ValueOf<J>,
-        permit: &worth_query_host::PlatformRecordGrant<P>,
+        permit: &PlatformRecordGrant<P>,
     ) -> Result<(), Error>
     where
         P: crate::JobProgram

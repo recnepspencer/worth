@@ -8,10 +8,8 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthEntity,
 };
-use worth_query_host::{
-    Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Media,
-    RamDisk, RamMedia, Run, Session, MAIN,
-};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, Media, RamDisk, RamMedia};
 
 pub const HOME: HomeId = HomeId::from_bytes([0xC7; 16]);
 pub const MIB: usize = 1 << 20;
@@ -64,11 +62,11 @@ pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xC8; 32]))
         .birth_key(crate::suite::birth_key())
-        .storage(worth_query_host::StoragePolicy {
+        .storage(worth_query_open::StoragePolicy {
             max_commit_bytes: 64 << 20,
             ..Default::default()
         })
-        .delivery(worth_query_host::DeliveryPolicy {
+        .delivery(worth_query_open::DeliveryPolicy {
             recent_steps: 1,
             ..Default::default()
         })
@@ -76,7 +74,8 @@ pub fn config_of(home: HomeId) -> HomeConfig {
 
 /// The home on `media`, which must open.
 pub fn open(media: impl Media + 'static) -> Home<Crashes> {
-    Home::<Crashes>::open(media, config())
+    worth_query_open::HomeBuilder::<Crashes>::new(media, config())
+        .open()
         .expect("the home opens")
         .0
 }
@@ -195,7 +194,9 @@ pub fn seed(disk: &RamDisk) -> Seed {
     let kept = solid("kept", 3 * 64 * 1024 + 1, 0x5A);
     let id = edit(&session, |d| d.insert(kept.clone())).expect("the edit");
     drop(session);
-    home.checkpoint().expect("a checkpoint");
+    worth_query_ops::OpsHome::new(&home)
+        .checkpoint()
+        .expect("a checkpoint");
     home.close().expect("a close");
     Seed {
         who,

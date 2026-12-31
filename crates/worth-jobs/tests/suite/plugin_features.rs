@@ -24,7 +24,7 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
         ))
     })?;
     let owner = w.home.session(w.owner)?;
-    let feature = w.home.fork_feature(&owner, "design")?;
+    let feature = worth_query_ops::OpsHome::new(&w.home).fork_feature(&owner, "design")?;
     let inert = owner
         .branches()
         .create_withholding("quarantine", Rights::of(&[Ability::Commit]))?;

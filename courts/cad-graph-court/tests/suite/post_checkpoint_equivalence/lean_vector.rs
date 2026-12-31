@@ -101,7 +101,9 @@ fn shown(session: &Session<EquivProgram>, parts: &Parts) -> Vec<u64> {
 }
 
 fn scans(home: &Home<EquivProgram>) -> u64 {
-    let stats = home.diagnostics().settlement_stats::<QuadLoad>(None);
+    let stats = worth_query_ops::OpsHome::new(home)
+        .diagnostics()
+        .settlement_stats::<QuadLoad>(None);
     stats.unwrap().settlement.footprint_directory_scans
 }
 
@@ -118,7 +120,7 @@ fn post_checkpoint_equivalence_matches_lean_vector() {
         assert_eq!(shown(&session, &parts), [10, 20, 30]);
         drop(session);
         if reopen {
-            home.checkpoint().unwrap();
+            worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
             home.close().unwrap();
             drop(home);
             home = open(&disk);

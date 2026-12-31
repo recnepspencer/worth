@@ -9,17 +9,17 @@ Modeled Rust paths and assumptions:
   is opaque here. The theorem quantifies over the transformation and base policy.
   crates/worth-query-settle/src/rules.rs::RuleRegistry::admit rejects duplicates
   and strays. RuleRegistry::decide checks the declared binding during lowering.
-* crates/worth-query-host/src/home/opening.rs::HomeConfig::lower supplies host
+* crates/worth-query-runtime/src/core/mod.rs::Core::lower supplies host
   admission. Failed checks, including a missing binding, produce no schema.
 * crates/worth-query-settle/src/schema/access.rs::Lowered::confinement borrows the
   registry used by crates/worth-query-settle/src/schema/settlement.rs
   (SettlementConfinement::confine, SettlementConfinement::track_work).
-  crates/worth-query-host/src/home/pinned.rs::Pinned::check_read uses it.
+  crates/worth-query-runtime/src/core/pinned.rs::Pinned::check_read uses it.
   We assume crates/worth-exec/src/helping.rs (HelperThreads::mark_scope,
   HelperThreads::scoped) records a hit on the matching active scope.
 * Rust witnesses:
-  crates/worth-query-host/tests/suite/footprint_memo/outer_reads.rs::handled_snapshot_reads_match_the_settlement_boundary
-  crates/worth-query-host/tests/suite/bound_rules/admission.rs::governed_release_requires_exact_bindings
+  crates/worth-query-open/tests/suite/footprint_memo/outer_reads.rs::handled_snapshot_reads_match_the_settlement_boundary
+  crates/worth-query-open/tests/suite/bound_rules/admission.rs::governed_release_requires_exact_bindings
 Unmodeled Rust paths: policy evaluation inside the spine, thread scheduling,
 durability, and callback computations other than caught outer reads.
 -/

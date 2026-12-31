@@ -13,7 +13,8 @@ slow-timeout = { period = "10s", terminate-after = 6, grace-period = "0s" }
 [[profile.default.overrides]]
 # Keep the cold-build budget and the shared Cargo lock on the same suites.
 filter = '''
-    (package(worth-query-host) & test(/^(suite::compile_fences::(compile_fences_enforce_facade_and_declaration_seals|history_journey_compiles)|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/))
+    (package(worth-query-open) & test(/^(suite::compile_fences::(compile_fences_enforce_facade_and_declaration_seals|history_journey_compiles)|suite::evolving_byte_uses::byte_uses_of_evolving_fields_and_zero_width_decodes_do_not_build)$/))
+    | (package(worth-query-ops) & test(borrowed_drivers_cannot_escape_into_a_background_thread))
     | (package(worth-macros) & test(grammar_diagnostics))
     | (package(worth-query-decl) & test(compile_fences_refuse_unfaithful_declarations_with_actionable_diagnostics))
     | (package(worth-relational) & test(retired_dual_head_state_fails_to_compile))
@@ -31,7 +32,7 @@ slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 # Each resident admission and retirement checks the entire signal graph in debug.
 [[profile.default.overrides]]
-filter = 'package(worth-query-host) & test(=suite::footprint_memo::asked::a_thousand_nested_questions_settle_warm_and_cold)'
+filter = 'package(worth-query-open) & test(=suite::footprint_memo::asked::a_thousand_nested_questions_settle_warm_and_cold)'
 slow-timeout = { period = "30s", terminate-after = 6, grace-period = "0s" }
 
 # Opt-in chunked DST cost sweeps: a soak widens them to 64 or 256 seeds.

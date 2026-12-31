@@ -9,7 +9,7 @@
 // prior head. No concurrency, disclosure or torn writes modeled.
 // ITF trace reference_history.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
+//   crates/worth-query-open/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
 module ReferenceHistory {
   const defect: str
   type State = { key: int, life: int, request: bool, linked: int, subject: int,

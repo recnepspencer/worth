@@ -14,9 +14,9 @@ use worth_query_decl::{
     ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
     WorthRelation,
 };
-use worth_query_host::{
-    EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, ManualClock, RawBytes,
-};
+use worth_query_host::{HomeId, RawBytes};
+use worth_query_open::{HomeBuilder, HomeConfig, ManualClock};
+use worth_query_ops::{EffectIntent, EffectPayload};
 
 #[derive(WorthEntity)]
 #[worth(name = "dst.folder")]
@@ -135,38 +135,38 @@ pub fn intent(operation: u64) -> EffectIntent {
 /// The program's home builder on `media`, its producer and schedules
 /// implemented.
 pub fn builder(
-    media: impl worth_query_host::Media + 'static,
+    media: impl worth_query_open::Media + 'static,
     clock: &Arc<ManualClock>,
-    memo: worth_query_host::MemoBudget,
+    memo: worth_query_open::MemoBudget,
 ) -> HomeBuilder<Vault> {
     let config = HomeConfig::new(
         HOME,
         clock.clone(),
-        worth_query_host::CursorKey::new([9; 32]),
+        worth_query_open::CursorKey::new([9; 32]),
     )
     .birth_key(crate::suite::birth_key());
     configured(media, config.memo_budget(memo))
 }
 
 pub(super) fn configured(
-    media: impl worth_query_host::Media + 'static,
+    media: impl worth_query_open::Media + 'static,
     config: HomeConfig,
 ) -> HomeBuilder<Vault> {
-    Home::<Vault>::builder(media, config)
-        .recipe::<Seen>(|r, &doc| {
+    worth_query_open::HomeBuilder::<Vault>::new(media, config)
+        .bind_recipe::<Seen>(|r, &doc| {
             Ok(if r.exists(doc)? {
                 r.view(doc)?.size
             } else {
                 -1
             })
         })
-        .produce::<Weight>(|reads, id| {
+        .bind_producer::<Weight>(|reads, id| {
             Ok(weight(
                 reads.read_field(id, Doc::SIZE)?,
                 reads.read_field(id, Doc::COST)?,
             ))
         })
-        .on_schedule::<Book>(|w, occurrence| {
+        .bind_schedule::<Book>(|w, occurrence| {
             let amount = i64::try_from(occurrence.ordinal()).unwrap_or(i64::MAX);
             w.insert(Ledger { amount }).map(|_| ())
         })

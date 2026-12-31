@@ -149,7 +149,7 @@ impl crate::write::EditViewCore<'_> {
         let rows = walked
             .steps()
             .iter()
-            .map(|&(_, id)| self.disclosed(id)?.ok_or(Error::NotFound(id)))
+            .map(|&(_, id)| self.disclosed(id)?.ok_or(Error::not_found_entity(id)))
             .collect::<Result<Vec<_>, _>>()?;
         Walk::from_rows(walked, rows)
     }

@@ -7,7 +7,8 @@ use crate::{
     SignedJobLease,
 };
 use worth_query_decl::{Ability, EntityId, Timestamp};
-use worth_query_host::{EffectStanding, GovernanceTx, RefusalKind};
+use worth_query_host::{GovernanceTx, RefusalKind};
+use worth_query_ops::{EffectStanding, OpsGovernanceTxExt};
 
 /// A cancellation never extends the worker's time to stop.
 #[derive(Debug)]
@@ -27,7 +28,10 @@ fn require_requester<P, const WRITE: bool>(
     for ability in [Ability::Enter, Ability::Read] {
         d.require_branch_right(caller, run.origin(), ability)
             .map_err(|error| {
-                if matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound) {
+                if matches!(
+                    error.refusal_kind(),
+                    RefusalKind::Authz | RefusalKind::NotFound
+                ) {
                     Error::UnknownJob
                 } else {
                     Error::Home(error)

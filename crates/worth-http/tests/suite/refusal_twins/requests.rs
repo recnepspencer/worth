@@ -130,7 +130,7 @@ fn apply(d: &mut Draft<'_, Twin, Edit>, what: &str, rows: Rows) -> Result<(), Re
         "untie from the hidden row" => d.unrelate::<Ties>(hidden, shown)?,
         "untie to the hidden row" => d.unrelate::<Ties>(shown, hidden)?,
         "delete the row a hidden row may hold" => d.delete(shown)?,
-        _ => return Err(Refused::LiveClosed),
+        _ => return Err(Refused::live_closed()),
     }
     Ok(())
 }
@@ -147,7 +147,7 @@ pub fn server(world: &World) -> Test<WorthHttpServer<Twin>> {
                     RunKey::unbounded([8; 32]),
                     clerk.principal(),
                     None,
-                    |_| Err(Refused::LiveClosed),
+                    |_| Err(Refused::live_closed()),
                 )?
                 .executed()?;
             return Ok(());

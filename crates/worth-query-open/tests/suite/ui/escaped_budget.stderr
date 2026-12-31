@@ -1,0 +1,5 @@
+error[E0599]: no method named `budget` found for reference `&Work` in the current scope
+  --> tests/suite/ui/escaped_budget.rs:34:60
+   |
+34 |         |view, _| Ok::<ExecutionBudget, Error>(view.work().budget()),
+   |                                                            ^^^^^^ private field, not a method

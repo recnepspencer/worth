@@ -8,7 +8,7 @@ Composes `PostureSoundness.posture_completeness` with footprint soundness
 and the incremental reduction of a live aggregate. The host caches two
 derived answers by the disclosure posture: the tier-two memo
 (`crates/worth-query-host/src/memo/answers/engine.rs`,
-`crates/worth-query-host/src/memo/store.rs`), keyed by the recipe, the posture
+`crates/worth-query-runtime/src/memo/store.rs`), keyed by the recipe, the posture
 (naming the head's relation epoch under a relation-reading policy), and the
 footprint span identities (`crates/worth-relational/src/readings.rs`); and the
 live fold (`crates/worth-query-host/src/live/fold.rs`), whose rows
@@ -37,7 +37,7 @@ Assumptions:
   A3 The memo key binds the recipe, the principal's live posture on the
      branch, which names the head's relation epoch (`MemoDisclosure::capture`
      in crates/worth-query-host/src/memo/answers/disclosure.rs through `Pinned::disclosed`
-     in crates/worth-query-host/src/home/pinned.rs), and the footprint's
+     in crates/worth-query-runtime/src/core/pinned.rs), and the footprint's
      versions at the pinned commit (`ReadingKey::new`,
      crates/worth-query-host/src/memo/answers/disclosure.rs). Mutants: the key drops the
      posture, or binds the posture without its relation epoch.
@@ -62,7 +62,7 @@ Assumptions:
      checks old and new membership
      through Matcher::admits and Window::admits. Mutants omit either
      side or count a disjoint edit. predicate_vector is replayed by
-     crates/worth-query-host/tests/suite/footprint_memo/predicates.rs
+     crates/worth-query-open/tests/suite/footprint_memo/predicates.rs
      for both tracked reads.
      This lemma abstracts geometry, cursor encoding and index maintenance.
   Reachability: `refile_reruns_memo` shows a relation move makes a memo key
@@ -74,11 +74,11 @@ Modeled Rust paths:
   crates/worth-query-host/src/memo/answers/engine.rs: Engine::settle
   crates/worth-query-host/src/memo/answers/disclosure.rs: MemoDisclosure::current
   crates/worth-relational/src/readings.rs: ReadingKey::new
-  crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
+  crates/worth-query-runtime/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
   crates/worth-query-host/src/live/admitted.rs: Admitted::update,
     Admitted::apply, Admitted::rebuild, changed
   crates/worth-query-host/src/live/fold.rs: Fold::set, Fold::rebuild
-  crates/worth-query-host/src/home/fenced.rs: Core::open_view, Core::posture
+  crates/worth-query-runtime/src/core/fenced.rs: Core::open_view, Core::posture
   crates/worth-relational/src/view/posture.rs: ReadView::posture
 
 Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
@@ -89,7 +89,7 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   concurrent lookups sharing one production (`MemoStore::acquire`), nested
   demands on other workers (`Confined::ask_each`,
   crates/worth-query-host/src/memo/answers/asking.rs, whose ordered child evidence
-  crates/worth-query-host/tests/suite/ordered_demands/footprints.rs compares
+  crates/worth-query-open/tests/suite/ordered_demands/footprints.rs compares
   with a serial loop's), memo
   entries persisted across a reopen
   (crates/worth-query-host/src/memo/answers/persisted.rs), a historical commit's
@@ -99,20 +99,20 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   entries), and the posture/view read order race, which
   HostSessionLifecycle.qnt models.
 
-Conformance: crates/worth-query-host/tests/suite/cache_refinement_vectors.rs
+Conformance: crates/worth-query-open/tests/suite/cache_refinement_vectors.rs
 loads this file, builds the sheet its rows describe on a real home, runs the
 script's lookups through `JobContext::ask`, its refreshes through a live
 fold and its authority writes through the governance door, and compares each
 answer, each memo hit and each refresh's touched rows with `cache_vector`, which
 `sheet_admitted` puts inside `cache_refinement`'s hypotheses. The vector's policy
-reads no relation; crates/worth-query-host/tests/suite/posture_isolation.rs
+reads no relation; crates/worth-query-open/tests/suite/posture_isolation.rs
 drives a relation move through the memo and the fold by hand.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/footprint_memo/predicates.rs::disclosed_predicate_changes_match_the_proved_vector_across_reopen
-  crates/worth-query-host/tests/suite/ordered_demands/footprints.rs::the_recorded_footprint_is_byte_identical_to_a_serial_loop_on_any_schedule
-  crates/worth-query-host/tests/suite/cache_refinement_vectors.rs::the_memo_and_the_live_fold_observe_what_cache_vector_proves
-  crates/worth-query-host/tests/suite/posture_isolation.rs::moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_fold
+  crates/worth-query-open/tests/suite/footprint_memo/predicates.rs::disclosed_predicate_changes_match_the_proved_vector_across_reopen
+  crates/worth-query-open/tests/suite/ordered_demands/footprints.rs::the_recorded_footprint_is_byte_identical_to_a_serial_loop_on_any_schedule
+  crates/worth-query-open/tests/suite/cache_refinement_vectors.rs::the_memo_and_the_live_fold_observe_what_cache_vector_proves
+  crates/worth-query-open/tests/suite/posture_isolation.rs::moving_a_row_out_of_a_granted_folder_re_decides_the_memo_and_the_fold
 -/
 
 namespace CacheRefinement

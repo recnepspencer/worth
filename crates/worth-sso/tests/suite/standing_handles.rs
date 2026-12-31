@@ -12,7 +12,8 @@ use super::{
     },
     workloads::{spec, workload_key, WORKER},
 };
-use worth_query_host::{PrincipalStatus, RamDisk};
+use worth_query_host::PrincipalStatus;
+use worth_query_open::RamDisk;
 use worth_sso::{Error, IdentityHome, RelyingParty};
 
 /// A second handle on `idp`'s home, as another part of the process opens it.
@@ -53,7 +54,11 @@ fn a_subject_deactivated_and_registered_through_another_handle_moves_an_applicat
     let other = second_handle(&idp)?;
     // Bound through the second handle, changed through the first.
     let _verifier = bind(&other, &app)?;
-    let status = || app.governance().principal_status(member);
+    let status = || {
+        worth_query_ops::OpsHome::new(&app)
+            .governance()
+            .principal_status(member)
+    };
 
     idp.idp.deactivate_subject(subject(1))?;
     assert_eq!(status()?, PrincipalStatus::Suspended);
@@ -75,7 +80,9 @@ fn a_revoked_workload_is_suspended_in_every_bound_application_and_in_one_bound_l
     let _verifier = bind(&second_handle(&idp)?, &app)?;
 
     idp.idp.revoke_workload(WORKER)?;
-    let status = app.governance().principal_status(worker)?;
+    let status = worth_query_ops::OpsHome::new(&app)
+        .governance()
+        .principal_status(worker)?;
     assert_eq!(status, PrincipalStatus::Suspended, "told at once");
 
     let app = open(&later, &idp.clock)?;
@@ -83,7 +90,9 @@ fn a_revoked_workload_is_suspended_in_every_bound_application_and_in_one_bound_l
         .govern(|tx| tx.set_principal(&made.principal_key, true))?
         .0;
     let _verifier = bind(&idp.idp, &app)?;
-    let status = app.governance().principal_status(worker)?;
+    let status = worth_query_ops::OpsHome::new(&app)
+        .governance()
+        .principal_status(worker)?;
     assert_eq!(status, PrincipalStatus::Suspended, "caught up when bound");
     Ok(())
 }
@@ -97,14 +106,20 @@ fn binding_the_identity_home_as_its_own_application_is_refused_and_binds_nothing
         .idp
         .step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
     let other = second_handle(&idp)?.step_up_authenticator(RelyingParty::new(ORIGIN)?, true);
-    let bound = || idp.home.lock_standing_bindings().map(|apps| apps.len());
+    let bound = || {
+        worth_query_ops::OpsHome::new(&idp.home)
+            .lock_standing_bindings()
+            .map(|apps| apps.len())
+    };
     for refused in [verifier.bind(&idp.home), other.bind(&idp.home.clone())] {
         assert!(matches!(refused, Err(Error::BindingRefused)), "{refused:?}");
     }
     assert_eq!(bound().ok(), Some(0), "nothing registered");
     idp.idp.register_subject(subject(1))?;
     let key = subject(1).principal_key();
-    let (_, now) = idp.home.governance().find_principal(&key)?;
+    let (_, now) = worth_query_ops::OpsHome::new(&idp.home)
+        .governance()
+        .find_principal(&key)?;
     assert_eq!(
         now,
         PrincipalStatus::Active,

@@ -22,8 +22,9 @@ use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
+use worth_id::Domain;
 use worth_query_decl::{Declares, Derivation, WorthAction, WorthProgram, WorthQuery};
-use worth_query_host::{Acted, Domain, Draft, Pace, Run, RunKey, Session, SnapshotRead};
+use worth_query_host::{Acted, Draft, Pace, Run, RunKey, Session, SnapshotRead};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -312,7 +313,7 @@ pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
         Acted::Replayed { .. } => Ok(None),
         Acted::InFlight => Err(Error::InFlight),
         Acted::Conflict => Err(Error::Conflict),
-        Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
+        Acted::Withheld => Err(worth_query_host::Error::release_unavailable().into()),
         Acted::Indeterminate(_) => Err(Error::Indeterminate),
     }
 }

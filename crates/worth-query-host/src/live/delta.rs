@@ -18,10 +18,10 @@ use super::page::{advance, Held, State, Ties};
 use super::{Frame, PageFrame};
 use crate::disclose::{observed, DisclosedEntity, Slots};
 use crate::home::Core;
-use crate::kernel::{admit_page, PageAdmission};
 use crate::query::{Paging, QueryPage};
 use crate::session::{changed_fields, PageRows, Point};
 use crate::Error;
+use worth_query_runtime::{admit_page, PageAdmission};
 
 /// How one row of a live page changed since the last frame.
 #[derive(Clone, Debug)]

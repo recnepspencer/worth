@@ -9,17 +9,15 @@ use std::sync::{
     mpsc, Arc,
 };
 use worth_query_decl::Timestamp;
-use worth_query_host::{
-    Acted, BranchId, CommitId, CursorKey, Error, HistoryStep, Home, HomeConfig, RamDisk, RamMedia,
-    Run, Session, MAIN,
-};
+use worth_query_host::{Acted, BranchId, CommitId, HistoryStep, Home, Run, Session, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 
 fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
     let clock = Interleave::starting(Timestamp::from_unix_micros(1_000_000));
     let key = CursorKey::new([9; 32]);
     let config = HomeConfig::new(HOME, clock.clone(), key)
         .birth_key(crate::suite::birth_key())
-        .delivery(worth_query_host::DeliveryPolicy {
+        .delivery(worth_query_open::DeliveryPolicy {
             recent_steps: lines,
             ..Default::default()
         });
@@ -87,7 +85,7 @@ fn race(
     };
     let (seen, raced) = receive.try_recv().expect("race fired");
     let result = if before {
-        assert!(matches!(result, Err(Error::HeadMoved { branch: MAIN })));
+        assert!(matches!(result, Err(ref e) if e.code() == "REL_HEAD_MOVED"));
         assert_eq!(head(session), raced);
         history.undo(&session.branch_head().expect("observe history head"))
     } else {
@@ -181,12 +179,10 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                         .expect("in place");
                     assert!(matches!(
                         reader.goto_bookmark("saved"),
-                        Err(Error::Authz(_))
-                    ));
+                        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
                     assert!(matches!(
                         reader.remove_bookmark("saved"),
-                        Err(Error::Authz(_))
-                    ));
+                        Err(ref e) if e.kind() == worth_query_host::ErrorKind::Unauthorized));
                     assert_eq!(reader.branch().expect("unmoved"), MAIN);
                     assert_eq!(head(&reader), previous);
                     assert_eq!(history.bookmarks().expect("unchanged"), marks);
@@ -242,7 +238,9 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
             send.send((undone, edited)).expect("report");
         }
     };
-    let _listener = home.home_work(interleave).expect("first publication");
+    let _listener = worth_query_ops::OpsHome::new(home)
+        .home_work(interleave)
+        .expect("first publication");
     let undone = session
         .undo(&session.branch_head().expect("observe history head"))
         .expect("undo");

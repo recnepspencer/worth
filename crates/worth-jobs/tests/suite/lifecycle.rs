@@ -4,12 +4,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsDraftExt;
 
 use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobOptions, JobStatus, WorthJob, MAX_JOB_TIMEOUT,
 };
 use worth_query_decl::PurposeId;
-use worth_query_host::{EffectState, Run};
+use worth_query_host::Run;
+use worth_query_ops::EffectState;
 
 use super::world::{quoted, Quote, Render, Rendering, Request, Test, World};
 
@@ -41,7 +43,10 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     assert_eq!(token.purpose(), Render::PURPOSE);
     assert_eq!(
         (token.home(), token.recovery_epoch()),
-        (w.home.home_id(), w.home.recovery_epoch())
+        (
+            w.home.home_id(),
+            worth_query_ops::OpsHome::new(&w.home).recovery_epoch()
+        )
     );
     let effect = token.effect();
     let admitted = w.jobs.complete::<Render>(token, &4)?;
@@ -54,7 +59,12 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     assert_eq!(w.renderings()?, 1);
     // The ledger learns the job ended at its next question.
     w.pump(&mut worker, Duration::from_secs(10))?;
-    assert_eq!(w.home.effect(effect)?.state(), EffectState::Completed);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .effect(effect)?
+            .state(),
+        EffectState::Completed
+    );
 
     // The same attempt presenting the same result again lands nothing new.
     let again = w.jobs.verify(&leased.lease)?;
@@ -142,12 +152,20 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
         w.jobs.status(&w.home.session(w.people.ana)?, job),
         Err(Error::UnknownJob)
     ));
-    assert!(w.home.due_effects(8)?.is_empty());
+    assert!(worth_query_ops::OpsHome::new(&w.home)
+        .due_effects(8)?
+        .is_empty());
     let first = w.request_with(2, options)?;
-    assert_eq!(w.home.due_effects(8)?.len(), 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home).due_effects(8)?.len(),
+        1
+    );
     let second = w.request_with(2, options)?;
     assert_ne!(first, second);
-    assert_eq!(w.home.due_effects(8)?.len(), 2);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home).due_effects(8)?.len(),
+        2
+    );
     Ok(())
 }
 
@@ -173,7 +191,9 @@ fn options_out_of_range_dispatch_nothing() -> Test {
             Some(Error::InvalidConfig)
         ));
     }
-    assert!(w.home.due_effects(8)?.is_empty());
+    assert!(worth_query_ops::OpsHome::new(&w.home)
+        .due_effects(8)?
+        .is_empty());
     Ok(())
 }
 
@@ -260,7 +280,8 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
     use super::world::{config, Desk};
     use worth_jobs::JobRun;
     use worth_query_decl::Value;
-    use worth_query_host::{Home, HomeId, RamDisk, RamMedia};
+    use worth_query_host::HomeId;
+    use worth_query_open::{RamDisk, RamMedia};
 
     let source = World::new()?;
     let job = source.request(1, source.workload())?;
@@ -271,10 +292,13 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
         .home
         .govern_read(|g| g.record::<JobRun>(&key))?
         .ok_or("missing run")?;
-    let grant = source.home.platform_record_grant::<JobRun>()?;
+    let grant = worth_query_ops::OpsHome::new(&source.home).platform_record_grant::<JobRun>()?;
     for id in [HomeId::from_bytes([43; 16]), source.home.home_id()] {
         let disk = RamDisk::new();
-        let builder = Home::<Desk>::builder(RamMedia::new(&disk), config(id, &source.clock));
+        let builder = worth_query_open::HomeBuilder::<Desk>::new(
+            RamMedia::new(&disk),
+            config(id, &source.clock),
+        );
         let other = World::opened(source.clock.clone(), disk, builder)?;
         let session = other.home.session(other.people.ana)?;
         let attempt = session.act(Run::fresh(other.people.ana, Request {}), |d, _| {
@@ -282,9 +306,7 @@ fn ledger_grants_are_bound_to_the_issuing_home() -> Test {
         });
         assert!(matches!(
             attempt,
-            Err(worth_query_host::Error::AccessDenied {
-                record: "worth.jobs.run"
-            })
+            Err(ref err) if err.code() == "HOST_ACCESS_DENIED"
         ));
         assert!(other
             .home

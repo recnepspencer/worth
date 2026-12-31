@@ -8,10 +8,10 @@ Assumptions & Code-Path Map
 * posted follows crates/worth-query-settle/src/schema/naming.rs::lower_standings.
 * judged follows crates/worth-relational/src/indexes/tracked.rs::IndexSet::broken
   and crates/worth-relational/src/constraints/gates.rs.
-* standingGateVector is exercised by crates/worth-query-host/tests/suite/publication_gates/references.rs.
+* standingGateVector is exercised by crates/worth-query-open/tests/suite/publication_gates/references.rs.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/publication_gates/references.rs::two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_local
+  crates/worth-query-open/tests/suite/publication_gates/references.rs::two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_local
 -/
 namespace StandingGate
 inductive Policy where

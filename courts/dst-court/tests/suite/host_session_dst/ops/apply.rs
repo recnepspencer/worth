@@ -1,12 +1,13 @@
 use super::*;
+use worth_query_ops::OpsDraftExt;
 
 /// Runs `op` (anything but a crash) in `world`.
 pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer {
-    let governance = world.home.governance();
+    let governance = worth_query_ops::OpsHome::new(&world.home).governance();
     let (ids, editor) = (world.ids, &world.editor);
     let folder = |index: usize| ids.folders[index];
     let read = Rights::of(&[worth_query_decl::Ability::Read]);
-    let now = |world: &World| worth_query_host::Clock::wall(&*world.clock).expect("a wall clock");
+    let now = |world: &World| worth_query_open::Clock::wall(&*world.clock).expect("a wall clock");
     match *op {
         Op::Insert {
             folder: at,
@@ -199,7 +200,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         }
         Op::Keyed(ref run) => keyed::run(world, plan, run),
         Op::Retire { secs } => answer(
-            world.home.retire_keyed_runs(Duration::from_secs(secs)),
+            worth_query_ops::OpsHome::new(&world.home).retire_keyed_runs(Duration::from_secs(secs)),
             |n| Answer::Note(format!("retired {n}")),
         ),
         Op::Notify { doc, size } => {
@@ -211,9 +212,10 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
             done(notified.and_then(Acted::executed))
         }
         Op::Drive { effect, choice } => keyed::drive(world, (plan, twin), effect, choice),
-        Op::Tick => answer(world.home.tick_schedules(MAIN), |fired| {
-            Answer::Note(format!("fired {}", fired.len()))
-        }),
+        Op::Tick => answer(
+            worth_query_ops::OpsHome::new(&world.home).tick_schedules(MAIN),
+            |fired| Answer::Note(format!("fired {}", fired.len())),
+        ),
         Op::Crash | Op::Fault { .. } => unreachable!("a crash runs on both twins at once"),
     }
 }

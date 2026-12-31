@@ -33,7 +33,9 @@ mod world;
 
 use dst_court::{Matrix, Rng, Trace};
 use worth_jobs::{Error, JobStatus, SignedJobLease};
-use worth_query_host::{BranchId, EffectPosture, GrantTarget, RamDisk, RamMedia, MAIN};
+use worth_query_host::{BranchId, GrantTarget, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::EffectPosture;
 
 use super::matrix_run::run_matrix;
 use world::{
@@ -353,13 +355,13 @@ use worker::{complete, pump};
 fn fork(w: &mut World) {
     let signer = w.custody.signer();
     let clock = w.clock.clone();
-    let (forked, _) = w
-        .live()
-        .home
+    let (forked, _) = worth_query_ops::OpsHome::new(&w.live().home)
         .environment_fork(RamMedia::new(&RamDisk::new()), config(FORK, &clock))
         .expect("a fork");
     assert_eq!(
-        forked.effect_posture().expect("a posture"),
+        worth_query_ops::OpsHome::new(&forked)
+            .effect_posture()
+            .expect("a posture"),
         EffectPosture::Inert
     );
     let mut fork = serve(&forked, signer);

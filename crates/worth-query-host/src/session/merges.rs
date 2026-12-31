@@ -2,8 +2,9 @@
 //! may omit disputes. Actual publication always checks the full decision.
 
 use super::{approval::Approval, branches::SessionBranches, MergeReview};
-use crate::{diagnostics::TransactionKind, home::Core, Error};
+use crate::{home::Core, Error};
 use worth_authz::{Ability, BranchOperation, GrantTarget};
+use worth_home::TransactionKind;
 use worth_home::{ApprovalReadiness, Divergence, MergeOptions, Receipt, ReplayActor, ReplayAs};
 use worth_id::{BranchId, BranchMergePair, CommitId, EntityId};
 use worth_merge::ApprovalDigest;
@@ -216,7 +217,7 @@ pub(super) fn land(
     let approver = match approval {
         None => None,
         Some(approval)
-            if matches!(approval.subject, crate::ApprovalSubject::BranchSource {target:t,source:s,..} if t==target && s==source)
+            if matches!(approval.subject, worth_authz::ApprovalSubject::BranchSource {target:t,source:s,..} if t==target && s==source)
                 && expected == Some(approval.digest) =>
         {
             Some(approval.approver)
@@ -266,7 +267,7 @@ pub(super) fn require_review(
     core.require(source, reader, Ability::Enter)
 }
 
-pub(super) fn divergence(
+pub(crate) fn divergence(
     core: &Core,
     reader: Reader,
     branch: BranchId,
@@ -283,7 +284,7 @@ pub(super) fn divergence(
     })
 }
 
-pub(super) fn saved_review<P: WorthProgram>(
+pub(crate) fn saved_review<P: WorthProgram>(
     core: &std::sync::Arc<Core>,
     reader: Reader,
     target: BranchId,

@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // BoundAnswers projects the interval from issue through publication. An edit
 // is a commit since the ask that crossed something the question read, which
-// Core::effect_fence and Draft::open_question
+// effect_fence and Draft::open_question
 // (crates/worth-query-host/src/write/answer.rs) find by walking the answer
 // line (crates/worth-relational/src/readings/answer_line.rs), and undo
 // takes the newest such commit off that line again. Evict forgets the

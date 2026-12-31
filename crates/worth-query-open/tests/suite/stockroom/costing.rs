@@ -1,0 +1,253 @@
+//! Pricing a kit from a disclosed fold, then asking through two cost levels.
+use super::kits::{Edit, Grams, Item, Line, Mass};
+use crate::suite::fixture::{config, principal, OWNER};
+use crate::suite::one_job::{answered, SaveOnce};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, Reduced};
+use worth_query_host::{Acted, Run};
+use worth_query_open::{RamDisk, RamMedia};
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="cost.freight", question=EntityRef<Item>, output=u64, folds(Mass))]
+pub struct FreightBand;
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="cost.landed", question=EntityRef<Item>, output=u64, uses(FreightBand))]
+pub struct LandedCost;
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="cost.quote", question=EntityRef<Item>, output=u64, uses(LandedCost))]
+pub struct KitQuote;
+
+worth_program! {
+    pub struct Costing;
+    name:"kits.costing",entities:[Item],relations:[Line],actions:[Edit],folds:[Mass],
+    recipes: [KitQuote, LandedCost, FreightBand],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_folded_question_matches_the_cold_diamond() {
+    let disk = RamDisk::new();
+    let totals = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let open = || {
+        let record = totals.clone();
+        worth_query_open::HomeBuilder::<Costing>::new(RamMedia::new(&disk), config())
+            .bind_recipe::<KitQuote>(|c, id| Ok(answered(c.ask::<LandedCost>(id)?) * 2))
+            .bind_recipe::<LandedCost>(|c, id| Ok(answered(c.ask::<FreightBand>(id)?) + 10))
+            .bind_recipe::<FreightBand>(move |c, &id| {
+                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
+                    return Err(worth_query_host::Error::not_found_entity(id.id()).into());
+                };
+                record.lock().unwrap().push(grams);
+                Ok(grams / 50)
+            })
+            .open()
+            .unwrap()
+            .0
+    };
+    let home = open();
+    let who = principal(&home, "packer", OWNER);
+    let s = home.session(who).unwrap();
+    let ((root, leaf), _) = s
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            let item = |tare| Item {
+                tare,
+                note: 0,
+                tags: 0,
+            };
+            let root = d.insert(item(0))?;
+            let a = d.insert(item(0))?;
+            let b = d.insert(item(0))?;
+            let leaf = d.insert(item(1))?;
+            for (from, to, quantity) in [(root, a, 2), (root, b, 3), (a, leaf, 5), (b, leaf, 7)] {
+                d.relate_identified(from, to, Line { quantity })?;
+            }
+            Ok((root, leaf))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_eq!(home.save::<KitQuote>(&s.pin().unwrap(), root).unwrap(), 20);
+    drop(s);
+    home.close().unwrap();
+    drop(home);
+    let home = open();
+    let s = home.session(who).unwrap();
+    let sample = || {
+        let pin = s.pin().unwrap();
+        [
+            worth_query_ops::OpsHome::new(&home)
+                .diagnostics()
+                .question_stats::<FreightBand>(&pin, None)
+                .unwrap()
+                .settlement
+                .executions,
+            worth_query_ops::OpsHome::new(&home)
+                .diagnostics()
+                .question_stats::<LandedCost>(&pin, None)
+                .unwrap()
+                .settlement
+                .executions,
+            worth_query_ops::OpsHome::new(&home)
+                .diagnostics()
+                .question_stats::<KitQuote>(&pin, None)
+                .unwrap()
+                .settlement
+                .executions,
+        ]
+    };
+    let mut prices = totals.lock().unwrap().clone();
+    for (tare, expected, runs) in [
+        (1, 20, [0, 0, 0]),
+        (2, 22, [1, 1, 1]),
+        (0, 20, [1, 1, 1]),
+        (1, 20, [1, 0, 0]),
+    ] {
+        if prices.len() > 1 {
+            s.act(Run::fresh(who, Edit {}), |d, _| {
+                d.set(leaf, Item::TARE, tare)
+            })
+            .and_then(Acted::executed)
+            .unwrap();
+        }
+        let before = sample();
+        assert_eq!(
+            home.save::<KitQuote>(&s.pin().unwrap(), root).unwrap(),
+            expected
+        );
+        let after = sample();
+        assert_eq!(
+            std::array::from_fn::<_, 3, _>(|i| after[i] - before[i]),
+            runs
+        );
+        prices.push(*totals.lock().unwrap().last().unwrap());
+    }
+    let model =
+        include_str!("../../../../../proofs/lean/composition/asked_answers/AskedAnswers.lean");
+    assert_eq!(
+        crate::suite::lean_vectors::numbers(crate::suite::lean_vectors::definition(
+            model, "prices"
+        )),
+        prices[..4]
+    );
+}
+
+use super::on_hand::{ByBin, Movement, OnHand, StockRights, Warehouse};
+use worth_query_decl::WorthRecipe;
+use worth_query_host::Error;
+
+#[derive(worth_query_decl::WorthAction)]
+#[worth(name = "cost.post", writes(Warehouse, Movement))]
+pub struct Post {}
+
+#[derive(WorthRecipe)]
+#[worth(name ="cost.stock", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
+pub struct Stock;
+#[derive(WorthRecipe)]
+#[worth(name ="cost.limited", question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),output=i64)]
+pub struct Limited;
+#[derive(Clone, worth_query_decl::WorthBinaryValue)]
+#[worth(name = "cost.parcel")]
+pub struct Parcel {
+    item: EntityRef<Item>,
+    owner: EntityRef<Warehouse>,
+}
+impl worth_query_decl::WorthQuestion for Parcel {}
+#[derive(WorthRecipe)]
+#[worth(name ="cost.shipment", question=Parcel,uses(FreightBand,Stock),output=u64)]
+pub struct Shipment;
+
+worth_program! {
+    pub struct Shipping;
+    name:"kits.shipments", entities:[Item,Warehouse,Movement], relations:[Line],
+    actions:[Edit,Post], abilities:[StockRights], folds:[Mass], reductions:[OnHand],
+    recipes:[Shipment,FreightBand,Stock,Limited],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+#[test]
+fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(), Error> {
+    let home =
+        worth_query_open::HomeBuilder::<Shipping>::new(RamMedia::new(&RamDisk::new()), config())
+            .bind_recipe::<FreightBand>(|c, &id| {
+                let Reduced::Complete(Grams(grams)) = c.fold::<Mass>(id)? else {
+                    return Err(worth_query_host::Error::not_found_entity(id.id()).into());
+                };
+                Ok(grams / 50)
+            })
+            .bind_recipe::<Stock>(|c, &id| {
+                let Reduced::Complete(total) =
+                    c.reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(id, (7,)))?
+                else {
+                    return Err(worth_query_host::Error::not_found_entity(id.id()).into());
+                };
+                Ok(total.total().unwrap().1.try_into().unwrap())
+            })
+            .bind_recipe::<Limited>(|c, &id| {
+                c.reduction::<OnHand>(&worth_query_decl::GroupRef::<ByBin>::new(id, (7,)))?;
+                Ok(0)
+            })
+            .bind_recipe::<Shipment>(|c, Parcel { item, owner }| {
+                let rate = answered(c.ask::<FreightBand>(item)?);
+                let count = answered(c.ask::<Stock>(owner)?);
+                Ok(rate * u64::try_from(count).unwrap())
+            })
+            .open()?
+            .0;
+    let who = principal(&home, "packer", OWNER);
+    let s = home.session(who)?;
+    let (item, _) = s
+        .act(Run::fresh(who, Edit {}), |d, _| {
+            d.insert(Item {
+                tare: 100,
+                note: 0,
+                tags: 0,
+            })
+        })?
+        .executed()?;
+    let (owner, _) = s
+        .act(Run::fresh(who, Post {}), |d, _| {
+            d.insert(Warehouse { reorder: 0 })
+        })?
+        .executed()?;
+    let query = Parcel { item, owner };
+    assert_eq!(
+        answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),
+        0
+    );
+    let quoted = s.preview_act::<Post, _, _>(
+        owner.id(),
+        None,
+        |d| {
+            d.insert(Movement {
+                warehouse: owner,
+                bin: 7,
+                posted: 1,
+                delta: 3,
+                until: None,
+                unit_cost_cents: 10,
+                adjustment: 0,
+            })
+        },
+        |_, seen| seen.with_job(|job| Ok(answered(job.ask::<Shipment>(&query)?))),
+    )?;
+    assert_eq!(quoted, 6);
+    assert_eq!(
+        answered(s.pin()?.with_job(|job| job.ask::<Shipment>(&query))?),
+        0
+    );
+    let err = s
+        .pin()?
+        .with_job(|job| job.ask::<Limited>(&owner))
+        .unwrap_err();
+    assert!(
+        matches!(
+            worth_query_runtime::error_inner(&err),
+            worth_query_runtime::ErrorInner::OutsideFootprint {
+                reading: "cost.limited",
+                row: "stock.warehouse",
+                reduction: Some("stock.on_hand")
+            }
+        ),
+        "{err:?}"
+    );
+    assert!(err.to_string().contains("field-only memo"));
+    Ok(())
+}

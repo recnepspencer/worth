@@ -68,7 +68,7 @@ fn a_grant_expiring_after_byte_one_fences_plaintext_and_ciphertext() -> Test {
         let p = r.step(id, &[], &mut writer)?;
         assert_eq!(writer.byte, Some(if tls { 0x17 } else { 0x82 }));
         assert!(p.closed);
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     }
     Ok(())
 }
@@ -94,7 +94,7 @@ fn a_started_frame_keeps_its_expiry_deadline_after_unsubscribe() -> Test {
     let mut out = Vec::new();
     assert!(r.step(id, &[], &mut out)?.closed);
     assert!(out.is_empty());
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -172,7 +172,7 @@ fn unsubscribe_client_close_and_drain_preserve_admitted_answers() -> Test {
         let p = r.step(id, &input, &mut out)?;
         assert_eq!(out, expected, "close {code:?}");
         assert_eq!(p.closed, code.is_some());
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     }
     Ok(())
 }
@@ -195,7 +195,7 @@ fn unsubscribe_completes_a_started_reset_and_preserves_the_socket() -> Test {
         WorthBin::decode(payload(&out)?)?,
         WorthFrame::Reset { .. }
     ));
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     assert_eq!(step(&mut r, id, &masked(0x89, b"ok")?)?, b"\x8a\x02ok");
     Ok(())
 }
@@ -223,14 +223,16 @@ fn a_stalled_revocation_never_overfills_the_terminal_queue() -> Test {
             continue;
         }
         step(&mut r, id, &binary(&subscribe())?)?;
-        w.home.governance().deactivate_principal(w.clerk)?;
+        worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .deactivate_principal(w.clerk)?;
         let p = r.step(id, &[], &mut Stalled)?;
         assert!(p.closed);
         assert!(
             p.queued_frames <= frames && p.queued_bytes <= bytes,
             "{p:?}"
         );
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     }
     Ok(())
 }
@@ -279,7 +281,7 @@ fn revocation_before_or_during_drain_replaces_stalled_answers_with_only_a_4003_c
                     let p = r.step(id, &[], &mut Stalled)?;
                     assert!(p.wants_write && !p.closed);
                 }
-                let g = w.home.governance();
+                let g = worth_query_ops::OpsHome::new(&w.home).governance();
                 if suspend {
                     g.deactivate_principal(w.clerk)?;
                 } else {
@@ -301,7 +303,7 @@ fn revocation_before_or_during_drain_replaces_stalled_answers_with_only_a_4003_c
                     [0x88, 2, 0x0f, 0xa3],
                     "subscribed={subscribed} during={during} suspend={suspend}"
                 );
-                assert_eq!(w.home.census()?.total(), 0);
+                assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
             }
         }
     }
@@ -323,11 +325,13 @@ fn an_unsent_drain_close_yields_its_single_queue_slot_to_revocation() -> Test {
     w.server.begin_drain();
     let pending = r.step(id, &[], &mut Stalled)?;
     assert_eq!((pending.queued_frames, pending.queued_bytes), (1, 4));
-    w.home.governance().deactivate_principal(w.clerk)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.clerk)?;
     let replaced = r.step(id, &[], &mut Stalled)?;
     assert!(!replaced.closed && replaced.wants_write);
     assert_eq!((replaced.queued_frames, replaced.queued_bytes), (1, 4));
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     let mut out = Vec::new();
     assert!(r.step(id, &[], &mut out)?.closed);
     assert_eq!(out, [0x88, 2, 0x0f, 0xa3]);
@@ -356,11 +360,13 @@ fn a_started_drain_close_cannot_resume_or_be_spliced_after_revocation() -> Test 
             // Encryption commits the record even when the first write blocks.
             assert!(r.step(id, &[], &mut Stalled)?.wants_write);
         }
-        w.home.governance().deactivate_principal(w.clerk)?;
+        worth_query_ops::OpsHome::new(&w.home)
+            .governance()
+            .deactivate_principal(w.clerk)?;
         let mut tail = Vec::new();
         assert!(r.step(id, &[], &mut tail)?.closed);
         assert!(tail.is_empty());
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     }
     Ok(())
 }

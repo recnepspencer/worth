@@ -138,7 +138,7 @@ between two evaluations; the mutant negating it):
      (crates/worth-query-host/src/live/cursor.rs). Paths: the three callers of
      `LiveCursor::poll`, which tools/choke_audit/chokepoints.json confines:
      `Changes::poll` (crates/worth-query-host/src/live/changes.rs),
-     `RecordWatch::changed` (crates/worth-query-host/src/live/record.rs) and
+     `RecordWatch::changed` (crates/worth-query-ops/src/ops_home/mod.rs) and
      `Live::drive` (crates/worth-query-host/src/live/page.rs), whose pages call
      `Changes::settle` to keep a held change and a refused evaluation owed.
      Reachability: `stream_vector_conforms` and `held_vector_conforms` refuse a
@@ -158,7 +158,7 @@ between two evaluations; the mutant negating it):
   `group_vector_conforms` evaluate the model on concrete edits that reach
   every wake verdict, an update, a leave, an enter, a reordering reset, a
   withheld edit's `Quiet`, a bucket move, a no-op, a removed bucket and its
-  return; crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs
+  return; crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs
   makes the same edits in a real home and requires production to tell
   exactly these vectors.
 
@@ -192,19 +192,19 @@ Unmodeled Rust paths: a cursor's encoding and authentication
   concurrency of wake delivery.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/live_groups/buckets.rs::a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery
-  crates/worth-query-host/tests/suite/live_changes/polling.rs::a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves
-  crates/worth-query-host/tests/suite/live_queries/owed.rs::a_debounced_page_waits_and_delivers_as_the_delivery_model_proves
-  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves
-  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_page_frames_exactly_as_the_patch_model_proves
-  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_wakes_exactly_as_the_footprint_model_proves
-  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave
-  crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs::production_group_frames_exactly_as_the_fold_model_proves
-  crates/worth-query-host/tests/suite/live_footprints/predicates.rs::a_display_edit_and_a_key_move_follow_the_disclosed_routing_vector
-  crates/worth-query-host/tests/suite/live_footprints/predicates.rs::births_edits_moves_and_deletes_follow_the_proved_wake_vector
-  crates/worth-query-host/tests/suite/live_footprints/placements.rs::a_principal_moving_across_the_read_boundary_leaves_and_reenters_its_page
+  crates/worth-query-open/tests/suite/live_groups/buckets.rs::a_refused_bucket_key_keeps_the_last_delivered_groups_until_recovery
+  crates/worth-query-open/tests/suite/live_changes/polling.rs::a_stream_repays_what_refused_polls_drained_as_the_delivery_model_proves
+  crates/worth-query-open/tests/suite/live_queries/owed.rs::a_debounced_page_waits_and_delivers_as_the_delivery_model_proves
+  crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs::production_keeps_tied_rows_and_cursors_in_place_as_the_move_model_proves
+  crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs::production_page_frames_exactly_as_the_patch_model_proves
+  crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs::production_wakes_exactly_as_the_footprint_model_proves
+  crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs::scope_moves_wake_only_disclosed_footprints_and_deliver_enter_and_leave
+  crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs::production_group_frames_exactly_as_the_fold_model_proves
+  crates/worth-query-open/tests/suite/live_footprints/predicates.rs::a_display_edit_and_a_key_move_follow_the_disclosed_routing_vector
+  crates/worth-query-open/tests/suite/live_footprints/predicates.rs::births_edits_moves_and_deletes_follow_the_proved_wake_vector
+  crates/worth-query-open/tests/suite/live_footprints/placements.rs::a_principal_moving_across_the_read_boundary_leaves_and_reenters_its_page
   crates/worth-home/tests/suite/live_and_naming.rs::a_narrowed_in_range_edit_wakes_for_resync_when_the_clock_fails
-  crates/worth-query-host/tests/suite/live_footprints/sharing.rs::overlapping_destinations_follow_the_proved_callback_order
+  crates/worth-query-open/tests/suite/live_footprints/sharing.rs::overlapping_destinations_follow_the_proved_callback_order
   crates/worth-home/tests/suite/formal_vectors.rs::disclosed_keys_follow_the_same_routing_vector_as_live_pages
 -/
 
@@ -1291,7 +1291,7 @@ theorem undisclosed_joins_no_bucket (g : Grouping) (h : List Nat) (r : Row)
 
 /-! ## Conformance vectors
 
-`crates/worth-query-host/tests/suite/live_groups/footprint_vectors.rs`
+`crates/worth-query-open/tests/suite/live_groups/footprint_vectors.rs`
 reads every `Edits` and `Vector` definition below from this file, makes
 the same edits to the same accounts in a real home, and requires
 production's wakes and frames to be exactly the vectors these theorems
@@ -1487,14 +1487,14 @@ Assumptions & Code-Path Map
   assumption).
 * predicate_vector_conforms reaches insert, rank-only edit, move, delete,
   an unrelated code and a miss on an unindexed rank (fourth
-  column). crates/worth-query-host/tests/suite/live_footprints/predicates.rs
+  column). crates/worth-query-open/tests/suite/live_footprints/predicates.rs
   replays those observations.
 * scope_move_disclosure covers the uncertain placement case: a directory
   move reaches the footprint even without a physical presence change
   (Matches::route, footprint::judged), and Home::observes
   in crates/worth-home/src/live/release.rs checks presence at each head's own scope.
   scope_vector_conforms reaches exit, entry, exit and a hidden move,
-  replayed by crates/worth-query-host/tests/suite/live_footprints/placements.rs in
+  replayed by crates/worth-query-open/tests/suite/live_footprints/placements.rs in
   both cluster layouts. Mutants confuse scopes, omit directory moves or disclose a
   hidden move. The visibility decision at each scope, tree representation, grouping
   changes into entities, callback scheduling and races are assumptions.
@@ -1679,9 +1679,9 @@ Assumptions & Code-Path Map
   instantiates it from arbitrary registration histories. predicateVector,
   scopeVector (including downward returns) and dispatchVector exercise
   these premises in
-  crates/worth-query-host/tests/suite/live_footprints/predicates.rs,
-  crates/worth-query-host/tests/suite/live_footprints/placements.rs,
-  crates/worth-query-host/tests/suite/live_footprints/sharing.rs.
+  crates/worth-query-open/tests/suite/live_footprints/predicates.rs,
+  crates/worth-query-open/tests/suite/live_footprints/placements.rs,
+  crates/worth-query-open/tests/suite/live_footprints/sharing.rs.
 * dispatch_steps charges the very schedule used to visit destinations.
   A read returns groups of actual node visits and their emitted IDs.
   Costs count abstract tree visits and posting/lookup operations, with
@@ -2553,8 +2553,8 @@ theorem hidden_debt_is_quiet (fp h : List Nat) (alike : Bool) (edits : List Edit
 /-! ### Conformance vectors
 
 A Rust stream runs the first script
-(crates/worth-query-host/tests/suite/live_changes/polling.rs) and a Rust page the
-second (crates/worth-query-host/tests/suite/live_queries/owed.rs). -/
+(crates/worth-query-open/tests/suite/live_changes/polling.rs) and a Rust page the
+second (crates/worth-query-open/tests/suite/live_queries/owed.rs). -/
 
 /-- Unread commits a subscription retains before it lags. -/
 def retained : Nat := 2

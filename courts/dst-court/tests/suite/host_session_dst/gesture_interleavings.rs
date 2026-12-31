@@ -12,10 +12,11 @@ use worth_query_decl::{
     WorthAction, WorthBinaryValue, WorthEntity, WorthRecord,
 };
 use worth_query_host::{
-    Acted, BranchId, CursorKey, DriverOutcome, Error, Grant, GrantTarget, Home, HomeConfig,
-    ManualClock, RamDisk, RamMedia, ReconcileOutcome, Run, Session, Side, SnapshotRead, Temporal,
-    Tick, MAIN,
+    Acted, BranchId, Error, Grant, GrantTarget, Home, Run, Session, Side, SnapshotRead, Tick, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{DriverOutcome, ReconcileOutcome, Temporal};
 
 #[derive(WorthEntity)]
 #[worth(name = "dst.agent", principal)]
@@ -131,9 +132,8 @@ fn settle(s: &Session<Office>, branch: BranchId, side: Side) {
 }
 
 fn refused_once<T: std::fmt::Debug>(result: Result<T, Error>) {
-    use worth_relational::Error::MergeConflicts;
     assert!(
-        matches!(&result, Err(Error::Relational(e)) if matches!(**e, MergeConflicts { conflicts: 1 })),
+        matches!(&result, Err(e) if e.code() == "REL_MERGE_CONFLICTS"),
         "{result:?}"
     );
 }
@@ -162,8 +162,7 @@ fn durable(home: &Home<Office>, s: &Session<Office>, clock: &ManualClock) -> Vec
     let who = s.principal();
     let (send, events) = mpsc::channel();
     let probe = send.clone();
-    let mut worker = home
-        .worker()
+    let mut worker = worth_query_ops::HomeWorkerBuilder::new(home)
         .on_effect::<Message>(move |dispatch, msg| {
             send.send((dispatch.origin(), msg.id)).expect("delivery");
             Ok(DriverOutcome::Uncertain)
@@ -220,7 +219,8 @@ fn office(clock: &Arc<ManualClock>) -> Home<Office> {
 pub(super) fn office_on(disk: &RamDisk, clock: &Arc<ManualClock>) -> Home<Office> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([4; 32]))
         .birth_key(crate::suite::birth_key());
-    Home::<Office>::open(RamMedia::new(disk), config)
+    worth_query_open::HomeBuilder::<Office>::new(RamMedia::new(disk), config)
+        .open()
         .expect("open")
         .0
 }
@@ -372,7 +372,7 @@ fn run(count: usize, adopt_first: bool, early_worker: bool) -> (Vec<i64>, Vec<(B
         let attempt = a.act(Run::fresh(a.principal(), Change {}), |w, _| {
             w.set(row, Ledger::AMOUNT, value)
         });
-        assert!(matches!(attempt, Err(Error::NotFound(_))));
+        assert!(matches!(attempt, Err(ref e) if e.kind() == worth_query_host::ErrorKind::NotFound));
     }
     (values, events)
 }

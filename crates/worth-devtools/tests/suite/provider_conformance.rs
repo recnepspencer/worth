@@ -12,10 +12,10 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
     WorthEntity,
 };
-use worth_query_host::{
-    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
-    Run, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RawBytes, Run, MAIN};
+use worth_query_open::{HomeConfig, RamMedia};
+use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{EffectIntent, EffectPayload};
 
 #[derive(WorthEntity)]
 #[worth(name = "post.parcel")]
@@ -39,7 +39,9 @@ worth_program! {
 pub(super) type HostResult<T> = Result<T, worth_query_host::Error>;
 
 pub(super) fn open(media: RamMedia, config: HomeConfig) -> HostResult<Home<Post>> {
-    Ok(Home::<Post>::open(media, config)?.0)
+    Ok(worth_query_open::HomeBuilder::<Post>::new(media, config)
+        .open()?
+        .0)
 }
 
 /// Ships `parcels` parcels in one commit, the first numbered `number`.

@@ -9,9 +9,8 @@ use std::{
     time::Duration,
 };
 use worth_query_decl::{BoundedString, EntityId, TableId, Timestamp, WorthBinaryValue};
-use worth_query_host::{
-    CursorKey, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
-};
+use worth_query_host::{Home, HomeId, KmsScope};
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_sso::*;
 use worth_value::{
     encode_column, CipherSuite, DataKey, Error as ValueError, KeyProvider, KeyVersion, MasterKey,
@@ -173,7 +172,8 @@ impl Idp {
 
     fn open(disk: RamDisk, clock: Arc<ManualClock>, custody: Arc<Custody>) -> Test<Self> {
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
-        let (home, _) = Home::<Identity>::open(RamMedia::new(&disk), config)?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&disk), config).open()?;
         let idp = IdentityHome::open(home.clone(), custody.key_custody())?;
         Ok(Self {
             idp,

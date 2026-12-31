@@ -61,7 +61,7 @@ impl World {
     ) -> Test<(HomeWorker<'static, Mart>, Leases, Leases)> {
         let (syncs, synced) = mpsc::channel();
         let (ships, shipped) = mpsc::channel();
-        let worker = self.home.worker();
+        let worker = worth_query_ops::HomeWorkerBuilder::new(&self.home);
         let worker = PluginHost::serve_jobs::<Mart, SyncOrder>(
             &self.jobs,
             erp.installed.plugin_id(),

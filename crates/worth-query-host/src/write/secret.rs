@@ -38,7 +38,7 @@ pub(crate) fn secret_binding<'a, E: WorthEntity>(
         ));
     }
     Ok(SecretBinding {
-        home: core.config.engine.id(),
+        home: core.engine_config().id(),
         entity: id.id(),
         aspect: E::ROW_NAME,
         field: decl.name(),
@@ -114,7 +114,7 @@ impl crate::write::DraftCore<'_> {
         let (mut slots, _) = self.field_stage().stored_slots(layout, id.id())?;
         let Some(Value::Secret(envelope)) = slots.get_mut(field.index()).and_then(Option::take)
         else {
-            return Err(Error::NotFound(id.id()));
+            return Err(Error::not_found_entity(id.id()));
         };
         match rotate_secret(keys, binding, &envelope, version)? {
             Some(rotated) => {

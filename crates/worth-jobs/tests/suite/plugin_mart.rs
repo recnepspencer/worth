@@ -11,7 +11,8 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, PurposeId,
     RebacPolicy, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram, WorthQuery,
 };
-use worth_query_host::{Confined, Draft, HomeBuilder, HomeId};
+use worth_query_host::{Confined, Draft, HomeId};
+use worth_query_open::HomeBuilder;
 
 pub const HOME: HomeId = HomeId::from_bytes([61; 16]);
 pub const IDP: HomeId = HomeId::from_bytes([62; 16]);
@@ -64,7 +65,7 @@ impl Ticketing {
     {
         let due = *due;
         let order = r.field(due, Due::ORDER)?.present();
-        let order = order.ok_or(worth_query_host::Error::NotFound(due.id()))?;
+        let order = order.ok_or_else(|| worth_query_host::Error::not_found_entity(due.id()))?;
         Ok(OrderRef { order })
     }
 }
@@ -94,8 +95,8 @@ pub fn checked<
     builder: HomeBuilder<P>,
 ) -> HomeBuilder<P> {
     builder
-        .recipe::<Ticketing>(Ticketing::evaluate)
-        .admit_answer::<Filing>(|_, _, _, _| Ok(()))
+        .bind_recipe::<Ticketing>(Ticketing::evaluate)
+        .bind_answer_check::<Filing>(|_, _, _, _| Ok(()))
 }
 
 #[derive(WorthEntity)]

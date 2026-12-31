@@ -15,7 +15,7 @@
 // active-stack check. Witnesses cover each transition, including eviction.
 // Unmodeled Rust paths: codecs, grant evaluation and inter-batch scheduling.
 // Rust witnesses:
-// crates/worth-query-host/tests/suite/footprint_memo/asked/conformance.rs::home_trace_matches_child_cutoff
+// crates/worth-query-open/tests/suite/footprint_memo/asked/conformance.rs::home_trace_matches_child_cutoff
 // ITF trace child_cutoff.itf.json
 module CutoffProtocol {
   const defect: int

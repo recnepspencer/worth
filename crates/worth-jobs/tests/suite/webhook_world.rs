@@ -21,10 +21,9 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
     ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
-use worth_query_host::{
-    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KmsScope,
-    LocalKmsProvider, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN,
-};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, HomeId, KmsScope, SnapshotRead, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
 use super::outbound_webhook::{Notices, StagedReplies};
@@ -239,7 +238,8 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
         let disk = RamDisk::new();
         let media = RamMedia::with_faults(&disk, plan);
-        let (home, _) = Home::<Shop>::open(media, config(id, &clock))?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Shop>::new(media, config(id, &clock)).open()?;
         let people = enroll(&home)?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([5; 32]));
@@ -269,7 +269,9 @@ impl World {
         let id = home.home_id();
         drop((ingress, home));
         disk.crash();
-        let (home, _) = Home::<Shop>::open(RamMedia::new(&disk), config(id, &clock))?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(&disk), config(id, &clock))
+                .open()?;
         let ingress = WorthWebhookIngress::open(home.clone())?;
         Ok(Self {
             clock,
@@ -323,7 +325,9 @@ impl World {
         &self,
         mount: &WebhookMount<Shop, Billing, V>,
     ) -> Test<HomeWorker<'static, Shop>> {
-        Ok(mount.serve(self.home.worker()).build()?)
+        Ok(mount
+            .serve(worth_query_ops::HomeWorkerBuilder::new(&self.home))
+            .build()?)
     }
 
     /// The `(invoice, seq)` of every payment on `MAIN`.

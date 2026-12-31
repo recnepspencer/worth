@@ -1,0 +1,47 @@
+error[E0599]: no method named `archive_status` found for reference `&Session<P>` in the current scope
+ --> tests/suite/ui/backup_archive.rs:6:13
+  |
+6 |     session.archive_status();
+  |             ^^^^^^^^^^^^^^ method not found in `&Session<P>`
+
+error[E0599]: no method named `archive_step` found for reference `&Session<P>` in the current scope
+ --> tests/suite/ui/backup_archive.rs:7:13
+  |
+7 |     session.archive_step(archive, 1);
+  |             ^^^^^^^^^^^^ method not found in `&Session<P>`
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/backup_archive.rs:8:22
+  |
+8 |     archive.coverage(receipt, RecoveryLimits::default());
+  |             -------- ^^^^^^^ expected `RangeReceipt`, found `Receipt`
+  |             |
+  |             arguments to this method are incorrect
+  |
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-runtime/src/core/backup.rs
+  |
+  |     pub fn coverage(
+  |            ^^^^^^^^
+
+error[E0308]: mismatched types
+ --> tests/suite/ui/backup_archive.rs:9:21
+  |
+9 |     coverage.select(receipt);
+  |              ------ ^^^^^^^ expected `RecoveryPoint`, found `Receipt`
+  |              |
+  |              arguments to this method are incorrect
+  |
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-runtime/src/core/backup.rs
+  |
+  |     pub fn select(&self, point: RecoveryPoint) -> Result<VerifiedPrefix<'_>, Error> {
+  |            ^^^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/backup_archive.rs:10:33
+   |
+10 |     let _: VerifiedPrefix<'_> = receipt;
+   |            ------------------   ^^^^^^^ expected `VerifiedPrefix<'_>`, found `Receipt`
+   |            |
+   |            expected due to this

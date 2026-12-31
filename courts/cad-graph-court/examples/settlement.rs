@@ -10,9 +10,11 @@ use worth_query_decl::{
     Timestamp, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
-    Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
-    GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia, Run,
+    Acted, CancellationSource, ExecutionBudget, Grant, GrantTarget, HomeId, PreparedPreview, Run,
     SnapshotRead, MAIN,
+};
+use worth_query_open::{
+    CursorKey, ExecutionRequestPolicy, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
 use worth_value::{Clock, SystemClock};
 
@@ -65,12 +67,12 @@ fn main() {
             .workers(ExecutionRequestPolicy::Automatic(4.try_into().unwrap()));
         let count = calls.clone();
         let probes = sizes.clone();
-        Home::<Assembly>::builder(RamMedia::new(&disk), config)
-            .recipe::<Size>(move |r, seed| {
+        HomeBuilder::<Assembly>::new(RamMedia::new(&disk), config)
+            .bind_recipe::<Size>(move |r, seed| {
                 probes.fetch_add(1, Ordering::Relaxed);
                 Ok(r.view(*seed)?.width)
             })
-            .produce::<Mesh>(move |r, id| {
+            .bind_producer::<Mesh>(move |r, id| {
                 count.fetch_add(1, Ordering::Relaxed);
                 let n = r.read_field(id, Part::NUMBER)?;
                 let size = r.read_field(id, Part::WIDTH)?

@@ -122,7 +122,7 @@ fn a_handler_reads_the_exact_message_and_the_homes_time_without_credentials() ->
         let seen = read(&log)?;
         assert_eq!(seen.first().map(|s| &s.method), Some(&Method::GET));
     }
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 

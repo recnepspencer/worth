@@ -47,7 +47,7 @@ fn visible() -> EntityRef<Customer> {
 
 fn reply(count: usize, number: i64) -> Test<Vec<u8>> {
     let world = open()?;
-    let g = world.home.governance();
+    let g = worth_query_ops::OpsHome::new(&world.home).governance();
     let policy = g.protection(MAIN)?;
     g.protect(MAIN, BranchProtection::open())?;
     let keys: Vec<_> = (0_u32..1000)

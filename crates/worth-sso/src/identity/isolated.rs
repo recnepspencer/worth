@@ -7,7 +7,8 @@ use super::{
     KeyCustody,
 };
 use crate::{codec::verify_with, Error, RefreshTokenSecret, TokenClaims, TokenPolicy};
-use worth_query_host::{GovernanceTx, IsolatedHome, PrincipalStatus};
+use worth_query_host::{GovernanceTx, PrincipalStatus};
+use worth_query_open::IsolatedHome;
 
 /// Trusted authentication against the selected identity snapshot. Open a
 /// fresh directory snapshot for each command to see later revocations.

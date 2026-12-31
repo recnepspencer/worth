@@ -1,10 +1,7 @@
 //! Bounded, cancellable work over one pinned snapshot.
 use std::sync::Arc;
 
-use worth_exec::{
-    issue_root_work, CancellationSource, CancellationToken, ExecutionBudget,
-    ExecutionRequestPolicy, Work, WorkLedger,
-};
+use worth_exec::{CancellationSource, CancellationToken, ExecutionBudget, WorkLedger};
 
 use crate::home::Core;
 use crate::read::{JobContext, PinnedSnapshot, PreviewSnapshot};
@@ -46,49 +43,9 @@ impl<P> PinnedSnapshot<P> {
         Ok(ManagedComputeJob {
             core: core.clone(),
             snapshot: self.clone(),
-            budget: budget.narrow(core.config.execution.managed_jobs),
+            budget: budget.narrow(core.execution_profile().managed_jobs),
             stop,
         })
-    }
-}
-
-/// Bounded ordered work without a home, reader or snapshot.
-pub fn detached_compute<R>(
-    policy: ExecutionRequestPolicy,
-    budget: ExecutionBudget,
-    stop: CancellationToken,
-    run: impl FnOnce(&Work) -> Result<R, Error>,
-) -> Result<(R, WorkLedger), Error> {
-    let work = issue_root_work(policy, budget, stop);
-    let answer = run(&work);
-    work.require_running()?;
-    Ok((answer?, work.ledger()))
-}
-
-impl Core {
-    pub(crate) fn admission_work(&self) -> Work {
-        self.issue_work(
-            self.config.execution.managed_jobs,
-            CancellationSource::new().token(),
-        )
-    }
-
-    /// The work of one merge review. No caller holds a job to charge it to,
-    /// so the home's merge review ceiling bounds it.
-    pub(crate) fn review_work(&self) -> Work {
-        self.issue_work(
-            self.config.execution.merge_reviews,
-            CancellationSource::new().token(),
-        )
-    }
-
-    fn issue_work(&self, budget: ExecutionBudget, stop: CancellationToken) -> Work {
-        self.lowered.confinement().track_work(
-            self.config
-                .engine
-                .worker_pool()
-                .issue_root_work(budget, stop),
-        )
     }
 }
 
@@ -116,7 +73,7 @@ impl<P> PinnedSnapshot<P> {
         &self,
         run: impl FnOnce(&JobContext<'_, P>) -> Result<R, Error>,
     ) -> Result<R, Error> {
-        let budget = self.inner.pinned()?.core.config.execution.managed_jobs;
+        let budget = self.inner.pinned()?.core.execution_profile().managed_jobs;
         let job = self.compute_job(budget, CancellationSource::new().token())?;
         Ok(job.run(|job| run(job))?.0)
     }
@@ -132,7 +89,7 @@ impl<P> PreviewSnapshot<'_, P> {
     ) -> Result<R, Error> {
         let core = &self.settled.pinned()?.core;
         core.require_open()?;
-        let budget = core.config.execution.managed_jobs;
+        let budget = core.execution_profile().managed_jobs;
         let work = core.issue_work(budget, CancellationSource::new().token());
         work.run_admitted(|| {
             let context = JobContext::new(self.settled, self, &work);

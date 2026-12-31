@@ -138,7 +138,11 @@ fn a_session_serves_until_the_tick_before_its_expiry_and_not_at_it() -> Test {
         assert_eq!(turn(&mut r, id)?, (true, notice.to_vec()), "{kind:?}");
         assert_eq!(status(&mut r, "short")?, b"HTTP/1.1 401");
         assert_eq!(status(&mut r, "verified")?, b"HTTP/1.1 200");
-        assert_eq!(w.home.census()?.total(), 0, "{kind:?}");
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&w.home).census()?.total(),
+            0,
+            "{kind:?}"
+        );
     }
     Ok(())
 }

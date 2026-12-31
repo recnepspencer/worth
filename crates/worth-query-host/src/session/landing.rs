@@ -56,12 +56,11 @@ impl<P: WorthProgram> SessionBranches<'_, P> {
         }
         match refs.submit(&review, approval) {
             Ok(receipt) => Ok(LandingOutcome::Landed { receipt, review }),
-            Err(Error::Authz(refused))
-                if matches!(*refused, worth_authz::Error::QuorumUnmet { .. }) =>
-            {
+            Err(ref error) if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Authz(refused) if matches!(**refused, worth_authz::Error::QuorumUnmet { .. })) => {
                 Ok(LandingOutcome::NotReady { review, reopened })
             }
-            Err(Error::Relational(refused)) if changed(&refused) => {
+            Err(ref error) if matches!(worth_query_runtime::error_inner(error), worth_query_runtime::ErrorInner::Relational(refused) if changed(refused)) =>
+            {
                 let (review, reopened) = review.refresh()?;
                 Ok(LandingOutcome::NotReady { review, reopened })
             }

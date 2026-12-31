@@ -1,6 +1,5 @@
 //! Principal-bound staging and reads through disclosed blob fields.
 
-use worth_authz::DisclosedOptional;
 use worth_home::BlobUpload;
 use worth_query_decl::{
     lowering::BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow,
@@ -11,56 +10,6 @@ use worth_value::Value;
 
 use super::Session;
 use crate::Error;
-
-impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
-    /// Trusted driver read. The ledger supplies both the source slot and
-    /// the pinned object. The current field never substitutes its new bytes.
-    #[inline]
-    pub fn open_effect_input(
-        &self,
-        effect: u64,
-        index: usize,
-        agent: worth_query_decl::EntityId,
-        purpose: worth_query_decl::PurposeId,
-    ) -> Result<BlobReader, Error> {
-        self.core.open_effect_input(effect, index, agent, purpose)
-    }
-}
-
-impl crate::home::Core {
-    fn open_effect_input(
-        self: &std::sync::Arc<Self>,
-        effect: u64,
-        index: usize,
-        agent: worth_query_decl::EntityId,
-        purpose: worth_query_decl::PurposeId,
-    ) -> Result<BlobReader, Error> {
-        self.require_open()?;
-        let record = self.rel.effect(effect)?;
-        let input = record.retained_input(index).ok_or(Error::LeaseChanged)?;
-        let mut session = self.session(agent)?;
-        session.set_purpose(Some(purpose));
-        let snapshot = crate::read::PinnedCore::head(self, record.origin(), session.reader())?;
-        let pinned = snapshot.pinned()?;
-        let (entity, aspect) = input.source();
-        pinned.read(|view| {
-            let (_, fields) = view.fields(entity, &[aspect])?.ok_or(Error::LeaseChanged)?;
-            // Current disclosure grants access. The ledger supplies the bytes.
-            let [DisclosedOptional::Present(_) | DisclosedOptional::Absent] = fields.as_slice()
-            else {
-                return Err(Error::LeaseChanged);
-            };
-            let blob = input.blob();
-            let reader = pinned
-                .blobs()
-                .reader(BlobId::from_bytes(blob.chunk_root()))?;
-            if reader.content_digest() != blob.content_digest() || reader.len() != blob.length() {
-                return Err(crate::home::corrupt("effect input"));
-            }
-            Ok(reader)
-        })
-    }
-}
 
 impl<P> Session<P> {
     // Uploads are principal-owned storage. An inert branch may edit
@@ -124,14 +73,16 @@ impl crate::read::PinnedCore {
         let pinned = self.pinned()?;
         pinned.core.require_open()?;
         self.with_row(id, |row| {
-            let row = row.ok_or(Error::NotFound(id.id()))?;
+            let row = row.ok_or(Error::not_found_entity(id.id()))?;
             let Some(value) = row.field(field) else {
                 return Ok(None);
             };
             let worth_query_decl::lowering::DisclosedField::Value(value) = value else {
-                return Err(Error::Withheld {
-                    field: field.name(),
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Withheld {
+                        field: field.name(),
+                    },
+                ));
             };
             let Value::Blob(blob) = value else {
                 return Err(crate::home::corrupt("blob field"));

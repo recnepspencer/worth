@@ -16,10 +16,9 @@ use worth_jobs::{
     SignedJobLease,
 };
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{
-    CursorKey, FreshAuthProof, Home, HomeConfig, HomeId, HomeWorker, KeyProvider, KmsScope,
-    LocalKmsProvider, ManualClock, RamDisk, RamMedia, Session,
-};
+use worth_query_host::{FreshAuthProof, HomeId, KeyProvider, KmsScope, Session};
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, MasterKey, SecretBinding, SecretEnvelope, SsoConfig,
     SubjectId,
@@ -146,8 +145,11 @@ impl World {
     /// A desk whose home is `id`, reading time from `clock` and signing
     /// leases with the key `leases` keeps.
     pub fn open_as(id: HomeId, clock: Arc<ManualClock>, leases: Arc<LeaseCustody>) -> Test<Self> {
-        let (identity, _) =
-            Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config(IDP, &clock))?;
+        let (identity, _) = worth_query_open::HomeBuilder::<Identity>::new(
+            RamMedia::new(&RamDisk::new()),
+            config(IDP, &clock),
+        )
+        .open()?;
         let provider: Arc<dyn KeyProvider> = Arc::new(LocalKmsProvider::from_master_key(
             MasterKey::hybrid([17; 32]),
         ));
@@ -238,9 +240,11 @@ impl World {
             sent.send(job.lease)
                 .map_err(|_| worth_jobs::Error::InvalidConfig)
         };
-        let worker =
-            self.desk
-                .serve_sync(&self.sync.installed, self.desk.home().worker(), deliver)?;
+        let worker = self.desk.serve_sync(
+            &self.sync.installed,
+            worth_query_ops::HomeWorkerBuilder::new(self.desk.home()),
+            deliver,
+        )?;
         let worker = self.prices.serve(self.shipments.serve(worker));
         Ok((worker.build()?, leased))
     }

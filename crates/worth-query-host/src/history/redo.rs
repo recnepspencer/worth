@@ -52,14 +52,18 @@ impl RedoOffer {
     pub(crate) fn selection(&self, core: &Core) -> Result<BranchHead, Error> {
         let futures = core.rel.home_records()?.redo_futures(self.from.branch())?;
         if futures.from != self.from {
-            return Err(Error::HeadMoved {
-                branch: self.from.branch(),
-            });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::HeadMoved {
+                    branch: self.from.branch(),
+                },
+            ));
         }
         if !futures.candidates.iter().any(|(to, _)| *to == self.to) {
-            return Err(Error::HeadMoved {
-                branch: self.line(),
-            });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::HeadMoved {
+                    branch: self.line(),
+                },
+            ));
         }
         Ok(self.to)
     }

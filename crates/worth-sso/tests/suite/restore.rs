@@ -7,10 +7,12 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
-use worth_query_host::{
-    ArchiveEnd, ArchivePlan, BackupArchive, BackupReceipt, BackupRequest, CursorKey, DirectoryMode,
-    Error as HostError, Home, HomeConfig, HomeId, IsolatedHome, LaterAuthority, ManualClock,
-    RangeReceipt, RecoveryLimits,
+use worth_query_host::{Error as HostError, Home, HomeId};
+use worth_query_open::{
+    CursorKey, DirectoryMode, HomeConfig, IsolatedHome, LaterAuthority, ManualClock, RecoveryLimits,
+};
+use worth_query_ops::{
+    ArchiveEnd, ArchivePlan, BackupArchive, BackupReceipt, BackupRequest, RangeReceipt,
 };
 use worth_sso::*;
 
@@ -45,9 +47,11 @@ pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path) -> Test) -> Test
 /// An identity home in directory `path`, on `clock`.
 pub(super) fn directory_home(path: &Path, clock: &Arc<ManualClock>) -> Test<Home<Identity>> {
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
-    Ok(Home::directory(path, DirectoryMode::CreateOnly, config)
-        .open()?
-        .0)
+    Ok(
+        worth_query_open::HomeBuilder::directory(path, DirectoryMode::CreateOnly, config)
+            .open()?
+            .0,
+    )
 }
 
 /// An archive of a home, begun at a point every later commit follows.
@@ -63,8 +67,8 @@ impl Archiving {
         let path = path.with_extension("archive");
         fs::create_dir(&path)?;
         let mut dst = BackupArchive::create(&path)?;
-        let base = home.start_archive(&mut dst, plan())?;
-        home.activate_archive(&base)?;
+        let base = worth_query_ops::OpsHome::new(home).start_archive(&mut dst, plan())?;
+        worth_query_ops::OpsHome::new(home).activate_archive(&base)?;
         Ok(Self { path, dst, base })
     }
 
@@ -73,13 +77,13 @@ impl Archiving {
         let storage = &home;
         let mut tip = None;
         for _ in 0..64 {
-            let status = storage.archive_step(&mut self.dst, 64)?;
+            let status = worth_query_ops::OpsHome::new(storage).archive_step(&mut self.dst, 64)?;
             tip = status.acknowledged.or(tip);
             if status.held_bytes == 0 && tip.is_some() {
                 break;
             }
         }
-        storage.end_archive(plan().archive_id, ArchiveEnd::Drain)?;
+        worth_query_ops::OpsHome::new(storage).end_archive(plan().archive_id, ArchiveEnd::Drain)?;
         Ok(Archived {
             tip: tip.ok_or("the archive acknowledged nothing")?,
             through: self.base.cut.through,
@@ -108,13 +112,13 @@ impl Archived {
         let coverage = dst.coverage(self.tip, RecoveryLimits::default())?;
         let point = coverage.at_lsn(self.through)?;
         let config = HomeConfig::new(CHILD, clock.clone(), CursorKey::new([3; 32]));
-        let child = Home::<Identity>::directory(
+        let child = worth_query_open::HomeBuilder::<Identity>::directory(
             self.path.with_extension(name),
             DirectoryMode::CreateOnly,
             config,
         );
         let restored = child
-            .recovery_source(HOME, DEPLOYMENT)
+            .recovery_source(worth_query_open::RecoveryOptions::new(HOME, DEPLOYMENT))
             .later_authority(later)
             .restore_through(coverage.select(point)?)?;
         Ok(restored.0)
@@ -149,9 +153,15 @@ fn a_restore_applying_later_revocations_keeps_every_family_that_ended_after_its_
         drop((idp, home));
 
         let undecided = archived.restore("undecided", &clock, LaterAuthority::Refuse);
-        let Err(HostError::RevokedLater(later)) = undecided else {
+        let Err(refused) = undecided else {
             return Err("later endings came back unasked".into());
         };
+        use worth_query_ops::OpsErrorExt;
+        let later = Box::new(
+            *refused
+                .revoked_later()
+                .ok_or("later endings came back unasked")?,
+        );
         assert!(later.later_revocations.spent_nonces > 0);
 
         let restored = archived.restore("applied", &clock, LaterAuthority::Apply)?;

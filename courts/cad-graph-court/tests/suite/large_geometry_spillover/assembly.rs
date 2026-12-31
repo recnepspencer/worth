@@ -6,9 +6,9 @@
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{
-    PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, SnapshotRead, MAIN,
-};
+use worth_query_host::{PinnedSnapshot, SnapshotRead, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::bounds::logged;
 use super::program::{
@@ -60,7 +60,9 @@ fn holds(pin: &PinnedSnapshot<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids
 
 fn reclaim(home: &worth_query_host::Home<Parts>) -> ReclaimReport {
     let limits = ReclaimLimits::UNBOUNDED;
-    home.reclaim_within_budget(limits).unwrap()
+    worth_query_ops::OpsHome::new(home)
+        .reclaim_within_budget(limits)
+        .unwrap()
 }
 
 #[test]
@@ -109,7 +111,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     };
     let sibling = edit(&session, |d| d.insert(bracket.clone())).unwrap();
     branches.merge_branch(line, None, None).unwrap();
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(session);
     home.close().unwrap();
     drop(home);
@@ -118,6 +120,6 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     let pin = home.session(engineer).unwrap().pin().unwrap();
     assert!(holds(&pin, &rows, &ids), "read back cold");
     assert_eq!(pin.row(sibling).unwrap(), bracket);
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     assert_eq!(reclaim(&home), ReclaimReport::default());
 }

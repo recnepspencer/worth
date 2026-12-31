@@ -23,7 +23,7 @@ impl<P> Session<P> {
     /// a [`PreviewSnapshot`] lent for the call alone. What it answers, a
     /// refusal included, is handed over only while the actor's authority
     /// still covers every row and edge it was disclosed, as the settled head
-    /// would stand on the home's head now ([`Error::ReleaseUnavailable`]
+    /// would stand on the home's head now ([`Error::release_unavailable()`]
     /// otherwise).
     ///
     /// Ask nested recipes on the lent job, for example

@@ -33,7 +33,8 @@ mod told;
 
 use dst_court::{Rng, Trace};
 use worth_query_decl::{Declares, Entity, Query, WorthQuery};
-use worth_query_host::{DisclosureFingerprint, Home, MediaCounterSnapshot, Session};
+use worth_query_host::{DisclosureFingerprint, Home, Session};
+use worth_query_ops::MediaCounterSnapshot;
 
 pub use coverage::Tally;
 pub use lens::{e, Lens, Seen};
@@ -202,7 +203,7 @@ fn judge<W: Certifiable>(twin: &mut Twin<W>) -> Result<(Vec<Seen>, String, bool)
 
 /// What the home's media wrote, reads aside.
 fn writes<P>(home: &Home<P>) -> MediaCounterSnapshot {
-    let mut counters = home.media_counters();
+    let mut counters = worth_query_ops::OpsHome::new(home).media_counters();
     (counters.reads, counters.read_bytes) = (0, 0);
     counters
 }
