@@ -98,7 +98,8 @@ impl Completion {
     }
     pub(super) fn deliver(self, server: &WorthHttpServer<FundProgram>) -> Result {
         let mut reactor = server.reactor()?;
-        let timeout = Some(Duration::from_secs(10));
+        // Let a durable pack upload use the same response window as the worker.
+        let timeout = Some(HttpLimits::default().read_timeout);
         let Self {
             mut stream,
             request: buf,
