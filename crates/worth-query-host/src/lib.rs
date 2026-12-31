@@ -57,8 +57,8 @@ pub use history::{Bookmark, BookmarkOp, HistoryLine, HistoryStep};
 pub use home::{ApprovalProposal, ApprovalReadiness, GovernanceTx, Home, Precondition};
 pub use live::{
     Accepted, Aggregate, CommitWatch, DisplayChange, DisplayFrame, FieldPatch, Foldable, Frame,
-    GroupDelta, Live, LiveDelivery, LiveDisplay, LiveGroup, LiveStreamController, Offer, Pace,
-    RelayedPage, RowDelta,
+    GroupDelta, Live as LivePage, LiveDelivery, LiveDisplay as DisplayFrames, LiveGroup,
+    LiveStreamController, Offer, Pace, RelayedPage, RowDelta,
 };
 pub use query::{Cursor, QueryPage, Ranked};
 pub use read::{

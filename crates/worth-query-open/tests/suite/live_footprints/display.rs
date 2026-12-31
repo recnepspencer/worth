@@ -9,7 +9,7 @@ fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
         let (home, s) = editor_home();
         let a = super::super::live_queries::insert(&s, "a", 3);
         let b = super::super::live_queries::insert(&s, "b", 0);
-        let mut d = s.live_display().unwrap();
+        let mut d = s.frames().unwrap();
         install(&mut d);
         let demand = |v: &Shown<Cad>| {
             for tag in 0..20 {
@@ -48,7 +48,7 @@ fn a_display_resets_after_window_overflow_under_continuous_rights() {
             ..Default::default()
         })
     });
-    let mut d = viewer.live_display().unwrap();
+    let mut d = viewer.frames().unwrap();
     install(&mut d);
     insert(&editor, "one", 1);
     insert(&editor, "two", 2);

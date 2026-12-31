@@ -8,7 +8,9 @@
 
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::{EntityId, EntityRef, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run, Session};
+use worth_query_host::{
+    Acted, Grant, GrantTarget, Home, LivePage, Pace, PinnedSnapshot, Run, Session,
+};
 use worth_query_open::{RamDisk, RamMedia};
 use worth_query_ops::OpsLiveExt;
 
@@ -98,7 +100,7 @@ struct Sheet {
     ids: Vec<EntityRef<Part>>,
     /// Alice's snapshot of each commit, the first at index 0.
     pins: Vec<PinnedSnapshot<Cad>>,
-    total: Live<Cad, PartsByName>,
+    total: LivePage<Cad, PartsByName>,
 }
 
 impl Sheet {

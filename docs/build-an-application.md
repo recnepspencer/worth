@@ -2860,7 +2860,7 @@ impl GroupCodec<Board> for Page {
     type Key = EntityRef<Customer>;
     const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
 
-    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, Self::Key> {
+    fn group<P>(live: LivePage<P, Board>) -> LiveGroup<P, Board, Self::Key> {
         live.grouped(Account::OWNER, Account::BALANCE)
     }
 }
@@ -4004,7 +4004,7 @@ match live.poll()? {
   discards pending notices without a callback. Use a change stream when the
   display needs to recover from lag. Keep callbacks short and drop the watch
   to unsubscribe.
-- **A screen with several sources.** Open `session.live_display()?` and
+- **A screen with several sources.** Open `session.frames()?` and
   schedule polls with `on_dirty` and `next_wake`. Handle withdrawal first.
   Read all siblings from the offered pin and call `display.accept(offer)?`.
   The display arms the earliest future disclosed deadline automatically.

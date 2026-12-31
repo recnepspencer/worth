@@ -370,13 +370,13 @@ fn live_frames_name_birth_wakes_a_cached_absence() {
     use crate::suite::live_frames::{install, offered, vector};
     let home = open(&RamDisk::new());
     let (s, _, [_, row, _]) = setup(&home);
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let lookup = |pin: &PinnedSnapshot<Lots>| pin.once::<Locate>(Lookup::AreaByName(row)).unwrap();
     install(&mut d);
     let supplier = home
         .session(crate::suite::fixture::entrant(&home, "supplier"))
         .unwrap();
-    let mut hidden = supplier.live_display().unwrap();
+    let mut hidden = supplier.frames().unwrap();
     install(&mut hidden);
     let before = lookup(d.shown().unwrap().pin());
     run(

@@ -102,8 +102,8 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
     let (time, home, s) = world();
     let early = quote(&s, 1, Some(at(2)));
     let later = quote(&s, 2, Some(at(4)));
-    let mut d = s.live_display().unwrap();
-    let next = |display: &mut worth_query_host::LiveDisplay<Orders>, rows: &[Row]| {
+    let mut d = s.frames().unwrap();
+    let next = |display: &mut worth_query_host::DisplayFrames<Orders>, rows: &[Row]| {
         let o = offered(display);
         for &row in rows {
             let _ = o.shown().pin().get_row(row).unwrap();
@@ -118,7 +118,7 @@ fn deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery()
     let mut hidden = home
         .session(entrant(&home, "supplier"))
         .unwrap()
-        .live_display()
+        .frames()
         .unwrap();
     let quiet = next(&mut hidden, &[early]);
     time.advance(Duration::from_micros(1)).unwrap();
@@ -157,7 +157,7 @@ fn display_question_rearms_a_carried_deadline_and_expires_once() {
     use worth_query_host::{DisplayQuestion, JobEnd, JobStanding};
     let (time, _home, s) = world();
     let row = quote(&s, 8, Some(at(2)));
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let mut q = DisplayQuestion::<Orders, Price>::new();
     let first = offered(&mut d);
     let mut launched = None;
@@ -197,7 +197,7 @@ fn a_display_question_on_an_expired_offer_lets_the_display_renew() {
     use worth_query_host::{DisplayQuestion, JobStanding};
     let (time, _home, s) = world();
     let row = quote(&s, 8, Some(at(2)));
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let mut held = DisplayQuestion::<Orders, Price>::new();
     let mut late = DisplayQuestion::<Orders, Price>::new();
     let first = offered(&mut d);

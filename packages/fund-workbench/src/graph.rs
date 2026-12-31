@@ -7,8 +7,8 @@ use crate::{
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
-    Accepted, ComponentRef, Confined, DisplayFrame, DisplayQuestion, Draft, Error, JobEnd,
-    JobStanding, LiveDisplay, Reduced, Run, Session, SnapshotRead, WorkspaceGesture,
+    Accepted, ComponentRef, Confined, DisplayFrame, DisplayFrames, DisplayQuestion, Draft, Error,
+    JobEnd, JobStanding, Reduced, Run, Session, SnapshotRead, WorkspaceGesture,
 };
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;

@@ -7,7 +7,7 @@ use worth_query_decl::lowering::WorthQuery;
 use worth_query_decl::Timestamp;
 #[cfg(feature = "http")]
 use worth_query_host::LiveGroup;
-use worth_query_host::{Live, LiveDelivery, LiveStreamController};
+use worth_query_host::{LiveDelivery, LivePage, LiveStreamController};
 
 type Evaluation<T> = Result<(T, Option<Timestamp>), Error>;
 pub struct LiveSource<T> {
@@ -15,7 +15,7 @@ pub struct LiveSource<T> {
     fence: LiveDelivery,
 }
 
-struct Handle<P, Q: WorthQuery>(Live<P, Q>);
+struct Handle<P, Q: WorthQuery>(LivePage<P, Q>);
 
 impl<P, Q: WorthQuery> Drop for Handle<P, Q> {
     fn drop(&mut self) {
@@ -37,7 +37,7 @@ impl<T> LiveSource<T> {
     fn attach<P: 'static, Q: WorthQuery, H: Send + 'static>(
         keep: impl Send + 'static,
         mut handle: H,
-        live_of: fn(&H) -> &Live<P, Q>,
+        live_of: fn(&H) -> &LivePage<P, Q>,
         wake: impl Fn() + Send + Sync + 'static,
         mut evaluate: impl FnMut(&mut H) -> Result<T, Error> + Send + 'static,
     ) -> Result<Self, Error> {
@@ -57,12 +57,12 @@ impl<T> LiveSource<T> {
 
     pub fn new<P: 'static, Q: WorthQuery>(
         controller: Arc<LiveStreamController<P>>,
-        live: Live<P, Q>,
+        live: LivePage<P, Q>,
         wake: impl Fn() + Send + Sync + 'static,
-        mut evaluate: impl FnMut(&mut Live<P, Q>) -> Result<T, Error> + Send + 'static,
+        mut evaluate: impl FnMut(&mut LivePage<P, Q>) -> Result<T, Error> + Send + 'static,
     ) -> Result<Self, Error>
     where
-        Live<P, Q>: Send,
+        LivePage<P, Q>: Send,
     {
         Self::attach(
             controller,

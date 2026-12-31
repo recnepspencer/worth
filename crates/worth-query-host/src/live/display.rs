@@ -60,7 +60,7 @@ pub struct LiveDisplay<P> {
 
 impl<P: worth_query_decl::lowering::ProgramScope> Session<P> {
     #[inline]
-    pub fn live_display(&self) -> Result<LiveDisplay<P>, Error> {
+    pub fn frames(&self) -> Result<LiveDisplay<P>, Error> {
         let mut changes = self.changes()?;
         changes.cursor.follow_purpose = true;
         Ok(LiveDisplay {

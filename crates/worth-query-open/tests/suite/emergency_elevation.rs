@@ -13,7 +13,9 @@ use std::time::Duration;
 use worth_query_ops::BreakGlassReason;
 
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{Acted, GrantTarget, Live, Pace, PinnedSnapshot, Run, SnapshotRead, MAIN};
+use worth_query_host::{
+    Acted, GrantTarget, LivePage, Pace, PinnedSnapshot, Run, SnapshotRead, MAIN,
+};
 use worth_query_open::{Clock, RamDisk, RamMedia};
 use worth_query_ops::BreakGlassRequest;
 use worth_value::MonotonicInstant;
@@ -48,7 +50,7 @@ impl Clock for SetClock {
 }
 
 /// How many parts the fold counts as of a poll now.
-fn count(fold: &mut Live<Cad, PartsByName>) -> u64 {
+fn count(fold: &mut LivePage<Cad, PartsByName>) -> u64 {
     fold.poll().unwrap();
     fold.folded().unwrap().count
 }

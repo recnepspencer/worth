@@ -275,7 +275,7 @@ fn empty_query_and_coverage_producer_gain_the_first_match() {
     use super::live_frames::{install, offered, vector};
     use worth_query_host::Shown;
     let (_home, s) = editor_home();
-    let mut d = s.live_display().unwrap();
+    let mut d = s.frames().unwrap();
     let count = |v: &Shown<Cad>| {
         let n = v.pin().once::<PartCount>(Count::First).unwrap();
         assert_eq!(

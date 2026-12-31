@@ -1,11 +1,11 @@
 use super::*;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Live, LiveGroup, Pace, MAIN};
+use worth_query_host::{LiveGroup, LivePage, Pace, MAIN};
 
 impl GroupCodec<Board> for Page {
     type Key = EntityRef<Customer>;
     const KEY: JsonGroupKey<Self::Key> = JsonGroupKey::scalar();
-    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, Self::Key> {
+    fn group<P>(live: LivePage<P, Board>) -> LiveGroup<P, Board, Self::Key> {
         live.grouped(Account::OWNER, Account::BALANCE)
     }
 }
@@ -169,14 +169,14 @@ fn opaque_resolvers_and_custom_keys_refuse_before_sync_and_wide_keys_require_pyt
 impl GroupCodec<Flags> for Page {
     type Key = i64;
     const KEY: JsonGroupKey<i64> = JsonGroupKey::custom(|k| Ok(json!(k.to_string())));
-    fn group<P>(live: Live<P, Flags>) -> LiveGroup<P, Flags, i64> {
+    fn group<P>(live: LivePage<P, Flags>) -> LiveGroup<P, Flags, i64> {
         live.grouped(Account::REGION, Account::BALANCE)
     }
 }
 impl GroupCodec<Owners> for Page {
     type Key = i64;
     const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
-    fn group<P>(live: Live<P, Owners>) -> LiveGroup<P, Owners, i64> {
+    fn group<P>(live: LivePage<P, Owners>) -> LiveGroup<P, Owners, i64> {
         live.grouped(Account::REGION, Account::BALANCE)
     }
 }

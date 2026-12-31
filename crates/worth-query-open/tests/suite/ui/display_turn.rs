@@ -1,6 +1,6 @@
-use worth_query_host::{Accepted, DisplayFrame, Error, LiveDisplay, Shown};
+use worth_query_host::{Accepted, DisplayFrame, Error, DisplayFrames, Shown};
 
-fn turn<P, B>(display: &mut LiveDisplay<P>, screen: &mut Option<B>, gesture: bool,
+fn turn<P, B>(display: &mut DisplayFrames<P>, screen: &mut Option<B>, gesture: bool,
     read: impl FnOnce(&Shown<P>) -> Result<B, Error>) -> Result<(), Error> {
     let offer = match display.poll()? {
         DisplayFrame::Quiet | DisplayFrame::Pending { .. } => return Ok(()),

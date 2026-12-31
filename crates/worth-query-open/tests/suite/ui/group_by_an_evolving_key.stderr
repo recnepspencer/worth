@@ -1,7 +1,7 @@
 error[E0080]: evaluation panicked: grouped buckets rows by their key's stored bytes, and a key holding an evolving type keeps earlier layouts as written; group by a field that does not evolve
  --> $RUST/core/src/panic.rs
   |
-  = note: evaluation of `worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::grouped::<std::option::Option<Reading>, i64, 1, 0>::{constant#0}` failed here
+  = note: evaluation of `worth_query_host::live::grouped::<impl worth_query_host::LivePage<(), Rows>>::grouped::<std::option::Option<Reading>, i64, 1, 0>::{constant#0}` failed here
   |
  ::: $WORKSPACE/crates/worth-query-host/src/live/grouped.rs
   |
@@ -22,7 +22,7 @@ note: erroneous constant encountered
   | | ...   };
   | |_______^
 
-note: the above error was encountered while instantiating `fn worth_query_host::live::grouped::<impl worth_query_host::Live<(), Rows>>::grouped::<Option<Reading>, i64, 1, 0>`
+note: the above error was encountered while instantiating `fn worth_query_host::live::grouped::<impl worth_query_host::LivePage<(), Rows>>::grouped::<Option<Reading>, i64, 1, 0>`
   --> tests/suite/ui/group_by_an_evolving_key.rs:25:5
    |
 25 |     live.grouped(Row::READING, Row::RANK)

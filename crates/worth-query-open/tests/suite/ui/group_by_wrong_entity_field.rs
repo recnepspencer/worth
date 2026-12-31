@@ -1,6 +1,6 @@
 use worth_query_decl::{BoundedString, WorthQuery, WorthEntity};
 use worth_query_decl::lowering::{WorthQuery, WorthEntity};
-use worth_query_host::{Live, LiveGroup};
+use worth_query_host::{LivePage, LiveGroup};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.account")]
@@ -20,13 +20,13 @@ pub struct Customer {
 pub struct Accounts;
 
 /// The lawful twin: a field of the query's own entity.
-fn by_region<P>(live: Live<P, Accounts>) -> LiveGroup<P, Accounts, BoundedString<8>> {
+fn by_region<P>(live: LivePage<P, Accounts>) -> LiveGroup<P, Accounts, BoundedString<8>> {
     live.grouped(Account::REGION, Account::AMOUNT)
 }
 
 /// An account query grouped by a customer's field: the key names the
 /// entity it belongs to.
-fn by_country<P>(live: Live<P, Accounts>) -> LiveGroup<P, Accounts, BoundedString<8>> {
+fn by_country<P>(live: LivePage<P, Accounts>) -> LiveGroup<P, Accounts, BoundedString<8>> {
     live.grouped(Customer::COUNTRY, Account::AMOUNT)
 }
 

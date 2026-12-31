@@ -12,7 +12,7 @@ use worth_query_ops::PinnedSnapshotOpsExt;
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, Aggregate, Grant, GrantTarget, Home, Live, Pace, PinnedSnapshot, Run, Session,
+    Acted, Aggregate, Grant, GrantTarget, Home, LivePage, Pace, PinnedSnapshot, Run, Session,
     SnapshotRead, MAIN,
 };
 use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
@@ -42,7 +42,7 @@ struct Open {
     home: Home<Drive>,
     alice: Session<Drive>,
     editor: Session<Drive>,
-    aggregate: Option<Live<Drive, Docs>>,
+    aggregate: Option<LivePage<Drive, Docs>>,
     watch: Option<Held<Drive, Docs>>,
     pin: Option<(PinnedSnapshot<Drive>, DisclosureFingerprint)>,
 }
@@ -167,7 +167,7 @@ fn held(home: Home<Drive>, cast: &Cast) -> Open {
 }
 
 /// The fold as of a poll now: its count and sum.
-fn folded(live: &mut Live<Drive, Docs>) -> Answer {
+fn folded(live: &mut LivePage<Drive, Docs>) -> Answer {
     live.poll().unwrap();
     let Aggregate { count, sum, .. } = live.folded().unwrap();
     ("ok", i64::try_from(count).unwrap(), sum)
