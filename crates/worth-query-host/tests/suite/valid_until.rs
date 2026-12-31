@@ -164,12 +164,13 @@ fn disclosed_meet_wakes_once_then_withdraws_at_the_grant_boundary() {
     let reader = entrant(&home, "reader");
     let target = GrantTarget::Scope(SCOPE);
     let grant = Grant::allow(
-        home.governance().grant_id(b"window"),
+        worth_query_host::grant_named(b"window"),
         reader,
         rights_on(target, VIEWER),
         target,
     );
-    home.governance().grant(&grant.expiring_at(at(5))).unwrap();
+    home.govern(|tx| tx.grant(&grant.expiring_at(at(5))))
+        .unwrap();
     let mut display = home.session(reader).unwrap().live_display().unwrap();
     let first = offered(&mut display);
     let token = *first.shown().head();
@@ -667,7 +668,7 @@ fn rollback() -> bool {
     let permanent = entrant(&home, "permanent steward");
     for (who, label) in [(temporary, "temporary"), (permanent, "permanent")] {
         let grant = Grant::allow(
-            home.governance().grant_id(label.as_bytes()),
+            worth_query_host::grant_named(label.as_bytes()),
             who,
             rights_on(branch, &[Ability::Protect]),
             branch,
@@ -677,18 +678,19 @@ fn rollback() -> bool {
         } else {
             grant
         };
-        home.governance().grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
-    let grant = home.governance().grant_id(b"revocable");
+    let grant = worth_query_host::grant_named(b"revocable");
     let reader = entrant(&home, "reader");
-    home.governance()
-        .grant(&Grant::allow(
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             grant,
             reader,
             rights_on(target, VIEWER),
             target,
         ))
-        .unwrap();
+    })
+    .unwrap();
     time.advance(Duration::from_micros(1)).unwrap();
     rely(&s, row, || {}).unwrap();
     let head = s.branch_head().unwrap();
@@ -720,7 +722,7 @@ fn rollback() -> bool {
     .unwrap();
     assert_eq!(s.pin().unwrap().row(old).unwrap().until, Some(at(6)));
     assert!(home.governance().grant_stands(target, grant, None).unwrap());
-    home.governance().revoke(target, grant).unwrap();
+    home.govern(|tx| tx.revoke(target, grant)).unwrap();
     assert!(!home.governance().grant_stands(target, grant, None).unwrap());
     let gated = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
         d.insert(Term { until: Some(at(5)) })

@@ -15,7 +15,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget,
-    Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, Work, MAIN,
+    Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, Work,
+    MAIN,
 };
 
 use super::desk_world::Test;
@@ -68,7 +69,10 @@ fn budget(units: u64, bytes: u64) -> Test<ExecutionBudget> {
 fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, CursorKey::new([9; 32]))
-        .max_job_budget(max_job);
+        .execution(worth_query_host::ExecutionProfile {
+            managed_jobs: max_job,
+            ..Default::default()
+        });
     let (home, _) = Home::<Bench>::builder(RamMedia::new(&RamDisk::new()), config)
         .recipe::<Weight>(move |reads, selection| {
             runs.fetch_add(1, Ordering::Relaxed);
@@ -85,18 +89,26 @@ fn packer(max_job: ExecutionBudget, runs: Arc<AtomicU64>) -> Test<Session<Bench>
             }
         })
         .open()?;
-    let g = home.governance();
-    let packer = g.register_principal(b"packer")?;
+    let packer = home.govern(|tx| tx.set_principal(b"packer", true))?.0;
     let data = Rights::of(&[Ability::Read, Ability::Write]);
     let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
     let scope = GrantTarget::Scope(ScopeKey::DEFAULT);
-    g.grant(&Grant::allow(g.grant_id(b"packer"), packer, data, scope))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"packer@main"),
-        packer,
-        branch,
-        GrantTarget::Branch(MAIN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"packer"),
+            packer,
+            data,
+            scope,
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"packer@main"),
+            packer,
+            branch,
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     Ok(home.session(packer)?)
 }
 

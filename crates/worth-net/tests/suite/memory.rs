@@ -8,20 +8,21 @@ use worth_query_host::{Grant, GrantTarget, MAIN};
 const N: u8 = 16;
 
 fn readers(w: &World) -> Test<Vec<EntityId>> {
-    let g = w.home.governance();
     (1..=N)
         .map(|i| {
-            let who = g.register_principal(&[i])?;
+            let who = w.home.govern(|tx| tx.set_principal(&[i], true))?.0;
             for (tag, right, target) in [
                 (0, Ability::Enter, GrantTarget::Branch(MAIN)),
                 (1, Ability::Read, GrantTarget::Scope(SCOPE)),
             ] {
-                g.grant(&Grant::allow(
-                    g.grant_id(&[tag, i]),
-                    who,
-                    Rights::of(&[right]),
-                    target,
-                ))?;
+                w.home.govern(|tx| {
+                    tx.grant(&Grant::allow(
+                        worth_query_host::grant_named(&[tag, i]),
+                        who,
+                        Rights::of(&[right]),
+                        target,
+                    ))
+                })?;
             }
             Ok(who)
         })

@@ -7,7 +7,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     CancellationSource, Error, ExecutionBudget, PartBuilder, PinnedSnapshot, ProducerReads,
-    Unproduced,
+    SnapshotRead, Unproduced,
 };
 
 #[derive(WorthSchema)]

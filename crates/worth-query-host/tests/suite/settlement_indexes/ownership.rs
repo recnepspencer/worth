@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_decl::Ability;
+use worth_query_host::SnapshotRead;
 
 fn populated() -> (Session<Timetable>, EntityRef<Track>, EntityRef<Booking>) {
     let home = open(&RamDisk::new(), 2, Calls::default());
@@ -73,7 +74,7 @@ fn delete_track(booking_first: bool) {
     assert!(after.query(Markers).unwrap().rows().is_empty());
     assert!(after.probe::<Windows>(&stab).unwrap().is_empty());
     assert!(after.probe::<Areas>(&overlap).unwrap().is_empty());
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [1, 0, 1]);
 }
 

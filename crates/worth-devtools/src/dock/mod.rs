@@ -322,8 +322,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 current: *id == branch,
             })
             .collect();
-        let history = session.history();
-        let lines = (history.lines()?.iter())
+        let lines = (session.lines()?.iter())
             .map(|line| LineView {
                 name: None,
                 line: line.line(),
@@ -331,7 +330,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 commit: line.forked_at(),
             })
             .collect();
-        let bookmarks = (history.bookmarks()?.iter())
+        let bookmarks = (session.bookmarks()?.iter())
             .map(|mark| LineView {
                 name: Some(mark.name().to_owned()),
                 line: mark.origin(),
@@ -351,11 +350,10 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
             rows: self.rows.values().cloned().collect(),
             transactions: self.tap.disclosed(session)?,
         });
-        let storage = self.home.storage();
         self.model.health = Some(HealthView {
             census: self.home.census()?,
-            cache: storage.cache_stats(),
-            budget: storage.storage_budget(),
+            cache: self.home.cache_stats(),
+            budget: self.home.storage_budget(),
             media: self.home.media_counters(),
             tap_missed: self.tap.missed()?,
         });

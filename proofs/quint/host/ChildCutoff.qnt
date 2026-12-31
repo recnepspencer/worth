@@ -1,10 +1,11 @@
 // Assumptions & Code-Path Map
 // System guarantee: NoStaleRelease, NoRevokedRelease, NoOrphanParent,
 // StoppedLeavesNothing and NoWaitCycle under one in-flight root.
-// Modeled Rust paths: crates/worth-query-host/src/read/memo/engine.rs
-// Engine::settle, Engine::advance and Engine::publish. Eviction and crossing
+// Modeled Rust paths: crates/worth-query-host/src/memo/answers/engine.rs
+// Engine::settle, Engine::advance and crates/worth-query-host/src/memo/answers/engine/publish.rs
+// Engine::publish. Eviction and crossing
 // in crates/worth-relational/src/readings/branch.rs propagate suspicion.
-// crates/worth-query-host/src/read/memo/persisted.rs Slot::save publishes one
+// crates/worth-query-host/src/memo/answers/persisted.rs Slot::save publishes one
 // batch. The two ancestors forward the price band returned by one leaf.
 // Assumptions: the pin is immutable; the environment may move a witness
 // between validation and release. The clock and grants are one fence.

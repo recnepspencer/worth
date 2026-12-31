@@ -108,8 +108,9 @@ impl Recipes {
             if let Some(recipe) = self.installed.get_mut(name)
                 && !std::mem::replace(&mut recipe.traced, true)
             {
-                next.extend(recipe.decl.asked_inputs());
-                next.extend(recipe.decl.fold_inputs());
+                let inputs = recipe.decl.inputs();
+                next.extend(inputs.asked);
+                next.extend(inputs.folds);
             }
         }
     }

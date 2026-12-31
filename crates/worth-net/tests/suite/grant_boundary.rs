@@ -10,17 +10,18 @@ use worth_query_host::{Grant, GrantTarget};
 
 /// Reissues the reader's scope grant, lapsing `after` the opening clock.
 fn view(w: &World, after: Duration) -> Test {
-    let g = w.home.governance();
     let lapses = Timestamp::from_unix_micros(100 + i64::try_from(after.as_micros())?);
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"view"),
-            w.reader,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(SCOPE),
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"view"),
+                w.reader,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(SCOPE),
+            )
+            .expiring_at(lapses),
         )
-        .expiring_at(lapses),
-    )?;
+    })?;
     Ok(())
 }
 

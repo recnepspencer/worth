@@ -9,7 +9,7 @@
 use std::cell::Cell;
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, Run};
+use worth_query_host::{Acted, Run, SnapshotRead};
 
 use super::fixture::{
     edit, plan_home, planner, refused_by, task, Affects, BlockedBy, ChangeOrder, Mentions, Note,

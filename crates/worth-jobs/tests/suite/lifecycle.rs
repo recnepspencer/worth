@@ -54,10 +54,7 @@ fn a_leased_attempt_lands_its_result_once_and_settles_the_effect() -> Test {
     assert_eq!(w.renderings()?, 1);
     // The ledger learns the job ended at its next question.
     w.pump(&mut worker, Duration::from_secs(10))?;
-    assert_eq!(
-        w.home.effects().effect(effect)?.state(),
-        EffectState::Completed
-    );
+    assert_eq!(w.home.effect(effect)?.state(), EffectState::Completed);
 
     // The same attempt presenting the same result again lands nothing new.
     let again = w.jobs.verify(&leased.lease)?;
@@ -144,12 +141,12 @@ fn a_job_lands_only_with_the_commit_that_asks_it() -> Test {
         w.jobs.status(&w.home.session(w.people.ana)?, job),
         Err(Error::UnknownJob)
     ));
-    assert!(w.home.effects().due_effects(8)?.is_empty());
+    assert!(w.home.due_effects(8)?.is_empty());
     let first = w.request_with(2, options)?;
-    assert_eq!(w.home.effects().due_effects(8)?.len(), 1);
+    assert_eq!(w.home.due_effects(8)?.len(), 1);
     let second = w.request_with(2, options)?;
     assert_ne!(first, second);
-    assert_eq!(w.home.effects().due_effects(8)?.len(), 2);
+    assert_eq!(w.home.due_effects(8)?.len(), 2);
     Ok(())
 }
 
@@ -175,7 +172,7 @@ fn options_out_of_range_dispatch_nothing() -> Test {
             Some(Error::InvalidConfig)
         ));
     }
-    assert!(w.home.effects().due_effects(8)?.is_empty());
+    assert!(w.home.due_effects(8)?.is_empty());
     Ok(())
 }
 

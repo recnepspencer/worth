@@ -4,7 +4,9 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
-use worth_query_host::{Acted, Error, ExecutionRequestPolicy, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{
+    Acted, Error, ExecutionRequestPolicy, RamDisk, RamMedia, Run, Session, SnapshotRead,
+};
 
 fn editors(workers: usize) -> (Session<Cad>, Session<Cad>) {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());

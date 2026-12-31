@@ -19,7 +19,7 @@ mod suite {
     use worth_query_decl::{Ability, Disclosed, IndexProbe, Rights, ScopeKey, Timestamp};
     use worth_query_host::{
         CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
-        ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
+        ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
     };
 
     #[derive(WorthAction)]
@@ -129,14 +129,13 @@ mod suite {
         name: &str,
         abilities: &[Ability],
     ) -> Result<Session<P>, Error> {
-        let governance = home.governance();
-        let actor = governance.register_principal(name.as_bytes())?;
+        let actor = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
         for (label, target) in [
             ("rows", GrantTarget::Scope(ScopeKey::DEFAULT)),
             ("main", GrantTarget::Branch(MAIN)),
         ] {
-            let id = governance.grant_id(format!("{name}-{label}").as_bytes());
-            governance.grant(&Grant::allow(id, actor, Rights::of(abilities), target))?;
+            let id = worth_query_host::grant_named(format!("{name}-{label}").as_bytes());
+            home.govern(|tx| tx.grant(&Grant::allow(id, actor, Rights::of(abilities), target)))?;
         }
         home.session(actor)
     }
@@ -223,8 +222,14 @@ mod suite {
         fn executions<P: WorthProgram>(home: &Home<P>) -> Result<(u64, u64), Error> {
             let stats = home.diagnostics();
             Ok((
-                stats.settlement_stats::<Diameter>(None)?.executions,
-                stats.settlement_stats::<Clearance>(None)?.executions,
+                stats
+                    .settlement_stats::<Diameter>(None)?
+                    .settlement
+                    .executions,
+                stats
+                    .settlement_stats::<Clearance>(None)?
+                    .settlement
+                    .executions,
             ))
         }
 

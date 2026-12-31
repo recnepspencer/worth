@@ -150,7 +150,11 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     }
     let hits = stats(Some(&account)).since(before).unwrap();
     assert_eq!(
-        (hits.executions, hits.memo_hits, hits.footprint_skips),
+        (
+            hits.settlement.executions,
+            hits.memo_hits,
+            hits.settlement.footprint_skips
+        ),
         (0, 2, 1)
     );
     assert_eq!(stats(None).since(all).unwrap(), hits);
@@ -166,7 +170,11 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
         .since(hits)
         .unwrap();
     assert_eq!(
-        (changes.executions, changes.memo_misses, changes.memo_hits),
+        (
+            changes.settlement.executions,
+            changes.memo_misses,
+            changes.memo_hits
+        ),
         (2, 2, 1)
     );
     let other = home
@@ -175,13 +183,13 @@ fn persisted_headroom_survives_reopen_and_only_reuses_unchanged_disclosed_fields
     let hidden = headroom(&home, &other);
     assert_eq!(hidden, 0, "no memo may cross principals");
     let pin = teller.pin().unwrap();
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             worth_query_host::GrantTarget::Scope(NORTH),
-            governance.grant_id(b"teller@10"),
+            worth_query_host::grant_named(b"teller@10"),
         )
-        .unwrap();
+    })
+    .unwrap();
     let revoked = home.save::<Headroom>(&pin, account).unwrap();
     assert_eq!(revoked, 0, "a retained pin must respect revocation");
 }

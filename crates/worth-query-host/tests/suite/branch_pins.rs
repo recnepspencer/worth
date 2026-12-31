@@ -4,7 +4,7 @@
 //! principal may not enter refuses exactly as one the home does not hold.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, BranchId, Error, Home, Run, Session, MAIN};
+use worth_query_host::{Acted, BranchId, Error, Home, Run, Session, SnapshotRead, MAIN};
 
 use super::fixture::{editor_home, entrant, part, Cad, Edit, Part};
 

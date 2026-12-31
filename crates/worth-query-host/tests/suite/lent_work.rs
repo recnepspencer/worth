@@ -14,7 +14,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, CancellationSource, ChargedBytes, Error, ExecutionRequestPolicy, ExecutionStop, Home,
-    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session,
+    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{budget, config, principal, EDITOR};

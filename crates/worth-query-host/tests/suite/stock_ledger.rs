@@ -5,7 +5,7 @@ use std::sync::{
     Arc,
 };
 use world::*;
-use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run};
+use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run, SnapshotRead};
 #[test]
 fn cannot_withdraw_a_posted_lot() {
     use std::fmt::Write;

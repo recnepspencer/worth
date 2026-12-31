@@ -12,25 +12,29 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, MAIN};
+use worth_query_host::{Acted, Grant, GrantTarget, Run, RunKey, SnapshotRead, MAIN};
 
 #[test]
 fn fresh_blind_write_needs_commit_without_branch_entry() {
     let (home, _, _, _) = drive();
-    let gov = home.governance();
-    let who = gov.register_principal(b"submitter").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"submitter", true))
+        .unwrap()
+        .0;
     grant(
         &home,
         ("submission", who),
         &[Ability::Write],
         GrantTarget::Scope(SCOPE),
     );
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"commit only"),
-        who,
-        Rights::of(&[Ability::Commit]),
-        GrantTarget::Branch(MAIN),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"commit only"),
+            who,
+            Rights::of(&[Ability::Commit]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
     let session = home.session(who).unwrap();
     assert!(session.pin().is_err());

@@ -28,21 +28,24 @@ impl World {
         let config = config_at(Arc::<RaceClock>::clone(&clock));
         let home = open_on(RamMedia::new(&RamDisk::new()), config);
         let lasting = home.session(principal(&home, "lasting", EDITOR)).unwrap();
-        let governance = home.governance();
-        let who = governance.register_principal(b"lapsing").unwrap();
+        let who = home
+            .govern(|tx| tx.set_principal(b"lapsing", true))
+            .unwrap()
+            .0;
         grant(&home, ("rows", who), EDITOR, GrantTarget::Scope(SCOPE));
         let branch = GrantTarget::Branch(MAIN);
         // Reading stays; only the right to write lapses.
         grant(&home, ("look", who), &[Ability::Read], branch);
         let write = Grant::allow(
-            governance.grant_id(b"write"),
+            worth_query_host::grant_named(b"write"),
             who,
             rights_on(branch, &[Ability::Write]),
             branch,
         );
         let until = Timestamp::from_unix_micros(2_000_000);
-        governance.grant(&write.expiring_at(until)).unwrap();
-        lasting.history().bookmark("held").unwrap();
+        home.govern(|tx| tx.grant(&write.expiring_at(until)))
+            .unwrap();
+        lasting.bookmark("held").unwrap();
         let lapsing = home.session(who).unwrap();
         Self {
             clock,
@@ -55,7 +58,7 @@ impl World {
     /// Every branch of the home, what names it, and whether a gesture is
     /// open over `MAIN`.
     fn state(&self) -> (Vec<String>, Vec<String>, bool) {
-        let history = self.lasting.history();
+        let history = &self.lasting;
         let marks = history.bookmarks().unwrap();
         let lines = history.lines().unwrap();
         let probe = self.lasting.begin_gesture();
@@ -82,12 +85,12 @@ impl World {
 type Operation = fn(&Session<Cad>) -> Result<(), Error>;
 
 const OPERATIONS: [(&str, Operation); 4] = [
-    ("bookmark", |session| session.history().bookmark("taken")),
+    ("bookmark", |session| session.bookmark("taken")),
     ("return to a bookmark", |session| {
-        session.history().goto_bookmark("held").map(drop)
+        session.goto_bookmark("held").map(drop)
     }),
     ("remove a bookmark", |session| {
-        session.history().remove_bookmark("held")
+        session.remove_bookmark("held")
     }),
     ("begin a gesture", |session| {
         // Left open, so that one which opened is seen.

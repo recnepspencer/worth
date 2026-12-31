@@ -3,7 +3,7 @@ use super::{
     BTreeMap, DerivedDecl, EntityLayout, Error, Order, ProducedOutput, ProducerRegistry,
     ProgramDecl, TableId,
 };
-use crate::schema::ClassSide;
+
 use std::any::TypeId;
 use std::sync::Arc;
 use worth_query_decl::{
@@ -114,12 +114,11 @@ impl ProducerRegistry {
         let extract = Arc::new(extract);
         let bind: Binding = Box::new(move |layout, index| {
             let name = field.name();
-            let slot = *layout
-                .slots
-                .get(field.index())
-                .ok_or(Error::Undeclared { name })?;
+            let slot = layout
+                .slot(field.index())
+                .map_err(|_| Error::Undeclared { name })?;
             let source = layout
-                .fields
+                .fields()
                 .get(field.index())
                 .ok_or(Error::Undeclared { name })?;
             if source.is_computed() || source.shape().policy() != worth_authz::FieldPolicy::Open {
@@ -130,7 +129,7 @@ impl ProducerRegistry {
             }
             let extract = extract.clone();
             Ok(
-                index.footprint_versioned(slot.aspect, version, move |cell| {
+                index.footprint_versioned(slot.aspect(), version, move |cell| {
                     let invalid = |_| worth_relational::Error::Schema("invalid footprint field");
                     let value = slot.value(cell).map_err(invalid)?;
                     let value = T::read_slot(value.as_ref(), name)
@@ -165,10 +164,10 @@ impl ProducerRegistry {
             let layout = layouts
                 .get(&table)
                 .ok_or(Error::unsupported(name, "unknown rank subject"))?;
-            let Some(source) = layout.fields.get(rank.index()) else {
+            let Some(source) = layout.fields().get(rank.index()) else {
                 return Err(Error::unsupported(name, "unknown rank field"));
             };
-            let Some(ClassSide::Child { via, .. }) = layout.class else {
+            let Some((via, _)) = layout.class_parent() else {
                 return Err(Error::unsupported(name, "rank requires a disclosure owner"));
             };
             if (owner.row() == subject && via != owner.index())
@@ -235,7 +234,7 @@ impl Order {
             .get(&registration.subject.table())
             .ok_or(Error::Undeclared { name: via.row() })?;
         if via.row() != registration.subject.name()
-            || !child.fields.get(via.index()).is_some_and(|f| {
+            || !child.fields().get(via.index()).is_some_and(|f| {
                 f.shape().target() == Some(rank.row())
                     && !f.shape().is_optional()
                     && f.members().is_none()

@@ -17,7 +17,7 @@
 //! use worth_query_decl::Ability;
 //! use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
 //! use worth_query_decl::{Rights, ScopeKey, Timestamp};
-//! use worth_query_host::{RamDisk, RamMedia, Run, MAIN};
+//! use worth_query_host::{RamDisk, RamMedia, Run, SnapshotRead, MAIN};
 //! #[derive(WorthSchema)]
 //! #[worth(entity = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
@@ -27,10 +27,10 @@
 //! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
 //! let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
-//! let ada = home.governance().register_principal(b"ada")?;
+//! let ada = home.govern(|tx| tx.set_principal(b"ada", true))?.0;
 //! let rights = Rights::of(&[Ability::Read, Ability::Write]);
-//! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT)))?;
-//! home.governance().grant(&Grant::allow(home.governance().grant_id(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN)))?;
+//! home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
+//! home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada@main"), ada, Rights::of(&[Ability::Enter, Ability::Commit]), GrantTarget::Branch(MAIN))))?;
 //! let session = home.session(ada)?;
 //! let (note, _) = session.act::<WriteNote, _>(Run::Fresh, ada, None, |d| d.insert(Note { title: BoundedString::new("hello")? }))?.executed()?;
 //! assert_eq!(session.pin()?.row(note)?.title.as_str(), "hello");
@@ -101,7 +101,7 @@ pub use diagnostics::{
     Diagnostics, LiveDispatch, TransactionEvent, TransactionFeed, TransactionKind,
 };
 pub use disclose::{DisclosedEntity, FieldRevision};
-pub use effects::{HomeEffectLedger, HomeWorkerBuilder};
+pub use effects::HomeWorkerBuilder;
 pub(crate) use error::Unknown;
 pub use error::{
     CursorRefusal, Demanded, Error, IdempotencyUnknownReason, RefusalKind, RefusedProducer,
@@ -110,11 +110,11 @@ pub use gesture::WorkspaceGesture;
 pub use history::{Bookmark, HistoryLine, HistoryStep, RedoKind, RedoOffer, RedoWire};
 pub use home::{
     audit_publications, inspect_audit, BackupArchive, Coverage, DisclosureFingerprint,
-    ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeStorage, HomeTask, HomeTurn,
-    HomeWork, HomeWorker, InspectionRevision, InstalledRelease, IsolatedHome, IssuedWork,
-    MemoRetirement, ObservedValue, ProtectedBranch, ReadReplica, ReplicaConnection, ReplicaSite,
-    ReplicaSource, ReportConnection, ReportStatus, RestoreReport, RunningHomeWorker,
-    StandingBinding, StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
+    ExpiredRecordRetirement, Governance, GovernanceTx, Home, HomeTask, HomeTurn, HomeWork,
+    HomeWorker, InspectionRevision, InstalledRelease, IsolatedHome, IssuedWork, MemoRetirement,
+    ObservedValue, ProtectedBranch, ReadReplica, ReplicaConnection, ReplicaSite, ReplicaSource,
+    ReportConnection, ReportStatus, RestoreReport, RunningHomeWorker, StandingBinding,
+    StandingBindings, TimeSelection, VerifiedBase, VerifiedPrefix,
 };
 pub use worth_home::{DeliveryPolicy, MaintenancePolicy, RecordKey, RecordPage, SchedulePolicy};
 pub use worth_relational::{
@@ -140,18 +140,17 @@ pub use produce::{
 };
 pub use query::{Cursor, QueryPage, QueryPlan, Ranked};
 pub use read::{
-    BrokenPick, CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, Gap,
-    Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter, NeighborBatch, Picked,
-    PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, SettledPage, SettledView, Shown,
-    SnapshotRead, Standing, Walk, WalkRelation,
+    BrokenPick, CaseOutput, ChangeKind, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion,
+    EdgeChange, Gap, Incomplete, JobContext, JobEnd, JobStanding, JobTicket, MemoWriter,
+    NeighborBatch, Picked, PinnedSnapshot, PreviewSnapshot, RetiredAnswer, ReviewedHead, RowChange,
+    SettledPage, SettledView, Shown, SnapshotRead, Standing, Walk, WalkRelation,
 };
 pub use schema::{SettledWork, UndecidedReason};
 pub use session::{
-    reveal_intent, ActionPlan, Approval, ChangeKind, CherryPickReview, CommitLogPage, CommitRecord,
-    DelegatedGovernance, DerivedConflict, EdgeChange, FieldConflict, InspectedCherryPick,
-    InspectedRevert, LandedEdge, LandedRow, LandingOutcome, LifecycleConflict, LiveId,
-    MergeConflict, MergeReview, RefTransaction, Reopened, RevertReview, RevertSide, RowChange,
-    Session, SessionBlobs, SessionBranches, SessionSecrets, SessionUndo, SignedMergePlan,
+    reveal_intent, ActionPlan, Approval, CherryPickReview, CommitLogPage, CommitRecord,
+    DerivedConflict, FieldConflict, InspectedCherryPick, InspectedRevert, LandedEdge, LandedRow,
+    LandingOutcome, LifecycleConflict, LiveId, MergeConflict, MergeReview, RefTransaction,
+    Reopened, RevertReview, RevertSide, Session, SessionBranches, SignedMergePlan,
     SignedMergePreparation, SignedMergeReceipt, SignedMergeStatus, StagedSignedMerge, TagChange,
 };
 
@@ -191,6 +190,7 @@ pub use worth_merge::ApprovalDigest;
 /// The most rows an invariant's followed path may enter before a commit
 /// is refused with `FollowBudget`.
 pub use worth_relational::MAX_FOLLOW_NODES;
+pub use worth_relational::{grant_named, SettlementCounts};
 pub use worth_relational::{
     ApprovalOutcome, ApprovalProgress, CausalBudget, ClassOwner, CommitMeta, DerivedCauseTree,
     DerivedReport, EdgeChangeKind, EntityLineage, GateReadiness, ImpactReport, LeaseGrant,
@@ -221,7 +221,7 @@ pub use worth_store::{
     CacheStats, DirectoryMode, Error as StoreError, FsMedia, Media, MediaCounterSnapshot, RamDisk,
     RamMedia, RangeReceipt, ReclaimLimits, ReclaimReport, RecoveryLimits, RecoveryPoint,
     ReplicaConfig, ReplicaPoint, ReseedReason, ScrubReport, SharedCachePool, SignedAnchor,
-    StorageBudgetEnvelope, StoreConfig, TailFence,
+    StorageBudgetEnvelope, StorageCache, StoragePolicy, TailFence,
 };
 pub use worth_value::{
     Clock, KeyProvider, KeyVersion, KmsScope, LocalKmsProvider, ManualClock, RawBytes,

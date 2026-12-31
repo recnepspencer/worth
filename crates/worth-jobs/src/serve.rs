@@ -81,7 +81,7 @@ fn dispatch<P: JobProgram, J: WorthJob>(
     let generation = send.attempt().generation();
     let effect = send.pin().effect();
     let job = message.job();
-    let record = inner.home.effects().effect(effect)?;
+    let record = inner.home.effect(effect)?;
     let inputs = record.intent().payload.inputs();
     if !inner
         .run(job)?

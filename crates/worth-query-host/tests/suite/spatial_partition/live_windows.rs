@@ -2,7 +2,7 @@
 use super::super::fixture::{Held, Seen, SCOPE};
 use super::{cube, edit, open, principal, Building, Calls, Map, Room, EDITOR, VIEWER};
 use worth_query_decl::{SpatialBox, WorthQuery};
-use worth_query_host::{GrantTarget, Pace, QueryPlan, RamDisk, Session};
+use worth_query_host::{GrantTarget, Pace, QueryPlan, RamDisk, Session, SnapshotRead};
 
 #[derive(WorthQuery)]
 #[worth(query = "map.rooms_in_view", from = Room, public)]
@@ -83,10 +83,13 @@ fn floor_windows_follow_revocation_and_keep_fork_edits_separate_after_reopen() {
         editor.branches().switch(fork).unwrap();
         edit(&editor, |d| d.set(room, Room::FLOOR, 2));
         assert_eq!((one.poll(), two.poll()), (Seen::Quiet, Seen::Quiet));
-        let governance = home.governance();
-        governance
-            .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"first"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"first"),
+            )
+        })
+        .unwrap();
         assert_eq!(one.poll(), Seen::Rows(0));
     }
     drop(editor);

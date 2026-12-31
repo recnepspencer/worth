@@ -198,7 +198,9 @@ impl IdentityHome {
         }
         let g = app.governance();
         let (federated, _) = g.find_principal(&subject.principal_key())?;
-        Ok(g.link_principals(local, federated)?)
+        Ok(app
+            .govern(|tx| tx.link_principals(local, federated))
+            .map(|_| ())?)
     }
 
     /// The standing of the principal `principal_key` names.
@@ -224,35 +226,38 @@ impl IdentityHome {
         let claimed = (provider.group_claim.as_ref())
             .map(|_| group_names(mapping.groups()))
             .transpose()?;
-        self.0.home.govern(|g| {
-            let principal = match standing(g, &principal_key)? {
-                (principal, PrincipalStatus::Active) => principal,
-                (_, PrincipalStatus::Suspended) => return Err(Error::PrincipalSuspended),
-                (_, PrincipalStatus::Unknown) => g.set_principal(&principal_key, true)?,
-            };
-            let Some(claimed) = &claimed else {
-                return Ok(());
-            };
-            let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
-            let before = (stored.as_ref())
-                .map(|u| u.claimed.clone())
-                .unwrap_or_default();
-            for name in claimed.difference(&before) {
-                let group = g.principal_id(&group_key(&provider.id, name.as_str()));
-                g.add_member(principal, group)?;
-            }
-            for name in before.difference(claimed) {
-                leave_unless_provisioned(g, &provider.id, name.as_str(), &principal_key)?;
-            }
-            Ok(g.put(FederatedUser {
-                claimed: claimed.clone(),
-                ..stored.unwrap_or(FederatedUser {
-                    principal: bytes(&principal_key)?,
-                    user_name: None,
-                    claimed: BTreeSet::new(),
-                })
-            })?)
-        })
+        self.0
+            .home
+            .govern(|g| {
+                let principal = match standing(g, &principal_key)? {
+                    (principal, PrincipalStatus::Active) => principal,
+                    (_, PrincipalStatus::Suspended) => return Err(Error::PrincipalSuspended),
+                    (_, PrincipalStatus::Unknown) => g.set_principal(&principal_key, true)?,
+                };
+                let Some(claimed) = &claimed else {
+                    return Ok(());
+                };
+                let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
+                let before = (stored.as_ref())
+                    .map(|u| u.claimed.clone())
+                    .unwrap_or_default();
+                for name in claimed.difference(&before) {
+                    let group = g.principal_id(&group_key(&provider.id, name.as_str()));
+                    g.add_member(principal, group)?;
+                }
+                for name in before.difference(claimed) {
+                    leave_unless_provisioned(g, &provider.id, name.as_str(), &principal_key)?;
+                }
+                Ok(g.put(FederatedUser {
+                    claimed: claimed.clone(),
+                    ..stored.unwrap_or(FederatedUser {
+                        principal: bytes(&principal_key)?,
+                        user_name: None,
+                        claimed: BTreeSet::new(),
+                    })
+                })?)
+            })
+            .map(|(answer, _)| answer)
     }
 }
 

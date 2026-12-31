@@ -154,7 +154,7 @@ impl Authority {
                 // Asked for before any row is read, so it says nothing of one.
                 let step_up = || Error::StepUp(Box::new(StepUpChallenge::new(intent, [target])));
                 let proof = issue(session.principal(), intent, target, body).ok_or_else(step_up)?;
-                let plain = (session.secrets())
+                let plain = session
                     .reveal(id, field, &proof, keys.as_ref(), kms)
                     .map_err(|error| {
                         // A row the caller may not reveal refuses alike.

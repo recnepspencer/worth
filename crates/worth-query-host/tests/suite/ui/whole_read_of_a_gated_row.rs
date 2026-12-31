@@ -62,3 +62,5 @@ fn vault(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Vault>) {
 }
 
 fn main() {}
+
+use worth_query_host::SnapshotRead;

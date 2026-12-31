@@ -25,8 +25,8 @@ reader and visible authority. Crossing it ends the accepted interval.
 The iff concerns ordinary polls of an accepted display, excluding explicit
 renewal and initial/reset offers. The offer collects the earliest future disclosed deadline. The caller
 installs only after successful acceptance and asks DisplayQuestion::want for each offer.
-crates/worth-query-host/src/read/memo/display.rs Question::carry uses
-dependencies::unmoved in crates/worth-query-host/src/read/memo/dependencies.rs. A projection models the
+crates/worth-query-host/src/memo/answers/display.rs Question::carry uses
+dependencies::unmoved in crates/worth-query-host/src/memo/answers/dependencies.rs. A projection models the
 declared observations, including empty predicates. Equal projections assume
 a complete recorder. The model abstracts the comparison algorithm. Dropping
 the comparison changes carryVector even with unchanged rights and subject.

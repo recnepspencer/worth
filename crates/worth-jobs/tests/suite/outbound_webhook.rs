@@ -178,11 +178,7 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
     let reply = b_posted.try_recv()?;
     let receipt = replies.receive(&reply.headers, &reply.body)?;
     let confirmed = pump(&a, &mut a_worker, || {
-        Ok(a.home
-            .effects()
-            .effect(notice.effect)?
-            .state()
-            .is_terminal())
+        Ok(a.home.effect(notice.effect)?.state().is_terminal())
     })?;
     assert!(confirmed, "the reply confirmed the notice");
     assert!(matches!(
@@ -229,12 +225,7 @@ fn a_reply_naming_an_event_the_home_never_sent_confirms_nothing() -> Test {
         reason: RejectReason::UnknownCorrelation,
     };
     assert_eq!(replies.status(key)?, refused);
-    assert!(!a
-        .home
-        .effects()
-        .effect(notice.effect)?
-        .state()
-        .is_terminal());
+    assert!(!a.home.effect(notice.effect)?.state().is_terminal());
     Ok(())
 }
 
@@ -276,7 +267,7 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
     assert_eq!(replies.status(key)?, refused);
     // No reply was recorded, so no status question ever confirms it.
     let confirmed = pump(&a, &mut a_worker, || {
-        Ok(a.home.effects().effect(notice.effect)?.state() == EffectState::Completed)
+        Ok(a.home.effect(notice.effect)?.state() == EffectState::Completed)
     })?;
     assert!(!confirmed, "an unadmitted reply confirmed the notice");
     Ok(())
@@ -290,7 +281,7 @@ fn an_environment_fork_signs_and_sends_no_webhook() -> Test {
         RamMedia::new(&disk),
         config(HomeId::from_bytes([54; 16]), &a.clock),
     )?;
-    assert_eq!(fork.effects().effect_posture()?, EffectPosture::Inert);
+    assert_eq!(fork.effect_posture()?, EffectPosture::Inert);
     let forked = World {
         clock: a.clock.clone(),
         disk,
@@ -344,11 +335,17 @@ impl WorthWebhook for StagedReplies {
 fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {
     let (a, b) = (World::new()?, World::at(HomeId::from_bytes([55; 16]))?);
     let (key_a, key_b) = (key(&a, "a")?, key(&b, "b")?);
-    let g = a.home.governance();
-    let acker = g.register_principal(b"acker")?;
+    let acker = a.home.govern(|tx| tx.set_principal(b"acker", true))?.0;
     let enter = Rights::of(&[Ability::Enter, Ability::Read]);
     let main = GrantTarget::Branch(MAIN);
-    g.grant(&Grant::allow(g.grant_id(b"acker"), acker, enter, main))?;
+    a.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"acker"),
+            acker,
+            enter,
+            main,
+        ))
+    })?;
     let notices = OutboundWebhooks::new(&a.ingress, OutboundSigner::new(key_a));
     let replies = a.ingress.mount::<StagedReplies, _>(
         WebhookConfig::new(
@@ -372,7 +369,7 @@ fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {
     b_worker.build()?.drain_due()?;
     let reply = b_posted.try_recv()?;
     let receipt = replies.receive(&reply.headers, &reply.body)?;
-    let effects = a.home.effects();
+    let effects = &a.home;
     let confirmed = pump(&a, &mut a_worker, || {
         Ok(effects.effect(notice.effect)?.state().is_terminal())
     })?;

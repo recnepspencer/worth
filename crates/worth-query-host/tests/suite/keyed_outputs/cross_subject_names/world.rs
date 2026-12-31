@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use worth_query_host::{PinnedSnapshot, ProducerStop, WorkspaceGesture};
+use worth_query_host::{PinnedSnapshot, ProducerStop, SnapshotRead, WorkspaceGesture};
 
 /// How often each shelf's parcel producer ran.
 pub(super) type Runs = Arc<Mutex<BTreeMap<EntityId, u64>>>;

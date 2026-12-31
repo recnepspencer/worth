@@ -150,10 +150,7 @@ fn a_moved_target_or_source_head_refuses_the_candidate() {
         }),
         ("target, there and back", |w| {
             edit(&w.merger, MAIN, |d| d.set(w.parts[5], Part::Y, 1));
-            w.merger
-                .history()
-                .undo(&w.merger.branch_head().unwrap())
-                .unwrap();
+            w.merger.undo(&w.merger.branch_head().unwrap()).unwrap();
         }),
     ]);
 }
@@ -162,7 +159,9 @@ fn a_moved_target_or_source_head_refuses_the_candidate() {
 fn moved_authority_membership_or_protection_refuses_the_candidate() {
     refuses(&[
         ("registration", |w| {
-            w.home.governance().register_principal(b"auditor").unwrap();
+            w.home
+                .govern(|tx| tx.set_principal(b"auditor", true))
+                .unwrap();
         }),
         ("scope grant", |w| {
             let who = w.merger.principal();
@@ -180,14 +179,17 @@ fn moved_authority_membership_or_protection_refuses_the_candidate() {
             grant(&w.home, ("more", editor), OWNER, source);
         }),
         ("target branch revocation", |w| {
-            let governance = w.home.governance();
-            let id = governance.grant_id(b"publish");
-            governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+            let id = worth_query_host::grant_named(b"publish");
+            w.home
+                .govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), id))
+                .unwrap();
         }),
         ("membership", |w| {
             let governance = w.home.governance();
             let editor = governance.find_principal(b"editor").unwrap().0;
-            governance.add_member(editor, w.merger.principal()).unwrap();
+            w.home
+                .govern(|tx| tx.add_member(editor, w.merger.principal()))
+                .unwrap();
         }),
         ("protection", |w| {
             let frozen = BranchProtection::open().forbid_direct_writes();
@@ -209,7 +211,10 @@ fn a_moved_record_a_publication_may_rest_on_refuses_the_candidate() {
                 per_metre,
                 supplier: None,
             };
-            w.home.govern(|g| g.put_record(unit(1000))).unwrap();
+            w.home
+                .govern(|g| g.put_record(unit(1000)))
+                .map(|(answer, _)| answer)
+                .unwrap();
             assert_eq!(w.merger.pin().unwrap().commit(), head);
         }),
     ]);

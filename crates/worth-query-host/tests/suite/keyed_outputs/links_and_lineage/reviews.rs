@@ -1,16 +1,19 @@
 //! A hidden account and manifest cannot change what a reviewer sees.
 use super::*;
 use worth_query_host::BranchId;
+use worth_query_host::SnapshotRead;
 
 fn deny(w: &World, key: &[u8], target: GrantTarget) {
-    let gov = w.home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(key),
-        w.s.principal(),
-        Rights::of(VIEWER),
-        target,
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(key),
+                w.s.principal(),
+                Rights::of(VIEWER),
+                target,
+            ))
+        })
+        .unwrap();
 }
 
 fn hidden(w: &World, branch: BranchId) {

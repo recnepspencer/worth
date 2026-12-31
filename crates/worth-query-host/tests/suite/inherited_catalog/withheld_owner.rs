@@ -6,7 +6,7 @@
 
 use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Grant, GrantTarget, Home, RamDisk, RamMedia, Run,
+    Acted, ChangeKind, ClassOwner, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use super::{Catalog, Edit, Entry, Lot, Parent};
@@ -62,13 +62,14 @@ fn a_deleted_lot_whose_entry_inherited_a_denial_names_no_owner() {
         .and_then(Acted::executed)
         .unwrap();
     let reader = principal(&home, "viewer", VIEWER);
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"supplier"),
-        reader,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(supplier.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"supplier"),
+            reader,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(supplier.id()),
+        ))
+    })
     .unwrap();
     let reader = home.session(reader).unwrap();
     let before = reader.pin().unwrap();

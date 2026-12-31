@@ -71,14 +71,13 @@ fn previewed(hidden_edit: bool) -> String {
         .act::<Build, _>(Run::Fresh, who, None, |d| d.insert(Frame { revision: 1 })))
     .and_then(Acted::executed)
     .unwrap();
-    let gov = rig.home.governance();
     let deny = Grant::deny(
-        gov.grant_id(b"other frame"),
+        worth_query_host::grant_named(b"other frame"),
         who,
         Rights::of(VIEWER),
         GrantTarget::Entity(rig.frames[1].id()),
     );
-    gov.grant(&deny).unwrap();
+    rig.home.govern(|tx| tx.grant(&deny)).unwrap();
     rig.shared.seen.lock().unwrap().clear();
     let shown = branches.review(source);
     let shown = shown.unwrap();

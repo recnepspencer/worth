@@ -22,7 +22,7 @@ use super::{
     fetch, ProducerReads, Unproduced,
 };
 use super::{refusal::codec, Layouts, LoweredIndexes, ProducerRegistry};
-use crate::schema::{aspect_id, EntityLayout, IndexPlan, WorkMeter};
+use crate::schema::{aspect_id, EntityLayout, WorkMeter};
 use crate::Error;
 
 type Decide<W> = dyn Fn(
@@ -54,7 +54,7 @@ struct Callbacks<W: WorthPairProducer> {
 /// A joined index as the engine reads one of its rows.
 struct Joined {
     row: EntityLayout,
-    plan: IndexPlan,
+    plan: crate::schema::LoweredIndex,
     /// The row's own undecided status, where a producer settles it.
     status: Option<SchemaAspectId>,
 }
@@ -99,7 +99,7 @@ impl ProducerRegistry {
         let install = Box::new(
             move |program: &ProgramDecl, layouts: &Layouts, indexes: &LoweredIndexes| {
                 let inputs = Arc::new(Inputs::lower::<W>(program, layouts, indexes)?);
-                let table = inputs.left.row.table;
+                let table = inputs.left.row.table();
                 let aspect = aspect_id(W::NAME, "pairs", 0);
                 let (meter, links) = (inputs.meter.clone(), inputs.links.clone());
                 let binding = inputs.binding()?;
@@ -153,9 +153,7 @@ impl Inputs {
             let lowered = indexes.get(index.name());
             Ok::<_, Error>(Joined {
                 row: fetch::layout(layouts, index.on())?.clone(),
-                plan: lowered
-                    .ok_or(Error::Undeclared { name: index.name() })?
-                    .plan,
+                plan: *lowered.ok_or(Error::Undeclared { name: index.name() })?,
                 status: producer.map(|(_, producer)| crate::schema::status_id(producer)),
             })
         };
@@ -206,36 +204,17 @@ impl Inputs {
 }
 
 impl Joined {
-    fn placed(&self) -> (Option<usize>, Vec<usize>) {
-        match self.plan {
-            IndexPlan::Spatial {
-                field, partition, ..
-            } => (
-                Some(field),
-                partition.map(|(at, _)| at).into_iter().collect(),
-            ),
-            IndexPlan::Ordered { fields, .. } => {
-                (None, fields.iter().map(|&at| usize::from(at)).collect())
-            }
-            IndexPlan::Reduction { .. }
-            | IndexPlan::Interval { .. }
-            | IndexPlan::Text { .. }
-            | IndexPlan::Postings { .. } => (None, Vec::new()),
-        }
-    }
-
     fn end(&self) -> Result<PairEnd, Error> {
-        let (area, keys) = self.placed();
+        let (area, keys) = self.plan.join_fields();
         let keys = area.into_iter().chain(keys);
-        let (IndexPlan::Spatial { aspect, .. } | IndexPlan::Ordered { aspect, .. }) = self.plan
-        else {
+        let Some(aspect) = self.plan.join_aspect() else {
             return Err(Error::unsupported(
-                self.row.name,
+                self.row.name(),
                 "a pair joins spatial or ordered indexes",
             ));
         };
         Ok(PairEnd {
-            table: self.row.table,
+            table: self.row.table(),
             index: aspect,
             keys: keys
                 .map(|at| self.row.aspect_of(at))

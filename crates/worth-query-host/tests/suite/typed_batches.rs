@@ -2,7 +2,7 @@
 //! to counters, enforce declared invariants and record each commit.
 
 use worth_query_decl::{DisclosedField, Value};
-use worth_query_host::{Acted, Error, Run};
+use worth_query_host::{Acted, Error, Run, SnapshotRead};
 
 use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};
 

@@ -11,7 +11,10 @@ mod graph;
 mod group;
 mod history;
 mod job;
-mod memo;
+// The answer evaluator borrows private read state. Keep its code with the
+// memo store and its authority inside the read module.
+#[path = "../memo/answers/mod.rs"]
+mod answers;
 mod pairs;
 mod picks;
 pub use picks::{BrokenPick, Picked};
@@ -20,7 +23,10 @@ mod settled;
 pub use coverage::Gap;
 pub(crate) use settled::Partition;
 pub use settled::{Incomplete, SettledPage, SettledView};
+mod changes;
 mod shown;
+pub(crate) use changes::{changes_between, landed_changes};
+pub use changes::{ChangeKind, EdgeChange, RowChange};
 mod surface;
 pub use shown::{ReviewedHead, Shown};
 
@@ -29,14 +35,14 @@ use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, EntityId};
 
-pub use graph::{NeighborBatch, Walk, WalkRelation};
-pub use job::JobContext;
-pub(crate) use memo::installed;
-pub(crate) use memo::{column_of, inspect_answer, Asking};
-pub use memo::{
+pub(crate) use answers::installed;
+pub(crate) use answers::{column_of, inspect_answer, Asking};
+pub use answers::{
     CaseOutput, Confined, CurrentAnswer, DisplayProducer, DisplayQuestion, JobEnd, JobStanding,
     JobTicket, MemoWriter, RetiredAnswer, Standing,
 };
+pub use graph::{NeighborBatch, Walk, WalkRelation};
+pub use job::JobContext;
 pub use preview::PreviewSnapshot;
 pub use surface::SnapshotRead;
 

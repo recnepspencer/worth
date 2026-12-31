@@ -78,8 +78,7 @@ pub struct Enterprise {
 /// Registers the principal `key` in the bank home, able to read and
 /// write its rows and reveal its secrets; `n` names its grants.
 pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
-    let g = home.governance();
-    let who = g.register_principal(key)?;
+    let who = home.govern(|tx| tx.set_principal(key, true))?.0;
     let rights = [
         Ability::Enter,
         Ability::Read,
@@ -92,8 +91,8 @@ pub fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
         ("branch", GrantTarget::Branch(MAIN)),
         ("scope", GrantTarget::Scope(SCOPE)),
     ] {
-        let id = g.grant_id(format!("{n}.{label}").as_bytes());
-        g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;
+        let id = worth_query_host::grant_named(format!("{n}.{label}").as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(&rights), target)))?;
     }
     Ok(who)
 }

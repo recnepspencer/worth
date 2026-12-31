@@ -9,7 +9,9 @@ use worth_query_decl::{
     RuleChanges, RuleDecl, ScopeKey, Violation, Watch, WorthAction, WorthEntity, WorthRule,
     WorthSchema,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::fixture::{config, grant, principal, refused_by, Doc, FiledIn, Folder, OWNER, SCOPE};
 

@@ -63,8 +63,14 @@ pub fn config() -> HomeConfig {
 pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xC8; 32]))
-        .with_max_commit_bytes(64 << 20)
-        .recent_steps(1)
+        .storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        })
+        .delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: 1,
+            ..Default::default()
+        })
 }
 
 /// The home on `media`, which must open.
@@ -77,9 +83,9 @@ pub fn open(media: impl Media + 'static) -> Home<Crashes> {
 /// Registers the engineer, who may read, write, merge and delete every row
 /// and commit to `MAIN`.
 pub fn engineer(home: &Home<Crashes>) -> EntityId {
-    let governance = home.governance();
-    let who = governance
-        .register_principal(b"engineer")
+    let who = home
+        .govern(|tx| tx.set_principal(b"engineer", true))
+        .map(|(answer, _)| answer)
         .expect("a principal");
     let rows = [
         Ability::Read,
@@ -101,9 +107,11 @@ pub fn engineer(home: &Home<Crashes>) -> EntityId {
         ),
         ("main", GrantTarget::Branch(MAIN), branch.as_slice()),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, Rights::of(abilities), target);
-        governance.grant(&grant).expect("the grant");
+        home.govern(|tx| tx.grant(&grant))
+            .map(|_| ())
+            .expect("the grant");
     }
     who
 }

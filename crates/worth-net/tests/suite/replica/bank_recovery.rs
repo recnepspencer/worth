@@ -7,17 +7,18 @@ use std::{
     process::{ChildStderr, ChildStdin, Command, Stdio},
 };
 use worth_query_decl::Ability;
-use worth_query_host::{DirectoryMode, GrantTarget, Run, MAIN};
+use worth_query_host::{DirectoryMode, GrantTarget, Run, SnapshotRead, MAIN};
 use worth_query_host::{Error, KeyProvider, LocalKmsProvider, ManualClock};
 
 pub(super) fn changes(w: &World) -> Test {
-    let g = w.home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"branch"),
-        w.author,
-        Rights::of(&[Ability::Read, Ability::Fork, Ability::Merge, Ability::Write]),
-        GrantTarget::Branch(MAIN),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"branch"),
+            w.author,
+            Rights::of(&[Ability::Read, Ability::Fork, Ability::Merge, Ability::Write]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     let session = w.home.session(w.author)?;
     let feature = session.branches().create("deposit")?;
     session.branches().switch(feature)?;
@@ -28,7 +29,7 @@ pub(super) fn changes(w: &World) -> Test {
         .executed()?;
     session.branches().switch(MAIN)?;
     session.branches().merge_branch(feature, None, None)?;
-    let mut upload = session.blobs().writer()?;
+    let mut upload = session.blob_writer()?;
     upload.push(&[42; 65536])?;
     let ticket = upload.commit()?;
     let (attachment, _) = session
@@ -42,7 +43,12 @@ pub(super) fn changes(w: &World) -> Test {
     session
         .act::<Update, _>(Run::Fresh, w.author, None, |d| d.delete(attachment))?
         .executed()?;
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"view"),
+        )
+    })?;
     assert!(w.home.session(w.reader)?.pin()?.view(w.row).is_err());
     Ok(())
 }

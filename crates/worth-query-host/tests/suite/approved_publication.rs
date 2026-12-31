@@ -10,7 +10,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, CursorKey,
     Error, ExtraClauses, FreshAuthProof, GrantTarget, Home, HomeConfig, IntentDigest, ManualClock,
-    RamDisk, RamMedia, Receipt, RefTransaction, Run, Session, MAIN,
+    RamDisk, RamMedia, Receipt, RefTransaction, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -108,15 +108,22 @@ impl Release {
         };
         let [actor, a, b, reviewer, second] =
             ["publisher", "a", "b", "reviewer", "second"].map(member);
-        let g = home.governance();
-        let required = g.register_principal(b"required").unwrap();
-        let additional = g.register_principal(b"additional").unwrap();
-        g.add_approval_group(MAIN, required, NonZeroU8::MIN)
+        let required = home
+            .govern(|tx| tx.set_principal(b"required", true))
+            .unwrap()
+            .0;
+        let additional = home
+            .govern(|tx| tx.set_principal(b"additional", true))
+            .unwrap()
+            .0;
+        home.govern(|tx| tx.add_approval_group(MAIN, required, NonZeroU8::MIN))
             .unwrap();
         for signer in [&a, &b, &reviewer] {
-            g.add_member(signer.principal(), required).unwrap();
+            home.govern(|tx| tx.add_member(signer.principal(), required))
+                .unwrap();
         }
-        g.add_member(second.principal(), additional).unwrap();
+        home.govern(|tx| tx.add_member(second.principal(), additional))
+            .unwrap();
         let rows = seeded(&home, || {
             actor
                 .act::<Edit, _>(Run::Fresh, actor.principal(), None, |d| {
@@ -245,8 +252,7 @@ fn every_source_writer_and_linked_principal_is_excluded() {
     check(2);
     r.reviewer.branches().approve(&plan).unwrap();
     r.home
-        .governance()
-        .link_principals(r.reviewer.principal(), r.writers[0].principal())
+        .govern(|tx| tx.link_principals(r.reviewer.principal(), r.writers[0].principal()))
         .unwrap();
     check(3);
 }
@@ -309,8 +315,13 @@ fn source_movement_conflict_and_revocation_each_refuse_without_partial_edits() {
                 r.advance(0);
             }
             _ => {
-                let g = r.home.governance();
-                g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"reviewer@main"))
+                r.home
+                    .govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Branch(MAIN),
+                            worth_query_host::grant_named(b"reviewer@main"),
+                        )
+                    })
                     .unwrap();
             }
         }

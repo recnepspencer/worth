@@ -100,12 +100,12 @@ impl fmt::Display for Violation {
 /// once for [`WorthInvariant::check`]. Reading a row while choosing a scope
 /// is unrepresentable, so a rule never reads the same rows twice.
 ///
-/// A rule may also read across relations: each [`Follow`] in
-/// [`WorthInvariant::FOLLOWS`] hands every row of a scope the neighbours
-/// one hop along a declared relation ([`Row::targets`](crate::Row::targets),
-/// [`Row::sources`](crate::Row::sources)). The spine then decides a row
-/// again whenever one of its followed edges is added or removed, or a
-/// neighbour changes, on every commit, rebase and merge.
+/// A rule can read across relations with [`Row::reached`](crate::Row::reached).
+/// Each [`Follow`] in [`WorthInvariant::FOLLOWS`] declares a path starting
+/// with [`FollowPath::targets`](crate::FollowPath::targets) or
+/// [`FollowPath::sources`](crate::FollowPath::sources). On every commit,
+/// rebase and merge the spine checks a row again whenever a followed edge
+/// is added or removed or a reached row changes.
 ///
 /// A refusal's message reaches the writer as written, whatever they may
 /// read: name the rule's condition, never a neighbour's field values.

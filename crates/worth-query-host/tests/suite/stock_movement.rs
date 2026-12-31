@@ -6,7 +6,8 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run, Session, Side, MAIN,
+    Acted, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run, Session, Side,
+    SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -118,7 +119,7 @@ fn destination_changes_once() -> Test {
     ));
     check(&s, item, bins, Some(bins[1]))?;
 
-    let clerk = home.governance().register_principal(b"clerk")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     grant(&home, ("counter", clerk), EDITOR, GrantTarget::Branch(MAIN));
     grant(
         &home,
@@ -161,7 +162,7 @@ fn withheld_destination_gives_the_same_refusal_as_a_withheld_empty_field() -> Te
                 ))
             })?
             .executed()?;
-        let clerk = home.governance().register_principal(b"clerk")?;
+        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let access = &[Ability::Read, Ability::Write];
         grant(&home, ("branch", clerk), access, GrantTarget::Branch(MAIN));
         grant(

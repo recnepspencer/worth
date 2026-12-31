@@ -102,10 +102,9 @@ impl Hidden {
     ) -> Result<(), Error> {
         let world = &twins[1];
         let (bob, ids) = (&world.auditor, world.ids);
-        let governance = world.home.governance();
         let read = Rights::of(&[Ability::Read]);
         let label = |what: &str, folder: usize| {
-            governance.grant_id(format!("bob {what} {folder}").as_bytes())
+            worth_query_host::grant_named(format!("bob {what} {folder}").as_bytes())
         };
         match self {
             Self::Book { amount } => book(bob, amount).map(|_| ()),
@@ -118,22 +117,43 @@ impl Hidden {
             Self::Cost { doc, cost } => edit_costs(twins, plan, doc, cost, compare),
             Self::Grant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());
-                governance.grant(&Grant::allow(label("reads", folder), ids.bob, read, target))
+                world
+                    .home
+                    .govern(|tx| {
+                        tx.grant(&Grant::allow(label("reads", folder), ids.bob, read, target))
+                    })
+                    .map(|_| ())
             }
-            Self::Revoke { folder } => governance.revoke(
-                GrantTarget::Entity(ids.folders[folder].id()),
-                label("reads", folder),
-            ),
-            Self::Join => governance.add_member(ids.bob, ids.bobs),
-            Self::Leave => governance.remove_member(ids.bob, ids.bobs),
+            Self::Revoke { folder } => world
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Entity(ids.folders[folder].id()),
+                        label("reads", folder),
+                    )
+                })
+                .map(|_| ()),
+            Self::Join => world
+                .home
+                .govern(|tx| tx.add_member(ids.bob, ids.bobs))
+                .map(|_| ()),
+            Self::Leave => world
+                .home
+                .govern(|tx| tx.remove_member(ids.bob, ids.bobs))
+                .map(|_| ()),
             Self::GroupGrant { folder } => {
                 let target = GrantTarget::Entity(ids.folders[folder].id());
-                governance.grant(&Grant::allow(
-                    label("group", folder),
-                    ids.bobs,
-                    read,
-                    target,
-                ))
+                world
+                    .home
+                    .govern(|tx| {
+                        tx.grant(&Grant::allow(
+                            label("group", folder),
+                            ids.bobs,
+                            read,
+                            target,
+                        ))
+                    })
+                    .map(|_| ())
             }
             Self::Keyed { at } => {
                 let mut raw = [0xB0; 32];

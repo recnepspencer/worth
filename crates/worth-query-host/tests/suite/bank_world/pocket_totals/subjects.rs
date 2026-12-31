@@ -3,6 +3,7 @@ use super::super::program::Reprice;
 use super::{act, add, diverge, member, opened, pair, reader_of, Allocation, Teller, TELLER};
 use worth_query_host::{
     Acted, ApprovalOutcome, ConflictKind, Error, GateReadiness, ReadinessReason, Run, Side,
+    SnapshotRead,
 };
 
 #[test]

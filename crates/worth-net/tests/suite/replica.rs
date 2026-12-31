@@ -10,6 +10,7 @@ use worth_net::ConnectionId;
 use worth_query_decl::Rights;
 use worth_query_host::{
     CursorKey, Grant, Home, HomeConfig, HomeId, RamDisk, RamMedia, ReadReplica, ReplicaSite,
+    SnapshotRead,
 };
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
@@ -24,18 +25,19 @@ fn site(w: &World, server: &Keys, client: &Keys) -> Test<ReplicaSite> {
         [5; 32],
         (&server.cert, &client.cert),
     )?;
-    let g = w.home.governance();
     assert!(w
         .home
         .replica_source(site.clone())?
         .authorize(w.reader)
         .is_err());
-    g.grant(&Grant::allow(
-        g.grant_id(b"replicate"),
-        w.reader,
-        Rights::of(&[ability]),
-        site.target(HOME),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"replicate"),
+            w.reader,
+            Rights::of(&[ability]),
+            site.target(HOME),
+        ))
+    })?;
     Ok(site)
 }
 fn config(w: &World) -> HomeConfig {

@@ -3,7 +3,7 @@ use super::{
     config, entry, open, principal, Account, Entry, Ledger, Link, Posted, Statement, Write, EDITOR,
 };
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthProducer};
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(Clone, Copy)]
 enum Peer {

@@ -140,7 +140,7 @@ fn audit_retry_and_rollover() {
     let home = ram_home();
     let editor = owner(&home);
     let mut dst = BackupArchive::create(&dir.0).expect("custody");
-    let storage = home.storage();
+    let storage = &home;
     let base = storage.start_archive(&mut dst, plan()).expect("base");
     storage.activate_archive(&base).expect("activate");
     insert_in(&editor, PUBLIC, "private account", task("record", 5));

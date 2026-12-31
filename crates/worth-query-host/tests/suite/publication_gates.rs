@@ -292,14 +292,8 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
     let w = world(true);
     let commit = set(&w.session, w.item, 3);
     w.session.branches().revert_commit(commit).unwrap();
-    w.session
-        .history()
-        .undo(&w.session.branch_head().unwrap())
-        .unwrap();
-    w.session
-        .history()
-        .redo(&w.session.branch_head().unwrap())
-        .unwrap();
+    w.session.undo(&w.session.branch_head().unwrap()).unwrap();
+    w.session.redo(&w.session.branch_head().unwrap()).unwrap();
     w.session.branches().switch(w.source).unwrap();
     let picked = w.session.pin().unwrap().commit();
     w.session.branches().switch(MAIN).unwrap();

@@ -64,10 +64,11 @@ fn config() -> HomeConfig {
 }
 
 fn grant(home: &Home<Works>, label: &str, who: EntityId, rights: &[Ability], on: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, Rights::of(rights), on);
-    governance.grant(&grant).expect("grants");
+    home.govern(|tx| tx.grant(&grant))
+        .map(|_| ())
+        .expect("grants");
 }
 
 fn rights(reader: usize) -> &'static [Ability] {
@@ -84,7 +85,9 @@ impl World {
         let (disk, runs) = (RamDisk::new(), Arc::default());
         let home = open(&disk, config(), &runs);
         let register = |name: &str| {
-            let registered = home.governance().register_principal(name.as_bytes());
+            let registered = home
+                .govern(|tx| tx.set_principal(name.as_bytes(), true))
+                .map(|(answer, _)| answer);
             registered.expect("registers")
         };
         let author = register("author");
@@ -183,9 +186,10 @@ impl World {
         if on {
             grant(home, &label, self.readers[reader], rights(reader), target);
         } else {
-            let governance = home.governance();
-            let id = governance.grant_id(label.as_bytes());
-            governance.revoke(target, id).expect("revokes");
+            let id = worth_query_host::grant_named(label.as_bytes());
+            home.govern(|tx| tx.revoke(target, id))
+                .map(|_| ())
+                .expect("revokes");
         }
     }
 

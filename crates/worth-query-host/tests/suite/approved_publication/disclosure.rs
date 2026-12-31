@@ -16,7 +16,11 @@ fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {
             file(&d.alice, ScopeKey::__from_raw_storage(1), "private");
             d.alice.branches().switch(MAIN).unwrap();
         }
-        let team = d.home.governance().register_principal(b"second").unwrap();
+        let team = d
+            .home
+            .govern(|tx| tx.set_principal(b"second", true))
+            .unwrap()
+            .0;
         let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
         extra.require_fresh_auth = true;
         let intent = BranchIntent {
@@ -46,8 +50,13 @@ fn private_rows_do_not_move_the_disclosed_landing_or_step_up_refusal() {
 #[test]
 fn hidden_signers_cannot_change_readiness_or_explain_a_missing_proof() {
     let r = Release::new();
-    let g = r.home.governance();
-    g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"publisher@main"))
+    r.home
+        .govern(|tx| {
+            tx.revoke(
+                GrantTarget::Branch(MAIN),
+                worth_query_host::grant_named(b"publisher@main"),
+            )
+        })
         .unwrap();
     let rights = [
         Ability::Read,

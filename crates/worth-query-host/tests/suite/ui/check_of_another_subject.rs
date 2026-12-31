@@ -20,3 +20,5 @@ fn output(pin: &PinnedSnapshot<Bins>, bin: EntityRef<Bin>) {
 }
 
 fn main() {}
+
+use worth_query_host::SnapshotRead;

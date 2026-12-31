@@ -252,7 +252,10 @@ fn written(
 /// held, so nothing judged of it compares against a value the writer may
 /// not read.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum Written {
+pub(crate) struct Written(Selection);
+
+#[derive(Clone, Copy, Debug)]
+enum Selection {
     None,
     One(usize),
     Attachment(usize, worth_relational::StagedBlobId),
@@ -260,17 +263,35 @@ pub(crate) enum Written {
 }
 
 impl Written {
-    /// The addressed slot, or none for a structural operation (including
-    /// a move, which supplies no field values).
+    pub(crate) const NONE: Self = Self(Selection::None);
+    pub(crate) const ALL: Self = Self(Selection::All);
+
+    pub(crate) fn one(index: usize) -> Self {
+        Self(Selection::One(index))
+    }
+    pub(crate) fn attachment(index: usize, staged: worth_relational::StagedBlobId) -> Self {
+        Self(Selection::Attachment(index, staged))
+    }
+
+    pub(crate) fn staged(
+        self,
+        layout: &EntityLayout,
+    ) -> Result<Option<(worth_id::SchemaAspectId, worth_relational::StagedBlobId)>, Error> {
+        if let Selection::Attachment(index, staged) = self.0 {
+            return Ok(Some((layout.aspect_of(index)?, staged)));
+        }
+        Ok(None)
+    }
+
     pub(crate) fn slot(self) -> Option<usize> {
-        match self {
-            Self::One(index) | Self::Attachment(index, _) => Some(index),
-            Self::All | Self::None => None,
+        match self.0 {
+            Selection::One(index) | Selection::Attachment(index, _) => Some(index),
+            Selection::All | Selection::None => None,
         }
     }
 
     pub(crate) fn contains(self, field: usize) -> bool {
-        matches!(self, Self::All) || self.slot() == Some(field)
+        matches!(self.0, Selection::All) || self.slot() == Some(field)
     }
 }
 

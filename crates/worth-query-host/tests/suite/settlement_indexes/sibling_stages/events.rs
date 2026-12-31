@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 fn answers(s: &Session<Schedule>) -> Vec<Vec<u64>> {
     let pin = s.pin().unwrap();
@@ -45,9 +46,9 @@ fn recover(workers: usize) -> Vec<u8> {
     assert_eq!(take(&events), [10]);
     let edited = answers(&s);
     assert_eq!(edited, [vec![1, 0, 30, 1], vec![1, 10, 0, 0]]);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answers(&s), initial);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answers(&s), edited);
     pages
 }

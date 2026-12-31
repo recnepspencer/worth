@@ -3,7 +3,7 @@
 use super::quint_traces::Observation;
 use super::*;
 use worth_query_decl::EntityId;
-use worth_query_host::{Error, ProducerDefect, Session};
+use worth_query_host::{Error, ProducerDefect, Session, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity="assembly.stud",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]

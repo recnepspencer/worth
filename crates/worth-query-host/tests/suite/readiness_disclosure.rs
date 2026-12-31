@@ -46,10 +46,10 @@ fn a_hidden_approvers_discarded_approval_is_unobservable_without_read_sensitive(
     };
     let revoked: Hidden = |desks, _source, digest| {
         desks.bob.branches().approve(&digest).unwrap();
-        let governance = desks.home.governance();
-        let bob_at_main = governance.grant_id(b"bob@main");
-        governance
-            .revoke(GrantTarget::Branch(MAIN), bob_at_main)
+        let bob_at_main = worth_query_host::grant_named(b"bob@main");
+        desks
+            .home
+            .govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), bob_at_main))
             .unwrap();
     };
     let (unapproved, told) = readiness_after(nobody);

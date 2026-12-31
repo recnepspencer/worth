@@ -271,7 +271,7 @@ impl fmt::Display for Error {
             Self::Contended { attempts } => write!(f, "the branch head moved under the write {attempts} times; retry later"),
             Self::ReleaseUnavailable => f.write_str("release unavailable"),
             Self::NotExecuted { outcome } => write!(f, "the keyed write ran nothing on this call ({outcome}); match on Acted to read the outcome"),
-            Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with SessionUndo::bookmarks"),
+            Self::UnknownBookmark => f.write_str("no bookmark has that name; list them with Session::bookmarks"),
             Self::BranchName { exists: true } => f.write_str("a branch already has that name; pick another"),
             Self::BranchName { exists: false } => f.write_str("no branch has that name; list them with SessionBranches::list"),
             Self::StepUpRequired(entity) => write!(f, "{entity} needs a fresh step-up proof from the home's trusted issuer"),

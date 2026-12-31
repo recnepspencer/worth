@@ -10,8 +10,9 @@ use worth_query_decl::{
     WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthNameRole, WorthNamingScheme,
     WorthProducer, WorthSchema,
 };
-use worth_query_host::SnapshotRead;
-use worth_query_host::{Acted, Home, NamePlan, RamDisk, RamMedia, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Home, NamePlan, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity = "document")]

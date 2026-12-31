@@ -18,7 +18,10 @@ where
     let sample = || home.diagnostics().question_stats::<W>(pin, None).unwrap();
     let before = sample();
     let answer = ask();
-    (answer, sample().since(before).unwrap().executions)
+    (
+        answer,
+        sample().since(before).unwrap().settlement.executions,
+    )
 }
 
 /// The answer of a recipe that did not decline.

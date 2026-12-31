@@ -6,7 +6,7 @@ use std::sync::{Arc, Barrier};
 use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
     Acted, BranchId, DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, RamDisk,
-    RamMedia, Run, RunKey, Session, MAIN,
+    RamMedia, Run, RunKey, Session, SnapshotRead, MAIN,
 };
 
 use super::bookmark_races::race_clock;
@@ -236,10 +236,8 @@ fn losing_entry_hides_the_class_of_a_branch_but_never_tells_a_cancellation() {
     let gesture = author.begin_gesture().unwrap();
     let shut_out = |branch: BranchId| {
         let target = GrantTarget::Branch(branch);
-        let governance = home.governance();
-        let id = governance.grant_id(&branch.get().to_le_bytes());
-        governance
-            .grant(&Grant::deny(id, who, Rights::of(&[Ability::Enter]), target))
+        let id = worth_query_host::grant_named(&branch.get().to_le_bytes());
+        home.govern(|tx| tx.grant(&Grant::deny(id, who, Rights::of(&[Ability::Enter]), target)))
             .unwrap();
     };
     let refused = |result: Result<(), Error>, branch| {
@@ -287,9 +285,8 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
                 .and_then(Acted::executed)
                 .unwrap();
             let before = commit.head().unwrap();
-            session.history().undo(&before).unwrap();
+            session.undo(&before).unwrap();
             let offer = session
-                .history()
                 .redo_choices(&session.branch_head().unwrap())
                 .unwrap()[0];
             let input = format!(
@@ -314,18 +311,17 @@ fn durable_heads_and_redo_offers_survive_a_fresh_process() {
             let session = home.session(who).unwrap();
             assert_eq!(
                 session
-                    .history()
                     .redo_choices(&session.branch_head().unwrap())
                     .unwrap(),
                 [offer]
             );
-            let HistoryStep::Moved { head, .. } = session.history().redo_to(&offer).unwrap() else {
+            let HistoryStep::Moved { head, .. } = session.redo_to(&offer).unwrap() else {
                 panic!("redo")
             };
             assert_eq!(head.head(), before.head());
             assert_eq!(head.movement_generation(), before.movement_generation() + 2);
             assert!(matches!(
-                session.history().undo(&before),
+                session.undo(&before),
                 Err(Error::HeadMoved { .. })
             ));
         },

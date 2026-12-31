@@ -1,7 +1,7 @@
 //! Compare the same probes and keyed rows against strict serial execution.
 use super::*;
 use worth_query_decl::{Action, Declares, Emits, Entity, Producer, WorthProgram};
-use worth_query_host::{ProducerReads, ProducerStop, RowSet};
+use worth_query_host::{ProducerReads, ProducerStop, RowSet, SnapshotRead};
 
 pub(super) type Visits = Arc<Mutex<Vec<(u64, i64)>>>;
 

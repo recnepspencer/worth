@@ -40,11 +40,10 @@ impl Plane {
     }
 
     fn grant(&self, label: &str, who: EntityId, shape: impl FnOnce(Grant) -> Grant) -> Grant {
-        let governance = self.home.governance();
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let rights = Rights::of(&[Ability::Read, Ability::Write]);
         let grant = shape(Grant::allow(id, who, rights, ON_A));
-        governance.grant(&grant).unwrap();
+        self.home.govern(|tx| tx.grant(&grant)).unwrap();
         grant
     }
 
@@ -65,7 +64,7 @@ impl Plane {
 fn a_direct_grant_stands_only_while_present_live_and_held_by_an_active_subject() {
     let p = Plane::open();
     let governance = p.home.governance();
-    let absent = governance.grant_id(b"never installed");
+    let absent = worth_query_host::grant_named(b"never installed");
     assert!(!governance.grant_stands(ON_A, absent, None).unwrap());
     let direct = p.grant("ada@a", p.ada, |g| g);
     assert!(p.stands(&direct));
@@ -74,9 +73,9 @@ fn a_direct_grant_stands_only_while_present_live_and_held_by_an_active_subject()
         .unwrap());
     governance.deactivate_principal(p.ada).unwrap();
     assert!(!p.stands(&direct), "a suspended subject holds nothing");
-    governance.register_principal(b"ada").unwrap();
+    p.home.govern(|tx| tx.set_principal(b"ada", true)).unwrap();
     assert!(p.stands(&direct));
-    governance.revoke(ON_A, direct.id()).unwrap();
+    p.home.govern(|tx| tx.revoke(ON_A, direct.id())).unwrap();
     assert!(!p.stands(&direct), "a revoked grant does not stand");
 }
 
@@ -104,12 +103,12 @@ fn a_delegated_grant_stands_only_while_its_grantor_is_active() {
         !p.stands(&lent),
         "a deactivated grantor lends nothing, though bob stays active"
     );
-    governance.register_principal(b"ada").unwrap();
+    p.home.govern(|tx| tx.set_principal(b"ada", true)).unwrap();
     assert!(
         p.stands(&lent),
         "reactivating the grantor restores the loan"
     );
-    governance.revoke(ON_A, parent.id()).unwrap();
+    p.home.govern(|tx| tx.revoke(ON_A, parent.id())).unwrap();
     assert!(!p.stands(&lent), "a revoked parent withdraws the loan");
 }
 
@@ -137,11 +136,10 @@ fn a_delegated_grant_lapses_with_its_parent_or_its_parents_delegability() {
 #[test]
 fn a_deny_grant_does_not_stand() {
     let p = Plane::open();
-    let governance = p.home.governance();
     let rights = Rights::of(&[Ability::Read]);
-    let deny_id = governance.grant_id(b"deny-only");
+    let deny_id = worth_query_host::grant_named(b"deny-only");
     let deny = Grant::deny(deny_id, p.bob, rights, ON_A);
-    governance.grant(&deny).unwrap();
+    p.home.govern(|tx| tx.grant(&deny)).unwrap();
     assert!(
         !p.stands(&deny),
         "a deny grant withholds rather than grants"
@@ -151,7 +149,7 @@ fn a_deny_grant_does_not_stand() {
     let allowed = p.grant("replaced", p.bob, |g| g);
     assert!(p.stands(&allowed));
     let replaced = Grant::deny(allowed.id(), p.bob, rights, ON_A);
-    governance.grant(&replaced).unwrap();
+    p.home.govern(|tx| tx.grant(&replaced)).unwrap();
     assert!(!p.stands(&replaced));
 }
 
@@ -170,6 +168,6 @@ fn a_multi_hop_delegated_grant_lapses_when_its_grandparent_is_deactivated() {
         !p.stands(&leaf),
         "deactivating the grandparent withdraws the entire chain"
     );
-    governance.register_principal(b"ada").unwrap();
+    p.home.govern(|tx| tx.set_principal(b"ada", true)).unwrap();
     assert!(p.stands(&leaf));
 }

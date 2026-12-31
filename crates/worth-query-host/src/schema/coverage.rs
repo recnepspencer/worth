@@ -32,22 +32,22 @@ pub enum UndecidedReason {
 /// The rows one producer settles, and what it takes to tell a reader which
 /// of them it could not decide.
 pub(crate) struct Settling {
-    pub(crate) producer: &'static str,
-    pub(crate) table: TableId,
-    pub(crate) row: &'static str,
+    pub(super) producer: &'static str,
+    pub(super) table: TableId,
+    pub(super) row: &'static str,
     /// The key fields the engine fills: a root and any terminal, or both ends of a pair.
-    pub(crate) sides: Vec<SchemaAspectId>,
+    pub(super) sides: Vec<SchemaAspectId>,
     /// Both ends of a pair, in the order of `sides`; none for a path.
-    pub(crate) ends: Vec<End>,
+    pub(super) ends: Vec<End>,
 }
 
 /// One joined end of a pair.
 pub(crate) struct End {
-    pub(crate) table: TableId,
+    pub(super) table: TableId,
     /// Every field its entries are matched by, in the order of the index,
     /// with where that field stands in the key of a settled end.
-    pub(crate) keys: Vec<(SchemaAspectId, Option<usize>)>,
-    pub(crate) index: &'static str,
+    pub(super) keys: Vec<(SchemaAspectId, Option<usize>)>,
+    pub(super) index: &'static str,
 }
 
 impl Settling {
@@ -171,4 +171,32 @@ pub(crate) fn status_id(producer: &str) -> SchemaAspectId {
 }
 pub(crate) fn gap_id(producer: &str, side: usize) -> SchemaAspectId {
     aspect_id(producer, "gap", side)
+}
+
+impl Settling {
+    pub(crate) fn producer(&self) -> &'static str {
+        self.producer
+    }
+    pub(crate) fn table(&self) -> TableId {
+        self.table
+    }
+
+    pub(crate) fn sides(&self) -> &[SchemaAspectId] {
+        &self.sides
+    }
+    pub(crate) fn ends(&self) -> &[End] {
+        &self.ends
+    }
+}
+
+impl End {
+    pub(crate) fn table(&self) -> TableId {
+        self.table
+    }
+    pub(crate) fn keys(&self) -> &[(SchemaAspectId, Option<usize>)] {
+        &self.keys
+    }
+    pub(crate) fn index(&self) -> &'static str {
+        self.index
+    }
 }

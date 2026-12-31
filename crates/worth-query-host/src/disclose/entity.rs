@@ -29,8 +29,7 @@ pub(crate) fn disclose_rows(
         .into_iter()
         .map(|(row, fields)| {
             let slots = layout
-                .slots
-                .iter()
+                .field_slots()
                 .zip(fields)
                 .map(|(slot, verdict)| slot.disclosed(verdict))
                 .collect::<Result<_, _>>()?;
@@ -56,7 +55,7 @@ pub(crate) fn disclose_scan(
     cluster: Option<u64>,
     charge: Option<(&Work, ChargedBytes)>,
 ) -> Result<Vec<(RowRef, Slots)>, Error> {
-    let rows = view.scan_fields(selection.0.table, cluster, &aspects(selection)?, charge)?;
+    let rows = view.scan_fields(selection.0.table(), cluster, &aspects(selection)?, charge)?;
     decode(selection, rows)
 }
 
@@ -72,7 +71,7 @@ pub(crate) fn decode(
 ) -> Result<Vec<(RowRef, Slots)>, Error> {
     rows.into_iter()
         .map(|(row, verdicts)| {
-            let mut slots = vec![None; layout.slots.len()];
+            let mut slots = vec![None; layout.field_slots().len()];
             for (&field, verdict) in reads.iter().zip(verdicts) {
                 if let Some(at) = slots.get_mut(field) {
                     *at = layout.slot(field)?.disclosed(verdict)?;
@@ -102,9 +101,9 @@ pub(crate) fn projected<M: WorthProjection>(
                     Some(DisclosedField::Value(value)) => Some(value),
                     Some(_) => {
                         let name = layout
-                            .fields
+                            .fields()
                             .get(field)
-                            .map_or(layout.name, FieldDecl::name);
+                            .map_or(layout.name(), FieldDecl::name);
                         return Err(Error::Withheld { field: name });
                     }
                 });
@@ -202,7 +201,7 @@ impl<E: WorthEntity> DisclosedEntity<E> {
     }
 
     /// The row as its [`WorthEntity::View`]: what
-    /// [`PinnedSnapshot::view`](crate::PinnedSnapshot::view) answers for it.
+    /// [`crate::SnapshotRead::view`](crate::SnapshotRead::view) answers for it.
     pub fn view(&self) -> Result<E::View, Error> {
         Ok(E::view(&self.slots)?)
     }

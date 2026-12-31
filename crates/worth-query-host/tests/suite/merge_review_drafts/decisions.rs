@@ -498,24 +498,26 @@ fn a_fork_needs_current_history_access_even_when_the_rows_remain_visible() {
     let draft = b.create("draft").unwrap();
     b.switch(MAIN).unwrap();
     let mut now = b.review(draft).unwrap();
-    let gov = home.governance();
-    let id = gov.grant_id(b"withheld history");
+    let id = worth_query_host::grant_named(b"withheld history");
     let original = GrantTarget::Branch(design);
-    gov.grant(&Grant::deny(
-        id,
-        actor.principal(),
-        Rights::of(&[Ability::Read]),
-        original,
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            id,
+            actor.principal(),
+            Rights::of(&[Ability::Read]),
+            original,
+        ))
+    })
     .unwrap();
     assert_eq!(now.carry(&choices).unwrap().fields, now.field_conflicts());
-    gov.revoke(original, id).unwrap();
+    home.govern(|tx| tx.revoke(original, id)).unwrap();
     assert!(now.carry(&choices).unwrap().fields.is_empty());
 
     // A branch deny would also hide the rows. Keep Enter and Merge on
     // main, with row access independently granted on the scope.
     let target = GrantTarget::Branch(MAIN);
-    gov.revoke(target, gov.grant_id(b"reviewer@main")).unwrap();
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"reviewer@main")))
+        .unwrap();
     grant(
         &home,
         ("merger", actor.principal()),

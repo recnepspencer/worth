@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 // A fresh calculation from the authored layout. Check every emitted row,
 // every point lookup and a covering scan (including any orphaned postings).

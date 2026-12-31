@@ -19,7 +19,7 @@ use worth_query_decl::{
     Timestamp, ValueError, WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex,
     WorthProducer, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "stock.pick_list", structural)]
@@ -238,7 +238,7 @@ fn labels_are_unique_per_owner_and_queryable_after_reopen() {
     })
     .and_then(Acted::executed)
     .unwrap();
-    assert_eq!(stats().since(before).unwrap().executions, 0);
+    assert_eq!(stats().since(before).unwrap().settlement.executions, 0);
     assert_eq!(
         s.pin().unwrap().produced::<Display>(first).unwrap(),
         Some(false)

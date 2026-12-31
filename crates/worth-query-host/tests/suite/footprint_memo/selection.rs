@@ -9,7 +9,7 @@ use worth_query_decl::{
 use worth_query_host::Stop;
 use worth_query_host::{
     Acted, CancellationSource, Draft, Error, GrantTarget, Home, HomeConfig, Media, MemoBudget,
-    RamDisk, RamMedia, Run, Session, MAIN,
+    RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -453,7 +453,7 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
                 .unwrap()
                 .since(before)
                 .unwrap();
-            assert_eq!((answer, stats.executions), (expected, runs));
+            assert_eq!((answer, stats.settlement.executions), (expected, runs));
             let projection = pin.once::<Price>(Priced::Projected(id));
             let refusal = match projection {
                 Err(Error::Withheld { field }) => Some(field),
@@ -468,9 +468,13 @@ fn withheld_revealed_and_revoked_twins_release_identical_answers_stats_and_refus
         entries.push(read(0, 0));
         grant(&home, ("reveal", reader), EDITOR, GrantTarget::Scope(SCOPE));
         entries.push(read(7, 1));
-        let g = home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reveal"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"reveal"),
+            )
+        })
+        .unwrap();
         // The original restricted variant is reusable after revocation.
         entries.push(read(0, 0));
         update(&s, |d| d.set(id, Bin::PRICE, secret + 1));
@@ -631,10 +635,14 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
                 model.sku = value;
             }
             4 => {
-                let g = home.governance();
                 if model.visible {
-                    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(label.as_bytes()))
-                        .unwrap();
+                    home.govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Scope(SCOPE),
+                            worth_query_host::grant_named(label.as_bytes()),
+                        )
+                    })
+                    .unwrap();
                 } else {
                     label = format!("again-{step}");
                     grant(&home, (&label, reader), VIEWER, GrantTarget::Scope(SCOPE));
@@ -669,12 +677,12 @@ fn seeded_actions_match_a_fresh_home_and_the_kit_model() {
             }
             8 => {
                 edit(&s, |d| d.set(child, Item::SKU, value));
-                s.history().undo(&s.branch_head().unwrap()).unwrap();
+                s.undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(
                     demand(&home, &home.session(reader).unwrap(), kit).0,
                     model.answer()
                 );
-                s.history().redo(&s.branch_head().unwrap()).unwrap();
+                s.redo(&s.branch_head().unwrap()).unwrap();
                 model.sku = value;
             }
             _ => {

@@ -199,21 +199,24 @@ fn fresh_answers_clear_revoked_data_and_a_refused_branch_yields_no_panel() {
     let id = insert(&writer, 10);
     let original = panel(&reader, id).expect("visible");
     assert!(original.contains("output</td>") && original.contains("increasing"));
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Scope(PUBLIC),
-            governance.grant_id(b"contractor@public"),
+            worth_query_host::grant_named(b"contractor@public"),
         )
-        .expect("revoke data");
+    })
+    .map(|_| ())
+    .expect("revoke data");
     let cleared = panel(&reader, id).expect("empty impact");
     assert!(cleared.contains("no explanation available"));
     assert!(!cleared.contains("<td>"));
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Branch(MAIN),
-            governance.grant_id(b"contractor@main"),
+            worth_query_host::grant_named(b"contractor@main"),
         )
-        .expect("revoke branch");
+    })
+    .map(|_| ())
+    .expect("revoke branch");
     assert!(panel(&reader, id).is_err());
 }

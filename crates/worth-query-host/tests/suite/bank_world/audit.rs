@@ -12,7 +12,7 @@ use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
     Acted, ArchivePlan, AuditInterval, AuditSigner, BackupArchive, BackupRequest, BreakGlassReason,
     BreakGlassRequest, CursorKey, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RecoveryLimits,
-    Run, SignedAnchor, MAIN,
+    Run, SignedAnchor, SnapshotRead, MAIN,
 };
 
 #[test]
@@ -44,7 +44,7 @@ fn audit_bank_window_preserves_every_durable_move() {
             hold_bytes_cap: 1 << 25,
             max_frames_per_range: 4,
         };
-        let storage = home.storage();
+        let storage = &home;
         let base = storage.start_archive(&mut dst, plan).unwrap();
         storage.activate_archive(&base).unwrap();
         let side = teller.branches().create("fast").unwrap();
@@ -109,19 +109,13 @@ fn audit_bank_window_preserves_every_durable_move() {
             .unwrap();
         let drain = |home: &Home<Bank>, dst: &mut BackupArchive| {
             let mut tip = home
-                .storage()
                 .archive_status()
                 .unwrap()
                 .unwrap()
                 .acknowledged
                 .unwrap();
             loop {
-                let next = home
-                    .storage()
-                    .archive_step(dst, 4)
-                    .unwrap()
-                    .acknowledged
-                    .unwrap();
+                let next = home.archive_step(dst, 4).unwrap().acknowledged.unwrap();
                 if next == tip {
                     return tip;
                 }

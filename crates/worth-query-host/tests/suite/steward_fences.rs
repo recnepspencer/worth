@@ -25,7 +25,10 @@ fn a_branch_forked_and_protected_after_a_summary_reruns_it_which_lists_the_branc
     let home = ram_home();
     let ann = steward(&home, "ann");
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
-    let quality = home.governance().register_principal(b"quality").unwrap();
+    let quality = home
+        .govern(|tx| tx.set_principal(b"quality", true))
+        .unwrap()
+        .0;
     let shared = BranchProtection::open().forbid_delete();
     let mut attempts = 0;
     let summary = home
@@ -39,6 +42,7 @@ fn a_branch_forked_and_protected_after_a_summary_reruns_it_which_lists_the_branc
             g.add_approval_group(MAIN, quality, ONE)?;
             Ok::<_, Error>(summary)
         })
+        .map(|(answer, _)| answer)
         .unwrap();
     assert_eq!(attempts, 2, "the fork ran the summary again");
     let release = owner.branches().lookup("release").unwrap();
@@ -52,9 +56,12 @@ fn a_group_or_grant_added_to_a_branch_deleted_mid_attempt_is_refused_and_lands_n
         let home = ram_home();
         let ann = steward(&home, "ann");
         let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
-        let quality = home.governance().register_principal(b"quality").unwrap();
+        let quality = home
+            .govern(|tx| tx.set_principal(b"quality", true))
+            .unwrap()
+            .0;
         let release = owner.branches().create("release").unwrap();
-        let entry = home.governance().grant_id(b"quality enters release");
+        let entry = worth_query_host::grant_named(b"quality enters release");
         let enter = Rights::of(&[Ability::Enter]);
         let grant = Grant::allow(entry, quality, enter, GrantTarget::Branch(release));
         let (mut attempts, mut feed) = (0, None);
@@ -86,14 +93,17 @@ fn a_right_expiring_mid_attempt_reruns_it_which_refuses_and_lands_nothing() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let ann = principal(&home, "ann", VIEWER);
     let until = Timestamp::from_unix_micros(2_000_000);
-    let id = home.governance().grant_id(b"ann protects for a second");
+    let id = worth_query_host::grant_named(b"ann protects for a second");
     let protect = Rights::of(&[Ability::Protect]);
     let brief = Grant::allow(id, ann, protect, GrantTarget::Branch(MAIN)).expiring_at(until);
-    home.governance().grant(&brief).unwrap();
-    let quality = home.governance().register_principal(b"quality").unwrap();
+    home.govern(|tx| tx.grant(&brief)).unwrap();
+    let quality = home
+        .govern(|tx| tx.set_principal(b"quality", true))
+        .unwrap()
+        .0;
     let (old, new) = (
-        home.governance().register_principal(b"old").unwrap(),
-        home.governance().register_principal(b"new").unwrap(),
+        home.govern(|tx| tx.set_principal(b"old", true)).unwrap().0,
+        home.govern(|tx| tx.set_principal(b"new", true)).unwrap().0,
     );
     let (mut attempts, mut feed) = (0, None);
     let refused = home.govern(|g| {

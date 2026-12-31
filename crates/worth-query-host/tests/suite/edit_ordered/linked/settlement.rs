@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::Mutex;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn an_insert_into_an_empty_range_replaces_the_speculative_answer() {

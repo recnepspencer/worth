@@ -2,7 +2,9 @@
 
 use worth_id::{Derivation, Domain};
 use worth_query_decl::EntityId;
-use worth_query_host::{ConflictKind, Error, NameSelection, RamDisk, ResolvedName, Side, MAIN};
+use worth_query_host::{
+    ConflictKind, Error, NameSelection, RamDisk, ResolvedName, Side, SnapshotRead, MAIN,
+};
 
 use super::{edit, open, ordinal, setup, split, Names, Parcel, Role, Row, HIGH};
 
@@ -227,9 +229,9 @@ fn an_authored_label_selects_a_sibling_before_following_its_lineage() {
     edit(&s, |w| w.delete(a)).unwrap();
     record(parent, 17);
     record(children[1], 17);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     record(parent, 17);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     record(parent, 17);
     assert_eq!(observed, vector("historyVector"));
 }
@@ -276,7 +278,7 @@ fn choosing_a_split_preserves_shared_children_and_removes_the_losing_subtree() {
     for name in [local[1], nested[0], nested[1]] {
         assert!(pin.verify_name(name.id().to_bytes()).is_err());
     }
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     let restored = s.pin().unwrap();
     assert_eq!(restored.name_of(e.id()).unwrap(), Some(nested[0]));
     assert_eq!(restored.name_of(d.id()).unwrap(), Some(nested[1]));

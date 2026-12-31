@@ -46,6 +46,7 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
                 principal: worth_query_decl::InlineBytes::new(owner.to_le_bytes()).unwrap(),
             })
         })
+        .map(|(answer, _)| answer)
         .unwrap();
         let discover = |snapshot: &IsolatedHome<Workspace>| {
             let row = snapshot
@@ -78,7 +79,7 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
                 assert_eq!(g.principal_status(later)?, PrincipalStatus::Unknown);
                 std::thread::scope(|scope| {
                     scope.spawn(|| {
-                        home.governance().register_principal(b"later").unwrap();
+                        home.govern(|tx| tx.set_principal(b"later", true)).unwrap();
                         home.checkpoint().unwrap();
                     });
                 });
@@ -128,7 +129,10 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
                 .and_then(Acted::executed)
                 .unwrap();
         }
-        let guest = home.governance().register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         grant(&home, ("scope", guest), OWNER, GrantTarget::Scope(SCOPE));
         grant(&home, ("work", guest), OWNER, GrantTarget::Branch(work));
         grant(&home, ("peer", guest), OWNER, GrantTarget::Branch(peer));

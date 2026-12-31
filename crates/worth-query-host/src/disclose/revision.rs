@@ -61,9 +61,8 @@ impl Pinned {
     ) -> Result<Vec<FieldRevision<T>>, Error> {
         let layout = self.core.lowered.layout(entity.table())?;
         let slot = layout
-            .slots
-            .get(field.index())
-            .ok_or(Error::unsupported(layout.name, "a declared field"))?;
+            .slot(field.index())
+            .map_err(|_| Error::unsupported(layout.name(), "a declared field"))?;
         self.read(|view| {
             let mut revisions = Vec::new();
             if limit == 0 || !view.allows_on_branch(worth_query_decl::Ability::Read)? {
@@ -76,14 +75,14 @@ impl Pinned {
             let mut skip = 0;
             while revisions.len() < limit {
                 let count = (limit - revisions.len()).saturating_add(skip);
-                let commits = at.why_changed(entity, slot.aspect, count)?;
+                let commits = at.why_changed(entity, slot.aspect(), count)?;
                 let exhausted = commits.len() < count;
                 for commit in commits.into_iter().skip(skip) {
                     at = view.revision(commit)?;
                     let Some(account) = at.commit_meta()? else {
                         continue;
                     };
-                    let Some((_, fields)) = at.fields(entity, &[slot.aspect])? else {
+                    let Some((_, fields)) = at.fields(entity, &[slot.aspect()])? else {
                         continue;
                     };
                     let Some(verdict) = fields.into_iter().next() else {
@@ -94,7 +93,7 @@ impl Pinned {
                         worth_query_decl::Disclosed::Absent => None,
                         worth_query_decl::Disclosed::Withheld => continue,
                     };
-                    let decision = at.why_merged(entity, slot.aspect)?.map(|m| m.decision);
+                    let decision = at.why_merged(entity, slot.aspect())?.map(|m| m.decision);
                     revisions.push(FieldRevision::from_account(account, after, decision));
                 }
                 if exhausted {

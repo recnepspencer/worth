@@ -49,10 +49,7 @@ fn refused(w: &World, worker: &mut Worker, job: JobId, leased: &LeasedJob<Render
     check_refused(w, job)?;
     assert_eq!(w.renderings()?, 0);
     w.pump(worker, Duration::from_secs(10))?;
-    assert_eq!(
-        w.home.effects().effect(effect)?.state(),
-        EffectState::Completed
-    );
+    assert_eq!(w.home.effect(effect)?.state(), EffectState::Completed);
     // Presenting it again finds the job ended.
     let again = w
         .jobs
@@ -88,30 +85,35 @@ fn deactivating_the_delegating_user_mid_flight_refuses_the_result() -> Test {
 fn revoking_the_delegated_grant_mid_flight_refuses_the_result() -> Test {
     let w = World::new()?;
     let (mut worker, job, leased) = leased(&w, true)?;
-    let g = w.home.governance();
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"bot<-ana"),
+        )
+    })?;
     refused(&w, &mut worker, job, &leased)
 }
 
 #[test]
 fn a_delegated_grant_lapsing_before_admission_refuses_the_result() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
     let lapse = w
         .home
         .clock()?
         .checked_add_whole_micros(Duration::from_secs(10))?;
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"bot<-ana"),
-            w.people.bot,
-            rows,
-            GrantTarget::Scope(SCOPE),
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"bot<-ana"),
+                w.people.bot,
+                rows,
+                GrantTarget::Scope(SCOPE),
+            )
+            .delegated_from(worth_query_host::grant_named(b"ana"))
+            .expiring_at(lapse),
         )
-        .delegated_from(g.grant_id(b"ana"))
-        .expiring_at(lapse),
-    )?;
+    })?;
     let (mut worker, job, leased) = leased(&w, true)?;
     w.advance(Duration::from_secs(11))?;
     refused(&w, &mut worker, job, &leased)
@@ -143,44 +145,53 @@ fn a_refused_job_is_never_sent_again() -> Test {
 #[test]
 fn the_agents_own_rights_never_stand_in_for_a_revoked_delegation() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
-    g.grant(&Grant::allow(
-        g.grant_id(b"bot"),
-        w.people.bot,
-        rows,
-        GrantTarget::Scope(SCOPE),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"bot"),
+            w.people.bot,
+            rows,
+            GrantTarget::Scope(SCOPE),
+        ))
+    })?;
     let (mut worker, job, leased) = leased(&w, true)?;
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"bot<-ana"),
+        )
+    })?;
     refused(&w, &mut worker, job, &leased)
 }
 
 #[test]
 fn the_agents_own_rights_never_stand_in_for_a_lapsed_delegation() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
-    g.grant(&Grant::allow(
-        g.grant_id(b"bot"),
-        w.people.bot,
-        rows,
-        GrantTarget::Scope(SCOPE),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"bot"),
+            w.people.bot,
+            rows,
+            GrantTarget::Scope(SCOPE),
+        ))
+    })?;
     let lapse = w
         .home
         .clock()?
         .checked_add_whole_micros(Duration::from_secs(10))?;
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"bot<-ana"),
-            w.people.bot,
-            rows,
-            GrantTarget::Scope(SCOPE),
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"bot<-ana"),
+                w.people.bot,
+                rows,
+                GrantTarget::Scope(SCOPE),
+            )
+            .delegated_from(worth_query_host::grant_named(b"ana"))
+            .expiring_at(lapse),
         )
-        .delegated_from(g.grant_id(b"ana"))
-        .expiring_at(lapse),
-    )?;
+    })?;
     let (mut worker, job, leased) = leased(&w, true)?;
     w.advance(Duration::from_secs(11))?;
     refused(&w, &mut worker, job, &leased)
@@ -189,14 +200,15 @@ fn the_agents_own_rights_never_stand_in_for_a_lapsed_delegation() -> Test {
 /// Gives `bot` its own rights on the scope, beside Ana's delegation, so
 /// only the delegation's own standing can refuse its admissions.
 fn own_rights(w: &World) -> Test {
-    let g = w.home.governance();
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
-    g.grant(&Grant::allow(
-        g.grant_id(b"bot"),
-        w.people.bot,
-        rows,
-        GrantTarget::Scope(SCOPE),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"bot"),
+            w.people.bot,
+            rows,
+            GrantTarget::Scope(SCOPE),
+        ))
+    })?;
     Ok(())
 }
 
@@ -218,8 +230,14 @@ fn revoking_the_delegation_while_its_admission_is_drafted_lands_nothing() -> Tes
     own_rights(&w)?;
     let (_worker, _, leased) = leased(&w, true)?;
     refused_in_flight(&w, &leased, || {
-        let g = w.home.governance();
-        Ok(g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?)
+        Ok(w.home
+            .govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"bot<-ana"),
+                )
+            })
+            .map(|_| ())?)
     })
 }
 
@@ -237,21 +255,22 @@ fn deactivating_the_grantor_while_its_admission_is_drafted_lands_nothing() -> Te
 fn a_delegation_lapsing_while_its_admission_is_drafted_lands_nothing() -> Test {
     let w = World::new()?;
     own_rights(&w)?;
-    let g = w.home.governance();
     let lapse = w
         .home
         .clock()?
         .checked_add_whole_micros(Duration::from_secs(10))?;
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"bot<-ana"),
-            w.people.bot,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(SCOPE),
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"bot<-ana"),
+                w.people.bot,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(SCOPE),
+            )
+            .delegated_from(worth_query_host::grant_named(b"ana"))
+            .expiring_at(lapse),
         )
-        .delegated_from(g.grant_id(b"ana"))
-        .expiring_at(lapse),
-    )?;
+    })?;
     let (_worker, _, leased) = leased(&w, true)?;
     // The lease outlives the delegation: only the delegation's window
     // refuses the commit.

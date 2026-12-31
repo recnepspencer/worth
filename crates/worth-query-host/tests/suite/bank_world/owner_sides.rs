@@ -7,7 +7,7 @@
 use worth_query_decl::{Ability, EntityId, EntityRef};
 use worth_query_host::{
     BranchId, ChangeKind, ClassOwner, Frame, GrantTarget, Home, MergeReview, RowChange, Session,
-    Side, MAIN,
+    Side, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{grant, text};
@@ -19,7 +19,10 @@ use super::program::{
 /// A principal reading the north partition and the hub only, who may
 /// preview merges into `main`.
 pub(super) fn north_reader(home: &Home<Bank>) -> Session<Bank> {
-    let who = (home.governance()).register_principal(b"north").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"north", true))
+        .unwrap()
+        .0;
     let read = &[Ability::Read];
     grant(home, ("north@10", who), read, GrantTarget::Scope(NORTH));
     grant(

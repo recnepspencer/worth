@@ -12,11 +12,17 @@ const REVOKED: [u8; 8] = [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3];
 /// Microseconds after the 100 at which `open` starts its clock.
 fn until(w: &World, name: &[u8], who: EntityId, after: i64) -> Test {
     let expiry = Timestamp::from_unix_micros(100 + after);
-    let g = w.home.governance();
-    g.grant(
-        &Grant::allow(g.grant_id(name), who, Rights::of(&[Ability::Read]), SCOPE)
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(name),
+                who,
+                Rights::of(&[Ability::Read]),
+                SCOPE,
+            )
             .expiring_at(expiry),
-    )?;
+        )
+    })?;
     Ok(())
 }
 
@@ -34,12 +40,13 @@ fn any_grant_edit_ends_a_live_stream_on_its_next_step() -> Test {
         ("renew", |w| until(w, b"scope", w.clerk, 90_000)),
         ("add", |w| until(w, b"extra", w.clerk, 1_000)),
         ("withdraw", |w| {
-            let g = w.home.governance();
-            Ok(g.revoke(SCOPE, g.grant_id(b"scope"))?)
+            Ok(w.home
+                .govern(|tx| tx.revoke(SCOPE, worth_query_host::grant_named(b"scope")))
+                .map(|_| ())?)
         }),
         ("replace", |w| {
-            let g = w.home.governance();
-            g.revoke(SCOPE, g.grant_id(b"scope"))?;
+            w.home
+                .govern(|tx| tx.revoke(SCOPE, worth_query_host::grant_named(b"scope")))?;
             until(w, b"scope", w.clerk, 10_000)
         }),
     ];

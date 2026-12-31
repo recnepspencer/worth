@@ -4,7 +4,7 @@
 //! name has retired.
 use super::*;
 use worth_id::EntityId;
-use worth_query_host::{EntityName, NameSelection, ProducerStop, ResolvedName};
+use worth_query_host::{EntityName, NameSelection, ProducerStop, ResolvedName, SnapshotRead};
 
 /// The cap whose name `Roll` reads, once armed, and each answer it got.
 static ARMED: Mutex<Option<(EntityId, EntityName)>> = Mutex::new(None);

@@ -77,14 +77,17 @@ fn a_folded_question_matches_the_cold_diamond() {
             home.diagnostics()
                 .question_stats::<FreightBand>(&pin, None)
                 .unwrap()
+                .settlement
                 .executions,
             home.diagnostics()
                 .question_stats::<LandedCost>(&pin, None)
                 .unwrap()
+                .settlement
                 .executions,
             home.diagnostics()
                 .question_stats::<KitQuote>(&pin, None)
                 .unwrap()
+                .settlement
                 .executions,
         ]
     };

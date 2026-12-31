@@ -42,7 +42,7 @@ Modeled Rust paths:
   - crates/worth-relational/src/view/class_owner.rs (`disclosed_owner`,
     `ReadView::class_owners`)
   - crates/worth-relational/src/view/landing.rs (`landed_owners`)
-  - crates/worth-query-host/src/session/changes.rs (`RowChanges::attributed`)
+  - crates/worth-query-host/src/read/changes.rs (`RowChanges::attributed`)
 
 Unmodeled Rust paths:
   - Which rows a change lists, and its kind: `ReadView::diff_from_within`

@@ -7,7 +7,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, NamePlan, NameSelection, RamDisk, RamMedia, ResolvedName, Run,
-    Session, MAIN,
+    Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -227,20 +227,23 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
     let work = stats().since(before).unwrap();
     assert_eq!(
         (
-            work.component_splits,
-            work.executions,
-            work.component_visits
+            work.settlement.component_splits,
+            work.settlement.executions,
+            work.settlement.component_visits
         ),
         (0, 0, 6)
     );
     assert_eq!(check(&s, &ids), whole);
     edit(&s, |d| d.unrelate::<TransferLane>(ids[2], ids[3]));
-    assert_eq!(stats().since(before).unwrap().component_splits, 1);
+    assert_eq!(
+        stats().since(before).unwrap().settlement.component_splits,
+        1
+    );
     check(&s, &ids[..3]);
     let lost = check(&s, &ids[3..]);
     assert_eq!(old.component_of::<Zone>(ids[5]).unwrap(), Some(whole));
     edit(&s, |d| d.relate::<TransferLane>(ids[2], ids[3]));
-    assert_eq!(stats().since(before).unwrap().component_joins, 1);
+    assert_eq!(stats().since(before).unwrap().settlement.component_joins, 1);
     assert_eq!(s.pin().unwrap().produced::<ZoneCover>(&lost).unwrap(), None);
     check(&s, &ids);
     let before = stats();
@@ -251,7 +254,11 @@ fn redundant_ring_cut_then_split_rejoin_and_atomic_replacement() {
     assert_eq!(check(&s, &ids), whole);
     let work = stats().since(before).unwrap();
     assert_eq!(
-        (work.executions, work.component_splits, work.component_joins),
+        (
+            work.settlement.executions,
+            work.settlement.component_splits,
+            work.settlement.component_joins
+        ),
         (0, 0, 0)
     );
 }
@@ -563,7 +570,7 @@ fn a_restored_checkpoint_preserves_mobile_islands_and_world_mounts() {
         assert_eq!(before.produced::<Size>(&island).unwrap(), Some(2));
 
         let mut archive = BackupArchive::create(path).unwrap();
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let base = archive.verify(receipt.id, request.limits).unwrap();
         let inspection = base.inspect(&release, request.limits);
         let child = HomeConfig::new(
@@ -618,7 +625,7 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
         .0;
     let stats = |id| home.diagnostics().settlement_stats::<Size>(id).unwrap();
     for &id in &ids {
-        assert_eq!(stats(Some(id.id())).component_visits, 0);
+        assert_eq!(stats(Some(id.id())).settlement.component_visits, 0);
     }
     let before = stats(None);
     s.act::<Arrange, _>(Run::Fresh, s.principal(), None, |d| {
@@ -629,15 +636,15 @@ fn cutting_one_of_a_hundred_zones_visits_exactly_its_fifty_members() {
     let work = stats(None).since(before).unwrap();
     assert_eq!(
         (
-            work.component_visits,
-            work.component_splits,
-            work.executions
+            work.settlement.component_visits,
+            work.settlement.component_splits,
+            work.settlement.executions
         ),
         (50, 1, 2)
     );
     for (i, id) in ids.iter().enumerate() {
         assert_eq!(
-            stats(Some(id.id())).component_visits,
+            stats(Some(id.id())).settlement.component_visits,
             u64::from((2500..2550).contains(&i))
         );
     }

@@ -15,7 +15,7 @@ use std::sync::Arc;
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
     Aggregate, BranchId, Changes, CommitId, DisclosedEntity, Error, Folded, Frame, Home, Live,
-    Pace, Session,
+    Pace, Session, SnapshotRead,
 };
 
 use super::super::super::governed_home::{Gov, Item, Items, Seen};

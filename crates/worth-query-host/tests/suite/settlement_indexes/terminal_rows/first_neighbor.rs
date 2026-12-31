@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::{ProducerReads, ProducerStop};
+use worth_query_host::{ProducerReads, ProducerStop, SnapshotRead};
 
 fn election<
     C: worth_query_decl::ReadsField<Marker, { Marker::TIME.position() }>

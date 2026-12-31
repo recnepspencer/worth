@@ -20,7 +20,7 @@ onto a line while one deletes it. Production does not enforce that proviso
   racing in between is lost even when settlement uses the receipt.
 * `issued_receipt_matches_publication` and `published_move_stays_moved`:
   each movement of an existing line issues its post-publication head. At
-  handoff after any suffix, SessionUndo still reports that cut even if
+  handoff after any suffix, Session still reports that cut even if
   settle_from fails (crates/worth-query-host/src/session/undo.rs).
   `movement_invalidates_observation` covers returning to the same commit.
   Generations are relative to line creation. Only head changes are modeled,

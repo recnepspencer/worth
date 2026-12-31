@@ -283,7 +283,7 @@ fn a_reader_of_undone_work_leaves_the_row_of_the_history_that_replaced_it() {
     let baled = || home.persist::<Bale>(&undone, &bale(vec![Weft::Thread(id)]));
     let answer = interlude.during(baled, || {
         let head = weaver.branch_head().unwrap();
-        weaver.history().undo(&head).unwrap();
+        weaver.undo(&head).unwrap();
         spin(&weaver, |w| w.set(id, Thread::SIZE, 3));
         let head = weaver.pin().unwrap();
         assert_eq!(persist(&home, &head, id), (cloth(3), true));
@@ -301,10 +301,7 @@ fn a_row_of_undone_work_gives_way_to_the_head() {
     let id = spin(&weaver, |w| w.insert(Thread { size: 1 }));
     spin(&weaver, |w| w.set(id, Thread::SIZE, 2));
     persist(&home, &weaver.pin().unwrap(), id);
-    weaver
-        .history()
-        .undo(&weaver.branch_head().unwrap())
-        .unwrap();
+    weaver.undo(&weaver.branch_head().unwrap()).unwrap();
     let head = persist(&home, &weaver.pin().unwrap(), id);
     assert_eq!(head, (cloth(1), true));
     drop(weaver);

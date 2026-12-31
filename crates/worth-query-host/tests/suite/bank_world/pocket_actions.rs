@@ -230,8 +230,12 @@ fn disclosure_twins_refuse_hidden_and_absent_equally_and_revocation_fences_a_dec
         tries += 1;
         current(w, owner, 7)?;
         if tries == 1 {
-            let g = home.governance();
-            g.revoke(GrantTarget::Scope(NORTH), g.grant_id(b"teller@10"))?;
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(NORTH),
+                    worth_query_host::grant_named(b"teller@10"),
+                )
+            })?;
         }
         w.insert(allocation(owner, 7, -60))
     });

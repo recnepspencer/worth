@@ -135,7 +135,10 @@ fn database_at(
         clock,
         CursorKey::new([7; 32]),
     )
-    .recent_steps(1)
+    .delivery(worth_query_host::DeliveryPolicy {
+        recent_steps: 1,
+        ..Default::default()
+    })
     .fresh_auth(if once { policy.single_use() } else { policy });
     let (home, _) = Home::<Files>::open(media, config)?;
     Ok((home, issuer))
@@ -147,9 +150,8 @@ fn open(disk: &RamDisk, home: u8, once: bool) -> Test<World> {
 
 fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
     let (home, issuer) = database(media, home, once)?;
-    let g = home.governance();
-    let owner = g.register_principal(b"owner")?;
-    let viewer = g.register_principal(b"viewer")?;
+    let owner = home.govern(|tx| tx.set_principal(b"owner", true))?.0;
+    let viewer = home.govern(|tx| tx.set_principal(b"viewer", true))?.0;
     for (who, name) in [(owner, "owner"), (viewer, "viewer")] {
         let mut rights = vec![Ability::Enter, Ability::Read];
         if who == owner {
@@ -166,12 +168,14 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
             ("branch", GrantTarget::Branch(MAIN)),
             ("scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         ] {
-            g.grant(&Grant::allow(
-                g.grant_id(format!("{name}.{label}").as_bytes()),
-                who,
-                Rights::of(&rights),
-                target,
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(format!("{name}.{label}").as_bytes()),
+                    who,
+                    Rights::of(&rights),
+                    target,
+                ))
+            })?;
         }
     }
     let session = home.session(owner)?;

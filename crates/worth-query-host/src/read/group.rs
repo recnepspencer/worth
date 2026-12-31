@@ -1,6 +1,6 @@
 //! A typed address determines the whole range, even before the first insert.
 use super::PinnedSnapshot;
-use crate::{schema::IndexPlan, Error};
+use crate::Error;
 use worth_query_decl::{
     Declares, GroupKey, GroupRef, Reduced, Reduction, ReductionDecl, WorthReduction,
 };
@@ -33,12 +33,7 @@ impl crate::home::Core {
         &self,
     ) -> Result<(usize, worth_id::SchemaAspectId), Error> {
         let name = R::NAME;
-        if let IndexPlan::Reduction {
-            aspect,
-            logical,
-            slot,
-            ..
-        } = self.lowered.index(name)?.plan
+        if let Some((aspect, logical, slot)) = self.lowered.index(name)?.reduction()
             && self.program.parts().reductions.get(logical) == Some(&ReductionDecl::of::<R>())
         {
             return Ok((slot, aspect));

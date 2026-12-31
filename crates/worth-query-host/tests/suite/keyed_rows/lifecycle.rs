@@ -3,7 +3,9 @@
 //! reopened cold, and a gesture inserting it lands only on adoption.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Draft, Error, RamDisk, RamMedia, Run, Session, WorkspaceGesture};
+use worth_query_host::{
+    Acted, Draft, Error, RamDisk, RamMedia, Run, Session, SnapshotRead, WorkspaceGesture,
+};
 
 use super::super::fixture::{
     config, editor_home, open_on, part, principal, Cad, Edit, Part, EDITED_ELSEWHERE, EDITOR, SCOPE,
@@ -29,24 +31,12 @@ fn a_keyed_row_is_edited_deleted_and_inserted_again_under_its_key() {
     let again = edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 3, 0))).unwrap();
     assert_eq!((again, x_of(&editor).unwrap()), (bolt(), 3));
     // Undo walks back through the second life, the deletion and the edit.
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert!(matches!(x_of(&editor), Err(Error::NotFound(_))));
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(x_of(&editor).unwrap(), 2);
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(x_of(&editor).unwrap(), 3);
     taken(
         edit(&editor, |w| w.insert_keyed(b"bolt", part("bolt", 4, 0))),

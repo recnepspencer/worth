@@ -11,7 +11,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerDefect, ProducerReads,
-    ProducerStop, RamDisk, RamMedia, Run, Session, MAIN,
+    ProducerStop, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
@@ -177,15 +177,17 @@ pub(super) fn complete() -> HomeBuilder<Sheet> {
 }
 
 pub(super) fn principal(home: &Home<Sheet>, name: &str, abilities: &[Ability]) -> Session<Sheet> {
-    let governance = home.governance();
-    let who: EntityId = governance.register_principal(name.as_bytes()).unwrap();
+    let who: EntityId = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     for (label, target) in [
         (name.to_owned(), GrantTarget::Scope(SCOPE)),
         (format!("{name}@main"), GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, rights_on(target, abilities), target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     home.session(who).unwrap()
 }

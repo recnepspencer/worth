@@ -73,7 +73,11 @@ fn editing_one_of_two_hundred_entities_reuses_the_other_one_hundred_ninety_nine_
         .since(start)
         .unwrap();
     assert_eq!(
-        (delta.executions, delta.memo_hits, delta.footprint_skips),
+        (
+            delta.settlement.executions,
+            delta.memo_hits,
+            delta.settlement.footprint_skips
+        ),
         (1, 199, 199)
     );
     home.reset_producer_stats().unwrap();
@@ -247,10 +251,13 @@ fn deleted_while_revoked(at: usize) -> Option<Result<u64, Error>> {
         .unwrap();
     let pin = editor.pin().unwrap();
     clock.arm(at, move || {
-        let governance = home.governance();
-        governance
-            .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"editor"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"editor"),
+            )
+        })
+        .unwrap();
     });
     let answer = count(&pin);
     clock.ran().then_some(answer)
@@ -306,11 +313,19 @@ fn operator_samples_isolate_readings_and_hidden_work_across_principals() {
         let exact = sample(Some(&key)).since(start).unwrap();
         let total = sample(None).since(all).unwrap();
         assert_eq!(
-            (exact.executions, exact.memo_hits, exact.memo_misses),
+            (
+                exact.settlement.executions,
+                exact.memo_hits,
+                exact.memo_misses
+            ),
             (1, 1, 1)
         );
         assert_eq!(
-            (total.executions, total.memo_hits, total.memo_misses),
+            (
+                total.settlement.executions,
+                total.memo_hits,
+                total.memo_misses
+            ),
             (2, 1, 2)
         );
         (exact, total)

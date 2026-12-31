@@ -20,25 +20,28 @@ fn a_catalog_grant_expires_while_the_selected_branch_stays_readable() -> Test {
     let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?.0;
     let editor = owner(&home);
     let branch = editor.branches().create("temporary review")?;
-    let g = home.governance();
-    let who = g.register_principal(b"viewer")?;
+    let who = home.govern(|tx| tx.set_principal(b"viewer", true))?.0;
     let rights = Rights::of(&[Ability::Read, Ability::Enter]);
     let until = Timestamp::from_unix_micros(110);
-    g.grant(&Grant::allow(
-        g.grant_id(b"main"),
-        who,
-        rights,
-        GrantTarget::Branch(MAIN),
-    ))?;
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"review"),
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"main"),
             who,
             rights,
-            GrantTarget::Branch(branch),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"review"),
+                who,
+                rights,
+                GrantTarget::Branch(branch),
+            )
+            .expiring_at(until),
         )
-        .expiring_at(until),
-    )?;
+    })?;
     let viewer = home.session(who)?;
     let (mut dock, _) = counted_dock(&home);
     assert!(dock.refresh(&viewer)?);

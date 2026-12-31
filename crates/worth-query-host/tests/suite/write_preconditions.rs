@@ -4,7 +4,7 @@
 //! not see refuses exactly as on an absent row.
 
 use worth_query_decl::{Ability, EntityId, EntityRef, ScopeKey};
-use worth_query_host::{Acted, Error, GrantTarget, Home, Run, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Home, Run, SnapshotRead, MAIN};
 
 use super::fixture::{editor_home, grant, part, Attached, Cad, Edit, Part, SCOPE};
 
@@ -13,7 +13,10 @@ const OTHER: ScopeKey = ScopeKey::__from_raw_storage(1);
 /// A writer of the shared scope's rows who may not see sensitive fields
 /// nor any other scope.
 fn scoped_writer(home: &Home<Cad>) -> EntityId {
-    let who = home.governance().register_principal(b"writer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"writer", true))
+        .unwrap()
+        .0;
     let rows = [Ability::Read, Ability::Write];
     grant(home, ("writer", who), &rows, GrantTarget::Scope(SCOPE));
     grant(

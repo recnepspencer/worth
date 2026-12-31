@@ -17,8 +17,8 @@ pub fn principal<P: worth_query_decl::WorthProgram>(
     abilities: &[Ability],
 ) -> EntityId {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .map(|(answer, _)| answer)
         .expect("registers");
     grant(home, (name, who), abilities, GrantTarget::Scope(SCOPE));
     grant(
@@ -58,8 +58,8 @@ fn on_branch(abilities: &[Ability]) -> Vec<Ability> {
 /// right on any row.
 pub fn entrant<P: worth_query_decl::WorthProgram>(home: &Home<P>, name: &str) -> EntityId {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .map(|(answer, _)| answer)
         .expect("registers");
     grant(
         home,
@@ -78,10 +78,11 @@ pub fn grant<P: worth_query_decl::WorthProgram>(
     abilities: &[Ability],
     target: GrantTarget,
 ) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, rights_on(target, abilities), target);
-    governance.grant(&grant).expect("grants");
+    home.govern(|tx| tx.grant(&grant))
+        .map(|_| ())
+        .expect("grants");
 }
 
 pub const EDITOR: &[Ability] = &[Ability::Read, Ability::ReadSensitive, Ability::Write];

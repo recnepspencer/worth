@@ -350,7 +350,7 @@ fn undoing_the_edit_reopens_the_question_it_closed() {
     let row = w.ask();
     w.size(9);
     closed(w.answer(row, 6));
-    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
     w.answer(row, 6).unwrap();
     assert_eq!(w.standing(row), "current 6");
 }
@@ -565,7 +565,7 @@ fn a_keyed_ask_replays_its_receipt_after_undo_without_minting_another_row() {
         )
     };
     let (row, _) = ask().and_then(Acted::executed).unwrap();
-    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
     let before = w.s.branch_head().unwrap();
     assert!(matches!(ask(), Ok(Acted::Replayed { .. })));
     assert_eq!(w.s.branch_head().unwrap(), before);

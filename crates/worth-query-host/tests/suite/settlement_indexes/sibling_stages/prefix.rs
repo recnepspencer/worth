@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(producer="schedule.prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]

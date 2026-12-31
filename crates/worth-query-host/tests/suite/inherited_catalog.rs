@@ -5,7 +5,9 @@ use worth_query_decl::{
     FollowPath, RebacPolicy, Rights, Scope, ScopeRows, Violation, WorthAction, WorthInvariant,
     WorthQuery, WorthRelation, WorthSchema,
 };
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{
+    Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead,
+};
 
 use super::fixture::{config, entrant, grant, principal, EDITOR};
 
@@ -138,14 +140,15 @@ fn observed(hidden_cost: i64) -> Vec<(i64, Disclosed<i64>)> {
         &[Ability::Read, Ability::ReadSensitive],
         GrantTarget::Entity(ids[0].id()),
     );
-    let gov = home.governance();
     for (at, ability) in [(2, Ability::ReadSensitive), (6, Ability::Read)] {
-        gov.grant(&Grant::deny(
-            gov.grant_id(&[at]),
-            reader,
-            Rights::of(&[ability]),
-            GrantTarget::Entity(ids[usize::from(at)].id()),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(&[at]),
+                reader,
+                Rights::of(&[ability]),
+                GrantTarget::Entity(ids[usize::from(at)].id()),
+            ))
+        })
         .unwrap();
     }
     let pin = home.session(reader).unwrap().pin().unwrap();

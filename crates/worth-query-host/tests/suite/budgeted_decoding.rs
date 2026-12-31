@@ -12,7 +12,9 @@ use worth_query_decl::{
     RebacPolicy, Scope, ScopeRows, TypeFingerprint, ValueError, Violation, WorthAction,
     WorthBinaryValue, WorthInvariant, WorthSchema,
 };
-use worth_query_host::{Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::fixture::{config, grant, EDITOR, SCOPE};
 
@@ -141,7 +143,10 @@ fn drawer_on(disk: &RamDisk) -> Session<Sketching> {
     let home = Home::<Sketching>::open(RamMedia::new(disk), config())
         .unwrap()
         .0;
-    let who = home.governance().register_principal(b"drawer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"drawer", true))
+        .unwrap()
+        .0;
     grant(&home, ("drawer", who), EDITOR, GrantTarget::Scope(SCOPE));
     grant(
         &home,

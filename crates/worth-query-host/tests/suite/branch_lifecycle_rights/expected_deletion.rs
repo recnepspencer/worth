@@ -7,7 +7,7 @@ use std::sync::Barrier;
 use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{
     BranchHead, BranchId, Error, ExpectedSharingToken, GrantTarget, Home, RamDisk, RamMedia,
-    RefusalKind, Session, MAIN,
+    RefusalKind, Session, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{
@@ -96,7 +96,7 @@ fn a_commit_landing_after_the_look_keeps_the_branch() {
     assert_eq!(parts(&draft), 1);
     // An undo returns to the commit looked at, but not to the branch
     // looked at: its future is now another's work.
-    draft.history().undo(&draft.branch_head().unwrap()).unwrap();
+    draft.undo(&draft.branch_head().unwrap()).unwrap();
     assert_eq!(draft.branch_head().unwrap().head(), seen.head.head());
     assert_eq!(code(delete(&main, &seen)), "REL_HEAD_MOVED");
     delete(&main, &look(&draft)).unwrap();
@@ -117,8 +117,8 @@ fn a_change_of_who_shares_the_branch_after_the_look_keeps_it() {
 
     let seen = look(&draft);
     let governance = home.governance();
-    let label = governance.grant_id(b"bo@draft");
-    governance.revoke(shared, label).unwrap();
+    let label = worth_query_host::grant_named(b"bo@draft");
+    home.govern(|tx| tx.revoke(shared, label)).unwrap();
     assert_eq!(code(delete(&main, &seen)), "REL_SHARING_MOVED");
 
     let seen = look(&draft);
@@ -207,11 +207,10 @@ fn a_hidden_branch_refuses_a_deletion_exactly_as_an_absent_one() {
     // Bo is shut out holding tokens a commit has since made stale, and
     // keeps `Delete` without `Enter`.
     insert(&draft, "unseen").unwrap();
-    let governance = home.governance();
-    let id = governance.grant_id(b"bo@draft");
+    let id = worth_query_host::grant_named(b"bo@draft");
     let delete_only = worth_query_decl::Rights::of(&[Ability::Delete]);
     let narrowed = worth_query_host::Grant::allow(id, bo.principal(), delete_only, shared);
-    governance.grant(&narrowed).unwrap();
+    home.govern(|tx| tx.grant(&narrowed)).unwrap();
     let hidden = delete(&bo, &seen).unwrap_err();
     main.branches().delete("draft").unwrap();
     let absent = delete(&bo, &seen).unwrap_err();
@@ -251,11 +250,11 @@ fn matching_tokens_stand_in_for_no_right_protection_or_name() {
     // An undone future belongs to its line's history, not to whoever
     // copied `Delete` onto it.
     insert(&main, "undone").unwrap();
-    main.history().undo(&main.branch_head().unwrap()).unwrap();
-    let line = main.history().lines().unwrap()[0].line();
+    main.undo(&main.branch_head().unwrap()).unwrap();
+    let line = main.lines().unwrap()[0].line();
     draft.branches().switch(line).unwrap();
     assert_eq!(code(delete(&main, &look(&draft))), "REL_SCHEMA");
-    assert_eq!(main.history().lines().unwrap().len(), 1);
+    assert_eq!(main.lines().unwrap().len(), 1);
 }
 
 #[test]

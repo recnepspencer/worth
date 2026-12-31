@@ -5,7 +5,9 @@
 //! observation is the same whatever principals and grants it may not see.
 
 use worth_query_decl::{Ability, EntityRef};
-use worth_query_host::{Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Grant, GrantTarget, Home, PrincipalStatus, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::fixture::{
     entrant, grant, part, principal, ram_home, rights_on, Cad, Edit, Part, PartsByName,
@@ -22,7 +24,10 @@ fn finding_a_principal_neither_registers_nor_reactivates_it() {
         governance.find_principal(b"ada").unwrap().1,
         PrincipalStatus::Unknown
     );
-    assert_eq!(governance.register_principal(b"ada").unwrap(), ada);
+    assert_eq!(
+        home.govern(|tx| tx.set_principal(b"ada", true)).unwrap().0,
+        ada
+    );
     assert_eq!(
         governance.find_principal(b"ada").unwrap(),
         (ada, PrincipalStatus::Active)
@@ -46,10 +51,9 @@ fn the_grants_on_a_target_list_as_installed_and_revoked() {
     let home = ram_home();
     let editor = principal(&home, "editor", EDITOR);
     let viewer = principal(&home, "viewer", VIEWER);
-    let governance = home.governance();
     let installed = |label: &str, who, abilities, target| {
         Grant::allow(
-            governance.grant_id(label.as_bytes()),
+            worth_query_host::grant_named(label.as_bytes()),
             who,
             rights_on(target, abilities),
             target,
@@ -72,8 +76,7 @@ fn the_grants_on_a_target_list_as_installed_and_revoked() {
         Ok::<_, worth_query_host::Error>(())
     })
     .unwrap();
-    governance
-        .revoke(scope, governance.grant_id(b"viewer"))
+    home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"viewer")))
         .unwrap();
     let left = home.govern_read(|tx| tx.list_grants(scope)).unwrap();
     assert_eq!(left, [installed("editor", editor, EDITOR, scope)]);

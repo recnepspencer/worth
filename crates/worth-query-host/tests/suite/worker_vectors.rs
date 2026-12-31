@@ -12,7 +12,7 @@ use std::time::Duration;
 use worth_query_decl::EntityId;
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, HomeTask, HomeTurn, HomeWork, ManualClock, RamDisk,
-    RamMedia, Run, Session, Temporal, Tick,
+    RamMedia, Run, Session, SnapshotRead, Temporal, Tick,
 };
 
 use super::effects_and_schedules::{enroll, AllTickets, File, Ops, Ticket};

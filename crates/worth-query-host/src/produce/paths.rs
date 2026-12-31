@@ -8,7 +8,7 @@ use super::{
 };
 use super::{refusal::codec, Install, Layouts, LoweredIndexes, ProducerRegistry};
 use crate::{
-    schema::{aspect_id, EntityLayout, IndexPlan, LoweredIndex, Predicate},
+    schema::{aspect_id, EntityLayout, LoweredIndex},
     Error,
 };
 use std::{
@@ -152,10 +152,7 @@ impl Inputs {
             }
         }
         let start = fetch::aspect_of(layouts, path.root)?;
-        let IndexPlan::Ordered {
-            aspect: members, ..
-        } = indexes.get(path.steps.name()).ok_or_else(bad)?.plan
-        else {
+        let Some(members) = indexes.get(path.steps.name()).ok_or_else(bad)?.ordered() else {
             return Err(bad());
         };
         let links = fetch::links(layouts, path.linked)?;
@@ -192,24 +189,24 @@ impl Inputs {
         let Some((decl, index)) = self.indexes.get(I::INDEX.name()) else {
             return Err(reads.undisclosed_link());
         };
-        if *decl != I::INDEX || !visible.contains(&witness) || index.table != I::On::ENTITY.table()
+        if *decl != I::INDEX
+            || !visible.contains(&witness)
+            || index.table() != I::On::ENTITY.table()
         {
             return Err(reads.undisclosed_link());
         }
         let layout = self
             .layouts
-            .get(&index.table)
+            .get(&index.table())
             .ok_or_else(|| reads.undisclosed_link())?;
-        if !decl.labels_declared(layout.fields, self.path.labels) {
+        if !decl.labels_declared(layout.fields(), self.path.labels) {
             return Err(ProducerDefect::Undeclared.into());
         }
-        let (aspect, query) = match (index.plan, probe) {
-            (IndexPlan::Ordered { aspect, .. }, worth_query_decl::IndexProbe::Exact(v)) => {
-                (aspect, exact(v)?)
-            }
+        let (aspect, query) = match (index.ordered(), probe) {
+            (Some(aspect), worth_query_decl::IndexProbe::Exact(v)) => (aspect, exact(v)?),
             _ => {
-                let p = Predicate::new(decl.name(), index.plan, probe).map_err(codec)?;
-                (p.aspect, p.query)
+                let p = index.predicate(decl.name(), probe).map_err(codec)?;
+                (p.aspect(), p.into_query())
             }
         };
         reads

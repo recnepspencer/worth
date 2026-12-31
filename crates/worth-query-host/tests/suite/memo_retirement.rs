@@ -13,7 +13,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, BranchId, Confined, Demanded, Error, Home, HomeBuilder, HomeConfig, Media, MemoBudget,
     MemoRetirement, MemoSweepLimits, PinnedSnapshot, RamDisk, RamMedia, RawBytes, Run, Session,
-    MAIN,
+    SnapshotRead, MAIN,
 };
 
 use super::fixture::{answered, config, packed, principal, unpacked, OWNER};
@@ -306,7 +306,7 @@ fn retire<P: worth_query_decl::WorthProgram>(
     home: &Home<P>,
     limits: MemoSweepLimits,
 ) -> MemoRetirement {
-    home.storage().retire_memos_within_budget(limits).unwrap()
+    home.retire_memos_within_budget(limits).unwrap()
 }
 
 fn step(rows_examined: usize, rows_retired: usize) -> MemoRetirement {
@@ -327,7 +327,10 @@ impl Ran {
     }
 
     fn open_on<P: Floor>(&self, media: impl Media + 'static, config: HomeConfig) -> Home<P> {
-        let config = config.with_max_commit_bytes(64 << 20);
+        let config = config.storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        });
         let home = P::installed(Home::<P>::builder(media, config), self);
         home.open().unwrap().0
     }

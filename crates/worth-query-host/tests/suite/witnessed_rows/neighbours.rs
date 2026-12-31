@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, Below, Draft, Error, Gap, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Reached,
-    Run, Session, SettledPage, UndecidedReason, MAIN,
+    Run, Session, SettledPage, SnapshotRead, UndecidedReason, MAIN,
 };
 
 use super::paths::{

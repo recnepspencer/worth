@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{Ability, EntityRef};
 use worth_query_host::{
-    ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, Stamp, MAIN,
+    ChangeKind, Changes, Draft, Error, Frame, KmsScope, LocalKmsProvider, SnapshotRead, Stamp, MAIN,
 };
 
 use super::super::fixture::text;

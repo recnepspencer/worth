@@ -13,7 +13,7 @@ use worth_query_decl::{
     WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, TraversalLimit,
+    Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, TraversalLimit,
 };
 
 #[derive(WorthSchema)]

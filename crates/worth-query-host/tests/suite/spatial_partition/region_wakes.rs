@@ -5,7 +5,7 @@ use super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::Ability;
-use worth_query_host::{GrantTarget, ProducerStats};
+use worth_query_host::{GrantTarget, ProducerStats, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "yard.site")]
@@ -146,9 +146,12 @@ fn a_box_moved_among_a_thousand_windows_runs_the_one_it_left_and_the_one_it_ente
     act(&s, |d| d.set(moved, Crate::AREA, crate_at(7_450.)));
     assert_eq!(taken(&ran), (vec![120, 7_450], vec![120, 7_450]));
     let work = stats(&home).since(before).unwrap();
-    assert_eq!((work.executions, work.early_cutoffs), (2, 0));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.early_cutoffs),
+        (2, 0)
+    );
     // The operator's count holds every other window of that floor.
-    assert_eq!(work.footprint_skips, 998);
+    assert_eq!(work.settlement.footprint_skips, 998);
     let pin = s.pin().unwrap();
     let count = |n: usize| pin.produced::<Held>(windows[n]).unwrap();
     assert_eq!(
@@ -176,7 +179,10 @@ fn a_box_that_takes_another_ones_place_stops_at_the_equal_count() {
     });
     assert_eq!(taken(&ran), (vec![10], vec![]));
     let work = stats(&home).since(before).unwrap();
-    assert_eq!((work.executions, work.early_cutoffs), (1, 1));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.early_cutoffs),
+        (1, 1)
+    );
 }
 
 #[test]

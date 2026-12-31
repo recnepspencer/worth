@@ -6,7 +6,7 @@
 
 use worth_query_decl::{EdgeDirection, EntityId, EntityRef};
 use worth_query_host::Walk;
-use worth_query_host::{PinnedSnapshot, WalkLimit};
+use worth_query_host::{PinnedSnapshot, SnapshotRead, WalkLimit};
 
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node};
 use worth_query_decl::ScopeKey;

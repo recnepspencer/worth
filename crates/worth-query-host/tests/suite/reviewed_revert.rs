@@ -200,8 +200,8 @@ fn stale_and_revoked_answers_never_escape() {
             .0
     };
     let shown = stage();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), selected);
     assert!(b.land_revert(shown).is_err());
     let shown = stage();
@@ -212,8 +212,12 @@ fn stale_and_revoked_answers_never_escape() {
     let r = b.review_revert(selected).unwrap();
     let answer = r.inspect_sides(|_, v, _| {
         let x = v.view(row)?.x;
-        let g = home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"maker"))?;
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"maker"),
+            )
+        })?;
         Ok(x)
     });
     assert!(
@@ -288,13 +292,20 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
         .unwrap()
         .0;
     let id = write(&s, row, Some(3), None);
-    let g = home.governance();
-    let who = g.register_principal(b"temporary").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"temporary", true))
+        .unwrap()
+        .0;
     grant(&home, ("temporary", who), OWNER, GrantTarget::Branch(MAIN));
     let target = GrantTarget::Scope(SCOPE);
-    let access = Grant::allow(g.grant_id(b"window"), who, Rights::of(OWNER), target)
-        .expiring_at(Timestamp::from_unix_micros(1_000_001));
-    g.grant(&access).unwrap();
+    let access = Grant::allow(
+        worth_query_host::grant_named(b"window"),
+        who,
+        Rights::of(OWNER),
+        target,
+    )
+    .expiring_at(Timestamp::from_unix_micros(1_000_001));
+    home.govern(|tx| tx.grant(&access)).unwrap();
     let temp = home.session(who).unwrap();
     let b = temp.branches();
     let r = b.review_revert(id).unwrap();

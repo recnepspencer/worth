@@ -195,10 +195,7 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                     .unwrap();
             }
             if matches!(route, Redo) {
-                session
-                    .history()
-                    .undo(&session.branch_head().unwrap())
-                    .unwrap();
+                session.undo(&session.branch_head().unwrap()).unwrap();
             }
             let before = session.branch_head().unwrap();
             if late {
@@ -221,8 +218,8 @@ fn every_ref_movement_checks_even_an_unchanged_waiver_at_publication() {
                     branches.merge_branch(source, None, None).map(drop)
                 }
                 Revert => branches.revert_commit(before.head()).map(drop),
-                Undo => session.history().undo(&before).map(drop),
-                Redo => session.history().redo(&before).map(drop),
+                Undo => session.undo(&before).map(drop),
+                Redo => session.redo(&before).map(drop),
             };
             let after = session.branch_head().unwrap();
             if late {
@@ -294,7 +291,7 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     time.advance(Duration::from_micros(2)).unwrap();
     let floor = home.clock().unwrap();
     // A durable home write carries the clock forward without moving main.
-    home.governance().register_principal(b"later").unwrap();
+    home.govern(|tx| tx.set_principal(b"later", true)).unwrap();
     drop((session, home));
     disk.crash();
     let home = Home::<Releases>::open(RamMedia::new(&disk), config_at(clock()))
@@ -305,10 +302,7 @@ fn cold_replay_keeps_the_accepted_receipt_and_the_durable_expiry_floor() {
     assert!(matches!(revise(&session, waiver, keyed()).unwrap(),
         Acted::Replayed { stamp, .. } if stamp == landed.stamp()));
     expired(
-        session
-            .history()
-            .undo(&session.branch_head().unwrap())
-            .unwrap_err(),
+        session.undo(&session.branch_head().unwrap()).unwrap_err(),
         "rewind",
         waiver,
     );

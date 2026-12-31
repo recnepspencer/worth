@@ -113,13 +113,13 @@
 //      effect ids: a keyed `Session::act`
 //      (crates/worth-query-host/src/session/mod.rs) through `run`
 //      (crates/worth-query-host/src/write/keyed.rs),
-//      `HomeStorage::retire_keyed_runs`
+//      `Home::retire_keyed_runs`
 //      (crates/worth-query-host/src/home/storage.rs),
 //      crates/worth-home/src/keyed.rs. Mutants `RetiredWindowedKeyReexecutes`,
 //      `UnboundedKeyRetired`, `KeyedEffectsUnprunedResurrection`.
 //   A7 Only a pending effect is claimed, and reconciling an uncertain one
-//      as still uncertain keeps it uncertain: `HomeEffectLedger::drive_effects`
-//      and `HomeEffectLedger::report` (crates/worth-query-host/src/effects.rs)
+//      as still uncertain keeps it uncertain: `Home::drive_effects`
+//      and `Home::report_effect` (crates/worth-query-host/src/effects.rs)
 //      over `reserve` (crates/worth-home/src/publish/driving.rs), and the report
 //      table of crates/worth-relational/src/effects/inbound.rs. Mutant
 //      `StillUncertainRedispatches` sends it back to pending.
@@ -144,13 +144,14 @@
 //      by `run_quint.py witness` (the `witness*` definitions below).
 //
 // Modeled Rust paths:
-//   crates/worth-query-host/src/home/governance.rs: grant, revoke
+//   crates/worth-query-host/src/home/govern.rs: GovernanceTx::grant, GovernanceTx::revoke
 //   crates/worth-query-host/src/home/fenced.rs: Core::open_view
 //   crates/worth-relational/src/view/posture.rs: ReadView::posture
 //   crates/worth-relational/src/commit/relation.rs: relation_epoch
 //   crates/worth-query-host/src/home/pinned.rs: Pinned::posture, view
-//   crates/worth-query-host/src/read/memo/asking.rs: JobContext::ask
-//   crates/worth-query-host/src/memo/store.rs: MemoStore hit and record
+//   crates/worth-query-host/src/memo/answers/asking.rs: JobContext::ask
+//   crates/worth-query-host/src/memo/store.rs: MemoStore::acquire
+//   crates/worth-query-host/src/memo/resident.rs: MemoStore::record
 //   crates/worth-query-host/src/live/admitted.rs: Admitted::update
 //   crates/worth-query-host/src/live/fold.rs: Fold
 //   crates/worth-query-host/src/live/page.rs: Live::poll
@@ -158,7 +159,7 @@
 //   crates/worth-query-host/src/session/mod.rs: Session::act
 //   crates/worth-query-host/src/write/keyed.rs: run
 //   crates/worth-query-host/src/home/storage.rs: retire_keyed_runs
-//   crates/worth-query-host/src/effects.rs: drive_effects, report,
+//   crates/worth-query-host/src/effects.rs: drive_effects, report_effect,
 //     due_effects
 //   crates/worth-home/src/publish/driving.rs: reserve, finish_send
 //   crates/worth-query-host/src/schedule.rs: tick_schedules
@@ -173,7 +174,7 @@
 //   proofs/lean/HostSoundness/PostureSoundness.lean); memo budget eviction
 //   (`MemoStore::record` in crates/worth-query-host/src/memo/resident.rs, which
 //   only drops entries past the budget); paged footprint diffs
-//   (crates/worth-query-host/src/read/memo/asking.rs); window delivery (separate
+//   (crates/worth-query-host/src/memo/answers/asking.rs); window delivery (separate
 //   WatchDelivery projection below); field-level withholding and secrets; tier-one
 //   producers (proved in Tier1Exposure.lean); merges beyond a preview of Alice's
 //   own draft; effect leases, retries and the driver's own crash

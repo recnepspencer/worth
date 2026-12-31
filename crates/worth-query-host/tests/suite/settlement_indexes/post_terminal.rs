@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;
 use worth_query_decl::{WorthNameRole, WorthNamingScheme};
 use worth_query_host::{
-    Draft, HomeBuilder, NamePlan, ProducerReads, ProducerStop, RowSet, Unproduced,
+    Draft, HomeBuilder, NamePlan, ProducerReads, ProducerStop, RowSet, SnapshotRead, Unproduced,
 };
 
 #[derive(WorthSchema)]

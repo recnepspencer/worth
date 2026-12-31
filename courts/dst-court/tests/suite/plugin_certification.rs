@@ -66,15 +66,16 @@ impl AdmissionPluginBench for Bench {
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {
-        let g = home.governance();
-        let clerk = g.register_principal(b"clerk")?;
+        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let rights = Rights::of(&[Ability::Enter, Ability::Commit]);
-        g.grant(&Grant::allow(
-            g.grant_id(b"clerk@main"),
-            clerk,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"clerk@main"),
+                clerk,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let shipped = home
             .session(clerk)?
             .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {

@@ -7,7 +7,7 @@ use worth_query_decl::{
     BlobField, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldType, PartKey,
     WorthBinaryValue, Writes,
 };
-use worth_query_host::{Draft, PinnedSnapshot, Shown};
+use worth_query_host::{Draft, PinnedSnapshot, Shown, SnapshotRead};
 use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 
 /// Inspection only. A part of a retired answer carries no current-answer standing.

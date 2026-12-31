@@ -1,6 +1,6 @@
 use super::{op, same_as_committed, Trace};
 use crate::suite::fixture::datums::*;
-use worth_query_host::{RamDisk, Session, MAIN};
+use worth_query_host::{RamDisk, Session, SnapshotRead, MAIN};
 
 #[test]
 fn ten_unrelated_commits_and_cold_reopen_leave_the_first_break_in_scope() {

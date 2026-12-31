@@ -8,7 +8,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, HomeId, RamDisk, RamMedia, RefusalKind, RolloutPosture, Run,
-    MAIN,
+    SnapshotRead, MAIN,
 };
 
 use super::super::causal_inspection::{Detail, Trace};
@@ -150,7 +150,10 @@ fn only_explicit_targets_open_and_principals_use_the_declared_table() {
         let (ada, standing) = home.governance().find_principal(b"ada").unwrap();
         assert_eq!(standing, PrincipalStatus::Active);
         assert_eq!(ada.table(), Employee::ENTITY.table());
-        assert_eq!(home.governance().register_principal(b"ada").unwrap(), ada);
+        assert_eq!(
+            home.govern(|tx| tx.set_principal(b"ada", true)).unwrap().0,
+            ada
+        );
     });
     in_directory("owner-limited", |path| {
         let [_, branch] = grants();
@@ -180,6 +183,7 @@ fn no_repair(path: &Path, suspend: bool) {
             let id = tx.list_grants(scope)?[0].id();
             tx.revoke(scope, id)
         })
+        .map(|(answer, _)| answer)
         .unwrap();
     }
     let verify = |home: &Home<Drive>| {
@@ -357,8 +361,7 @@ fn reopen_before_checkpoint_allows_revoking_a_newly_co_disclosed_owner_grant() {
         assert_eq!(installed.len(), 1);
         let feed = reopened.diagnostics().subscribe_transactions().unwrap();
         reopened
-            .governance()
-            .revoke(note_target, installed[0].id())
+            .govern(|tx| tx.revoke(note_target, installed[0].id()))
             .unwrap();
         let receipt = reopened.reconcile_branch(MAIN).unwrap();
         let events = feed.poll().unwrap().unwrap();

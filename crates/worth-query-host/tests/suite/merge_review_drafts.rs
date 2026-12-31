@@ -6,7 +6,7 @@ mod references;
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
     Acted, BranchId, Grant, GrantTarget, Home, RamDisk, RamMedia, RefusalKind, Run, Session, Side,
-    MAIN,
+    SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER, SCOPE};
@@ -106,7 +106,7 @@ fn partial_choices_survive_reopen_without_moving_heads_and_land_once() {
         .unwrap();
     let row = actor.pin().unwrap().view(bolt).unwrap();
     assert_eq!((row.x, row.cost.present()), (1, Some(42)));
-    actor.history().undo(&actor.branch_head().unwrap()).unwrap();
+    actor.undo(&actor.branch_head().unwrap()).unwrap();
     assert_eq!(actor.pin().unwrap().commit(), before);
     assert!(branches.resume_merge_review(source).unwrap().is_none());
 }
@@ -173,9 +173,13 @@ fn a_newly_hidden_field_resumes_like_no_choice_in_either_world() {
             .save_merge_review_choices(&choices)
             .unwrap();
         let old = actor.branches().review(source).unwrap();
-        let gov = home.governance();
-        gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"reviewer"),
+            )
+        })
+        .unwrap();
         grant(
             &home,
             ("row", who),
@@ -269,7 +273,6 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
     let branches = actor.branches();
     let digest = choices.clone().refresh().unwrap().0.digest();
     branches.save_merge_review_choices(&choices).unwrap();
-    let gov = home.governance();
     for (target, ability) in [
         (GrantTarget::Entity(bolt.id()), Ability::Read),
         (GrantTarget::Branch(source), Ability::Read),
@@ -277,13 +280,15 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
         (GrantTarget::Branch(source), Ability::Enter),
         (GrantTarget::Branch(MAIN), Ability::Enter),
     ] {
-        let id = gov.grant_id(b"revoked");
-        gov.grant(&Grant::deny(
-            id,
-            actor.principal(),
-            Rights::of(&[ability]),
-            target,
-        ))
+        let id = worth_query_host::grant_named(b"revoked");
+        home.govern(|tx| {
+            tx.grant(&Grant::deny(
+                id,
+                actor.principal(),
+                Rights::of(&[ability]),
+                target,
+            ))
+        })
         .unwrap();
         let result = branches.resume_merge_review(source);
         if ability == Ability::Enter {
@@ -291,7 +296,7 @@ fn a_draft_requires_row_read_and_branch_access_on_both_sides() {
         } else {
             assert!(result.unwrap().is_none());
         }
-        gov.revoke(target, id).unwrap();
+        home.govern(|tx| tx.revoke(target, id)).unwrap();
         assert_eq!(
             branches
                 .resume_merge_review(source)
@@ -354,7 +359,7 @@ fn private_reviewers_never_change_the_merge_id_and_landing_clears_both_drafts() 
         let home = open_on(RamMedia::new(&disk), config());
         let actor = home.session(who).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), landed);
-        actor.history().undo(&actor.branch_head().unwrap()).unwrap();
+        actor.undo(&actor.branch_head().unwrap()).unwrap();
         assert_eq!(actor.pin().unwrap().commit(), before);
         for id in [who, other] {
             assert!(home

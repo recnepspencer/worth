@@ -6,7 +6,9 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, Seal,
     SecretField, WorthAction, WorthRelation, WorthSchema,
 };
-use worth_query_host::{CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider};
+use worth_query_host::{
+    CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider, SnapshotRead,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity = "vault.locker", disclosed_with = Vault)]

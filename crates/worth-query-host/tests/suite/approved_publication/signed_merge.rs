@@ -235,8 +235,13 @@ fn changed_scope_or_expired_proof_refuses_every_component() {
         match injection {
             0 => r.time.advance(Duration::from_micros(21)).map(drop).unwrap(),
             1 => {
-                let g = r.home.governance();
-                g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"reviewer@main"))
+                r.home
+                    .govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Branch(MAIN),
+                            worth_query_host::grant_named(b"reviewer@main"),
+                        )
+                    })
                     .unwrap();
             }
             _ => {
@@ -313,7 +318,7 @@ fn lost_reply_survives_newer_history_and_checkpoint() {
             .unwrap();
         assert_eq!(b.tag(MAIN, 7).unwrap(), Some(expected));
     }
-    r.home.storage().retire_keyed_runs(Duration::ZERO).unwrap();
+    r.home.retire_keyed_runs(Duration::ZERO).unwrap();
     assert_ne!(r.actor.pin().unwrap().commit(), original.commit);
     assert!(matches!(r.status(&p), Status::Published(found) if found==original));
     r.home.checkpoint().unwrap();

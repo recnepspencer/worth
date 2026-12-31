@@ -147,9 +147,10 @@ fn admits_link(field: &crate::FieldDecl, relation: &crate::RelationDecl) -> bool
 fn check_inputs(catalog: &Catalog<'_>) -> Result<(), Error> {
     let parts = catalog.parts;
     for producer in parts.producers {
-        for input in &producer.linked_inputs() {
+        let inputs = producer.inputs();
+        for input in &inputs.linked {
             let (out, field) = (input.relation(), input.field());
-            let mut single = out.single_target() && producer.read_set().contains(&out.from());
+            let mut single = out.single_target() && inputs.rows.contains(&out.from());
             for link in std::iter::once(out).chain(input.back()) {
                 let from = catalog.entity(producer.name(), link.from())?;
                 let to = catalog.entity(producer.name(), link.to())?;

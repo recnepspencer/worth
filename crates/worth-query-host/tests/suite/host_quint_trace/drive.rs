@@ -12,7 +12,7 @@ use std::time::Duration;
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
     Acted, Aggregate, DisclosureFingerprint, Folded, Grant, GrantTarget, Home, HomeConfig, Live,
-    ManualClock, Pace, PinnedSnapshot, RamDisk, RamMedia, Run, Session, MAIN,
+    ManualClock, Pace, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -64,10 +64,8 @@ fn config(clock: &Arc<ManualClock>) -> HomeConfig {
 }
 
 fn allow(home: &Home<Drive>, (who, label): (EntityId, &str), rights: &[Ability], on: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
-    governance
-        .grant(&Grant::allow(id, who, rights_on(on, rights), on))
+    let id = worth_query_host::grant_named(label.as_bytes());
+    home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(on, rights), on)))
         .unwrap();
 }
 
@@ -80,9 +78,8 @@ fn start() -> Script {
         .open()
         .unwrap()
         .0;
-    let governance = home.governance();
-    let [alice, bob, editor] =
-        [&b"alice"[..], b"bob", b"editor"].map(|name| governance.register_principal(name).unwrap());
+    let [alice, bob, editor] = [&b"alice"[..], b"bob", b"editor"]
+        .map(|name| home.govern(|tx| tx.set_principal(name, true)).unwrap().0);
     allow(
         &home,
         (editor, "editor rows"),
@@ -204,15 +201,14 @@ impl Script {
             "grant" => {
                 self.grants[usize::try_from(op.who).unwrap()] += 1;
                 let (who, id) = (self.principal(op.who), self.label(op.who));
-                let governance = self.open().home.governance();
-                let id = governance.grant_id(id.as_bytes());
+                let id = worth_query_host::grant_named(id.as_bytes());
                 let target = GrantTarget::Entity(self.cast.first.id());
                 let grant = Grant::allow(id, who, Rights::of(&[Ability::Read]), target);
                 let grant = match a {
                     -1 => grant,
                     off => grant.expiring_at(self.at(off)),
                 };
-                self.open().home.governance().grant(&grant).unwrap();
+                self.open().home.govern(|tx| tx.grant(&grant)).unwrap();
                 ("ok", 0, 0)
             }
             "revoke" => {
@@ -281,9 +277,11 @@ impl Script {
             _ => self.label(who),
         };
         let target = GrantTarget::Entity(self.cast.first.id());
-        let governance = self.open().home.governance();
-        let id = governance.grant_id(label.as_bytes());
-        governance.revoke(target, id)
+        let id = worth_query_host::grant_named(label.as_bytes());
+        self.open()
+            .home
+            .govern(|tx| tx.revoke(target, id))
+            .map(|_| ())
     }
 
     /// Row 0 through the memo: its size as Alice sees it, or -1.

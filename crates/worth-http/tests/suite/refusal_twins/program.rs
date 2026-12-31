@@ -233,9 +233,8 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let home = HomeId::from_bytes([8; 16]);
     let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]));
     let (home, _) = Home::<Twin>::open(RamMedia::new(&RamDisk::new()), config)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
-    let teller = g.register_principal(b"teller")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     let all = [Ability::Read, Ability::Write, Ability::ReadSensitive];
     let enter = [Ability::Enter, Ability::Commit, Ability::Read];
     for (label, who, rights, target) in [
@@ -250,8 +249,8 @@ pub fn world(sealed: Sealed) -> Test<World> {
             GrantTarget::Scope(SEALED),
         ),
     ] {
-        let id = g.grant_id(label.as_bytes());
-        g.grant(&Grant::allow(id, who, Rights::of(rights), target))?;
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
     }
     let keeper = home.session(teller)?;
     let (shown, other) = edit(&keeper, |d| {

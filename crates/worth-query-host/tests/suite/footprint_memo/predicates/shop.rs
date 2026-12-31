@@ -117,7 +117,7 @@ pub(super) fn watched(disk: &RamDisk, config: HomeConfig) -> (Home<Shop>, Watch)
     (home, watch)
 }
 
-fn region() -> IndexProbe {
+pub(super) fn region() -> IndexProbe {
     IndexProbe::overlapping(SpatialBox::new([0.; 3], [1., 1., 0.4]).unwrap()).unwrap()
 }
 

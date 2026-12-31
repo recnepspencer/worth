@@ -8,13 +8,16 @@ use worth_relational::{IndexQuery, Selector};
 use worth_value::Value;
 /// One physical lookup, followed for a spatial index by exact refinement.
 pub(crate) struct Predicate {
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) query: IndexQuery,
-    pub(crate) window: Option<Window>,
+    pub(super) aspect: SchemaAspectId,
+    pub(super) query: IndexQuery,
+    pub(super) window: Option<Window>,
 }
 
 impl Predicate {
-    pub(crate) fn new(
+    pub(crate) fn into_region(self) -> Option<(Vec<u8>, ([f64; 3], [f64; 3]))> {
+        self.window.map(|w| (w.key, w.area))
+    }
+    pub(super) fn new(
         index: &'static str,
         plan: IndexPlan,
         probe: &IndexProbe,
@@ -138,5 +141,20 @@ impl Predicate {
             partition: window.partition.map(|_| window.key.clone()),
             corners: Box::new((low.map(f64::to_bits), high.map(f64::to_bits))),
         })
+    }
+}
+
+impl Predicate {
+    pub(crate) fn aspect(&self) -> SchemaAspectId {
+        self.aspect
+    }
+    pub(crate) fn into_query(self) -> IndexQuery {
+        self.query
+    }
+    pub(crate) fn query(&self) -> &IndexQuery {
+        &self.query
+    }
+    pub(crate) fn window(&self) -> Option<&Window> {
+        self.window.as_ref()
     }
 }

@@ -17,7 +17,10 @@ use super::fixture::{config, principal, Cad, OWNER};
 /// The fixture's home, retaining one history line: a line still recorded
 /// counts against it, and retention truncates a recorded line it culls.
 fn retaining_one() -> HomeConfig {
-    config().recent_steps(1)
+    config().delivery(worth_query_host::DeliveryPolicy {
+        recent_steps: 1,
+        ..Default::default()
+    })
 }
 
 /// A fresh home on `disk`, and its owner.
@@ -100,21 +103,18 @@ fn a_clean_close_forgets_the_history_lines_and_bookmarks_of_what_it_discards() {
         let session = home.session(owner).unwrap();
         drafted(&session, "scratch");
         insert(&session, "second").unwrap();
-        session.history().bookmark("draft").unwrap();
-        session
-            .history()
-            .undo(&session.branch_head().unwrap())
-            .unwrap();
-        let lines = session.history().lines().unwrap();
-        assert_eq!(session.history().bookmarks().unwrap().len(), 1);
+        session.bookmark("draft").unwrap();
+        session.undo(&session.branch_head().unwrap()).unwrap();
+        let lines = session.lines().unwrap();
+        assert_eq!(session.bookmarks().unwrap().len(), 1);
         lines[0].line()
     };
     let home = closed_and_reopened(home, &disk);
     let session = home.session(owner).unwrap();
-    assert_eq!(session.history().lines().unwrap(), []);
-    assert_eq!(session.history().bookmarks().unwrap(), []);
-    session.history().bookmark("draft").unwrap();
-    let marks = session.history().bookmarks().unwrap();
+    assert_eq!(session.lines().unwrap(), []);
+    assert_eq!(session.bookmarks().unwrap(), []);
+    session.bookmark("draft").unwrap();
+    let marks = session.bookmarks().unwrap();
     assert_eq!(
         marks.iter().map(|mark| mark.name()).collect::<Vec<_>>(),
         ["draft"]
@@ -122,11 +122,8 @@ fn a_clean_close_forgets_the_history_lines_and_bookmarks_of_what_it_discards() {
     // A line of main's own now fills the retention; a discarded line was
     // never truncated, so it does not answer as one.
     insert(&session, "on main").unwrap();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
-    let probed = session.history().checkout_history(discarded);
+    session.undo(&session.branch_head().unwrap()).unwrap();
+    let probed = session.checkout_history(discarded);
     assert!(
         !matches!(probed, Ok(HistoryStep::TruncatedBoundary)),
         "{probed:?}"

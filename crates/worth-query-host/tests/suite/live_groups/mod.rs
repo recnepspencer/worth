@@ -24,7 +24,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Aggregate, CursorKey, Draft, Frame, GroupDelta, GroupFrame, Grouped, Home, HomeConfig,
-    Live, ManualClock, RamDisk, RamMedia, Run, Session,
+    Live, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};

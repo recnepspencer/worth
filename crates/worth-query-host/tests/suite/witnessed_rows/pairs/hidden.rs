@@ -69,10 +69,9 @@ fn transcript(supplied: bool) -> Vec<String> {
         told.push(watcher.told());
     }
     // The reader loses the one owner whose pairs it could see.
-    let governance = shop.home.governance();
-    let id = governance.grant_id(format!("reader in {}", OWNERS[0].get()).as_bytes());
+    let id = worth_query_host::grant_named(format!("reader in {}", OWNERS[0].get()).as_bytes());
     let target = GrantTarget::Scope(OWNERS[0]);
-    governance.revoke(target, id).unwrap();
+    shop.home.govern(|tx| tx.revoke(target, id)).unwrap();
     told.push(watcher.told());
     told
 }

@@ -4,7 +4,7 @@ mod linked_withdrawals;
 
 use super::handoffs::PinsParcel;
 use super::*;
-use worth_query_host::{ConflictKind, PinnedSnapshot};
+use worth_query_host::{ConflictKind, PinnedSnapshot, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "storage.case", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]

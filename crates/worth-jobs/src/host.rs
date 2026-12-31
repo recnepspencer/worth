@@ -277,28 +277,30 @@ impl<P: JobProgram> Inner<P> {
         mut change: impl FnMut(&mut GovernanceTx<'_, P>, &mut JobRun, Timestamp) -> Result<R, Error>,
     ) -> Result<R, Error> {
         let key = job.key()?;
-        self.home.govern(|d| {
-            let before = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
-            before.validate_state()?;
-            let mut run = before.clone();
-            let now = d.now()?;
-            let answer = change(d, &mut run, now)?;
-            if run.is_ended() && !before.is_ended() {
-                let id = if before.effect() == 0 {
-                    d.record_effect_id::<JobRun>(&key, before.ordinal())?
-                } else {
-                    before.effect()
-                };
-                d.release_effect_inputs(id)?;
-            }
-            if run.releases_uploads(&before) {
-                run.release_uploads(d)?;
-            }
-            if run != before {
-                d.put_record(run)?;
-            }
-            Ok(answer)
-        })
+        self.home
+            .govern(|d| {
+                let before = d.record::<JobRun>(&key)?.ok_or(Error::UnknownJob)?;
+                before.validate_state()?;
+                let mut run = before.clone();
+                let now = d.now()?;
+                let answer = change(d, &mut run, now)?;
+                if run.is_ended() && !before.is_ended() {
+                    let id = if before.effect() == 0 {
+                        d.record_effect_id::<JobRun>(&key, before.ordinal())?
+                    } else {
+                        before.effect()
+                    };
+                    d.release_effect_inputs(id)?;
+                }
+                if run.releases_uploads(&before) {
+                    run.release_uploads(d)?;
+                }
+                if run != before {
+                    d.put_record(run)?;
+                }
+                Ok(answer)
+            })
+            .map(|(answer, _)| answer)
     }
 
     /// Ends job `job` refused, if `attempt` still holds its live lease:

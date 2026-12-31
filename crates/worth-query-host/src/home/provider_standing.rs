@@ -133,7 +133,7 @@ impl StandingBinding {
         let Some(core) = self.0.upgrade() else {
             return Ok(false);
         };
-        let schema = &core.lowered.schema;
+        let schema = core.lowered.schema();
         let standings: Vec<_> = (standings.into_iter())
             .map(|(key, active)| (schema.principal_named(key), active))
             .collect();

@@ -1,4 +1,5 @@
 use super::{lexicon, QueryPlan, Word, WorthQuery, RANKS, TEXTS};
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthQuery)]
 #[worth(query = "lex.ranks", from = Word, public, require_index, select(rank))]

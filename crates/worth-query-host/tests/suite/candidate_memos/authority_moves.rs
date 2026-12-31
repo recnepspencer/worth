@@ -85,7 +85,10 @@ fn library() -> Library {
         Ok(reads.neighbors::<Cites>(*paper, 8)?.len() as u64)
     });
     let home = home.open().unwrap().0;
-    let editor = home.governance().register_principal(b"editor").unwrap();
+    let editor = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     grant(&home, ("rows", editor), EDITOR, GrantTarget::Scope(SCOPE));
     grant(&home, ("main", editor), EDITOR, GrantTarget::Branch(MAIN));
     let editor = home.session(editor).unwrap();
@@ -102,7 +105,10 @@ fn library() -> Library {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let reader = home.governance().register_principal(b"reader").unwrap();
+    let reader = home
+        .govern(|tx| tx.set_principal(b"reader", true))
+        .unwrap()
+        .0;
     let open = GrantTarget::Entity(shelves.0.id());
     grant(&home, ("open shelf", reader), &[Ability::Read], open);
     let main = GrantTarget::Branch(MAIN);
@@ -171,7 +177,10 @@ fn a_merge_that_hides_a_neighbor_through_another_edge_recounts_it() {
 fn a_row_refiled_during_a_previewed_action_withholds_what_only_a_memo_read() {
     let (runs, home) = counted_drive();
     let (home, editor, _, (first, second, doc)) = drive_in(home);
-    let who = home.governance().register_principal(b"filer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"filer", true))
+        .unwrap()
+        .0;
     let rows = GrantTarget::Scope(SCOPE);
     grant(&home, ("filer rows", who), &[Ability::Write], rows);
     let main = GrantTarget::Branch(MAIN);

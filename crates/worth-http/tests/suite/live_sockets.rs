@@ -16,7 +16,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Pace, RamDisk,
-    RamMedia, Run, Session, MAIN,
+    RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -75,9 +75,8 @@ fn shelf(count: i64) -> Test<World> {
     let key = CursorKey::new([3; 32]);
     let config = HomeConfig::new(HomeId::from_bytes([9; 16]), clock, key);
     let home = Home::<Shelf>::open(RamMedia::new(&RamDisk::new()), config)?.0;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
-    let teller = g.register_principal(b"teller")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     let branch = Rights::of(&[Ability::Enter, Ability::Commit]);
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
     let grants = [
@@ -87,8 +86,8 @@ fn shelf(count: i64) -> Test<World> {
     ];
     for (at, (target, rights)) in grants.into_iter().enumerate() {
         for (name, who) in [("clerk", clerk), ("teller", teller)] {
-            let id = g.grant_id(format!("{name}{at}").as_bytes());
-            g.grant(&Grant::allow(id, who, rights, target))?;
+            let id = worth_query_host::grant_named(format!("{name}{at}").as_bytes());
+            home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))?;
         }
     }
     let editor = home.session(teller)?;
@@ -246,10 +245,16 @@ fn a_visible_move_preserves_the_socket_order_through_the_next_patch() -> Test {
 fn a_visible_move_under_inherited_rights_closes_the_socket_for_a_fresh_page() -> Test {
     use super::bank::{create, open, step, ws, Account, Board, Update};
     let w = open()?;
-    let g = w.home.governance();
     let read = Rights::of(&[Ability::Read]);
     let at = GrantTarget::Scope(HIDDEN);
-    g.grant(&Grant::allow(g.grant_id(b"second"), w.clerk, read, at))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"second"),
+            w.clerk,
+            read,
+            at,
+        ))
+    })?;
     let editor = w.home.session(w.teller)?;
     let second = create(&editor, MAIN_SCOPE, 60)?;
     let first = std::cmp::min_by_key(second, w.account, |row| row.id());

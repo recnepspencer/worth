@@ -1,10 +1,17 @@
 //! Reader custody after the final branch is gone.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop() {
     let disk = RamDisk::new();
-    let home = open_on(RamMedia::new(&disk), config().recent_steps(1));
+    let home = open_on(
+        RamMedia::new(&disk),
+        config().delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: 1,
+            ..Default::default()
+        }),
+    );
     let who = principal(&home, "owner", OWNER);
     let owner = home.session(who).unwrap();
     let original = [vec![1; CHUNK], vec![2; CHUNK]].concat();
@@ -16,18 +23,24 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     let branch = owner.branches().create("work").unwrap();
     // Keep the two versions only on their named branches. Truncate the
     // automatic redo line by undoing an unrelated new step.
-    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
-    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.undo(&owner.branch_head().unwrap()).unwrap();
+    owner.undo(&owner.branch_head().unwrap()).unwrap();
     owner
         .act::<Edit, _>(Run::Fresh, who, None, |d| d.insert(empty()))
         .unwrap()
         .executed()
         .unwrap();
-    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.undo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
     drop((owner, home));
     disk.crash();
-    let home = open_on(RamMedia::new(&disk), config().recent_steps(1));
+    let home = open_on(
+        RamMedia::new(&disk),
+        config().delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: 1,
+            ..Default::default()
+        }),
+    );
     let owner = home.session(who).unwrap();
     owner.branches().switch(branch).unwrap();
     assert_eq!(read_all(&owner, vault), b"new");
@@ -41,11 +54,11 @@ fn readers_and_snapshots_outlive_the_last_branch_and_release_its_chunks_on_drop(
     ));
     drop(snapshot);
     assert_eq!(sweep(&home).objects_removed, 1);
-    let mut reader = owner.blobs().open(vault, Vault::DRAWING).unwrap().unwrap();
+    let mut reader = owner.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
     let selected = owner.pin().unwrap();
     let mut prefix = [0; 32];
     reader.read_exact(&mut prefix).unwrap();
-    owner.blobs().writer().unwrap().abort().unwrap();
+    owner.blob_writer().unwrap().abort().unwrap();
     let second = selected.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
     drop(selected);
     owner.branches().switch(MAIN).unwrap();

@@ -8,7 +8,9 @@ use std::io::Write;
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
-use worth_query_host::{CancellationSource, CursorKey, ExecutionRequestPolicy, HomeConfig};
+use worth_query_host::{
+    CancellationSource, CursorKey, ExecutionRequestPolicy, HomeConfig, SnapshotRead,
+};
 
 #[derive(Default)]
 struct Overlap {
@@ -109,10 +111,11 @@ fn default_homes_overlap_independent_producers_and_match_serial_bytes() {
     let default = settle(HomeConfig::new(HOME, clock(), cursor.clone()), host);
     assert_eq!(default.0, serial.0);
     assert!(default.1 == serial.1);
-    // The presets use system timestamps, so compare the actual output bytes.
     for preset in [
-        HomeConfig::desktop_default(HOME, cursor.clone()),
-        HomeConfig::server_default(HOME, cursor),
+        HomeConfig::new(HOME, clock(), cursor.clone())
+            .execution(worth_query_host::ExecutionProfile::desktop()),
+        HomeConfig::new(HOME, clock(), cursor)
+            .execution(worth_query_host::ExecutionProfile::server()),
     ] {
         assert_eq!(settle(preset, host).0, serial.0);
     }

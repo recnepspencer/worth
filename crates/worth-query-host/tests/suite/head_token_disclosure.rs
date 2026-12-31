@@ -5,7 +5,7 @@
 //! able to enter the branch; one that cannot enter gets no token at all.
 
 use worth_query_decl::{Ability, EntityId};
-use worth_query_host::{Acted, GrantTarget, RefusalKind, Run, Session};
+use worth_query_host::{Acted, GrantTarget, RefusalKind, Run, Session, SnapshotRead};
 
 use super::fixture::{
     editor_home, grant, part, principal, Cad, Edit, PartsByName, EDITED_ELSEWHERE, VIEWER,
@@ -46,7 +46,10 @@ fn an_unshared_commit_moves_the_head_token_and_no_disclosed_row() {
 #[test]
 fn a_principal_that_cannot_enter_the_branch_gets_no_head_token() {
     let (home, _) = editor_home();
-    let outsider = home.governance().register_principal(b"outsider").unwrap();
+    let outsider = home
+        .govern(|tx| tx.set_principal(b"outsider", true))
+        .unwrap()
+        .0;
     let scope = GrantTarget::Scope(super::fixture::SCOPE);
     grant(&home, ("outsider rows", outsider), &[Ability::Read], scope);
     let outsider = home.session(outsider).unwrap();
@@ -109,7 +112,7 @@ fn undo_at_a_silently_moved_head_refuses_until_the_display_renews() {
     assert_ne!(*shown.position(), moved);
     assert!(matches!(display.poll().unwrap(), DisplayFrame::Quiet));
     assert!(matches!(
-        writer.history().undo(shown.position()),
+        writer.undo(shown.position()),
         Err(Error::HeadMoved { .. })
     ));
     assert_eq!(editor.branch_head().unwrap(), moved);

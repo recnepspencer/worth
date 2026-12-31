@@ -12,7 +12,7 @@ use worth_query_decl::{
 /// parent nor a principal's own row.
 fn free_standing<E: WorthEntity>(core: &Core) -> Result<&EntityLayout, Error> {
     let layout = core.lowered.layout(E::ENTITY.table())?;
-    if layout.owner.is_some() {
+    if layout.owner().is_some() {
         return Err(Error::unsupported(
             E::ROW_NAME,
             "an owned row is inserted with insert_owned under its parent",
@@ -157,12 +157,12 @@ impl crate::write::EditStageCore<'_> {
     ) -> Result<EntityRef<E>, Error> {
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let owner = layout.owner.ok_or(Error::unsupported(
+        let owner = layout.owner().ok_or(Error::unsupported(
             E::ROW_NAME,
             "the entity declares no owner",
         ))?;
         let entity = self.create(layout, row.into_slots()?, Some(parent.id()))?;
-        self.tx.relate(owner.relation, parent.id(), entity)?;
+        self.tx.relate(owner.relation(), parent.id(), entity)?;
         Ok(EntityRef::new(entity)?)
     }
 

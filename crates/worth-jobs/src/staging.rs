@@ -112,8 +112,7 @@ impl<P: WorthProgram> Intakes<P> {
         on_land: OnLand<P>,
         on_reject: OnReject<P>,
     ) -> Result<Self, Error> {
-        let g = home.governance();
-        let steward = g.register_principal(STEWARD)?;
+        let steward = home.govern(|tx| tx.set_principal(STEWARD, true))?.0;
         Ok(Self {
             home,
             steward,
@@ -196,15 +195,16 @@ impl<P: WorthProgram> Intakes<P> {
     ) -> Result<Intake, Error> {
         // Provision only the dispatch origin. The normal fork still checks
         // that branch's protection and the steward's effective rights.
-        let g = self.home.governance();
         let rights = Rights::of(&[Ability::Enter, Ability::Read, Ability::Fork]);
         let target = GrantTarget::Branch(origin);
-        g.grant(&Grant::allow(
-            g.grant_id(STEWARD),
-            self.steward,
-            rights,
-            target,
-        ))?;
+        self.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(STEWARD),
+                self.steward,
+                rights,
+                target,
+            ))
+        })?;
         let steward = self.session()?;
         steward.branches().switch(origin)?;
         let branch = match steward.branches().lookup(&name) {
@@ -240,9 +240,10 @@ impl<P: WorthProgram> Intakes<P> {
     }
 
     fn grant_ids(&self, name: &str) -> (EntityId, EntityId) {
-        let g = self.home.governance();
-        let agent = g.grant_id(format!("worth.jobs.intake.agent\0{name}").as_bytes());
-        let steward = g.grant_id(format!("worth.jobs.intake.steward\0{name}").as_bytes());
+        let agent =
+            worth_query_host::grant_named(format!("worth.jobs.intake.agent\0{name}").as_bytes());
+        let steward =
+            worth_query_host::grant_named(format!("worth.jobs.intake.steward\0{name}").as_bytes());
         (agent, steward)
     }
 
@@ -292,8 +293,8 @@ impl<P: WorthProgram> Intakes<P> {
             Ok(true)
         });
         match revoked {
-            Ok(false) => Ok(()),
-            Ok(true) => match self.session()?.branches().delete(name) {
+            Ok((false, _)) => Ok(()),
+            Ok((true, _)) => match self.session()?.branches().delete(name) {
                 Ok(()) | Err(HomeError::BranchName { exists: false }) => Ok(()),
                 Err(error) => Err(error.into()),
             },
@@ -355,7 +356,7 @@ impl<P: WorthProgram> Intakes<P> {
     pub(crate) fn seal(&self, (name, branch): (&str, BranchId)) -> Result<(), Error> {
         let (grant, _) = self.grant_ids(name);
         let target = GrantTarget::Branch(branch);
-        match self.home.governance().revoke(target, grant) {
+        match self.home.govern(|tx| tx.revoke(target, grant)).map(|_| ()) {
             Ok(()) => Ok(()),
             Err(error) => self.unless_gone(name, error.into()),
         }

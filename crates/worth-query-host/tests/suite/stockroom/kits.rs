@@ -392,7 +392,7 @@ fn backup_inspection_and_isolated_restore_preserve_129_released_tags() {
                 Reduced::Complete(Grams(7))
             );
         }
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let verified = archive.verify(receipt.id, limits).unwrap();
         assert_eq!(verified.inspect(&release, limits).unwrap().cut, receipt.cut);
         let later = clock();

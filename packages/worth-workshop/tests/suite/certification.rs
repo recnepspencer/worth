@@ -118,15 +118,16 @@ impl AdmissionPluginBench for Bench {
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {
-        let g = home.governance();
-        let clerk = g.register_principal(b"clerk")?;
+        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let rights = Rights::of(&[Ability::Enter, Ability::Commit]);
-        g.grant(&Grant::allow(
-            g.grant_id(b"clerk@main"),
-            clerk,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"clerk@main"),
+                clerk,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let shipped = home
             .session(clerk)?
             .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
@@ -250,31 +251,35 @@ pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::
 
 pub(super) fn reviewers(home: &Home<Relay>) -> Test<(Session<Relay>, Session<Relay>)> {
     let g = home.governance();
-    let buyer = g.register_principal(b"buyer")?;
-    let lead = g.register_principal(b"lead")?;
+    let buyer = home.govern(|tx| tx.set_principal(b"buyer", true))?.0;
+    let lead = home.govern(|tx| tx.set_principal(b"lead", true))?.0;
     for (name, who, ability) in [
         ("buyer", buyer, Ability::Approve),
         ("lead", lead, Ability::Merge),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(name.as_bytes()),
-            who,
-            Rights::of(&[
-                Ability::Read,
-                Ability::Enter,
-                Ability::Commit,
-                Ability::Write,
-                Ability::Delete,
-                ability,
-            ]),
-            GrantTarget::Branch(MAIN),
-        ))?;
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-orders").as_bytes()),
-            who,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(order_scope()),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name.as_bytes()),
+                who,
+                Rights::of(&[
+                    Ability::Read,
+                    Ability::Enter,
+                    Ability::Commit,
+                    Ability::Write,
+                    Ability::Delete,
+                    ability,
+                ]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-orders").as_bytes()),
+                who,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(order_scope()),
+            ))
+        })?;
     }
     g.protect(MAIN, g.protection(MAIN)?.require_distinct_approver())?;
     let buyer = home.session(buyer)?;

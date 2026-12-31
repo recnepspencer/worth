@@ -16,7 +16,7 @@ use worth_relational::{
 
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, TypeFingerprint};
 
-use crate::home::{Core, Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
+use crate::home::{Home, HomeWorker, RunningHomeWorker, ScheduleRegistry};
 use crate::{Draft, Error};
 
 impl<P, A> Draft<'_, P, A> {
@@ -291,20 +291,7 @@ impl<P: worth_query_decl::WorthProgram> HomeWorkerBuilder<'static, P> {
     }
 }
 
-/// The home effect ledger.
-pub struct HomeEffectLedger<'h> {
-    core: &'h Core,
-}
-
 impl<P: worth_query_decl::WorthProgram> Home<P> {
-    /// The home effect ledger, for the home's trusted effect driver.
-    #[inline]
-    pub fn effects(&self) -> HomeEffectLedger<'_> {
-        HomeEffectLedger { core: &self.core }
-    }
-}
-
-impl HomeEffectLedger<'_> {
     /// Sends pending effects under durable claims and reconciles uncertain
     /// and orphaned claims by key, at most `limit` total per pass.
     pub fn drive_effects(
@@ -329,7 +316,7 @@ impl HomeEffectLedger<'_> {
     }
 
     /// Earliest authority-clock deadline across enabled lanes.
-    pub fn next_due(&self) -> Result<Option<worth_query_decl::Timestamp>, Error> {
+    pub fn next_effect_due(&self) -> Result<Option<worth_query_decl::Timestamp>, Error> {
         self.core.require_open()?;
         Ok(self.core.rel.next_due()?)
     }
@@ -350,7 +337,7 @@ impl HomeEffectLedger<'_> {
 
     /// Authenticate the provider reply before submitting the pin
     /// captured from Dispatch or Probe before I/O.
-    pub fn report(
+    pub fn report_effect(
         &self,
         pin: EffectPin,
         outcome: ReconcileOutcome,

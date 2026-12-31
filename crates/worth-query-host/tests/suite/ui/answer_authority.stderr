@@ -152,7 +152,7 @@ error[E0004]: non-exhaustive patterns: `Standing::Open`, `Standing::Retired(_)` 
    |           ^ patterns `Standing::Open`, `Standing::Retired(_)` and `Standing::Expired { .. }` not covered
    |
 note: `Standing<'_, Appraisal>` defined here
-  --> src/read/memo/answer.rs
+  --> src/read/../memo/answers/answer.rs
    |
    | pub enum Standing<'v, A: WorthAnswer> {
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

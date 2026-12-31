@@ -4,6 +4,7 @@
 //! made since.
 
 use super::{edit, fork, found, insert, is_unique_refusal, on, slate, slot, stabbed, text, Slot};
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn reverting_a_commit_restores_its_projections_beside_later_edits() {

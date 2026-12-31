@@ -7,7 +7,7 @@ use worth_query_decl::{
     ProgramParts, ProgramScope, RebacPolicy, WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CursorKey, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Run,
+    Acted, CursorKey, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use super::{
@@ -418,13 +418,13 @@ fn permuted_declarations_reopen_the_same_directory_and_read_both_indexes() {
         let (home, created) = scheduled(created).open().unwrap();
         let (who, row) = seed_calendar(&home);
         home.checkpoint().unwrap();
-        let original = layout_digest(path, home.storage(), 1);
+        let original = layout_digest(path, &home, 1);
         drop(home);
 
         let reordered = Home::<Reordered>::directory(path, ExistingOnly, config());
         let (home, report) = scheduled(reordered).open().unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 2), original);
+        assert_eq!(layout_digest(path, &home, 2), original);
         assert_eq!(report.epoch, created.epoch + 1);
         let pin = home.session(who).unwrap().pin().unwrap();
         let spans = pin

@@ -71,7 +71,7 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
 ```rust
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, Disclosed};
 use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema};
-use worth_query_host::{Error, Pace, Run, Session};
+use worth_query_host::{Error, Pace, Run, Session, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "pm.project")]

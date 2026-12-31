@@ -2,6 +2,7 @@
 //! its fields, are no more told to a writer who may not see it than the row is.
 use super::*;
 use worth_query_host::DerivedReport;
+use worth_query_host::SnapshotRead;
 
 /// What the writer is told of changing one inspector and adding another, and
 /// how many assignments the author then finds in the hidden review.

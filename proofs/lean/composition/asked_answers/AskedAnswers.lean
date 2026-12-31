@@ -3,8 +3,8 @@ System guarantee: reopened_release_refines connects ordered settlement to
 layout admission, child-before-parent publication and release at strict expiry.
 Modeled Rust paths: crates/worth-query-host/src/memo/stored.rs::decode
 checks generation before reading the payload. The engine in
-crates/worth-query-host/src/read/memo/engine.rs rebuilds obligations;
-crates/worth-query-host/src/read/memo/persisted.rs::Slot::save writes a batch.
+crates/worth-query-host/src/memo/answers/engine.rs rebuilds obligations;
+crates/worth-query-host/src/memo/answers/persisted.rs::Slot::save writes a batch.
 Assumptions: the durable medium atomically writes a batch, the generation
 binds the installed types, and ChildCutoff.Clean holds on the same pin.
 The parent, generation, grant and deadline mutants break these seams.
@@ -12,8 +12,8 @@ fold_settle_eq_cold composes RelationFold.fold_incremental_eq_cold with
 ChildCutoff.settle_eq_cold for a parent asking one folded root. The graph is
 the disclosed DAG, the summary a lawful monoid, and the direct inputs of a
 reused parent still agree. The root mutant substitutes a stale fold.
-Modeled Rust paths: crates/worth-query-host/src/read/memo/fold.rs::answer_root
-and crates/worth-query-host/src/read/memo/engine/validate.rs::Engine::validate.
+Modeled Rust paths: crates/worth-query-host/src/memo/answers/fold.rs::answer_root
+and crates/worth-query-host/src/memo/answers/engine/validate.rs::Engine::validate.
 Rust witnesses: crates/worth-query-host/tests/suite/stockroom/costing.rs::a_folded_question_matches_the_cold_diamond
 operator_answer_survives_reopen checks a recipe over any ordered mix of
 reduced, folded and component answers. crates/worth-ptree/src/summary.rs

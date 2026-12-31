@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::{
-    Error, HomeBuilder, IsolatedHome, LaterAuthority, PrefixReport, RestoreReport, VerifiedPrefix,
+    Error, HomeBuilder, IsolatedHome, LaterAuthority, PrefixReport, RestoreReport, SnapshotRead,
+    VerifiedPrefix,
 };
 
 use super::super::program::{Account, Bank};

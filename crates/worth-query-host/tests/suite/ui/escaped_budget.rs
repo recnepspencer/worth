@@ -37,7 +37,7 @@ pub fn escape(
         },
     )?;
     if let Some(unbounded) = escaped {
-        let _config = config.max_job_budget(unbounded);
+        let _config = config.execution(worth_query_host::ExecutionProfile { managed_jobs: unbounded, ..Default::default() });
         let _job = session.compute_job(unbounded, worth_query_host::CancellationSource::new().token())?;
     }
     Ok(())

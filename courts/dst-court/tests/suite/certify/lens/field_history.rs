@@ -1,4 +1,5 @@
 use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
 /// Observations of two histories differing in an inaccessible commit,
 /// a withheld write and the identity of a hidden source branch.
@@ -113,8 +114,12 @@ fn field_history_and_snapshot_diffs_hide_undisclosed_changes() -> Result<(), Err
                 .and_then(|m| m.source_branch),
             Some(source)
         );
-        let governance = home.governance();
-        governance.revoke(GrantTarget::Branch(source), governance.grant_id(b"source"))?;
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Branch(source),
+                worth_query_host::grant_named(b"source"),
+            )
+        })?;
         assert_eq!(pin.why_merged(row, Item::AMOUNT)?, Some(merge));
         Ok((
             values,

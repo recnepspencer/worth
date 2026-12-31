@@ -175,10 +175,10 @@ impl World {
         let reader = self.ids.reader;
         match self.denied.take() {
             Some(n) => {
-                let governance = self.home().governance();
-                let id = governance.grant_id(format!("reader denied {n}").as_bytes());
-                governance
-                    .revoke(GrantTarget::Scope(OPEN), id)
+                let id = worth_query_host::grant_named(format!("reader denied {n}").as_bytes());
+                self.home()
+                    .govern(|tx| tx.revoke(GrantTarget::Scope(OPEN), id))
+                    .map(|_| ())
                     .expect("lifts the denial");
                 format!("lift denial {n}")
             }

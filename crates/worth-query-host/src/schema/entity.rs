@@ -30,46 +30,46 @@ use worth_id::name_id;
 /// unique constraint guards.
 #[derive(Clone, Debug)]
 pub(crate) struct UniqueKey {
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) key: Projection,
+    pub(super) aspect: SchemaAspectId,
+    pub(super) key: Projection,
 }
 
 /// An owned row's parent: an owning edge parent → child, and the parent
 /// recorded on the child so invariants can name it from the key alone.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Owner {
-    pub(crate) relation: u32,
-    pub(crate) aspect: SchemaAspectId,
+    pub(super) relation: u32,
+    pub(super) aspect: SchemaAspectId,
 }
 
 /// One declared field's aspect, and how its value is laid into it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FieldSlot {
-    pub(crate) aspect: SchemaAspectId,
+    pub(super) aspect: SchemaAspectId,
     /// An additive set's members codec: the cell holds one value per member.
-    pub(crate) members: Option<SetMembers>,
+    pub(super) members: Option<SetMembers>,
 }
 
 /// The aspects one entity's rows are stored in.
 #[derive(Clone, Debug)]
 pub(crate) struct EntityLayout {
-    pub(crate) name: &'static str,
-    pub(crate) table: TableId,
-    pub(crate) fields: &'static [FieldDecl],
+    pub(super) name: &'static str,
+    pub(super) table: TableId,
+    pub(super) fields: &'static [FieldDecl],
     /// Each declared field's aspect, by field.
-    pub(crate) slots: Vec<FieldSlot>,
+    pub(super) slots: Vec<FieldSlot>,
     /// The field of each field aspect.
     registry: BTreeMap<SchemaAspectId, FieldId>,
-    pub(crate) uniques: Vec<UniqueKey>,
-    pub(crate) owner: Option<Owner>,
+    pub(super) uniques: Vec<UniqueKey>,
+    pub(super) owner: Option<Owner>,
     /// An identified edge's endpoints aspect, `[from, to]`.
-    pub(crate) endpoints: Option<SchemaAspectId>,
+    pub(super) endpoints: Option<SchemaAspectId>,
     /// Where the rows stand in a co-disclosure class, if in one.
-    pub(crate) class: Option<super::ClassSide>,
+    pub(super) class: Option<super::ClassSide>,
     /// Each formula field's evaluated-value aspect, by field.
-    pub(crate) evaluated: BTreeMap<usize, SchemaAspectId>,
+    pub(super) evaluated: BTreeMap<usize, SchemaAspectId>,
     /// Each derived field's admitted formula, by field.
-    pub(crate) derivations: BTreeMap<usize, Formula>,
+    pub(super) derivations: BTreeMap<usize, Formula>,
 }
 
 /// The aspect declaration of one field: its disclosure policy and its law.

@@ -13,7 +13,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ChangeKind, CursorKey, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
+    ManualClock, Media, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::desk_world::Test;
@@ -130,8 +130,7 @@ fn config() -> HomeConfig {
 /// The foreman's session: the same key and grant labels name the same
 /// principal and grants again on every reopen.
 fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
-    let governance = home.governance();
-    let who = governance.register_principal(b"foreman")?;
+    let who = home.govern(|tx| tx.set_principal(b"foreman", true))?.0;
     let rows = [Ability::Read, Ability::Write];
     let branch = [
         Ability::Read,
@@ -149,8 +148,8 @@ fn foreman<P: WorthProgram>(home: &Home<P>) -> Test<Session<P>> {
         ),
         ("main", Rights::of(&branch), GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance.grant(&Grant::allow(id, who, rights, target))?;
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))?;
     }
     Ok(home.session(who)?)
 }

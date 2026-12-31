@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{Counter, EntityId, EntityRef, WorthQuery};
-use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session};
+use worth_query_host::{Frame, GroupDelta, Live, Pace, RowDelta, Session, SnapshotRead};
 
 use super::super::fixture::{text, SCOPE};
 use super::{

@@ -47,3 +47,5 @@ fn forged(snapshot: &PinnedSnapshot<Board>, id: EntityRef<Note>) {
 }
 
 fn main() {}
+
+use worth_query_host::SnapshotRead;

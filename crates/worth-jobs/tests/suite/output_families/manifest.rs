@@ -6,6 +6,7 @@ use super::{
 use crate::suite::formal_vectors::lean_vector;
 use worth_query_decl::Derivation;
 use worth_query_host::Domain;
+use worth_query_host::SnapshotRead;
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/AdmissionSoundness/AnswerFamily.lean");
 

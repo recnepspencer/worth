@@ -97,7 +97,7 @@ fn replay_keyed(name: &str, door: Door) -> Vec<Seen> {
             let now = n[0] as i64 + RETENTION.as_micros() as i64;
             let ahead = now - home.clock().unwrap().unix_micros();
             clock.advance(Duration::from_micros(ahead as u64)).unwrap();
-            home.storage().retire_keyed_runs(RETENTION).unwrap();
+            home.retire_keyed_runs(RETENTION).unwrap();
             seen.push(Seen::Recorded);
             continue;
         }

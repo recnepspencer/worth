@@ -365,9 +365,10 @@ pub fn home() -> Home<Bank> {
 
 /// Registers `name` holding `rights` on every partition and on `main`.
 pub fn member(home: &Home<Bank>, name: &str, rights: &[Ability]) -> Session<Bank> {
-    let who: EntityId = (home.governance())
-        .register_principal(name.as_bytes())
-        .unwrap();
+    let who: EntityId = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     for scope in [NORTH, SOUTH, HUB] {
         let label = format!("{name}@{}", scope.get());
         grant(home, (&label, who), rights, GrantTarget::Scope(scope));

@@ -2,7 +2,7 @@
 //! owner or writer never becomes a parent, nor changes the refusal.
 use super::*;
 use worth_query_decl::Rights;
-use worth_query_host::{Grant, GrantTarget};
+use worth_query_host::{Grant, GrantTarget, SnapshotRead};
 
 pub(super) const MISSING: &str = "missing prior key";
 const SIDES: &str = "split requires distinct sides";
@@ -100,14 +100,16 @@ pub(super) fn clerks<const N: usize>(
     plans: [&str; N],
 ) -> [Option<String>; N] {
     let clerk = principal(&w.home, "clerk", OWNER);
-    let gov = w.home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"other"),
-        clerk,
-        Rights::of(VIEWER),
-        GrantTarget::Entity(other.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"other"),
+                clerk,
+                Rights::of(VIEWER),
+                GrantTarget::Entity(other.id()),
+            ))
+        })
+        .unwrap();
     let s = w.home.session(clerk).unwrap();
     assert!(!s.pin().unwrap().exists(other).unwrap());
     let mut held: Vec<_> = parcels(&s).into_values().collect();

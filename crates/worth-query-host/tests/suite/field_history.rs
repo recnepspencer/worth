@@ -4,7 +4,7 @@ use crate::suite::fixture::cad;
 use worth_query_decl::PurposeId;
 use worth_query_host::{
     Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia, Run, RunKey,
-    MAIN,
+    SnapshotRead, MAIN,
 };
 
 use super::fixture::{
@@ -100,7 +100,10 @@ fn snapshot_diff_requires_one_home_principal_and_purpose() {
         .open()
         .unwrap()
         .0;
-    let who = foreign.governance().register_principal(b"editor").unwrap();
+    let who = foreign
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     grant(&foreign, ("branch", who), EDITOR, GrantTarget::Branch(MAIN));
     let elsewhere = foreign.session(who).unwrap();
     for session in [other, audit, elsewhere] {

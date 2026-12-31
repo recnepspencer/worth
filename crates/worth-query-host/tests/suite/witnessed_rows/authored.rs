@@ -6,7 +6,7 @@ use crate::suite::fixture::Ordinal;
 use crate::suite::fixture::{Drawing, Held, Seen, EDITOR, OWNER, VIEWER};
 use std::io::Read;
 use worth_query_decl::{BlobField, WorthQuery};
-use worth_query_host::{Pace, RowChange};
+use worth_query_host::{Pace, RowChange, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "yard.chunk", witnessed)]
@@ -41,7 +41,7 @@ fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Sessio
 }
 
 fn publish(w: &World, writer: &Session<Yard>, gap: u64) -> Result<EntityRef<Chunk>, Error> {
-    let mut upload = writer.blobs().writer()?;
+    let mut upload = writer.blob_writer()?;
     upload.push(&gap.to_le_bytes())?;
     let ticket = upload.commit()?;
     let [case, supplier, _] = w.parts;
@@ -210,8 +210,8 @@ fn protected_merge_approval_requires_all_contributors_and_ordinary_changes() {
     for scope in OWNERS {
         let target = GrantTarget::Scope(scope);
         let label = format!("reader in {}", scope.get());
-        governance
-            .revoke(target, governance.grant_id(label.as_bytes()))
+        w.home
+            .govern(|tx| tx.revoke(target, worth_query_host::grant_named(label.as_bytes())))
             .unwrap();
         let review = branches.review(source).unwrap();
         assert_eq!(

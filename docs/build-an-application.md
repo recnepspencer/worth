@@ -90,7 +90,7 @@ pub struct Task {
 | plain field | `T` | anyone who may read the row |
 | `#[worth(sensitive)]` | `Disclosed<T>` | holders of `Ability::ReadSensitive` |
 | `#[worth(capability = MyAbility::Variant)]` | `Disclosed<T>` | holders of that domain ability on the row; `ReadSensitive` alone does not reveal it |
-| `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.secrets().reveal`) |
+| `SecretField<T>` / `Option<SecretField<T>>` | `Sealed<T>` | sealed in an envelope; revealed only through key custody (`session.reveal`) |
 
 Domain abilities are a plain fieldless `#[derive(WorthAbilities)]` enum
 listed in the program's `abilities: [..]`:
@@ -142,11 +142,11 @@ The declarations below all come from the crate test suites.
 | `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
 | `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
-| `WorthSchema` principal entity | the program's principals are rows of this table: `register_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
+| `WorthSchema` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
 | `WorthSchema` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
 | `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
-| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set_formula`, read with `pin.evaluated` |
+| `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set(id, field, FormulaField::new(source))`, read with `pin.evaluated` |
 
 **Derived and formula fields.** A derived field's expression and a
 formula's source read required scalar fields of the row by name and, for
@@ -836,7 +836,7 @@ other crate can name `Whole` or say that `Store` fronts another program.
 ```rust
 use std::sync::Arc;
 use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
-use worth_query_host::{CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, MAIN};
+use worth_query_host::{grant_named, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN};
 
 let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
 let config = HomeConfig::new(HomeId::from_bytes([7; 16]), clock, CursorKey::new([7; 32]));
@@ -844,22 +844,21 @@ let (home, _report) = Home::<Planner>::builder(RamMedia::new(&RamDisk::new()), c
     .recipe::<TaskCount>(count_tasks)
     .open()?;
 
-let governance = home.governance();
-let ada = governance.register_principal(b"ada")?;
+let (ada, _) = home.govern(|tx| tx.set_principal(b"ada", true))?;
 // Rights on rows: granted on a disclosure scope (or a single entity).
 let data = Rights::of(&[Ability::Read, Ability::ReadSensitive, Ability::Write]);
-governance.grant(&Grant::allow(governance.grant_id(b"ada"), ada, data,
-    GrantTarget::Scope(ScopeKey::DEFAULT)))?;
+home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada"), ada, data,
+    GrantTarget::Scope(ScopeKey::DEFAULT))))?;
 // Rights on the branch: the data abilities again, plus lifecycle rights.
 let branch = Rights::of(&[Ability::Read, Ability::ReadSensitive, Ability::Write,
     Ability::Enter, Ability::Commit, Ability::Fork, Ability::Merge]);
-governance.grant(&Grant::allow(governance.grant_id(b"ada@main"), ada, branch,
-    GrantTarget::Branch(MAIN)))?;
+home.govern(|tx| tx.grant(&Grant::allow(grant_named(b"ada@main"), ada, branch,
+    GrantTarget::Branch(MAIN))))?;
 
 let session = home.session(ada)?;
 ```
 
-`governance.find_principal(b"ada")` returns the principal a key names and
+`home.governance().find_principal(b"ada")` returns the principal a key names and
 its `PrincipalStatus` (`Active`, `Suspended` or `Unknown`) without
 registering or reactivating it. Only the home's owner can enumerate grants.
 Use `home.govern_read` to inspect several facts on one snapshot, without a
@@ -908,7 +907,7 @@ check the current holder, generation, term and release flag and compare
 `home.clock()?` with `expires_at` before use. Equality means expired.
 `home.next_lease_expiry()?` supplies the next wake for the Home owner.
 
-**Self-service governance.** `session.governance()` changes grants and
+**Self-service governance.** `Session` changes grants and
 memberships on the session principal's own authority, each change one
 home transaction requiring a session on `MAIN`, judged as it
 begins and again as it commits. Grants and memberships reach every branch,
@@ -1114,8 +1113,10 @@ qualified migration. Standalone opens refuse cluster voter media. Preserve
 the original voter media and identity together. A backup cannot replace
 lost vote state.
 
-**Configuration.** `HomeConfig::desktop_default` and `server_default` choose
-production clocks and budgets. Both presets and `HomeConfig::new` use the
+**Configuration.** Start with `HomeConfig::new(identity, clock, cursor_key)`.
+Supply a clock explicitly. The desktop execution profile leaves queries and
+live evaluations at the caller's allowance. The server profile caps each at
+the default job budget. Both use the
 parallelism available to the process, falling back to one worker if the host
 cannot report it. Override the policy with `.workers(ExecutionRequestPolicy::Automatic(n))`
 or use `.workers(ExecutionRequestPolicy::Serial)` for single-threaded replay.
@@ -1129,13 +1130,19 @@ and Home work retries. `HomeConfig::maintenance` takes a `MaintenancePolicy`
 for cadence, continuation delay, sweep limits and wall-clock upload custody.
 `HomeConfig::replica_routing` takes a `ReplicaRoutingPolicy` for concurrent
 row requests, grant lifetime and response wait. Configure replication
-checkpoint cadence separately with `HomeConfig::replica`.
+checkpoint cadence separately with `StoragePolicy::replica`.
 
-Use `HomeConfig::from_store(storage, clock, cursor)` to carry a complete
-`StoreConfig` into a home, including segment sizes, blob batching,
-compaction and staging leases. The last call to `storage_budget` or
-`cache_pool` selects the budget for both pages and WAL. Use
-`StoreConfig::with_batching` with `BatchingPolicy::with_admission` for
+```rust
+let config = HomeConfig::new(identity, clock, cursor_key)
+    .execution(ExecutionProfile { managed_jobs: budget, ..ExecutionProfile::server() })
+    .storage(StoragePolicy { cache: StorageCache::Shared(pool), ..StoragePolicy::default() })
+    .delivery(DeliveryPolicy::server());
+```
+
+`StoragePolicy` sets segment sizes, blob batching, compaction and staging
+leases. Select `StorageCache::Private(envelope)` for a private budget or
+`StorageCache::Shared(pool)` to share a pool and its envelope across homes.
+Set `batching` with `BatchingPolicy::with_admission` for
 publication and `with_cohort` for WAL group commit. To replicate a large
 checkpoint, set `ReplicaConfig::with_recovery_limits` on both peers.
 The arguments bound inventory entries, physical bytes and logical bytes.
@@ -1331,10 +1338,10 @@ const RELEASE: QuorumExpr = QuorumExpr::AllDistinct(&[
 const TEAMS: QuorumExpr = QuorumExpr::BranchGroups { distinct_signers: true, distinct_from_authors: true };
 
 let one = NonZeroU8::MIN;
-governance.add_approval_group(MAIN, quality, one)?;   // no groups: unmet
-governance.add_approval_group(MAIN, structural, one)?;
+home.govern(|tx| tx.add_approval_group(MAIN, quality, one))?;   // no groups: unmet
+home.govern(|tx| tx.add_approval_group(MAIN, structural, one))?;
 assert_eq!(home.govern_read(|g| g.approval_groups(MAIN))?.len(), 2);
-governance.remove_approval_group(MAIN, structural)?;
+home.govern(|tx| tx.remove_approval_group(MAIN, structural))?;
 ```
 
 Each edit reads the installed groups in its own commit and changes only the
@@ -1362,7 +1369,7 @@ whatever the steward may enter. It refuses a steward without `Protect` on
 the branches its reader may enter, so it is no governance summary.
 
 One person can author under an old identity and vote under a new one.
-`governance.link_principals(old, new)` records that both identities are
+`home.govern(|tx| tx.link_principals(old, new))` records that both identities are
 the same author. Links are transitive and permanent. They only affect author
 separation, and no grants or standing move. Once linked, a vote by any
 linked identity on a subject that another linked identity authored returns
@@ -1555,7 +1562,7 @@ withdrawal, or before explicitly retrying a failed launch.
 For bounded work on a held pin, use `shown.pin().compute_job(budget, stop)?`.
 Use `session.compute_job(budget, stop)?` for the current head.
 Run `job.run(|ctx| ..)`, mapping with `ctx.work().map_ordered(..)`. The home
-narrows the budget to `HomeConfig::max_job_budget`, and a run that passed
+narrows the budget to `ExecutionProfile::managed_jobs`, and a run that passed
 its budget or was cancelled refuses even if the callback carried on.
 Set `ExecutionProfile::merge_reviews` to bound each merge preview, review
 and readiness check.
@@ -2574,7 +2581,7 @@ it with `drawing: None` and attach in the same action, or attach to an
 existing row. Give the action write access to that field.
 
 ```rust
-let mut upload = session.blobs().writer()?;
+let mut upload = session.blob_writer()?;
 upload.push(bytes)?;
 upload.flush()?;
 let durable = upload.durable_len();
@@ -2587,12 +2594,12 @@ let outcome = session.act::<Edit, _>(run, vault.id(), None, |draft| {
 For a resumable transfer, save `upload.lease()` with `encode_column`
 before dropping the writer. Acknowledge only `durable_len()` after a
 successful flush. Inspect a parked upload with
-`session.blobs().upload_offset(id)?`. Resume with
-`session.blobs().resume(id)?` and send from the returned writer's durable
+`session.upload_offset(id)?`. Resume with
+`session.resume_upload(id)?` and send from the returned writer's durable
 offset, including any short tail. The offset may have advanced since the
 inspection.
 Completion leaves the ticket available to its principal until attachment,
-`session.blobs().abort_staged(id)?` or expiry. Retry a keyed action with
+`session.abort_staged(id)?` or expiry. Retry a keyed action with
 the same key and request digest.
 
 A named branch or preview can stage and attach its principal's uploads.
@@ -2601,11 +2608,11 @@ the edit is undone. The branch still cannot dispatch external effects.
 
 If you selected the row with `pin.view(vault)?`, use
 `pin.open_blob(vault, Vault::DRAWING)?` to read that revision even after
-another edit. For the current head, use `session.blobs().open(vault, Vault::DRAWING)?`.
+another edit. For the current head, use `session.open_blob(vault, Vault::DRAWING)?`.
 Both check disclosure at open time. An empty slot returns `None`. A reader
 keeps its bytes available after the pin drops, so drop it when done.
 For maintenance, pass only the deletion limits to
-`home.storage().reclaim_within_budget(limits)?`. Durable memo entries have
+`home.reclaim_within_budget(limits)?`. Durable memo entries have
 [their own retirement](memoization.md#retiring-durable-entries), which
 releases the blobs of their outputs. A running worker does both.
 
@@ -3220,7 +3227,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   in the result only encodes its reference. `Draft::attach_blob` on a
   branch row is an authored edit and can clear redo. Use
   `pin.open_blob(face, Face::RASTER)?` to open the attachment selected by
-  the frame under current read authority. `session.blobs().open` takes
+  the frame under current read authority. `session.open_blob` takes
   a fresh pin. An open reader keeps its object.
 - **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
@@ -3740,9 +3747,8 @@ digest and installed program must agree at both sites.
 let ability = Operations::Replicate.ability();
 let site = ReplicaSite::new(deployment, member, generation, ability, key,
                             (source_der, destination_der))?;
-let g = home.governance();
-g.grant(&Grant::allow(g.grant_id(b"replicate-east"), peer,
-                      Rights::of(&[ability]), site.target(home_id)))?;
+home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"replicate-east"), peer,
+                      Rights::of(&[ability]), site.target(home_id))))?;
 let source = home.replica_source(site.clone())?;
 source.authorize(peer)?;
 ```
@@ -3774,7 +3780,7 @@ match live.poll()? {
 }
 ```
 
-- **Evaluation limits.** Set `HomeConfig::execution_budget` to bound live
+- **Evaluation limits.** Set `ExecutionProfile::live_evaluations` to bound live
   projection and reduction work per evaluation. The default is unlimited.
   When `poll()` refuses and `error.interruption()` is
   `Some(Stop::Execution(ExecutionStop::BudgetExceeded))`, the last
@@ -3878,7 +3884,7 @@ match live.poll()? {
   That poll resumes at the head and rearms `on_dirty` for the next
   observable edit. No extra poll is needed to drain older items.
 - **History moves.** Live pages, folds and change streams follow the
-  session. After `history().undo(&seen)`, `history().redo(&seen)` or `branches().switch(b)`, the
+  session. After `session.undo(&seen)`, `session.redo(&seen)` or `branches().switch(b)`, the
   next poll delivers a `Delta` of what differs, not a `Reset`. A switch to
   a branch where other authority decides what the principal sees (a deny
   on one of the branches, an elevation on one of them, or any switch under
@@ -4205,8 +4211,8 @@ vote returns `Recorded` and each rule assesses it at the current fence.
   Dropping the gesture discards it. Only adoption can be durable.
 - **Undo and history.** Take `let shown = session.durable_shown()?`
   and show `shown.pin().commit_log(None, limit)?`. Pass
-  `let seen = shown.head().position()` to `session.history().undo(seen)?`
-  or `session.history().redo(seen)?`.
+  `let seen = shown.head().position()` to `session.undo(seen)?`
+  or `session.redo(seen)?`.
   For a choice, pass the chosen `RedoOffer` to `redo_to(&offer)`. A
   `Selected` step publishes nothing. A `Moved` step has landed even if
   `selected` is false. Keep its head or the write's `Committed::head()`
@@ -4754,7 +4760,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   own. Its review shows them, so read the review before approving.
 - **Replies & outbound signing.** A quarantined or direct webhook reply
   immediately confirms the outbound effect it answers via
-  `HomeEffectLedger::confirm_effect` right after its admission commit (leaving
+  `Home::confirm_effect` right after its admission commit (leaving
   probes for crash recovery). Connectors sign hybrid webhook requests with the
   public `worth_jobs::sign_webhook_request` helper.
 
@@ -4768,7 +4774,7 @@ same destination and operation share a provider key within a Home.
 
 ```rust
 use worth_query_decl::WorthBinaryValue;
-use worth_query_host::WorthEffect;
+use worth_query_decl::WorthEffect;
 
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "orders.dispatch")]
@@ -4819,7 +4825,7 @@ durable ledger below for provider operations that must survive restart.
   The effect becomes a pending row of the home effect ledger in the same
   commit, and is dispatched only once that commit is durable.
 - **Driving delivery.** Implement `EffectDriver` and call
-  `home.effects().drive_effects(&driver, 8)?` from a trusted worker. Eight
+  `home.drive_effects(&driver, 8)?` from a trusted worker. Eight
   is the total turn budget across sends and probes. Use `next_due()?`
   and the Home's due-work notification to wake the worker. Register the
   driver with `WorthNetDaemon::set_effect_driver` when serving over Net.
@@ -4846,7 +4852,7 @@ durable ledger below for provider operations that must survive restart.
   none executed. An empty lookup or lost answer means `StillUncertain`.
   The next turn can only ask again. For callbacks, save `send.pin()` or
   `probe.pin()` before I/O, authenticate the reply and call
-  `home.effects().report(pin, outcome)?`. A pin obtained by looking up
+  `home.report_effect(pin, outcome)?`. A pin obtained by looking up
   an id and key with `effect_pin` can only confirm completion. A negative
   covering an older, already closed generation is redundant. Deleting
   the origin branch stops sends and renewals while preserving questions
@@ -4885,7 +4891,7 @@ durable ledger below for provider operations that must survive restart.
   fresh question budget. An exhausted known-unsent operation needs a new
   authorized business decision.
 - **Emergency hold and forks.** Call
-  `home.effects().set_effect_posture(EffectPosture::Inert)?` to stop new
+  `home.set_effect_posture(EffectPosture::Inert)?` to stop new
   releases, renewals and probes. A hold cannot recall an earlier send.
   Restore up to 256 selected destinations with `Scoped`. With `Live`,
   the driver rotates through bounded pages across all destinations.
@@ -4917,13 +4923,13 @@ durable ledger below for provider operations that must survive restart.
 
   ```rust
   assert_eq!(preview.schedule_posture()?, SchedulePosture::Paused);
-  assert_eq!(preview.effects().effect_posture()?, EffectPosture::Inert);
+  assert_eq!(preview.effect_posture()?, EffectPosture::Inert);
   preview.set_schedule_posture(SchedulePosture::Running)?;
   let fired = preview.tick_schedules(MAIN)?;
   preview.set_schedule_posture(SchedulePosture::Paused)?;
   for firing in fired {
       for &id in firing.receipt.effects() {
-          let held = preview.effects().effect(id)?;
+          let held = preview.effect(id)?;
           println!("held {id} for destination {}", held.intent().destination);
       }
   }
@@ -5001,7 +5007,7 @@ let release = builder.installed_release(deployment)?;
 let (home, _) = builder.open()?;
 let mut archive = BackupArchive::create(destination)?;
 let request = BackupRequest { attempt, deployment, limits };
-let receipt = home.storage().backup(&mut archive, request)?;
+let receipt = home.backup(&mut archive, request)?;
 let trusted_id = receipt.id.to_bytes();
 ```
 
@@ -5037,14 +5043,13 @@ durable custody record. Use a fresh 32-byte archive ID and attempt for each
 enrollment. Schedule bounded calls with one borrower per destination.
 
 ```rust
-let storage = home.storage();
 let plan = ArchivePlan {
     archive_id, request, hold_bytes_cap: 1 << 30, max_frames_per_range: 256,
 };
-let base = storage.start_archive(&mut archive, plan)?;
+let base = home.start_archive(&mut archive, plan)?;
 custody.save_base(base.id.to_bytes())?;
-storage.activate_archive(&base)?;
-let status = storage.archive_step(&mut archive, 128)?;
+home.activate_archive(&base)?;
+let status = home.archive_step(&mut archive, 128)?;
 if let Some(tip) = status.acknowledged {
     custody.save_tip(tip.to_bytes())?;
 }
@@ -5190,7 +5195,7 @@ child.close()?;
 ```
 
 `IsolatedHome` offers governed pins and `inspect_home_row`. Use
-`PinnedSnapshot::open_blob` on the selecting pin. Drop readers and pins
+`SnapshotRead::open_blob` on the selecting pin. Drop readers and pins
 before closing. Ordinary live open refuses the child, including after a
 restart. After an interrupted seed, try `open_isolated` on the existing
 destination. If publication never completed, restore to fresh media.
@@ -5379,7 +5384,7 @@ buyer.try_act::<SubmitOrder, _, Error>(Run::Fresh, order.id(), None, |d| {
 
 `options.authority` is `JobAuthority::Delegated`. The buyer delegates its
 order rights to the plugin's principal for the plugin's purpose through
-`session.governance().grant(..)`. The write-back is decided on that
+`session.grant(..)`. The write-back is decided on that
 delegation as it stands when the result lands: a buyer deactivated
 mid-job, or a revoked delegation, refuses it with `403`.
 

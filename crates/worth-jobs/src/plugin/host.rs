@@ -32,6 +32,7 @@ impl PluginHost {
             let record = read(g, id)?;
             record.map(|r| r.installed(g.home_id())).transpose()
         })
+        .map(|(answer, _)| answer)
     }
 
     /// Visits each current installation once on one read-only snapshot of
@@ -75,7 +76,7 @@ impl PluginHost {
         home: &Home<P>,
         id: &PluginId,
     ) -> Result<PluginSession<P>, Error> {
-        let installed = home.govern(|g| {
+        let (installed, _) = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             let installed = record.installed(g.home_id())?;
             if record.state()? != PluginState::Active {

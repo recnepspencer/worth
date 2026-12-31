@@ -2,7 +2,7 @@
 //! be held to the same bytes.
 
 use worth_query_decl::{EdgeDirection, EntityId, EntityRef};
-use worth_query_host::{Cursor, DisclosedEntity, PinnedSnapshot, WalkLimit};
+use worth_query_host::{Cursor, DisclosedEntity, PinnedSnapshot, SnapshotRead, WalkLimit};
 
 use super::{Everything, FromCode, InCodes, Item, Links, Ranked, Text, Twin};
 

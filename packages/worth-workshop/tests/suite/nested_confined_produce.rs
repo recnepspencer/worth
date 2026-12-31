@@ -138,8 +138,7 @@ fn open_with_report(disk: &RamDisk) -> Test<(Home<Assembly>, OpenReport)> {
 }
 
 fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
-    let g = home.governance();
-    let who = g.register_principal(b"builder")?;
+    let who = home.govern(|tx| tx.set_principal(b"builder", true))?.0;
     for (label, target, abilities) in [
         (
             "edit",
@@ -152,12 +151,14 @@ fn editor(home: &Home<Assembly>) -> Test<Session<Assembly>> {
             [Ability::Enter, Ability::Commit],
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(label.as_bytes()),
-            who,
-            Rights::of(&abilities),
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                who,
+                Rights::of(&abilities),
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }

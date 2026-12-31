@@ -26,7 +26,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self.bindings.schedules.admit()?;
         let (program, lowered, config) = self.archived()?;
         let path = self.snapshot_path()?;
-        let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
+        let rel = worth_home::Home::open_read_only(path, lowered.schema().clone(), config)?;
         let core = Core::attach(
             rel,
             program,
@@ -108,8 +108,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
             config,
             identity,
         } = self.isolated_program()?;
-        let rel =
-            worth_home::Home::open_isolated(self.source, lowered.schema.clone(), config, identity)?;
+        let rel = worth_home::Home::open_isolated(
+            self.source,
+            lowered.schema().clone(),
+            config,
+            identity,
+        )?;
         let core = Core::attach(
             rel,
             program,
@@ -157,7 +161,7 @@ fn restore(
     } = recovery;
     let restored = worth_home::Home::restore(
         destination,
-        lowered.schema.clone(),
+        lowered.schema().clone(),
         config,
         identity,
         (source.chain, source.point, source.limits),

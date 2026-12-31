@@ -12,7 +12,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Run, Session, MAIN,
+    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -72,11 +72,11 @@ fn member(
     abilities: &[Ability],
     scopes: &[ScopeKey],
 ) -> Result<Session<Shop>, Error> {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     let grant = |label: String, rights: Rights, target| {
-        let id = governance.grant_id(label.as_bytes());
-        governance.grant(&Grant::allow(id, who, rights, target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
+            .map(|_| ())
     };
     for scope in scopes {
         grant(
@@ -151,7 +151,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
     };
     let before = sample()?;
     let warm = hours(&home.memo_writer(), &pin, ticket)?;
-    let ran = sample()?.since(before)?.executions;
+    let ran = sample()?.since(before)?.settlement.executions;
     assert_eq!(
         (warm, ran),
         (3, 0),

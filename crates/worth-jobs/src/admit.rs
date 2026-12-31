@@ -154,7 +154,7 @@ impl<P: JobProgram> JobHost<P> {
                 return Ok(answer(&token, &attempt, None, intake));
             }
         };
-        let effect = self.home().effects().effect(token.effect())?;
+        let effect = self.home().effect(token.effect())?;
         let (EffectPayload::Inline(bytes) | EffectPayload::WithInputs(bytes, _)) =
             &effect.intent().payload
         else {
@@ -359,7 +359,7 @@ impl<P: JobProgram> Inner<P> {
         if run.effect() != token.effect() {
             return Err(Error::LeaseRefused);
         }
-        let effect = self.home.effects().effect(token.effect())?;
+        let effect = self.home.effect(token.effect())?;
         if effect.origin() != token.origin() {
             return Err(Error::LeaseRefused);
         }
@@ -402,9 +402,9 @@ impl<P: JobProgram> Inner<P> {
     /// Reports the job's dispatch effect confirmed immediately after the
     /// completion commit; probes remain the crash-recovery path.
     pub(crate) fn confirm_effect(&self, effect_id: u64) {
-        if let Ok(record) = self.home.effects().effect(effect_id) {
+        if let Ok(record) = self.home.effect(effect_id) {
             let key = record.intent().key(self.home.home_id());
-            drop(self.home.effects().confirm_effect(effect_id, &key));
+            drop(self.home.confirm_effect(effect_id, &key));
         }
     }
 

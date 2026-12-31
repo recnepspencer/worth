@@ -1,6 +1,7 @@
 //! Replay the Lean population vector and the committed Quint trace on Home.
 use super::{edit, line, units, world, zone, Order, PickLine, Tickets};
 use worth_query_host::RamDisk;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn occupied_subjects_match_quint() {

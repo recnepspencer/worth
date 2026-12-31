@@ -176,9 +176,8 @@ fn a_revocation_reaches_a_pin_whose_graph_is_already_open() {
     };
     assert_eq!((price(&audit), price(&view)), (true, false));
 
-    let governance = world.home.governance();
-    let id = governance.grant_id(label.as_bytes());
-    governance.revoke(target, id).unwrap();
+    let id = worth_query_host::grant_named(label.as_bytes());
+    world.home.govern(|tx| tx.revoke(target, id)).unwrap();
     assert_eq!(world.impacts(|| audit.clone()), open);
     assert_eq!((price(&audit), price(&view)), (false, false));
 }

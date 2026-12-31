@@ -10,7 +10,7 @@ use worth_query_decl::{NameStanding, NamedRef, NoRefusal};
 
 use super::confined::packed_ids as holders;
 use worth_query_decl::Rights;
-use worth_query_host::{Confined, Demanded, Grant, GrantTarget, RawBytes};
+use worth_query_host::{Confined, Demanded, Grant, GrantTarget, RawBytes, SnapshotRead};
 
 #[derive(WorthNamingScheme)]
 #[worth(scheme = "storage.shelves", entity = Shelf, role = Role, split(Side = Side))]
@@ -344,15 +344,16 @@ fn admit_fork(
 }
 
 fn hide(home: &Home<Inventory>, reader: &Session<Inventory>, private: EntityRef<Warehouse>) {
-    let gov = home.governance();
     let target = GrantTarget::Entity(private.id());
-    let deny = gov.grant_id(b"private");
-    gov.grant(&Grant::deny(
-        deny,
-        reader.principal(),
-        Rights::of(VIEWER),
-        target,
-    ))
+    let deny = worth_query_host::grant_named(b"private");
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            deny,
+            reader.principal(),
+            Rights::of(VIEWER),
+            target,
+        ))
+    })
     .unwrap();
 }
 
@@ -392,9 +393,13 @@ fn foreign_and_absent_roots_refuse_assignment_before_any_callback() {
     assert_eq!(runs.load(Ordering::Relaxed), 0);
     assert!(reader.pin().unwrap().named::<ShelfNames>(hidden).is_err());
     let _ = (shown, name);
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Entity(private.id()), gov.grant_id(b"private"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Entity(private.id()),
+            worth_query_host::grant_named(b"private"),
+        )
+    })
+    .unwrap();
     reader.branches().switch(fork).unwrap();
     let private_ticket = watch(&s, private, None, Some(target));
     assert_eq!(
@@ -449,9 +454,13 @@ fn adding_a_withheld_split_sibling_changes_neither_bytes_nor_callbacks() {
     reader.branches().switch(fork).unwrap();
     let (children, withheld) = observe(true);
     assert_eq!(baseline, withheld);
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Entity(private.id()), gov.grant_id(b"private"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Entity(private.id()),
+            worth_query_host::grant_named(b"private"),
+        )
+    })
+    .unwrap();
     assert_eq!(
         lookup(&home, &reader, ticket),
         (holders(vec![a.id(), b.id(), hidden.id()]), 2)

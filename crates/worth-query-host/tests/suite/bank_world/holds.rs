@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, Disclosed, FieldPolicy, ProducerDecl, ProgramDecl,
     ProgramScope, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
 };
-use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthAction)]
 #[worth(action = "bank.hold", writes(Account, Customer, ClearingHub))]

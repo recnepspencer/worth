@@ -84,8 +84,8 @@ pub fn configured(disk: &RamDisk, config: HomeConfig) -> Home<Gov> {
 }
 
 pub fn register(home: &Home<Gov>, name: &str) -> EntityId {
-    home.governance()
-        .register_principal(name.as_bytes())
+    home.govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .map(|(answer, _)| answer)
         .expect("registers")
 }
 
@@ -97,14 +97,15 @@ pub fn allow(
     abilities: &[Ability],
     target: GrantTarget,
 ) {
-    let governance = home.governance();
     let grant = Grant::allow(
-        governance.grant_id(label.as_bytes()),
+        worth_query_host::grant_named(label.as_bytes()),
         who,
         Rights::of(abilities),
         target,
     );
-    governance.grant(&grant).expect("grants");
+    home.govern(|tx| tx.grant(&grant))
+        .map(|_| ())
+        .expect("grants");
 }
 
 /// Installs `label`'s deny of `abilities` to `who` on `target`.
@@ -115,14 +116,15 @@ pub fn deny(
     abilities: &[Ability],
     target: GrantTarget,
 ) {
-    let governance = home.governance();
     let grant = Grant::deny(
-        governance.grant_id(label.as_bytes()),
+        worth_query_host::grant_named(label.as_bytes()),
         who,
         Rights::of(abilities),
         target,
     );
-    governance.grant(&grant).expect("denies");
+    home.govern(|tx| tx.grant(&grant))
+        .map(|_| ())
+        .expect("denies");
 }
 
 /// Installs `label`'s grant to `who` on `target`, lapsing at `until`.
@@ -133,14 +135,15 @@ pub fn allow_until(
     abilities: &[Ability],
     (target, until): (GrantTarget, Timestamp),
 ) {
-    let governance = home.governance();
     let grant = Grant::allow(
-        governance.grant_id(label.as_bytes()),
+        worth_query_host::grant_named(label.as_bytes()),
         who,
         Rights::of(abilities),
         target,
     );
-    governance.grant(&grant.expiring_at(until)).expect("grants");
+    home.govern(|tx| tx.grant(&grant.expiring_at(until)))
+        .map(|_| ())
+        .expect("grants");
 }
 
 /// Registers an administrator holding every row right on every scope, and

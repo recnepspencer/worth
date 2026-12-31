@@ -19,7 +19,7 @@ use crate::Error;
 
 /// How the host answers through one declared index.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum IndexPlan {
+pub(super) enum IndexPlan {
     /// Logical declaration and final physical position remain distinct.
     Reduction {
         owner: TableId,
@@ -63,9 +63,9 @@ pub(crate) enum IndexPlan {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct LoweredIndex {
     /// The table of the indexed entity's rows.
-    pub(crate) table: TableId,
-    pub(crate) plan: IndexPlan,
-    pub(crate) derived_input: bool,
+    pub(super) table: TableId,
+    pub(super) plan: IndexPlan,
+    pub(super) derived_input: bool,
 }
 
 pub(super) fn lower_indexes(
@@ -387,19 +387,4 @@ fn extracting(index: &'static str, extractor: ExtractorDecl) -> Extractor {
             .map_err(|_| worth_relational::Error::IndexSource { index })
     })
     .with_binding(extractor.binding())
-}
-
-impl IndexPlan {
-    /// Membership needs the box followed by the optional partition key.
-    pub(crate) fn membership_columns(self) -> Option<Vec<usize>> {
-        let Self::Spatial {
-            field, partition, ..
-        } = self
-        else {
-            return None;
-        };
-        let mut fields = vec![field];
-        fields.extend(partition.map(|p| p.0));
-        Some(fields)
-    }
 }

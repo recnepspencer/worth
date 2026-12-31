@@ -84,9 +84,9 @@ pub(super) fn desks() -> Desks {
         .0;
     let member = |name: &str, abilities: &[Ability]| {
         let who = home
-            .governance()
-            .register_principal(name.as_bytes())
-            .unwrap();
+            .govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .unwrap()
+            .0;
         grant(&home, (name, who), abilities, ROWS);
         grant(
             &home,
@@ -258,9 +258,9 @@ fn divergence_counts_each_sides_commits_since_their_merge_base() {
     // A branch the principal may not enter refuses as an absent one does.
     let stranger = desks
         .home
-        .governance()
-        .register_principal(b"stranger")
-        .unwrap();
+        .govern(|tx| tx.set_principal(b"stranger", true))
+        .unwrap()
+        .0;
     grant(
         &desks.home,
         ("stranger@main", stranger),
@@ -319,9 +319,13 @@ fn a_revoked_field_and_an_absent_dispute_leave_the_same_open_questions() {
             .find(|c| c.is(Part::X) == Some(bolt))
             .unwrap();
         settled.choose(x, Side::Target).unwrap();
-        let gov = home.governance();
-        gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reviewer"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"reviewer"),
+            )
+        })
+        .unwrap();
         grant(
             &home,
             ("row", actor.principal()),

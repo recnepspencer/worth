@@ -180,7 +180,7 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
             })?
             .executed()?;
     }
-    let ledger = w.home.effects();
+    let ledger = &w.home;
     assert!(ledger.due_effects(0)?.is_empty());
     assert_eq!(ledger.due_effects(2)?.len(), 2);
     let receive = |d: &mut WorthNetDaemon<bank_program::Bank>| -> Test<_> {

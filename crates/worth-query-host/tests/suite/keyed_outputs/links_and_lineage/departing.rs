@@ -147,6 +147,7 @@ fn a_reunion_survives_cold_edits_and_parents_the_next_split() {
         home.diagnostics()
             .settlement_stats::<Pack>(None)
             .unwrap()
+            .settlement
             .executions
     };
     assert_eq!(calls.load(Ordering::Relaxed), 0);
@@ -282,6 +283,7 @@ fn a_withheld_split_does_not_change_visible_occurrences_or_errors() {
                 .diagnostics()
                 .settlement_stats::<Pack>(Some(hidden.id()))
                 .unwrap()
+                .settlement
                 .executions
         };
         let before = stats();
@@ -327,6 +329,7 @@ fn sibling_slots_are_private_and_a_departing_id_cannot_read_current_output() {
             .diagnostics()
             .settlement_stats::<Pack>(Some(other.id()))
             .unwrap()
+            .settlement
             .executions
     };
     let baseline = stats();

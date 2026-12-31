@@ -80,28 +80,33 @@ impl World {
             CursorKey::new([3; 32]),
         );
         let (home, _) = Home::<Cell>::open(RamMedia::new(&RamDisk::new()), config)?;
-        let g = home.governance();
-        let worker = g.register_principal(b"worker")?;
-        let planner = g.register_principal(b"planner")?;
+        let worker = home.govern(|tx| tx.set_principal(b"worker", true))?.0;
+        let planner = home.govern(|tx| tx.set_principal(b"planner", true))?.0;
         let enter = GrantTarget::Branch(MAIN);
-        g.grant(&Grant::allow(
-            g.grant_id(b"worker"),
-            worker,
-            Rights::of(&[Ability::Enter]),
-            enter,
-        ))?;
-        g.grant(&Grant::allow(
-            g.grant_id(b"planner"),
-            planner,
-            Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork]),
-            enter,
-        ))?;
-        g.grant(&Grant::allow(
-            g.grant_id(b"write"),
-            planner,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(ScopeKey::DEFAULT),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"worker"),
+                worker,
+                Rights::of(&[Ability::Enter]),
+                enter,
+            ))
+        })?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"planner"),
+                planner,
+                Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork]),
+                enter,
+            ))
+        })?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"write"),
+                planner,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(ScopeKey::DEFAULT),
+            ))
+        })?;
         home.session(planner)?
             .act::<Place, _>(Run::Fresh, planner, None, |d| {
                 d.place_principal(worker, Worker { assigned: 0 })

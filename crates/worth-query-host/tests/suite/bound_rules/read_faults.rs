@@ -171,17 +171,23 @@ fn open(disk: &RamDisk) -> (Home<Depot>, Script) {
         ..Script::default()
     };
     let (rule, scope) = (script.clone(), script.clone());
-    let (home, _) = Home::<Depot>::builder(media, config().with_max_commit_bytes(64 << 20))
-        .bind_changes::<Routes>(move |changes| match rule.read() {
-            Some((name, Read::Rule(read))) => rule.answer(name, || read(changes)),
-            Some((_, Read::Scope(_))) | None => Ok(()),
-        })
-        .bind_invariant::<Codes>(move |_, rows| match scope.read() {
-            Some((name, Read::Scope(read))) => scope.answer(name, || read(&rows)),
-            Some((_, Read::Rule(_))) | None => Ok(()),
-        })
-        .open()
-        .unwrap();
+    let (home, _) = Home::<Depot>::builder(
+        media,
+        config().storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        }),
+    )
+    .bind_changes::<Routes>(move |changes| match rule.read() {
+        Some((name, Read::Rule(read))) => rule.answer(name, || read(changes)),
+        Some((_, Read::Scope(_))) | None => Ok(()),
+    })
+    .bind_invariant::<Codes>(move |_, rows| match scope.read() {
+        Some((name, Read::Scope(read))) => scope.answer(name, || read(&rows)),
+        Some((_, Read::Rule(_))) | None => Ok(()),
+    })
+    .open()
+    .unwrap();
     (home, script)
 }
 

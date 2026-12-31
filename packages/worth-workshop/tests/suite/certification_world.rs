@@ -183,7 +183,10 @@ impl AdmissionWorld for Certified {
         let JobAuthority::Delegated { grant, target, .. } = self.w.delegation else {
             return Err(unchecked("the buyer delegated"));
         };
-        Ok(self.home.governance().revoke(target, grant)?)
+        Ok(self
+            .home
+            .govern(|tx| tx.revoke(target, grant))
+            .map(|_| ())?)
     }
 
     fn deliver_event(&mut self, seq: u64) -> Result<(), Unchecked> {

@@ -8,13 +8,13 @@ use std::{
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_jobs::{JobAuthority, JobHost, JobOptions, JobStatus, ReadPin};
 use worth_query_decl::encode_column;
-use worth_query_host::{KmsScope, LocalKmsProvider, Standing};
+use worth_query_host::{KmsScope, LocalKmsProvider, SnapshotRead, Standing};
 use worth_sso::{
     FederatedRevocationCache, HybridSigningKey, MasterKey, SecretBinding, SsoAuthenticator,
 };
 
 fn scenario(s: &User, m: &Market) -> Result<EntityRef<Scenario>> {
-    let mut writer = s.blobs().writer()?;
+    let mut writer = s.blob_writer()?;
     writer.push(
         encode_column(&Calibration {
             equity_bps: 2000,
@@ -155,7 +155,7 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     );
     let g = h.governance();
     close_signed_period(&s, &reviewer, &user(&h, "second", true)?, &m, row)?;
-    let staged = g.register_principal(b"staged")?;
+    let staged = h.govern(|tx| tx.set_principal(b"staged", true))?.0;
     for (key, target, rights) in [
         (
             b"origin".as_slice(),
@@ -168,12 +168,14 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
             [Ability::Read, Ability::Write],
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(key),
-            staged,
-            Rights::of(&rights),
-            target,
-        ))?;
+        h.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(key),
+                staged,
+                Rights::of(&rights),
+                target,
+            ))
+        })?;
     }
     let (second, id) = request_var(&jobs, &s, scenario, options(staged), VarMode::Staged)?;
     g.protect(
@@ -337,10 +339,13 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
         CursorKey::new([8; 32]),
     )
-    .max_job_budget(ExecutionBudget::bounded(
-        NonZeroU64::new(550).ok_or("budget")?,
-        NonZeroU64::new(16 << 20).ok_or("bytes")?,
-    ));
+    .execution(worth_query_host::ExecutionProfile {
+        managed_jobs: ExecutionBudget::bounded(
+            NonZeroU64::new(550).ok_or("budget")?,
+            NonZeroU64::new(16 << 20).ok_or("bytes")?,
+        ),
+        ..Default::default()
+    });
     let (h, _) = install(Home::<FundProgram>::builder(
         RamMedia::new(&RamDisk::new()),
         config,

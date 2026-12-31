@@ -11,11 +11,14 @@ use worth_exec::HelperThreads;
 use crate::Error;
 
 #[derive(Default)]
-pub(crate) struct Settlement {
-    pub(crate) helpers: HelperThreads,
+pub(crate) struct SettlementConfinement {
+    helpers: HelperThreads,
 }
 
-impl Settlement {
+impl SettlementConfinement {
+    pub(super) fn track_work(&self, work: worth_exec::Work) -> worth_exec::Work {
+        work.reporting(&self.helpers)
+    }
     /// A strayed read refuses the callback even if it handled the error.
     pub(crate) fn confine<R, E>(
         &self,

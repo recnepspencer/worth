@@ -9,10 +9,10 @@ error[E0308]: mismatched types
    = note: expected struct `EntityRef<Part>`
               found struct `EntityRef<Bin>`
 note: method defined here
-  --> src/read/graph.rs
+  --> src/read/surface.rs
    |
-   |     pub fn neighbors<R: WorthRelation>(
-   |            ^^^^^^^^^
+   |     neighborhood!(neighbors, neighbors_many, From, To, Out);
+   |                   ^^^^^^^^^
 
 error[E0308]: arguments to this method are incorrect
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:53:17
@@ -23,10 +23,10 @@ error[E0308]: arguments to this method are incorrect
    |                                  expected `EntityRef<Part>`, found `EntityRef<Bin>`
    |
 note: method defined here
-  --> src/read/graph.rs
+  --> src/read/surface.rs
    |
-   |     pub fn edge<R: WorthRelation>(
-   |            ^^^^
+   |     fn edge<R: WorthRelation>(
+   |        ^^^^
 help: swap these arguments
    |
 53 -     let _ = pin.edge::<StoredIn>(bin, part);
@@ -55,14 +55,14 @@ note: expected this to be `Part`
    |
 21 | #[worth(relation = "fence.stored_in", from = Part, to = Bin)]
    |                                                         ^^^
-note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::walk`
-  --> src/read/graph.rs
+note: required by a bound in `walk`
+  --> src/read/surface.rs
    |
-   |     pub fn walk<R>(
-   |            ---- required by a bound in this associated function
+   |     fn walk<R>(
+   |        ---- required by a bound in this associated function
 ...
    |         R: WorthRelation<To = <R as WorthRelation>::From>,
-   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::walk`
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::walk`
 
 error[E0308]: mismatched types
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:89:43
@@ -84,14 +84,20 @@ note: expected this to be `Bin`
    |
 76 | #[worth(of = Part)]
    |              ^^^^
-note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::neighbors_many`
-  --> src/read/graph.rs
+note: required by a bound in `neighbors_many`
+  --> src/read/surface/neighborhood.rs
    |
-   |     pub fn neighbors_many<R, M>(
-   |            -------------- required by a bound in this associated function
-...
-   |         M: WorthProjection<Of = R::To>,
-   |                            ^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::neighbors_many`
+   |             M: WorthProjection<Of = R::$to>,
+   |                                ^^^^^^^^^^^ required by this bound in `SnapshotRead::neighbors_many`
+   |
+  ::: src/read/surface.rs
+   |
+   |     neighborhood!(neighbors, neighbors_many, From, To, Out);
+   |     -------------------------------------------------------
+   |     |                        |
+   |     |                        required by a bound in this associated function
+   |     in this macro invocation
+   = note: this error originates in the macro `neighborhood` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0308]: mismatched types
   --> tests/suite/ui/graph_read_wrong_endpoint.rs:91:55

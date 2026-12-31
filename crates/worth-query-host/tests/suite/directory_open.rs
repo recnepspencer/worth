@@ -20,7 +20,7 @@ use worth_query_decl::AuthChallengePolicy;
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{
     CursorKey, DirectoryMode, Error, FsMedia, Home, HomeConfig, HomeId, OpenReport,
-    PrincipalStatus, Run,
+    PrincipalStatus, Run, SnapshotRead,
 };
 
 use super::fixture::{clock, Doc, Docs, Drive, DriveEdit, HOME};
@@ -44,7 +44,7 @@ pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path)) {
 /// The declaration digest in a real backup of this directory.
 pub(super) fn layout_digest(
     path: &Path,
-    storage: worth_query_host::HomeStorage<'_>,
+    storage: &Home<impl worth_query_decl::WorthProgram>,
     attempt: u8,
 ) -> [u8; 32] {
     use worth_query_host::{BackupArchive, BackupRequest, RecoveryLimits};
@@ -133,7 +133,7 @@ fn ordinary_and_explicit_opens_share_the_lock_and_checkpoint() {
         .open()
         .unwrap();
         assert!(report.created);
-        home.governance().register_principal(b"owner").unwrap();
+        home.govern(|tx| tx.set_principal(b"owner", true)).unwrap();
         home.checkpoint().unwrap();
         refused(path, ExistingOnly, HOME, "STORE_WRITER_LOCKED");
         drop(home);

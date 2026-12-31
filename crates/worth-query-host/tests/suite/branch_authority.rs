@@ -8,7 +8,7 @@
 //! home that began closing admits no further mutation.
 
 use worth_query_decl::{Ability, BranchProtection};
-use worth_query_host::{Acted, Error, GrantTarget, Run, Session, MAIN};
+use worth_query_host::{Acted, Error, GrantTarget, Run, Session, SnapshotRead, MAIN};
 
 use super::fixture::{
     editor_home, entrant, grant, part, principal, Cad, Costly, Edit, Part, PartsAtX, EDITOR, SCOPE,
@@ -123,7 +123,10 @@ fn a_declared_query_needs_its_ability_on_the_branch_itself() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let who = home.governance().register_principal(b"auditor").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"auditor", true))
+        .unwrap()
+        .0;
     let rows = [Ability::Read, Ability::ReadSensitive];
     grant(&home, ("auditor", who), &rows, GrantTarget::Scope(SCOPE));
     grant(
@@ -176,8 +179,8 @@ fn a_home_that_began_closing_admits_no_further_mutation() {
             .act::<Edit, _>(Run::Fresh, bolt.id(), None, |w| w.set(bolt, Part::X, 2))
             .map(|_| ()),
     );
-    closed(editor.history().undo(&seen).map(|_| ()));
-    closed(editor.blobs().writer().map(|_| ()));
+    closed(editor.undo(&seen).map(|_| ()));
+    closed(editor.blob_writer().map(|_| ()));
     closed(editor.branches().create("late").map(|_| ()));
     closed(editor.begin_gesture().map(|_| ()));
 }

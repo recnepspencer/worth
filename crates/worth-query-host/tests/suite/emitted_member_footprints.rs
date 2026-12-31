@@ -25,7 +25,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Committed, Error, ExecutionRequestPolicy, Home, HomeBuilder, NamePlan, ProducerStop,
-    RamDisk, RamMedia, RowSet, Run, Session, Unproduced,
+    RamDisk, RamMedia, RowSet, Run, Session, SnapshotRead, Unproduced,
 };
 
 #[derive(WorthSchema)]

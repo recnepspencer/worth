@@ -2,7 +2,7 @@
 //! the same stage already published for strictly lower positions.
 use super::*;
 use worth_query_decl::NoRefusal;
-use worth_query_host::{ProducerReads, ProducerStop, RowSet, Unproduced};
+use worth_query_host::{ProducerReads, ProducerStop, RowSet, SnapshotRead, Unproduced};
 
 #[derive(WorthProducer)]
 #[worth(producer="allotment.allot", subject = Booking, output=Vec<u64>, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, footprint = global("nearest neighbors may span the whole partition"), reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::START), probes(Windows, Starts, Areas))]
@@ -181,9 +181,9 @@ fn four_ranks(workers: usize) -> Vec<u8> {
             vec![0, 0, 0, 0],
         ]
     );
-    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(answers()[3], [3, 3, 12, 0]);
-    w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.redo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(answers()[3], [0, 0, 0, 0]);
     w.home.checkpoint().unwrap();
     disk.contents("pages/slots.dat").unwrap()

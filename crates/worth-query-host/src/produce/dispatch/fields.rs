@@ -52,19 +52,19 @@ impl<C> ProducerReads<'_, C> {
                 Source::Path { inputs, .. } => &inputs.layouts,
             };
             let layout = fetch::layout(layouts, E::ROW_NAME).map_err(undeclared)?;
-            if id.table() != layout.table || !layout.holds_fields_of::<E>() {
+            if id.table() != layout.table() || !layout.holds_fields_of::<E>() {
                 return Err(source.refuse(ProducerDefect::Undeclared));
             }
             let slot = layout.slot(field.index()).map_err(undeclared)?;
             let cell = match source {
-                Source::Ordinary(r) => r.reads.borrow_mut().get(id, slot.aspect)?,
+                Source::Ordinary(r) => r.reads.borrow_mut().get(id, slot.aspect())?,
                 Source::Pair {
                     reads,
                     right,
                     restricted,
                     ..
-                } => reads.pair_field(*right, (id, slot.aspect), *restricted)?,
-                Source::Path { reads, .. } => reads.path_field(id, slot.aspect)?,
+                } => reads.pair_field(*right, (id, slot.aspect()), *restricted)?,
+                Source::Path { reads, .. } => reads.path_field(id, slot.aspect())?,
             };
             let value = slot
                 .value(cell.as_deref().unwrap_or_default())
@@ -87,11 +87,11 @@ impl<C> ProducerReads<'_, C> {
         C: d::EvaluatesField<E, I>,
     {
         self.ordinary(Op::Evaluates(field.id()), Some(id.id()), |r| {
-            let aspect = *r
+            let aspect = r
                 .layout(id)?
-                .evaluated
-                .get(&field.index())
-                .ok_or(ProducerDefect::Undeclared)?;
+                .evaluated_formula_slot(field.index())
+                .map_err(|_| ProducerDefect::Undeclared)?
+                .aspect();
             let cell = r.reads.borrow_mut().get(id.id(), aspect)?;
             fetch::projected(cell.as_deref().and_then(|v| v.first()))
         })

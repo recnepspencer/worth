@@ -192,37 +192,42 @@ pub fn world(
         CursorKey::new([3; 32]),
     );
     let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
-    let teller = g.register_principal(b"teller")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {
         let mut rights = vec![Ability::Enter, Ability::Commit];
         if who == teller {
             rights.push(Ability::Fork);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(branch),
-            who,
-            Rights::of(&rights),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(branch),
+                who,
+                Rights::of(&rights),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let mut rights = vec![Ability::Read, Ability::Write];
         if who == teller {
             rights.push(Ability::ReadSensitive);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(scope),
-            who,
-            Rights::of(&rights),
-            GrantTarget::Scope(MAIN_SCOPE),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(scope),
+                who,
+                Rights::of(&rights),
+                GrantTarget::Scope(MAIN_SCOPE),
+            ))
+        })?;
     }
-    g.grant(&Grant::allow(
-        g.grant_id(b"hidden"),
-        teller,
-        Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
-        GrantTarget::Scope(HIDDEN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"hidden"),
+            teller,
+            Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
+            GrantTarget::Scope(HIDDEN),
+        ))
+    })?;
     let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", pace)?;

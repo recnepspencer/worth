@@ -301,7 +301,6 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
     );
     assert_eq!(
         w.home
-            .storage()
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         2
@@ -394,7 +393,6 @@ fn runtime_cap_expiry_releases_orphans_and_progress_resets_on_reissue() -> Test 
     );
     assert_eq!(
         s.w.home
-            .storage()
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         1
@@ -418,10 +416,12 @@ fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
         w.jobs.upload::<Export>(&token, &pack)?;
         let g = w.home.governance();
         if delegated {
-            g.revoke(
-                worth_query_host::GrantTarget::Scope(SCOPE),
-                g.grant_id(b"bot<-ana"),
-            )?;
+            w.home.govern(|tx| {
+                tx.revoke(
+                    worth_query_host::GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"bot<-ana"),
+                )
+            })?;
         } else {
             g.deactivate_principal(w.people.robot)?;
         }

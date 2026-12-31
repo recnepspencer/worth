@@ -6,10 +6,10 @@ fn raw<P: WorthProgram>(one: HomeBuilder<P>, two: HomeBuilder<P>, base: BackupRe
     let _ = two.restore_through(range);
 }
 fn writes<P: WorthProgram>(child: IsolatedHome<P>, who: EntityId) {
-    child.effects();
+    child.due_effects(1);
     child.tick_schedules(worth_query_host::MAIN);
     child.session(who);
     child.governance();
-    child.inspect(who).unwrap().secrets();
+    child.inspect(who).unwrap().reveal();
 }
 fn main() {}

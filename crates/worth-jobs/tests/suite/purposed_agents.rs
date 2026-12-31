@@ -16,7 +16,6 @@ const OUT: u32 = 3;
 /// The robot's grants again, its reads bound to `reads` and its writes to
 /// `writes`.
 pub(super) fn bind(w: &World, reads: Option<PurposeId>, writes: Option<PurposeId>) -> Test {
-    let g = w.home.governance();
     let main = GrantTarget::Branch(MAIN);
     let scope = GrantTarget::Scope(SCOPE);
     for (id, abilities, target, purpose) in [
@@ -35,9 +34,10 @@ pub(super) fn bind(w: &World, reads: Option<PurposeId>, writes: Option<PurposeId
         ("robot", &[Ability::Write], scope, writes),
         ("robot:reads", &[Ability::Read], scope, reads),
     ] {
-        let id = g.grant_id(id.as_bytes());
+        let id = worth_query_host::grant_named(id.as_bytes());
         let allow = Grant::allow(id, w.people.robot, Rights::of(abilities), target);
-        g.grant(&purpose.map_or(allow, |purpose| allow.for_purpose(purpose)))?;
+        w.home
+            .govern(|tx| tx.grant(&purpose.map_or(allow, |purpose| allow.for_purpose(purpose))))?;
     }
     Ok(())
 }
@@ -83,20 +83,26 @@ fn an_agent_holding_no_write_of_its_own_still_lands_the_answer_it_was_asked_for(
     for commits in [true, false] {
         let w = World::new()?;
         bind(&w, Some(RENDER_PURPOSE), None)?;
-        let g = w.home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"robot"))?;
+        w.home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"robot"),
+            )
+        })?;
         let own = if commits {
             Rights::of(&[Ability::Commit])
         } else {
             Rights::of(&[Ability::Write])
         };
         let main = GrantTarget::Branch(MAIN);
-        g.grant(&Grant::allow(
-            g.grant_id(b"robot@main"),
-            w.people.robot,
-            own,
-            main,
-        ))?;
+        w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"robot@main"),
+                w.people.robot,
+                own,
+                main,
+            ))
+        })?;
         let leased = leased(&w)?.ok_or("a lease")?;
         let token = w.jobs.verify(&leased.lease)?;
         let landed = w.jobs.complete::<Render>(token, &OUT);
@@ -128,17 +134,16 @@ fn a_right_lost_mid_draft_refuses_the_job_and_a_withdrawn_dispatch_ends_it() -> 
         ))
     };
     let (revoked, status) = race(&|w| {
-        let g = w.home.governance();
         let main = GrantTarget::Branch(MAIN);
-        Ok(g.revoke(main, g.grant_id(b"robot@main:reads"))?)
+        Ok(w.home
+            .govern(|tx| tx.revoke(main, worth_query_host::grant_named(b"robot@main:reads")))
+            .map(|_| ())?)
     })?;
     assert!(matches!(revoked, Err(Error::JobEnded)), "{revoked:?}");
     assert_eq!(status, JobStatus::RefusedAuthority { attempt: 1 });
     let (withdrawn, status) = race(&|w| {
         w.advance(Duration::from_secs(1))?;
-        w.home
-            .effects()
-            .drive_effects(&super::epochs::Confirms, 1)?;
+        w.home.drive_effects(&super::epochs::Confirms, 1)?;
         Ok(())
     })?;
     assert!(matches!(withdrawn, Err(Error::JobEnded)), "{withdrawn:?}");

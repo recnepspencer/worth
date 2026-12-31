@@ -61,15 +61,17 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         .open()
         .unwrap()
         .0;
-    let gov = home.governance();
-    let who = gov.register_principal(b"author").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"author", true))
+        .unwrap()
+        .0;
     use Ability::{Commit, Enter, Read, Write};
     for (rights, target) in [
         (&[Read, Write, Enter, Commit][..], GrantTarget::Branch(MAIN)),
         (&[Read, Write][..], GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
-        let name = gov.grant_id(format!("{target:?}").as_bytes());
-        gov.grant(&Grant::allow(name, who, Rights::of(rights), target))
+        let name = worth_query_host::grant_named(format!("{target:?}").as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(name, who, Rights::of(rights), target)))
             .unwrap();
     }
     let s: Session<Steps> = home.session(who).unwrap();

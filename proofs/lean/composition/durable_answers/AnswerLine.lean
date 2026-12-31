@@ -13,8 +13,8 @@ Modeled Rust paths:
 Assumptions:
   The finite tree unfolds immutable paged commits. An ask denotes an actual
   evidence write on the requested parent. A replay without it is missing.
-  The images are exact projections from crates/worth-query-host/src/read/memo/dependencies.rs::compare
-  and crates/worth-query-host/src/read/memo/predicates.rs::valid. A Nat encodes equality of
+  The images are exact projections from crates/worth-query-host/src/memo/answers/dependencies.rs::compare
+  and crates/worth-query-host/src/memo/answers/predicates/replay.rs::valid. A Nat encodes equality of
   one selected observation, including absence. A target restamp has equal images.
   Merge logged denotes a candidate import after matching the evidence cell.
   The origin of a tied value is the target. Verus checks the origin decision.

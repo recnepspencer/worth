@@ -34,7 +34,10 @@ fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
             w.set(held, Slot::B, Some(hidden))
         })
         .unwrap();
-        let viewer = home.governance().register_principal(b"viewer").unwrap();
+        let viewer = home
+            .govern(|tx| tx.set_principal(b"viewer", true))
+            .unwrap()
+            .0;
         let reads = [Ability::Read, Ability::Merge];
         grant(
             &home,

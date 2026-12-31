@@ -35,8 +35,10 @@ fn marking_one_of_4096_readings() {
         .recipe::<Measure>(|c, id| Ok(c.view(*id)?.size))
         .open()
         .unwrap();
-    let gov = home.governance();
-    let who = gov.register_principal(b"editor").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     for (label, target, rights) in [
         (
             "rows",
@@ -54,12 +56,14 @@ fn marking_one_of_4096_readings() {
             ]),
         ),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(label.as_bytes()),
-            who,
-            rights,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                who,
+                rights,
+                target,
+            ))
+        })
         .unwrap();
     }
     let editor = home.session(who).unwrap();

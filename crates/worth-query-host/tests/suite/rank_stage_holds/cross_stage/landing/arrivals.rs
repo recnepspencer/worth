@@ -1,6 +1,7 @@
 //! Removing a row on main puts its ownership key in the merge plan.
 //! Only a source change, including a new reference, can bring it back.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn a_merge_cannot_give_a_target_only_retirement_to_an_unnamed_row() {

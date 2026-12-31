@@ -7,7 +7,9 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, WorthAction, WorthSchema,
 };
-use worth_query_host::{Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{
+    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead,
+};
 
 use super::fixture::{config, principal, OWNER, VIEWER};
 
@@ -46,7 +48,10 @@ worth_program! {
 const CLERK: &[Ability] = &[Ability::Read, Ability::Write];
 
 fn open(disk: &RamDisk) -> Home<Parts> {
-    let config = config().with_max_commit_bytes(64 << 20);
+    let config = config().storage(worth_query_host::StoragePolicy {
+        max_commit_bytes: 64 << 20,
+        ..Default::default()
+    });
     Home::<Parts>::open(RamMedia::new(disk), config).unwrap().0
 }
 

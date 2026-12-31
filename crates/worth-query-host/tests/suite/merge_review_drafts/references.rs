@@ -1,6 +1,8 @@
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::stock_ledger::world::*;
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, ReferenceBreach, Run, Side, MAIN};
+use worth_query_host::{
+    Acted, Error, Home, RamDisk, RamMedia, ReferenceBreach, Run, Side, SnapshotRead, MAIN,
+};
 
 #[test]
 fn withdrawal_against_a_new_posting_refuses_both_merge_directions() {
@@ -434,13 +436,14 @@ fn unreferenced_rebirth(on_source: bool, hidden: bool) {
         .id()
         .unwrap();
     if hidden {
-        let gov = home.governance();
-        gov.grant(&Grant::deny(
-            gov.grant_id(b"book"),
-            who,
-            Rights::of(VIEWER),
-            GrantTarget::Entity(book.id()),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"book"),
+                who,
+                Rights::of(VIEWER),
+                GrantTarget::Entity(book.id()),
+            ))
+        })
         .unwrap();
         assert!(!s.pin().unwrap().exists(lot).unwrap());
     }

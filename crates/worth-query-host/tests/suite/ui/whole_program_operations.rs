@@ -20,8 +20,8 @@ fn attempt(
     let _ = branches.reapply_undone_merge(commit);
     let _ = branches.approve(proposal);
     let _ = branches.create("fork");
-    let _ = session.governance();
-    let _ = session.history();
+    let _ = session.add_member(session.principal(), session.principal());
+    let _ = session.bookmarks();
 }
 
 fn main() {}

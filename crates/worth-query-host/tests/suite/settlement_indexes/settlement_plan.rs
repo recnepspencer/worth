@@ -1,6 +1,7 @@
 //! Through the public Home builder and transaction boundary.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "plan.source")]

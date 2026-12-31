@@ -1,14 +1,14 @@
-use worth_query_decl::{WorthProgram, EntityId};
+use worth_query_decl::{EntityId, WorthProgram};
 use worth_query_host::{ReadReplica, MAIN};
 
 fn writer<P: WorthProgram>(replica: ReadReplica<P>, who: EntityId) {
     replica.session(who);
-    replica.effects();
+    replica.due_effects(1);
     replica.tick_schedules(MAIN);
     replica.governance();
     replica.promote();
-    replica.storage();
-    replica.secrets();
+    replica.reclaim_pages();
+    replica.reveal();
     replica.checkpoint();
 }
 fn main() {}

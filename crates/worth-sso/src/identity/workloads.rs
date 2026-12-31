@@ -72,7 +72,7 @@ impl IdentityHome {
         let (name, family) = (bytes(spec.name.as_bytes())?, bytes(&draw_family_id()?)?);
         // The records, the principal and its grants land together, so a
         // name taken or revoked is refused before anything is registered.
-        let principal = self.0.home.govern(|g| {
+        let (principal, _) = self.0.home.govern(|g| {
             let revoked = g.spent(REVOKED_WORKLOAD, name.as_bytes())?;
             let held = g.read::<Workload>(&key(name.as_bytes())?)?;
             if adopt && revoked {
@@ -133,7 +133,7 @@ impl IdentityHome {
                 ];
                 for (ability, target, what) in grants {
                     let label = format!("worth.sso.watermark.{what}:{}", spec.name);
-                    let id = self.0.home.governance().grant_id(label.as_bytes());
+                    let id = worth_query_host::grant_named(label.as_bytes());
                     g.grant(&Grant::allow(id, principal, Rights::of(&[ability]), target))?;
                 }
             }
@@ -154,26 +154,29 @@ impl IdentityHome {
     /// every one bound later does too. Revoking it again changes nothing.
     pub fn revoke_workload(&self, name: &str) -> Result<(), Error> {
         let mut apps = self.applications()?;
-        self.0.home.govern(|g| {
-            let now = g.now()?;
-            let workload = self.workload(g, name)?;
-            if !g.spend(REVOKED_WORKLOAD, name.as_bytes())? {
-                return Ok(());
-            }
-            let mut families = Vec::new();
-            for id in std::iter::once(&workload.family).chain(&workload.delegations) {
-                let family = g.read::<Family>(&key(id.as_bytes())?)?;
-                let family = family.ok_or(Error::UnknownGrant)?;
-                if !ended(g, &family)? {
-                    families.push(family);
+        self.0
+            .home
+            .govern(|g| {
+                let now = g.now()?;
+                let workload = self.workload(g, name)?;
+                if !g.spend(REVOKED_WORKLOAD, name.as_bytes())? {
+                    return Ok(());
                 }
-            }
-            end_all(g, &families, now)?;
-            let principal_key = principal_key(name);
-            enlist(g, &principal_key)?;
-            g.set_principal(&principal_key, false)?;
-            propagate(&mut apps, &principal_key, false)
-        })
+                let mut families = Vec::new();
+                for id in std::iter::once(&workload.family).chain(&workload.delegations) {
+                    let family = g.read::<Family>(&key(id.as_bytes())?)?;
+                    let family = family.ok_or(Error::UnknownGrant)?;
+                    if !ended(g, &family)? {
+                        families.push(family);
+                    }
+                }
+                end_all(g, &families, now)?;
+                let principal_key = principal_key(name);
+                enlist(g, &principal_key)?;
+                g.set_principal(&principal_key, false)?;
+                propagate(&mut apps, &principal_key, false)
+            })
+            .map(|(answer, _)| answer)
     }
 
     /// Delegates the user signed in as `user_family` to workload `name`

@@ -14,7 +14,9 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
     WorthAction, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{
+    Acted, Frame, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, Session, SnapshotRead,
+};
 
 use worth_value::Value;
 

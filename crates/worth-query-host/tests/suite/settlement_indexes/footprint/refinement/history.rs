@@ -22,10 +22,10 @@ fn only_the_selected_head_supplies_a_clean_intermediate_after_recovery() {
         home.checkpoint().unwrap();
         change(&s, ids[0], false, true).unwrap();
         if moves > 0 {
-            s.history().undo(&s.branch_head().unwrap()).unwrap();
+            s.undo(&s.branch_head().unwrap()).unwrap();
         }
         if moves > 1 {
-            s.history().redo(&s.branch_head().unwrap()).unwrap();
+            s.redo(&s.branch_head().unwrap()).unwrap();
         }
         drop(s);
         drop(home);
@@ -111,9 +111,9 @@ fn mixed_origin_edits_survive_history_moves_and_recovery() {
                 home.checkpoint().unwrap();
             }
             if step == 4 {
-                s.history().undo(&s.branch_head().unwrap()).unwrap();
+                s.undo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(observe(&s, &ids), previous, "undo seed {seed_bits}");
-                s.history().redo(&s.branch_head().unwrap()).unwrap();
+                s.redo(&s.branch_head().unwrap()).unwrap();
                 assert_eq!(observe(&s, &ids), expected, "redo seed {seed_bits}");
             }
         }

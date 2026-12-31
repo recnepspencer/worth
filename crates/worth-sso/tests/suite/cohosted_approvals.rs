@@ -60,8 +60,7 @@ worth_program! {
 }
 
 pub(super) fn signer(home: &Home<App>, key: &[u8]) -> Test<Session<App>> {
-    let g = home.governance();
-    let who = g.register_principal(key)?;
+    let who = home.govern(|tx| tx.set_principal(key, true))?.0;
     for (tag, target) in [
         (0, GrantTarget::Branch(MAIN)),
         (1, GrantTarget::Scope(ScopeKey::DEFAULT)),
@@ -77,7 +76,14 @@ pub(super) fn signer(home: &Home<App>, key: &[u8]) -> Test<Session<App>> {
             Ability::Approve,
             Ability::Merge,
         ]);
-        g.grant(&Grant::allow(g.grant_id(&label), who, rights, target))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(&label),
+                who,
+                rights,
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
@@ -118,13 +124,13 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     let reviewer = signer(&app, &alice.principal_key())?;
     let other = signer(&app, b"idp:okta:sub:other")?;
     let g = app.governance();
-    let quality = g.register_principal(b"quality")?;
-    let structural = g.register_principal(b"structural")?;
+    let quality = app.govern(|tx| tx.set_principal(b"quality", true))?.0;
+    let structural = app.govern(|tx| tx.set_principal(b"structural", true))?.0;
     let one = NonZeroU8::MIN;
     let who = reviewer.principal();
-    g.add_member(who, quality)?;
-    g.add_member(who, structural)?;
-    g.add_member(other.principal(), quality)?;
+    app.govern(|tx| tx.add_member(who, quality))?;
+    app.govern(|tx| tx.add_member(who, structural))?;
+    app.govern(|tx| tx.add_member(other.principal(), quality))?;
     let source = local.branches().create("proposal")?;
     local.branches().switch(source)?;
     for size in [5, 6] {
@@ -156,15 +162,15 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     };
     reviewer.branches().approve(plan.proposal())?;
     assert!(!progress()?.met());
-    g.add_approval_group(MAIN, quality, one)?;
-    g.add_approval_group(MAIN, structural, one)?;
+    app.govern(|tx| tx.add_approval_group(MAIN, quality, one))?;
+    app.govern(|tx| tx.add_approval_group(MAIN, structural, one))?;
     assert!(app.govern_read(|tx| tx.approval_groups(source))?.is_empty());
     assert!(!progress()?.met());
     other.branches().approve(plan.proposal())?;
     assert!(progress()?.met());
-    g.remove_member(other.principal(), quality)?;
+    app.govern(|tx| tx.remove_member(other.principal(), quality))?;
     assert_eq!(discard()?, ApprovalDiscard::LacksAbility);
-    g.add_member(other.principal(), quality)?;
+    app.govern(|tx| tx.add_member(other.principal(), quality))?;
     active(false)?;
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
     assert_eq!(discard()?, ApprovalDiscard::Inactive);
@@ -174,13 +180,13 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     idp.link_federated_author(&app, local.principal(), &alice)?;
     assert_eq!(discard()?, ApprovalDiscard::AuthorCannotApprove);
     assert!(!progress()?.met());
-    g.remove_approval_group(MAIN, structural)?;
+    app.govern(|tx| tx.remove_approval_group(MAIN, structural))?;
     assert!(progress()?.met());
     active(false)?;
     g.deactivate_principal(who)?;
     active(true)?;
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
-    g.register_principal(&alice.principal_key())?;
+    app.govern(|tx| tx.set_principal(&alice.principal_key(), true))?;
     assert_eq!(w.scim("DELETE", &path, &token, "")?.status, 204);
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
     assert_eq!(discard()?, ApprovalDiscard::Inactive);

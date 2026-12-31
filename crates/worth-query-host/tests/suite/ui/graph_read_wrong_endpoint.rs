@@ -90,3 +90,5 @@ fn wrong_batch(pin: &PinnedSnapshot<Store>, part: EntityRef<Part>, bin: EntityRe
     let _ = pin.neighbors_many::<StoredIn, PartName>(&[part], 8);
     let _ = pin.neighbors_many::<StoredIn, BinName>(&[bin], 8);
 }
+
+use worth_query_host::SnapshotRead;

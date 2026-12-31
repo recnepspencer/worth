@@ -63,11 +63,17 @@ impl Tree {
     fn open() -> Self {
         let home = open_on(
             RamMedia::new(&RamDisk::new()),
-            config().recent_steps(RETENTION),
+            config().delivery(worth_query_host::DeliveryPolicy {
+                recent_steps: RETENTION,
+                ..Default::default()
+            }),
         );
         let editor = principal(&home, "writer", EDITOR);
         let viewer = principal(&home, "viewer", VIEWER);
-        let stranger = home.governance().register_principal(b"stranger").unwrap();
+        let stranger = home
+            .govern(|tx| tx.set_principal(b"stranger", true))
+            .unwrap()
+            .0;
         let sessions = [editor, viewer, stranger].map(|who| home.session(who).unwrap());
         let watcher = home.session(editor).unwrap();
         Self {
@@ -82,7 +88,7 @@ impl Tree {
     /// Takes the step `op` for `who`, on the line its operands name.
     fn step(&self, at: usize, who: usize, [op, a, b, _]: [usize; 4]) -> usize {
         let session = &self.sessions[who];
-        let history = session.history();
+        let history = &session;
         // Going to a bookmark and removing one name no line: main is as good
         // a place to stand as any, and retention never counts it.
         let line = self.branches[if op < 4 || op == 5 { a } else { 0 }];
@@ -134,8 +140,8 @@ impl Tree {
 
     /// Gives every branch and commit the step made the next number.
     fn number(&mut self) {
-        let lines = self.watcher.history().lines().unwrap();
-        let marks = self.watcher.history().bookmarks().unwrap();
+        let lines = self.watcher.lines().unwrap();
+        let marks = self.watcher.bookmarks().unwrap();
         let lines = lines.iter().map(|line| line.line());
         for branch in lines.chain(marks.iter().map(|mark| mark.pin())) {
             if !self.branches.contains(&branch) {
@@ -152,7 +158,7 @@ impl Tree {
 
     /// Main and every recorded line.
     fn live(&self) -> Vec<BranchId> {
-        let lines = self.watcher.history().lines().unwrap();
+        let lines = self.watcher.lines().unwrap();
         let lines = lines.iter().map(|line| line.line());
         [MAIN].into_iter().chain(lines).collect()
     }
@@ -169,7 +175,7 @@ impl Tree {
 
     /// A line's head, and whether it can redo in place.
     fn head(&self, line: BranchId) -> (usize, bool) {
-        let history = self.watcher.history();
+        let history = &self.watcher;
         history.checkout_history(line).unwrap();
         let redoes = history
             .redo_choices(&self.watcher.branch_head().unwrap())
@@ -185,7 +191,7 @@ impl Tree {
     /// The tree as a row records it. Which commit a redo tip holds is told
     /// by the row that redoes to it; here only whether there is one.
     fn tree(&self) -> Vec<usize> {
-        let lines = self.watcher.history().lines().unwrap();
+        let lines = self.watcher.lines().unwrap();
         let (head, redoes) = self.head(MAIN);
         let mut seen = vec![head, usize::from(redoes), lines.len()];
         for line in &lines {

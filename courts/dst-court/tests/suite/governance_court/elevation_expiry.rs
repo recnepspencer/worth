@@ -14,7 +14,7 @@ use dst_court::{Matrix, Rng, Trace};
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
     Acted, BreakGlassReason, BreakGlassRequest, DisclosedEntity, Error, Folded, Frame, GrantTarget,
-    Home, Live, Pace, PinnedSnapshot, RamDisk, Run, Session, MAIN,
+    Home, Live, Pace, PinnedSnapshot, RamDisk, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::super::governed_home::{

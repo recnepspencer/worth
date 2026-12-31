@@ -9,7 +9,7 @@ use super::sub_accounts::reader_of;
 use crate::suite::bank_world::program::Memos;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::EntityRef;
-use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session};
+use worth_query_host::{Error, GrantTarget, Home, PinnedSnapshot, Session, SnapshotRead};
 
 pub(super) fn opened() -> (Home<Bank>, Session<Bank>, EntityRef<Account>) {
     let home = home();
@@ -150,13 +150,13 @@ fn same_scope_is_not_the_same_owner_and_revocation_reaches_cached_pins() {
     };
     unavailable(other);
     unavailable(absent);
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Entity(owner.id()),
-            governance.grant_id(b"reader@account"),
+            worth_query_host::grant_named(b"reader@account"),
         )
-        .unwrap();
+    })
+    .unwrap();
     unavailable(owner);
     super::super::fixture::grant(
         &home,
@@ -189,17 +189,11 @@ fn merge_uses_both_field_winners_and_rewinds_invalidate_even_identical_heads() {
         pin
     };
     let merged = check(70);
-    teller
-        .history()
-        .undo(&teller.branch_head().unwrap())
-        .unwrap();
+    teller.undo(&teller.branch_head().unwrap()).unwrap();
     check(100);
     stale(&merged, owner);
     let tip = teller.pin_at(merged.commit()).unwrap();
-    teller
-        .history()
-        .redo(&teller.branch_head().unwrap())
-        .unwrap();
+    teller.redo(&teller.branch_head().unwrap()).unwrap();
     assert_eq!(check(70).commit(), merged.commit());
     stale(&tip, owner);
     stale(&merged, owner);
@@ -276,27 +270,21 @@ fn release_discards_a_computed_total_on_rewind_or_revocation() {
     assert_eq!(pair(&pin, owner, 7), (1, 6));
     // First clock sample admits the read. The second acquires its release root.
     clock.arm(1, move || {
-        teller
-            .history()
-            .undo(&teller.branch_head().unwrap())
-            .unwrap();
-        teller
-            .history()
-            .redo(&teller.branch_head().unwrap())
-            .unwrap();
+        teller.undo(&teller.branch_head().unwrap()).unwrap();
+        teller.redo(&teller.branch_head().unwrap()).unwrap();
     });
     stale(&pin, owner);
     assert!(clock.ran());
     let pin = reader.pin().unwrap();
     assert_eq!(pair(&pin, owner, 7), (1, 6));
     clock.arm(1, move || {
-        let governance = home.governance();
-        governance
-            .revoke(
+        home.govern(|tx| {
+            tx.revoke(
                 GrantTarget::Entity(owner.id()),
-                governance.grant_id(b"observer@account"),
+                worth_query_host::grant_named(b"observer@account"),
             )
-            .unwrap();
+        })
+        .unwrap();
     });
     assert!(matches!(
         pin.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(owner, (7,))),

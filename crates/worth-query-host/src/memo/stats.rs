@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use worth_id::CommitId;
-use worth_relational::{AttemptScope, Attempts, SettlementCounts, SettlementStats};
+use worth_relational::{AttemptScope, SettlementCounts, SettlementStats};
 
 use crate::Error;
 
@@ -15,37 +15,12 @@ use crate::Error;
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq)]
 pub struct ProducerStats {
-    /// Callbacks completed for commits, or run by a memo of a committed
-    /// snapshot. Replays contribute no executions.
-    pub executions: u64,
-    /// Callbacks completed for a preview, a merge being weighed, a gesture's
-    /// frame or a private copy, or run by a memo of a preview. They landed
-    /// nothing; [`attempts`](Self::attempts) tells them apart.
-    pub preview_executions: u64,
-    /// Distinct occupied addresses examined during membership changes.
-    pub group_key_visits: u64,
-    /// Net joins across the whole partition (unfiltered selection).
-    pub component_joins: u64,
-    /// Net splits across the whole partition (unfiltered selection).
-    pub component_splits: u64,
-    /// Member expansions and losing members enumerated, selectable by member ID.
-    pub component_visits: u64,
-    /// Settled outputs equal to their previous value.
-    pub early_cutoffs: u64,
-    /// Disjoint spatial regions or memo hits across commits.
-    pub footprint_skips: u64,
-    /// Spatial grid candidates before rank and exact overlap checks.
-    pub probe_candidates: u64,
-    /// Spatial rows returned after rank and exact overlap checks.
-    pub probe_hits: u64,
-    /// Full-branch directory scans executed to rebuild the footprint index.
-    pub footprint_directory_scans: u64,
+    /// Work by settlement scope, including completed memo callbacks.
+    pub settlement: SettlementCounts,
     /// Released reusable answers, including persisted and coalesced hits.
     pub memo_hits: u64,
     /// Reusable requests that invoked the callback.
     pub memo_misses: u64,
-    /// What settlements did, by what each settled for.
-    pub attempts: Attempts,
     /// Which counters gave this sample. `None` for a difference, which
     /// belongs to none.
     pub origin: Option<SampleOrigin>,
@@ -77,72 +52,21 @@ struct MemoOrigin {
 
 impl ProducerStats {
     pub(crate) fn settled(sample: SettlementStats) -> Self {
-        let SettlementCounts {
-            executions,
-            preview_executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-            attempts,
-        } = sample.counts;
         Self {
-            executions,
-            preview_executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-            attempts,
+            settlement: sample.counts,
             origin: Some(SampleOrigin(Origin::Settled(sample.origin))),
             ..Self::default()
         }
     }
 
-    fn counts(&self) -> ([u64; 13], Attempts) {
+    fn counts(&self) -> (SettlementCounts, u64, u64) {
         let Self {
-            executions,
-            preview_executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
+            settlement,
             memo_hits,
             memo_misses,
-            attempts,
             origin: _,
         } = *self;
-        let counts = [
-            executions,
-            preview_executions,
-            group_key_visits,
-            component_joins,
-            component_splits,
-            component_visits,
-            early_cutoffs,
-            footprint_skips,
-            probe_candidates,
-            probe_hits,
-            footprint_directory_scans,
-            memo_hits,
-            memo_misses,
-        ];
-        (counts, attempts)
+        (settlement, memo_hits, memo_misses)
     }
 
     /// What happened between `before` and this sample, or between two such
@@ -159,22 +83,10 @@ impl ProducerStats {
 
     fn less(self, before: Self) -> Option<Self> {
         Some(Self {
-            executions: self.executions.checked_sub(before.executions)?,
-            preview_executions: (self.preview_executions).checked_sub(before.preview_executions)?,
-            group_key_visits: self.group_key_visits.checked_sub(before.group_key_visits)?,
-            component_joins: self.component_joins.checked_sub(before.component_joins)?,
-            component_splits: self.component_splits.checked_sub(before.component_splits)?,
-            component_visits: self.component_visits.checked_sub(before.component_visits)?,
-            early_cutoffs: self.early_cutoffs.checked_sub(before.early_cutoffs)?,
-            footprint_skips: self.footprint_skips.checked_sub(before.footprint_skips)?,
-            probe_candidates: self.probe_candidates.checked_sub(before.probe_candidates)?,
-            probe_hits: self.probe_hits.checked_sub(before.probe_hits)?,
-            footprint_directory_scans: self
-                .footprint_directory_scans
-                .checked_sub(before.footprint_directory_scans)?,
+            settlement: self.settlement.checked_sub(before.settlement)?,
             memo_hits: self.memo_hits.checked_sub(before.memo_hits)?,
             memo_misses: self.memo_misses.checked_sub(before.memo_misses)?,
-            attempts: self.attempts.since(before.attempts)?,
+
             origin: None,
         })
     }
@@ -224,7 +136,7 @@ impl Drop for Completion {
             && let Some(stats) = memo.samples.get_mut(&origin.selection)
             && stats.origin == Some(self.origin)
         {
-            stats.attempts.of(self.scope).discarded += 1;
+            stats.settlement.attempts.of(self.scope).discarded += 1;
         }
     }
 }

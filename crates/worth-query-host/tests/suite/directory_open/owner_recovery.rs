@@ -110,6 +110,7 @@ fn recovered(path: &Path) {
         let id = tx.list_grants(scope)?[0].id();
         tx.revoke(scope, id)
     })
+    .map(|(answer, _)| answer)
     .unwrap();
     states.push(observe("revoke", Some(&home)));
     home.checkpoint().unwrap();
@@ -220,7 +221,7 @@ fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
             limits: RecoveryLimits::default(),
         };
         let mut archive = BackupArchive::create(path.with_extension("backup")).unwrap();
-        let storage = home.storage();
+        let storage = &home;
         let plan = ArchivePlan {
             archive_id: [12; 32],
             request,
@@ -229,7 +230,7 @@ fn protected_main_opens_read_only_and_survives_isolated_restore_and_reopen() {
         };
         let base = storage.start_archive(&mut archive, plan).unwrap();
         storage.activate_archive(&base).unwrap();
-        home.governance().register_principal(b"later").unwrap();
+        home.govern(|tx| tx.set_principal(b"later", true)).unwrap();
         let tip = storage
             .archive_step(&mut archive, 4)
             .unwrap()

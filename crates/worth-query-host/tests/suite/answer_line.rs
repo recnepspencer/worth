@@ -11,7 +11,7 @@ use worth_query_decl::{
 use worth_query_host::Stop;
 use worth_query_host::{
     Acted, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home, ManualClock,
-    RamDisk, RamMedia, Run, Session, Standing, StandingVerdict, MAIN,
+    RamDisk, RamMedia, Run, Session, SnapshotRead, Standing, StandingVerdict, MAIN,
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
@@ -222,9 +222,9 @@ fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
     edit(&s, |d| d.set(row, Part::LENGTH, 9));
     let changed = s.pin().unwrap().commit();
     assert_eq!(verdict(&s, line), Retired);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, line), Current);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, line), Retired);
     home.checkpoint().unwrap();
     s.branches().revert_commit(changed).unwrap();

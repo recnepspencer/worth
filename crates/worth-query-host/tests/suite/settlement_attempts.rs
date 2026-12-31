@@ -179,7 +179,13 @@ impl World {
 
 /// `(executions, preview_executions)` and what each scope counted.
 fn told(delta: ProducerStats) -> ((u64, u64), Attempts) {
-    ((delta.executions, delta.preview_executions), delta.attempts)
+    (
+        (
+            delta.settlement.executions,
+            delta.settlement.preview_executions,
+        ),
+        delta.settlement.attempts,
+    )
 }
 
 fn ran(executions: u64) -> AttemptStats {
@@ -227,7 +233,7 @@ fn a_reviewed_merge_counts_a_preview_and_its_landing_only_a_replay() {
         ..Attempts::default()
     };
     assert_eq!((told(delta), runs), (((1, 0), canonical), 1));
-    assert_eq!(delta.early_cutoffs, 1);
+    assert_eq!(delta.settlement.early_cutoffs, 1);
 }
 
 #[test]
@@ -297,7 +303,7 @@ fn refused_and_stopped_attempts_say_how_each_callback_ended() {
     let (refused, delta, _) = world.counted(|| world.put(world.bay, CURSED));
     assert!(refused.unwrap_err().interruption().is_none());
     assert_eq!(
-        delta.attempts.canonical,
+        delta.settlement.attempts.canonical,
         AttemptStats {
             declined: 1,
             discarded: 1,
@@ -314,7 +320,7 @@ fn refused_and_stopped_attempts_say_how_each_callback_ended() {
     });
     assert!(stopped.unwrap_err().interruption().is_some());
     assert_eq!(
-        (told(delta).0, delta.attempts.canonical),
+        (told(delta).0, delta.settlement.attempts.canonical),
         (
             (0, 0),
             AttemptStats {
@@ -333,7 +339,7 @@ fn samples_of_different_counters_never_subtract() {
     let before = world.sample();
     world.put(world.bay, 60).unwrap();
     let after = world.sample();
-    assert_eq!(after.since(before).unwrap().executions, 1);
+    assert_eq!(after.since(before).unwrap().settlement.executions, 1);
     assert!(
         before.since(after).is_err(),
         "the later sample is not earlier"
@@ -417,14 +423,14 @@ fn resetting_a_home_or_its_environment_fork_leaves_the_other_counting() {
 
     fork.reset_producer_stats().unwrap();
     world.put(world.bay, 60).unwrap();
-    assert_eq!(world.sample().since(home).unwrap().executions, 1);
+    assert_eq!(world.sample().since(home).unwrap().settlement.executions, 1);
     assert!(sampled(&fork, world.bay).since(trial).is_err());
 
     let trial = sampled(&fork, world.bay);
     world.home.reset_producer_stats().unwrap();
     act(&session, |d| d.set(world.bay, Bay::PALLETS, 60)).unwrap();
     let counted = sampled(&fork, world.bay).since(trial).unwrap();
-    assert_eq!(counted.executions, 1);
+    assert_eq!(counted.settlement.executions, 1);
     assert!(world.sample().since(home).is_err());
 }
 
@@ -530,7 +536,7 @@ fn a_viewer_sees_no_trace_of_counted_previews() {
     );
     assert!(stopped.unwrap_err().interruption().is_some());
     busy.script.greedy.store(false, Ordering::SeqCst);
-    assert!(busy.sample().preview_executions >= 3);
+    assert!(busy.sample().settlement.preview_executions >= 3);
 
     let seen = |at: usize| transcript(&twins[at], &viewers[at]);
     assert_eq!(seen(0), seen(1));

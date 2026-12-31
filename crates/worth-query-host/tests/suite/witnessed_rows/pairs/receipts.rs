@@ -3,6 +3,7 @@
 //! its write ran, and what settling it took.
 use super::*;
 use worth_query_host::DerivedReport;
+use worth_query_host::SnapshotRead;
 
 /// Where the supplier's block stands, and when it got there.
 #[derive(Clone, Copy, Debug)]

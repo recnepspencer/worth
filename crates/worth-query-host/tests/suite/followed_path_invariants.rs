@@ -96,7 +96,10 @@ fn owner() -> Session<Work> {
     )
     .unwrap()
     .0;
-    let who = home.governance().register_principal(b"owner").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"owner", true))
+        .unwrap()
+        .0;
     grant(&home, ("owner", who), OWNER, GrantTarget::Scope(SCOPE));
     grant(&home, ("owner@main", who), OWNER, GrantTarget::Branch(MAIN));
     home.session(who).unwrap()

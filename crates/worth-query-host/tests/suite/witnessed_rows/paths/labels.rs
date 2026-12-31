@@ -1,5 +1,6 @@
 //! Index membership observes a label without ever fetching its field.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "assembly.tag", disclosed_with = Root)]

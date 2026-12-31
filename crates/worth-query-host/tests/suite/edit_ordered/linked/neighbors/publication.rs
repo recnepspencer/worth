@@ -2,7 +2,7 @@ use super::super::super::super::fixture::{grant, EDITED_ELSEWHERE};
 use super::*;
 use crate::suite::fixture::SCOPE;
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{Clock, GrantTarget, ManualClock};
+use worth_query_host::{Clock, GrantTarget, ManualClock, SnapshotRead};
 
 #[test]
 fn a_hidden_closer_key_is_absent_from_successor_answers_and_publication_conflicts() {
@@ -312,9 +312,8 @@ fn reveal(posting: bool, activation: Activation) {
                 },
             )?;
             if seen.len() == 1 {
-                let governance = home.governance();
                 let mut reveal = Grant::allow(
-                    governance.grant_id(b"reveal"),
+                    worth_query_host::grant_named(b"reveal"),
                     reader,
                     Rights::of(&[Ability::Read]),
                     GrantTarget::Scope(scope),
@@ -322,7 +321,7 @@ fn reveal(posting: bool, activation: Activation) {
                 if !matches!(activation, Activation::Immediate) {
                     reveal = reveal.starting_at(Timestamp::from_unix_micros(105));
                 }
-                governance.grant(&reveal).unwrap();
+                home.govern(|tx| tx.grant(&reveal)).unwrap();
                 match activation {
                     Activation::Immediate => {}
                     Activation::AtSeal => time

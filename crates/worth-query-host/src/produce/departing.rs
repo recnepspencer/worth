@@ -63,11 +63,10 @@ impl Evaluation<'_, '_, '_> {
             .filter(|_| self.declares::<E>())
             .ok_or(ProducerDefect::Undeclared)?;
         let aspects: Vec<_> = layout
-            .slots
-            .iter()
-            .zip(layout.fields)
+            .field_slots()
+            .zip(layout.fields())
             .filter(|(_, f)| !f.is_derived())
-            .map(|(s, _)| s.aspect)
+            .map(|(s, _)| s.aspect())
             .collect();
         self.reads
             .borrow_mut()
@@ -87,8 +86,8 @@ fn decode<E: EmittedEntity, C>(
     let entity = EntityRef::new(row.entity).map_err(codec)?;
     let lineage = row.lineage.map(|lineage| lineage.of(entity));
     let mut cells = row.fields.into_iter();
-    let mut fields = Vec::with_capacity(layout.slots.len());
-    for (slot, field) in layout.slots.iter().zip(layout.fields) {
+    let mut fields = Vec::with_capacity(layout.field_slots().len());
+    for (slot, field) in layout.field_slots().zip(layout.fields()) {
         fields.push(match field.is_derived() {
             true => None,
             false => {

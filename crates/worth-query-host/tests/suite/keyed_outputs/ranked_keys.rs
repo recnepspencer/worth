@@ -5,7 +5,7 @@ use crate::suite::fixture::{grant, EDITED_ELSEWHERE, OWNER, SCOPE};
 use std::sync::{Arc, OnceLock};
 use worth_query_decl::{EntityId, Footprint, WorthKey, WorthNameRole, WorthNamingScheme};
 use worth_query_host::{
-    EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName,
+    EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName, SnapshotRead,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
 #[worth(namespace = "labels.roles")]

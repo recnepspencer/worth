@@ -8,7 +8,9 @@ mod order;
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use worth_query_host::{EntityName, NameSelection, ProducerReads, ProducerStop, ResolvedName};
+use worth_query_host::{
+    EntityName, NameSelection, ProducerReads, ProducerStop, ResolvedName, SnapshotRead,
+};
 
 #[derive(Clone, Copy)]
 enum Selection {

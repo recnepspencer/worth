@@ -16,32 +16,6 @@ use crate::schema::FieldSlot;
 use crate::Error;
 
 impl<P> PinnedSnapshot<P> {
-    /// Projection `M` of row `id`: only `M`'s fields are disclosed and read,
-    /// so [`PinnedSnapshot::aspects_read`] grows by exactly their number.
-    /// [`Error::NotFound`] when the row is absent or invisible;
-    /// [`Error::Withheld`] when a projected field is not disclosed in full.
-    #[inline]
-    pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
-        self.inner.project::<M>(id)
-    }
-
-    /// One `(entity, projection)` pair per distinct visible entity, sorted
-    /// by ID. Missing and hidden rows are omitted. A withheld field
-    /// refuses the batch.
-    #[inline]
-    pub fn project_many<M: WorthProjection>(
-        &self,
-        refs: &[EntityRef<M::Of>],
-    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
-        self.inner.project_many::<M>(refs)
-    }
-
     /// The value formula field `field` of row `id` evaluates to, as the
     /// reader is disclosed it: disclosed exactly as the formula's source.
     /// Absent until the commit writing the formula settles it, and when it
@@ -63,21 +37,6 @@ impl<P> PinnedSnapshot<P> {
     #[inline]
     pub fn aspects_read(&self) -> Result<u64, Error> {
         self.inner.aspects_read()
-    }
-
-    /// Every row of `E` in disclosure scope `scope` the reader may see, in
-    /// entity order: one contiguous scan of the scope's cluster, or for a
-    /// co-disclosure class, whose rows sit in their owners' clusters, of
-    /// the table.
-    #[inline]
-    pub fn partition<E: WorthEntity>(
-        &self,
-        scope: ScopeKey,
-    ) -> Result<Vec<DisclosedEntity<E>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.partition::<E>(scope)
     }
 }
 
@@ -116,15 +75,7 @@ impl crate::read::PinnedCore {
         field: FieldRef<E, FormulaField<T>, I>,
     ) -> Result<Disclosed<T>, Error> {
         let layout = self.pinned()?.core.lowered.layout(E::ENTITY.table())?;
-        let aspect = layout.evaluated.get(&field.index()).copied();
-        let aspect = aspect.ok_or(Error::unsupported(layout.name, "a formula field"))?;
-        let slot = self.disclosed_cell(
-            id.id(),
-            FieldSlot {
-                aspect,
-                members: None,
-            },
-        )?;
+        let slot = self.disclosed_cell(id.id(), layout.evaluated_formula_slot(field.index())?)?;
         Ok(disclosed_slot(slot.as_ref(), field.name())?)
     }
 
@@ -134,7 +85,7 @@ impl crate::read::PinnedCore {
         slot: FieldSlot,
     ) -> Result<Option<DisclosedField>, Error> {
         self.pinned()?.read(|view| {
-            let Some((_, verdicts)) = view.fields(id, &[slot.aspect])? else {
+            let Some((_, verdicts)) = view.fields(id, &[slot.aspect()])? else {
                 return Ok(None);
             };
             match verdicts.into_iter().next() {
@@ -157,9 +108,13 @@ impl crate::read::PinnedCore {
         pinned.read(|view| {
             let mut rows = Vec::new();
             // A class's rows sit in their owners' clusters, not the scope's.
-            let cluster = (!pinned.core.lowered.schema.in_disclosure_class(layout.table))
-                .then(|| cluster_of(scope));
-            let every: Vec<_> = (0..layout.slots.len()).collect();
+            let cluster = (!pinned
+                .core
+                .lowered
+                .schema()
+                .in_disclosure_class(layout.table()))
+            .then(|| cluster_of(scope));
+            let every: Vec<_> = (0..layout.field_slots().len()).collect();
             for (row, slots) in disclose_scan(view, (layout, &every), cluster, None)? {
                 if row.scope() == scope {
                     rows.push(DisclosedEntity::new(row.entity(), slots));

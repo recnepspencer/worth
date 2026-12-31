@@ -10,7 +10,7 @@ use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
 use worth_query_host::{
-    Error, ExecutionRequestPolicy, Home, PinnedSnapshot, RamDisk, RamMedia, Run,
+    Error, ExecutionRequestPolicy, Home, PinnedSnapshot, RamDisk, RamMedia, Run, SnapshotRead,
 };
 
 use crate::suite::fixture::{

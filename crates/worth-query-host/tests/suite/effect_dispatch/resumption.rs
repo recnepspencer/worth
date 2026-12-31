@@ -42,7 +42,7 @@ fn resuming_the_first_effect_leaves_the_elevation_audits_readable() {
         .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(22)))
         .and_then(Acted::executed)
         .unwrap();
-    let ledger = home.effects();
+    let ledger = &home;
     let id = ledger.due_effects(1).unwrap()[0].id();
     for _ in 0..8 {
         if ledger.effect(id).unwrap().disposition() == EffectDisposition::ProbeExhausted {

@@ -13,7 +13,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Error, Home, HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session,
-    Temporal, TickSpan, MAIN,
+    SnapshotRead, Temporal, TickSpan, MAIN,
 };
 
 use super::fixture::{clock, grant, principal, text, EDITED_ELSEWHERE, EDITOR, HOME};
@@ -290,15 +290,14 @@ fn expiry_after_a_field_read_leaves_the_same_occurrence_due() {
     plan(&home.session(author).unwrap(), |w| {
         w.in_scope(scope).insert(template("expires", true))
     });
-    let governance = home.governance();
     let temporary = Grant::allow(
-        governance.grant_id(b"temporary"),
+        worth_query_host::grant_named(b"temporary"),
         definer,
         Rights::of(super::fixture::VIEWER),
         GrantTarget::Scope(scope),
     )
     .expiring_at(Timestamp::from_unix_micros(2_500_000));
-    governance.grant(&temporary).unwrap();
+    home.govern(|tx| tx.grant(&temporary)).unwrap();
     let planner = home.session(definer).unwrap();
     recur_every_second(&home, &planner);
     clock.advance(Duration::from_secs(1)).unwrap();

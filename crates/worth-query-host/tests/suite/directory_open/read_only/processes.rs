@@ -3,6 +3,7 @@
 //! or read, and the rest only read. Each reads one whole revision.
 
 use std::process::{Child, Command, Stdio};
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::EntityRef;
 use worth_query_host::PinnedSnapshot;

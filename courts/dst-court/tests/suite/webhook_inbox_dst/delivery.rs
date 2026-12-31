@@ -246,9 +246,7 @@ pub(super) fn drain(w: &mut World) {
 pub(super) fn undo(w: &mut World) {
     let before = w.read_payments();
     let session = w.home.session(w.people.billing).expect("a session");
-    let undone = session
-        .history()
-        .undo(&session.branch_head().expect("observe history head"));
+    let undone = session.undo(&session.branch_head().expect("observe history head"));
     let after = w.read_payments();
     assert!(
         after.is_subset(&before),
@@ -277,7 +275,7 @@ pub(super) fn fork(w: &mut World) {
         .environment_fork(RamMedia::new(&RamDisk::new()), config(FORK, &w.clock))
         .expect("a fork");
     assert_eq!(
-        forked.effects().effect_posture().expect("a posture"),
+        forked.effect_posture().expect("a posture"),
         EffectPosture::Inert
     );
     let ingress = WorthWebhookIngress::open(forked.clone()).expect("an ingress");

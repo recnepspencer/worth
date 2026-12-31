@@ -27,6 +27,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, CursorKey, Draft, Home, HomeConfig, Live, ManualClock, RamDisk, RamMedia, Run, Session,
+    SnapshotRead,
 };
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -268,13 +269,14 @@ pub fn with_entry_patches(
         risk: 5,
     };
     let (row, other) = commit(&editor, |w| Ok((w.insert(entry())?, w.insert(entry())?)));
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"private"),
-        viewer.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(other.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"private"),
+            viewer.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(other.id()),
+        ))
+    })
     .unwrap();
     let mut twins = [0, 1].map(|index| {
         let mut live = viewer.live(Entries, Pace::immediate()).unwrap();
@@ -410,7 +412,7 @@ fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
         let start = stats();
         demand(next.shown());
         let diff = stats().since(start).unwrap();
-        assert_eq!((diff.executions, diff.memo_hits), (0, 20));
+        assert_eq!((diff.settlement.executions, diff.memo_hits), (0, 20));
     }
 }
 
@@ -418,7 +420,12 @@ fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
 fn a_display_resets_after_window_overflow_under_continuous_rights() {
     use super::live_frames::{install, offered};
     use worth_query_host::DisplayChange;
-    let World { editor, viewer, .. } = configured(|c| c.live_capacity(std::num::NonZeroUsize::MIN));
+    let World { editor, viewer, .. } = configured(|c| {
+        c.delivery(worth_query_host::DeliveryPolicy {
+            live_capacity: std::num::NonZeroUsize::MIN,
+            ..Default::default()
+        })
+    });
     let mut d = viewer.live_display().unwrap();
     install(&mut d);
     insert(&editor, "one", 1);

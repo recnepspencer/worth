@@ -109,7 +109,7 @@ fn reads<'c>(
     let also = match serves {
         Serves::Page(also) => {
             match decl.selected() {
-                [] => fields.extend(0..layout.slots.len()),
+                [] => fields.extend(0..layout.field_slots().len()),
                 selected => fields.extend(selected.iter().map(|field| field.index())),
             }
             fields.extend(decl.order_decls().iter().map(|o| o.field().index()));
@@ -144,7 +144,7 @@ pub(crate) fn footprint(
     let (decl, layout, fields, _) = reads(core, called, serves)?;
     let footprint = watching(layout, &fields)?;
     if let Some(selector) = selector(core, layout, &access(core, decl, params)?)? {
-        return Ok(footprint.select(layout.table, selector));
+        return Ok(footprint.select(layout.table(), selector));
     }
     Ok(footprint)
 }
@@ -162,9 +162,9 @@ fn watching<'f>(
     layout: &EntityLayout,
     fields: impl IntoIterator<Item = &'f usize>,
 ) -> Result<WatchFootprint, Error> {
-    let rows = WatchFootprint::new().table(layout.table);
+    let rows = WatchFootprint::new().table(layout.table());
     (fields.into_iter()).try_fold(rows, |footprint, field| {
-        Ok(footprint.with(layout.table, layout.aspect_of(*field)?))
+        Ok(footprint.with(layout.table(), layout.aspect_of(*field)?))
     })
 }
 
@@ -237,7 +237,7 @@ impl<'p> Matcher<'p> {
                 };
                 let Some(axes) = self
                     .layout
-                    .fields
+                    .fields()
                     .get(*field)
                     .and_then(|f| f.shape().spatial_dimensions())
                 else {
@@ -246,14 +246,8 @@ impl<'p> Matcher<'p> {
                 let Some(area) = crate::schema::bounds(window, axes) else {
                     return false;
                 };
-                return crate::schema::Window {
-                    field: *field,
-                    axes,
-                    partition: None,
-                    area,
-                    key: Vec::new(),
-                }
-                .admits(|i| slot(slots, i)?.value());
+                return crate::schema::Window::unpartitioned(*field, axes, area)
+                    .admits(|i| slot(slots, i)?.value());
             };
             match value {
                 QueryParam::Scalar(value) => value.as_ref().is_none_or(|v| op.admits(cell, v)),
@@ -277,7 +271,7 @@ impl<'p> Matcher<'p> {
     pub(super) fn projection_bytes(&self, rows: usize) -> ChargedBytes {
         let bytes = self
             .layout
-            .slots
+            .field_slots()
             .len()
             .saturating_mul(size_of::<Option<worth_authz::DisclosedField>>());
         ChargedBytes::new(usize_to_u64(rows.saturating_mul(bytes)))

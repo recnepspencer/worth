@@ -7,7 +7,7 @@
 use worth_query_decl::{Ability, EntityRef, Seal};
 use worth_query_host::{
     reveal_intent, Acted, Error, FreshAuthProof, GrantTarget, Home, KeyVersion, KmsScope,
-    LocalKmsProvider, Run, Session,
+    LocalKmsProvider, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{
@@ -55,7 +55,7 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
     let (home, owner) = guarded_home();
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let vault = vault(&owner);
-    let secrets = owner.secrets();
+    let secrets = &owner;
     owner
         .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
             w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
@@ -79,7 +79,6 @@ fn secret_reveal_needs_a_fresh_single_use_proof_and_survives_rotation() {
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
     let foreign = proof(2, &owner, vault);
     assert!(viewer
-        .secrets()
         .reveal(vault, Vault::PIN, &foreign, &keys, &kms())
         .is_err());
 
@@ -108,7 +107,7 @@ fn a_proof_is_spent_before_decryption_so_a_failed_reveal_still_consumes_it() {
     let (_home, owner) = guarded_home();
     let keys = LocalKmsProvider::from_master_key([9; 32]);
     let vault = vault(&owner);
-    let secrets = owner.secrets();
+    let secrets = &owner;
     owner
         .act::<Edit, _>(Run::Fresh, vault.id(), None, |w| {
             w.seal(vault, Vault::PIN, &text("1234"), (&keys, &kms()))
@@ -160,9 +159,7 @@ fn a_home_without_a_step_up_policy_refuses_every_reveal() {
         .unwrap();
     let proof = proof(9, &owner, vault);
     assert!(matches!(
-        owner
-            .secrets()
-            .reveal(vault, Vault::PIN, &proof, &keys, &kms()),
+        owner.reveal(vault, Vault::PIN, &proof, &keys, &kms()),
         Err(Error::StepUpRequired(_))
     ));
 }
@@ -234,10 +231,7 @@ fn environment_fork_rejects_copied_ciphertext_even_after_authorized_step_up() {
         copied.pin().unwrap().view(row).unwrap().pin
     );
     let authorized = proof(51, &copied, row);
-    let reveal = |s: &Session<Cad>| {
-        s.secrets()
-            .reveal(row, Vault::PIN, &authorized, &keys, &kms())
-    };
+    let reveal = |s: &Session<Cad>| s.reveal(row, Vault::PIN, &authorized, &keys, &kms());
     assert_eq!(reveal(&owner).unwrap().expose().as_str(), "1234");
     assert!(matches!(reveal(&copied), Err(Error::Relational(e))
         if matches!(*e, worth_relational::Error::Value(worth_value::Error::SecretTampered))));

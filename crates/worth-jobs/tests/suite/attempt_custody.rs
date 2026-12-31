@@ -7,6 +7,7 @@ use super::world::{Quote, Test, SCOPE};
 use worth_jobs::{Error, JobStatus, Parts, ReadPin, SignedJobLease};
 use worth_query_decl::InlineBytes;
 use worth_query_host::ReclaimLimits;
+use worth_query_host::SnapshotRead;
 
 /// One leased export asking for the tile `1` alone.
 fn one_tile(s: &Staging) -> Test<SignedJobLease> {
@@ -23,7 +24,7 @@ fn tile(byte: u8) -> Test<Vec<u8>> {
 }
 
 fn swept(s: &Staging) -> Test<u64> {
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     Ok(storage
         .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
         .chunks_removed)
@@ -108,7 +109,7 @@ fn count_and_byte_budgets_refuse_before_allocating_another_chunk() -> Test {
         assert!(matches!(over, Err(Error::BodyTooLarge)), "{over:?}");
         jobs.cancel(s.w.people.ana, token.job())?;
         assert!(swept(&s)? >= u64::try_from(count)?);
-        assert_eq!(s.w.home.storage().scrub_step(1)?.chunks_checked, 0);
+        assert_eq!(s.w.home.scrub_step(1)?.chunks_checked, 0);
     }
     Ok(())
 }
@@ -136,7 +137,7 @@ fn racing_uploads_cannot_both_spend_the_last_byte() -> Test {
         (Ok(()), Err(Error::BodyTooLarge)) | (Err(Error::BodyTooLarge), Ok(()))
     ));
     jobs.cancel(s.w.people.ana, token.job())?;
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert_eq!(storage.scrub_step(1)?.chunks_checked, 0);
     Ok(())
@@ -167,17 +168,21 @@ fn a_part_is_disclosed_only_to_a_reader_of_everything_the_question_read() -> Tes
     assert_eq!(session.pin()?.part::<Tile>(field, 1)?.as_bytes(), [7]);
 
     // No grant names the answer or its part: the quote alone opens them.
-    let g = s.w.home.governance();
     for row in [field.id(), part.id()] {
         let named = Grant::allow(
-            g.grant_id(b"named"),
+            worth_query_host::grant_named(b"named"),
             reader,
             Rights::of(&[Ability::Read]),
             GrantTarget::Entity(row),
         );
-        assert!(g.grant(&named).is_err());
+        assert!(s.w.home.govern(|tx| tx.grant(&named)).is_err());
     }
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))?;
+    s.w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"reader"),
+        )
+    })?;
     let partial = s.session(reader)?.pin()?;
     assert!(!partial.exists(field)?);
     assert!(!partial.exists(part)?);

@@ -4,7 +4,9 @@
 //! the statement of a theorem about the fixture).
 
 use worth_query_decl::{EntityId, EntityRef, Rights, Timestamp};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{
+    Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead,
+};
 
 use super::fixture::{config, entrant, open_on, part, Cad, Edit, Part, EDITOR, SCOPE, VIEWER};
 use super::tier_one_producers::{
@@ -205,9 +207,8 @@ fn holding(home: &Home<Cad>, id: u64, literal: &str) -> EntityId {
         (fields[1], fields[2], fields[3], fields[5]),
         ("true", "false", "none", "none")
     );
-    let governance = home.governance();
     let who = entrant(home, &format!("subject {}", fields[0]));
-    let grant_id = governance.grant_id(format!("grant {id}").as_bytes());
+    let grant_id = worth_query_host::grant_named(format!("grant {id}").as_bytes());
     let grant = Grant::allow(grant_id, who, Rights::of(VIEWER), GrantTarget::Scope(SCOPE));
     let grant = match numbers(fields[4]).first() {
         Some(&expires) => {
@@ -215,7 +216,7 @@ fn holding(home: &Home<Cad>, id: u64, literal: &str) -> EntityId {
         }
         None => grant,
     };
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
     who
 }
 
@@ -257,9 +258,8 @@ fn revoking_alices_grant_moves_her_posture_as_revocation_moves_posture_states() 
     let before = alice.pin().unwrap();
     assert!(before.exists(row).unwrap(), "alice sees row59");
     let posture = before.disclosure_fingerprint().unwrap();
-    let grant_id = home.governance().grant_id(format!("grant {id}").as_bytes());
-    home.governance()
-        .revoke(GrantTarget::Scope(SCOPE), grant_id)
+    let grant_id = worth_query_host::grant_named(format!("grant {id}").as_bytes());
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), grant_id))
         .unwrap();
     let after = alice.pin().unwrap();
     assert!(!after.exists(row).unwrap(), "and no longer does");

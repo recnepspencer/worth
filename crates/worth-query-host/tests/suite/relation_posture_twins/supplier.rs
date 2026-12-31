@@ -9,7 +9,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, ScopeKey, WorthAction,
     WorthRelation, WorthSchema,
 };
-use worth_query_host::{Acted, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, MAIN};
+use worth_query_host::{
+    Acted, GrantTarget, Home, Pace, RamDisk, RamMedia, Run, SnapshotRead, MAIN,
+};
 
 use super::super::fixture::{
     config, grant, principal, seen_size, text, Doc, Docs, FiledIn, Folder, Held, Seen, SeenSize,
@@ -65,7 +67,10 @@ fn shared(home: &Home<SharedDrive>) -> (EntityId, EntityId, EntityRef<Folder>, E
         })
         .and_then(Acted::executed)
         .unwrap();
-    let supplier = home.governance().register_principal(b"supplier").unwrap();
+    let supplier = home
+        .govern(|tx| tx.set_principal(b"supplier", true))
+        .unwrap()
+        .0;
     grant(home, ("enter", supplier), VIEWER, GrantTarget::Branch(MAIN));
     grant(
         home,

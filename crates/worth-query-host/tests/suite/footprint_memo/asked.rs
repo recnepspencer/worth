@@ -378,7 +378,12 @@ fn a_stop_at_any_unit_keeps_nothing_and_a_declined_answer_is_kept() {
         assert_eq!(ran.take(), [4, 3, 2, 1, 0]);
         assert_eq!(ask(&s, &asked), answer);
         assert_eq!(ran.take(), NOTHING);
-        let work = sample().since(before).unwrap().attempts.canonical;
+        let work = sample()
+            .since(before)
+            .unwrap()
+            .settlement
+            .attempts
+            .canonical;
         assert_eq!(
             (work.executions, work.declined, work.replays),
             (1, u64::from(weight < 0), 1)
@@ -407,7 +412,7 @@ fn a_recipe_that_hides_its_own_stop_takes_every_answer_it_was_given_with_it() {
         let stats = home.diagnostics().reading_stats();
         assert_eq!((stats.staged, stats.answer_bytes), (0, 0));
     }
-    let attempts = sample().since(start).unwrap().attempts.canonical;
+    let attempts = sample().since(start).unwrap().settlement.attempts.canonical;
     assert_eq!(
         (attempts.stopped, attempts.executions, attempts.discarded),
         (2, 1, 1)
@@ -465,7 +470,7 @@ fn an_evicted_leaf_comes_back_alone_and_then_serves_every_branch_cold() {
     s.branches().switch(MAIN).unwrap();
     s.branches().merge_branch(branch, None, None).unwrap();
     steady();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     steady();
 }
 
@@ -494,10 +499,8 @@ fn an_equal_answer_revoked_while_it_was_checked_is_refused_and_leaves_no_trace()
     let refused = ran.hold.during(
         || pin.demand::<Quote>(&asked),
         || {
-            let governance = home.governance();
-            let window = governance.grant_id(b"window");
-            governance
-                .revoke(GrantTarget::Scope(SCOPE), window)
+            let window = worth_query_host::grant_named(b"window");
+            home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), window))
                 .unwrap();
         },
     );
@@ -530,7 +533,12 @@ fn a_declared_question_requires_exactly_one_recipe_at_open() {
 fn parent_persists_a_work_refusal_but_cannot_hide_or_save_a_work_stop() {
     let disk = RamDisk::new();
     let ran = Ran::default();
-    let config = || entries(16).max_job_budget(budget(1 << 20, 1 << 24));
+    let config = || {
+        entries(16).execution(worth_query_host::ExecutionProfile {
+            managed_jobs: budget(1 << 20, 1 << 24),
+            ..Default::default()
+        })
+    };
     let home = ran.open(&disk, config());
     let who = principal(&home, "clerk", OWNER);
     let s = home.session(who).unwrap();

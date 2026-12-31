@@ -39,11 +39,9 @@ pub(super) fn counting(home: HomeBuilder<Assembly>) -> HomeBuilder<Assembly> {
 fn an_answer_over_a_three_level_path_names_every_step_that_led_to_it() {
     let home = open(&RamDisk::new(), Arc::default());
     let who = principal(&home, "builder", EDITOR);
-    let governance = home.governance();
     let grant = |name: &[u8], to, rights: &[Ability], target| {
-        let id = governance.grant_id(name);
-        governance
-            .grant(&Grant::allow(id, to, Rights::of(rights), target))
+        let id = worth_query_host::grant_named(name);
+        home.govern(|tx| tx.grant(&Grant::allow(id, to, Rights::of(rights), target)))
             .unwrap();
     };
     let edits = [Ability::Read, Ability::ReadSensitive, Ability::Write];

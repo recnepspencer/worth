@@ -101,14 +101,14 @@ fn scheduled_message_is_decoded_again_for_a_probe_without_resending() {
         (key.destination, key.operation, generation, ticket),
         (7, 11, 1, 42)
     );
-    let row = home.effects().effect(id).unwrap();
+    let row = home.effect(id).unwrap();
     assert_eq!(row.state(), EffectState::Uncertain);
     let due = row.next_due().unwrap();
     assert_eq!(worker.wake_deadline(), Some(due));
     let wait = u64::try_from(due.unix_micros() - 2_000_000).unwrap();
     time.advance(Duration::from_micros(wait)).unwrap();
     worker.drain_due().unwrap();
-    let row = home.effects().effect(id).unwrap();
+    let row = home.effect(id).unwrap();
     assert_eq!(
         (row.state(), row.sends(), row.probes()),
         (EffectState::Completed, 1, 1)
@@ -209,7 +209,7 @@ fn a_schedule_only_worker_leaves_due_effects_pending() {
     time.advance(Duration::from_secs(1)).unwrap();
     worker.drain_due().unwrap();
     assert_eq!(rx.try_recv().unwrap(), 1);
-    let row = home.effects().effect(id).unwrap();
+    let row = home.effect(id).unwrap();
     assert_eq!((row.state(), row.sends()), (EffectState::Pending, 0));
 }
 
@@ -260,7 +260,7 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
     session.branches().switch(branch).unwrap();
     let held = enqueue(&session, |w| w.send_effect(intent(10))).effects()[0];
     assert_eq!(worker.drain_due().unwrap(), 0);
-    assert_eq!(home.effects().effect(held).unwrap().sends(), 0);
+    assert_eq!(home.effect(held).unwrap().sends(), 0);
     assert!(seen.try_recv().is_err());
     session.branches().switch(MAIN).unwrap();
     let live = enqueue(&session, |w| w.send_effect(intent(20))).effects()[0];
@@ -269,12 +269,12 @@ fn inert_fork_never_dispatches_and_missing_routes_preserve_uncertainty() {
     time.advance(Duration::from_secs(1)).unwrap();
     worker.drain_due().unwrap();
     seen.try_recv().unwrap();
-    let row = home.effects().effect(live).unwrap();
+    let row = home.effect(live).unwrap();
     assert_eq!(
         (row.state(), row.sends(), row.probes()),
         (EffectState::Uncertain, 1, 1)
     );
-    assert_eq!(home.effects().effect(held).unwrap().sends(), 0);
+    assert_eq!(home.effect(held).unwrap().sends(), 0);
 }
 
 struct Raw(EffectIntent);
@@ -314,7 +314,7 @@ fn a_send_only_route_keeps_its_probes_and_malformed_bytes_out_of_fallback() {
     assert_eq!(seen.try_iter().count(), 1);
     time.advance(Duration::from_secs(1)).unwrap();
     worker.drain_due().unwrap();
-    let state = |i: usize| home.effects().effect(receipt.effects()[i]).unwrap().state();
+    let state = |i: usize| home.effect(receipt.effects()[i]).unwrap().state();
     assert_eq!(state(0), EffectState::Completed);
     assert_eq!(state(1), EffectState::Uncertain);
     assert_eq!(state(2), EffectState::Uncertain);
@@ -340,10 +340,7 @@ fn a_probe_only_route_never_delegates_inline_sends_to_fallback() {
     worker.drain_due().unwrap();
     assert_eq!(seen.try_iter().count(), 2);
     for &id in receipt.effects() {
-        assert_eq!(
-            home.effects().effect(id).unwrap().state(),
-            EffectState::Uncertain
-        );
+        assert_eq!(home.effect(id).unwrap().state(), EffectState::Uncertain);
     }
 }
 
@@ -385,6 +382,6 @@ fn a_blob_on_a_typed_route_uses_the_raw_driver() {
     worker.drain_due().unwrap();
     time.advance(Duration::from_secs(1)).unwrap();
     worker.drain_due().unwrap();
-    let row = home.effects().effect(receipt.effects()[0]).unwrap();
+    let row = home.effect(receipt.effects()[0]).unwrap();
     assert_eq!(row.state(), EffectState::Completed);
 }

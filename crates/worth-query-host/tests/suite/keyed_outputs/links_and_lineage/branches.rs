@@ -1,5 +1,6 @@
 //! A source can introduce a new holder or converge on an existing slot.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn a_branch_link_follows_the_emitted_identity_when_merged() {

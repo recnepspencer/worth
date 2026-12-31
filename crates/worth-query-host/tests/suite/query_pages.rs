@@ -2,7 +2,9 @@
 //! cursors, refuse forged, tampered and foreign cursors, and disclose
 //! every page afresh.
 
-use worth_query_host::{Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, Run};
+use worth_query_host::{
+    Acted, Cursor, CursorRefusal, Error, GrantTarget, QueryPlan, Run, SnapshotRead,
+};
 
 use super::fixture::{
     editor_home, entrant, grant, part, Costly, Edit, PartsAtX, PartsByName, SCOPE, VIEWER,
@@ -147,8 +149,15 @@ fn revocation_between_pages_applies_to_the_next_page() {
     let viewer = home.session(who).unwrap();
     let first = viewer.pin().unwrap().query(PartsByName).unwrap();
     assert_eq!(first.rows().len(), 2);
-    let governance = home.governance();
-    (governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"viewer"))).unwrap();
+    (home
+        .govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"viewer"),
+            )
+        })
+        .map(|_| ()))
+    .unwrap();
     let second = viewer
         .pin()
         .unwrap()

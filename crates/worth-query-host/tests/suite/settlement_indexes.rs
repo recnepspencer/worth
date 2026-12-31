@@ -9,7 +9,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Error, ExecutionRequestPolicy, Home, ProducerDefect, RamDisk, RamMedia, Run, Session,
-    Stop, MAIN,
+    SnapshotRead, Stop, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -291,9 +291,9 @@ fn journey(workers: usize) -> (Vec<Vec<u64>>, Vec<u8>) {
         .unwrap();
     results.push(answer(&s));
     assert_eq!(results[1], [3, 30, 3]);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[0]);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), results[1]);
     let fork = s.branches().create("alternate").unwrap();
     s.branches().switch(fork).unwrap();
@@ -403,11 +403,31 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let stats = home.diagnostics();
     let executions = || {
         [
-            stats.settlement_stats::<Assign>(None).unwrap().executions,
-            stats.settlement_stats::<Check>(None).unwrap().executions,
-            stats.settlement_stats::<Resolve>(None).unwrap().executions,
-            stats.settlement_stats::<Total>(None).unwrap().executions,
-            stats.settlement_stats::<Early>(None).unwrap().executions,
+            stats
+                .settlement_stats::<Assign>(None)
+                .unwrap()
+                .settlement
+                .executions,
+            stats
+                .settlement_stats::<Check>(None)
+                .unwrap()
+                .settlement
+                .executions,
+            stats
+                .settlement_stats::<Resolve>(None)
+                .unwrap()
+                .settlement
+                .executions,
+            stats
+                .settlement_stats::<Total>(None)
+                .unwrap()
+                .settlement
+                .executions,
+            stats
+                .settlement_stats::<Early>(None)
+                .unwrap()
+                .settlement
+                .executions,
         ]
     };
     let before_adoption = executions();
@@ -423,10 +443,10 @@ fn adopting_ranked_emissions_wakes_history_once_without_running_any_stage() {
     let log = s.commit_log(None, 1).unwrap();
     assert_eq!(Some(log.records()[0].commit()), receipt.commit());
     assert_eq!(log.records()[0].summary(), "Move booking");
-    assert!(s.history().undo(&before).is_err());
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    assert!(s.undo(&before).is_err());
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [7, 0, 7]);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(answer(&s), [0, 7]);
     phases.push(take());
     drop(stream);

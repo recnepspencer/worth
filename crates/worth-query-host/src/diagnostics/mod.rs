@@ -64,7 +64,7 @@ impl Diagnostics {
     /// Shared evaluations attempted and stopped in this home, including
     /// speculative work. A completed flight or persisted hit costs no attempt.
     pub fn shared_attempts<Q: worth_query_decl::WorthShared>(&self) -> Result<(u64, u64), Error> {
-        self.lowered.settlement.check()?;
+        self.lowered.check_read()?;
         Ok(self.schema.shared_attempts(Q::FINGERPRINT.namespace()))
     }
 
@@ -117,7 +117,7 @@ impl Diagnostics {
         name: &'static str,
         subject: Option<EntityId>,
     ) -> Result<crate::ProducerStats, Error> {
-        self.lowered.settlement.check()?;
+        self.lowered.check_read()?;
         let (_, aspect) = self.lowered.produced(name)?;
         let sample = self.schema.settlement_stats(aspect, subject)?;
         Ok(crate::ProducerStats::settled(sample))
@@ -164,7 +164,6 @@ impl Diagnostics {
     }
 
     fn settled_work(&self, producer: &str) -> crate::SettledWork {
-        let meter = self.lowered.meters.get(producer);
-        meter.map(|meter| meter.read()).unwrap_or_default()
+        self.lowered.settled_work(producer)
     }
 }

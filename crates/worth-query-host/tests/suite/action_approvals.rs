@@ -13,7 +13,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, CursorKey, Error,
     GateReadiness, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, RefusalKind, Run, RunKey,
-    Session, MAIN,
+    Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, VIEWER};
@@ -193,9 +193,13 @@ impl Review {
     }
 
     fn revoke(&self) {
-        let governance = self.home.governance();
-        governance
-            .revoke(GrantTarget::Branch(MAIN), governance.grant_id(b"two.qa"))
+        self.home
+            .govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Branch(MAIN),
+                    worth_query_host::grant_named(b"two.qa"),
+                )
+            })
             .unwrap();
     }
 }
@@ -267,10 +271,7 @@ fn two_distinct_qa_principals_release_the_approved_revision_once() {
         .author
         .act_approved(KEYED, &changed_plan, None, |_, _| Ok(()));
     assert!(matches!(changed.unwrap(), Acted::Conflict));
-    r.author
-        .history()
-        .undo(&r.author.branch_head().unwrap())
-        .unwrap();
+    r.author.undo(&r.author.branch_head().unwrap()).unwrap();
     assert_eq!(
         r.author.preview_action(id, INPUT).unwrap().digest(),
         r.plan.digest()

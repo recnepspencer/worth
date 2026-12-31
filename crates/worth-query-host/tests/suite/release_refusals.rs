@@ -64,9 +64,8 @@ fn revoke_editor(home: &Home<Cad>) -> Box<dyn FnOnce() + Send> {
 fn revoke(home: &Home<Cad>, label: &str, target: GrantTarget) -> Box<dyn FnOnce() + Send> {
     let (home, label) = (home.clone(), label.to_owned());
     Box::new(move || {
-        let governance = home.governance();
-        let id = governance.grant_id(label.as_bytes());
-        governance.revoke(target, id).unwrap();
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.revoke(target, id)).unwrap();
     })
 }
 
@@ -87,12 +86,16 @@ fn an_action_refusing_after_its_authority_is_revoked_is_withheld() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let governance = home.governance();
     let refused = actor
         .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
             // A refusal shaped by a row the actor is about to lose.
             let seen = w.row(bolt)?;
-            governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"actor"))?;
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"actor"),
+                )
+            })?;
             Err::<(), _>(Error::NotFound(if seen.y == 0 {
                 bolt.id()
             } else {

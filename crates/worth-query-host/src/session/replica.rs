@@ -62,7 +62,7 @@ impl crate::session::SessionCore {
         let Some((row, expiry, point)) = route.request(core, &admitted, id) else {
             return Ok(None);
         };
-        let Some(slots) = decode(row, core.lowered.layout(id.table())?.slots.len()) else {
+        let Some(slots) = decode(row, core.lowered.layout(id.table())?.field_slots().len()) else {
             return Ok(None);
         };
         // A follower response is still private: released through the

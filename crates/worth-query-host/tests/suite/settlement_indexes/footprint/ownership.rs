@@ -2,6 +2,7 @@
 //! edge on a live target. Prefix scans see graph-only rank postings.
 use super::*;
 use std::sync::OnceLock;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(relation="links.track",from=Span,to=Track)]

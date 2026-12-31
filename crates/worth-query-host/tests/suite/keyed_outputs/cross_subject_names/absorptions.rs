@@ -2,6 +2,7 @@
 //! moves to a new one, and the names it absorbs lead to it from then on.
 use super::landings::{beside, landings, Names, Plans};
 use super::*;
+use worth_query_host::SnapshotRead;
 
 mod divergence;
 mod dropped_keepers;

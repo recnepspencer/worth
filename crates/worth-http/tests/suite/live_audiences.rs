@@ -37,10 +37,19 @@ fn stream(r: &mut Reactor<'_, Bank>, auditing: bool) -> Test<(ConnectionId, Vec<
 fn a_stream_is_never_shared_with_the_same_principals_other_purpose() -> Test {
     for auditing_first in [true, false] {
         let w = open()?;
-        let g = w.home.governance();
         let read = Rights::of(&[Ability::Read]);
         let hidden = GrantTarget::Scope(HIDDEN);
-        g.grant(&Grant::allow(g.grant_id(b"audit"), w.clerk, read, hidden).for_purpose(AUDIT))?;
+        w.home.govern(|tx| {
+            tx.grant(
+                &Grant::allow(
+                    worth_query_host::grant_named(b"audit"),
+                    w.clerk,
+                    read,
+                    hidden,
+                )
+                .for_purpose(AUDIT),
+            )
+        })?;
         let teller = w.home.session(w.teller)?;
         let concealed = create(&teller, HIDDEN, 99)?;
         let mut r = w.server.reactor()?;

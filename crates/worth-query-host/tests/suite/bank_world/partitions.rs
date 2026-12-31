@@ -6,6 +6,7 @@
 //! read back by one scan of it.
 
 use std::collections::BTreeSet;
+use worth_query_host::SnapshotRead;
 
 use worth_query_host::Error;
 

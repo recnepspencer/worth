@@ -9,20 +9,23 @@ use worth_query_host::{
 };
 
 fn inspector(home: &Home<Assembly>, reads: GrantTarget) -> Test<Session<Assembly>> {
-    let g = home.governance();
-    let who = g.register_principal(b"inspector")?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"inspect"),
-        who,
-        Rights::of(&[Ability::Enter, Ability::Commit, Ability::Merge]),
-        GrantTarget::Branch(MAIN),
-    ))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"members"),
-        who,
-        Rights::of(&[Ability::Read]),
-        reads,
-    ))?;
+    let who = home.govern(|tx| tx.set_principal(b"inspector", true))?.0;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"inspect"),
+            who,
+            Rights::of(&[Ability::Enter, Ability::Commit, Ability::Merge]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"members"),
+            who,
+            Rights::of(&[Ability::Read]),
+            reads,
+        ))
+    })?;
     Ok(home.session(who)?)
 }
 

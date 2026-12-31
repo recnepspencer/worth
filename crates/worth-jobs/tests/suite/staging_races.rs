@@ -50,10 +50,9 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
         &[Ability::Enter, Ability::Read],
     )?;
     // A group's right reaches its members just the same.
-    let g = s.w.home.governance();
-    let mergers = g.register_principal(b"mergers")?;
+    let mergers = s.w.home.govern(|tx| tx.set_principal(b"mergers", true))?.0;
     s.grant_main(mergers, "mergers@main", &[Ability::Merge])?;
-    g.add_member(s.importer, mergers)?;
+    s.w.home.govern(|tx| tx.add_member(s.importer, mergers))?;
     let refused = s.complete::<Import>(&lease, 1);
     assert!(
         matches!(refused, Err(Error::StagingOverPrivileged)),
@@ -64,7 +63,8 @@ fn an_agent_holding_a_right_on_main_is_refused_before_anything_forks() -> Test {
         s.status(s.job(&lease)?)?,
         JobStatus::Running { .. }
     ));
-    g.remove_member(s.importer, mergers)?;
+    s.w.home
+        .govern(|tx| tx.remove_member(s.importer, mergers))?;
     assert!(s.complete::<Import>(&lease, 1)?.intake.is_some());
     Ok(())
 }
@@ -139,9 +139,16 @@ fn a_delegation_revoked_mid_commit_refuses_the_job_and_retires_its_intake() -> T
     let s = Staging::new()?;
     let authority = s.quarantined_bot()?;
     let lease = s.leases::<Import>(&[1], authority)?.remove(0);
-    let g = s.w.home.governance();
     let answer = racing::<Import>(&s, &lease, 1, || {
-        Ok(g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?)
+        Ok(s.w
+            .home
+            .govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"bot<-ana"),
+                )
+            })
+            .map(|_| ())?)
     })?;
     assert!(matches!(answer, Err(Error::JobEnded)), "{answer:?}");
     assert!(matches!(

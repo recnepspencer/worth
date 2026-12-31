@@ -253,7 +253,7 @@ impl<P> ReadReplica<P> {
         let binding = site.bind(home, program)?;
         let rel = Replica::open(
             source,
-            lowered.schema.clone(),
+            lowered.schema().clone(),
             config,
             site.deployment,
             binding,

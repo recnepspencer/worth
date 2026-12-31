@@ -45,20 +45,29 @@ fn one_summary_recomputes_only_the_occurrences_following_it() {
 
     let one = |s: &Session<Fleet>, home: &Home<Fleet>, size| {
         let (solve, place) = cost(home, || resize(s, parts[40], Some(size)).unwrap());
-        assert_eq!((solve.executions, place.executions), (1, 1));
+        assert_eq!(
+            (solve.settlement.executions, place.settlement.executions),
+            (1, 1)
+        );
         assert_eq!(meeting(s, 4100.0 + size as f64 - 0.5, 0.25), [41]);
     };
     one(&s, &home, 30);
     let (solve, place) = cost(&home, || {
         resize(&s, parts[parts.len() - 1], Some(1)).unwrap();
     });
-    assert_eq!((solve.executions, place.executions), (1, 2));
+    assert_eq!(
+        (solve.settlement.executions, place.settlement.executions),
+        (1, 2)
+    );
     assert_eq!(placed(&s, false), [PARTS - 1, PARTS]);
     // An input the summary does not carry stops at the definition.
     let (solve, place) = cost(&home, || {
         edit(&s, |w| w.set(parts[7], Definition::RECIPE, 8)).unwrap();
     });
-    assert_eq!((solve.executions, place.executions), (1, 0));
+    assert_eq!(
+        (solve.settlement.executions, place.settlement.executions),
+        (1, 0)
+    );
 
     // The dependencies are the store's: a cold home costs no more.
     home.checkpoint().unwrap();

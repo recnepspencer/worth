@@ -13,7 +13,7 @@ use std::time::Duration;
 use worth_query_decl::{Ability, EntityRef, Rights, Timestamp};
 use worth_query_host::{
     Acted, DisclosureFingerprint, Grant, GrantTarget, Home, Pace, PinnedSnapshot, Run, Session,
-    MAIN,
+    SnapshotRead, MAIN,
 };
 
 use super::fixture::{
@@ -42,16 +42,18 @@ fn another_principals_authority_never_moves_a_posture_or_wakes_its_live_query() 
     assert!(matches!(page.poll(), Seen::Rows(_)));
     let before = fingerprint(&alice);
     let governance = home.governance();
-    let bob = governance.register_principal(b"bob").unwrap();
+    let bob = home.govern(|tx| tx.set_principal(b"bob", true)).unwrap().0;
     let lapses = Timestamp::from_unix_micros(3_000_000);
-    let id = governance.grant_id(b"bob reads");
+    let id = worth_query_host::grant_named(b"bob reads");
     let bobs = Grant::allow(id, bob, Rights::of(VIEWER), GrantTarget::Scope(SCOPE));
-    governance.grant(&bobs.expiring_at(lapses)).unwrap();
-    governance.add_member(bob, group(&home)).unwrap();
+    home.govern(|tx| tx.grant(&bobs.expiring_at(lapses)))
+        .unwrap();
+    home.govern(|tx| tx.add_member(bob, group(&home))).unwrap();
     assert_eq!(fingerprint(&alice), before, "bob's grant is not alice's");
     clock.advance(Duration::from_secs(5)).unwrap();
     assert_eq!(fingerprint(&alice), before, "nor is its window lapsing");
-    governance.revoke(GrantTarget::Scope(SCOPE), id).unwrap();
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), id))
+        .unwrap();
     governance.deactivate_principal(bob).unwrap();
     assert_eq!(fingerprint(&alice), before, "nor its revocation");
     assert!(
@@ -70,11 +72,11 @@ fn another_principals_authority_never_moves_a_posture_or_wakes_its_live_query() 
 #[test]
 fn a_groups_grant_and_a_delegating_grant_move_the_postures_they_decide() {
     let home = super::fixture::ram_home();
-    let governance = home.governance();
     let carol = home.session(principal(&home, "carol", VIEWER)).unwrap();
     let dave = home.session(principal(&home, "dave", VIEWER)).unwrap();
     let group = group(&home);
-    governance.add_member(carol.principal(), group).unwrap();
+    home.govern(|tx| tx.add_member(carol.principal(), group))
+        .unwrap();
     let (carol_before, dave_before) = (fingerprint(&carol), fingerprint(&dave));
     grant(
         &home,
@@ -90,20 +92,20 @@ fn a_groups_grant_and_a_delegating_grant_move_the_postures_they_decide() {
     assert_eq!(fingerprint(&dave), dave_before, "dave is in no group");
     // Dave's grant is delegated from the group's: revoking the group's
     // moves dave too.
-    let parent = governance.grant_id(b"group delegates");
+    let parent = worth_query_host::grant_named(b"group delegates");
     let delegating = Grant::allow(parent, group, Rights::of(VIEWER), GrantTarget::Scope(SCOPE));
-    governance.grant(&delegating.delegable()).unwrap();
-    let child = governance.grant_id(b"dave delegated");
+    home.govern(|tx| tx.grant(&delegating.delegable())).unwrap();
+    let child = worth_query_host::grant_named(b"dave delegated");
     let delegated = Grant::allow(
         child,
         dave.principal(),
         Rights::of(VIEWER),
         GrantTarget::Scope(SCOPE),
     );
-    governance.grant(&delegated.delegated_from(parent)).unwrap();
+    home.govern(|tx| tx.grant(&delegated.delegated_from(parent)))
+        .unwrap();
     let dave_delegated = fingerprint(&dave);
-    governance
-        .revoke(GrantTarget::Scope(SCOPE), parent)
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), parent))
         .unwrap();
     assert_ne!(
         fingerprint(&dave),
@@ -113,7 +115,9 @@ fn a_groups_grant_and_a_delegating_grant_move_the_postures_they_decide() {
 }
 
 fn group(home: &Home<Cad>) -> worth_query_decl::EntityId {
-    home.governance().register_principal(b"group").unwrap()
+    home.govern(|tx| tx.set_principal(b"group", true))
+        .unwrap()
+        .0
 }
 
 pub(super) fn span(micros: u64) -> worth_query_host::TickSpan {
@@ -145,16 +149,20 @@ pub(super) fn drive_on(
 
 /// The drive in `home`, which is empty.
 pub(super) fn drive_in(home: Home<Drive>) -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
-    let governance = home.governance();
-    let editor = governance.register_principal(b"editor").unwrap();
-    let reader = governance.register_principal(b"reader").unwrap();
+    let editor = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
+    let reader = home
+        .govern(|tx| tx.set_principal(b"reader", true))
+        .unwrap()
+        .0;
     for (label, who, rights, target) in [
         ("editor rows", editor, EDITOR, GrantTarget::Scope(SCOPE)),
         ("editor main", editor, EDITOR, GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance
-            .grant(&Grant::allow(id, who, rights_on(target, rights), target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(target, rights), target)))
             .unwrap();
     }
     let editor = home.session(editor).unwrap();
@@ -173,16 +181,14 @@ pub(super) fn drive_in(home: Home<Drive>) -> (Home<Drive>, Session<Drive>, Sessi
         .and_then(Acted::executed)
         .unwrap()
         .0;
-    let id = governance.grant_id(b"reader first");
+    let id = worth_query_host::grant_named(b"reader first");
     let rights = Rights::of(&[Ability::Read]);
     let target = GrantTarget::Entity(filed.0.id());
-    governance
-        .grant(&Grant::allow(id, reader, rights, target))
+    home.govern(|tx| tx.grant(&Grant::allow(id, reader, rights, target)))
         .unwrap();
     let enter = Rights::of(&[Ability::Enter]);
-    let id = governance.grant_id(b"reader enters main");
-    governance
-        .grant(&Grant::allow(id, reader, enter, GrantTarget::Branch(MAIN)))
+    let id = worth_query_host::grant_named(b"reader enters main");
+    home.govern(|tx| tx.grant(&Grant::allow(id, reader, enter, GrantTarget::Branch(MAIN))))
         .unwrap();
     let reader = home.session(reader).unwrap();
     (home, editor, reader, filed)
@@ -350,9 +356,8 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
         "data moves no posture"
     );
     refile(&editor, doc, (first, second));
-    let id = governance.grant_id(b"reader first");
-    governance
-        .revoke(GrantTarget::Entity(first.id()), id)
+    let id = worth_query_host::grant_named(b"reader first");
+    home.govern(|tx| tx.revoke(GrantTarget::Entity(first.id()), id))
         .unwrap();
     let (moved, missed) = watch.poll().unwrap();
     let moved: Vec<_> = moved
@@ -365,14 +370,15 @@ fn the_posture_watch_is_told_of_a_revocation_and_an_edge_move_but_not_of_data() 
 #[test]
 fn membership_revalidates_a_cached_document_after_it_moves_folders() {
     let (home, editor, reader, (first, second, doc)) = drive();
-    let gov = home.governance();
-    let team = gov.register_principal(b"team").unwrap();
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"team second"),
-        team,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(second.id()),
-    ))
+    let team = home.govern(|tx| tx.set_principal(b"team", true)).unwrap().0;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"team second"),
+            team,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(second.id()),
+        ))
+    })
     .unwrap();
     let before = fingerprint(&reader);
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
@@ -381,9 +387,11 @@ fn membership_revalidates_a_cached_document_after_it_moves_folders() {
     assert_ne!(before, moved);
     assert_eq!(seen(&home, &reader, doc), (-1, Memo::Produced));
     assert_eq!(seen(&home, &reader, doc), (-1, Memo::Reused));
-    gov.add_member(reader.principal(), team).unwrap();
+    home.govern(|tx| tx.add_member(reader.principal(), team))
+        .unwrap();
     assert_ne!(fingerprint(&reader), moved);
     assert_eq!(seen(&home, &reader, doc), (7, Memo::Produced));
-    gov.remove_member(reader.principal(), team).unwrap();
+    home.govern(|tx| tx.remove_member(reader.principal(), team))
+        .unwrap();
     assert_eq!(seen(&home, &reader, doc).0, -1);
 }

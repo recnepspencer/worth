@@ -19,7 +19,8 @@ use worth_jobs::{
 };
 use worth_query_decl::{Ability, BoundedString, EntityId, Rights, ScopeKey};
 use worth_query_host::{
-    BranchId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia, Standing, MAIN,
+    BranchId, Grant, GrantTarget, Home, HomeId, HomeWorker, RamDisk, RamMedia, SnapshotRead,
+    Standing, MAIN,
 };
 use worth_workshop::{order_scope, ErpAck, PRICE_INTAKES, SYNC_LEASE};
 
@@ -131,13 +132,14 @@ impl Certified {
         let plugin = install_staged(&w, &home)?;
         let (buyer, _) = reviewers(&home)?;
         let vault = ScopeKey::named("relay.vault");
-        let g = home.governance();
-        g.grant(&Grant::allow(
-            g.grant_id(b"buyer-vault"),
-            buyer.principal(),
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(vault),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"buyer-vault"),
+                buyer.principal(),
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(vault),
+            ))
+        })?;
         write(
             &home,
             buyer.principal(),

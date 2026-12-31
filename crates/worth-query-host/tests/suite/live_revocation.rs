@@ -16,7 +16,7 @@ use std::time::Duration;
 use worth_query_decl::{Declares, Query, Rights, WorthQuery};
 use worth_query_host::{
     Acted, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia, RowDelta, Run,
-    Session, Stop,
+    Session, SnapshotRead, Stop,
 };
 
 use super::fixture::{
@@ -33,11 +33,10 @@ fn reading() -> (Arc<ManualClock>, Home<Cad>, Session<Cad>, Session<Cad>) {
 
 /// Denies the reader every row of the shared scope.
 fn deny(home: &Home<Cad>, reader: &Session<Cad>) {
-    let governance = home.governance();
-    let id = governance.grant_id(b"reader denied");
+    let id = worth_query_host::grant_named(b"reader denied");
     let rights = Rights::of(VIEWER);
     let denial = Grant::deny(id, reader.principal(), rights, GrantTarget::Scope(SCOPE));
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
 }
 
 #[test]
@@ -204,8 +203,11 @@ fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
         Pace::throttle(span(1_000_000), false),
     ] {
         for posture in [false, true] {
-            let config =
-                super::fixture::config().execution_budget(super::fixture::budget(3, u64::MAX));
+            let config = super::fixture::config().execution(worth_query_host::ExecutionProfile {
+                queries: Some(super::fixture::budget(3, u64::MAX)),
+                live_evaluations: Some(super::fixture::budget(3, u64::MAX)),
+                ..Default::default()
+            });
             let home = open_on(RamMedia::new(&RamDisk::new()), config);
             let editor = home.session(principal(&home, "editor", EDITOR)).unwrap();
             let reader = home.session(principal(&home, "reader", VIEWER)).unwrap();
@@ -217,9 +219,13 @@ fn a_new_commit_cannot_defer_a_failed_first_or_authority_read_behind_pacing() {
             let mut page = Held::new(reader.live(PartsByName, pace).unwrap().fold(Part::X));
             if posture {
                 assert_eq!(page.poll(), Seen::Rows(0));
-                let g = home.governance();
-                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader denied"))
-                    .unwrap();
+                home.govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"reader denied"),
+                    )
+                })
+                .unwrap();
             }
             assert_eq!(
                 page.try_poll().unwrap_err().interruption(),
@@ -299,9 +305,13 @@ fn an_overflowing_retry_preserves_forced_refresh_after_delivery() {
         let mut page = live(&reader, pace);
         assert_eq!(page.poll(), Seen::Rows(0));
 
-        let g = home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader denied"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"reader denied"),
+            )
+        })
+        .unwrap();
         time.fail_at.store(now, SeqCst);
         for _ in 0..2 {
             let error = page.try_poll().unwrap_err();
@@ -470,11 +480,14 @@ fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
         );
         insert(&editor, "other", 2);
         let held = offered(&mut d);
-        let governance = home.governance();
         if boundary == 0 {
-            governance
-                .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"sensitive"))
-                .unwrap();
+            home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"sensitive"),
+                )
+            })
+            .unwrap();
             assert!(matches!(d.poll().unwrap(), DisplayFrame::Withdrawn));
             assert!(d.shown().is_none());
             let next = offered(&mut d);
@@ -484,14 +497,15 @@ fn display_withdraws_before_gesture_deferral_and_at_each_read_boundary() {
                 Disclosed::Withheld
             );
         } else {
-            governance
-                .grant(&Grant::deny(
-                    governance.grant_id(b"enter denied"),
+            home.govern(|tx| {
+                tx.grant(&Grant::deny(
+                    worth_query_host::grant_named(b"enter denied"),
                     reader.principal(),
                     Rights::of(&[Ability::Enter]),
                     GrantTarget::Branch(MAIN),
                 ))
-                .unwrap();
+            })
+            .unwrap();
             if boundary == 1 {
                 assert!(held.shown().pin().view(row).is_err());
                 assert!(d.withdrawn().unwrap());

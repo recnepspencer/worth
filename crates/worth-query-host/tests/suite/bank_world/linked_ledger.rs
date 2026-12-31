@@ -7,7 +7,9 @@ use worth_query_decl::{
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
     WorthSchema,
 };
-use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, ReferenceBreach, Run};
+use worth_query_host::{
+    Acted, Error, Home, NamePlan, RamDisk, RamMedia, ReferenceBreach, Run, SnapshotRead,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity = "ledger.book")]
@@ -1130,9 +1132,9 @@ fn cyclic_settlement_survives_history_moves_and_cold_replay() {
     assert!(branches.review(draft).unwrap().fast_forward());
     branches.merge_branch(draft, None, None).unwrap();
     check(&s);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert!(s.pin().unwrap().query(Entries).unwrap().rows().is_empty());
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     check(&s);
     drop((s, home));
     let home = open(&disk);

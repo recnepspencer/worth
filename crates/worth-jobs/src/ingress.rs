@@ -132,14 +132,15 @@ impl<P: WebhookProgram> WorthWebhookIngress<P> {
     /// them, and the one action it runs writes only the inbox. Registers
     /// the steward of staged providers' intakes too.
     pub fn open(home: Home<P>) -> Result<Self, Error> {
-        let g = home.governance();
-        let principal = g.register_principal(INGRESS)?;
-        g.grant(&Grant::allow(
-            g.grant_id(INGRESS),
-            principal,
-            inbox_rights(),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        let principal = home.govern(|tx| tx.set_principal(INGRESS, true))?.0;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(INGRESS),
+                principal,
+                inbox_rights(),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let intakes = Intakes::open(
             home.clone(),
             crate::intake_records::delivery::<P>,

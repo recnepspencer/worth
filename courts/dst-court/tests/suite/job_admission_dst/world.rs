@@ -18,7 +18,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     BranchId, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
-    HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Standing, MAIN,
+    HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, SnapshotRead,
+    Standing, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{Clock, MasterKey, SecretBinding, SecretEnvelope};
@@ -149,7 +150,7 @@ impl World {
         let authority = match kind {
             Kind::Delegated => JobAuthority::Delegated {
                 agent: self.people.bot,
-                grant: self.live().home.governance().grant_id(b"bot<-ana"),
+                grant: worth_query_host::grant_named(b"bot<-ana"),
                 target: GrantTarget::Scope(SCOPE),
             },
             Kind::Workload => JobAuthority::Workload(self.people.robot),
@@ -258,19 +259,22 @@ impl World {
             self.people.bot,
             Rights::of(&[Ability::Read, Ability::Write]),
         );
-        let g = self.live().home.governance();
         let grant = Grant::allow(
-            g.grant_id(b"bot<-ana"),
+            worth_query_host::grant_named(b"bot<-ana"),
             bot,
             rows,
             GrantTarget::Scope(SCOPE),
         )
-        .delegated_from(g.grant_id(b"ana"));
+        .delegated_from(worth_query_host::grant_named(b"ana"));
         let grant = match until {
             Some(at) => grant.expiring_at(Timestamp::from_unix_micros(at)),
             None => grant,
         };
-        g.grant(&grant).expect("a delegation");
+        self.live()
+            .home
+            .govern(|tx| tx.grant(&grant))
+            .map(|_| ())
+            .expect("a delegation");
         self.lapses = until;
     }
 
@@ -309,7 +313,6 @@ impl World {
 }
 
 pub(super) fn enroll(home: &Home<Desk>) -> People {
-    let g = home.governance();
     let branch = Rights::of(&[
         Ability::Enter,
         Ability::Commit,
@@ -319,14 +322,20 @@ pub(super) fn enroll(home: &Home<Desk>) -> People {
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
     let mut who = Vec::new();
     for name in ["clerk", "ana", "bot", "robot", "reader"] {
-        let principal = g.register_principal(name.as_bytes()).expect("a principal");
+        let principal = home
+            .govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .map(|(answer, _)| answer)
+            .expect("a principal");
         let main = format!("{name}@main");
-        g.grant(&Grant::allow(
-            g.grant_id(main.as_bytes()),
-            principal,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(main.as_bytes()),
+                principal,
+                branch,
+                GrantTarget::Branch(MAIN),
+            ))
+        })
+        .map(|_| ())
         .expect("a branch grant");
         who.push(principal);
     }
@@ -347,42 +356,82 @@ pub(super) fn enroll(home: &Home<Desk>) -> People {
         ),
     ];
     let staff = staff.map(|(name, on_main)| {
-        let principal = g.register_principal(name.as_bytes()).expect("a principal");
+        let principal = home
+            .govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .map(|(answer, _)| answer)
+            .expect("a principal");
         let main = format!("{name}@main");
         let target = GrantTarget::Branch(MAIN);
-        g.grant(&Grant::allow(
-            g.grant_id(main.as_bytes()),
-            principal,
-            on_main,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(main.as_bytes()),
+                principal,
+                on_main,
+                target,
+            ))
+        })
+        .map(|_| ())
         .expect("a branch grant");
-        g.grant(&Grant::allow(
-            g.grant_id(name.as_bytes()),
-            principal,
-            rows,
-            scope,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name.as_bytes()),
+                principal,
+                rows,
+                scope,
+            ))
+        })
+        .map(|_| ())
         .expect("a grant");
         principal
     });
     let [importer, rev, lead] = staff;
-    g.grant(&Grant::allow(g.grant_id(b"ana"), ana, rows, scope).delegable())
-        .expect("a grant");
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(worth_query_host::grant_named(b"ana"), ana, rows, scope).delegable())
+    })
+    .map(|_| ())
+    .expect("a grant");
     for (label, who) in [(&b"robot"[..], robot), (b"clerk", clerk)] {
-        g.grant(&Grant::allow(g.grant_id(label), who, rows, scope))
-            .expect("a grant");
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label),
+                who,
+                rows,
+                scope,
+            ))
+        })
+        .map(|_| ())
+        .expect("a grant");
     }
     // The bot's own rights on the scope: a job it runs on Ana's
     // delegation still stands or falls with that delegation alone.
-    g.grant(&Grant::allow(g.grant_id(b"bot"), bot, rows, scope))
-        .expect("a grant");
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"bot"),
+            bot,
+            rows,
+            scope,
+        ))
+    })
+    .map(|_| ())
+    .expect("a grant");
     let reads = Rights::of(&[Ability::Read]);
-    g.grant(&Grant::allow(g.grant_id(b"reader"), reader, reads, scope))
-        .expect("a grant");
-    g.grant(
-        &Grant::allow(g.grant_id(b"bot<-ana"), bot, rows, scope).delegated_from(g.grant_id(b"ana")),
-    )
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"reader"),
+            reader,
+            reads,
+            scope,
+        ))
+    })
+    .map(|_| ())
+    .expect("a grant");
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(worth_query_host::grant_named(b"bot<-ana"), bot, rows, scope)
+                .delegated_from(worth_query_host::grant_named(b"ana")),
+        )
+    })
+    .map(|_| ())
     .expect("a delegation");
     People {
         clerk,

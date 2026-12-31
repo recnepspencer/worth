@@ -20,7 +20,10 @@ const FIRST: &str = "filer reads the first folder";
 /// is filed in the first folder, where the drive's doc is filed.
 fn filing() -> (Home<Drive>, Session<Drive>, Session<Drive>, Filed) {
     let (home, editor, _, filed) = drive();
-    let who = home.governance().register_principal(b"filer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"filer", true))
+        .unwrap()
+        .0;
     grant(
         &home,
         ("filer rows", who),
@@ -96,11 +99,9 @@ fn revoking_what_inspect_read_withholds_its_answer_and_its_refusal() {
     for refuses in [false, true] {
         let (home, _, filer, (first, _, doc)) = filing();
         kept(inspected(&filer, doc, refuses, || {}), refuses);
-        let governance = home.governance();
         let revoked = inspected(&filer, doc, refuses, || {
-            let id = governance.grant_id(FIRST.as_bytes());
-            governance
-                .revoke(GrantTarget::Entity(first.id()), id)
+            let id = worth_query_host::grant_named(FIRST.as_bytes());
+            home.govern(|tx| tx.revoke(GrantTarget::Entity(first.id()), id))
                 .unwrap();
         });
         withheld(revoked);

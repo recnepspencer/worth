@@ -59,12 +59,19 @@ fn shows_tax(frame: &WorthFrame) -> Test<bool> {
 fn one_principals_two_purposes_never_share_a_stream() -> Test {
     for audit_first in [true, false] {
         let w = World::new()?;
-        let g = w.home.governance();
         let sensitive = Rights::of(&[Ability::ReadSensitive]);
         let scope = GrantTarget::Scope(SCOPE);
-        g.grant(
-            &Grant::allow(g.grant_id(b"audit"), w.reader, sensitive, scope).for_purpose(AUDIT),
-        )?;
+        w.home.govern(|tx| {
+            tx.grant(
+                &Grant::allow(
+                    worth_query_host::grant_named(b"audit"),
+                    w.reader,
+                    sensitive,
+                    scope,
+                )
+                .for_purpose(AUDIT),
+            )
+        })?;
         let (server, plain, audit) = (Keys::new()?, Keys::new()?, Keys::new()?);
         let auditing = AuthenticatedCaller {
             purpose: Some(AUDIT),

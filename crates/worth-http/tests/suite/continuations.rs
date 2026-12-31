@@ -36,16 +36,17 @@ impl Write for FirstByte<'_> {
 
 fn expiring() -> Test<World> {
     let w = open()?;
-    let g = w.home.governance();
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"scope"),
-            w.clerk,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(MAIN_SCOPE),
+    w.home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"scope"),
+                w.clerk,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(MAIN_SCOPE),
+            )
+            .expiring_at(Timestamp::from_unix_micros(600)),
         )
-        .expiring_at(Timestamp::from_unix_micros(600)),
-    )?;
+    })?;
     Ok(w)
 }
 
@@ -280,7 +281,12 @@ fn revocation_before_or_during_drain_replaces_stalled_answers_with_only_a_4003_c
                 if suspend {
                     g.deactivate_principal(w.clerk)?;
                 } else {
-                    g.revoke(GrantTarget::Scope(MAIN_SCOPE), g.grant_id(b"scope"))?;
+                    w.home.govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Scope(MAIN_SCOPE),
+                            worth_query_host::grant_named(b"scope"),
+                        )
+                    })?;
                 }
                 if !during {
                     w.server.begin_drain();

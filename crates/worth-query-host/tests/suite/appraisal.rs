@@ -13,7 +13,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, Confined, CursorKey, DirectoryMode, Draft, Error,
     GrantTarget, Home, HomeBuilder, HomeConfig, HomeId, PinnedSnapshot, RamDisk, RamMedia,
-    RecoveryLimits, Run, Session, Standing, MAIN,
+    RecoveryLimits, Run, Session, SnapshotRead, Standing, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -259,9 +259,9 @@ fn appraisal_through_history_and_cold_recovery() {
     edit(&s, lot, |d| d.set(lot, Property::SIZE, 9));
     let changed = s.pin().unwrap().commit();
     retired(&s.pin().unwrap(), row);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(current(&s.pin().unwrap(), row), first);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     retired(&s.pin().unwrap(), row);
     s.branches().revert_commit(changed).unwrap();
     retired(&s.pin().unwrap(), row);
@@ -288,7 +288,7 @@ fn appraisal_through_history_and_cold_recovery() {
             deployment,
             limits,
         };
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let base = archive.verify(receipt.id, limits).unwrap();
         assert_eq!(base.inspect(&release, limits).unwrap().cut, receipt.cut);
         let config = HomeConfig::new(

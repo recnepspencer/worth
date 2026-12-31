@@ -2,6 +2,7 @@
 //! issues receipts from the line's bound reference to the authored order.
 use super::*;
 use worth_query_decl::WorthKey;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "receipt.order")]

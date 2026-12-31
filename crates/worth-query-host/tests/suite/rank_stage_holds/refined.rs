@@ -11,7 +11,7 @@ use std::sync::{
     Condvar,
 };
 use std::time::Duration;
-use worth_query_host::{Acted, ProducerStop, Run};
+use worth_query_host::{Acted, ProducerStop, Run, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cut.contribution", disclosed_with = Frame)]

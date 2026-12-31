@@ -3,7 +3,7 @@
 //! and with every authored link the draft or main gave it.
 use super::*;
 use worth_query_decl::{Action, Declares, Entity, Query, Relation};
-use worth_query_host::{Draft, PinnedSnapshot};
+use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
 
 mod every_case;
 

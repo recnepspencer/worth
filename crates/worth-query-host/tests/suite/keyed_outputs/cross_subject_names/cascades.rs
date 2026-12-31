@@ -1,6 +1,7 @@
 //! Boxes are emitted too, and each emits its own parcels. A box that leaves
 //! its shelf takes them along, though no producer runs for it again.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "storage.box", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]

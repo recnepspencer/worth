@@ -1,7 +1,7 @@
 //! A losing split can change again after its first merge became a base.
 
 use worth_query_host::{
-    ConflictKind, NameSelection, PinnedSnapshot, RamDisk, ResolvedName, Side, MAIN,
+    ConflictKind, NameSelection, PinnedSnapshot, RamDisk, ResolvedName, Side, SnapshotRead, MAIN,
 };
 
 use super::super::{edit, open, ordinal, setup, split, Lots, Names, Parcel, Role};

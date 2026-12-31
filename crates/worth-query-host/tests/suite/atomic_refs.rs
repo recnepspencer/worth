@@ -2,7 +2,8 @@
 use super::fixture::{config, grant, open_on, part, principal, Cad, Edit, Part, OWNER};
 use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin};
 use worth_query_host::{
-    Acted, BranchId, CommitId, Error, GrantTarget, RamDisk, RamMedia, Run, Session, TagChange, MAIN,
+    Acted, BranchId, CommitId, Error, GrantTarget, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    TagChange, MAIN,
 };
 use RefOrigin::{BranchHead, LandedCommit};
 

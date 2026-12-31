@@ -70,7 +70,7 @@ impl crate::session::SessionCore {
             };
             let slots = disclose_home(&opened, home, &row)?;
             Ok(Some(DisclosedEntity::new(
-                EntityId::new(home.table, 0, 0),
+                EntityId::new(home.table(), 0, 0),
                 slots,
             )))
         })
@@ -141,7 +141,7 @@ fn require_keys(opened: &Fenced, key: &[Value]) -> Result<(), Error> {
 /// session that may not reveal it, so sealed and unset look alike, and
 /// discloses as its envelope to one that may; never as plaintext.
 fn disclose_home(opened: &Fenced, home: &HomeLayout, row: &[Value]) -> Result<Slots, Error> {
-    let policies = home.fields.iter().map(|field| field.shape().policy());
+    let policies = home.fields().iter().map(|field| field.shape().policy());
     let disclosure = opened.branch_disclosure(&RowShape::new(policies.clone()))?;
     let slots = policies.zip(home.decode(row)).enumerate();
     slots

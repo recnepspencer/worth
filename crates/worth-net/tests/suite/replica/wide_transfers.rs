@@ -84,9 +84,8 @@ struct World {
 impl World {
     fn new(server: &Keys, client: &Keys) -> Test<Self> {
         let (home, _) = Home::<Sheets>::open(RamMedia::new(&RamDisk::new()), config())?;
-        let g = home.governance();
-        let author = g.register_principal(b"author")?;
-        let peer = g.register_principal(b"peer")?;
+        let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
+        let peer = home.govern(|tx| tx.set_principal(b"peer", true))?.0;
         let ability = Operations::Replicate.ability();
         let site = ReplicaSite::new(
             [3; 32],
@@ -117,19 +116,21 @@ impl World {
             ),
             (peer, b"repli", vec![ability], site.target(HOME)),
         ] {
-            g.grant(&Grant::allow(
-                g.grant_id(label),
-                who,
-                Rights::of(&rights),
-                target,
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(label),
+                    who,
+                    Rights::of(&rights),
+                    target,
+                ))
+            })?;
         }
         Ok(Self { home, author, site })
     }
     /// Commits one sheet whose drawing holds `bytes`, in a single commit.
     fn draw(&self, number: u64, bytes: &[u8]) -> Test<CommitId> {
         let session = self.home.session(self.author)?;
-        let mut writer = session.blobs().writer()?;
+        let mut writer = session.blob_writer()?;
         for chunk in bytes.chunks(MIB) {
             writer.push(chunk)?;
         }

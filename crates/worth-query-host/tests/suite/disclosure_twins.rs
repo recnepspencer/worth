@@ -3,7 +3,7 @@
 //! snapshot counts as disclosed never move with rows it may not see.
 
 use worth_query_decl::Disclosed;
-use worth_query_host::{Acted, Error, Run};
+use worth_query_host::{Acted, Error, Run, SnapshotRead};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Edit, Part, PartsAtX, PartsByName, Vault,

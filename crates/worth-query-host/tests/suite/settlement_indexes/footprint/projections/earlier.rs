@@ -1,7 +1,7 @@
 //! Each program has one earlier reader so a refusal identifies its supplier.
 use super::*;
 use worth_query_decl::{Action, Declares, Entity, NoRefusal, WorthProgram};
-use worth_query_host::{ProducerReads, RowSet, Unproduced};
+use worth_query_host::{ProducerReads, RowSet, SnapshotRead, Unproduced};
 
 fn emit(
     r: &mut ProducerReads<'_, Place>,

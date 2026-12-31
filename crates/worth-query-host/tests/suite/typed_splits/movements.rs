@@ -2,7 +2,8 @@
 
 use worth_query_decl::{Ability, Rights, ScopeKey};
 use worth_query_host::{
-    Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Session, MAIN,
+    Error, Grant, GrantTarget, Home, NameSelection, RamDisk, ResolvedName, Session, SnapshotRead,
+    MAIN,
 };
 
 use super::{
@@ -68,11 +69,11 @@ fn named_and_unnamed_moves_need_write_but_not_read_at_the_destination() {
         reader.pin().unwrap().name_of(root.id()).unwrap(),
         Some(parent)
     );
-    refused(reader.history().undo(&reader.branch_head().unwrap()));
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    refused(reader.undo(&reader.branch_head().unwrap()));
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
-    refused(reader.history().redo(&reader.branch_head().unwrap()));
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    refused(reader.redo(&reader.branch_head().unwrap()));
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert!(!s.pin().unwrap().exists(root).unwrap());
     assert_eq!(
         reader.pin().unwrap().name_of(root.id()).unwrap(),
@@ -97,15 +98,15 @@ fn split_only_undo_and_redo_need_write_on_the_hidden_child() {
         super::identity::answer(disclosed, &[a, hidden]),
         super::identity::vector("viewerVector")
     );
-    refused(peer.history().undo(&peer.branch_head().unwrap()));
+    refused(peer.undo(&peer.branch_head().unwrap()));
     assert_eq!(
         s.pin().unwrap().name_of(hidden.id()).unwrap(),
         Some(children[1])
     );
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    refused(peer.history().redo(&peer.branch_head().unwrap()));
+    s.undo(&s.branch_head().unwrap()).unwrap();
+    refused(peer.redo(&peer.branch_head().unwrap()));
     assert_eq!(s.pin().unwrap().name_of(root.id()).unwrap(), Some(parent));
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().name_of(a.id()).unwrap(), Some(children[0]));
 }
 
@@ -182,13 +183,14 @@ fn removing_the_parents_index_also_requires_its_scope() {
 }
 
 fn deny_read(home: &Home<Lots>, peer: &Session<Lots>, hidden: Row) {
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"private"),
-        peer.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(hidden.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"private"),
+            peer.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(hidden.id()),
+        ))
+    })
     .unwrap();
     assert!(!peer.pin().unwrap().exists(hidden).unwrap());
 }
@@ -200,9 +202,9 @@ fn write_alone_cannot_rewind_a_split_the_actor_could_not_author() {
     let peer = home.session(principal(&home, "peer", OWNER)).unwrap();
     deny_read(&home, &peer, b);
     split(&s, parent, a, b, false);
-    refused(peer.history().undo(&peer.branch_head().unwrap()));
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    refused(peer.history().redo(&peer.branch_head().unwrap()));
+    refused(peer.undo(&peer.branch_head().unwrap()));
+    s.undo(&s.branch_head().unwrap()).unwrap();
+    refused(peer.redo(&peer.branch_head().unwrap()));
 }
 
 #[test]
@@ -295,7 +297,7 @@ fn a_removed_child_with_no_directory_or_index_still_protects_its_lineage() {
         Ok(children[1])
     })
     .unwrap();
-    refused(peer.history().undo(&peer.branch_head().unwrap()));
+    refused(peer.undo(&peer.branch_head().unwrap()));
     assert!(matches!(
         s.pin()
             .unwrap()

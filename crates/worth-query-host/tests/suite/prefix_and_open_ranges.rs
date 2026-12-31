@@ -12,7 +12,7 @@ use worth_query_decl::{
     WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Home, HomeConfig, QueryPage, QueryPlan, RamDisk, RamMedia, Run, Session,
+    Acted, Home, HomeConfig, QueryPage, QueryPlan, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};

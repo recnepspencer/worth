@@ -1,7 +1,7 @@
 //! Fixed-work move and seeded scratch reconstruction on the scalar program.
 use super::{config, line, principal, Edit, Order, PickLine, Units, Wave, OWNER};
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
-use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
 worth_program! {
     pub struct Picking;
@@ -49,7 +49,10 @@ fn moving_one_member_visits_two_keys_at_both_scales() {
         let before = stats();
         pick(&s, |d| d.set(id, PickLine::CARRIER, 2));
         let work = stats().since(before).unwrap();
-        assert_eq!((work.group_key_visits, work.executions), (2, 2));
+        assert_eq!(
+            (work.settlement.group_key_visits, work.settlement.executions),
+            (2, 2)
+        );
         assert_eq!(
             s.pin()
                 .unwrap()

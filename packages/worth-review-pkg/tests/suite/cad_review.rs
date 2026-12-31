@@ -12,7 +12,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ConflictKind, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Run, Session, Side, MAIN,
+    RamMedia, Run, Session, Side, SnapshotRead, MAIN,
 };
 use worth_review_pkg::{Error, ReviewCandidate};
 
@@ -50,11 +50,12 @@ const DESIGNING: &[Ability] = &[
 const REVIEWING: &[Ability] = &[Ability::Enter, Ability::Approve];
 
 fn grant(home: &Home<Cad>, name: &str, abilities: &[Ability], target: GrantTarget) -> EntityId {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes()).unwrap();
-    let id = governance.grant_id(format!("{name}/{target:?}").as_bytes());
-    governance
-        .grant(&Grant::allow(id, who, Rights::of(abilities), target))
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
+    let id = worth_query_host::grant_named(format!("{name}/{target:?}").as_bytes());
+    home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(abilities), target)))
         .unwrap();
     who
 }

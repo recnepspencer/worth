@@ -18,13 +18,11 @@ pub(crate) fn lower(
     config.check(program)?;
     rules.admit(program)?;
     let governed = program.governed(authorization);
-    let outputs = |layouts: &_, indexes: &_| producers.outputs(program, layouts, indexes);
-    Lowered::lower(
+    producers.lower(
         program,
         governed.policy().clone(),
-        producers.settlement.clone(),
-        &producers.reductions,
-        (config.transitions, &outputs, rules),
+        config.transitions,
+        rules,
     )
 }
 
@@ -52,7 +50,7 @@ impl<P: WorthProgram> InstalledRelease<P> {
             home: config.engine.id(),
             deployment,
             release: release(&program, deployment),
-            schema: lowered.schema,
+            schema: lowered.schema().clone(),
             program: PhantomData,
         })
     }

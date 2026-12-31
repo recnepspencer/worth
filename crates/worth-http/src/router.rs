@@ -23,7 +23,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 use worth_query_decl::{Declares, Derivation, WorthAction, WorthProgram, WorthQuery};
-use worth_query_host::{Acted, Domain, Draft, Pace, Run, RunKey, Session};
+use worth_query_host::{Acted, Domain, Draft, Pace, Run, RunKey, Session, SnapshotRead};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>

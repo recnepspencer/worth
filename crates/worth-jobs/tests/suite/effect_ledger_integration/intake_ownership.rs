@@ -149,10 +149,9 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
     let ingress = WorthWebhookIngress::open(home.clone())?;
 
     let scope = worth_query_decl::ScopeKey::named("mixed");
-    let g = home.governance();
-    let requester = g.register_principal(b"requester")?;
-    let worker = g.register_principal(b"worker")?;
-    let reviewer = g.register_principal(b"reviewer")?;
+    let requester = home.govern(|tx| tx.set_principal(b"requester", true))?.0;
+    let worker = home.govern(|tx| tx.set_principal(b"worker", true))?.0;
+    let reviewer = home.govern(|tx| tx.set_principal(b"reviewer", true))?.0;
     let all = Rights::of(&[
         Ability::Enter,
         Ability::Read,
@@ -171,20 +170,24 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
             Rights::of(&[Ability::Enter, Ability::Read]),
         ),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(id),
-            who,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                who,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
     }
     for (id, who) in [(&b"wrk-scope"[..], worker), (b"req-scope", requester)] {
-        g.grant(&Grant::allow(
-            g.grant_id(id),
-            who,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(scope),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                who,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(scope),
+            ))
+        })?;
     }
 
     let (tx, rx) = std::sync::mpsc::channel();

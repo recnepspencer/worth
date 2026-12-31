@@ -43,8 +43,7 @@ pub struct World {
 /// Registers the principal `key` in the bank home, able to read and
 /// write its rows; `n` names its grants.
 fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
-    let g = home.governance();
-    let who = g.register_principal(key)?;
+    let who = home.govern(|tx| tx.set_principal(key, true))?.0;
     for (label, rights, target) in [
         (
             b"enter",
@@ -57,8 +56,8 @@ fn member(home: &Home<Bank>, key: &[u8], n: u8) -> Test<EntityId> {
             GrantTarget::Scope(SCOPE),
         ),
     ] {
-        let id = g.grant_id(&[&label[..], &[n]].concat());
-        g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;
+        let id = worth_query_host::grant_named(&[&label[..], &[n]].concat());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(&rights), target)))?;
     }
     Ok(who)
 }

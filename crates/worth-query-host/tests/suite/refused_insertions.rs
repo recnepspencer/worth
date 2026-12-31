@@ -5,7 +5,7 @@ use worth_query_decl::{
     Writes,
 };
 use worth_query_host::{
-    Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session,
+    Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{clock, principal, text, Order, Supplier, EDITOR, HOME};

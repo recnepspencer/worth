@@ -3,7 +3,7 @@
 use super::super::fixture::budget;
 use super::*;
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget};
+use worth_query_host::{CancellationSource, ExecutionProfile, MemoBudget, SnapshotRead};
 
 const EDITS: u64 = 32;
 const HIDDEN: worth_query_decl::ScopeKey = EDITED_ELSEWHERE[0];
@@ -124,11 +124,11 @@ fn one_readers_prefix_serves_no_other_reader_and_no_other_authority() {
     let more = ("more", peer.principal());
     grant(&home, more, OWNER, GrantTarget::Scope(HIDDEN));
     assert_eq!(read(&peer, row), cold);
-    let governance = home.governance();
     for name in ["peer", "more"] {
         let scope = if name == "peer" { SCOPE } else { HIDDEN };
-        let id = governance.grant_id(name.as_bytes());
-        governance.revoke(GrantTarget::Scope(scope), id).unwrap();
+        let id = worth_query_host::grant_named(name.as_bytes());
+        home.govern(|tx| tx.revoke(GrantTarget::Scope(scope), id))
+            .unwrap();
     }
     assert_eq!(read(&peer, row), (Seen::Absent, 0));
     assert_eq!(read(&s, row).1, 1);

@@ -6,7 +6,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, ChangeKind, CursorKey, Frame, GrantTarget, Home, HomeConfig, Pace, RamDisk, RamMedia,
-    Run, Session, MAIN,
+    Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{clock, grant, HOME};
@@ -111,7 +111,10 @@ fn editor() -> Session<WideProgram> {
     let home = Home::<WideProgram>::open(RamMedia::new(&RamDisk::new()), config)
         .unwrap()
         .0;
-    let who = (home.governance()).register_principal(b"editor").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     grant(
         &home,
         ("editor", who),

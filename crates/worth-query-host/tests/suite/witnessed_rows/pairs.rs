@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, Confined, Draft, Error, Gap, GrantTarget, Home, HomeConfig, PinnedSnapshot, RamDisk,
-    RamMedia, Run, Session, SettledPage, MAIN,
+    RamMedia, Run, Session, SettledPage, SnapshotRead, MAIN,
 };
 
 use super::{APART, DENIED, OWNERS};

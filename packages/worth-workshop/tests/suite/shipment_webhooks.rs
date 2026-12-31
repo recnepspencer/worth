@@ -46,7 +46,7 @@ fn an_undo_on_main_neither_relands_a_delivery_nor_rewinds_its_cursor() -> Test {
     // admission but has no grant to read the order.
     let seen = w.buyer_session()?.branch_head()?;
     let operator = w.session(w.sync.installed.principal())?;
-    operator.history().undo(&seen)?;
+    operator.undo(&seen)?;
     assert_eq!(shipment(&w)?, (SHIPMENT_NONE, 0), "the undo took it back");
     // The ERP retries the delivery: deduplicated, it lands nothing.
     let (headers, body) = {

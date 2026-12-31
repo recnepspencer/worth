@@ -8,7 +8,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthBinaryValue, WorthProducer,
     WorthQuestion,
 };
-use worth_query_host::{Error, Home, HomeConfig, PinnedSnapshot, RamDisk, RamMedia};
+use worth_query_host::{Error, Home, HomeConfig, PinnedSnapshot, RamDisk, RamMedia, SnapshotRead};
 
 use crate::suite::fixture::{
     answered, config, count_parts, counting_home, drive_home, editor_home, principal, seen_size,
@@ -281,8 +281,7 @@ fn a_temporary_grant_never_shares_or_saves_a_transient_read() {
     let follower = reader.pin().unwrap();
     let initial = leader.disclosure_fingerprint().unwrap();
     assert!(!leader.exists(doc).unwrap());
-    let governance = home.governance();
-    let id = governance.grant_id(b"temporary read");
+    let id = worth_query_host::grant_named(b"temporary read");
     let target = GrantTarget::Entity(second.id());
     let (tx, rx) = mpsc::channel();
     let mut revoked = None;
@@ -295,10 +294,10 @@ fn a_temporary_grant_never_shares_or_saves_a_transient_read() {
                 assert_waiting(&rx);
                 let rights = Rights::of(&[Ability::Read]);
                 let grant = Grant::allow(id, reader.principal(), rights, target);
-                governance.grant(&grant).unwrap();
+                home.govern(|tx| tx.grant(&grant)).unwrap();
                 assert_ne!(leader.disclosure_fingerprint().unwrap(), initial);
             } else {
-                governance.revoke(target, id).unwrap();
+                home.govern(|tx| tx.revoke(target, id)).unwrap();
                 assert_eq!(leader.disclosure_fingerprint().unwrap(), initial);
                 revoked = Some(home.media_counters());
             }

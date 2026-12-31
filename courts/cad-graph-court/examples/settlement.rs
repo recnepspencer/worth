@@ -12,7 +12,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
     GrantTarget, Home, HomeConfig, HomeId, ManualClock, PreparedPreview, RamDisk, RamMedia, Run,
-    MAIN,
+    SnapshotRead, MAIN,
 };
 use worth_value::{Clock, SystemClock};
 
@@ -88,8 +88,10 @@ fn main() {
             .0
     };
     let home = open();
-    let governance = home.governance();
-    let who = governance.register_principal(b"builder").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"builder", true))
+        .unwrap()
+        .0;
     for (label, target, rights) in [
         (
             "branch",
@@ -102,14 +104,15 @@ fn main() {
             Rights::of(&[Ability::Read, Ability::Write]),
         ),
     ] {
-        governance
-            .grant(&Grant::allow(
-                governance.grant_id(label.as_bytes()),
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
                 who,
                 rights,
                 target,
             ))
-            .unwrap();
+        })
+        .unwrap();
     }
     let session = home.session(who).unwrap();
     let (seed, _) = session

@@ -20,13 +20,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^
@@ -67,13 +67,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^
@@ -115,13 +115,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^
@@ -162,13 +162,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^
@@ -222,13 +222,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^
@@ -275,13 +275,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^
@@ -333,13 +333,13 @@ note: required because it appears within the type `worth_query_host::home::recip
    | pub(crate) struct Call<'c> {
    |                   ^^^^
    = note: required because it appears within the type `&worth_query_host::home::recipe::call::Call<'_>`
-note: required because it appears within the type `worth_query_host::read::memo::confined::ConfinedCore<'_>`
-  --> src/read/memo/confined.rs
+note: required because it appears within the type `worth_query_host::read::answers::confined::ConfinedCore<'_>`
+  --> src/read/../memo/answers/confined.rs
    |
    | pub(super) struct ConfinedCore<'s> {
    |                   ^^^^^^^^^^^^
 note: required because it appears within the type `Confined<'_, declared::Jobs, declared::Bill>`
-  --> src/read/memo/confined.rs
+  --> src/read/../memo/answers/confined.rs
    |
    | pub struct Confined<'s, P, W> {
    |            ^^^^^^^^

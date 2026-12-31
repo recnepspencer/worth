@@ -19,7 +19,7 @@ use std::collections::BTreeMap;
 
 use worth_query_decl::{Disclosed, EntityId, EntityRef};
 use worth_query_host::{
-    ChangeKind, DisclosedEntity, DisclosureFingerprint, Error, Frame, RowChange,
+    ChangeKind, DisclosedEntity, DisclosureFingerprint, Error, Frame, RowChange, SnapshotRead,
 };
 
 use super::ops::Op;
@@ -302,7 +302,7 @@ fn read_only_surfaces(
         .refresh(&world.alice)
         .map_err(|error| error.to_string())?;
     world.home.reconciliation_status().map_err(e)?;
-    world.home.effects().effect_posture().map_err(e)?;
+    world.home.effect_posture().map_err(e)?;
     world
         .home
         .governance()

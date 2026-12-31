@@ -24,7 +24,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, DisclosureFingerprint, Draft, Error, Frame, GrantTarget, Home, LiveSettled,
-    Pace, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SettledPage, MAIN,
+    Pace, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SettledPage, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, entrant, grant, Seen};

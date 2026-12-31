@@ -367,8 +367,9 @@ fn answered(out: &[u8]) -> bool {
 
 /// Registers subject `n` in `app`, able to read, write and reveal.
 pub fn join(app: &Home<Vault>, n: u8) -> Test<EntityId> {
-    let g = app.governance();
-    let who = g.register_principal(&subject(n).principal_key())?;
+    let who = app
+        .govern(|tx| tx.set_principal(&subject(n).principal_key(), true))?
+        .0;
     let rights = [
         Ability::Enter,
         Ability::Read,
@@ -381,8 +382,8 @@ pub fn join(app: &Home<Vault>, n: u8) -> Test<EntityId> {
         ("branch", GrantTarget::Branch(MAIN)),
         ("scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
-        let id = g.grant_id(format!("{n}.{label}").as_bytes());
-        g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;
+        let id = worth_query_host::grant_named(format!("{n}.{label}").as_bytes());
+        app.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(&rights), target)))?;
     }
     Ok(who)
 }

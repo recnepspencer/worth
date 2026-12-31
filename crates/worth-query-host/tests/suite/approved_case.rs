@@ -7,7 +7,7 @@ use std::{sync::Arc, time::Duration};
 use worth_query_decl::{Ability, Timestamp};
 use worth_query_host::{
     Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, Error, GateReadiness, Home,
-    ManualClock, RamDisk, RamMedia, ReadinessReason, Run, RunKey,
+    ManualClock, RamDisk, RamMedia, ReadinessReason, Run, RunKey, SnapshotRead,
 };
 
 struct Review {
@@ -272,10 +272,7 @@ fn persisted_approval_matches_the_lean_vector() {
 fn a_different_human_value_on_the_same_asking_row_cannot_inherit_votes() {
     let r = Review::new(true);
     r.approve();
-    r.owner
-        .history()
-        .undo(&r.owner.branch_head().unwrap())
-        .unwrap();
+    r.owner.undo(&r.owner.branch_head().unwrap()).unwrap();
     assert!(r.owner.preview_action(r.row.id(), r.input).is_err());
     plant::supply(&r.owner, r.row, r.input.analysis.unwrap(), 8);
     assert_ne!(r.preview().digest(), r.plan.digest());

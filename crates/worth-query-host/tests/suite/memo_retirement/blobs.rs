@@ -19,7 +19,7 @@ pub(super) fn sheet_of(size: i64, bytes: usize) -> Result<Sheet, Error> {
 
 pub(super) fn reclaim<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> u64 {
     let limits = ReclaimLimits::UNBOUNDED;
-    let report = home.storage().reclaim_within_budget(limits).unwrap();
+    let report = home.reclaim_within_budget(limits).unwrap();
     report.objects_removed
 }
 
@@ -74,7 +74,7 @@ fn a_crash_anywhere_in_retirement_or_reclamation_loses_no_row_and_no_answer() {
         (disk, presser.pin().unwrap().commit(), ids)
     };
     let maintain = |home: &Home<Press>| {
-        let storage = home.storage();
+        let storage = &home;
         storage.retire_memos_within_budget(WHOLE)?;
         storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)
     };
@@ -95,7 +95,10 @@ fn a_crash_anywhere_in_retirement_or_reclamation_loses_no_row_and_no_answer() {
             let (disk, head, ids) = build();
             let plan = FaultPlan::crash_at(op, at, effect);
             let media = RamMedia::with_faults(&disk, plan);
-            let bounded = keeping_one().with_max_commit_bytes(64 << 20);
+            let bounded = keeping_one().storage(worth_query_host::StoragePolicy {
+                max_commit_bytes: 64 << 20,
+                ..Default::default()
+            });
             let home: Home<Press> = ran.open_on(media, bounded);
             drop(maintain(&home));
             drop(home);

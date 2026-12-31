@@ -16,7 +16,7 @@ Assumptions:
 The same projection covers producer output and authored rows.
 `FieldWrites::insert_witnessed` in crates/worth-relational/src/commit/witnessed.rs
 includes the action subject. `Facts::witnesses` in crates/worth-relational/src/constraints/authority.rs
-reads the canonical list in both cases. `PinnedSnapshot::open_blob` in
+reads the canonical list in both cases. `PinnedCore::open_blob` in
 crates/worth-query-host/src/session/blobs.rs calls `with_row` before opening
 bytes. The row gate is `WitnessProjection.witness_conjunction`. The visibility
 premise of `WitnessRelease.twin_worlds_agree` applies to the same conjunction.

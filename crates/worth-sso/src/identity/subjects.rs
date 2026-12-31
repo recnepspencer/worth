@@ -60,7 +60,7 @@ impl IdentityHome {
     /// it suspended.
     pub fn register_subject(&self, subject: SubjectId) -> Result<EntityId, Error> {
         let principal_key = subject.principal_key();
-        let principal = self.0.home.govern(|g| {
+        let (principal, _) = self.0.home.govern(|g| {
             set_standing(g, &principal_key, true)?;
             let revision = STANDING_RECONCILE.bump(g)?;
             g.send_effect(&ReconcileStanding {
@@ -79,10 +79,13 @@ impl IdentityHome {
     pub fn deactivate_subject(&self, subject: SubjectId) -> Result<(), Error> {
         let principal_key = subject.principal_key();
         let mut apps = self.applications()?;
-        self.0.home.govern(|g| {
-            set_standing(g, &principal_key, false)?;
-            propagate(&mut apps, &principal_key, false)
-        })
+        self.0
+            .home
+            .govern(|g| {
+                set_standing(g, &principal_key, false)?;
+                propagate(&mut apps, &principal_key, false)
+            })
+            .map(|(answer, _)| answer)
     }
 }
 

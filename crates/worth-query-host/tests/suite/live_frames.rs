@@ -7,7 +7,9 @@
 //! `Send`, so a consumer may poll it from another thread.
 
 use worth_query_decl::{Disclosed, EntityId, EntityRef};
-use worth_query_host::{Acted, Changes, Error, Folded, Frame, Live, Pace, RowDelta, Run, Session};
+use worth_query_host::{
+    Acted, Changes, Error, Folded, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead,
+};
 
 use super::fixture::{
     editor_home, part, Cad, Count, Edit, Held, Part, PartCount, PartsAtX, PartsByName, Seen,

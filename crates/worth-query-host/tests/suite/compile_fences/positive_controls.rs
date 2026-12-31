@@ -7,6 +7,7 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_id::HomeId;
 use worth_query_decl::{
@@ -195,14 +196,20 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
 
     let config = || {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-        HomeConfig::new(HomeId::from_bytes([42; 16]), clock, CursorKey::new([7; 32]))
-            .with_max_commit_bytes(64 << 20)
+        HomeConfig::new(HomeId::from_bytes([42; 16]), clock, CursorKey::new([7; 32])).storage(
+            worth_query_host::StoragePolicy {
+                max_commit_bytes: 64 << 20,
+                ..Default::default()
+            },
+        )
     };
 
     let disk = RamDisk::new();
     let (home, _) = Home::<Solids>::open(RamMedia::new(&disk), config()).unwrap();
-    let governance = home.governance();
-    let engineer = governance.register_principal(b"engineer").unwrap();
+    let engineer = home
+        .govern(|tx| tx.set_principal(b"engineer", true))
+        .unwrap()
+        .0;
     let rows = [Ability::Read, Ability::ReadSensitive, Ability::Write];
     let branch = [
         rows.as_slice(),
@@ -217,9 +224,9 @@ fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
         ),
         ("main", GrantTarget::Branch(MAIN), branch.as_slice()),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, engineer, Rights::of(abilities), target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     let session = home.session(engineer).unwrap();
     let wrap_cut = SolidPayload {
@@ -337,7 +344,7 @@ mod image_puller_door {
     }
 
     pub fn drive<P: WorthProgram>(home: &Home<P>, driver: ImagePuller) -> Result<(), Error> {
-        home.effects().drive_effects(&driver, 8)?;
+        home.drive_effects(&driver, 8)?;
         Ok(())
     }
 }

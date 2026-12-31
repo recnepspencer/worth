@@ -20,20 +20,20 @@ use crate::Error;
 /// An aspect record: its own aspect on its entity's rows.
 #[derive(Clone, Debug)]
 pub(crate) struct AspectLayout {
-    pub(crate) aspect: SchemaAspectId,
-    pub(crate) fields: &'static [FieldDecl],
+    pub(super) aspect: SchemaAspectId,
+    pub(super) fields: &'static [FieldDecl],
 }
 
 /// A row outside every branch: a keyed record, or a home entity.
 #[derive(Clone, Debug)]
 pub(crate) struct HomeLayout {
-    pub(crate) platform: bool,
-    pub(crate) name: &'static str,
-    pub(crate) scope: RowScope,
-    pub(crate) fields: &'static [FieldDecl],
+    pub(super) platform: bool,
+    pub(super) name: &'static str,
+    pub(super) scope: RowScope,
+    pub(super) fields: &'static [FieldDecl],
     /// The key fields of a keyed record; an entity is keyed by its id.
-    pub(crate) key: Option<&'static [u16]>,
-    pub(crate) table: TableId,
+    pub(super) key: Option<&'static [u16]>,
+    pub(super) table: TableId,
 }
 
 /// Every record and home-wide row of a program.
@@ -213,4 +213,34 @@ pub(super) fn lower_records(
         }
     }
     Ok((builder, records))
+}
+
+impl AspectLayout {
+    pub(crate) fn aspect(&self) -> SchemaAspectId {
+        self.aspect
+    }
+    pub(crate) fn fields(&self) -> &'static [FieldDecl] {
+        self.fields
+    }
+}
+
+impl HomeLayout {
+    pub(crate) fn platform(&self) -> bool {
+        self.platform
+    }
+    pub(crate) fn name(&self) -> &'static str {
+        self.name
+    }
+    pub(crate) fn scope(&self) -> RowScope {
+        self.scope
+    }
+    pub(crate) fn fields(&self) -> &'static [FieldDecl] {
+        self.fields
+    }
+    pub(crate) fn key(&self) -> Option<&'static [u16]> {
+        self.key
+    }
+    pub(crate) fn table(&self) -> TableId {
+        self.table
+    }
 }

@@ -18,7 +18,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KeyProvider,
-    KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Session, Standing, MAIN,
+    KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    Standing, MAIN,
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_store::FaultPlan;
@@ -139,7 +140,6 @@ impl World {
         let idp_disk = RamDisk::new();
         let media = RamMedia::with_faults(&idp_disk, plan);
         let idp = open_idp(media, clock.clone(), &kms)?;
-        let g = home.governance();
         let mut people = Vec::new();
         for (name, rights, target) in [
             (
@@ -158,13 +158,15 @@ impl World {
                 GrantTarget::Branch(MAIN),
             ),
         ] {
-            let who = g.register_principal(name.as_bytes())?;
-            g.grant(&Grant::allow(
-                g.grant_id(name.as_bytes()),
-                who,
-                Rights::of(rights),
-                target,
-            ))?;
+            let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(name.as_bytes()),
+                    who,
+                    Rights::of(rights),
+                    target,
+                ))
+            })?;
             people.push(who);
         }
         let [owner, auditor] = people[..] else {
@@ -179,12 +181,14 @@ impl World {
             (b"auditor:scope", auditor, &[Ability::Read]),
         ] {
             let scope = GrantTarget::Scope(SCOPE);
-            g.grant(&Grant::allow(
-                g.grant_id(name),
-                who,
-                Rights::of(rights),
-                scope,
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(name),
+                    who,
+                    Rights::of(rights),
+                    scope,
+                ))
+            })?;
         }
         let custody_kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([19; 32]));
         let scope = KmsScope::new("mart.leases")?;

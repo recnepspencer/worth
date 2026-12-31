@@ -86,8 +86,10 @@ pub(super) fn open(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<Home<App>> {
 
 /// Each managed principal, registered active in `app`.
 fn register(app: &Home<App>) -> Test<Vec<EntityId>> {
-    let g = app.governance();
-    let members = keys().into_iter().map(|key| g.register_principal(&key));
+    let members = keys().into_iter().map(|key| {
+        app.govern(|tx| tx.set_principal(&key, true))
+            .map(|(answer, _)| answer)
+    });
     Ok(members.collect::<Result<_, _>>()?)
 }
 
@@ -106,7 +108,7 @@ fn suspended(app: &Home<App>, members: &[EntityId]) -> Test<usize> {
 fn reopened(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<(Home<App>, Vec<EntityId>)> {
     let members = register(&open(disk, clock)?)?;
     let app = open(disk, clock)?;
-    app.governance().register_principal(b"warm")?;
+    app.govern(|tx| tx.set_principal(b"warm", true))?;
     Ok((app, members))
 }
 

@@ -1,5 +1,6 @@
 use super::*;
 use worth_query_decl::Footprint;
+use worth_query_host::SnapshotRead;
 
 fn carry(named: bool) -> Result<(usize, u64), Error> {
     let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
@@ -105,7 +106,7 @@ fn undoing_the_only_bridge_releases_disjoint_endpoints_together() {
     s.act::<Write, _>(Run::Fresh, who, None, |d| d.insert(entry(account, 2, 5)))
         .and_then(Acted::executed)
         .unwrap();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     let (_, receipt) = s
         .act::<Write, _>(Run::Fresh, who, None, |d| {
             d.set(left, Entry::AMOUNT, 4)?;

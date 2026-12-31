@@ -235,7 +235,7 @@ impl crate::write::DraftCore<'_> {
 
     fn endpoints_aspect<R: IdentifiableRelation>(&self) -> Result<SchemaAspectId, Error> {
         let layout = self.core.lowered.layout(R::RELATION.table())?;
-        layout.endpoints.ok_or(Error::unsupported(
+        layout.endpoints().ok_or(Error::unsupported(
             R::RELATION.name(),
             "the relation is not identifiable",
         ))

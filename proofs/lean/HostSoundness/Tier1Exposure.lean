@@ -3,9 +3,9 @@
 
 Models the registration of a required (tier-one) producer: the policy fold
 and its refusal when the program is assembled
-(`crates/worth-query-decl/src/program/storage.rs`, `fed`), its admission in
-`crates/worth-query-host/src/produce/mod.rs` (`ProducerRegistry::output`,
-`ProducerRegistry::admit`), and the reads it is confined to
+(`crates/worth-query-decl/src/program/storage/feeds.rs`, `fed`), its admission in
+`crates/worth-query-host/src/produce/output.rs` (`ProducerRegistry::output`) and
+`crates/worth-query-host/src/produce/admission.rs` (`ProducerRegistry::admit`), and the reads it is confined to
 (`crates/worth-query-host/src/produce/reads.rs`, `Evaluation::layout`).
 A produced output is an aspect of its subject row, disclosed with it under
 the policy folded from every field the producer may read with `stricter`
@@ -49,9 +49,10 @@ Assumptions:
   Reachability: `exposure_vector` decides three registrations concretely.
 
 Modeled Rust paths:
-  crates/worth-query-decl/src/program/storage.rs: check_storage, fed
-  crates/worth-query-host/src/produce/mod.rs: ProducerRegistry::output,
-    ProducerRegistry::admit
+  crates/worth-query-decl/src/program/storage.rs: check_storage
+  crates/worth-query-decl/src/program/storage/feeds.rs: fed
+  crates/worth-query-host/src/produce/output.rs: ProducerRegistry::output
+  crates/worth-query-host/src/produce/admission.rs: ProducerRegistry::admit
   crates/worth-query-host/src/produce/reads.rs: Evaluation::layout
   crates/worth-authz/src/disclosure/derived.rs: FieldPolicy::fed, FieldPolicy::strictest
   crates/worth-authz/src/kernel/policy_fold.rs: stricter, strictest, feed

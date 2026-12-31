@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, Disclosed, RebacPolicy, WorthAction,
     WorthSchema,
 };
-use worth_query_host::{Acted, Home, HomeConfig, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead};
 
 use super::fixture::{clock, principal, text, EDITOR, HOME, VIEWER};
 

@@ -2,6 +2,7 @@
 
 use super::{editor_home, empty, principal, read_all, text, upload, vault_with, Edit, Run, Vault};
 use worth_query_decl::Ability;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
@@ -99,7 +100,7 @@ fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_uplo
         .unwrap();
     super::sweep(&home);
     assert!(matches!(
-        old.blobs().open(vault, Vault::DRAWING),
+        old.open_blob(vault, Vault::DRAWING),
         Err(super::Error::NotFound(_))
     ));
     assert_eq!(read_all(&reader, vault), b"retained");

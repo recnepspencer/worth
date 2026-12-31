@@ -8,9 +8,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_host::{
     Acted, ArchivePlan, BackupArchive, BackupRequest, CursorKey, Dispatch, DriverOutcome,
-    EffectDriver, EffectIntent, EffectPayload, EffectState, Home, HomeConfig, HomeEffectLedger,
-    HomeId, ManualClock, Probe, RamDisk, RamMedia, RawBytes, ReclaimLimits, ReconcileOutcome,
-    RecoveryLimits, Run,
+    EffectDriver, EffectIntent, EffectPayload, EffectState, Home, HomeConfig, HomeId, ManualClock,
+    Probe, RamDisk, RamMedia, RawBytes, ReclaimLimits, ReconcileOutcome, RecoveryLimits, Run,
 };
 
 use super::directory_open::in_directory;
@@ -54,7 +53,7 @@ fn reopen(disk: &RamDisk, clock: &Arc<ManualClock>, home: Home<Ops>, cold: bool)
 }
 
 /// The ledger's one effect, read every way the ledger lends it.
-fn ledgered(ledger: &HomeEffectLedger<'_>) -> (u64, EffectIntent) {
+fn ledgered(ledger: &Home<Ops>) -> (u64, EffectIntent) {
     let due = ledger.due_effects(8).unwrap();
     let [record] = due.as_slice() else {
         panic!("one effect is due: {due:?}");
@@ -82,9 +81,7 @@ impl EffectDriver for Provider {
 }
 
 fn sweep(home: &Home<Ops>) -> u64 {
-    let report = home
-        .storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+    let report = home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     report.unwrap().objects_removed
 }
 
@@ -103,7 +100,7 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
             .and_then(Acted::executed)
             .unwrap();
         drop(session);
-        let (id, sent) = ledgered(&home.effects());
+        let (id, sent) = ledgered(&home);
         assert_eq!(sent, long_intent(), "read back live");
         assert_eq!(sweep(&home), 0, "the unsealed commit holds its payload");
 
@@ -115,7 +112,7 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
             limits,
         };
         let mut archive = BackupArchive::create(path).unwrap();
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let verified = archive.verify(receipt.id, limits).unwrap();
         let report = verified.inspect(&release, limits).unwrap();
         assert_eq!(report.cut, receipt.cut);
@@ -123,14 +120,14 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
         drop(archive);
 
         let home = reopen(&disk, &clock, home, false);
-        assert_eq!(ledgered(&home.effects()), (id, long_intent()), "replayed");
+        assert_eq!(ledgered(&home), (id, long_intent()), "replayed");
         let home = reopen(&disk, &clock, home, true);
-        assert_eq!(ledgered(&home.effects()), (id, long_intent()), "cold");
+        assert_eq!(ledgered(&home), (id, long_intent()), "cold");
         let provider = Provider::default();
-        let driven = home.effects().drive_effects(&provider, 1).unwrap();
+        let driven = home.drive_effects(&provider, 1).unwrap();
         assert_eq!(driven.dispatched, 1);
         assert_eq!(*provider.0.lock().unwrap(), [long_intent()]);
-        let record = home.effects().effect(id).unwrap();
+        let record = home.effect(id).unwrap();
         assert_eq!(record.state(), EffectState::Completed);
         assert_eq!(record.intent(), &long_intent());
 
@@ -138,7 +135,7 @@ fn a_long_effect_payload_survives_backup_replay_cold_reopen_driving_and_reclamat
         home.checkpoint().unwrap();
         assert_eq!(sweep(&home), 0, "the ledger row still reads its payload");
         let home = reopen(&disk, &clock, home, true);
-        assert_eq!(home.effects().effect(id).unwrap().intent(), &long_intent());
+        assert_eq!(home.effect(id).unwrap().intent(), &long_intent());
         let copy = HomeConfig::new(
             HomeId::from_bytes([55; 16]),
             clock.clone(),
@@ -173,7 +170,7 @@ fn an_archived_range_carries_the_long_payload_an_effect_sends_in_it() {
             max_frames_per_range: 16,
         };
         let mut archive = BackupArchive::create(path).unwrap();
-        let storage = home.storage();
+        let storage = &home;
         let base = storage.start_archive(&mut archive, plan).unwrap();
         storage.activate_archive(&base).unwrap();
         session

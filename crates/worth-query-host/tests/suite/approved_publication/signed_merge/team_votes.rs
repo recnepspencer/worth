@@ -19,7 +19,6 @@ impl Release {
     /// Leaves the reviewer its branch rights on `main`, except `bound`,
     /// which it holds only while acting for `DESIGN`.
     fn bind_reviewer(&self, bound: Ability) {
-        let g = self.home.governance();
         let (who, main) = (self.reviewer.principal(), GrantTarget::Branch(MAIN));
         let all = [
             Ability::Enter,
@@ -28,24 +27,32 @@ impl Release {
             Ability::Approve,
         ];
         let open: Vec<_> = all.into_iter().filter(|right| *right != bound).collect();
-        g.revoke(main, g.grant_id(b"reviewer@main")).unwrap();
-        g.grant(&Grant::allow(
-            g.grant_id(b"reviewer-open"),
-            who,
-            Rights::of(&open),
-            main,
-        ))
-        .unwrap();
-        g.grant(
-            &Grant::allow(
-                g.grant_id(b"reviewer-bound"),
-                who,
-                Rights::of(&[bound]),
-                main,
-            )
-            .for_purpose(DESIGN),
-        )
-        .unwrap();
+        self.home
+            .govern(|tx| tx.revoke(main, worth_query_host::grant_named(b"reviewer@main")))
+            .unwrap();
+        self.home
+            .govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(b"reviewer-open"),
+                    who,
+                    Rights::of(&open),
+                    main,
+                ))
+            })
+            .unwrap();
+        self.home
+            .govern(|tx| {
+                tx.grant(
+                    &Grant::allow(
+                        worth_query_host::grant_named(b"reviewer-bound"),
+                        who,
+                        Rights::of(&[bound]),
+                        main,
+                    )
+                    .for_purpose(DESIGN),
+                )
+            })
+            .unwrap();
     }
 }
 
@@ -105,8 +112,13 @@ fn stale_revoked_and_foreign_votes_refuse_whatever_the_purpose() {
                 &r.reviewer
             }
             1 => {
-                let g = r.home.governance();
-                g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"reviewer@main"))
+                r.home
+                    .govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Branch(MAIN),
+                            worth_query_host::grant_named(b"reviewer@main"),
+                        )
+                    })
                     .unwrap();
                 &r.reviewer
             }
@@ -123,8 +135,13 @@ fn stale_revoked_and_foreign_votes_refuse_whatever_the_purpose() {
 fn a_vote_revoked_after_it_was_cast_no_longer_counts() {
     let r = Release::for_team_purposes();
     let p = r.voted();
-    let g = r.home.governance();
-    g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"second@main"))
+    r.home
+        .govern(|tx| {
+            tx.revoke(
+                GrantTarget::Branch(MAIN),
+                worth_query_host::grant_named(b"second@main"),
+            )
+        })
         .unwrap();
     assert!(r
         .actor

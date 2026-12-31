@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
-    Run, Session, MAIN,
+    Run, Session, SnapshotRead, MAIN,
 };
 
 mod lean_vector;
@@ -153,8 +153,10 @@ fn grant_user(
     abilities: &[Ability],
     scopes: &[ScopeKey],
 ) -> (EntityId, Session<EquivProgram>) {
-    let gov = home.governance();
-    let who = gov.register_principal(label.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(label.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch_rights = abilities.to_vec();
     branch_rights.push(Ability::Enter);
     if abilities.contains(&Ability::Read) {
@@ -163,22 +165,26 @@ fn grant_user(
     if abilities.contains(&Ability::Write) {
         branch_rights.push(Ability::Commit);
     }
-    let bid = gov.grant_id(format!("{label}@main").as_bytes());
-    gov.grant(&Grant::allow(
-        bid,
-        who,
-        Rights::of(&branch_rights),
-        GrantTarget::Branch(MAIN),
-    ))
+    let bid = worth_query_host::grant_named(format!("{label}@main").as_bytes());
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            bid,
+            who,
+            Rights::of(&branch_rights),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
     for (idx, &scope) in scopes.iter().enumerate() {
-        let sid = gov.grant_id(format!("{label}@scope{idx}").as_bytes());
-        gov.grant(&Grant::allow(
-            sid,
-            who,
-            Rights::of(abilities),
-            GrantTarget::Scope(scope),
-        ))
+        let sid = worth_query_host::grant_named(format!("{label}@scope{idx}").as_bytes());
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                sid,
+                who,
+                Rights::of(abilities),
+                GrantTarget::Scope(scope),
+            ))
+        })
         .unwrap();
     }
     (who, home.session(who).unwrap())
@@ -340,11 +346,13 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
     assert_eq!(
-        warm_after.footprint_directory_scans - warm_before.footprint_directory_scans,
+        warm_after.settlement.footprint_directory_scans
+            - warm_before.settlement.footprint_directory_scans,
         0
     );
     assert_eq!(
-        cold_after.footprint_directory_scans - cold_before.footprint_directory_scans,
+        cold_after.settlement.footprint_directory_scans
+            - cold_before.settlement.footprint_directory_scans,
         0
     );
 }

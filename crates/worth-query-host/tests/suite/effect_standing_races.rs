@@ -65,7 +65,7 @@ fn an_effect_settling_mid_attempt_reruns_and_refuses_the_write() {
     assert_eq!(runs, 1, "a pending effect is live");
     let filed = tickets(&session);
     let (refused, runs) = follow_up(&session, id, || {
-        home.effects().drive_effects(&Finishes, 1).unwrap();
+        home.drive_effects(&Finishes, 1).unwrap();
     });
     let closed = worth_relational::Error::EffectClosed { effect: id };
     assert_eq!(spine(refused), closed);

@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 
 use worth_query_decl::ScopeKey;
 use worth_query_host::{
-    CursorRefusal, Error, Frame, GrantTarget, GroupDelta, LiveStats, Pace, TickSpan,
+    CursorRefusal, Error, Frame, GrantTarget, GroupDelta, LiveStats, Pace, SnapshotRead, TickSpan,
 };
 
 use super::super::fixture::{grant, text, Held, Seen, EDITOR, SCOPE};
@@ -181,9 +181,13 @@ fn equal_keys_keep_independent_frames_across_reorders_and_revocation() {
     fresh(&two, &viewer, 1);
     assert_eq!(one.poll(), Seen::Rows(2));
     fresh(&one, &editor, 1);
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"viewer"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"viewer"),
+        )
+    })
+    .unwrap();
     assert_eq!(second.load(Ordering::SeqCst), 2);
     assert_eq!(two.poll(), Seen::Rows(0));
     set(&editor, a, Account::RANK, 9);
@@ -242,16 +246,10 @@ fn history_moves_rebind_the_predicate_and_reject_the_old_branch_cursor() {
     set(&editor, rows[0], Account::CODE, 2);
     page.poll();
     fresh(&page, &editor, 1);
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     page.poll();
     fresh(&page, &editor, 1);
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
     page.poll();
     fresh(&page, &editor, 1);
     editor.branches().switch(feature).unwrap();
@@ -291,9 +289,13 @@ fn a_nonmatching_edit_does_not_delay_revocation_of_a_paced_page() {
     set(&editor, a, Account::NOTE, text("ignored"));
     assert_eq!(page.poll(), Seen::Pending);
     assert_eq!(page.stats(), before);
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"viewer"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"viewer"),
+        )
+    })
+    .unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), before.wakes_delivered + 1);
     assert_eq!(page.poll(), Seen::Rows(0));
 }
@@ -323,9 +325,13 @@ fn simultaneous_point_pages_keep_distinct_predicates_and_recheck_revocation() {
         assert_eq!(page.poll(), Seen::Rows(1));
         fresh(page, &viewer, code);
     }
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"viewer"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"viewer"),
+        )
+    })
+    .unwrap();
     assert_eq!(delayed.poll(), Seen::Rows(0));
     assert_eq!(twin.poll(), Seen::Rows(0));
     assert_eq!(first.poll(), Seen::Rows(0));

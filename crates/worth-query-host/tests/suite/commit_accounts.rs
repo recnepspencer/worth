@@ -5,7 +5,7 @@
 //! branch.
 
 use worth_query_decl::{DisclosedField, Value};
-use worth_query_host::{Acted, CommitId, Run, Session, TransactionKind, MAIN};
+use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, TransactionKind, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR, VIEWER};
 
@@ -109,7 +109,11 @@ fn a_principal_who_may_not_read_the_branch_learns_nothing_of_its_commits() {
         .and_then(Acted::executed)
         .unwrap();
     let stranger = home
-        .session(home.governance().register_principal(b"stranger").unwrap())
+        .session(
+            home.govern(|tx| tx.set_principal(b"stranger", true))
+                .unwrap()
+                .0,
+        )
         .unwrap();
     let commit = committed.commit().unwrap();
     assert!(stranger.commit_info(commit).unwrap().is_none());

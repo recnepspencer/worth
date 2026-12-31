@@ -133,9 +133,9 @@ fn a_clerks_dashboard_and_liquidity_board_follow_the_bank_live() {
 
     // Revoking the clerk's rights on the southern bank drops its account
     // from the dashboard and empties its region, at once.
-    let governance = home.governance();
-    let grant = governance.grant_id(format!("clerk@{}", SOUTH.get()).as_bytes());
-    governance.revoke(GrantTarget::Scope(SOUTH), grant).unwrap();
+    let grant = worth_query_host::grant_named(format!("clerk@{}", SOUTH.get()).as_bytes());
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SOUTH), grant))
+        .unwrap();
     assert_eq!(wakes.1.load(Ordering::SeqCst), after.1 + 1, "woken at once");
     assert_eq!(dashboard.poll(), Seen::Rows(6));
     let frame = board.poll().unwrap();

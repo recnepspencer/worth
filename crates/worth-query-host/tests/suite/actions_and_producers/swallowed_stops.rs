@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, ChargedBytes, Error, ExecutionStop, Home, RamDisk, RamMedia, Run, Session,
-    Stop, MAIN,
+    SnapshotRead, Stop, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};

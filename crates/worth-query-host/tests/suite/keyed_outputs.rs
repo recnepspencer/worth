@@ -22,7 +22,8 @@ use worth_query_decl::{
     WorthBinaryValue, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -266,7 +267,10 @@ fn stable_keys_cut_off_equal_sets_and_write_only_changed_fields() {
         .unwrap()
         .since(base)
         .unwrap();
-    assert_eq!((delta.executions, delta.early_cutoffs), (1, 1));
+    assert_eq!(
+        (delta.settlement.executions, delta.settlement.early_cutoffs),
+        (1, 1)
+    );
     assert_eq!(
         diagnostics.settlement_stats::<Bill>(None).unwrap(),
         downstream
@@ -347,9 +351,9 @@ fn undo_redo_fork_and_reopen_keep_each_branchs_ownership() {
     let ids = lines(&s);
     let fees = charges(&s);
     change(&s, invoice, Invoice::QUANTITY, 1).unwrap();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(lines(&s), ids);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(lines(&s), &ids[..1]);
     let fork = s.branches().create("alternative").unwrap();
     s.branches().switch(fork).unwrap();

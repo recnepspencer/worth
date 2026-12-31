@@ -185,7 +185,7 @@ impl<P: JobProgram> Inner<P> {
         fence: &Fence<'_, J>,
         intake: &Intake,
     ) -> Result<Option<Stamp>, Error> {
-        let (fresh, receipt) = self.home.govern_with_receipt(|d| {
+        let (fresh, receipt) = self.home.govern(|d| {
             let Some(mut run) = Self::pending(d, fence, intake)? else {
                 return Ok::<_, Error>(false);
             };

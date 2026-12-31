@@ -2,6 +2,7 @@
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{BoundedString, ScopeKey, WorthProjection};
 use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
 use super::super::fixture::text;
 use super::program::{

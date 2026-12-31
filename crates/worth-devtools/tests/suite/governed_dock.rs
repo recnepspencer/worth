@@ -9,7 +9,7 @@ use worth_devtools::{
     DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Home, Run, Session};
+use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
 
 use super::fixture::{
     contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Edit, Task,
@@ -359,19 +359,20 @@ fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::
     let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?.0;
     let editor = owner(&home);
     insert_in(&editor, PUBLIC, "private history", task("record", 3));
-    let g = home.governance();
     let target = GrantTarget::Branch(MAIN);
     let until = Timestamp::from_unix_micros(110);
-    let reader = g.register_principal(b"temporary")?;
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"temporary access"),
-            reader,
-            Rights::of(&[Ability::Read, Ability::Enter]),
-            target,
+    let reader = home.govern(|tx| tx.set_principal(b"temporary", true))?.0;
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"temporary access"),
+                reader,
+                Rights::of(&[Ability::Read, Ability::Enter]),
+                target,
+            )
+            .expiring_at(until),
         )
-        .expiring_at(until),
-    )?;
+    })?;
     let viewer = home.session(reader)?;
     let (mut dock, _) = counted_dock(&home);
     assert!(dock.refresh(&viewer)?);

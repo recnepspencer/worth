@@ -15,7 +15,7 @@ use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::Stop;
 use worth_query_host::{
     Acted, Demanded, Error, ExecutionStop, Grant, GrantTarget, Home, MemoBudget, PinnedSnapshot,
-    RamDisk, RamMedia, Run, Session,
+    RamDisk, RamMedia, Run, Session, SnapshotRead,
 };
 
 fn change(editor: &Session<Cad>, part: EntityRef<Part>, x: i64) {
@@ -208,19 +208,18 @@ fn a_temporary_grant_must_survive_the_parent_handoff_even_on_a_child_hit() {
         refile(&editor, doc, (first, second));
         let hidden = reader.pin().unwrap();
         assert!(!hidden.exists(doc).unwrap());
-        let governance = home.governance();
-        let id = governance.grant_id(b"short");
+        let id = worth_query_host::grant_named(b"short");
         let target = GrantTarget::Entity(second.id());
         let read = Rights::of(&[Ability::Read]);
         let grant = Grant::allow(id, reader.principal(), read, target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
         let shown = reader.pin().unwrap();
         if warm {
             assert_eq!(home.save::<SeenSize>(&shown, doc).unwrap(), 7);
         }
         let relay = || home.save::<RelayedSize>(&shown, doc);
         let result = interlude.during(relay, || {
-            governance.revoke(target, id).unwrap();
+            home.govern(|tx| tx.revoke(target, id)).unwrap();
         });
         assert!(
             matches!(result, Err(Error::ReleaseUnavailable)),
@@ -243,14 +242,13 @@ fn a_grant_that_starts_while_a_parent_runs_reaches_no_answer_of_that_request() {
     let (home, editor, reader, (first, second, doc)) = drive_in(home.open().unwrap().0);
     refile(&editor, doc, (first, second));
     let pin = reader.pin().unwrap();
-    let governance = home.governance();
-    let id = governance.grant_id(b"short");
+    let id = worth_query_host::grant_named(b"short");
     let target = GrantTarget::Entity(second.id());
     let relay = || home.save::<RelayedSize>(&pin, doc);
     let result = interlude.during(relay, || {
         let read = Rights::of(&[Ability::Read]);
         let grant = Grant::allow(id, reader.principal(), read, target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
         // Another request answers the child under the grant meanwhile.
         let warmed = home.save::<SeenSize>(&reader.pin().unwrap(), doc);
         assert_eq!(warmed.unwrap(), 7);
@@ -259,7 +257,7 @@ fn a_grant_that_starts_while_a_parent_runs_reaches_no_answer_of_that_request() {
         matches!(result, Err(Error::ReleaseUnavailable)),
         "{result:?}"
     );
-    governance.revoke(target, id).unwrap();
+    home.govern(|tx| tx.revoke(target, id)).unwrap();
     assert_eq!(home.save::<RelayedSize>(&pin, doc).unwrap(), -1);
 }
 

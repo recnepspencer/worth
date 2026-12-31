@@ -8,7 +8,7 @@ use worth_query_decl::{
 use worth_query_host::{
     Grant,
     GrantTarget::{Branch, Entity, Scope},
-    Home, RamDisk, RamMedia, MAIN,
+    Home, RamDisk, RamMedia, SnapshotRead, MAIN,
 };
 
 use super::fixture::{
@@ -26,11 +26,18 @@ fn coverage_needs_branch_and_scope_rights_and_follows_transitive_memberships() {
     assert!(owner.has_unrestricted_read_disclosure().unwrap());
     let pin = owner.pin().unwrap();
     let g = home.governance();
-    let who = g.register_principal(b"signer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"signer", true))
+        .unwrap()
+        .0;
     let signer = home.session(who).unwrap();
-    let group = g.register_principal(b"group").unwrap();
-    g.add_member(who, group).unwrap();
-    g.add_member(group, owner.principal()).unwrap();
+    let group = home
+        .govern(|tx| tx.set_principal(b"group", true))
+        .unwrap()
+        .0;
+    home.govern(|tx| tx.add_member(who, group)).unwrap();
+    home.govern(|tx| tx.add_member(group, owner.principal()))
+        .unwrap();
     assert!(signer.has_unrestricted_read_disclosure().unwrap());
 
     grant(&home, ("other", group), EDITOR, Scope(OTHER));
@@ -46,7 +53,8 @@ fn coverage_needs_branch_and_scope_rights_and_follows_transitive_memberships() {
     grant(&home, ("more", group), &[ReadSensitive], Scope(OTHER));
     assert!(signer.has_unrestricted_read_disclosure().unwrap());
 
-    g.remove_member(group, owner.principal()).unwrap();
+    home.govern(|tx| tx.remove_member(group, owner.principal()))
+        .unwrap();
     assert!(!signer.has_unrestricted_read_disclosure().unwrap());
     grant(&home, ("enter", who), &[Enter], Branch(MAIN));
     grant(&home, ("here", who), EDITOR, Scope(SCOPE));
@@ -74,23 +82,23 @@ fn an_entity_deny_withholds_certification_in_both_worlds_even_from_the_owner() {
                 .unwrap();
             assert_eq!(placed, id);
         }
-        let g = home.governance();
         let pin = s.pin().unwrap();
         assert!(pin.has_unrestricted_read_disclosure().unwrap());
         assert_eq!(pin.rows_projected(), 0);
         assert_eq!(pin.exists(id).unwrap(), exists);
         let deny = Grant::deny(
-            g.grant_id(b"deny"),
+            worth_query_host::grant_named(b"deny"),
             owner,
             Rights::of(&[Read]),
             Entity(id.id()),
         );
-        g.grant(&deny).unwrap();
+        home.govern(|tx| tx.grant(&deny)).unwrap();
         let before = pin.rows_projected();
         assert!(!pin.has_unrestricted_read_disclosure().unwrap());
         assert_eq!(pin.rows_projected(), before);
         assert!(!pin.exists(id).unwrap());
-        g.revoke(deny.target(), deny.id()).unwrap();
+        home.govern(|tx| tx.revoke(deny.target(), deny.id()))
+            .unwrap();
         assert!(pin.has_unrestricted_read_disclosure().unwrap());
         assert_eq!(pin.exists(id).unwrap(), exists);
     }
@@ -102,23 +110,29 @@ fn denies_follow_groups_and_the_effective_branch_overlay() {
     let s = planner(&home, "owner", OWNER);
     let fork = s.branches().create("fork").unwrap();
     let other = s.pin_branch(fork).unwrap();
-    let g = home.governance();
-    let group = g.register_principal(b"group").unwrap();
-    let inner = g.register_principal(b"inner").unwrap();
-    g.add_member(inner, group).unwrap();
+    let group = home
+        .govern(|tx| tx.set_principal(b"group", true))
+        .unwrap()
+        .0;
+    let inner = home
+        .govern(|tx| tx.set_principal(b"inner", true))
+        .unwrap()
+        .0;
+    home.govern(|tx| tx.add_member(inner, group)).unwrap();
     let target = Entity(s.principal());
     let deny = Grant::deny(
-        g.grant_id(b"deny"),
+        worth_query_host::grant_named(b"deny"),
         group,
         Rights::of(&[ReadSensitive]),
         target,
     )
     .for_purpose(PurposeId::new(5));
-    g.grant(&deny).unwrap();
+    home.govern(|tx| tx.grant(&deny)).unwrap();
     assert!(other.has_unrestricted_read_disclosure().unwrap());
-    g.add_member(s.principal(), inner).unwrap();
+    home.govern(|tx| tx.add_member(s.principal(), inner))
+        .unwrap();
     assert!(!other.has_unrestricted_read_disclosure().unwrap());
-    g.revoke(target, deny.id()).unwrap();
+    home.govern(|tx| tx.revoke(target, deny.id())).unwrap();
     assert!(other.has_unrestricted_read_disclosure().unwrap());
     for (target, right, main, branch) in [
         (Branch(fork), Read, true, false),
@@ -126,11 +140,11 @@ fn denies_follow_groups_and_the_effective_branch_overlay() {
         (Scope(SCOPE), Read, false, false),
         (Entity(s.principal()), Write, true, true),
     ] {
-        g.grant(&Grant::deny(deny.id(), group, Rights::of(&[right]), target))
+        home.govern(|tx| tx.grant(&Grant::deny(deny.id(), group, Rights::of(&[right]), target)))
             .unwrap();
         assert_eq!(s.has_unrestricted_read_disclosure().unwrap(), main);
         assert_eq!(other.has_unrestricted_read_disclosure().unwrap(), branch);
-        g.revoke(target, deny.id()).unwrap();
+        home.govern(|tx| tx.revoke(target, deny.id())).unwrap();
     }
 }
 
@@ -148,22 +162,26 @@ fn a_delegated_sensitive_field_and_coverage_have_the_same_window_purpose_and_cei
         })
     })
     .unwrap();
-    let g = home.governance();
     let who = principal(&home, "reader", VIEWER);
     grant(&home, ("sensitive", who), &[ReadSensitive], Branch(MAIN));
     let purpose = PurposeId::new(7);
     let target = Scope(SCOPE);
     let rights = Rights::of(&[ReadSensitive]);
-    let parent = Grant::allow(g.grant_id(b"parent"), owner.principal(), rights, target)
-        .delegable()
-        .with_ceiling(10);
-    g.grant(&parent).unwrap();
-    let child = Grant::allow(g.grant_id(b"loan"), who, rights, target)
+    let parent = Grant::allow(
+        worth_query_host::grant_named(b"parent"),
+        owner.principal(),
+        rights,
+        target,
+    )
+    .delegable()
+    .with_ceiling(10);
+    home.govern(|tx| tx.grant(&parent)).unwrap();
+    let child = Grant::allow(worth_query_host::grant_named(b"loan"), who, rights, target)
         .delegated_from(parent.id())
         .for_purpose(purpose)
         .starting_at(Timestamp::from_unix_micros(2_000_000))
         .expiring_at(Timestamp::from_unix_micros(3_000_000));
-    g.grant(&child.with_ceiling(9)).unwrap();
+    home.govern(|tx| tx.grant(&child.with_ceiling(9))).unwrap();
     let pin = home
         .session(who)
         .unwrap()
@@ -186,13 +204,13 @@ fn a_delegated_sensitive_field_and_coverage_have_the_same_window_purpose_and_cei
         no_purpose.view(order).unwrap().risk,
         Disclosed::Present(_)
     ));
-    g.grant(&child.with_ceiling(11)).unwrap();
+    home.govern(|tx| tx.grant(&child.with_ceiling(11))).unwrap();
     check(false);
-    g.grant(&child.with_ceiling(10)).unwrap();
+    home.govern(|tx| tx.grant(&child.with_ceiling(10))).unwrap();
     check(true);
-    g.revoke(target, parent.id()).unwrap();
+    home.govern(|tx| tx.revoke(target, parent.id())).unwrap();
     check(false);
-    g.grant(&parent).unwrap();
+    home.govern(|tx| tx.grant(&parent)).unwrap();
     check(true);
     clock.advance(Duration::from_secs(1)).unwrap();
     check(false);
@@ -216,8 +234,8 @@ fn historical_reads_keep_the_scope_after_its_last_grant_is_revoked_and_reopened(
         edit(&s, |w| w.delete(row)).unwrap();
         let historical = s.pin_at(commit).unwrap();
         assert!(historical.has_unrestricted_read_disclosure().unwrap());
-        let g = home.governance();
-        g.revoke(Scope(OTHER), g.grant_id(b"elsewhere")).unwrap();
+        home.govern(|tx| tx.revoke(Scope(OTHER), worth_query_host::grant_named(b"elsewhere")))
+            .unwrap();
         assert!(!historical.has_unrestricted_read_disclosure().unwrap());
         assert!(!historical.exists(row).unwrap());
         home.checkpoint().unwrap();

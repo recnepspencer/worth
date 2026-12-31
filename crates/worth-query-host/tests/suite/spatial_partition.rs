@@ -11,7 +11,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
     WorthAction, WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
 };
-use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "map.building")]
@@ -233,9 +233,9 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
                 .all(|r| r.value(Room::FLOOR).unwrap().present() == Some(key)));
             assert_eq!(pin.produced::<Count>(displays[i]).unwrap(), Some(count));
             let change = after[i].since(before[i]).unwrap();
-            assert_eq!(change.executions, wakes, "{action} floor {key}");
+            assert_eq!(change.settlement.executions, wakes, "{action} floor {key}");
             if wakes == 0 {
-                assert_eq!(change.footprint_skips, 0, "{action} floor {key}");
+                assert_eq!(change.settlement.footprint_skips, 0, "{action} floor {key}");
             }
             // Deletion restores floor one's cached miss and leaves floor
             // two's hit intact. Only a new matching projection needs a memo run.

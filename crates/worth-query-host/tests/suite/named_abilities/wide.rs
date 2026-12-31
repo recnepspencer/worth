@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, Disclosed, EntityId, EntityRef, RebacPolicy,
     Rights, WorthAbilities, WorthAction, WorthSchema,
 };
-use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, Run};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, Run, SnapshotRead};
 
 use super::super::fixture::{principal, EDITOR, SCOPE};
 use super::{holder, open};
@@ -153,14 +153,14 @@ fn seventy_named_abilities_grant_deny_disclose_revoke_and_reopen() {
     assert_eq!(seen(&home, upper, row), [Disclosed::Withheld, high]);
 
     // A deny of the seventieth on the row withholds its field alone.
-    let denial = home.governance().grant_id(b"clerk-not-high");
+    let denial = worth_query_host::grant_named(b"clerk-not-high");
     let deny = Grant::deny(
         denial,
         clerk,
         Rights::NONE.with(Wide::A69.ability()),
         on_row,
     );
-    home.governance().grant(&deny).unwrap();
+    home.govern(|tx| tx.grant(&deny)).unwrap();
     let mut denied = vec![true; Wide::ALL.len()];
     denied.pop();
     denied.push(false);
@@ -176,10 +176,10 @@ fn seventy_named_abilities_grant_deny_disclose_revoke_and_reopen() {
     check_denied(&home);
 
     // Revoking the deny discloses it again; revoking the allow holds none.
-    home.governance().revoke(on_row, denial).unwrap();
+    home.govern(|tx| tx.revoke(on_row, denial)).unwrap();
     assert_eq!(seen(&home, clerk, row), [low, high]);
-    let allowed = home.governance().grant_id(b"clerk");
-    home.governance().revoke(scope, allowed).unwrap();
+    let allowed = worth_query_host::grant_named(b"clerk");
+    home.govern(|tx| tx.revoke(scope, allowed)).unwrap();
     let none = vec![false; Wide::ALL.len()];
     assert_eq!(held(&home, clerk, scope), none);
     drop(home);

@@ -2,7 +2,7 @@
 //! for the fold alone: its rows are the ones a fresh query reads, without
 //! the field, and an edit to it moves the fold and never a row.
 
-use worth_query_host::{Frame, Pace, RowDelta};
+use worth_query_host::{Frame, Pace, RowDelta, SnapshotRead};
 
 use super::{insert, set, world, Account, Labels, World};
 

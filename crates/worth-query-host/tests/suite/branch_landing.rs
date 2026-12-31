@@ -14,7 +14,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, BreakGlassReason, BreakGlassRequest, CursorKey, Error, GrantTarget, Home,
-    HomeConfig, LandingOutcome, ManualClock, Pace, RamDisk, RamMedia, Run, Session, MAIN,
+    HomeConfig, LandingOutcome, ManualClock, Pace, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, Held, Seen, HOME};
@@ -78,9 +79,9 @@ fn home() -> (Home<Depot>, std::sync::Arc<ManualClock>) {
 /// branch, and opens its session.
 fn member(home: &Home<Depot>, name: &str, rows: &[Ability], main: &[Ability]) -> Session<Depot> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), rows, ROWS);
     let on_main = format!("{name}@main");
     grant(home, (&on_main, who), main, GrantTarget::Branch(MAIN));

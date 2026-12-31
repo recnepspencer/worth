@@ -7,7 +7,7 @@ use std::thread;
 use worth_query_decl::{Ability, BranchProtection, EntityRef, RefOrigin, ScopeKey};
 use worth_query_host::{
     Acted, BranchId, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Receipt, RefTransaction,
-    Run, Session, Stamp, MAIN,
+    Run, Session, SnapshotRead, Stamp, MAIN,
 };
 use RefOrigin::{BranchHead, LandedCommit};
 

@@ -34,7 +34,7 @@ fn stored() -> (RamDisk, EntityId, EntityRef<Solid>) {
     let home = open(&disk, workers(0), &Runs::default());
     let editor = principal(&home, "editor", EDITOR);
     let s = home.session(editor).unwrap();
-    let mut writer = s.blobs().writer().unwrap();
+    let mut writer = s.blob_writer().unwrap();
     writer.push(&[7; 200_000]).unwrap();
     let upload = writer.commit().unwrap();
     let id = edit(&s, |d| {

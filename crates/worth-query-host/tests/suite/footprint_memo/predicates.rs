@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, QueryPlan, RamDisk,
-    RamMedia, RawBytes, Run, Session,
+    RamMedia, RawBytes, Run, Session, SnapshotRead,
 };
 
 mod causes;
@@ -205,9 +205,13 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
         let result = watch.hold.during(
             || home.save::<Measure>(&pin, Look::Turned),
             || {
-                let g = home.governance();
-                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
-                    .unwrap();
+                home.govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"reader"),
+                    )
+                })
+                .unwrap();
             },
         );
         assert!(
@@ -218,6 +222,41 @@ fn invisible_writes_change_neither_answers_nor_reuse_and_revocation_refences_a_p
         history
     };
     assert_eq!(world(false), world(true));
+}
+
+#[test]
+fn an_unpartitioned_spatial_memo_reopens_from_the_single_value_wire_format() {
+    use worth_query_decl::encode_column;
+
+    let disk = RamDisk::new();
+    let home = open(&disk);
+    let actor = principal(&home, "editor", EDITOR);
+    let editor = home.session(actor).unwrap();
+    let ask = |home: &Home<Shop>, editor: &Session<Shop>| {
+        saved(home, &editor.pin().unwrap(), Look::Probe)
+    };
+    // Start empty, so no stored row can supply the operand bytes.
+    assert_eq!(ask(&home, &editor), (1, 0));
+    // Include the stored byte-string length. Searching for the area alone
+    // would also match a new pair representation containing the same area.
+    let IndexProbe::Overlaps(area) = shop::region() else {
+        unreachable!()
+    };
+    let single = encode_column(&area).unwrap().into_vec();
+    let mut frame = u32::try_from(single.len()).unwrap().to_le_bytes().to_vec();
+    frame.extend(single);
+    let wal = disk.contents("wal/0000000000000001.wal").unwrap();
+    assert!(wal.windows(frame.len()).any(|bytes| bytes == frame));
+    drop(editor);
+    home.close().unwrap();
+    drop(home);
+
+    let home = open(&disk);
+    let editor = home.session(actor).unwrap();
+    edit(&editor, |d| d.insert(solid(2., 2)));
+    assert_eq!(ask(&home, &editor), (0, 0));
+    edit(&editor, |d| d.insert(solid(0., 3)));
+    assert_eq!(ask(&home, &editor), (1, 3));
 }
 
 #[test]

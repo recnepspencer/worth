@@ -206,7 +206,7 @@ pub fn refused_preview<W>(
 
 /// Stages `bytes` for attachment under the session's custody.
 pub fn upload(session: &Session<Sheets>, bytes: &[u8]) -> StagedBlobId {
-    let mut writer = session.blobs().writer().unwrap();
+    let mut writer = session.blob_writer().unwrap();
     writer.push(bytes).unwrap();
     writer.commit().unwrap()
 }

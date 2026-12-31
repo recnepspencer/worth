@@ -89,7 +89,7 @@ impl crate::write::DraftCore<'_> {
     }
 
     pub(super) fn require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error> {
-        let principal = self.core.lowered.schema.principal_named(key);
+        let principal = self.core.lowered.schema().principal_named(key);
         self.require_principal_active(principal)?;
         Ok(principal)
     }

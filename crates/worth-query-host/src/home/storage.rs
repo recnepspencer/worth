@@ -1,4 +1,4 @@
-//! The home's storage handle: what the page cache holds, the budget it
+//! The home's storage: what the page cache holds, the budget it
 //! fills lazily up to, blob reclamation within limits, incremental blob
 //! scrubbing, and the bounded retirement of keyed-run receipts and durable
 //! memo rows.
@@ -8,10 +8,10 @@ use std::time::Duration;
 use worth_relational::MemoSweepLimits;
 use worth_store::{CacheStats, ReclaimLimits, ReclaimReport, ScrubReport, StorageBudgetEnvelope};
 
-use super::Core;
+use super::Home;
 use crate::Error;
 
-/// What one step of [`HomeStorage::retire_memos_within_budget`] did.
+/// What one step of [`Home::retire_memos_within_budget`] did.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct MemoRetirement {
@@ -22,7 +22,7 @@ pub struct MemoRetirement {
     pub more_remaining: bool,
 }
 
-/// What one step of [`HomeStorage::retire_expired_records`] did.
+/// What one step of [`Home::retire_expired_records`] did.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ExpiredRecordRetirement {
@@ -30,12 +30,7 @@ pub struct ExpiredRecordRetirement {
     pub more_remaining: bool,
 }
 
-/// Storage maintenance of one home.
-pub struct HomeStorage<'h> {
-    core: &'h Core,
-}
-
-impl<'h> HomeStorage<'h> {
+impl<P: worth_query_decl::WorthProgram> Home<P> {
     pub fn backup(
         &self,
         dst: &mut super::BackupArchive,
@@ -80,10 +75,6 @@ impl<'h> HomeStorage<'h> {
         mode: worth_store::ArchiveEnd,
     ) -> Result<worth_store::ArchiveStatus, Error> {
         Ok(self.core.rel.end_archive(expected, mode)?)
-    }
-
-    pub(super) fn new(core: &'h Core) -> Self {
-        Self { core }
     }
 
     /// Retires every keyed-run receipt older than `older_than` by the

@@ -7,7 +7,7 @@
 //! home's owner: a session never reaches it, so no principal reads who
 //! else holds what through it. A session changes grants and memberships
 //! only on its own authority, through
-//! [`DelegatedGovernance`](crate::DelegatedGovernance).
+//! [`Session`](crate::Session).
 //!
 //! A program declaring a principal entity mints every principal in that
 //! entity's table, so an action may place the principal on a branch
@@ -15,7 +15,7 @@
 //! The standing (registered, active, suspended) stays here, never
 //! rewound; the branch holds only the placement and its edges.
 
-use worth_authz::{BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
+use worth_authz::{BranchProtection, GrantTarget, PrincipalStatus, PurposeId};
 use worth_home::{AuditEffect, BreakGlassAudit, BreakGlassRequest, Elevation, PostureChange};
 use worth_id::{BranchId, EntityId};
 use worth_relational::{Sharing, Tx};
@@ -43,22 +43,12 @@ impl<'h> Governance<'h> {
             .map(drop)
     }
 
-    /// The principal named `key` (a login, a service account), registered
-    /// active. The same key always names the same principal.
-    pub fn register_principal(&self, key: &[u8]) -> Result<EntityId, Error> {
-        let principal = self.core.lowered.schema.principal_named(key);
-        self.change(|tx| tx.set_principal(principal, true))?;
-        Ok(principal)
-    }
-
     /// The principal `key` names and its standing: `Unknown` when it was
-    /// never registered, `Suspended` once deactivated. Unlike
-    /// [`Self::register_principal`] it changes nothing, so a deactivated
+    /// never registered, `Suspended` once deactivated. It changes nothing, so a deactivated
     /// principal stays deactivated.
     pub fn find_principal(&self, key: &[u8]) -> Result<(EntityId, PrincipalStatus), Error> {
-        self.core.require_open()?;
-        let principal = self.core.lowered.schema.principal_named(key);
-        Ok((principal, self.core.rel.principal_status(principal)?))
+        let principal = self.core.lowered.schema().principal_named(key);
+        Ok((principal, self.principal_status(principal)?))
     }
 
     /// `principal`'s standing as the home's rows hold it: `Unknown` for one
@@ -83,60 +73,10 @@ impl<'h> Governance<'h> {
         Ok(self.core.rel.grant_stands(target, grant, purpose)?)
     }
 
-    /// The grant id `label` names in this home; the same label always
-    /// names the same grant, so installing it again replaces it.
-    pub fn grant_id(&self, label: &[u8]) -> EntityId {
-        worth_relational::grant_named(label)
-    }
-
     /// Deactivates `principal`: from the next decision on it holds no
     /// right, whatever its grants say.
     pub fn deactivate_principal(&self, principal: EntityId) -> Result<(), Error> {
         self.change(|tx| tx.set_principal(principal, false))
-    }
-
-    /// Permanently attest that two registered principals share authorship.
-    /// This changes author separation only. No grants or standing transfer.
-    pub fn link_principals(&self, a: EntityId, b: EntityId) -> Result<(), Error> {
-        self.change(|tx| tx.link_principals(a, b))
-    }
-
-    /// Requires `threshold` approvers from `group` for a `BranchGroups`
-    /// quorum on `branch`, keeping every other group: one change, as
-    /// [`GovernanceTx::add_approval_group`](crate::GovernanceTx::add_approval_group) makes it.
-    pub fn add_approval_group(
-        &self,
-        branch: BranchId,
-        group: EntityId,
-        threshold: std::num::NonZeroU8,
-    ) -> Result<(), Error> {
-        self.change(|tx| tx.set_approval_group(branch, group, Some(threshold)))
-    }
-
-    /// Drops `group` from `branch`'s approval groups, keeping the rest; a
-    /// branch left with none leaves its group quorum unmet.
-    pub fn remove_approval_group(&self, branch: BranchId, group: EntityId) -> Result<(), Error> {
-        self.change(|tx| tx.set_approval_group(branch, group, None))
-    }
-
-    pub fn add_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
-        self.change(|tx| tx.add_member(member, group))
-    }
-
-    pub fn remove_member(&self, member: EntityId, group: EntityId) -> Result<(), Error> {
-        self.change(|tx| tx.remove_member(member, group))
-    }
-
-    /// Installs `grant`; its validity window, parent grant and delegability
-    /// are decided against the home clock at every read and write.
-    pub fn grant(&self, grant: &Grant) -> Result<(), Error> {
-        self.change(|tx| tx.grant(grant))
-    }
-
-    /// Revokes grant `grant` on `target`; reads after it no longer see what
-    /// it disclosed, including the next page of an open cursor.
-    pub fn revoke(&self, target: GrantTarget, grant: EntityId) -> Result<(), Error> {
-        self.change(|tx| tx.revoke(target, grant))
     }
 
     /// Shares `branch` under `protection` (direct-write, merge, delete and

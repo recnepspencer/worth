@@ -85,11 +85,10 @@ fn open_vault() -> Home<Vault> {
 }
 
 fn grant_for_purpose(home: &Home<Vault>, label: &str, who: EntityId, ability: Ability) {
-    let gov = home.governance();
-    let id = gov.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, Rights::of(&[ability]), GrantTarget::Scope(FLOOR))
         .for_purpose(PURPOSE);
-    gov.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityRef<Order> {
@@ -109,15 +108,16 @@ fn seed_order(session: &Session<Vault>, price: i64) -> worth_query_decl::EntityR
 fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action() {
     let home = open_vault();
     let who = principal(&home, "actor", EDITOR);
-    let unbound_id = home.governance().grant_id(b"unbound-approve");
-    home.governance()
-        .grant(&Grant::allow(
+    let unbound_id = worth_query_host::grant_named(b"unbound-approve");
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             unbound_id,
             who,
             Rights::of(&[VaultAbility::Approve.ability()]),
             GrantTarget::Scope(FLOOR),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let session = home.session(who).unwrap();
     let order = seed_order(&session, 10);
 
@@ -141,8 +141,7 @@ fn purpose_bound_custom_grant_cannot_replay_keyed_action_or_enter_fresh_action()
     ));
 
     // Revoke unbound Approve and grant it only for PURPOSE.
-    home.governance()
-        .revoke(GrantTarget::Scope(FLOOR), unbound_id)
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), unbound_id))
         .unwrap();
     grant_for_purpose(
         &home,
@@ -256,15 +255,16 @@ fn purpose_bound_custom_grant_cannot_record_escalated_manual_conflict_choice() {
 fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     let home = open_vault();
     let publisher = principal(&home, "publisher", OWNER);
-    let unbound_id = home.governance().grant_id(b"unbound-merge-approve");
-    home.governance()
-        .grant(&Grant::allow(
+    let unbound_id = worth_query_host::grant_named(b"unbound-merge-approve");
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             unbound_id,
             publisher,
             Rights::of(&[VaultAbility::Approve.ability()]),
             GrantTarget::Scope(FLOOR),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let reviewer = principal(&home, "reviewer", &[OWNER, &[Ability::Approve]].concat());
 
     let pub_session = home.session(publisher).unwrap();
@@ -310,8 +310,7 @@ fn purpose_bound_custom_grant_cannot_read_signed_merge_published_status() {
     ));
 
     // Revoke unbound Approve and grant it only for PURPOSE.
-    home.governance()
-        .revoke(GrantTarget::Scope(FLOOR), unbound_id)
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), unbound_id))
         .unwrap();
     grant_for_purpose(
         &home,

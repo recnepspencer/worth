@@ -10,12 +10,13 @@ impl ProducerRegistry {
         program: &ProgramDecl,
         decl: &ProducerDecl,
         subject: &EntityDecl,
+        inputs: &worth_query_decl::ClassifiedInputs,
     ) -> Result<(), Error> {
         let name = decl.name();
         // Only reads_earlier requires an emitted supplier. A prefix
         // probe can also range over an authored index.
-        let manifest = decl.manifest();
-        for read in &manifest {
+        let manifest = &inputs.manifest;
+        for read in manifest {
             let worth_query_decl::Read::Earlier(field) = read else {
                 continue;
             };
@@ -27,7 +28,7 @@ impl ProducerRegistry {
             let also_current = manifest.iter().any(|read| {
                 matches!(read, worth_query_decl::Read::Field(f) | worth_query_decl::Read::Evaluates(f) if f.row() == table)
             });
-            if also_current || supplier.is_none_or(|r| decl.upstream().contains(&r.decl.name())) {
+            if also_current || supplier.is_none_or(|r| inputs.upstream.contains(&r.decl.name())) {
                 return Err(Error::unsupported(
                     name,
                     "reads_earlier requires a distinct ranked input",
@@ -60,8 +61,8 @@ impl ProducerRegistry {
                 .and_then(EntityDecl::disclosure_owner)
                 .map_or(root, |owner| owner.owner())
         };
-        if decl
-            .read_set()
+        if inputs
+            .rows
             .iter()
             .any(|read| program.entity(read).is_some() && class(read) != class(subject.name()))
         {

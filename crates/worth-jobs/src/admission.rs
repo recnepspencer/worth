@@ -160,7 +160,7 @@ where
         };
         // Admission proved the pair, so one that no longer resolves is a
         // fault to report, never a reply to acknowledge unconfirmed.
-        let record = self.home.effects().effect(correlation.effect)?;
+        let record = self.home.effect(correlation.effect)?;
         let idempotency = record.intent().key(self.home.home_id());
         if outbound_event(&idempotency) != correlation.event {
             return Err(Error::Corrupt);
@@ -315,7 +315,7 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     /// event id must be the one the effect's own idempotency key gives, so
     /// a reply cannot name an effect by id alone.
     fn answers(&self, correlation: Correlation) -> Result<Option<IdempotencyKey>, Error> {
-        match self.home.effects().effect(correlation.effect) {
+        match self.home.effect(correlation.effect) {
             Ok(record) => {
                 let key = record.intent().key(self.home.home_id());
                 let matches =
@@ -330,7 +330,7 @@ impl<P: WebhookProgram, H: WorthWebhook, V> Mount<P, H, V> {
     /// Reports the correlated outbound effect confirmed immediately after
     /// the reply's admission commit; propagates errors so recovery retries.
     fn confirm_effect(&self, effect: u64, key: &IdempotencyKey) -> Result<(), Error> {
-        self.home.effects().confirm_effect(effect, key)?;
+        self.home.confirm_effect(effect, key)?;
         Ok(())
     }
 }

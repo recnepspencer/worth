@@ -57,3 +57,5 @@ fn read(snapshot: &PinnedSnapshot<Shop>, id: EntityRef<Unlisted>) {
 }
 
 fn main() {}
+
+use worth_query_host::SnapshotRead;

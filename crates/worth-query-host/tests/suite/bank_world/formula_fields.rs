@@ -5,7 +5,7 @@
 //! branch as it was.
 
 use worth_query_decl::{Disclosed, EntityRef};
-use worth_query_host::{Error, Home, Session, MAIN};
+use worth_query_host::{Error, Home, Session, SnapshotRead, MAIN};
 
 use super::program::{
     act, decimal, home, member, merge, open_account, open_hub, Account, Bank, Teller, NORTH, TELLER,
@@ -35,7 +35,11 @@ fn a_formula_settles_with_its_write_and_with_what_it_reads() {
     let (_home, teller, account) = opened();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("0")));
     act::<Teller, _>(&teller, |w| {
-        w.set_formula(account, Account::FEE, r#"=rate * decimal("100")"#)
+        w.set(
+            account,
+            Account::FEE,
+            worth_query_decl::FormulaField::new(r#"=rate * decimal("100")"#),
+        )
     })
     .unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("5.00")));
@@ -61,7 +65,13 @@ fn a_formula_settles_with_its_write_and_with_what_it_reads() {
 fn refused(source: &str) -> (Option<(u32, u32)>, String) {
     let (_home, teller, account) = opened();
     let head = teller.pin().unwrap().commit();
-    let error = act::<Teller, _>(&teller, |w| w.set_formula(account, Account::FEE, source));
+    let error = act::<Teller, _>(&teller, |w| {
+        w.set(
+            account,
+            Account::FEE,
+            worth_query_decl::FormulaField::new(source),
+        )
+    });
     assert_eq!(
         teller.pin().unwrap().commit(),
         head,
@@ -114,7 +124,11 @@ fn a_formula_edit_and_an_operand_edit_merge_and_settle() {
     let fork = teller.branches().create("fee").unwrap();
     teller.branches().switch(fork).unwrap();
     act::<Teller, _>(&teller, |w| {
-        w.set_formula(account, Account::FEE, r#"=rate * decimal("200")"#)
+        w.set(
+            account,
+            Account::FEE,
+            worth_query_decl::FormulaField::new(r#"=rate * decimal("200")"#),
+        )
     })
     .unwrap();
     assert_eq!(fee(&teller, account), Disclosed::Present(decimal("10.00")));

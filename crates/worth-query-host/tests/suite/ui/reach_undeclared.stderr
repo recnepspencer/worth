@@ -1,8 +1,8 @@
 error[E0277]: `Picks` does not declare `Other` as `Reach`
- --> tests/suite/ui/reach_undeclared.rs:5:15
+ --> tests/suite/ui/reach_undeclared.rs:5:25
   |
 5 |     let _ = p.reaches::<Other>(a, b);
-  |               ^^^^^^^ not declared as `Reach` by this scope
+  |                         ^^^^^ not declared as `Reach` by this scope
   |
 help: the trait `worth_query_decl::ListedIn<Picks, Reach>` is not implemented for `Other`
  --> tests/suite/ui/../compile_fences/reach.rs
@@ -21,12 +21,12 @@ help: the trait `worth_query_decl::ListedIn<Picks, Reach>` is implemented for `P
   | |_________________^
   = note: required for `Picks` to implement `worth_query_decl::program::listed::sealed::Holds<Reach, Other>`
   = note: required for `Picks` to implement `Declares<Reach, Other>`
-note: required by a bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::reaches`
- --> src/read/graph.rs
+note: required by a bound in `reaches`
+ --> src/read/surface.rs
   |
-  |     pub fn reaches<R: worth_query_decl::WorthReach>(
-  |            ------- required by a bound in this associated function
+  |     fn reaches<R: worth_query_decl::WorthReach>(
+  |        ------- required by a bound in this associated function
 ...
   |         P: Declares<worth_query_decl::Reach, R>,
-  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::graph::<impl PinnedSnapshot<P>>::reaches`
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::reaches`
   = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)

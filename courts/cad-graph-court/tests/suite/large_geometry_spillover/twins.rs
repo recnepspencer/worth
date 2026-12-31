@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{EntityId, EntityRef, InlineBytes};
 use worth_query_host::{
-    BranchId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, MAIN,
+    BranchId, Frame, Home, LiveStats, Pace, PageFrame, RamDisk, RamMedia, SnapshotRead, MAIN,
 };
 
 use super::program::{

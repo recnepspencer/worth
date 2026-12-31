@@ -1,5 +1,6 @@
 //! The condition and its emitted spans are two observations of one evaluation.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(producer="calendar.available", subject = Booking, output=bool, emits(Span), reads(Booking::{END, MARKER, POSITION, START, TRACK}, Track::CALENDAR))]
@@ -105,12 +106,14 @@ fn an_unchanged_condition_wakes_nobody() -> Result<(), Error> {
                 stats
                     .settlement_stats::<Warning>(Some(id.id()))
                     .unwrap()
+                    .settlement
                     .executions
             };
             let writers = || {
                 stats
                     .settlement_stats::<Available>(Some(id.id()))
                     .unwrap()
+                    .settlement
                     .executions
             };
             let before = (writers(), runs());

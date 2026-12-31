@@ -24,7 +24,7 @@ impl<P> IsolatedHome<P> {
     /// key supplied to initial_owner. The application authenticates the caller.
     /// Only a successful pin exposes its principal, never directory standing.
     pub fn inspect_named(&self, key: &[u8]) -> Result<PinnedSnapshot<P>, Error> {
-        self.inspect(self.home.core.lowered.schema.principal_named(key))
+        self.inspect(self.home.core.lowered.schema().principal_named(key))
     }
 
     /// Probe as a purpose-free [session](crate::Session::can) without opening one.

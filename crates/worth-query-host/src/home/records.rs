@@ -18,13 +18,13 @@ pub(crate) fn corrupt(what: &'static str) -> Error {
 
 /// The space program keyed records of `home` live in.
 pub(crate) fn program_space(home: &HomeLayout) -> String {
-    format!("worth.record.{}", home.name)
+    format!("worth.record.{}", home.name())
 }
 
 /// The layout of record `name`, refused when its rows are volatile.
 pub(super) fn durable<'c>(core: &'c Core, name: &'static str) -> Result<&'c HomeLayout, Error> {
     let home = core.lowered.home(name)?;
-    if home.scope != RowScope::Home {
+    if home.scope() != RowScope::Home {
         return Err(Error::unsupported(name, "a volatile row is never governed"));
     }
     Ok(home)

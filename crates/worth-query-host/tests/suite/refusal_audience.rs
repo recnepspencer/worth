@@ -8,7 +8,7 @@ mod steps;
 use worth_query_decl::*;
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, ProducerDefect, ProducerStop, RamDisk, RamMedia, Run,
-    Session,
+    Session, SnapshotRead,
 };
 use worth_store::Media;
 

@@ -3,6 +3,7 @@
 //! indexes in the revision that moved the summary, on every movement.
 
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn placed_volumes_and_readiness_settle_with_the_summary_they_follow() {

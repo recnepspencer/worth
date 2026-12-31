@@ -35,13 +35,14 @@ type Part = EntityRef<Occurrence>;
 
 fn reviewer(home: &Home<Assembly>) -> Test<Session<Assembly>> {
     let s = editor(home)?;
-    let g = home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"review"),
-        s.principal(),
-        Rights::of(&[Ability::Fork, Ability::Merge]),
-        GrantTarget::Branch(MAIN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"review"),
+            s.principal(),
+            Rights::of(&[Ability::Fork, Ability::Merge]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     Ok(s)
 }
 
@@ -100,13 +101,14 @@ fn candidate_resolves_new_renamed_and_deleted_holders_without_moving_main() -> T
 }
 
 fn withdraw(home: &Home<Assembly>, s: &Session<Assembly>, row: Part) -> Result<(), Error> {
-    let g = home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"withdraw"),
-        s.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(row.id()),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"withdraw"),
+            s.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(row.id()),
+        ))
+    })?;
     Ok(())
 }
 
@@ -220,7 +222,7 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
     };
     let before = sample()?;
     let saved = home.save::<Weight>(&s.pin()?, reading)?;
-    assert_eq!(sample()?.since(before)?.executions, 1);
+    assert_eq!(sample()?.since(before)?.settlement.executions, 1);
     let preview = |change: (Part, u64)| -> Test<(u64, u64)> {
         b.switch(source)?;
         edit(&s, |w| w.set(change.0, Occurrence::WEIGHT, change.1))?;
@@ -228,7 +230,7 @@ fn a_candidate_reuses_a_nested_assembly_until_the_merge_reaches_a_member() -> Te
         let review = b.review(source)?;
         let before = sample()?;
         let seen = review.with_candidate(|p| p.once::<Weight>(reading))?;
-        Ok((seen, sample()?.since(before)?.preview_executions))
+        Ok((seen, sample()?.since(before)?.settlement.preview_executions))
     };
     assert_eq!(preview((apart, 90))?, (saved, 0));
     let (seen, ran) = preview((part, 5))?;

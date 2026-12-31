@@ -6,7 +6,7 @@ use worth_query_decl::{
     IndexKind, ProgramDecl, RebacPolicy, WorthAction, WorthProgram, WorthQuery, WorthSchema,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, QueryPlan, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "orders.line", unique(number), unique(sku, revision))]
@@ -133,7 +133,7 @@ where
         .and_then(Acted::executed)
         .unwrap();
     home.checkpoint().unwrap();
-    let before = layout_digest(path, home.storage(), 1);
+    let before = layout_digest(path, &home, 1);
     drop(home);
 
     (who, line.id(), before)
@@ -149,7 +149,7 @@ fn adding_an_earlier_query_sharing_a_unique_probe_preserves_the_directory() {
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 2), before);
+        assert_eq!(layout_digest(path, &home, 2), before);
         let pin = home.session(who).unwrap().pin().unwrap();
         let prefix = pin.query(Prefix { sku: text("re") }).unwrap();
         let exact = pin
@@ -200,7 +200,7 @@ fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe()
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 2), before);
+        assert_eq!(layout_digest(path, &home, 2), before);
         {
             let pin = home.session(who).unwrap().pin().unwrap();
             let page = pin
@@ -221,7 +221,7 @@ fn adding_or_renaming_a_query_with_two_possible_keys_reuses_the_required_probe()
             .open()
             .unwrap();
         assert!(report.from_checkpoint && !report.created);
-        assert_eq!(layout_digest(path, home.storage(), 3), before);
+        assert_eq!(layout_digest(path, &home, 3), before);
         let pin = home.session(who).unwrap().pin().unwrap();
         let page = pin
             .query(RenamedLookup {

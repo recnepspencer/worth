@@ -5,8 +5,8 @@
 
 use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Session, MAIN,
-    MAX_DELEGATION_DEPTH,
+    DurabilityPolicy, Error, ForkGrantCeiling, Grant, GrantTarget, Home, Session, SnapshotRead,
+    MAIN, MAX_DELEGATION_DEPTH,
 };
 
 use super::fixture::org::{
@@ -44,10 +44,10 @@ pub fn teams() -> Teams {
     let expense_a = organize(&hr, |w| w.in_scope(TEAM_A).insert(expense(1))).unwrap();
     organize(&hr, |w| w.in_scope(TEAM_B).insert(expense(2))).unwrap();
     let (ada, bob) = (staff(&home, "ada", &[]), staff(&home, "bob", &[]));
-    let parent = home.governance().grant_id(b"ada@a");
+    let parent = worth_query_host::grant_named(b"ada@a");
     let parent =
         Grant::allow(parent, ada, Rights::of(edits), GrantTarget::Scope(TEAM_A)).delegable();
-    home.governance().grant(&parent).unwrap();
+    home.govern(|tx| tx.grant(&parent)).unwrap();
     owner_grant(
         &home,
         "ada@a-plain",
@@ -67,12 +67,11 @@ pub fn teams() -> Teams {
 /// The grant `label` giving `subject` `abilities` on `target`, delegated
 /// from `parent`.
 pub fn child(
-    session: &Session<Org>,
     label: &str,
     (subject, abilities): (EntityId, &[Ability]),
     (parent, target): (EntityId, GrantTarget),
 ) -> Grant {
-    let id = session.governance().grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     Grant::allow(id, subject, Rights::of(abilities), target).delegated_from(parent)
 }
 
@@ -103,12 +102,11 @@ fn a_subset_delegated_from_a_held_delegable_grant_discloses_to_its_subject() {
     let a = GrantTarget::Scope(TEAM_A);
     assert!(!reads(&teams.bob, teams.expense_a));
     let read = child(
-        &teams.ada,
         "bob@a",
         (teams.bob.principal(), &[Ability::Read]),
         (teams.parent.id(), a),
     );
-    teams.ada.governance().grant(&read).unwrap();
+    teams.ada.grant(&read).unwrap();
     assert!(reads(&teams.bob, teams.expense_a));
     let listed = teams.home.govern_read(|tx| tx.list_grants(a)).unwrap();
     assert!(listed.contains(&read), "the delegated grant is a home row");
@@ -119,38 +117,23 @@ fn every_widening_of_the_parent_refuses_alike_and_lands_nothing() {
     let teams = teams();
     let (a, b) = (GrantTarget::Scope(TEAM_A), GrantTarget::Scope(TEAM_B));
     let (bob, parent) = (teams.bob.principal(), teams.parent.id());
-    let plain = teams.home.governance().grant_id(b"ada@a-plain");
-    let foreign = teams.home.governance().grant_id(b"hr@a");
+    let plain = worth_query_host::grant_named(b"ada@a-plain");
+    let foreign = worth_query_host::grant_named(b"hr@a");
     let widened = [
-        child(
-            &teams.ada,
-            "w1",
-            (bob, &[Ability::Read, Ability::Delete]),
-            (parent, a),
-        ),
-        child(
-            &teams.ada,
-            "w2",
-            (bob, &[Ability::Read, Ability::Protect]),
-            (parent, a),
-        ),
-        child(
-            &teams.ada,
-            "w3",
-            (bob, &[Ability::Read, APPROVE]),
-            (parent, a),
-        ),
-        child(&teams.ada, "w4", (bob, &[Ability::Read]), (parent, b)),
-        child(&teams.ada, "w5", (bob, &[Ability::Read]), (plain, a)),
-        child(&teams.ada, "w6", (bob, &[Ability::Read]), (foreign, a)),
+        child("w1", (bob, &[Ability::Read, Ability::Delete]), (parent, a)),
+        child("w2", (bob, &[Ability::Read, Ability::Protect]), (parent, a)),
+        child("w3", (bob, &[Ability::Read, APPROVE]), (parent, a)),
+        child("w4", (bob, &[Ability::Read]), (parent, b)),
+        child("w5", (bob, &[Ability::Read]), (plain, a)),
+        child("w6", (bob, &[Ability::Read]), (foreign, a)),
         Grant::allow(
-            teams.ada.governance().grant_id(b"w7"),
+            worth_query_host::grant_named(b"w7"),
             bob,
             Rights::of(&[Ability::Read]),
             a,
         ),
         Grant::deny(
-            teams.ada.governance().grant_id(b"w8"),
+            worth_query_host::grant_named(b"w8"),
             bob,
             Rights::of(&[Ability::Read]),
             a,
@@ -160,15 +143,11 @@ fn every_widening_of_the_parent_refuses_alike_and_lands_nothing() {
         Grant::allow(foreign, bob, Rights::of(&[Ability::Read]), a).delegated_from(parent),
     ];
     for grant in widened {
-        refused_on(
-            teams.ada.governance().grant(&grant),
-            &teams.ada,
-            grant.target(),
-        );
+        refused_on(teams.ada.grant(&grant), &teams.ada, grant.target());
     }
     // A subject delegating from a grant it does not hold refuses alike.
-    let stolen = child(&teams.bob, "w9", (bob, &[Ability::Read]), (parent, a));
-    refused_on(teams.bob.governance().grant(&stolen), &teams.bob, a);
+    let stolen = child("w9", (bob, &[Ability::Read]), (parent, a));
+    refused_on(teams.bob.grant(&stolen), &teams.bob, a);
     assert!(!reads(&teams.bob, teams.expense_a), "nothing landed");
     let held = teams.home.govern_read(|tx| tx.list_grants(a)).unwrap();
     assert!(held.iter().all(|grant| grant.subject() != bob));
@@ -179,17 +158,21 @@ fn a_revoked_or_lapsed_parent_delegates_nothing() {
     let teams = teams();
     let a = GrantTarget::Scope(TEAM_A);
     let read = child(
-        &teams.ada,
         "bob@a",
         (teams.bob.principal(), &[Ability::Read]),
         (teams.parent.id(), a),
     );
-    let governance = teams.home.governance();
     let now = teams.home.clock().unwrap();
-    governance.grant(&teams.parent.expiring_at(now)).unwrap();
-    refused_on(teams.ada.governance().grant(&read), &teams.ada, a);
-    governance.revoke(a, teams.parent.id()).unwrap();
-    refused_on(teams.ada.governance().grant(&read), &teams.ada, a);
+    teams
+        .home
+        .govern(|tx| tx.grant(&teams.parent.expiring_at(now)))
+        .unwrap();
+    refused_on(teams.ada.grant(&read), &teams.ada, a);
+    teams
+        .home
+        .govern(|tx| tx.revoke(a, teams.parent.id()))
+        .unwrap();
+    refused_on(teams.ada.grant(&read), &teams.ada, a);
     assert!(!reads(&teams.bob, teams.expense_a));
 }
 
@@ -201,8 +184,8 @@ fn a_chain_deeper_than_the_delegation_bound_refuses_its_last_link() {
     let (mut holder, mut parent) = (teams.ada, teams.parent.id());
     for depth in 1..=MAX_DELEGATION_DEPTH + 1 {
         let next = staff(&teams.home, &format!("delegate-{depth}"), &[]);
-        let link = child(&holder, &format!("link-{depth}"), (next, read), (parent, a)).delegable();
-        let delegated = holder.governance().grant(&link);
+        let link = child(&format!("link-{depth}"), (next, read), (parent, a)).delegable();
+        let delegated = holder.grant(&link);
         if depth <= MAX_DELEGATION_DEPTH {
             delegated.unwrap();
             assert!(
@@ -219,13 +202,13 @@ fn a_chain_deeper_than_the_delegation_bound_refuses_its_last_link() {
 #[test]
 fn a_fork_clamped_by_its_ceiling_delegates_only_what_the_clamp_left() {
     let teams = teams();
-    let governance = teams.home.governance();
     let main = GrantTarget::Branch(MAIN);
     let lifecycle = Rights::of(&[Ability::Enter, Ability::Commit, Ability::Fork]);
-    let on_main = governance.grant_id(b"ada@main");
+    let on_main = worth_query_host::grant_named(b"ada@main");
     let ada = teams.ada.principal();
-    governance
-        .grant(&Grant::allow(on_main, ada, lifecycle, main).delegable())
+    teams
+        .home
+        .govern(|tx| tx.grant(&Grant::allow(on_main, ada, lifecycle, main).delegable()))
         .unwrap();
     let ceiling = ForkGrantCeiling::at_most(Rights::of(&[Ability::Enter]));
     let draft = (teams.ada.branches())
@@ -234,27 +217,20 @@ fn a_fork_clamped_by_its_ceiling_delegates_only_what_the_clamp_left() {
     teams.ada.branches().switch(draft).unwrap();
     assert!(teams
         .ada
-        .governance()
         .revoke(GrantTarget::Branch(draft), on_main)
         .is_err());
     teams.ada.branches().switch(MAIN).unwrap();
     let on_draft = GrantTarget::Branch(draft);
     let bob = teams.bob.principal();
     let commit = child(
-        &teams.ada,
         "bob@draft",
         (bob, &[Ability::Enter, Ability::Commit]),
         (on_main, on_draft),
     );
-    refused_on(teams.ada.governance().grant(&commit), &teams.ada, on_draft);
+    refused_on(teams.ada.grant(&commit), &teams.ada, on_draft);
     assert!(!teams.bob.can(Ability::Commit, on_draft).unwrap());
-    let enter = child(
-        &teams.ada,
-        "bob@draft",
-        (bob, &[Ability::Enter]),
-        (on_main, on_draft),
-    );
-    teams.ada.governance().grant(&enter).unwrap();
+    let enter = child("bob@draft", (bob, &[Ability::Enter]), (on_main, on_draft));
+    teams.ada.grant(&enter).unwrap();
     assert!(teams
         .home
         .govern_read(|tx| tx.list_grants(on_draft))

@@ -9,7 +9,7 @@ error[E0308]: mismatched types
   = note: expected reference `&EntityRef<Task>`
              found reference `&EntityRef<declared::Board>`
 note: method defined here
- --> src/read/memo/asking.rs
+ --> src/read/../memo/answers/asking.rs
   |
   |     pub fn ask<W: WorthRecipe>(&self, question: &W::Question) -> Result<Reply<W>, Error>
   |            ^^^

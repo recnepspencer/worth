@@ -49,8 +49,8 @@ pub use group::{ComponentDecl, ComponentJoin, GroupDecl, WorthSubject};
 pub use index::{ClassChild, IndexDecl, IndexKind, WorthIndex};
 pub use linked::{LinkedInput, WorthLink};
 pub use producer::{
-    Answer, Emits, MemoFootprint, ProducerDecl, Reproducibility, SharedDecl, WorthProducer,
-    WorthQuestion, WorthRecipe, WorthShared,
+    Answer, ClassifiedInputs, Emits, MemoFootprint, ProducerDecl, Reproducibility, SharedDecl,
+    WorthProducer, WorthQuestion, WorthRecipe, WorthShared,
 };
 pub use projection::WorthProjection;
 pub use query::{OrderDecl, ParamDecl, ParamOp, QueryAuthority, QueryDecl, QueryParam, WorthQuery};

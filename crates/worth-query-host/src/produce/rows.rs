@@ -293,7 +293,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
             PendingValue::Local(address) => {
                 (address.__address(&self.batch)).map(|(_, key)| EmittedEndpoint::Local(key))
             }
-            PendingValue::Live(name, id) if W::PRODUCER.read_set().contains(&name) => {
+            PendingValue::Live(name, id) if W::PRODUCER.reads_row(name) => {
                 Some(EmittedEndpoint::Live(id))
             }
             PendingValue::Live(..) | PendingValue::Field(_) => None,
@@ -332,13 +332,13 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                 .emitted
                 .get(&table)
                 .ok_or(ProducerDefect::InvalidEmission)?;
-            if slots.len() != layout.slots.len()
+            if slots.len() != layout.field_slots().len()
                 || reads.inputs.declared.get(&table) != Some(entity)
             {
                 return Err(ProducerDefect::InvalidEmission.into());
             }
             let mut fields = Vec::new();
-            for ((slot, field), value) in layout.slots.iter().zip(layout.fields).zip(slots) {
+            for ((slot, field), value) in layout.field_slots().zip(layout.fields()).zip(slots) {
                 match value {
                     None if field.is_derived() => {}
                     Some(PendingValue::Field(value)) => {
@@ -348,7 +348,7 @@ impl<'a, W: WorthProducer> RowSet<'a, W> {
                             .transpose()
                             .map_err(codec)?
                             .unwrap_or_default();
-                        fields.push((slot.aspect, cell));
+                        fields.push((slot.aspect(), cell));
                     }
                     Some(endpoint) => {
                         let relation = reads

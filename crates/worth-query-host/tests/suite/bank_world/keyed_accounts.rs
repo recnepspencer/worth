@@ -6,7 +6,7 @@
 use std::cell::RefCell;
 
 use worth_query_decl::{Counter, EntityRef};
-use worth_query_host::{ConflictKind, Draft, Error, Side};
+use worth_query_host::{ConflictKind, Draft, Error, Side, SnapshotRead};
 
 use super::super::fixture::text;
 use super::program::{

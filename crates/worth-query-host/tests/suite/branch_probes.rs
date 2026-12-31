@@ -104,12 +104,13 @@ fn merging_probes_as_the_target_protection_decides() {
     // never by entering the target: the probe follows the door.
     let second = feature(&owner, "second");
     let governance = home.governance();
-    let id = governance.grant_id(b"owner-out-of-main");
+    let id = worth_query_host::grant_named(b"owner-out-of-main");
     let enter = Rights::of(&[Ability::Enter]);
     let denial = Grant::deny(id, owner.principal(), enter, GrantTarget::Branch(MAIN));
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     assert_eq!(probe(&owner, Ability::Merge, MAIN), merges(&owner, second));
-    governance.revoke(GrantTarget::Branch(MAIN), id).unwrap();
+    home.govern(|tx| tx.revoke(GrantTarget::Branch(MAIN), id))
+        .unwrap();
     let third = feature(&owner, "third");
     let closed = BranchProtection::open().forbid_merge_into();
     governance.protect(MAIN, closed).unwrap();
@@ -155,11 +156,10 @@ fn deleting_probes_as_the_delete_door_decides() {
     owner.branches().switch(MAIN).unwrap();
     // A branch the principal holds delete on but may not enter.
     let kept = owner.branches().create("kept").unwrap();
-    let governance = home.governance();
-    let id = governance.grant_id(b"owner-kept-out");
+    let id = worth_query_host::grant_named(b"owner-kept-out");
     let enter = Rights::of(&[Ability::Enter]);
     let denial = Grant::deny(id, owner.principal(), enter, GrantTarget::Branch(kept));
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     assert_eq!(
         (probe(&owner, Ability::Delete, kept), deletes("kept")),
         (false, false)
@@ -172,23 +172,23 @@ fn deleting_a_branch_entered_for_a_purpose_probes_as_the_session_reads() {
     let audited = owner.branches().create("audited").unwrap();
     let audit = PurposeId::new(3);
     let auditor = entrant(&home, "auditor");
-    let governance = home.governance();
     let on_branch = GrantTarget::Branch(audited);
     let (delete, enter) = (
-        governance.grant_id(b"auditor deletes"),
-        governance.grant_id(b"auditor enters"),
+        worth_query_host::grant_named(b"auditor deletes"),
+        worth_query_host::grant_named(b"auditor enters"),
     );
     let rights = |ability| Rights::of(&[ability]);
-    governance
-        .grant(&Grant::allow(
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             delete,
             auditor,
             rights(Ability::Delete),
             on_branch,
         ))
-        .unwrap();
+    })
+    .unwrap();
     let bound = Grant::allow(enter, auditor, rights(Ability::Enter), on_branch).for_purpose(audit);
-    governance.grant(&bound).unwrap();
+    home.govern(|tx| tx.grant(&bound)).unwrap();
     let plain = home.session(auditor).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
     let deletes = |session: &Session<Cad>| session.branches().delete("audited").is_ok();

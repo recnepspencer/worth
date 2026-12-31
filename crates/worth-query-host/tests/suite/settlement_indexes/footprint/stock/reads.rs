@@ -1,6 +1,7 @@
 use super::super::super::linked_spans::HasSpan;
 use super::*;
 use std::sync::OnceLock;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(producer="shop.place", subject = Booking, output=SpatialBox<2>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, TRACK}), reads_earlier(Span::LABEL), incoming(HasSpan), outgoing(HasSpan), probes_earlier(Areas))]

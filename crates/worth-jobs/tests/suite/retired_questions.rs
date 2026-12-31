@@ -173,7 +173,6 @@ impl World {
             .admit_answer::<Inspected>(|_, _, _, _| Ok(()))
             .admit_answer::<Cleared>(|_, _, _, _| Ok(()))
             .open()?;
-        let g = home.governance();
         let rows = [Ability::Read, Ability::Write];
         let branch = [
             Ability::Enter,
@@ -183,13 +182,13 @@ impl World {
         ];
         let mut people = Vec::new();
         for name in ["foreman", "robot"] {
-            let who = g.register_principal(name.as_bytes())?;
+            let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
             for (label, rights, target) in [
                 ("rows", &rows[..], GrantTarget::Scope(SCOPE)),
                 ("main", &branch[..], GrantTarget::Branch(MAIN)),
             ] {
-                let id = g.grant_id(format!("{name}@{label}").as_bytes());
-                g.grant(&Grant::allow(id, who, Rights::of(rights), target))?;
+                let id = worth_query_host::grant_named(format!("{name}@{label}").as_bytes());
+                home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
             }
             people.push(who);
         }

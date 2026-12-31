@@ -99,10 +99,10 @@ impl Inputs {
         reads: &mut DerivedReads<'_, '_>,
         left: EntityId,
     ) -> Result<Option<IndexQuery>, ProducerStop> {
-        let (area, keys) = self.left.placed();
+        let (area, keys) = self.left.plan.join_fields();
         let mut read = |at: usize| {
             let slot = self.left.row.slot(at).map_err(codec)?;
-            let cell = reads.pair_key(left, slot.aspect)?;
+            let cell = reads.pair_key(left, slot.aspect())?;
             let value = slot.value(cell.as_deref().unwrap_or_default());
             Ok::<_, ProducerStop>(value.map_err(codec)?)
         };
@@ -111,7 +111,7 @@ impl Inputs {
         let Some(keys) = keys.into_iter().collect::<Option<Vec<_>>>() else {
             return Ok(None);
         };
-        let IndexPlan::Spatial { axes, .. } = self.left.plan else {
+        let Some((_, _, _, axes)) = self.left.plan.spatial() else {
             let key = ordered_value(&keys).ok_or(ProducerDefect::Codec)?;
             return fetch::exact(&key).map(Some);
         };

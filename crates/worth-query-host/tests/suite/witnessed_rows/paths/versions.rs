@@ -1,6 +1,7 @@
 use super::*;
 use std::collections::BTreeSet;
 use worth_query_host::Error;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "assembly.configured")]

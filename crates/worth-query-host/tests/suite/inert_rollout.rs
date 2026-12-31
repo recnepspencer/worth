@@ -29,10 +29,9 @@ fn name_head_and_class_survive_replay_and_cold_checkpoint() {
     let nested = home.fork_environment(&session, "nested").unwrap();
     assert_eq!(nested.get(), branch.get() + 1);
     assert!(session
-        .governance()
         .revoke(
             GrantTarget::Branch(MAIN),
-            home.governance().grant_id(b"owner@main")
+            worth_query_host::grant_named(b"owner@main")
         )
         .is_err());
     drop(session);
@@ -56,15 +55,15 @@ fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
     let (home, session, actor) = ops(&clock);
     let row = ticket(&session);
     let target = GrantTarget::Branch(MAIN);
-    let governance = home.governance();
-    governance
-        .grant(&Grant::allow(
-            governance.grant_id(b"delete"),
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"delete"),
             actor,
             Rights::of(&[Ability::Delete]),
             target,
         ))
-        .unwrap();
+    })
+    .unwrap();
     let send = || {
         session
             .act::<Notify, _>(Run::Fresh, row.id(), None, |w| w.send_effect(intent(9)))
@@ -73,7 +72,7 @@ fn effect_only_preview_and_parent_claim_have_disjoint_custody() {
             .1
             .effects()[0]
     };
-    let ledger = home.effects();
+    let ledger = &home;
     let parent = send();
     let driver = super::effect_dispatch::DuringCall {
         send: |call: &worth_query_host::Dispatch<'_>| {
@@ -151,16 +150,18 @@ fn purpose_standing_and_expiry_are_decided_at_each_fork() {
     let actor = super::fixture::entrant(&home, "planner");
     let purpose = PurposeId::new(12);
     let g = home.governance();
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"preview"),
-            actor,
-            Rights::of(&[Ability::Fork]),
-            GrantTarget::Branch(MAIN),
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"preview"),
+                actor,
+                Rights::of(&[Ability::Fork]),
+                GrantTarget::Branch(MAIN),
+            )
+            .for_purpose(purpose)
+            .expiring_at(Timestamp::from_unix_micros(2_000_000)),
         )
-        .for_purpose(purpose)
-        .expiring_at(Timestamp::from_unix_micros(2_000_000)),
-    )
+    })
     .unwrap();
     let session = home.session(actor).unwrap();
     assert!(home.fork_environment(&session, "rollout").is_err());
@@ -170,7 +171,8 @@ fn purpose_standing_and_expiry_are_decided_at_each_fork() {
     bound.branches().switch(branch).unwrap();
     g.deactivate_principal(actor).unwrap();
     assert!(home.fork_environment(&bound, "nested").is_err());
-    g.register_principal(b"planner").unwrap();
+    home.govern(|tx| tx.set_principal(b"planner", true))
+        .unwrap();
     home.fork_environment(&bound, "nested").unwrap();
     time.advance(std::time::Duration::from_secs(1)).unwrap();
     assert!(home.fork_environment(&bound, "expired").is_err());

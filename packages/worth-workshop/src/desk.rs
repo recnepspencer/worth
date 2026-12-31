@@ -171,29 +171,33 @@ impl PurchaseDesk {
         (orders, lines): (&[Ability], &[Ability]),
         delegable: bool,
     ) -> Result<EntityId, Error> {
-        let g = self.home.governance();
-        let who = g.register_principal(key)?;
+        let who = self.home.govern(|tx| tx.set_principal(key, true))?.0;
         let label = [b"workshop.main\0", key].concat();
-        g.grant(&Grant::allow(
-            g.grant_id(&label),
-            who,
-            Rights::of(main),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        self.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(&label),
+                who,
+                Rights::of(main),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let grant = Grant::allow(
-            g.grant_id(&rows_label(who)),
+            worth_query_host::grant_named(&rows_label(who)),
             who,
             Rights::of(orders),
             GrantTarget::Scope(order_scope()),
         );
-        g.grant(&if delegable { grant.delegable() } else { grant })?;
+        self.home
+            .govern(|tx| tx.grant(&if delegable { grant.delegable() } else { grant }))?;
         let label = [&b"workshop.lines\0"[..], &who.to_le_bytes()].concat();
-        g.grant(&Grant::allow(
-            g.grant_id(&label),
-            who,
-            Rights::of(lines),
-            GrantTarget::Scope(line_scope()),
-        ))?;
+        self.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(&label),
+                who,
+                Rights::of(lines),
+                GrantTarget::Scope(line_scope()),
+            ))
+        })?;
         Ok(who)
     }
 
@@ -214,22 +218,18 @@ impl PurchaseDesk {
         buyer: &Session<Workshop>,
         plugin: &InstalledPlugin,
     ) -> Result<JobAuthority, Error> {
-        let g = buyer.governance();
-        let parent = self
-            .home
-            .governance()
-            .grant_id(&rows_label(buyer.principal()));
+        let parent = worth_query_host::grant_named(&rows_label(buyer.principal()));
         let label = [
             &b"workshop.delegation\0"[..],
             &buyer.principal().to_le_bytes(),
             plugin.plugin_id().as_str().as_bytes(),
         ]
         .concat();
-        let grant = self.home.governance().grant_id(&label);
+        let grant = worth_query_host::grant_named(&label);
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
         let target = GrantTarget::Scope(order_scope());
         let child = Grant::allow(grant, plugin.principal(), rows, target).delegated_from(parent);
-        g.grant(&child.for_purpose(plugin.manifest().purpose()))?;
+        buyer.grant(&child.for_purpose(plugin.manifest().purpose()))?;
         Ok(JobAuthority::Delegated {
             agent: plugin.principal(),
             grant,

@@ -288,8 +288,7 @@ impl<P> ReadReplica<P> {
             .fields(&layout.field_aspects())?
             .map(|(_, fields)| {
                 layout
-                    .slots
-                    .iter()
+                    .field_slots()
                     .zip(fields)
                     .map(|(slot, field)| {
                         Ok::<_, Error>(slot.disclosed(field)?.map(|f| f.value().cloned()))

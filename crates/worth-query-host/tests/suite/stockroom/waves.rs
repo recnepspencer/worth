@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, NamePlan, NameSelection, RamDisk, RamMedia, ResolvedName, Run,
-    Session,
+    Session, SnapshotRead,
 };
 
 #[derive(WorthSchema)]
@@ -277,7 +277,10 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
     let before = stats();
     edit(&s, |d| d.set(id, PickLine::CARRIER, 2));
     let work = stats().since(before).unwrap();
-    assert_eq!((work.executions, work.group_key_visits), (2, 2));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.group_key_visits),
+        (2, 2)
+    );
     assert_eq!(
         [1, 2, 3].map(|c| units(&s, order, c)),
         [Some(1), Some(2), Some(1)]
@@ -287,7 +290,10 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
     assert_eq!(stats(), before);
     edit(&s, |d| d.set(id, PickLine::UNITS, 5));
     let work = stats().since(before).unwrap();
-    assert_eq!((work.executions, work.group_key_visits), (1, 0));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.group_key_visits),
+        (1, 0)
+    );
     assert_eq!(units(&s, order, 2), Some(6));
 }
 
@@ -371,7 +377,10 @@ fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
     let before = stats();
     edit(&s, |d| d.set(b, PickLine::CARRIER, 2));
     let work = stats().since(before).unwrap();
-    assert_eq!((work.group_key_visits, work.executions), (2, 2));
+    assert_eq!(
+        (work.settlement.group_key_visits, work.settlement.executions),
+        (2, 2)
+    );
     assert_eq!(loads(), [Some(1), Some(1)]);
     let before = stats();
     edit(&s, |d| d.set(a, PickLine::NOTE, 8));

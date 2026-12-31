@@ -2,7 +2,7 @@
 //! work that was never adopted does not.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Error, FsMedia, Home, RamDisk, RamMedia, Run, RunKey};
+use worth_query_host::{Acted, Error, FsMedia, Home, RamDisk, RamMedia, Run, RunKey, SnapshotRead};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};

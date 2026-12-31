@@ -37,13 +37,11 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
         a_worker.drain_due()?;
         let notice = rx.try_recv()?;
         for _ in 0..64 {
-            if a.home.effects().effect(notice.effect)?.disposition()
-                == EffectDisposition::ProbeExhausted
-            {
+            if a.home.effect(notice.effect)?.disposition() == EffectDisposition::ProbeExhausted {
                 break;
             }
             let now = a.home.clock()?;
-            let due = a.home.effects().next_due()?;
+            let due = a.home.next_effect_due()?;
             let step = due
                 .and_then(|at| at.unix_micros().checked_sub(now.unix_micros()))
                 .and_then(|us| u64::try_from(us).ok())
@@ -53,7 +51,7 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             a_worker.drain_due()?;
         }
         assert_eq!(
-            a.home.effects().effect(notice.effect)?.disposition(),
+            a.home.effect(notice.effect)?.disposition(),
             EffectDisposition::ProbeExhausted
         );
 
@@ -114,20 +112,19 @@ fn reply_reconcile_recovers_confirmation_when_reopened_with_smaller_body_budget(
             replies.status(inbox_key)?,
             worth_jobs::InboxStatus::Admitted { .. }
         );
-        let outbound_still_parked =
-            home.effects().effect(notice.effect)?.state() == EffectState::Uncertain;
+        let outbound_still_parked = home.effect(notice.effect)?.state() == EffectState::Uncertain;
         if inbox_admitted && outbound_still_parked {
             hit_stranded_window = true;
             let mut worker = replies.serve(home.worker()).build()?;
             for _ in 0..8 {
                 worker.drain_due()?;
-                if home.effects().effect(notice.effect)?.state() == EffectState::Completed {
+                if home.effect(notice.effect)?.state() == EffectState::Completed {
                     break;
                 }
                 clock.advance(Duration::from_secs(5))?;
             }
             assert_eq!(
-                home.effects().effect(notice.effect)?.state(),
+                home.effect(notice.effect)?.state(),
                 EffectState::Completed,
                 "reconcile must confirm parked effect from persisted correlation even under a smaller body budget"
             );

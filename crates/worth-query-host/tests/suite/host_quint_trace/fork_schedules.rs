@@ -18,7 +18,7 @@ use worth_query_host::{
 fn observe(trace: &mut Trace, home: &Home<Ops>, event: &'static str, fired: usize, sent: usize) {
     let values = (
         flag(home.schedule_posture().unwrap() == Running),
-        flag(home.effects().effect_posture().unwrap().admits(7)),
+        flag(home.effect_posture().unwrap().admits(7)),
         flag(home.next_wake(MAIN).unwrap().is_some()),
     );
     let outcome = if event == "finish" { "conflict" } else { "ok" };
@@ -44,10 +44,7 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     assert!(source.tick_schedules(MAIN).unwrap().is_empty());
     clock.advance(Duration::from_secs(1)).unwrap();
     assert_eq!(source.schedule_posture().unwrap(), Running);
-    assert_eq!(
-        source.effects().effect_posture().unwrap(),
-        EffectPosture::Live
-    );
+    assert_eq!(source.effect_posture().unwrap(), EffectPosture::Live);
     assert_eq!(source.next_wake(MAIN).unwrap(), Some(Tick::new(2_000_000)));
     let disk = RamDisk::new();
     let config = HomeConfig::new(HomeId::from_bytes([73; 16]), clock, CursorKey::new([9; 32]));
@@ -57,10 +54,7 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     let mut trace = Trace::new();
     assert_eq!(preview.schedule_posture().unwrap(), Paused);
     assert_eq!(preview.next_wake(MAIN).unwrap(), None);
-    assert_eq!(
-        preview.effects().effect_posture().unwrap(),
-        EffectPosture::Inert
-    );
+    assert_eq!(preview.effect_posture().unwrap(), EffectPosture::Inert);
     observe(&mut trace, &preview, "seed", 0, 0);
     let paused = preview.tick_schedules(MAIN).unwrap();
     assert!(paused.is_empty());
@@ -110,7 +104,7 @@ fn replay_preview_requires_separate_schedule_and_provider_opt_in() {
     assert!(fired[0].receipt.lsn() < stop.lsn());
     observe(&mut trace, &preview, "pause", 0, 0);
 
-    let ledger = preview.effects();
+    let ledger = &preview;
     let local = fired[0].receipt.effects()[0];
     assert_eq!(ledger.effect(local).unwrap().state(), EffectState::Pending);
     let sends = AtomicUsize::new(0);

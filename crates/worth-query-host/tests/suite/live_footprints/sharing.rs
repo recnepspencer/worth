@@ -190,13 +190,14 @@ fn sibling_patch_references_cannot_reveal_an_intervening_hidden_edit() {
             row
         } else {
             let other = insert(&editor, "hidden", 2);
-            let gov = home.governance();
-            gov.grant(&Grant::deny(
-                gov.grant_id(b"hidden"),
-                viewer.principal(),
-                Rights::of(&[Ability::Read]),
-                GrantTarget::Entity(other.id()),
-            ))
+            home.govern(|tx| {
+                tx.grant(&Grant::deny(
+                    worth_query_host::grant_named(b"hidden"),
+                    viewer.principal(),
+                    Rights::of(&[Ability::Read]),
+                    GrantTarget::Entity(other.id()),
+                ))
+            })
             .unwrap();
             other
         };
@@ -327,13 +328,14 @@ fn hidden_edits_have_identical_transcripts_for_twins_across_purposes_and_revocat
             ..
         } = world();
         let row = insert(&editor, "visible", 1);
-        let gov = home.governance();
         let audit = PurposeId::new(3);
-        let id = gov.grant_id(b"audit");
+        let id = worth_query_host::grant_named(b"audit");
         let scope = GrantTarget::Scope(SCOPE);
         let rights = Rights::of(&[Ability::ReadSensitive]);
-        gov.grant(&Grant::allow(id, viewer.principal(), rights, scope).for_purpose(audit))
-            .unwrap();
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(id, viewer.principal(), rights, scope).for_purpose(audit))
+        })
+        .unwrap();
         let open = |s: &worth_query_host::Session<super::Ledger>| {
             let (mut live, _) = held(s.live(TopAccounts, Pace::immediate()).unwrap());
             assert_eq!(live.poll(), Seen::Rows(1));
@@ -367,7 +369,7 @@ fn hidden_edits_have_identical_transcripts_for_twins_across_purposes_and_revocat
                 .is_none());
             transcript.push((live.stats(), shown(live.rows())));
         }
-        gov.revoke(scope, id).unwrap();
+        home.govern(|tx| tx.revoke(scope, id)).unwrap();
         assert_eq!(privileged[0].poll(), Seen::Rows(1));
         assert_eq!(shown(privileged[0].rows()), shown(twins[0].rows()));
         transcript

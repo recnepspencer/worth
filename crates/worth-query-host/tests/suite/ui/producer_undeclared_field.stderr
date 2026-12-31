@@ -25,7 +25,7 @@ error[E0308]: mismatched types
    = note: expected struct `EntityRef<declared::Task>`
               found struct `EntityRef<declared::Board>`
 note: method defined here
-  --> src/produce/dispatch.rs
+  --> src/produce/dispatch/reads.rs
    |
    |     pub fn exists<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<bool, ProducerStop>
    |            ^^^^^^

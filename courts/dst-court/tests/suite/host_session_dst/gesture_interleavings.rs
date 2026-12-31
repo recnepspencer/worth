@@ -13,7 +13,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, CursorKey, DriverOutcome, Error, Grant, GrantTarget, Home, HomeConfig,
-    ManualClock, RamDisk, RamMedia, ReconcileOutcome, Run, Session, Side, Temporal, Tick, MAIN,
+    ManualClock, RamDisk, RamMedia, ReconcileOutcome, Run, Session, Side, SnapshotRead, Temporal,
+    Tick, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -59,8 +60,10 @@ impl WorthEffect for Message {
     const OPERATION: u64 = 2;
 }
 pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<Office> {
-    let gov = home.governance();
-    let id = gov.register_principal(label.as_bytes()).expect("register");
+    let id = home
+        .govern(|tx| tx.set_principal(label.as_bytes(), true))
+        .map(|(answer, _)| answer)
+        .expect("register");
     for (name, target, rights) in [
         (
             "main",
@@ -73,8 +76,9 @@ pub(super) fn team(home: &Home<Office>, label: &str, private: bool) -> Session<O
         if !private && name == "private" {
             continue;
         }
-        let key = gov.grant_id(format!("{label}-{name}").as_bytes());
-        gov.grant(&Grant::allow(key, id, Rights::of(&rights), target))
+        let key = worth_query_host::grant_named(format!("{label}-{name}").as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(key, id, Rights::of(&rights), target)))
+            .map(|_| ())
             .expect("grant");
     }
     home.session(id).expect("session")

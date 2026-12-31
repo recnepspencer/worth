@@ -10,13 +10,15 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
         let mut rng = Rng::new(seed);
         let mut w = World::create();
         let home = w.live().home.clone();
-        let g = home.governance();
-        g.grant(&Grant::allow(
-            g.grant_id(b"fork"),
-            w.people.clerk,
-            Rights::of(&[Ability::Fork, Ability::Protect]),
-            GrantTarget::Branch(MAIN),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"fork"),
+                w.people.clerk,
+                Rights::of(&[Ability::Fork, Ability::Protect]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })
+        .map(|_| ())
         .expect("fork rights");
         let clerk = home.session(w.people.clerk).expect("clerk");
         let feature = home.fork_feature(&clerk, "feature").expect("branch");
@@ -33,10 +35,7 @@ fn a_feature_lease_only_writes_its_dispatch_branch_even_after_reissue() {
             .expect("lease");
         assert_eq!(token.origin(), feature);
         assert_eq!(
-            home.effects()
-                .effect(token.effect())
-                .expect("dispatch")
-                .origin(),
+            home.effect(token.effect()).expect("dispatch").origin(),
             feature
         );
         let pages = 1 + rng.below(50) as u32;

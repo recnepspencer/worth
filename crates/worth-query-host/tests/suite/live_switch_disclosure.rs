@@ -11,7 +11,7 @@
 use worth_query_decl::{Ability, EntityRef, Rights};
 use worth_query_host::{
     Acted, BranchId, Frame, Grant, GrantTarget, Home, Pace, RamDisk, RamMedia, RowChange, Run,
-    Session, MAIN,
+    Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{
@@ -48,12 +48,11 @@ fn fork(home: Home<Cad>, editor: &Session<Cad>) -> (Home<Cad>, Session<Cad>, Bra
 
 /// Denies `reader` every row of `branch`, leaving it free to enter.
 fn deny_rows_on(home: &Home<Cad>, reader: &Session<Cad>, branch: BranchId) {
-    let governance = home.governance();
-    let id = governance.grant_id(b"reader denied on the branch");
+    let id = worth_query_host::grant_named(b"reader denied on the branch");
     let rights = Rights::of(&[Ability::Read]);
     let target = GrantTarget::Branch(branch);
     let denial = Grant::deny(id, reader.principal(), rights, target);
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
 }
 
 fn reset(frame: &Frame<u64, Vec<RowChange>>) -> bool {
@@ -83,10 +82,8 @@ fn a_switch_to_a_branch_denying_the_reader_its_rows_resets_the_change_stream() {
 fn a_revocation_before_a_switch_resets_the_change_stream() {
     let (home, reader, feature) = forked();
     let mut stream = reader.changes().unwrap();
-    let governance = home.governance();
-    let scope_grant = governance.grant_id(b"reader");
-    governance
-        .revoke(GrantTarget::Scope(SCOPE), scope_grant)
+    let scope_grant = worth_query_host::grant_named(b"reader");
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), scope_grant))
         .unwrap();
     reader.branches().switch(feature).unwrap();
     assert!(
@@ -99,16 +96,14 @@ fn a_revocation_before_a_switch_resets_the_change_stream() {
 fn a_revocation_before_a_switch_the_reader_may_not_follow_still_resets_the_change_stream() {
     let (home, reader, feature) = forked();
     let mut stream = reader.changes().unwrap();
-    let governance = home.governance();
-    let scope_grant = governance.grant_id(b"reader");
-    governance
-        .revoke(GrantTarget::Scope(SCOPE), scope_grant)
+    let scope_grant = worth_query_host::grant_named(b"reader");
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), scope_grant))
         .unwrap();
     reader.branches().switch(feature).unwrap();
-    let id = governance.grant_id(b"reader barred from the branch");
+    let id = worth_query_host::grant_named(b"reader barred from the branch");
     let enter = Rights::of(&[Ability::Enter]);
     let bar = Grant::deny(id, reader.principal(), enter, GrantTarget::Branch(feature));
-    governance.grant(&bar).unwrap();
+    home.govern(|tx| tx.grant(&bar)).unwrap();
     assert!(
         stream.poll().is_err(),
         "the reader may no longer enter the branch"
@@ -251,10 +246,8 @@ fn switched_past(
 fn a_switch_survives_a_poll_refused_at_any_step_after_following_it() {
     let nothing: Arrange = |_, _, _| {};
     let revoked: Arrange = |home, _, _| {
-        let governance = home.governance();
-        let scope_grant = governance.grant_id(b"reader");
-        governance
-            .revoke(GrantTarget::Scope(SCOPE), scope_grant)
+        let scope_grant = worth_query_host::grant_named(b"reader");
+        home.govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), scope_grant))
             .unwrap();
     };
     let editor: Follows = |editor, _| editor;

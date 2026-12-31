@@ -4,7 +4,7 @@
 //! never changes, and closing the account closes them.
 
 use worth_query_decl::{Ability, EntityRef, Rights};
-use worth_query_host::{ClassOwner, Error, Frame, Grant, GrantTarget};
+use worth_query_host::{ClassOwner, Error, Frame, Grant, GrantTarget, SnapshotRead};
 
 use super::program::{
     act, decimal, home, member, open_account, open_hub, Account, Bank, SubAccount, Teller, NORTH,
@@ -30,8 +30,7 @@ pub(super) fn reader_of(
     account: EntityRef<Account>,
 ) -> Session<Bank> {
     let session = member(home, name, &[]);
-    let governance = home.governance();
-    let id = governance.grant_id(format!("{name}@account").as_bytes());
+    let id = worth_query_host::grant_named(format!("{name}@account").as_bytes());
     let read = Rights::of(&[Ability::Read]);
     let grant = Grant::allow(
         id,
@@ -39,7 +38,7 @@ pub(super) fn reader_of(
         read,
         GrantTarget::Entity(account.id()),
     );
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
     session
 }
 
@@ -79,11 +78,10 @@ fn no_grant_names_a_sub_account_and_its_account_never_changes() {
         open_account(&teller, NORTH, hub, "bea"),
     );
     let sub = sub_account(&teller, ada.account);
-    let governance = home.governance();
     let read = Rights::of(&[Ability::Read]);
-    let id = governance.grant_id(b"direct");
+    let id = worth_query_host::grant_named(b"direct");
     let direct = Grant::allow(id, teller.principal(), read, GrantTarget::Entity(sub.id()));
-    assert!(governance.grant(&direct).is_err());
+    assert!(home.govern(|tx| tx.grant(&direct)).is_err());
     let moved = act::<Teller, _>(&teller, |w| w.set(sub, SubAccount::PARENT, bea.account));
     assert!(matches!(moved, Err(Error::Unsupported { .. })), "{moved:?}");
     act::<Teller, _>(&teller, |w| w.set(sub, SubAccount::PRINCIPAL, decimal("5"))).unwrap();
@@ -220,12 +218,13 @@ fn hidden_classes_and_absent_classes_give_the_same_viewer_answers() {
         changes[0].after_owner,
         Some(ClassOwner::OwnedBy(shown.id()))
     );
-    home.governance()
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Entity(shown.id()),
-            home.governance().grant_id(b"reader@account"),
+            worth_query_host::grant_named(b"reader@account"),
         )
-        .unwrap();
+    })
+    .unwrap();
     assert_eq!(
         now.class_owner(visible.id()).unwrap(),
         ClassOwner::Undisclosed

@@ -124,10 +124,10 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
         .unwrap()
         .is_some());
 
-    let first = home.storage().retire_expired_records(3).unwrap();
+    let first = home.retire_expired_records(3).unwrap();
     assert_eq!(first.rows_retired, 3);
     assert!(first.more_remaining);
-    let second = home.storage().retire_expired_records(10).unwrap();
+    let second = home.retire_expired_records(10).unwrap();
     assert_eq!(second.rows_retired, 2);
     assert!(!second.more_remaining);
 
@@ -137,13 +137,7 @@ fn expiring_record_writes_with_expiry_scans_by_prefix_and_reclaims_in_maintenanc
     for _ in 0..4 {
         let _ = worker.step().unwrap();
     }
-    assert_eq!(
-        home.storage()
-            .retire_expired_records(16)
-            .unwrap()
-            .rows_retired,
-        0
-    );
+    assert_eq!(home.retire_expired_records(16).unwrap().rows_retired, 0);
 }
 
 #[test]
@@ -153,9 +147,14 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
     let (home, _) = Home::<Auth>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let public = ScopeKey::named("public");
     let secret = ScopeKey::named("secret");
-    let admin = home.governance().register_principal(b"admin").unwrap();
-    let reader = home.governance().register_principal(b"reader").unwrap();
-    let gov = home.governance();
+    let admin = home
+        .govern(|tx| tx.set_principal(b"admin", true))
+        .unwrap()
+        .0;
+    let reader = home
+        .govern(|tx| tx.set_principal(b"reader", true))
+        .unwrap()
+        .0;
     for (id, who, rights, target) in [
         (
             b"admin-main".as_slice(),
@@ -198,8 +197,15 @@ fn prefix_scan_hides_records_keyed_by_unreadable_entities_and_never_leaks_cursor
             GrantTarget::Scope(public),
         ),
     ] {
-        gov.grant(&Grant::allow(gov.grant_id(id), who, rights, target))
-            .unwrap();
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                who,
+                rights,
+                target,
+            ))
+        })
+        .unwrap();
     }
 
     let admin_session = home.session(admin).unwrap();
@@ -279,29 +285,35 @@ fn governance_record_write_rejects_mismatched_encoded_key() {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     let config = HomeConfig::new(HOME, clock, CursorKey::new([12; 32]));
     let (home, _) = Home::<Auth>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
-    let admin = home.governance().register_principal(b"admin").unwrap();
+    let admin = home
+        .govern(|tx| tx.set_principal(b"admin", true))
+        .unwrap()
+        .0;
     let scope = ScopeKey::named("public");
-    let gov = home.governance();
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"admin-all"),
-        admin,
-        Rights::of(&[
-            Ability::Enter,
-            Ability::Read,
-            Ability::Write,
-            Ability::Commit,
-            Ability::Fork,
-            Ability::Delete,
-        ]),
-        GrantTarget::Branch(MAIN),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"admin-all"),
+            admin,
+            Rights::of(&[
+                Ability::Enter,
+                Ability::Read,
+                Ability::Write,
+                Ability::Commit,
+                Ability::Fork,
+                Ability::Delete,
+            ]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"admin-scope"),
-        admin,
-        Rights::of(&[Ability::Read, Ability::Write]),
-        GrantTarget::Scope(scope),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"admin-scope"),
+            admin,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(scope),
+        ))
+    })
     .unwrap();
     let session = home.session(admin).unwrap();
     let (item_a, item_b) = session
@@ -406,11 +418,5 @@ fn a_waiting_worker_is_told_of_a_record_that_expires_before_its_next_turn() {
         );
         clock.advance(Duration::from_millis(3)).unwrap();
     }
-    assert_eq!(
-        home.storage()
-            .retire_expired_records(10)
-            .unwrap()
-            .rows_retired,
-        1
-    );
+    assert_eq!(home.retire_expired_records(10).unwrap().rows_retired, 1);
 }

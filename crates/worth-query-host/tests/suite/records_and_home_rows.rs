@@ -4,7 +4,7 @@
 //! row keeps the home entity it names alive.
 
 use worth_query_decl::{Ability, DisclosedField, PurposeId, Rights, Value};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, MAIN};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, SnapshotRead, MAIN};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Drafted, Edit, Order, Released, Supplier, Unit,
@@ -191,12 +191,13 @@ fn a_home_record_is_read_only_by_a_principal_that_may_enter_the_branch() {
         .and_then(Acted::executed)
         .unwrap();
     // Read on main without entering it reads no record.
-    let governance = home.governance();
-    let outsider = governance.register_principal(b"outsider").unwrap();
-    let id = governance.grant_id(b"outsider@main");
+    let outsider = home
+        .govern(|tx| tx.set_principal(b"outsider", true))
+        .unwrap()
+        .0;
+    let id = worth_query_host::grant_named(b"outsider@main");
     let read = Rights::of(&[Ability::Read]);
-    governance
-        .grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN)))
+    home.govern(|tx| tx.grant(&Grant::allow(id, outsider, read, GrantTarget::Branch(MAIN))))
         .unwrap();
     let key = [Value::text("mm")];
     let refused = home
@@ -216,11 +217,10 @@ fn a_write_allowed_only_for_a_purpose_puts_no_home_record() {
     let (home, editor) = editor_home();
     let audit = PurposeId::new(4);
     let clerk = entrant(&home, "clerk");
-    let governance = home.governance();
-    let id = governance.grant_id(b"clerk writes for audit");
+    let id = worth_query_host::grant_named(b"clerk writes for audit");
     let write = Rights::of(&[Ability::Write]);
     let bound = Grant::allow(id, clerk, write, GrantTarget::Branch(MAIN)).for_purpose(audit);
-    governance.grant(&bound).unwrap();
+    home.govern(|tx| tx.grant(&bound)).unwrap();
     let auditing = home.session(clerk).unwrap().with_purpose(Some(audit));
     let refused = auditing
         .act::<Edit, _>(Run::Fresh, auditing.principal(), None, |w| {

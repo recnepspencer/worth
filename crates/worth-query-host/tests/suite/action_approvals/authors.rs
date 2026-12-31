@@ -208,10 +208,16 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     let g = r.home.governance();
     let old = r.author.principal();
-    let other = g.register_principal(b"old-device").unwrap();
+    let other = r
+        .home
+        .govern(|tx| tx.set_principal(b"old-device", true))
+        .unwrap()
+        .0;
     let linked = r.qa[0].principal();
-    g.link_principals(other, old).unwrap();
-    g.link_principals(other, linked).unwrap();
+    r.home.govern(|tx| tx.link_principals(other, old)).unwrap();
+    r.home
+        .govern(|tx| tx.link_principals(other, linked))
+        .unwrap();
     g.deactivate_principal(other).unwrap();
     r.home
         .govern_read(|tx| {

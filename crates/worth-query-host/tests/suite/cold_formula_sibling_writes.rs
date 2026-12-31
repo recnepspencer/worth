@@ -116,7 +116,13 @@ fn sibling_writes(blanks: usize) -> (String, u64, u64) {
             d.set(row, Quote::NAME, BoundedString::new("bracket b")?)
         });
         let based = edit(&session, |d| d.set(row, Quote::BASE, 41));
-        let totalled = edit(&session, |d| d.set_formula(row, Quote::TOTAL, "=base * 2"));
+        let totalled = edit(&session, |d| {
+            d.set(
+                row,
+                Quote::TOTAL,
+                worth_query_decl::FormulaField::new("=base * 2"),
+            )
+        });
         format!("{named:?} {based:?} {totalled:?}")
     };
     let (answers, reads) = moved(&home, || format!("{} | {}", attempt(owner), attempt(clerk)));
@@ -160,7 +166,11 @@ fn a_written_formula_naming_a_cold_source_reads_it_only_for_a_writer_who_may() {
         let home = open(&disk);
         let session = home.session(owner).unwrap();
         let closed = edit(&session, |d| {
-            d.set_formula(row, Quote::TOTAL, "=margin + 1")
+            d.set(
+                row,
+                Quote::TOTAL,
+                worth_query_decl::FormulaField::new("=margin + 1"),
+            )
         });
         format!("{closed:?}")
     };
@@ -176,7 +186,11 @@ fn a_written_formula_naming_a_cold_source_reads_it_only_for_a_writer_who_may() {
         let session = home.session(clerk).unwrap();
         let (named, reads) = moved(&home, || {
             edit(&session, |d| {
-                d.set_formula(row, Quote::TOTAL, "=margin + 1")
+                d.set(
+                    row,
+                    Quote::TOTAL,
+                    worth_query_decl::FormulaField::new("=margin + 1"),
+                )
             })
         });
         (format!("{named:?}"), reads.read_bytes)

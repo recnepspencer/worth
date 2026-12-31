@@ -256,15 +256,9 @@ fn undo_and_redo_reuse_exact_bases_without_comparison() {
     let diag = home.diagnostics();
     let before = diag.reading_stats();
     for _ in 0..3 {
-        editor
-            .history()
-            .undo(&editor.branch_head().unwrap())
-            .unwrap();
+        editor.undo(&editor.branch_head().unwrap()).unwrap();
         assert_eq!(read(), [(0, Memo::Reused)]);
-        editor
-            .history()
-            .redo(&editor.branch_head().unwrap())
-            .unwrap();
+        editor.redo(&editor.branch_head().unwrap()).unwrap();
         assert_eq!(read(), [(7, Memo::Reused)]);
     }
     assert_eq!(diag.reading_stats().compared, before.compared);
@@ -329,13 +323,14 @@ fn fork_vector_compares_each_branches_own_disclosure() {
         );
         for (branch, allowed, name) in [(MAIN, parent, "deny-main"), (fork, forked, "deny-draft")] {
             if allowed == 0 {
-                let g = home.governance();
-                g.grant(&Grant::deny(
-                    g.grant_id(name.as_bytes()),
-                    reader,
-                    Rights::of(&[Ability::Read]),
-                    GrantTarget::Branch(branch),
-                ))
+                home.govern(|tx| {
+                    tx.grant(&Grant::deny(
+                        worth_query_host::grant_named(name.as_bytes()),
+                        reader,
+                        Rights::of(&[Ability::Read]),
+                        GrantTarget::Branch(branch),
+                    ))
+                })
                 .unwrap();
             }
         }

@@ -13,7 +13,9 @@ use std::path::PathBuf;
 
 use cad_graph_court::{allocations_during, Allocated};
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{DirectoryMode, Home, MediaCounterSnapshot, RamDisk, RamMedia};
+use worth_query_host::{
+    DirectoryMode, Home, MediaCounterSnapshot, RamDisk, RamMedia, SnapshotRead,
+};
 
 use super::program::{
     corrupt_blob_files, corrupt_blobs, directory, edit, open, principal, shell, text, AssemblyPart,

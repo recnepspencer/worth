@@ -2,6 +2,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, CheckVerdict, EntityRef, ProducerRefusal, RebacPolicy,
     Verdict, WorthAction, WorthGroup, WorthProducer, WorthSchema,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{ChargedBytes, Error, HomeBuilder, PinnedSnapshot, ProducerStop};
 
 #[derive(WorthSchema)]

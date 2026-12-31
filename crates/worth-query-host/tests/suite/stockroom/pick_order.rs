@@ -8,7 +8,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, HomeBuilder, ProducerDefect, RamDisk, RamMedia, Run,
-    Session, TraversalLimit,
+    Session, SnapshotRead, TraversalLimit,
 };
 
 #[derive(WorthSchema)]
@@ -250,6 +250,7 @@ fn shared_operand_stops_at_each_ranked_cut_and_empty_tails_wake_once() {
         home.diagnostics()
             .settlement_stats::<Ready>(Some(id.id()))
             .unwrap()
+            .settlement
             .executions
     };
     let produced = |id| s.pin().unwrap().produced::<Ready>(id).unwrap().unwrap();

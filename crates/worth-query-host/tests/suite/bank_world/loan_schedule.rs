@@ -4,7 +4,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
     WorthProducer, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, ApprovalDigest, Home, RamDisk, RamMedia, Run, MAIN};
+use worth_query_host::{Acted, ApprovalDigest, Home, RamDisk, RamMedia, Run, SnapshotRead, MAIN};
 
 #[derive(WorthSchema)]
 #[worth(entity = "bank.loan")]

@@ -1,7 +1,7 @@
 //! What the staged writers publish, and that only affected ones run again.
 use super::Writer::{Cut as CutW, Fill as FillW, Place as PlaceW, Roll as RollW, Seal as SealW};
 use super::*;
-use worth_query_host::{NameSelection, ResolvedName};
+use worth_query_host::{NameSelection, ResolvedName, SnapshotRead};
 
 /// Each piece's start, with its caps found by link, row and exact name.
 fn caps(s: &Session<Tiling>) -> Vec<(i64, Vec<i64>)> {
@@ -87,12 +87,12 @@ fn pages_after_a_journey(workers: usize) -> Vec<u8> {
     arrange(&s, |d| d.delete(late)).unwrap();
     assert_eq!(caps(&s), all[..2]);
     assert_eq!(rolled(&s, track), (64, 3));
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(filled(&s), moved);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(filled(&s), first);
     assert_eq!(caps(&s), all);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(filled(&s), moved);
     assert_eq!(rolled(&s, track), (68, 4));
     home.checkpoint().unwrap();

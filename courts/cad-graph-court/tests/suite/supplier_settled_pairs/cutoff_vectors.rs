@@ -2,7 +2,7 @@
 //! `proofs/lean/WorthSignal/WorthSignal.lean` through settled pairs: which
 //! callbacks one edit runs, what they read, and what the pair then holds.
 use super::*;
-use worth_query_host::{Draft, Error};
+use worth_query_host::{Draft, Error, SnapshotRead};
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/WorthSignal/WorthSignal.lean");
 

@@ -10,7 +10,7 @@ use ledger::{after, before, Payroll};
 use worth_query_decl::{Ability, Disclosed, EntityId, EntityRef, Rights, WorthProgram};
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    RamDisk, RamMedia, RecoveryLimits, Run,
+    RamDisk, RamMedia, RecoveryLimits, Run, SnapshotRead,
 };
 
 use super::directory_open::in_directory;
@@ -135,7 +135,7 @@ fn a_grant_keeps_its_named_ability_across_a_reordered_release_reopen_and_restore
             limits: RecoveryLimits::default(),
         };
         let mut archive = BackupArchive::create(path).unwrap();
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let child = config(HomeId::from_bytes([72; 16]));
         let (restored, _) = Home::<before::Books>::builder(RamMedia::new(&RamDisk::new()), child)
             .recovery_source(HOME, request.deployment)
@@ -163,11 +163,10 @@ fn the_same_name_in_two_namespaces_is_two_abilities_one_grant_composes() {
     let pin = || home.session(both).unwrap().pin().unwrap();
     assert_eq!(seen!(after, pin(), rows), [NOTE, SALARY]);
     // Denying one namespace's audit on its row leaves the other's.
-    let governance = home.governance();
-    let id = governance.grant_id(b"both-not-payroll");
+    let id = worth_query_host::grant_named(b"both-not-payroll");
     let on_payslip = GrantTarget::Entity(rows.1);
     let deny = Grant::deny(id, both, Rights::NONE.with(payroll), on_payslip);
-    governance.grant(&deny).unwrap();
+    home.govern(|tx| tx.grant(&deny)).unwrap();
     assert_eq!(seen!(after, pin(), rows), [NOTE, HIDDEN]);
     let session = home.session(both).unwrap();
     assert!(!session.can(payroll, on_payslip).unwrap());

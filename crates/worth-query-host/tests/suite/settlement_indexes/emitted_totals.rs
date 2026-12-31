@@ -1,5 +1,6 @@
 use super::*;
 use crate::suite::fixture::entrant;
+use worth_query_host::SnapshotRead;
 
 #[derive(worth_query_decl::WorthGroup)]
 #[worth(group="timetable.totals.group",groups(Span by (Span::START)))]

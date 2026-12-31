@@ -11,7 +11,7 @@ use crate::suite::fixture::PlanKey;
 use worth_query_decl::{
     ProducerRefusal, Rights, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
-use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName};
+use worth_query_host::{Grant, GrantTarget, NamePlan, NameSelection, ResolvedName, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "shipping.account")]
@@ -376,14 +376,16 @@ fn denying_the_account_hides_existence_links_counts_names_blobs_and_deltas() {
         shown.produced::<Contents>(id).unwrap().unwrap().len(),
         100_000
     );
-    let gov = w.home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"deny"),
-        who,
-        Rights::of(VIEWER),
-        GrantTarget::Entity(w.owner.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"deny"),
+                who,
+                Rights::of(VIEWER),
+                GrantTarget::Entity(w.owner.id()),
+            ))
+        })
+        .unwrap();
     let hidden = viewer.pin().unwrap();
     assert!(!hidden.exists(w.order).unwrap());
     assert!(!hidden.exists(id).unwrap());

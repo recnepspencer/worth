@@ -7,7 +7,7 @@
 //! branch as the old owner edge removed and the new one added.
 
 use worth_query_decl::{Ability, EntityRef, Rights, ScopeKey};
-use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session};
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Run, Session, SnapshotRead};
 use worth_value::GraphBreach;
 
 use super::fixture::SCOPE;
@@ -115,10 +115,10 @@ fn a_writer_refused_either_parent_cannot_move_the_row() {
         plate(&editor, SCOPE, "guarded"),
     );
     // The fitter reads `guarded` with the partition but may not write it.
-    let id = home.governance().grant_id(b"fitter-guarded");
+    let id = worth_query_host::grant_named(b"fitter-guarded");
     let no_write = Rights::of(&[Ability::Write]);
     let denial = Grant::deny(id, fitter, no_write, GrantTarget::Entity(guarded.id()));
-    home.governance().grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     let fitter = home.session(fitter).unwrap();
     let (outbound, inbound) = (hole(&editor, open, 1, 10), hole(&editor, guarded, 2, 10));
     let into = reparent(&fitter, outbound, guarded).unwrap_err();
@@ -203,10 +203,10 @@ fn a_row_whose_parent_is_hidden_answers_as_absent_and_stays_put() {
         plate(&editor, SCOPE, "open"),
     );
     let moved = hole(&editor, hidden, 1, 10);
-    let id = home.governance().grant_id(b"fitter-hidden");
+    let id = worth_query_host::grant_named(b"fitter-hidden");
     let unread = Rights::of(&[Ability::Read]);
     let denial = Grant::deny(id, fitter, unread, GrantTarget::Entity(hidden.id()));
-    home.governance().grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     let fitter = home.session(fitter).unwrap();
     let refused = reparent(&fitter, moved, open).unwrap_err();
     assert!(

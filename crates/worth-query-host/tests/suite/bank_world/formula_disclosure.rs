@@ -46,7 +46,11 @@ fn a_formula_reading_a_withheld_formula_is_refused_alike_whatever_it_holds() {
         let (_home, staff, scribe, row) = world(("=0", hidden), 1);
         let writer = if teller { &staff } else { &scribe };
         let probe = act::<Teller, _>(writer, |w| {
-            w.set_formula(row, Assessment::PROBE, "=hidden + 1")
+            w.set(
+                row,
+                Assessment::PROBE,
+                worth_query_decl::FormulaField::new("=hidden + 1"),
+            )
         });
         format!("{probe:?}")
     };
@@ -66,7 +70,11 @@ fn rewriting_a_withheld_formula_as_it_stood_is_judged_alike() {
     let rewritten = |probe: &str| {
         let (_home, _teller, scribe, row) = world((probe, "=base"), 1);
         let written = act::<Teller, _>(&scribe, |w| {
-            w.set_formula(row, Assessment::PROBE, "=hidden + 1")
+            w.set(
+                row,
+                Assessment::PROBE,
+                worth_query_decl::FormulaField::new("=hidden + 1"),
+            )
         });
         format!("{written:?}")
     };
@@ -104,8 +112,16 @@ fn a_whole_row_written_names_every_formula_it_holds() {
 fn a_formula_reads_one_its_writer_wrote_in_the_attempt() {
     let (_home, _teller, scribe, row) = world(("=0", "=probe + 1"), 1);
     let written = act::<Teller, _>(&scribe, |w| {
-        w.set_formula(row, Assessment::HIDDEN, "=base")?;
-        w.set_formula(row, Assessment::PROBE, "=hidden + 1")
+        w.set(
+            row,
+            Assessment::HIDDEN,
+            worth_query_decl::FormulaField::new("=base"),
+        )?;
+        w.set(
+            row,
+            Assessment::PROBE,
+            worth_query_decl::FormulaField::new("=hidden + 1"),
+        )
     });
     assert_eq!(format!("{written:?}"), "Ok(())");
 }
@@ -129,7 +145,11 @@ fn a_failed_write_makes_no_withheld_formula_its_writers() {
             };
             let refused = w.put(row, whole);
             assert!(refused.is_err(), "{refused:?}");
-            w.set_formula(row, Assessment::PROBE, "=hidden + 1")
+            w.set(
+                row,
+                Assessment::PROBE,
+                worth_query_decl::FormulaField::new("=hidden + 1"),
+            )
         });
         format!("{written:?}")
     };
@@ -143,7 +163,11 @@ fn a_formula_failing_on_a_withheld_value_lands_alike_and_settles_absent() {
     let settled = |score: i64| {
         let (_home, teller, scribe, row) = world(("=0", "=base"), score);
         let landed = act::<Teller, _>(&scribe, |w| {
-            w.set_formula(row, Assessment::PROBE, "=base / score")
+            w.set(
+                row,
+                Assessment::PROBE,
+                worth_query_decl::FormulaField::new("=base / score"),
+            )
         });
         let landed = format!("{landed:?}");
         let seen = |who: &Session<Bank>| who.pin().unwrap().evaluated(row, Assessment::PROBE);

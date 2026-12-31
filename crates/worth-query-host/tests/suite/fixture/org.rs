@@ -106,9 +106,9 @@ pub fn org_home() -> Home<Org> {
 /// holding `rows` on `STAFF`.
 pub fn staff(home: &Home<Org>, name: &str, rows: &[Ability]) -> EntityId {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let on_main = &[
         Ability::Read,
         Ability::Enter,
@@ -137,10 +137,9 @@ pub fn owner_grant(
     abilities: &[Ability],
     target: GrantTarget,
 ) -> Grant {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, rights_on(target, abilities), target);
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
     grant
 }
 

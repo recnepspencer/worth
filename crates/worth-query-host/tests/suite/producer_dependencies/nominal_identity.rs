@@ -14,7 +14,8 @@ use worth_query_decl::{
     WorthProducer, WorthRow, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, Home, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run, Unproduced,
+    Acted, Error, Home, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run, SnapshotRead,
+    Unproduced,
 };
 
 #[derive(WorthSchema)]

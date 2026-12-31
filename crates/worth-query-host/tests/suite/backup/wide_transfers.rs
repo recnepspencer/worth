@@ -57,7 +57,7 @@ pub fn noise(len: usize, seed: u64) -> Vec<u8> {
 /// Commits one sheet whose drawing holds `bytes`, in a single commit.
 pub fn draw(home: &Home<Sheets>, who: EntityId, number: u64, bytes: &[u8]) -> EntityRef<Sheet> {
     let session = home.session(who).unwrap();
-    let mut writer = session.blobs().writer().unwrap();
+    let mut writer = session.blob_writer().unwrap();
     for chunk in bytes.chunks(MIB) {
         writer.push(chunk).unwrap();
     }
@@ -113,11 +113,12 @@ fn a_base_and_an_extension_past_one_packet_reach_a_follower_in_parts() {
 
     let r = follower();
     let (cut, first) = next(&r);
-    let limited = config().replica(
-        ReplicaConfig::new()
+    let limited = config().storage(worth_query_host::StoragePolicy {
+        replica: ReplicaConfig::new()
             .with_recovery_limits(32_768, 32 << 20, 1 << 30)
             .unwrap(),
-    );
+        ..Default::default()
+    });
     let receiver = Home::<Sheets>::builder(RamMedia::new(&RamDisk::new()), limited.clone())
         .open_replica(site.clone())
         .unwrap();
@@ -219,7 +220,10 @@ fn read_replica_automatically_checkpoints_and_retires_wal_on_configured_cadence(
     draw(&home, editor, 1, b"seed-drawing");
     let source = home.replica_source(site.clone()).unwrap();
     let disk = RamDisk::new();
-    let replica_cfg = config().replica(ReplicaConfig::new().checkpoint_every_records(6));
+    let replica_cfg = config().storage(worth_query_host::StoragePolicy {
+        replica: ReplicaConfig::new().checkpoint_every_records(6),
+        ..Default::default()
+    });
     let open_follower = || {
         Home::<Sheets>::builder(RamMedia::new(&disk), replica_cfg.clone())
             .open_replica(site.clone())

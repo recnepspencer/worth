@@ -3,6 +3,7 @@
 //! exactly as one of a name never born does, so a producer that catches it
 //! commits its fallback, before and after a cold reopen.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 /// Which member looks up which stud's name.
 type Lookup = Arc<Mutex<Option<(EntityId, EntityId)>>>;

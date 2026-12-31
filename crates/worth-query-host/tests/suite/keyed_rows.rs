@@ -9,7 +9,7 @@ mod lifecycle;
 use std::sync::Barrier;
 
 use worth_query_decl::{EntityRef, ScopeKey};
-use worth_query_host::{Acted, Draft, Error, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Run, Session, SnapshotRead};
 use worth_relational::Error as Rel;
 use worth_value::GraphBreach;
 

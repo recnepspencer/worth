@@ -105,12 +105,13 @@ fn disclosure_fingerprint_is_stable_for_one_view_and_moves_with_its_grants() {
         before,
         editor.pin().unwrap().disclosure_fingerprint().unwrap()
     );
-    home.governance()
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             worth_query_host::GrantTarget::Scope(super::fixture::SCOPE),
-            home.governance().grant_id(b"viewer"),
+            worth_query_host::grant_named(b"viewer"),
         )
-        .unwrap();
+    })
+    .unwrap();
     assert_ne!(
         before,
         viewer.pin().unwrap().disclosure_fingerprint().unwrap()
@@ -126,7 +127,10 @@ fn disclosure_fingerprint_is_stable_for_one_view_and_moves_with_its_grants() {
 fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
     let home = super::fixture::open_on(
         worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
-        super::fixture::config().change_window_bytes(1),
+        super::fixture::config().delivery(worth_query_host::DeliveryPolicy {
+            change_window_bytes: 1,
+            ..Default::default()
+        }),
     );
     let editor = home
         .session(principal(&home, "editor", super::fixture::EDITOR))
@@ -155,7 +159,10 @@ fn a_stream_whose_changes_overflow_its_byte_window_reports_lag() {
 fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
     let home = super::fixture::open_on(
         worth_query_host::RamMedia::new(&worth_query_host::RamDisk::new()),
-        super::fixture::config().live_capacity(std::num::NonZeroUsize::MIN),
+        super::fixture::config().delivery(worth_query_host::DeliveryPolicy {
+            live_capacity: std::num::NonZeroUsize::MIN,
+            ..Default::default()
+        }),
     );
     let editor = home
         .session(principal(&home, "editor", super::fixture::EDITOR))
@@ -211,7 +218,10 @@ fn the_change_window_counts_the_field_ids_of_an_update() {
     use worth_query_decl::FieldId;
     use worth_query_host::{RamDisk, RamMedia, RowChange};
     let poll = |bytes: usize, two: bool| {
-        let config = super::fixture::config().change_window_bytes(u64::try_from(bytes).unwrap());
+        let config = super::fixture::config().delivery(worth_query_host::DeliveryPolicy {
+            change_window_bytes: u64::try_from(bytes).unwrap(),
+            ..Default::default()
+        });
         let home = super::fixture::open_on(RamMedia::new(&RamDisk::new()), config);
         let editor = home
             .session(principal(&home, "editor", super::fixture::EDITOR))
@@ -265,9 +275,12 @@ fn editor_under(
     bytes: u64,
     capacity: usize,
 ) -> (Home<Cad>, Session<Cad>) {
-    let config = super::fixture::config_at(clock.clone())
-        .change_window_bytes(bytes)
-        .live_capacity(capacity.try_into().unwrap());
+    let config =
+        super::fixture::config_at(clock.clone()).delivery(worth_query_host::DeliveryPolicy {
+            change_window_bytes: bytes,
+            live_capacity: capacity.try_into().unwrap(),
+            ..Default::default()
+        });
     let home = super::fixture::open_on(RamMedia::new(&RamDisk::new()), config);
     let editor = home
         .session(principal(&home, "editor", super::fixture::EDITOR))

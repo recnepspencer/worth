@@ -14,7 +14,7 @@ use worth_jobs::{
 use worth_query_decl::{EntityRef, Timestamp};
 use worth_query_host::{
     BranchId, DirectoryMode, EffectState, ExecutionBudget, GrantTarget, Home, ManualClock, RamDisk,
-    RamMedia, RawBytes, ReclaimLimits, Run, MAIN,
+    RamMedia, RawBytes, ReclaimLimits, Run, SnapshotRead, MAIN,
 };
 use worth_store::Media;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
@@ -27,7 +27,7 @@ pub(super) fn attach(
 ) -> Test<EntityRef<Artifact>> {
     let session = w.home.session(w.people.ana)?;
     session.branches().switch(branch)?;
-    let mut writer = session.blobs().writer()?;
+    let mut writer = session.blob_writer()?;
     writer.push(bytes)?;
     let ticket = writer.commit()?;
     Ok(session
@@ -283,8 +283,12 @@ fn hidden_missing_undeclared_and_foreign_slots_have_one_refusal() -> Test {
     let refused = (409, Vec::new());
     assert_eq!(read(cleared)?, refused);
     assert_eq!(read(input)?, refused);
-    let g = w.home.governance();
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"robot"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"robot"),
+        )
+    })?;
     assert_eq!(read(cleared)?, refused);
     assert_eq!(read(input)?, refused);
     assert!(matches!(
@@ -338,8 +342,12 @@ fn renewed_cancelled_expired_revoked_and_foreign_leases_fence_both_doors() -> Te
             }
             "expire" => w.advance(LEASE)?,
             "revoke" => {
-                let g = w.home.governance();
-                g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?;
+                w.home.govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"bot<-ana"),
+                    )
+                })?;
             }
             "foreign" => (),
             _ => return Err("unknown case".into()),
@@ -497,7 +505,10 @@ pub(super) fn bounded_world(units: u64) -> Test<World> {
         NonZeroU64::new(4).ok_or("bytes")?,
     );
     World::with(worth_store::FaultPlan::none(), |config| {
-        config.max_job_budget(budget)
+        config.execution(worth_query_host::ExecutionProfile {
+            managed_jobs: budget,
+            ..Default::default()
+        })
     })
 }
 
@@ -543,14 +554,10 @@ fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
     // Deletion withdraws authority immediately. Only the live dispatch
     // still roots the original until cancellation.
     s.session(w.people.ana)?.branches().delete("feature")?;
-    let sweep = || {
-        w.home
-            .storage()
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
-    };
+    let sweep = || w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     let replacement = sweep()?;
     assert_eq!(replacement.chunks_removed, 1);
-    let scrub = w.home.storage().scrub_step(2)?;
+    let scrub = w.home.scrub_step(2)?;
     assert_eq!(scrub.chunks_checked, 1);
     assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
     assert!(matches!(download(), Err(Error::JobEnded)));
@@ -560,7 +567,6 @@ fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
     assert!(
         w.pump_until(&mut worker, LEASE + Duration::from_secs(62), || {
             w.home
-                .effects()
                 .effect(token.effect())
                 .is_ok_and(|record| record.state() == EffectState::Cancelled)
         })?
@@ -583,14 +589,10 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
         let input = first(&leased)?;
         let token = w.jobs.verify(&leased.lease)?;
         let effect = token.effect();
-        let before = w.home.effects().effect(effect)?;
+        let before = w.home.effect(effect)?;
         assert!(before.retained_input(0).is_some());
         attach(w, branch, None, b"unrelated")?;
-        let sweep = || {
-            w.home
-                .storage()
-                .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
-        };
+        let sweep = || w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
         assert_eq!(sweep()?.chunks_removed, 0);
         assert_eq!(
             w.jobs.download::<Render>(&token, input, 0, 8)?.0,
@@ -621,7 +623,7 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
             }
             _ => return Err("unknown ending".into()),
         }
-        let after = w.home.effects().effect(effect)?;
+        let after = w.home.effect(effect)?;
         assert_eq!(before.intent(), after.intent());
         assert!(after.retained_input(0).is_none(), "{end}");
         // History itself owns the old object until the feature is retired.
@@ -664,17 +666,18 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
     use worth_query_decl::{Ability, Rights};
     use worth_query_host::Grant;
     let w = World::new()?;
-    let g = w.home.governance();
     let scope = GrantTarget::Scope(SCOPE);
     let rights = Rights::of(&[Ability::ReadSensitive, Ability::Reveal]);
-    g.grant(&Grant::allow(
-        g.grant_id(b"author-sensitive"),
-        w.people.ana,
-        rights,
-        scope,
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"author-sensitive"),
+            w.people.ana,
+            rights,
+            scope,
+        ))
+    })?;
     let ana = w.home.session(w.people.ana)?;
-    let mut writer = ana.blobs().writer()?;
+    let mut writer = ana.blob_writer()?;
     writer.push(b"secret")?;
     let ticket = writer.commit()?;
     let id = ana
@@ -701,8 +704,10 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
         Ok(w.ask::<Render>(quote, options)?.1)
     };
     assert!(refused(ask()));
-    let grant = g.grant_id(b"worker-sensitive");
-    g.grant(&Grant::allow(grant, w.people.robot, rights, scope).for_purpose(Render::PURPOSE))?;
+    let grant = worth_query_host::grant_named(b"worker-sensitive");
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(grant, w.people.robot, rights, scope).for_purpose(Render::PURPOSE))
+    })?;
     ask()?;
     let leased = issue(&w)?;
     let input = first(&leased)?;
@@ -712,7 +717,7 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
         remote(&server, &leased.lease, input, 0, 3)?,
         (200, b"sec".to_vec())
     );
-    g.revoke(scope, grant)?;
+    w.home.govern(|tx| tx.revoke(scope, grant))?;
     let robot = w
         .home
         .session(w.people.robot)?

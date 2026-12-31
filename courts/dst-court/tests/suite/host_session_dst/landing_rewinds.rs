@@ -12,7 +12,8 @@ use super::run_matrix;
 use dst_court::{Matrix, Rng};
 use worth_query_decl::EntityRef;
 use worth_query_host::{
-    Acted, BranchId, CommitId, Error, HistoryStep, Home, RamDisk, Receipt, Run, Session, MAIN,
+    Acted, BranchId, CommitId, Error, HistoryStep, Home, RamDisk, Receipt, Run, Session,
+    SnapshotRead, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,7 +139,6 @@ impl Landed {
     fn undo(&self) {
         let step = self
             .alice
-            .history()
             .undo(&self.alice.branch_head().expect("observe history head"));
         assert!(
             matches!(step, Ok(HistoryStep::Moved { selected: true, .. })),
@@ -208,14 +208,13 @@ fn rewinds(landing: Landing, count: usize, steps: &[(bool, bool, Since)]) {
             (true, false) => {
                 let choices = world
                     .alice
-                    .history()
                     .redo_choices(&world.alice.branch_head().expect("rewound head"))
                     .expect("redo choices");
                 let offer = choices
                     .iter()
                     .find(|o| o.line() == MAIN)
                     .expect("in-place redo");
-                let redone = world.alice.history().redo_to(offer).expect("redo");
+                let redone = world.alice.redo_to(offer).expect("redo");
                 assert_eq!(
                     world
                         .alice
@@ -294,23 +293,19 @@ fn taking_a_landing_back_still_needs_every_row_it_wrote() {
     };
     refused(
         alice
-            .history()
             .undo(&alice.branch_head().expect("observe history head"))
             .map(drop),
     );
     refused(alice.branches().revert_commit(landing).map(drop));
-    bob.history()
-        .undo(&bob.branch_head().expect("observe history head"))
+    bob.undo(&bob.branch_head().expect("observe history head"))
         .expect("its author may undo it");
     refused(
         alice
-            .history()
             .redo(&alice.branch_head().expect("observe history head"))
             .map(drop),
     );
     refused(alice.branches().reapply_undone_merge(landing).map(drop));
-    bob.history()
-        .redo(&bob.branch_head().expect("observe history head"))
+    bob.redo(&bob.branch_head().expect("observe history head"))
         .expect("or redo it");
     assert_eq!(amount(&bob, private), 1);
     assert_eq!(head(&bob), landing);

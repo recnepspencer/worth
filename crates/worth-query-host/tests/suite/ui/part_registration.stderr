@@ -36,14 +36,14 @@ note: required for `Cost` to implement `worth_query_decl::ListedIn<Model, Produc
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Holds<Producer, Cost>`
    = note: required for `Model` to implement `Declares<Producer, Cost>`
-note: required by a bound in `PartBuilder::<'_, P>::produce`
-  --> src/builder.rs
+note: required by a bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
+  --> src/builder/registrations.rs
    |
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
    |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
-   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PartBuilder::<'_, P>::produce`
+   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Shop>`
@@ -63,14 +63,14 @@ note: required for `Cost` to implement `worth_query_decl::ListedIn<Model, Produc
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Holds<Producer, Cost>`
    = note: required for `Model` to implement `Declares<Producer, Cost>`
-note: required by a bound in `PartBuilder::<'_, P>::produce`
-  --> src/builder.rs
+note: required by a bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
+  --> src/builder/registrations.rs
    |
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
    |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
-   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `PartBuilder::<'_, P>::produce`
+   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Order as ListedIn<Model, Entity>>::Part == Model`

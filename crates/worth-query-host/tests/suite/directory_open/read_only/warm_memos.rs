@@ -171,7 +171,10 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
         let (home, owner) = create(path);
         let doc = insert(&home, owner, 6);
         let peer = principal(&home, "peer", VIEWER);
-        let guest = home.governance().register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         grant(&home, ("guest", guest), &[], GrantTarget::Branch(MAIN));
         let session = home.session(owner).unwrap();
         let pin = session.pin().unwrap();

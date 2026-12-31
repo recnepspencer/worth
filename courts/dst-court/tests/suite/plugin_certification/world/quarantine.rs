@@ -44,7 +44,10 @@ impl Shopfront {
 
     pub(super) fn review_staged_sync(&self) -> Result<QuarantineObservation, Unchecked> {
         let g = self.home.governance();
-        let reviewer = g.register_principal(b"reviewer")?;
+        let reviewer = self
+            .home
+            .govern(|tx| tx.set_principal(b"reviewer", true))?
+            .0;
         for (label, who, rights, target) in [
             (
                 "review",
@@ -65,12 +68,14 @@ impl Shopfront {
                 GrantTarget::Branch(MAIN),
             ),
         ] {
-            g.grant(&Grant::allow(
-                g.grant_id(label.as_bytes()),
-                who,
-                rights,
-                target,
-            ))?;
+            self.home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(label.as_bytes()),
+                    who,
+                    rights,
+                    target,
+                ))
+            })?;
         }
         g.protect(MAIN, BranchProtection::open().require_distinct_approver())?;
         let lease = self.staged_lease()?;

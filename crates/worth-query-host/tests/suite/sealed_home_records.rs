@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, CursorKey, Error, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits, Run, Session,
+    LocalKmsProvider, RamDisk, RamMedia, RecoveryLimits, Run, Session, SnapshotRead,
 };
 use worth_value::{reveal_secret, seal_secret, MasterKey, SecretBinding, SecretInput};
 
@@ -214,10 +214,7 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
             })
             .and_then(Acted::executed)
             .unwrap();
-        keeper
-            .history()
-            .undo(&keeper.branch_head().unwrap())
-            .unwrap();
+        keeper.undo(&keeper.branch_head().unwrap()).unwrap();
         assert!(!keeper.pin().unwrap().exists(note).unwrap(), "undone");
         assert_eq!(seen(&keeper), Some(4711), "undo never rewinds it");
         let who = keeper.principal();
@@ -231,7 +228,7 @@ fn a_sealed_home_record_outlives_undo_reopen_and_restore() {
             limits: RecoveryLimits::default(),
         };
         let mut archive = BackupArchive::create(path).unwrap();
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let child = config(HomeId::from_bytes([71; 16]));
         let (restored, _) = Home::<Vaults>::builder(RamMedia::new(&RamDisk::new()), child)
             .recovery_source(HOME, request.deployment)

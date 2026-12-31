@@ -110,7 +110,7 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
             let expected = if cut == "before" { (1, 100) } else { (2, 40) };
             assert_eq!(pair(&teller.pin().unwrap(), owner, 7), expected);
             assert_eq!(
-                home.effects().due_effects(8).unwrap().len(),
+                home.due_effects(8).unwrap().len(),
                 usize::from(cut == "after")
             );
             match (cut, reserve(&teller, owner)) {
@@ -121,7 +121,7 @@ fn retry_after_wal_uncertainty_recovers_one_hold_and_one_effect() {
             let Acted::Replayed { effects, .. } = reserve(&teller, owner) else {
                 panic!("missing receipt")
             };
-            let due = home.effects().due_effects(8).unwrap();
+            let due = home.due_effects(8).unwrap();
             assert_eq!(due.len(), 1);
             assert_eq!(effects.len(), 1);
             assert_eq!(effects[0].id(), due[0].id());

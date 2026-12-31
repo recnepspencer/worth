@@ -9,11 +9,11 @@ note: expected this to be `ReleasedFold`
    |
 37 | #[derive(WorthFold)]
    |          ^^^^^^^^^
-note: required by a bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::released`
-  --> src/read/memo/fold.rs
+note: required by a bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::released`
+  --> src/read/../memo/answers/fold.rs
    |
    |     pub fn released<F: WorthFold<Audience = ReleasedFold>>(
-   |                                  ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::released`
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::released`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Shipping as WorthFold>::Audience == ReaderFold`
@@ -27,9 +27,9 @@ note: expected this to be `ReaderFold`
    |
 46 | #[derive(WorthFold)]
    |          ^^^^^^^^^
-note: required by a bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::folded`
-  --> src/read/memo/fold.rs
+note: required by a bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::folded`
+  --> src/read/../memo/answers/fold.rs
    |
    |     pub fn folded<F: WorthFold<Audience = ReaderFold>>(
-   |                                ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::memo::fold::<impl PinnedSnapshot<P>>::folded`
+   |                                ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::read::answers::fold::<impl PinnedSnapshot<P>>::folded`
    = note: this error originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

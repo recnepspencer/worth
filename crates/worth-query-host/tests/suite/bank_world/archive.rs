@@ -23,7 +23,7 @@ use worth_query_host::{
     Acted, ArchiveEnd, ArchivePlan, ArchiveState, BackupArchive, BackupRequest, Clock, CommitId,
     CursorKey, DirectoryMode, Dispatch, DriverOutcome, EffectDriver, EffectIntent, Error,
     GrantTarget, Home, HomeConfig, Probe, RangeReceipt, ReconcileOutcome, RecoveryLimits, Run,
-    RunKey, MAIN,
+    RunKey, SnapshotRead, MAIN,
 };
 use worth_value::MonotonicInstant;
 
@@ -220,7 +220,7 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         let path = source.with_extension("archive");
         fs::create_dir(&path).unwrap();
         let mut dst = BackupArchive::create(&path).unwrap();
-        let storage = home.storage();
+        let storage = &home;
         let base = storage.start_archive(&mut dst, plan()).unwrap();
         assert_eq!(
             storage.archive_status().unwrap().unwrap().state,
@@ -240,9 +240,13 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
         storage
             .retire_keyed_runs(std::time::Duration::ZERO)
             .unwrap();
-        let g = home.governance();
-        g.revoke(GrantTarget::Scope(NORTH), g.grant_id(b"clerk@10"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(NORTH),
+                worth_query_host::grant_named(b"clerk@10"),
+            )
+        })
+        .unwrap();
         wall.0.store(90, Ordering::SeqCst);
         let (fork, _) = diverge(
             &teller,
@@ -265,15 +269,9 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
             super::pocket_totals::pair(&teller.pin().unwrap(), owner, 7),
             (2, 105)
         );
-        teller
-            .history()
-            .undo(&teller.branch_head().unwrap())
-            .unwrap();
+        teller.undo(&teller.branch_head().unwrap()).unwrap();
         assert_eq!(teller.pin().unwrap().commit(), merged);
-        teller
-            .history()
-            .redo(&teller.branch_head().unwrap())
-            .unwrap();
+        teller.redo(&teller.branch_head().unwrap()).unwrap();
         assert_eq!(teller.pin().unwrap().commit(), before);
         grant(
             &home,
@@ -297,10 +295,7 @@ fn before_wrong_batch_archive_selects_exact_authority_history_and_effect_boundar
             .unwrap();
         let after = teller.pin().unwrap().commit();
         let driver = Provider(AtomicUsize::new(0));
-        assert_eq!(
-            home.effects().drive_effects(&driver, 1).unwrap().dispatched,
-            1
-        );
+        assert_eq!(home.drive_effects(&driver, 1).unwrap().dispatched, 1);
         let mut tip = storage
             .archive_step(&mut dst, 4)
             .unwrap()
@@ -378,7 +373,7 @@ fn cancelled_gesture_can_drain_after_close_seals_the_home() {
         let mut archive = BackupArchive::create(path).unwrap();
         let source = super::program::home();
         let teller = member(&source, "teller", TELLER);
-        let storage = source.storage();
+        let storage = &source;
         let base = storage.start_archive(&mut archive, plan()).unwrap();
         let initial = storage.activate_archive(&base).unwrap();
         let before = source.media_counters();

@@ -1,5 +1,6 @@
 //! Successors keep a parcel's lineage whichever shelves they land on.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn a_shelf_whose_plan_stays_is_neither_rerun_nor_rewritten_by_a_siblings_split() {
@@ -53,9 +54,9 @@ fn a_merge_consumes_parcels_retired_by_a_deleted_shelf_and_by_a_live_one() {
     let lineage = now.lineage_of(w.parcel(3, "both")).unwrap().unwrap();
     assert_eq!(lineage.parents.len(), 2);
 
-    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(at(&w.s), apart);
-    w.s.history().redo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.redo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(at(&w.s), merged);
     w.home.checkpoint().unwrap();
     let who = w.s.principal();
@@ -64,7 +65,7 @@ fn a_merge_consumes_parcels_retired_by_a_deleted_shelf_and_by_a_live_one() {
     let (home, _) = open_storage(&disk);
     let s = home.session(who).unwrap();
     assert_eq!(at(&s), merged);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(at(&s), apart);
 }
 
@@ -155,7 +156,7 @@ fn a_deleted_warehouse_hides_every_parcel_name_until_undo_returns_them() {
     assert!(parcels(&w.s).is_empty());
     // No owner is left to disclose them.
     assert!([v, a].iter().all(|&name| resolved(&w.s, name).is_err()));
-    w.s.history().undo(&w.s.branch_head().unwrap()).unwrap();
+    w.s.undo(&w.s.branch_head().unwrap()).unwrap();
     assert_eq!(
         (w.now(v), w.now(a)),
         (vec!["1/v".into()], vec!["1/a".into()])

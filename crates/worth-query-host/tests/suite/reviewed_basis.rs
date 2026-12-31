@@ -7,7 +7,7 @@ use crate::suite::fixture::cad;
 use worth_query_decl::Ability;
 use worth_query_host::{
     Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
-    ReviewedHead, Run, RunKey, Session, Stamp, MAIN,
+    ReviewedHead, Run, RunKey, Session, SnapshotRead, Stamp, MAIN,
 };
 
 use super::effects_and_schedules::{intent, ops, ticket, ReviewEdit, ReviewNotify, Ticket};
@@ -71,10 +71,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             assert_eq!(original.epoch().get(), opened.epoch);
             assert_eq!(original.seq().get(), committed.lsn());
             replay(&session, &basis, original);
-            session
-                .history()
-                .undo(&session.branch_head().unwrap())
-                .unwrap();
+            session.undo(&session.branch_head().unwrap()).unwrap();
             assert!(!session.pin().unwrap().exists(row).unwrap());
             replay(&session, &basis, original);
             let (divergent, later) = session
@@ -132,14 +129,8 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
         .and_then(Acted::executed)
         .unwrap();
     let basis = *session.durable_shown().unwrap().head();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
-    session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
+    session.redo(&session.branch_head().unwrap()).unwrap();
     let now = *session.durable_shown().unwrap().head();
     assert_eq!(now.position().head(), basis.position().head());
     assert_ne!(
@@ -175,8 +166,8 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
             calls += 1;
             w.set(row, Part::Y, 8)?;
             if round_trip {
-                peer.history().undo(&peer.branch_head()?)?;
-                peer.history().redo(&peer.branch_head()?)?;
+                peer.undo(&peer.branch_head()?)?;
+                peer.redo(&peer.branch_head()?)?;
             } else {
                 peer.act::<Edit, _>(Run::Fresh, who, None, |p| p.set(row, Part::X, 7))?
                     .executed()?;
@@ -271,7 +262,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
         .unwrap();
     assert_eq!(writer.pin().unwrap().row(row).unwrap().sent, 1);
     assert_eq!(committed.effects().len(), 1);
-    assert_eq!(home.effects().due_effects(8).unwrap().len(), 1);
+    assert_eq!(home.due_effects(8).unwrap().len(), 1);
     let retry = writer.act_reviewed::<ReviewNotify, _>(&basis, key(), row.id(), None, |_| Ok(()));
     assert!(matches!(retry, Ok(Acted::Replayed { stamp, effects, .. })
         if stamp == committed.stamp() && effects.len() == 1 && effects[0].id() == committed.effects()[0]));
@@ -334,13 +325,13 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
         })
     };
     apply().and_then(Acted::executed).unwrap();
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Branch(MAIN),
-            governance.grant_id(b"editor@main"),
+            worth_query_host::grant_named(b"editor@main"),
         )
-        .unwrap();
+    })
+    .unwrap();
     assert!(matches!(apply(), Err(Error::Authz(_))));
 }
 
@@ -352,9 +343,7 @@ fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
     let (row, _) = apply().and_then(Acted::executed).unwrap();
     let target = GrantTarget::Branch(MAIN);
     grant(&home, ("reader", who), VIEWER, target);
-    let governance = home.governance();
-    governance
-        .revoke(target, governance.grant_id(b"editor@main"))
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"editor@main")))
         .unwrap();
     assert!(session.pin().unwrap().exists(row).unwrap());
     let retry = apply();

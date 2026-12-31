@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 use worth_query_decl::{
     Action, IndexProbe, NoRefusal, Producer, Relation, Value, WorthManagedIndex, WorthProgram,
 };
-use worth_query_host::{Acted, HomeBuilder, ProducerStop, Run};
+use worth_query_host::{Acted, HomeBuilder, ProducerStop, Run, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]

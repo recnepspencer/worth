@@ -10,14 +10,13 @@ use super::*;
 
 /// Withholds `row` from `reader` on every branch.
 pub(super) fn withhold(home: &Home<Mill>, reader: EntityId, row: Id) {
-    let governance = home.governance();
     let withheld = Grant::deny(
-        governance.grant_id(b"withheld blank"),
+        worth_query_host::grant_named(b"withheld blank"),
         reader,
         Rights::of(&[Ability::Read]),
         GrantTarget::Entity(row.id()),
     );
-    governance.grant(&withheld).unwrap();
+    home.govern(|tx| tx.grant(&withheld)).unwrap();
 }
 
 /// What a supplier who may not see blank 1 learns from its own preview and
@@ -100,7 +99,12 @@ fn a_preview_withheld_at_its_release_keeps_nothing() {
         Ok(total)
     });
     assert!(matches!(withheld, Err(Error::ReleaseUnavailable)));
-    let attempts = sample().since(start).unwrap().attempts.merge_preview;
+    let attempts = sample()
+        .since(start)
+        .unwrap()
+        .settlement
+        .attempts
+        .merge_preview;
     assert_eq!((attempts.executions, attempts.discarded), (1, 1));
     assert_eq!(w.home.diagnostics().reading_stats().staged, 0);
     w.ran.take();

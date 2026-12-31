@@ -46,12 +46,7 @@ fn a_retired_windowed_key_is_unknown_and_never_runs_twice() {
         Acted::Replayed { .. }
     ));
     clock.advance(Duration::from_secs(60)).unwrap();
-    assert_eq!(
-        home.storage()
-            .retire_keyed_runs(Duration::from_secs(30))
-            .unwrap(),
-        1
-    );
+    assert_eq!(home.retire_keyed_runs(Duration::from_secs(30)).unwrap(), 1);
     let unknown = file(&session, key).err().unwrap();
     assert!(
         matches!(
@@ -72,9 +67,7 @@ fn a_fresh_windowed_key_at_or_past_the_watermark_runs() {
     let clock = clock();
     let (home, session, _) = ops(&clock);
     clock.advance(Duration::from_secs(60)).unwrap();
-    home.storage()
-        .retire_keyed_runs(Duration::from_secs(30))
-        .unwrap();
+    home.retire_keyed_runs(Duration::from_secs(30)).unwrap();
     let watermark = Timestamp::from_unix_micros(home.clock().unwrap().unix_micros() - 30_000_000);
     let stale = RunKey::windowed(
         Timestamp::from_unix_micros(watermark.unix_micros() - 1),
@@ -101,7 +94,7 @@ fn an_unbounded_key_survives_every_retirement() {
     let key = RunKey::unbounded([6; 32]);
     assert!(matches!(file(&session, key).unwrap(), Acted::Executed(..)));
     clock.advance(Duration::from_secs(3600)).unwrap();
-    assert_eq!(home.storage().retire_keyed_runs(Duration::ZERO).unwrap(), 0);
+    assert_eq!(home.retire_keyed_runs(Duration::ZERO).unwrap(), 0);
     assert!(matches!(
         file(&session, key).unwrap(),
         Acted::Replayed { .. }
@@ -164,7 +157,7 @@ fn a_replay_reports_the_live_state_of_the_effects_its_first_run_sent() {
         replayed_states(&session, key, subject),
         [EffectState::Pending]
     );
-    let ledger = home.effects();
+    let ledger = &home;
     let observe = super::effect_dispatch::DuringCall {
         send: |_: &worth_query_host::Dispatch<'_>| {
             assert_eq!(ledger.effect(*effect).unwrap().generation(), 1);
@@ -216,7 +209,7 @@ fn a_key_reused_after_retirement_never_resurrects_the_retired_runs_effects() {
     };
     assert_eq!(effects.len(), 1, "the receipt names the run's effect");
     clock.advance(Duration::from_secs(60)).unwrap();
-    let retire = home.storage().retire_keyed_runs(Duration::from_secs(30));
+    let retire = home.retire_keyed_runs(Duration::from_secs(30));
     assert_eq!(retire.unwrap(), 1);
 
     // Another principal reuses the raw key, issued after the watermark,
@@ -254,12 +247,12 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
         };
         receipt.effects()[0]
     };
-    let ledger = home.effects();
+    let ledger = &home;
     let (confirmed, retried) = (send(10), send(11));
-    let pin = super::effect_dispatch::dispatch_one(&ledger, DriverOutcome::Uncertain);
-    super::effect_dispatch::dispatch_one(&ledger, DriverOutcome::Uncertain);
+    let pin = super::effect_dispatch::dispatch_one(ledger, DriverOutcome::Uncertain);
+    super::effect_dispatch::dispatch_one(ledger, DriverOutcome::Uncertain);
     let still = ledger
-        .report(pin, ReconcileOutcome::StillUncertain)
+        .report_effect(pin, ReconcileOutcome::StillUncertain)
         .unwrap();
     assert_eq!(still, Inbound::AlreadyRecorded);
     assert_eq!(
@@ -271,7 +264,9 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
         "StillUncertain resends nothing"
     );
     assert!(matches!(
-        ledger.report(pin, ReconcileOutcome::Confirmed).unwrap(),
+        ledger
+            .report_effect(pin, ReconcileOutcome::Confirmed)
+            .unwrap(),
         Inbound::Recorded(_)
     ));
     assert_eq!(
@@ -306,7 +301,7 @@ fn reconciling_an_ambiguous_answer_keeps_the_effect_uncertain() {
         "only a provably unsent effect may be sent again"
     );
     let conflicting = ledger
-        .report(pin, ReconcileOutcome::ProvenNotExecuted)
+        .report_effect(pin, ReconcileOutcome::ProvenNotExecuted)
         .unwrap();
     assert_eq!(
         conflicting,

@@ -6,7 +6,7 @@ use super::{
     vault_with, Acted, Cad, Edit, EntityRef, Error, Run, Vault, EDITOR, VIEWER,
 };
 use worth_query_decl::Ability;
-use worth_query_host::{FsMedia, GrantTarget, PinnedSnapshot};
+use worth_query_host::{FsMedia, GrantTarget, PinnedSnapshot, SnapshotRead};
 
 fn drawing(pin: &PinnedSnapshot<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
     bytes(pin.open_blob(vault, Vault::DRAWING).unwrap().unwrap())
@@ -52,12 +52,11 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(read_all(&owner, vault), b"C");
     assert_eq!(owner.branch_head().unwrap(), head);
 
-    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.undo(&owner.branch_head().unwrap()).unwrap();
     let undone = owner.branch_head().unwrap();
     assert_eq!(undone.head(), b.commit());
     assert_eq!(
         owner
-            .history()
             .redo_choices(&undone)
             .unwrap()
             .iter()
@@ -71,7 +70,6 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
     assert_eq!(owner.branch_head().unwrap(), undone);
     assert_eq!(
         owner
-            .history()
             .redo_choices(&undone)
             .unwrap()
             .iter()
@@ -79,7 +77,7 @@ fn pins_select_distinct_attachments_without_moving_the_head_or_losing_redo() {
             .collect::<Vec<_>>(),
         [b.branch()]
     );
-    owner.history().redo(&owner.branch_head().unwrap()).unwrap();
+    owner.redo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(owner.pin().unwrap().commit(), c.commit());
     assert_eq!(drawing(&b, vault), b"B");
     assert_eq!(read_all(&owner, vault), b"C");
@@ -115,16 +113,13 @@ fn a_revocation_between_selection_and_open_withholds_the_field_then_hides_the_ro
     let vault = vault_with(&editor, upload(&editor, b"private"));
     let pin = viewer.pin().unwrap();
     assert_eq!(drawing(&pin, vault), b"private");
-    let governance = home.governance();
-    governance
-        .revoke(target, governance.grant_id(b"drawing"))
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"drawing")))
         .unwrap();
     assert!(matches!(
         pin.open_blob(vault, Vault::DRAWING),
         Err(Error::Withheld { field: "drawing" })
     ));
-    governance
-        .revoke(target, governance.grant_id(b"viewer"))
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"viewer")))
         .unwrap();
     assert!(matches!(
         pin.open_blob(vault, Vault::DRAWING),

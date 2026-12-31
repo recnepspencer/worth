@@ -7,7 +7,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     CancellationSource, CursorKey, Error, ExecutionBudget, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
+    HomeId, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -28,8 +28,7 @@ fn open_at(disk: &RamDisk, clock: Arc<ManualClock>) -> Result<Home<FundProgram>>
     )
 }
 fn user(home: &Home<FundProgram>, name: &str, private: bool) -> Result<User> {
-    let g = home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     let mut abilities = vec![
         Ability::Read,
         Ability::Write,
@@ -47,12 +46,14 @@ fn user(home: &Home<FundProgram>, name: &str, private: bool) -> Result<User> {
         if label == "branch" {
             abilities.extend([Ability::Enter, Ability::Fork, Ability::Commit]);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-{label}").as_bytes()),
-            who,
-            Rights::of(&abilities),
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-{label}").as_bytes()),
+                who,
+                Rights::of(&abilities),
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
@@ -251,12 +252,12 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     let runs = || {
         stats
             .settlement_stats::<TradeSettle>(None)
-            .map(|x| x.executions)
+            .map(|x| x.settlement.executions)
     };
     let notices = || {
         stats
             .settlement_stats::<CollateralRequired>(None)
-            .map(|x| x.executions)
+            .map(|x| x.settlement.executions)
     };
     let before = runs()?;
     let calls = notices()?;
@@ -276,13 +277,20 @@ fn ranked_reach_and_margin_cutoff() -> Result {
     assert_eq!(s.pin()?.row(a)?.value_cents, 1000);
     let gesture = stage_trade(&s, a, 1100)?;
     let read = |pin: worth_query_host::PinnedSnapshot<FundProgram>| -> Result<u64> {
-        let before = stats.question_stats::<Blotter>(&pin, None)?.executions;
+        let before = stats
+            .question_stats::<Blotter>(&pin, None)?
+            .settlement
+            .executions;
         let answer = pin
             .compute_job(budget(), CancellationSource::new().token())?
             .run(|job| h.memo_writer().ask::<Blotter>(job, &a))?
             .0;
         assert_eq!(answer, Answer::Answered(1100));
-        Ok(stats.question_stats::<Blotter>(&pin, None)?.executions - before)
+        Ok(stats
+            .question_stats::<Blotter>(&pin, None)?
+            .settlement
+            .executions
+            - before)
     };
     assert_eq!(read(gesture.pin()?)?, 1);
     gesture.adopt()?;
@@ -454,10 +462,14 @@ fn diamond_and_equal_fx_bands_cut_off_after_reopen() -> Result {
         let d = h.diagnostics();
         let stats = || -> Result<[u64; 3]> {
             Ok([
-                d.question_stats::<FxBandQuestion>(&pin, None)?.executions,
+                d.question_stats::<FxBandQuestion>(&pin, None)?
+                    .settlement
+                    .executions,
                 d.question_stats::<DeskMarkToMarketQuestion>(&pin, None)?
+                    .settlement
                     .executions,
                 d.question_stats::<FundReadinessQuestion>(&pin, None)?
+                    .settlement
                     .executions,
             ])
         };

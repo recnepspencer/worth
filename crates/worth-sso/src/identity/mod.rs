@@ -94,8 +94,7 @@ impl IdentityHome {
     ) -> Result<Self, Error> {
         lifetimes.validate()?;
         let home = face.behind::<IdentityStore>()?;
-        let g = home.governance();
-        let service = g.register_principal(SERVICE)?;
+        let service = home.govern(|tx| tx.set_principal(SERVICE, true))?.0;
         let rights = [
             Ability::Enter,
             Ability::Commit,
@@ -103,19 +102,23 @@ impl IdentityHome {
             Ability::Write,
             Ability::Reveal,
         ];
-        g.grant(&Grant::allow(
-            g.grant_id(SERVICE),
-            service,
-            Rights::of(&rights),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(SERVICE),
+                service,
+                Rights::of(&rights),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         // The watermark is the one row the identity home writes.
-        g.grant(&Grant::allow(
-            g.grant_id(b"worth.sso.service.watermark"),
-            service,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(watermark::WATERMARK_SCOPE),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"worth.sso.service.watermark"),
+                service,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(watermark::WATERMARK_SCOPE),
+            ))
+        })?;
         let (ring, unsealed) = open_ring(&home, service, &custody)?;
         let revocations = RevocationView::new(home.clone(), service);
         Ok(Self(Arc::new(Inner {

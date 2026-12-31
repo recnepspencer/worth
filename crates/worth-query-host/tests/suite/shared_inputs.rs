@@ -6,7 +6,7 @@ use worth_query_decl::{
     WorthBinaryValue, WorthGroup, WorthProducer, WorthSchema, WorthShared,
 };
 use worth_query_host::{
-    Acted, ChargedBytes, Error, Home, ProducerStop, RamDisk, RamMedia, Run, Work,
+    Acted, ChargedBytes, Error, Home, ProducerStop, RamDisk, RamMedia, Run, SnapshotRead, Work,
 };
 
 #[derive(WorthSchema)]
@@ -258,6 +258,7 @@ fn both_prefixes_and_the_final_group_share_one_closed_answer() {
             .unwrap()
             .since(before)
             .unwrap()
+            .settlement
             .executions,
         2
     );

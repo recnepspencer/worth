@@ -7,7 +7,8 @@ use super::program::*;
 use crate::suite::bank_world::program::Pockets;
 use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy};
 use worth_query_host::{
-    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session,
+    SnapshotRead, MAIN,
 };
 
 worth_program! {
@@ -32,9 +33,9 @@ fn session(
     rights: &[Ability],
 ) -> Session<Bank> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     for scope in scopes {
         grant(
             home,

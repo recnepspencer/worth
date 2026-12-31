@@ -177,10 +177,9 @@ fn edit(world: &World, rng: &mut Rng, rows: &[EntityRef<Item>], reached: &mut Re
 
 /// Grants or withdraws one row for the reader, in whichever scope it is.
 fn regrant(world: &World, rng: &mut Rng, row: EntityRef<Item>) {
-    let governance = world.home.governance();
     let at = GrantTarget::Entity(row.id());
-    let id = governance.grant_id(format!("row {:?}", row.id()).as_bytes());
-    if governance.revoke(at, id).is_ok() {
+    let id = worth_query_host::grant_named(format!("row {:?}", row.id()).as_bytes());
+    if world.home.govern(|tx| tx.revoke(at, id)).is_ok() {
         return;
     }
     let (who, rights) = (world.reader.principal(), Rights::of(VIEWER));
@@ -188,7 +187,7 @@ fn regrant(world: &World, rng: &mut Rng, row: EntityRef<Item>) {
         0 => Grant::allow(id, who, rights, at),
         _ => Grant::deny(id, who, rights, at),
     };
-    governance.grant(&grant).unwrap();
+    world.home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 fn history(seed: u64, reached: &mut Reached) {
@@ -227,17 +226,11 @@ fn history(seed: u64, reached: &mut Reached) {
                 reached.undos += u64::from(
                     world
                         .editor
-                        .history()
                         .undo(&world.editor.branch_head().unwrap())
                         .is_ok(),
                 )
             }
-            17 => drop(
-                world
-                    .editor
-                    .history()
-                    .redo(&world.editor.branch_head().unwrap()),
-            ),
+            17 => drop(world.editor.redo(&world.editor.branch_head().unwrap())),
             18 => {
                 let row = rng.pick(&rows);
                 regrant(&world, &mut rng, row);

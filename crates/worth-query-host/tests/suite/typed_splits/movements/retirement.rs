@@ -2,7 +2,7 @@
 use super::super::{
     edit, identity::vector, open, ordinal, setup, split, Edit, Names, Parcel, Role,
 };
-use worth_query_host::{Acted, NameSelection, RamDisk, ResolvedName, Run, MAIN};
+use worth_query_host::{Acted, NameSelection, RamDisk, ResolvedName, Run, SnapshotRead, MAIN};
 
 #[test]
 fn cherry_picked_split_retires_once_at_the_target_clock() {

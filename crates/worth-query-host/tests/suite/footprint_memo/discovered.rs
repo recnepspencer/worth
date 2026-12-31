@@ -377,7 +377,7 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
     let home = open(&disk);
     let actor = principal(&home, "editor", EDITOR);
     let s = home.session(actor).unwrap();
-    let mut writer = s.blobs().writer().unwrap();
+    let mut writer = s.blob_writer().unwrap();
     writer.push(b"abcd").unwrap();
     let upload = writer.commit().unwrap();
     let id = edit(&s, |d| {
@@ -414,9 +414,13 @@ fn lazy_attachment_reads_are_bounded_released_and_skipped_on_hits() {
     // A bound it was never asked under, so that it runs.
     let opened = || pin.once::<Total>(Tally::Drawing(id, 5));
     let result = interlude.during(opened, || {
-        let g = home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"editor"))
-            .unwrap();
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"editor"),
+            )
+        })
+        .unwrap();
     });
     assert!(
         matches!(result, Err(Error::ReleaseUnavailable)),

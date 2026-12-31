@@ -7,7 +7,7 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{IndexProbe, SpatialBox, Value};
-use worth_query_host::{Acted, Run, Session};
+use worth_query_host::{Acted, Run, Session, SnapshotRead};
 
 use super::fixture::{
     editor_home, principal, text, Cad, Edit, Region, RegionsByArea, RegionsByTag, VIEWER,

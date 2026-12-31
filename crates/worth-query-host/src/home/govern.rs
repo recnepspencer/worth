@@ -74,17 +74,9 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// authority: all of it lands or none does. Reads join its read set,
     /// so a commit that moves one runs `write` again on the new rows;
     /// [`Error::Contended`] after repeated losses.
+    /// Returns the answer and its durable publication receipt.
     #[inline]
     pub fn govern<R, E: From<Error>>(
-        &self,
-        write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
-    ) -> Result<R, E> {
-        self.govern_with_receipt(write).map(|(answer, _)| answer)
-    }
-
-    /// As [`Self::govern`], returning the durable publication receipt.
-    #[inline]
-    pub fn govern_with_receipt<R, E: From<Error>>(
         &self,
         write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
     ) -> Result<(R, worth_home::Receipt), E> {
@@ -170,7 +162,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
 
     /// The principal `key` names; the same key always names the same one.
     pub fn principal_id(&self, key: &[u8]) -> EntityId {
-        self.core.lowered.schema.principal_named(key)
+        self.core.lowered.schema().principal_named(key)
     }
 
     /// `principal`'s standing as committed when this attempt began, never
@@ -309,8 +301,8 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
         Ok(self.tx.revoke(target, grant)?)
     }
 
-    /// The permanent attestation that two registered principals share
-    /// authorship ([`Governance::link_principals`](crate::Governance::link_principals)).
+    /// Permanently attest that two registered principals share authorship.
+    /// This changes author separation only. No grants or standing transfer.
     pub fn link_principals(&mut self, a: EntityId, b: EntityId) -> Result<(), Error> {
         Ok(self.tx.link_principals(a, b)?)
     }

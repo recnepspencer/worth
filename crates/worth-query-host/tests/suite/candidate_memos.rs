@@ -258,14 +258,13 @@ fn another_principals_memo_neither_answers_nor_changes_what_a_previewer_sees() {
         let supplier = principal(&home, "supplier", OWNER);
         let on_feature = ("supplier@feature", supplier);
         grant(&home, on_feature, OWNER, GrantTarget::Branch(feature));
-        let governance = home.governance();
         let withheld = Grant::deny(
-            governance.grant_id(b"withheld part"),
+            worth_query_host::grant_named(b"withheld part"),
             supplier,
             Rights::of(&[Ability::Read]),
             GrantTarget::Entity(ran.parts[1].id()),
         );
-        governance.grant(&withheld).unwrap();
+        home.govern(|tx| tx.grant(&withheld)).unwrap();
         let supplier = home.session(supplier).unwrap();
         let review = supplier.branches().review(feature).unwrap();
         let seen =

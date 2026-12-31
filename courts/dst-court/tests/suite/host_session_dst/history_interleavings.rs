@@ -17,7 +17,11 @@ use worth_query_host::{
 fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
     let clock = Interleave::starting(Timestamp::from_unix_micros(1_000_000));
     let key = CursorKey::new([9; 32]);
-    let config = HomeConfig::new(HOME, clock.clone(), key).recent_steps(lines);
+    let config =
+        HomeConfig::new(HOME, clock.clone(), key).delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: lines,
+            ..Default::default()
+        });
     let opened = configured(RamMedia::new(&RamDisk::new()), config).open();
     (opened.expect("open").0, clock)
 }
@@ -68,7 +72,7 @@ fn race(
                 .expect("report race");
         }
     };
-    let history = session.history();
+    let history = &session;
     let observed = session.branch_head().expect("observe history head");
     let result = if before {
         // The front door reads the clock before the undo holds the branch.
@@ -124,7 +128,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
             let editor = home.session(ids.editor).expect("editor");
             let peer = home.session(ids.editor).expect("peer");
             let reader = home.session(ids.alice).expect("read only");
-            let history = editor.history();
+            let history = &editor;
             let first = rng.chance(1, 2);
             for step in 0..steps {
                 let before = if step < 2 {
@@ -175,11 +179,11 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                         .find(|offer| offer.line() == MAIN)
                         .expect("in place");
                     assert!(matches!(
-                        reader.history().goto_bookmark("saved"),
+                        reader.goto_bookmark("saved"),
                         Err(Error::Authz(_))
                     ));
                     assert!(matches!(
-                        reader.history().remove_bookmark("saved"),
+                        reader.remove_bookmark("saved"),
                         Err(Error::Authz(_))
                     ));
                     assert_eq!(reader.branch().expect("unmoved"), MAIN);
@@ -190,7 +194,7 @@ fn undo_keeps_the_exact_future_across_publication_and_truncation() {
                     let redone = if rng.chance(1, 2) {
                         history.redo(&observed)
                     } else {
-                        peer.history().redo_to(main)
+                        peer.redo_to(main)
                     };
                     assert_eq!(position(redone.expect("redo")), (MAIN, future));
                     let returned = history.goto_bookmark("saved").expect("return via pin");
@@ -223,15 +227,14 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     let interleave = move || {
         if once.swap(false, Ordering::SeqCst) {
             if visits {
-                let kept = visiting.history().lines().expect("lines");
+                let kept = visiting.lines().expect("lines");
                 let kept = kept.last().expect("a line holds the future").line();
                 assert_eq!(
-                    position(visiting.history().checkout_history(kept).expect("visit")),
+                    position(visiting.checkout_history(kept).expect("visit")),
                     (kept, future)
                 );
             }
             let undone = peer
-                .history()
                 .undo(&peer.branch_head().expect("observe history head"))
                 .expect("peer undo");
             let edited = edits.then(|| edit(&peer, amount + 2));
@@ -240,14 +243,13 @@ fn undo_together(home: &Home<Vault>, session: &Session<Vault>, rng: &mut Rng, am
     };
     let _listener = home.home_work(interleave).expect("first publication");
     let undone = session
-        .history()
         .undo(&session.branch_head().expect("observe history head"))
         .expect("undo");
     let (raced, edited) = receive.try_recv().expect("race fired");
     let moved = head(session);
     // End in-place redo. Only a kept line can now recover the future.
     let current = edit(session, amount + 3);
-    let history = session.history();
+    let history = &session;
     let lines = history.lines().expect("lines");
     let holds = |line: BranchId| session.pin_branch(line).expect("line").commit() == future;
     let kept = lines.iter().find(|line| holds(line.line()));
@@ -308,9 +310,9 @@ fn an_undo_decided_beside_another_fork_still_keeps_its_future() {
                 let observed = editor.branch_head().expect("observe history head");
                 clock.arm(1, move || {
                     let name = format!("pin {step}");
-                    peer.history().bookmark(&name).expect("pin");
+                    peer.bookmark(&name).expect("pin");
                 });
-                let history = editor.history();
+                let history = &editor;
                 assert_eq!(
                     position(history.undo(&observed).expect("undo")),
                     (MAIN, parent)

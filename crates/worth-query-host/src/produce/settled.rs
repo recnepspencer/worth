@@ -53,7 +53,7 @@ pub(super) fn emit_settled(
         Err(reason) => {
             let status = [key.clone(), fetch::bytes(&reason)?].map(Value::Bytes);
             fields.push((crate::schema::status_id(name), status.to_vec()));
-            vec![None; layout.slots.len()]
+            vec![None; layout.field_slots().len()]
         }
     };
     for (side, (at, end)) in ends.into_iter().enumerate() {
@@ -64,10 +64,10 @@ pub(super) fn emit_settled(
             *slot = Some(end);
         }
     }
-    for (slot, value) in layout.slots.iter().zip(slots) {
+    for (slot, value) in layout.field_slots().zip(slots) {
         if let Some(value) = value {
-            fields.push((slot.aspect, slot.cell(&value).map_err(codec)?));
+            fields.push((slot.aspect(), slot.cell(&value).map_err(codec)?));
         }
     }
-    reads.emit_witnessed(layout.table, key, fields, witnesses)
+    reads.emit_witnessed(layout.table(), key, fields, witnesses)
 }

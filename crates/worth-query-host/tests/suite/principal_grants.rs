@@ -61,7 +61,6 @@ fn placed() -> (Home<Cad>, EntityId, EntityRef<Part>, GrantTarget) {
 #[test]
 fn a_principal_holds_its_grants_on_entities_scopes_and_every_branch() {
     let (home, ada, row, fork) = placed();
-    let governance = home.governance();
     let targets = [
         GrantTarget::Entity(row.id()),
         GrantTarget::Scope(SCOPE),
@@ -74,7 +73,7 @@ fn a_principal_holds_its_grants_on_entities_scopes_and_every_branch() {
         assert!(held.iter().any(|grant| grant.target() == target));
     }
     // The fork carries main's grant under the same id.
-    let on_main = governance.grant_id(b"ada@main");
+    let on_main = worth_query_host::grant_named(b"ada@main");
     assert!(held
         .iter()
         .any(|grant| (grant.target(), grant.id()) == (fork, on_main)));
@@ -84,14 +83,11 @@ fn a_principal_holds_its_grants_on_entities_scopes_and_every_branch() {
 #[test]
 fn a_revoked_grant_leaves_the_principal_at_once() {
     let (home, ada, row, fork) = placed();
-    let governance = home.governance();
     let entity = GrantTarget::Entity(row.id());
     let main = GrantTarget::Branch(MAIN);
-    governance
-        .revoke(entity, governance.grant_id(b"ada@bolt"))
+    home.govern(|tx| tx.revoke(entity, worth_query_host::grant_named(b"ada@bolt")))
         .unwrap();
-    governance
-        .revoke(main, governance.grant_id(b"ada@main"))
+    home.govern(|tx| tx.revoke(main, worth_query_host::grant_named(b"ada@main")))
         .unwrap();
     let held = home.govern_read(|tx| tx.grants_held_by(ada)).unwrap();
     let targets = [entity, GrantTarget::Scope(SCOPE), main, fork];
@@ -104,13 +100,12 @@ fn a_revoked_grant_leaves_the_principal_at_once() {
 #[test]
 fn groups_reach_through_every_membership_and_leave_with_it() {
     let home = ram_home();
-    let governance = home.governance();
     let [alice, team, org] = [b"alice".as_slice(), b"team-a", b"org-eng"]
-        .map(|key| governance.register_principal(key).unwrap());
-    governance.add_member(alice, team).unwrap();
-    governance.add_member(team, org).unwrap();
+        .map(|key| home.govern(|tx| tx.set_principal(key, true)).unwrap().0);
+    home.govern(|tx| tx.add_member(alice, team)).unwrap();
+    home.govern(|tx| tx.add_member(team, org)).unwrap();
     // A cycle: the org is a member of the team it contains.
-    governance.add_member(org, team).unwrap();
+    home.govern(|tx| tx.add_member(org, team)).unwrap();
     let elsewhere = GrantTarget::Scope(EDITED_ELSEWHERE[0]);
     grant(&home, ("alice", alice), EDITOR, elsewhere);
     grant(&home, ("team", team), VIEWER, GrantTarget::Scope(SCOPE));
@@ -149,7 +144,7 @@ fn groups_reach_through_every_membership_and_leave_with_it() {
         1
     );
 
-    governance.remove_member(team, org).unwrap();
+    home.govern(|tx| tx.remove_member(team, org)).unwrap();
     assert_eq!(
         home.govern_read(|tx| tx.principal_groups(alice)).unwrap(),
         [team]
@@ -158,7 +153,7 @@ fn groups_reach_through_every_membership_and_leave_with_it() {
         home.govern_read(|tx| tx.grants_reaching(alice)).unwrap(),
         reaching(&[alice, team])
     );
-    governance.remove_member(alice, team).unwrap();
+    home.govern(|tx| tx.remove_member(alice, team)).unwrap();
     assert!(home
         .govern_read(|tx| tx.principal_groups(alice))
         .unwrap()
@@ -175,7 +170,7 @@ fn an_unknown_or_ungranted_principal_holds_nothing() {
     principal(&home, "ada", EDITOR);
     let governance = home.governance();
     let (ghost, _) = governance.find_principal(b"ghost").unwrap();
-    let idle = governance.register_principal(b"idle").unwrap();
+    let idle = home.govern(|tx| tx.set_principal(b"idle", true)).unwrap().0;
     home.govern_read(|tx| {
         for who in [ghost, idle] {
             assert!(tx.principal_groups(who)?.is_empty());

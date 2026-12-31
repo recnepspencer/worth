@@ -5,6 +5,7 @@ use worth_query_decl::{
     Ability, ApprovalRule, ApprovalTrigger, BranchPolicyDecl, QuorumExpr, WorthBranch,
     WorthBranchPolicy,
 };
+use worth_query_host::SnapshotRead;
 
 pub struct Review;
 impl WorthBranchPolicy for Review {

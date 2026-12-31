@@ -16,8 +16,8 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, EffectIntent, EffectPayload, EffectState, Error, Grant, GrantTarget, Home, HomeBuilder,
-    HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, Temporal, TickSpan,
-    MAIN,
+    HomeConfig, ManualClock, MissedTicks, RamDisk, RamMedia, Run, Session, SnapshotRead, Temporal,
+    TickSpan, MAIN,
 };
 
 use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
@@ -102,16 +102,17 @@ pub(super) fn builder(clock: &Arc<ManualClock>) -> HomeBuilder<Ops> {
 
 /// Registers `name` as an editor of the shared scope and of `MAIN`.
 pub(super) fn enroll(home: &Home<Ops>, name: &str) -> EntityId {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let main = format!("{name}@main");
     for (label, target) in [
         (name, GrantTarget::Scope(SCOPE)),
         (main.as_str(), GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance
-            .grant(&Grant::allow(id, who, rights_on(target, EDITOR), target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights_on(target, EDITOR), target)))
             .unwrap();
     }
     who
@@ -150,7 +151,7 @@ pub(super) fn tickets(session: &Session<Ops>) -> usize {
 fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     let (home, session, _) = ops(&clock());
     let id = ticket(&session);
-    let ledger = home.effects();
+    let ledger = &home;
     assert!(ledger.due_effects(8).unwrap().is_empty());
     // A refused batch enqueues nothing: the effect is part of the commit.
     let refused = session
@@ -175,7 +176,7 @@ fn an_effect_commits_with_its_action_and_is_driven_through_the_ledger() {
     assert_eq!(due.len(), 1);
     assert_eq!(due[0].state(), EffectState::Pending);
     assert_eq!(due[0].intent(), &intent(1));
-    super::effect_dispatch::dispatch_one(&ledger, worth_query_host::DriverOutcome::Completed);
+    super::effect_dispatch::dispatch_one(ledger, worth_query_host::DriverOutcome::Completed);
     assert_eq!(
         ledger.effect(due[0].id()).unwrap().state(),
         EffectState::Completed
@@ -203,7 +204,7 @@ fn a_batch_without_an_external_action_cannot_send_an_effect() {
         .unwrap();
     assert!(matches!(pure, Error::UndeclaredEffect), "{pure}");
     assert_eq!(session.pin().unwrap().commit(), head);
-    assert!(home.effects().due_effects(8).unwrap().is_empty());
+    assert!(home.due_effects(8).unwrap().is_empty());
 }
 
 #[test]
@@ -270,7 +271,7 @@ fn a_firing_runs_as_its_definer_and_sends_effects_atomically() {
     clock.advance(Duration::from_secs(1)).unwrap();
     let fired = home.tick_schedules(MAIN).unwrap();
     assert_eq!(fired.len(), 1);
-    let due = home.effects().due_effects(8).unwrap();
+    let due = home.due_effects(8).unwrap();
     assert_eq!(due.len(), 1, "the firing's effect landed in its commit");
     assert_eq!(due[0].intent().operation, fired[0].occurrence.ordinal());
 }
@@ -292,13 +293,11 @@ fn a_firing_its_definer_may_no_longer_write_is_refused_terminally() {
         .and_then(Acted::executed)
         .unwrap();
     assert!(home.tick_schedules(MAIN).unwrap().is_empty());
-    let governance = home.governance();
     for (label, target) in [
         ("oncall", GrantTarget::Scope(SCOPE)),
         ("oncall@main", GrantTarget::Branch(MAIN)),
     ] {
-        governance
-            .revoke(target, governance.grant_id(label.as_bytes()))
+        home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(label.as_bytes())))
             .unwrap();
     }
     clock.advance(Duration::from_secs(2)).unwrap();

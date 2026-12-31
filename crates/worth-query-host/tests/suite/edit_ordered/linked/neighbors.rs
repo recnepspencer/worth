@@ -1,5 +1,6 @@
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
 #[worth(index = "records.position", on = Entry, ordered(active, end, number))]

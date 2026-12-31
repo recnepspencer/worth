@@ -14,7 +14,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Run, Session, MAIN,
+    RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([0x88; 16]);
@@ -90,9 +90,14 @@ fn config() -> HomeConfig {
 }
 
 fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {
-    let gov = home.governance();
-    let admin = gov.register_principal(b"admin").unwrap();
-    let supplier = gov.register_principal(b"supplier").unwrap();
+    let admin = home
+        .govern(|tx| tx.set_principal(b"admin", true))
+        .unwrap()
+        .0;
+    let supplier = home
+        .govern(|tx| tx.set_principal(b"supplier", true))
+        .unwrap()
+        .0;
     let all = Rights::of(&[
         Ability::Read,
         Ability::ReadSensitive,
@@ -106,27 +111,33 @@ fn setup_roles<P: WorthProgram>(home: &Home<P>) -> (EntityId, EntityId) {
         ("admin-pub", GrantTarget::Scope(public_scope())),
         ("admin-priv", GrantTarget::Scope(private_scope())),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(tag.as_bytes()),
-            admin,
-            all,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(tag.as_bytes()),
+                admin,
+                all,
+                target,
+            ))
+        })
         .unwrap();
     }
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"sup-main"),
-        supplier,
-        Rights::of(&[Ability::Enter]),
-        GrantTarget::Branch(MAIN),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"sup-main"),
+            supplier,
+            Rights::of(&[Ability::Enter]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"sup-pub"),
-        supplier,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Scope(public_scope()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"sup-pub"),
+            supplier,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(public_scope()),
+        ))
+    })
     .unwrap();
     (admin, supplier)
 }

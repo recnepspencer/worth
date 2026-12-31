@@ -6,7 +6,7 @@
 //! see, as `PinnedSnapshot::view` does.
 
 use worth_query_decl::{Disclosed, EdgeDirection, EntityRef};
-use worth_query_host::{Session, WalkLimit, WalkRelation};
+use worth_query_host::{Session, SnapshotRead, WalkLimit, WalkRelation};
 
 use super::super::fixture::text;
 use super::program::{edit, graph_home, nodes, Bridge, Graph, Link, Node, Tag, Tagged, HIDDEN};

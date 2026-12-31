@@ -115,9 +115,9 @@ pub fn member(
     (floor, catalog): (&[Ability], &[Ability]),
 ) -> Session<Shop> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let main = &[Ability::Read, Ability::Write];
     grant(
         home,
@@ -198,7 +198,7 @@ pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>)
 }
 
 pub fn revoke_approval(home: &Home<Shop>) {
-    let governance = home.governance();
-    let id = governance.grant_id(b"approver@po");
-    governance.revoke(GrantTarget::Scope(FLOOR), id).unwrap();
+    let id = worth_query_host::grant_named(b"approver@po");
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), id))
+        .unwrap();
 }

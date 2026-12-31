@@ -135,9 +135,9 @@ pub fn plan_home() -> Home<Plan> {
 /// and on `MAIN`.
 pub fn planner(home: &Home<Plan>, name: &str, abilities: &[Ability]) -> Session<Plan> {
     let who: EntityId = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), abilities, GrantTarget::Scope(SCOPE));
     grant(
         home,

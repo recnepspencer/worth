@@ -8,7 +8,8 @@ use std::io::{Read, Seek, SeekFrom};
 use std::time::Duration;
 use worth_query_decl::{BlobField, BlobRef, EntityRef, FieldType, Value};
 use worth_query_host::{
-    Acted, Error, Home, RamDisk, RamMedia, ReclaimLimits, Run, RunKey, Session, StagedBlobId, MAIN,
+    Acted, Error, Home, RamDisk, RamMedia, ReclaimLimits, Run, RunKey, Session, SnapshotRead,
+    StagedBlobId, MAIN,
 };
 
 mod forks;
@@ -27,7 +28,7 @@ fn empty() -> Vault {
 }
 
 fn upload(session: &Session<Cad>, bytes: &[u8]) -> StagedBlobId {
-    let mut writer = session.blobs().writer().unwrap();
+    let mut writer = session.blob_writer().unwrap();
     writer.push(bytes).unwrap();
     writer.commit().unwrap()
 }
@@ -62,13 +63,12 @@ fn bytes(mut reader: worth_query_host::BlobReader) -> Vec<u8> {
 }
 
 fn read_all(session: &Session<Cad>, vault: EntityRef<Vault>) -> Vec<u8> {
-    let blobs = session.blobs();
-    bytes(blobs.open(vault, Vault::DRAWING).unwrap().unwrap())
+    let blobs = &session;
+    bytes(blobs.open_blob(vault, Vault::DRAWING).unwrap().unwrap())
 }
 
 fn sweep(home: &Home<Cad>) -> worth_query_host::ReclaimReport {
-    home.storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
+    home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)
         .unwrap()
 }
 
@@ -76,20 +76,20 @@ fn sweep(home: &Home<Cad>) -> worth_query_host::ReclaimReport {
 fn a_blob_opens_only_through_a_disclosed_field_and_seeks() {
     let (home, editor) = editor_home();
     let vault = vault_with(&editor, upload(&editor, b"outline of the bracket"));
-    let mut reader = editor.blobs().open(vault, Vault::DRAWING).unwrap().unwrap();
+    let mut reader = editor.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
     assert_eq!(reader.len(), 22);
     reader.seek(SeekFrom::Start(11)).unwrap();
     let mut tail = String::new();
     reader.read_to_string(&mut tail).unwrap();
     assert_eq!(tail, "the bracket");
     let viewer = home.session(principal(&home, "viewer", VIEWER)).unwrap();
-    let withheld = viewer.blobs().open(vault, Vault::DRAWING).map(|_| ());
+    let withheld = viewer.open_blob(vault, Vault::DRAWING).map(|_| ());
     assert!(matches!(
         withheld,
         Err(Error::Withheld { field: "drawing" })
     ));
     let stranger = home.session(entrant(&home, "stranger")).unwrap();
-    let hidden = stranger.blobs().open(vault, Vault::DRAWING).map(|_| ());
+    let hidden = stranger.open_blob(vault, Vault::DRAWING).map(|_| ());
     assert!(matches!(hidden, Err(Error::NotFound(_))));
 }
 
@@ -100,27 +100,27 @@ fn foreign_and_absent_tickets_refuse_identically_without_spending_custody() {
     let vault = vault_with(&owner, upload(&owner, b"before"));
     let private = upload(&owner, b"private");
     let absent = upload(&owner, b"aborted");
-    owner.blobs().abort_staged(absent).unwrap();
+    owner.abort_staged(absent).unwrap();
     let refused = |id| {
         let error = attach(&other, vault, id, Run::Fresh).unwrap_err();
         assert_eq!(error.spec().code, "STORE_LEASE_MISSING");
         (error.to_string(), format!("{error:?}"))
     };
     assert_eq!(refused(private), refused(absent));
-    assert!(other.blobs().abort_staged(private).is_err());
+    assert!(other.abort_staged(private).is_err());
     assert_eq!(read_all(&owner, vault), b"before");
     attach(&owner, vault, private, Run::Fresh)
         .unwrap()
         .executed()
         .unwrap();
     assert_eq!(read_all(&owner, vault), b"private");
-    let mut writer = owner.blobs().writer().unwrap();
+    let mut writer = owner.blob_writer().unwrap();
     writer.push(&vec![4; CHUNK]).unwrap();
     let lease = writer.lease();
     drop(writer);
-    assert!(other.blobs().resume(lease).is_err());
-    assert!(other.blobs().abort_staged(lease).is_err());
-    owner.blobs().abort_staged(lease).unwrap();
+    assert!(other.resume_upload(lease).is_err());
+    assert!(other.abort_staged(lease).is_err());
+    owner.abort_staged(lease).unwrap();
     assert_eq!(sweep(&home).chunks_removed, 2);
 }
 
@@ -162,7 +162,7 @@ fn a_refused_or_overwritten_attachment_is_retryable_and_keyed_replay_skips_consu
         attach(&owner, vault, id, run),
         Ok(Acted::Replayed { .. })
     ));
-    assert!(owner.blobs().abort_staged(id).is_err());
+    assert!(owner.abort_staged(id).is_err());
     assert_eq!(read_all(&owner, vault), b"replacement");
 }
 
@@ -196,7 +196,7 @@ fn expiry_at_seal_refuses_and_releases_both_parked_chunks_and_finished_objects()
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     let vault = vault_with(&owner, upload(&owner, b"keep"));
     let id = upload(&owner, b"expired");
-    let mut parked = owner.blobs().writer().unwrap();
+    let mut parked = owner.blob_writer().unwrap();
     parked.push(&vec![4; CHUNK]).unwrap();
     let lease = parked.lease();
     drop(parked);
@@ -206,7 +206,7 @@ fn expiry_at_seal_refuses_and_releases_both_parked_chunks_and_finished_objects()
         Ok(())
     });
     assert_eq!(expired.unwrap_err().spec().code, "STORE_LEASE_MISSING");
-    assert!(owner.blobs().resume(lease).is_err());
+    assert!(owner.resume_upload(lease).is_err());
     let report = sweep(&home);
     assert_eq!((report.objects_removed, report.chunks_removed), (1, 2));
     assert_eq!(read_all(&owner, vault), b"keep");
@@ -218,7 +218,7 @@ fn only_durable_whole_chunks_resume_after_close_and_cold_reopen() {
     let home = open_on(RamMedia::new(&disk), config());
     let who = principal(&home, "owner", OWNER);
     let session = home.session(who).unwrap();
-    let mut writer = session.blobs().writer().unwrap();
+    let mut writer = session.blob_writer().unwrap();
     let bytes: Vec<_> = (0..80u8).flat_map(|byte| vec![byte; CHUNK]).collect();
     writer.push(&bytes).unwrap();
     writer.push(b"lost tail").unwrap();
@@ -226,7 +226,7 @@ fn only_durable_whole_chunks_resume_after_close_and_cold_reopen() {
     writer.flush().unwrap();
     assert_eq!(writer.durable_len(), bytes.len() as u64);
     let saved = worth_query_decl::encode_column(&writer.lease()).unwrap();
-    let mut short = session.blobs().writer().unwrap();
+    let mut short = session.blob_writer().unwrap();
     short.push(b"tail").unwrap();
     short.flush().unwrap();
     assert_eq!(short.durable_len(), 0);
@@ -238,11 +238,11 @@ fn only_durable_whole_chunks_resume_after_close_and_cold_reopen() {
     disk.crash();
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(who).unwrap();
-    let short = session.blobs().resume(zero).unwrap();
+    let short = session.resume_upload(zero).unwrap();
     assert!(short.is_empty());
     short.abort().unwrap();
     let id = saved.decode().unwrap();
-    let mut writer = session.blobs().resume(id).unwrap();
+    let mut writer = session.resume_upload(id).unwrap();
     assert_eq!(writer.len(), bytes.len() as u64);
     assert_eq!(writer.durable_len(), writer.len());
     writer.push(b"final").unwrap();
@@ -268,10 +268,10 @@ fn overwritten_content_and_the_redo_future_remain_reachable_across_sweeps() {
         .and_then(Acted::executed)
         .unwrap();
     assert_eq!(sweep(&home).objects_removed, 0);
-    owner.history().undo(&owner.branch_head().unwrap()).unwrap();
+    owner.undo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(read_all(&owner, vault), b"old");
     assert_eq!(sweep(&home).objects_removed, 0);
-    owner.history().redo(&owner.branch_head().unwrap()).unwrap();
+    owner.redo(&owner.branch_head().unwrap()).unwrap();
     assert_eq!(read_all(&owner, vault), b"new");
 }
 
@@ -279,8 +279,8 @@ fn overwritten_content_and_the_redo_future_remain_reachable_across_sweeps() {
 fn active_io_keeps_close_waiting_while_parked_logs_do_not() {
     let (home, owner) = editor_home();
     let vault = vault_with(&owner, upload(&owner, b"read"));
-    let reader = owner.blobs().open(vault, Vault::DRAWING).unwrap().unwrap();
-    let writer = owner.blobs().writer().unwrap();
+    let reader = owner.open_blob(vault, Vault::DRAWING).unwrap().unwrap();
+    let writer = owner.blob_writer().unwrap();
     drop(owner);
     assert_eq!(home.census().unwrap().blob_staging_leases, 2);
     assert!(home.close().is_err());
@@ -405,7 +405,7 @@ fn a_foreground_commit_does_not_accelerate_an_oversized_blob_retry() {
     let home = open_on(media, config_at(time.clone()).maintenance(policy));
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     let garbage = upload(&owner, b"larger than the deletion budget");
-    owner.blobs().abort_staged(garbage).unwrap();
+    owner.abort_staged(garbage).unwrap();
     let mut work = home.home_work(|| {}).unwrap();
     let never = |error: &Error| panic!("{error}");
     assert!(work.advance(None, &never).unwrap().is_empty());
@@ -428,7 +428,7 @@ fn a_foreground_commit_does_not_accelerate_an_oversized_blob_retry() {
         work.wake_in(home.clock().unwrap()),
         Some(Duration::from_secs(2))
     );
-    let blocked = home.storage().reclaim_within_budget(policy.blobs).unwrap();
+    let blocked = home.reclaim_within_budget(policy.blobs).unwrap();
     assert!(blocked.more_remaining);
     assert_eq!((blocked.objects_removed, blocked.chunks_removed), (0, 0));
     assert_eq!(sweep(&home).objects_removed, 1);
@@ -451,7 +451,7 @@ fn retiring_empty_uploads_alone_resumes_until_custody_is_clear() {
     let owner = home.session(principal(&home, "owner", OWNER)).unwrap();
     // Neither parked writer has produced an object or a chunk.
     for _ in 0..2 {
-        drop(owner.blobs().writer().unwrap());
+        drop(owner.blob_writer().unwrap());
     }
     let mut work = home.home_work(|| {}).unwrap();
     let never = |error: &Error| panic!("{error}");

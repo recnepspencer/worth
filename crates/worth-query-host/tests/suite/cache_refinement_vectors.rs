@@ -170,10 +170,9 @@ impl Sheet {
                 Outcome::Done
             }
             [".write", "(.revoke", "(.scope", ..] => {
-                let governance = self.home.governance();
-                let id = governance.grant_id(format!("grant {}", n[1]).as_bytes());
+                let id = worth_query_host::grant_named(format!("grant {}", n[1]).as_bytes());
                 let scope = GrantTarget::Scope(ScopeKey::__from_raw_storage(n[0]));
-                governance.revoke(scope, id).unwrap();
+                self.home.govern(|tx| tx.revoke(scope, id)).unwrap();
                 Outcome::Done
             }
             _ => panic!("unmodelled {op}"),
@@ -241,14 +240,13 @@ impl Sheet {
 
 /// Grant `id` of the model: `who` may read `scope`, until `expires` seconds.
 fn allow(home: &Home<Cad>, (id, who): (u64, EntityId), scope: ScopeKey, expires: Option<u64>) {
-    let governance = home.governance();
-    let id = governance.grant_id(format!("grant {id}").as_bytes());
+    let id = worth_query_host::grant_named(format!("grant {id}").as_bytes());
     let grant = Grant::allow(id, who, Rights::of(VIEWER), GrantTarget::Scope(scope));
     let grant = match expires {
         Some(at) => grant.expiring_at(Timestamp::from_unix_micros(at as i64 * 1_000_000)),
         None => grant,
     };
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 #[test]

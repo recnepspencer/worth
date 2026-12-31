@@ -76,8 +76,12 @@ fn host_session_lifecycle_immediate_watch_and_revocation() -> Test {
         "quiet",
         (0, c.sequence().ok_or("no lease")?),
     )?;
-    let g = w.home.governance();
-    g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Branch(MAIN),
+            worth_query_host::grant_named(b"enter"),
+        )
+    })?;
     observation(72, "revoke", 0, 0, "ok", (0, 0))?;
     assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
     assert_eq!(w.home.census()?.total(), 0);
