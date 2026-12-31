@@ -8,9 +8,8 @@ use std::time::Duration;
 use http::{header::AUTHORIZATION, HeaderMap, HeaderValue};
 use worth_http::AuthenticatedCaller;
 use worth_query_decl::Timestamp;
-use worth_query_host::{
-    CursorKey, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
-};
+use worth_query_host::{Home, HomeId, KmsScope};
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
 use worth_sso::{
     FederatedRevocationCache, Identity, IdentityHome, IssuedSession, KeyCustody, RevocationPolicy,
     SignedRevocationDelta, SsoAuthenticator, SubjectAuth, SubjectId, TokenPolicy,
@@ -92,8 +91,10 @@ impl World {
         let id = HomeId::from_bytes([9; 16]);
         let config = HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32]))
             .birth_key(crate::suite::birth_key());
-        let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)
-            .expect("the identity home opens");
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()
+                .expect("the identity home opens");
         let custody = KeyCustody {
             provider: Arc::new(LocalKmsProvider::from_master_key(MasterKey::hybrid(
                 [7; 32],

@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::{encode_column, Seal};
+use worth_query_decl::lowering::{encode_column, Seal};
 use worth_query_host::{reveal_intent, KeyVersion, SnapshotRead};
 
 const CANARY: &str = "never-in-a-page-PIN-7302";
@@ -122,7 +122,9 @@ fn a_stalled_reveal_spends_once_and_drops_its_reply_on_suspension() -> Test {
     let progress = reactor.step(id, &input, &mut Stalled)?;
     assert!(progress.wants_write);
     exchange(&w, &input, 401)?;
-    w.home.governance().deactivate_principal(w.owner)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.owner)?;
     let mut bytes = Vec::new();
     assert!(reactor.step(id, &[], &mut bytes)?.closed);
     assert!(bytes.is_empty());

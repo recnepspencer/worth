@@ -1,7 +1,0 @@
-error[E0451]: fields `position` and `reader` of struct `ReviewedHead` are private
- --> tests/suite/ui/forge_reviewed_head.rs:4:20
-  |
-4 |     ReviewedHead { position: BranchHead::from_wire(wire), ..seen }
-  |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^    ^^^^ field `reader` is private
-  |                    |
-  |                    private field

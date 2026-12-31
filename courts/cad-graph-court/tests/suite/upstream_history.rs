@@ -4,11 +4,13 @@
 use std::sync::Arc;
 
 use cad_graph_court::allocations_during;
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, CursorKey, DerivedReport, ExecutionRequestPolicy, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
+use worth_query_host::{Acted, DerivedReport, Grant, GrantTarget, HomeId, Run, Session, MAIN};
+use worth_query_open::{
+    CursorKey, ExecutionRequestPolicy, HomeConfig, ManualClock, RamDisk, RamMedia,
 };
+use worth_query_ops::OpsCommittedExt;
 
 #[derive(WorthEntity)]
 #[worth(name = "history.plan")]
@@ -33,10 +35,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Steps;
     name: "history.program",
-    entities: [Plan, Step],
-    indexes: [],
-    actions: [Edit],
-    producers: [Total],
+
+
+
+    declare: [Plan, Step, Total, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -47,11 +49,11 @@ fn edit_last_of(steps: u64) -> (DerivedReport, u64) {
         CursorKey::new([0xD2; 32]),
     )
     .workers(ExecutionRequestPolicy::Automatic(1.try_into().unwrap()));
-    let home = Home::<Steps>::builder(RamMedia::new(&RamDisk::new()), config)
-        .footprint(Step::PLAN, |plan: EntityRef<Plan>| {
+    let home = worth_query_open::HomeBuilder::<Steps>::new(RamMedia::new(&RamDisk::new()), config)
+        .bind_footprint(Step::PLAN, 1, |plan: EntityRef<Plan>| {
             Footprint::Keys(vec![plan.id().slot()])
         })
-        .produce::<Total>(|r, id| {
+        .bind_producer::<Total>(|r, id| {
             let before = match r.read_field(id, Step::AFTER)? {
                 Some(before) => r.earlier().output::<Total>(before)?.unwrap_or(0),
                 None => 0,

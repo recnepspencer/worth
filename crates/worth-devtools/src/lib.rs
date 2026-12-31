@@ -22,18 +22,18 @@
 //! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
 //! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 //! # use worth_query_decl::Ability;
-//! # use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
+//! # use worth_query_host::{Grant, GrantTarget, HomeId, Run, MAIN};
 //! # use worth_query_decl::{Rights, ScopeKey, Timestamp};
-//! # use worth_query_host::{RamDisk, RamMedia, Run, MAIN};
+//! # use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! #[derive(Clone, WorthEntity)]
 //! #[worth(name = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
 //! #[derive(WorthAction)]
 //! #[worth(name = "notes.write", writes(Note))]
 //! pub struct WriteNote {}
-//! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
-//! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
-//! # let (home, _) = Home::<Notes>::open(RamMedia::new(&RamDisk::new()), config)?;
+//! worth_program! { pub struct Notes; name: "notes", declare: [Note, WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
+//! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), CursorKey::new([7; 32]));
+//! # let (home, _) = HomeBuilder::<Notes>::new(RamMedia::new(&RamDisk::new()), config).open()?;
 //! # let rights = Rights::of(&[Ability::Read, Ability::Write]);
 //! # let ada = home.govern(|tx| tx.set_principal(b"ada", true))?.0;
 //! # home.govern(|tx| tx.grant(&Grant::allow(worth_query_host::grant_named(b"ada"), ada, rights, GrantTarget::Scope(ScopeKey::DEFAULT))))?;
@@ -58,6 +58,7 @@ pub use audit::{
     AuditSummary, AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence,
     TrustedAuditPolicy, VerifiedHistory,
 };
+pub use worth_query_host::Value;
 mod catalog;
 mod dock;
 mod error;

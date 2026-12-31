@@ -1,18 +1,18 @@
 use super::*;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use worth_query_host::{
-    BackupArchive, BackupReceipt, BackupRequest,
+use worth_query_open::{
     DirectoryMode::{CreateOnly, ExistingOnly},
-    ProducerReads, RecoveryLimits,
+    ProducerReads,
 };
+use worth_query_ops::{BackupArchive, BackupReceipt, BackupRequest, OpsHome, RecoveryLimits};
 
 fn backup(
     storage: &worth_query_host::Home<impl worth_query_decl::WorthProgram>,
     path: &Path,
 ) -> Result<BackupReceipt, Error> {
     let mut archive = BackupArchive::create(path)?;
-    storage.backup(
+    OpsHome::new(storage).backup(
         &mut archive,
         BackupRequest {
             attempt: [3; 32],
@@ -45,16 +45,16 @@ fn reopen(dir: &Path) -> Result<(), Error> {
     let flat_path = dir.join("flat");
     let ((actor, body, seat), layout) = {
         let homes = Homes::open(
-            Home::directory(&composed_path, CreateOnly, config()),
-            Home::directory(&flat_path, CreateOnly, config()),
+            HomeBuilder::directory(&composed_path, CreateOnly, config()),
+            HomeBuilder::directory(&flat_path, CreateOnly, config()),
         )?;
         let drawing = homes.seed(17)?;
         drawing.resize(5)?;
         drawing.check(5, 15, 10, 5)?;
         let keys = (drawing.composed.principal(), drawing.body, drawing.seat);
         drop(drawing);
-        homes.composed.checkpoint()?;
-        homes.flat.checkpoint()?;
+        OpsHome::new(&homes.composed).checkpoint()?;
+        OpsHome::new(&homes.flat).checkpoint()?;
         let layout = compare_backups(&homes, &dir.join("before"))?;
         homes.composed.close()?;
         homes.flat.close()?;
@@ -75,11 +75,11 @@ fn reopen(dir: &Path) -> Result<(), Error> {
         clearance(reads, id)
     };
     let (composed, composed_report) =
-        Home::<ComposedCadApp>::directory(composed_path, ExistingOnly, config())
-            .part::<ModelPart>(|b| b.produce::<Diameter>(measure.clone()))
-            .part::<AssemblyPart>(|b| {
-                b.produce::<Clearance>(fit.clone())
-                    .recipe::<Quote>(|r, &id| {
+        HomeBuilder::<ComposedCadApp>::directory(composed_path, ExistingOnly, config())
+            .bind_part::<ModelPart>(|b| b.bind_producer::<Diameter>(measure.clone()))
+            .bind_part::<AssemblyPart>(|b| {
+                b.bind_producer::<Clearance>(fit.clone())
+                    .bind_recipe::<Quote>(|r, &id| {
                         Ok(cad_assembly::quote_bytes(
                             r.view(id)?.radius,
                             r.part::<ModelPart>().field(id, Body::COST)?,
@@ -87,16 +87,17 @@ fn reopen(dir: &Path) -> Result<(), Error> {
                     })
             })
             .open()?;
-    let (flat, flat_report) = Home::<FlatCadApp>::directory(flat_path, ExistingOnly, config())
-        .produce::<Diameter>(measure)
-        .produce::<Clearance>(fit)
-        .recipe::<Quote>(|reads, &body| {
-            Ok(cad_assembly::quote_bytes(
-                reads.view(body)?.radius,
-                reads.field(body, Body::COST)?,
-            ))
-        })
-        .open()?;
+    let (flat, flat_report) =
+        HomeBuilder::<FlatCadApp>::directory(flat_path, ExistingOnly, config())
+            .bind_producer::<Diameter>(measure)
+            .bind_producer::<Clearance>(fit)
+            .bind_recipe::<Quote>(|reads, &body| {
+                Ok(cad_assembly::quote_bytes(
+                    reads.view(body)?.radius,
+                    reads.field(body, Body::COST)?,
+                ))
+            })
+            .open()?;
     assert!(composed_report.from_checkpoint && flat_report.from_checkpoint);
     let drawing = Drawing {
         composed: composed.session(actor)?,

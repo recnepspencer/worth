@@ -1,8 +1,10 @@
 //! Plugin inspection and route binding. Lifecycle changes live in lifecycle.rs.
 use std::num::NonZeroU8;
 
-use worth_query_decl::{Declares, Effect};
-use worth_query_host::{GovernanceTx, Home, HomeWorkerBuilder, IsolatedHome};
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_host::{GovernanceTx, Home, Precondition};
+use worth_query_open::IsolatedHome;
+use worth_query_ops::{HomeWorkerBuilder, OpsGovernanceTxExt};
 
 use super::manifest::{PluginAdmission, PluginId};
 use super::provision::audience;
@@ -82,7 +84,7 @@ impl PluginHost {
             if record.state()? != PluginState::Active {
                 return Err(Error::PluginInactive);
             }
-            g.require_principal_active(installed.principal())?;
+            g.require(Precondition::PrincipalActive(installed.principal()))?;
             Ok(installed)
         })?;
         let session = home.session(installed.principal())?;

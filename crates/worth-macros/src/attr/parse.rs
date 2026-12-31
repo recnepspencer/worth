@@ -106,6 +106,22 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
                 value: Value::List(fields),
             });
         }
+        if path.is_ident("reasons") {
+            let content;
+            parenthesized!(content in meta.input);
+            let list = content.parse_terminated(|i| i.parse::<LitStr>(), Token![,])?;
+            let entries = list
+                .into_iter()
+                .map(|lit| Entry {
+                    path: syn::Ident::new("reason", lit.span()).into(),
+                    value: Value::Str(lit),
+                })
+                .collect();
+            return Ok(Entry {
+                path,
+                value: Value::List(entries),
+            });
+        }
         if path.is_ident("on_broken") {
             return Err(meta.error("expected on_broken = ask | block(Gate) | clear"));
         }

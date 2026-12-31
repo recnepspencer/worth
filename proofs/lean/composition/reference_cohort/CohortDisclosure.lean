@@ -9,9 +9,9 @@ failed is public. The model assumes equal public actions and tests the
 diagnostic, successful wakes and binding cost, excluding callback scheduling.
 Mutants skip one head, leak the first encounter, or charge hidden work.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/bank_world/linked_ledger/competing_claims.rs::disclosure_twins_choose_the_visible_failure_in_either_order
-  crates/worth-query-host/tests/suite/bank_world/linked_ledger/competing_claims.rs::disclosure_twins_foreign_keys_are_absent
-  crates/worth-query-host/tests/suite/keyed_outputs/ranked_keys.rs::disclosure_twins_hide_the_ranked_keys_contest_in_both_orders
+  crates/worth-query-open/tests/suite/bank_world/linked_ledger/competing_claims.rs::disclosure_twins_choose_the_visible_failure_in_either_order
+  crates/worth-query-open/tests/suite/bank_world/linked_ledger/competing_claims.rs::disclosure_twins_foreign_keys_are_absent
+  crates/worth-query-open/tests/suite/keyed_outputs/ranked_keys.rs::disclosure_twins_hide_the_ranked_keys_contest_in_both_orders
 -/
 import Std
 namespace CohortDisclosure

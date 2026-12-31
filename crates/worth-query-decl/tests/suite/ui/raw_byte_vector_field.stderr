@@ -1,5 +1,13 @@
 error: raw `Vec<u8>` cannot be stored; use `InlineBytes<N>` for small inline bytes, `BlobField<T>` for large payloads, or a `#[worth(opaque(..))]` newtype for a namespaced payload
-  --> tests/suite/ui/raw_byte_vector_field.rs:12:18
+  --> tests/suite/ui/raw_byte_vector_field.rs:13:18
    |
-12 |     pub payload: Vec<u8>,
+13 |     pub payload: Vec<u8>,
    |                  ^^^
+
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/raw_byte_vector_field.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -3,11 +3,12 @@ use super::matches_part;
 
 use crate::{family::content, kernel, Error, FamilyManifest, JobAnswered, PartIdentity};
 use std::ops::RangeBounds;
-use worth_query_decl::{
-    BlobField, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, FieldType, PartKey,
-    WorthBinaryValue, Writes,
+use worth_query_decl::lowering::{
+    Declares, Entity, FamilyAnswer, FamilyPart, FieldType, PartKey, Writes,
 };
+use worth_query_decl::{BlobField, EntityRef, WorthBinaryValue};
 use worth_query_host::{Draft, PinnedSnapshot, Shown, SnapshotRead};
+use worth_query_ops::{OpsDraftExt, PinnedSnapshotOpsExt};
 use worth_value::{decode_admitted, DecodeBudget, RawBytes};
 
 /// Inspection only. A part of a retired answer carries no current-answer standing.
@@ -223,7 +224,7 @@ where
     R: FamilyAnswer,
     R::Part: FamilyPart<Slot = Option<BlobField<T>>, Payload = T, Permit = JobAnswered>,
     T: WorthBinaryValue + FieldType,
-    P: Declares<worth_query_decl::Record, crate::JobRun>
+    P: Declares<worth_query_decl::lowering::Record, crate::JobRun>
         + Declares<Entity, R::Part>
         + Declares<Entity, R>,
     A: Writes<R::Part>,

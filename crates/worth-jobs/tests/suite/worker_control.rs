@@ -14,7 +14,8 @@ use worth_jobs::{
     HEARTBEAT_PATH, MAX_COMPLETION_BODY_BYTES, UPLOAD_PATH,
 };
 use worth_query_decl::{BlobField, EntityRef, EvidenceRef, PurposeId, WorthEntity};
-use worth_query_host::{RawBytes, ReclaimLimits};
+use worth_query_host::RawBytes;
+use worth_query_ops::ReclaimLimits;
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 /// A file a quote names.
@@ -193,7 +194,7 @@ fn remote_parts_spend_only_their_attempts_ticket_and_survive_reopen() -> Test {
     }
     assert_eq!(s.status(other)?, JobStatus::Cancelled { attempt: 1 });
     drop(server);
-    w.home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&w.home).checkpoint()?;
     let s = s.reopen()?;
     let reader = s.session(s.w.people.reader)?;
     let [field] = solved(&reader)?[..] else {
@@ -300,7 +301,7 @@ fn only_requester_cancels_and_ack_or_expiry_closes_without_reissue() -> Test {
         JobStatus::Cancelling { attempt: 1 }
     );
     assert_eq!(
-        w.home
+        worth_query_ops::OpsHome::new(&w.home)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         2
@@ -392,7 +393,7 @@ fn runtime_cap_expiry_releases_orphans_and_progress_resets_on_reissue() -> Test 
         }
     );
     assert_eq!(
-        s.w.home
+        worth_query_ops::OpsHome::new(&s.w.home)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         1
@@ -414,7 +415,7 @@ fn revoked_delegation_and_inactive_workload_block_both_worker_doors() -> Test {
         let token = w.jobs.verify(&lease)?;
         let pack = pack_of(1, 1, SMALLEST)?;
         w.jobs.upload::<Export>(&token, &pack)?;
-        let g = w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&w.home).governance();
         if delegated {
             w.home.govern(|tx| {
                 tx.revoke(

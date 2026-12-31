@@ -1,0 +1,47 @@
+error[E0599]: no associated function or constant named `default` found for struct `ConflictReview<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:5:34
+  |
+5 |     let _ = ConflictReview::<P>::default();
+  |                                  ^^^^^^^ associated function or constant not found in `ConflictReview<P>`
+
+error[E0599]: no method named `choose_aspect` found for mutable reference `&mut ConflictReview<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:6:7
+  |
+6 |     r.choose_aspect();
+  |       ^^^^^^^^^^^^^ method not found in `&mut ConflictReview<P>`
+
+error[E0599]: no method named `choose_key` found for mutable reference `&mut ConflictReview<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:7:7
+  |
+7 |     r.choose_key();
+  |       ^^^^^^^^^^
+  |
+help: there is a method `chosen` with a similar name, but with different arguments
+ --> $WORKSPACE/crates/worth-query-host/src/session/review.rs
+  |
+  |     pub fn chosen(&self, conflict: &Conflict) -> Result<Option<Resolution>, Error> {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `merged_with` found for mutable reference `&mut ConflictReview<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:8:7
+  |
+8 |     r.merged_with();
+  |       ^^^^^^^^^^^ method not found in `&mut ConflictReview<P>`
+
+error[E0599]: no method named `choose_field` found for mutable reference `&mut ConflictReview<P>` in the current scope
+ --> tests/suite/ui/merge_choosers.rs:9:7
+  |
+9 |     r.choose_field();
+  |       ^^^^^^^^^^^^
+  |
+help: there is a method `chosen` with a similar name, but with different arguments
+ --> $WORKSPACE/crates/worth-query-host/src/session/review.rs
+  |
+  |     pub fn chosen(&self, conflict: &Conflict) -> Result<Option<Resolution>, Error> {
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `row_key` found for reference `&worth_query_host::Conflict` in the current scope
+  --> tests/suite/ui/merge_choosers.rs:10:7
+   |
+10 |     c.row_key();
+   |       ^^^^^^^ method not found in `&worth_query_host::Conflict`

@@ -1,7 +1,21 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/pass/answer_reference.rs
+  |
+  | use worth_query_decl::lowering::{AnswerRef, WorthEntity};
+  |                                             ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/answer_reference_nested_option.rs:5:45
+  |
+5 | use worth_query_decl::lowering::{AnswerRef, WorthEntity};
+  |                                             ^^^^^^^^^^^
+
 error[E0080]: evaluation panicked: a citation field must be AnswerRef<A> or Option<AnswerRef<A>>
  --> $RUST/core/src/panic.rs
   |
-  = note: evaluation of `<std::option::Option<std::option::Option<worth_query_decl::AnswerRef<shop::Price>>> as worth_query_decl::FieldType>::ANSWER_REF` failed here
+  = note: evaluation of `<std::option::Option<std::option::Option<worth_query_decl::lowering::AnswerRef<shop::Price>>> as worth_query_decl::lowering::FieldType>::ANSWER_REF` failed here
   |
  ::: src/field/mod.rs
   |
@@ -18,9 +32,9 @@ note: erroneous constant encountered
   |                         ^^^^^^^^^^^^^
 
 note: erroneous constant encountered
- --> tests/suite/ui/answer_reference_nested_option.rs:6:10
+ --> tests/suite/ui/answer_reference_nested_option.rs:7:10
   |
-6 | #[derive(WorthEntity)]
+7 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
   = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

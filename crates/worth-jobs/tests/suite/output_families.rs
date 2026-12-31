@@ -9,14 +9,14 @@ use worth_jobs::{
     pack_v1, release_parts, require_family, AdmissionMode, Error, FamilyLimits, JobBlob,
     JobLeaseToken, JobLimits, JobOptions, Parts, ReadPin, SignedJobLease, WorthJob,
 };
+use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
-    BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
-    PurposeId, WorthBinaryValue, WorthEntity, WorthQuery, WorthRecipe,
+    BlobField, EntityRef, EvidenceRef, InlineBytes, ProducerRefusal, PurposeId, WorthBinaryValue,
+    WorthEntity, WorthQuery, WorthRecipe,
 };
-use worth_query_host::{
-    AnswerRejection, Confined, ReclaimLimits, Run, Session, SnapshotRead, Standing, UploadedParts,
-    Work,
-};
+use worth_query_host::{Confined, Run, Session, SnapshotRead, Standing, Work};
+use worth_query_open::{AnswerRejection, UploadedParts};
+use worth_query_ops::ReclaimLimits;
 
 pub(super) type Body = InlineBytes<4194304>;
 
@@ -48,15 +48,23 @@ impl Grid {
     pub(crate) fn evaluate<P>(
         r: &Confined<'_, P, Self>,
         quote: &EntityRef<Quote>,
-    ) -> Result<Cells, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
+    ) -> Result<
+        Cells,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    >
     where
-        P: worth_query_decl::Declares<worth_query_decl::Entity, Quote>
-            + worth_query_decl::Declares<worth_query_decl::Entity, super::worker_control::Artifact>
-            + worth_query_decl::Declares<worth_query_decl::Entity, super::input_blobs::Restricted>,
+        P: worth_query_decl::lowering::Declares<worth_query_decl::lowering::Entity, Quote>
+            + worth_query_decl::lowering::Declares<
+                worth_query_decl::lowering::Entity,
+                super::worker_control::Artifact,
+            > + worth_query_decl::lowering::Declares<
+                worth_query_decl::lowering::Entity,
+                super::input_blobs::Restricted,
+            >,
     {
         let quote = *quote;
         let wanted = r.field(quote, Quote::WANTED)?.present();
-        let wanted = wanted.ok_or(worth_query_host::Error::NotFound(quote.id()))?;
+        let wanted = wanted.ok_or_else(|| worth_query_host::Error::not_found_entity(quote.id()))?;
         Ok(Cells {
             files: files(r, quote)?,
             keys: wanted.tiles,
@@ -182,9 +190,12 @@ fn lease(s: &Staging, keys: &[u64]) -> Test<SignedJobLease> {
 pub(super) fn solved(session: &Session<Desk>) -> Test<Vec<EntityRef<Field>>> {
     let pin = session.pin()?;
     let mut fields = Vec::new();
-    for row in pin.query_all(Fields)? {
+    for row in pin
+        .query_with(Fields, worth_query_host::QueryOptions::All)?
+        .rows()
+    {
         let row = row.id()?;
-        if matches!(pin.standing(row)?, Some(Standing::Current(_))) {
+        if matches!(pin.standing(row)?, Some(Standing::Current { .. })) {
             fields.push(row);
         }
     }

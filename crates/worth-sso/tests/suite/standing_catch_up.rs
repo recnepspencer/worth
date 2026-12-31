@@ -10,10 +10,8 @@ use super::{
 };
 use std::num::NonZeroU8;
 use worth_query_decl::EntityId;
-use worth_query_host::{
-    ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalStatus, RamDisk,
-    RamMedia, Run, MAIN,
-};
+use worth_query_host::{ApprovalDiscard, Home, HomeId, PrincipalStatus, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_sso::{
     FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
 };
@@ -36,7 +34,11 @@ pub(super) fn set_active(idp: &IdentityHome, active: bool) -> Test {
 /// Opens the application home on `disk`, closed first if it was open.
 pub(super) fn open(disk: &RamDisk, clock: &std::sync::Arc<ManualClock>) -> Test<Home<App>> {
     let config = HomeConfig::new(APP, clock.clone(), CursorKey::new([17; 32]));
-    Ok(Home::<App>::open(RamMedia::new(disk), config)?.0)
+    Ok(
+        worth_query_open::HomeBuilder::<App>::new(RamMedia::new(disk), config)
+            .open()?
+            .0,
+    )
 }
 
 /// A fresh step-up verifier of `idp`, bound to `app`.
@@ -66,8 +68,8 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
         signer(app, reviewer)?,
     );
     let quality = app.govern(|tx| tx.set_principal(b"quality", true))?.0;
-    app.govern(|tx| tx.add_member(reviewer.principal(), quality))?;
-    app.govern(|tx| tx.add_approval_group(MAIN, quality, NonZeroU8::MIN))?;
+    app.govern(|tx| tx.set_member(reviewer.principal(), quality, true))?;
+    app.govern(|tx| tx.set_approval_group(MAIN, quality, Some(NonZeroU8::MIN)))?;
     let source = author.branches().create("proposal")?;
     author.branches().switch(source)?;
     let principal = author.principal();
@@ -75,25 +77,37 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
         d.insert(Part { size: 5 })
     }))?
     .executed()?;
-    let plan = lander.branches().review(source)?;
-    reviewer.branches().approve(plan.proposal())?;
+    let plan = lander
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))?;
+    reviewer.branches().approve(plan.proposal()?)?;
     assert_eq!(review(app)?, (true, vec![]), "the reviewer's vote lands it");
     Ok(())
 }
 
 /// Alice's standing in `app`, as its own governance answers.
 pub(super) fn standing(app: &Home<App>) -> Test<PrincipalStatus> {
-    Ok(app.governance().find_principal(ALICE)?.1)
+    Ok(worth_query_ops::OpsHome::new(app)
+        .governance()
+        .find_principal(ALICE)?
+        .1)
 }
 
 /// Whether the proposal's quorum is met, and why each vote is discarded.
 pub(super) fn review(app: &Home<App>) -> Test<(bool, Vec<ApprovalDiscard>)> {
-    let lander = app.governance().find_principal(b"lander")?.0;
+    let lander = worth_query_ops::OpsHome::new(app)
+        .governance()
+        .find_principal(b"lander")?
+        .0;
     let lander = app.session(lander)?;
     let source = lander.branches().lookup("proposal")?;
-    let preview = lander.branches().review(source)?;
+    use worth_query_ops::OpsReadinessExt;
+    let preview = lander
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))?;
     let rule = preview
-        .readiness()
+        .readiness()?
+        .details()
         .approvals
         .first()
         .ok_or("one rule")?
@@ -127,7 +141,12 @@ fn binding_after_a_deactivation_missed_while_closed_suspends_and_discards() -> T
     let verifier = bind(&idp.idp, &app)?;
     assert_eq!(standing(&app)?, PrincipalStatus::Suspended);
     assert_review(&app, INACTIVE)?;
-    let source = app.session(app.governance().find_principal(b"lander")?.0)?;
+    let source = app.session(
+        worth_query_ops::OpsHome::new(&app)
+            .governance()
+            .find_principal(b"lander")?
+            .0,
+    )?;
     let proposal = source.branches().lookup("proposal")?;
     assert!(source
         .branches()
@@ -184,10 +203,14 @@ fn a_cold_reopen_of_both_homes_still_catches_up_and_a_local_suspension_stays() -
     // standing the application gave it.
     let idp = idp.reopen()?;
     let app = open(&disk, &idp.clock)?;
-    app.governance().deactivate_principal(local)?;
+    worth_query_ops::OpsHome::new(&app)
+        .governance()
+        .deactivate_principal(local)?;
     let _verifier = bind(&idp.idp, &app)?;
     assert_eq!(
-        app.governance().principal_status(local)?,
+        worth_query_ops::OpsHome::new(&app)
+            .governance()
+            .principal_status(local)?,
         PrincipalStatus::Suspended
     );
     assert_eq!(standing(&app)?, PrincipalStatus::Suspended);
@@ -206,7 +229,11 @@ fn a_subject_deactivated_directly_is_suspended_live_and_on_a_later_bind() -> Tes
             .0)
     };
     let (first, second) = (register(1)?, register(2)?);
-    let status = |app: &Home<App>, who| app.governance().principal_status(who);
+    let status = |app: &Home<App>, who| {
+        worth_query_ops::OpsHome::new(app)
+            .governance()
+            .principal_status(who)
+    };
     let verifier = bind(&idp.idp, &app)?;
     idp.idp.deactivate_subject(subject(1))?;
     assert_eq!(

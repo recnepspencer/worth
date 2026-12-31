@@ -2,7 +2,7 @@ use super::*;
 use crate::suite::{bank::Stalled, transport};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Duration;
-use worth_query_decl::{decode_admitted, DecodeBudget};
+use worth_query_decl::lowering::{decode_admitted, DecodeBudget};
 use worth_query_host::StagedBlobId;
 
 fn staged(token: &str) -> Test<StagedBlobId> {
@@ -30,9 +30,12 @@ fn pipelined_finishes_share_one_verification_per_turn() -> Test {
     let mut rest = wire.as_slice();
     for turn in 1..=6 {
         let mut reply = Vec::new();
-        let before = w.home.media_counters();
+        let before = worth_query_ops::OpsHome::new(&w.home).media_counters();
         let p = r.step(id, rest, &mut reply)?;
-        let read = w.home.media_counters().since(&before).read_bytes;
+        let read = worth_query_ops::OpsHome::new(&w.home)
+            .media_counters()
+            .since(&before)
+            .read_bytes;
         assert!(
             (65536..131072).contains(&read),
             "turn {turn} read {read} bytes"
@@ -185,7 +188,7 @@ fn check_completion(w: &World, token: &str, expired: bool) -> Test {
         }
     }
     let viewer = w.home.session(w.viewer)?;
-    let denied = viewer.upload_offset(staged(token)?);
+    let denied = worth_query_host::BlobUpload::offset(&viewer, staged(token)?);
     assert!(matches!(denied, Err(e) if e.spec().code == "STORE_LEASE_MISSING"));
     Ok(())
 }
@@ -196,7 +199,8 @@ fn finished_tickets_survive_lost_acknowledgements_until_expiry() -> Test {
     let w = open(&disk, 1, true)?;
     let pending = create(&w)?;
     let attached = create(&w)?;
-    let mut writer = w.home.session(w.owner)?.resume_upload(staged(&pending)?)?;
+    let mut writer =
+        worth_query_host::BlobUpload::resume(&w.home.session(w.owner)?, staged(&pending)?)?;
     writer.push(b"awaiting attachment")?;
     writer.commit()?;
     {

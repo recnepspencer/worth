@@ -15,7 +15,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_home::{CommitOutcome, Receipt};
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::WorthAction;
+use worth_query_decl::lowering::WorthAction;
 use worth_relational::{ActionPlan, Reader};
 
 use super::action::{action_intent, ActionRun};
@@ -110,7 +110,7 @@ fn fresh<P, A, R, E: From<Error>>(
                     ..
                 }) = staged.take()
                 else {
-                    return Err(Error::ReleaseUnavailable.into());
+                    return Err(Error::release_unavailable().into());
                 };
                 if !Arc::ptr_eq(&origin, core) || owner != actor {
                     return Err(Error::from(worth_relational::Error::ForeignView).into());
@@ -159,10 +159,12 @@ fn fresh<P, A, R, E: From<Error>>(
             }
         };
     }
-    Err(Error::Contended {
-        attempts: DEFAULT_RACE_RETRY_LIMIT,
-    }
-    .into())
+    Err(
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Contended {
+            attempts: DEFAULT_RACE_RETRY_LIMIT,
+        })
+        .into(),
+    )
 }
 
 /// What an action's run answered once released, or [`Acted::Withheld`]
@@ -211,27 +213,15 @@ impl Committed {
         self.receipt.stamp()
     }
 
-    /// The WAL position the commit was logged at.
-    pub fn lsn(&self) -> u64 {
+    pub(crate) fn lsn_inner(&self) -> u64 {
         self.receipt.lsn()
     }
 
-    /// How many times the write ran: one when it landed on the head it
-    /// began on or was rebased onto a moved head whose changes left every
-    /// row it read alone; more when a commit moved a row it read first. A
-    /// move only settlement read is not told of: the writer may not see it.
-    pub fn attempts(&self) -> u8 {
+    pub(crate) fn attempts_inner(&self) -> u8 {
         self.attempts
     }
 
-    /// What settling the commit's derived values did: how many outputs
-    /// (required producers, derived and formula fields) it evaluated, and
-    /// how many came out unchanged and stopped there. Rows settled for
-    /// pairs and paths are left out, since they may rest on rows the writer
-    /// cannot see: an operator reads those from [`Diagnostics`].
-    ///
-    /// [`Diagnostics`]: crate::Diagnostics
-    pub fn derived(&self) -> DerivedReport {
+    pub(crate) fn derived_inner(&self) -> DerivedReport {
         self.receipt.derived()
     }
 

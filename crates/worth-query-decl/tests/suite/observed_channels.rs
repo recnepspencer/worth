@@ -1,4 +1,5 @@
 //! The channel identity binds its shape, name and capacity to one program.
+use worth_query_decl::lowering::WorthObservedChannel;
 use worth_query_decl::{
     lowering::ObservedChannelDecl, worth_program, BoundedString, BranchAuthorization, Error,
     ProgramDecl, RebacPolicy, WorthBinaryValue, WorthObservedChannel,
@@ -39,15 +40,17 @@ fn reports_are_canonical_bounded_columns_and_names_are_unique() {
     expected.push(0);
     assert!(Health::decode_report(&expected).is_err());
     let label = Label(BoundedString::new("abcde").unwrap());
-    let oversized = worth_query_decl::encode_column(&label).unwrap();
+    let oversized = worth_query_decl::lowering::encode_column(&label).unwrap();
     assert_eq!(oversized.as_bytes().len(), Label::MAX_BYTES + 1);
     assert!(label.encode_report().is_err());
     assert!(Label::decode_report(oversized.as_bytes()).is_err());
 
     worth_program! {
         struct Duplicate;
-        name: "cell.program", observed: [Health, Label],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+        name: "cell.program",
+
+    declare: [Health, Label],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
     assert_ne!(
         ObservedChannelDecl::of::<Health>(),

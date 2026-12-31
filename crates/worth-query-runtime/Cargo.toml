@@ -1,0 +1,28 @@
+[package]
+name = "worth-query-runtime"
+description = "Internal shared runtime core, opaque Error, memo store, config, and Verus kernels underneath worth-query-host, worth-query-open, and worth-query-ops."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-query-settle.workspace = true
+worth-id.workspace = true
+worth-value.workspace = true
+worth-query-decl.workspace = true
+worth-relational.workspace = true
+worth-home.workspace = true
+worth-signal.workspace = true
+worth-store.workspace = true
+worth-exec.workspace = true
+worth-authz.workspace = true
+worth-merge.workspace = true
+zeroize.workspace = true
+
+[lints]
+workspace = true

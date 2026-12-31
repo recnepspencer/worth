@@ -2,10 +2,12 @@
 //! deletions and relation edges, each one the action declares.
 
 use worth_id::{EntityId, ScopeKey};
-use worth_query_decl::{
-    lowering::UnboundRelation, lowering::WritableField, lowering::WritesField, Counter, Declares,
-    Entity, EntityRef, FieldRef, FieldType, Relation, WorthEntity, WorthOwned, WorthPrincipal,
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, Relation, WorthEntity, WorthOwned, WorthPrincipal,
     Writes,
+};
+use worth_query_decl::{
+    lowering::UnboundRelation, lowering::WritableField, lowering::WritesField, Counter, EntityRef,
 };
 use worth_value::Value;
 
@@ -13,40 +15,23 @@ use super::{draft::Placement, Draft};
 use crate::Error;
 use worth_query_settle::{EntityLayout, Written};
 
-/// A typed source slot, without a caller-supplied digest or storage key.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct EffectField {
-    entity: EntityId,
-    index: usize,
-}
-
-impl EffectField {
-    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, const I: u16>(
-        id: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Self {
-        Self {
-            entity: id.id(),
-            index: field.index(),
-        }
-    }
-}
+use worth_query_runtime::EffectField;
 
 impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Resolve a governed attachment in this attempt for a typed effect.
     #[inline]
-    pub fn effect_input(
+    pub(crate) fn effect_input_inner(
         &mut self,
         field: EffectField,
         agent: EntityId,
         purpose: worth_query_decl::PurposeId,
-    ) -> Result<crate::EffectInput, Error> {
+    ) -> Result<worth_relational::EffectInput, Error> {
         self.inner.effect_input(field, agent, purpose)
     }
 }
 
 impl<P, A> Draft<'_, P, A> {
-    /// Inserts `row` as a new entity.
+    /// Inserts `row` as a new entity (branch entity or home entity).
     #[inline]
     pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
@@ -56,6 +41,9 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
+        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
+            return self.inner.insert_home::<E>(row);
+        }
         self.inner.field_stage().insert::<E>(row)
     }
 
@@ -74,10 +62,10 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.field_stage().insert_keyed::<E>(key, row)
     }
 
-    /// Inserts a keyed row disclosed through the action subject and every
-    /// additional witness. The subject, key and canonical set name the row.
     #[inline]
-    pub fn insert_witnessed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+    pub(crate) fn insert_witnessed_inner<
+        E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>,
+    >(
         &mut self,
         key: &[u8],
         row: E,
@@ -110,14 +98,14 @@ impl<P, A> Draft<'_, P, A> {
     /// Clears the payload of `owner`'s part at `key`, keeping the row. The
     /// permit's holder decides that the answer is retired first.
     #[doc(hidden)]
-    pub fn release_output_part<C, T>(
+    pub(crate) fn release_output_part_inner<C, T>(
         &mut self,
-        grant: &crate::PlatformRecordGrant<P>,
+        grant: &worth_query_runtime::PlatformRecordGrant<P>,
         owner: EntityRef<C::Owner>,
         key: C::Key,
     ) -> Result<(), Error>
     where
-        C: worth_query_decl::FamilyPart<
+        C: worth_query_decl::lowering::FamilyPart<
             Permit = worth_query_decl::lowering::JobAnswered,
             Slot = Option<worth_query_decl::BlobField<T>>,
             Payload = T,
@@ -126,24 +114,17 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, C>,
         A: Writes<C>,
     {
-        grant.require::<worth_query_decl::JobRun>(self.inner.core)?;
+        grant.require::<worth_query_decl::lowering::JobRun>(self.inner.core)?;
         let layout = self.inner.core.lowered.layout(C::ENTITY.table())?;
-        let key = worth_query_decl::PartKey::coordinate(key).to_le_bytes();
+        let key = worth_query_decl::lowering::PartKey::coordinate(key).to_le_bytes();
         let id = worth_relational::part_row(layout.table(), owner.id(), &key);
         self.inner
             .field_stage()
             .set_slot(layout, (id, C::PAYLOAD.index()), None)
     }
 
-    /// Places registered principal `principal` on the branch as `row` of
-    /// the program's principal entity, under the very id the home
-    /// registered it as, so relations and path rules reach the principal
-    /// itself. Its standing stays the home's: deleting or rewinding the
-    /// row removes only its placement and edges on this branch. A
-    /// principal never registered refuses as absent, and so does one
-    /// already placed where the writer cannot see it.
     #[inline]
-    pub fn place_principal<E: WorthPrincipal>(
+    pub(crate) fn place_principal_inner<E: WorthPrincipal>(
         &mut self,
         principal: EntityId,
         row: E,
@@ -191,7 +172,7 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.reparent::<E>(id, parent)
     }
 
-    /// Replaces every field of row `id` with `row`'s.
+    /// Replaces every field of row `id` with `row`'s (branch entity or home entity).
     #[inline]
     pub fn put<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
@@ -202,6 +183,9 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
+        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
+            return self.inner.put_home::<E>(id, row);
+        }
         self.inner.put::<E>(id, row)
     }
 
@@ -227,7 +211,7 @@ impl<P, A> Draft<'_, P, A> {
             .map(drop)
     }
 
-    /// Sets one field of row `id`.
+    /// Sets one field of row `id`. Pass `None` to clear an optional field.
     #[inline]
     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
         &mut self,
@@ -240,22 +224,6 @@ impl<P, A> Draft<'_, P, A> {
         A: WritesField<E, I>,
     {
         self.inner.field_stage().set::<E, T, I>(id, field, value)
-    }
-
-    /// Clears optional field `field` of row `id`: an explicit clear, which a
-    /// merge keeps apart from a field never written. Only an `Option` field
-    /// may be cleared.
-    #[inline]
-    pub fn clear<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, Option<T>, I>,
-    ) -> Result<(), Error>
-    where
-        P: Declares<Entity, E>,
-        A: WritesField<E, I>,
-    {
-        self.inner.clear::<E, T, I>(id, field)
     }
 
     /// Adds `delta` to counter `field` of row `id`. Concurrent additions on
@@ -289,7 +257,7 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.move_scope::<E>(entity, scope)
     }
 
-    /// Deletes row `id`, applying every relation's delete rule.
+    /// Deletes row `id`, applying every relation's delete rule (or ref-count check for home entities).
     #[inline]
     pub fn delete<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
@@ -299,12 +267,15 @@ impl<P, A> Draft<'_, P, A> {
         P: Declares<Entity, E>,
         A: Writes<E>,
     {
+        if self.inner.core.lowered.home(E::ROW_NAME).is_ok() {
+            return self.inner.delete_home::<E>(id);
+        }
         self.inner.field_stage().delete::<E>(id)
     }
 
     /// Adds the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges are written through their rows
-    /// ([`Draft::relate_identified`]).
+    /// (`OpsDraftAdvancedExt::relate_identified`).
     #[inline]
     pub fn relate<R: UnboundRelation>(
         &mut self,
@@ -318,10 +289,9 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.field_stage().relate::<R>(from, to)
     }
 
-    /// Removes the `R` edge `from` → `to`.
     /// Removes the `R` edge `from` → `to`. Refused for an identifiable
     /// relation, whose edges leave with their rows
-    /// ([`Draft::unrelate_identified`]).
+    /// (`OpsDraftAdvancedExt::unrelate_identified`).
     #[inline]
     pub fn unrelate<R: UnboundRelation>(
         &mut self,

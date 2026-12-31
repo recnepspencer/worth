@@ -15,19 +15,21 @@
 //! use worth_jobs::{Error, JobHost, JobRun, SignedJobLease};
 //! use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
 //! use worth_query_decl::{EntityId, Timestamp};
-//! use worth_query_host::{Home, KmsScope, LocalKmsProvider};
+//! use worth_query_host::KmsScope;
+//! use worth_query_open::LocalKmsProvider;
 //! use worth_value::{MasterKey, SecretBinding};
-//! # use worth_query_host::{CursorKey, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia};
+//! # use worth_query_host::HomeId;
+//! # use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
 //! worth_program! {
 //!     pub struct Desk;
 //!     name: "desk",
-//!     records: [JobRun],
+//!     declare: [JobRun],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 //! }
 //! # let home_id = HomeId::from_bytes([1; 16]);
 //! # let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
 //! # let config = HomeConfig::new(home_id, clock, CursorKey::new([7; 32]));
-//! # let (home, _) = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?;
+//! # let (home, _) = HomeBuilder::<Desk>::new(RamMedia::new(&RamDisk::new()), config).open()?;
 //! # let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([7; 32]));
 //! # let scope = KmsScope::new("desk.jobs")?;
 //! let binding = SecretBinding { home: home_id, entity: EntityId::from_le_bytes([0; 16]),
@@ -115,3 +117,4 @@ pub use wire::{
     DEFAULT_REPLAY_WINDOW, MAX_WEBHOOK_BODY,
 };
 pub use worth_query_decl::lowering::JobAnswered;
+pub use worth_query_decl::lowering::{FamilyAnswer, PartLayout};

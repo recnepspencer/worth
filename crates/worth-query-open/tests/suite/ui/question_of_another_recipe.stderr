@@ -1,0 +1,24 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/question_of_another_recipe.rs:9:30
+  |
+9 |     let _ = job.ask::<Price>(&board);
+  |                 ------------ ^^^^^^ expected `&EntityRef<Task>`, found `&EntityRef<Board>`
+  |                 |
+  |                 arguments to this method are incorrect
+  |
+  = note: expected reference `&EntityRef<Task>`
+             found reference `&EntityRef<declared::Board>`
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-ops/src/compute.rs
+  |
+  |     pub fn ask<W: WorthRecipe>(
+  |            ^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/question_of_another_recipe.rs:10:35
+   |
+10 |     let _ = c.ask_each::<Price>(&[board]);
+   |                                   ^^^^^ expected `EntityRef<Task>`, found `EntityRef<Board>`
+   |
+   = note: expected struct `EntityRef<Task>`
+              found struct `EntityRef<declared::Board>`

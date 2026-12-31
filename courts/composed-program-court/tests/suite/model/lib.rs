@@ -1,13 +1,13 @@
 //! The model owns body dimensions, pricing and the diameter calculation.
 #![forbid(unsafe_code)]
 
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope, ScopeRows, Value,
-    Violation, WorthEntity, WorthInvariant, WorthManagedIndex, WorthProducer,
+    worth_part, EntityRef, ProducerRefusal, Scope, ScopeRows, Violation, WorthEntity, WorthIndex,
+    WorthProducer,
 };
-use worth_query_host::{
-    Error, PartBuilder, PinnedSnapshot, ProducerReads, SnapshotRead, Unproduced,
-};
+use worth_query_host::{Error, PinnedSnapshot, SnapshotRead};
+use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.body")]
@@ -17,12 +17,20 @@ pub struct Body {
     pub cost: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.by_radius", on = Body, ordered(radius))]
 pub struct ByRadius;
 
 pub struct PositiveRadius;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for PositiveRadius {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for PositiveRadius {
     const NAME: &'static str = "cad.positive_radius";
     type Entity = Body;
@@ -54,10 +62,7 @@ pub struct Diameter;
 
 worth_part! {
     pub struct ModelPart;
-    entities: [Body],
-    indexes: [ByRadius],
-    rules: [PositiveRadius],
-    producers: [Diameter],
+    declare: [PositiveRadius, ByRadius, Body, Diameter],
 }
 
 pub fn diameter(
@@ -70,7 +75,7 @@ pub fn diameter(
 }
 
 pub fn install_model(builder: PartBuilder<ModelPart>) -> PartBuilder<ModelPart> {
-    builder.produce::<Diameter>(diameter)
+    builder.bind_producer::<Diameter>(diameter)
 }
 
 pub struct ModelRead {
@@ -92,11 +97,7 @@ impl ModelRead {
 
     pub fn by_radius(&self, radius: i64) -> Result<Vec<EntityRef<Body>>, Error> {
         self.at
-            .probe::<ByRadius>(&IndexProbe::Successor {
-                key: vec![Value::Int(radius)],
-                inclusive: true,
-                upper: Some(vec![Value::Int(radius)]),
-            })?
+            .probe::<ByRadius>(worth_query_decl::lowering::OrderedProbe::Exact(radius))?
             .iter()
             .map(|row| row.id())
             .collect()

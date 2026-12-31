@@ -12,8 +12,10 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::{HeaderMap, Method};
 use worth_http::WorthHttpRouter;
-use worth_query_decl::{Ability, Declares, Effect, EntityId, Rights, WorthProgram};
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::{Ability, EntityId, Rights, WorthProgram};
 use worth_query_host::{Draft, GovernanceTx, Grant, GrantTarget, Home, PrincipalStatus, Run, MAIN};
+use worth_query_ops::OpsGovernanceTxExt;
 use worth_value::DecodeBudget;
 
 use crate::inbox::{AppendWebhook, InboxKey, InboxStatus, WebhookInbox, WebhookReply};

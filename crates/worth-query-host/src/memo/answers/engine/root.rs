@@ -5,7 +5,7 @@ use super::{
 
 /// Whether nothing else in the request can be answered either.
 pub(super) fn aborts(ended: &Ended) -> bool {
-    matches!(ended, Demanded::Host(Error::ReleaseUnavailable))
+    matches!(ended, Demanded::Host(e) if matches!(worth_query_runtime::error_inner(e), worth_query_runtime::ErrorInner::ReleaseUnavailable))
         || ended.stop().is_some_and(ends_request)
 }
 
@@ -74,12 +74,15 @@ pub(super) fn settle_disclosed<'a, T>(
             Err(ended) => left.release(pinned).map(|()| Err(ended)),
         }
     };
+    let is_withheld = |e: &Error| {
+        matches!(
+            worth_query_runtime::error_inner(e),
+            worth_query_runtime::ErrorInner::ReleaseUnavailable
+        )
+    };
     match attempt() {
-        Err(Error::ReleaseUnavailable) | Ok(Err(Demanded::Host(Error::ReleaseUnavailable)))
-            if !ran.get() =>
-        {
-            attempt()?
-        }
+        Err(ref e) if !ran.get() && is_withheld(e) => attempt()?,
+        Ok(Err(Demanded::Host(ref e))) if !ran.get() && is_withheld(e) => attempt()?,
         answer => answer?,
     }
 }

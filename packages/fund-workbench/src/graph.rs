@@ -7,11 +7,13 @@ use crate::{
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
-    Accepted, DisplayFrame, DisplayProducer, DisplayQuestion, Error, HomeBuilder, JobEnd,
-    JobStanding, LiveDisplay, Run, Session, WorkspaceGesture,
+    Accepted, ComponentRef, Confined, DisplayFrame, DisplayQuestion, Error, JobEnd, JobStanding,
+    LiveDisplay, Reduced, Run, Session, SnapshotRead, WorkspaceGesture,
 };
+use worth_query_open::{ProducerReads, RowSet, Unproduced};
+use worth_query_ops::OpsPreviewExt;
 
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name = "fund.owns", from = Desk, to = Desk, acyclic)]
 pub struct Owns;
 #[derive(WorthFold)]
@@ -23,11 +25,6 @@ pub struct Owns;
     withheld_targets = "a partial allocation cannot be priced"
 )]
 pub struct LookThroughExposure;
-impl FoldLaw for LookThroughExposure {
-    fn node(n: LookThroughExposureNode) -> ExactSum<i64> {
-        ExactSum::of(n.alpha_cents)
-    }
-}
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.clearinghouse", disclosed_with = Fund)]
@@ -40,30 +37,12 @@ pub struct Clearinghouse {
 #[worth(name = "fund.collateral_link", disclosed_with = Fund)]
 pub struct CollateralLink {
     pub fund: EntityRef<Fund>,
-    #[worth(link = PostingParty)]
+    #[worth(fk(name = "fund.posting", on_delete = block))]
     pub posted: EntityRef<Clearinghouse>,
-    #[worth(link = ReceivingParty)]
+    #[worth(fk(name = "fund.receiving", on_delete = block))]
     pub received: EntityRef<Clearinghouse>,
     pub active: bool,
 }
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(
-    name = "fund.posting",
-    from = CollateralLink,
-    to = Clearinghouse,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct PostingParty;
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(
-    name = "fund.receiving",
-    from = CollateralLink,
-    to = Clearinghouse,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct ReceivingParty;
 #[derive(WorthComponents)]
 #[worth(
     name = "fund.netting",
@@ -72,20 +51,16 @@ pub struct ReceivingParty;
     joined_by(CollateralLink(CollateralLink::POSTED, CollateralLink::RECEIVED, CollateralLink::ACTIVE))
 )]
 pub struct NettingCluster;
-#[derive(WorthProducer)]
-#[worth(
-    name = "fund.counterparties",
-    subject = NettingCluster,
-    output = u64,
-    refusal = RiskRefusal
-)]
-pub struct Counterparties;
+#[worth_query_host::producer(name = "fund.counterparties")]
+pub fn counterparties(
+    r: &mut ProducerReads<'_, Counterparties>,
+    c: ComponentRef<NettingCluster>,
+) -> Result<u64, Unproduced<RiskRefusal>> {
+    Ok(u64::try_from(r.members(&c)?.len()).map_err(|_| RiskRefusal::Overflow)?)
+}
 #[derive(WorthAction)]
-#[worth(
-    name = "fund.net",
-    writes(Clearinghouse, CollateralLink, PostingParty, ReceivingParty)
-)]
-pub struct Net {}
+#[worth(name = "fund.net", writes(Clearinghouse, CollateralLink))]
+pub struct Net;
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.fx_swap", disclosed_with = DeskAccount)]
@@ -96,75 +71,73 @@ pub struct FxSwap {
     pub receive_cents: i64,
 }
 #[derive(WorthEntity)]
-#[worth(
-    name = "fund.swap_leg",
-    disclosed_with = DeskAccount,
-    via = desk,
-    emitted_key = LotKey
-)]
+#[worth(name = "fund.swap_leg", disclosed_with = DeskAccount, via = desk, emitted_key = LotKey)]
 pub struct SwapLeg {
     pub desk: EntityRef<DeskAccount>,
     pub cents: i64,
-    #[worth(link = Receivable)]
+    #[worth(fk(name = "fund.receivable", on_delete = block))]
     pub counter: EntityRef<ReceiveLeg>,
 }
 #[derive(WorthEntity)]
-#[worth(
-    name = "fund.receive_leg",
-    disclosed_with = DeskAccount,
-    via = desk,
-    emitted_key = LotKey
-)]
+#[worth(name = "fund.receive_leg", disclosed_with = DeskAccount, via = desk, emitted_key = LotKey)]
 pub struct ReceiveLeg {
     pub desk: EntityRef<DeskAccount>,
     pub cents: i64,
-    #[worth(link = Payable)]
+    #[worth(fk(name = "fund.payable", on_delete = block))]
     pub counter: EntityRef<SwapLeg>,
 }
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(
-    name = "fund.payable",
-    from = ReceiveLeg,
-    to = SwapLeg,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct Payable;
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(
-    name = "fund.receivable",
-    from = SwapLeg,
-    to = ReceiveLeg,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct Receivable;
-#[derive(WorthProducer)]
-#[worth(
+#[worth_query_host::producer(
     name = "fund.pay",
-    subject = FxSwap,
-    output = i64,
     reads(FxSwap::{NUMBER, PAY_CENTS}),
     emits(SwapLeg),
     targets(ReceiveLeg)
 )]
-pub struct PayLeg;
-#[derive(WorthProducer)]
-#[worth(
+pub fn pay_leg(
+    r: &mut ProducerReads<'_, PayLeg>,
+    t: EntityRef<FxSwap>,
+    rows: &mut RowSet<PayLeg>,
+) -> Result<i64, Unproduced> {
+    let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
+    let cents = r.read_field(t, FxSwap::PAY_CENTS)?;
+    let counter = rows.target::<ReceiveLeg>(key)?.into();
+    rows.put(key, NewSwapLeg { cents, counter })?;
+    Ok(cents)
+}
+#[worth_query_host::producer(
     name = "fund.receive",
-    subject = FxSwap,
-    output = i64,
     reads(FxSwap::{NUMBER, RECEIVE_CENTS}),
     emits(ReceiveLeg),
     targets(SwapLeg)
 )]
-pub struct Receive;
+pub fn receive(
+    r: &mut ProducerReads<'_, Receive>,
+    t: EntityRef<FxSwap>,
+    rows: &mut RowSet<Receive>,
+) -> Result<i64, Unproduced> {
+    let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
+    let cents = r.read_field(t, FxSwap::RECEIVE_CENTS)?;
+    let counter = rows.target::<SwapLeg>(key)?.into();
+    rows.put(key, NewReceiveLeg { cents, counter })?;
+    Ok(cents)
+}
 #[derive(WorthAction)]
 #[worth(name = "fund.swap", writes(FxSwap))]
-pub struct Swap {}
+pub struct Swap;
 #[derive(WorthQuery)]
 #[worth(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
 pub struct Payments;
+
+fn currency_code_rule(code: &str) -> Result<(), &'static str> {
+    match code {
+        "EUR" | "GBP" | "CHF" | "JPY" | "USD" => Ok(()),
+        _ => Err("unsupported currency code; expected EUR, GBP, CHF, JPY or USD"),
+    }
+}
+
+/// Validated three-letter ISO currency code for dealer quotes.
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "fund.currency_code", max = 3, check = currency_code_rule)]
+pub struct CurrencyCode(BoundedString<3>);
 
 #[derive(WorthEntity)]
 #[worth(name = "fund.dealer_quote", disclosed_with = DeskAccount)]
@@ -172,7 +145,7 @@ pub struct DealerQuote {
     pub desk: EntityRef<DeskAccount>,
     /// Base currency of the desk (EUR, GBP, CHF, JPY or USD).
     /// Rates quote USD per major unit. A yen desk must net to whole yen.
-    pub currency: Label<64>,
+    pub currency: CurrencyCode,
     pub fx_micros: i64,
     #[worth(sensitive)]
     pub spread: i64,
@@ -182,27 +155,15 @@ pub struct DealerQuote {
 #[derive(WorthEntity)]
 #[worth(name = "fund.portfolio")]
 pub struct Portfolio {
-    #[worth(link = RootAllocation)]
+    #[worth(fk(name = "fund.root_allocation", on_delete = block))]
     pub root: EntityRef<Desk>,
 }
-#[derive(worth_query_decl::WorthRelation)]
-#[worth(
-    name = "fund.root_allocation",
-    from = Portfolio,
-    to = Desk,
-    max_out = 1,
-    on_delete = block
-)]
-pub struct RootAllocation;
-#[derive(worth_query_decl::WorthRelation)]
+#[derive(WorthRelation)]
 #[worth(name = "fund.prices", from = Portfolio, to = DealerQuote, cross_context)]
 pub struct Prices;
 #[derive(WorthAction)]
-#[worth(
-    name = "fund.allocate",
-    writes(Owns, DealerQuote, Prices, Portfolio, RootAllocation)
-)]
-pub struct Allocate {}
+#[worth(name = "fund.allocate", writes(Owns, DealerQuote, Prices, Portfolio))]
+pub struct Allocate;
 
 /// A mark can only be displayed while all contributing quotes are live.
 /// WORTH schedules the wake from the recipe reads, even on a memo hit.
@@ -211,47 +172,6 @@ pub struct Allocate {}
 pub struct MarkedNav {
     pub cents: i64,
     pub expires_at: Timestamp,
-}
-
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(
-    name = "fund.fx_band",
-    question = EntityRef<DealerQuote>,
-    output = i64,
-    reads(DealerQuote::{DESK, CURRENCY, FX_MICROS}),
-    labels(DealerQuote::CURRENCY),
-    reductions(DeskNav),
-    refusal = RiskRefusal
-)]
-pub struct FxBandQuestion;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(
-    name = "fund.mark",
-    question = EntityRef<DealerQuote>,
-    output = MarkedNav,
-    reads(DealerQuote::EXPIRES_AT),
-    labels(DealerQuote::CURRENCY),
-    uses(FxBandQuestion),
-    refusal = RiskRefusal
-)]
-pub struct DeskMarkToMarketQuestion;
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(
-    name = "fund.readiness",
-    question = EntityRef<Portfolio>,
-    output = MarkedNav,
-    reads(Portfolio::ROOT, DealerQuote::DESK),
-    labels(DealerQuote::CURRENCY),
-    outgoing(Prices),
-    uses(DeskMarkToMarketQuestion),
-    folds(LookThroughExposure),
-    refusal = RiskRefusal
-)]
-pub struct FundReadinessQuestion;
-impl DisplayProducer for FundReadinessQuestion {
-    type Program = FundProgram;
-    type Subject = Portfolio;
-    type Answer = MarkedNav;
 }
 
 fn amount(sum: Reduced<ExactSum<i64>>) -> Result<i128, Demanded<RiskRefusal>> {
@@ -279,8 +199,6 @@ fn desk_mark(hundredths: i128, base: &str, micros: i64) -> Result<i64, RiskRefus
         "USD" => Currency::Usd,
         _ => return Err(RiskRefusal::Invalid),
     };
-    // The ledger always stores hundredths. Money takes whole yen.
-    // Refuse fractional yen instead of silently rounding the principal.
     let scale = 10_i128.pow(2 - currency.minor_digits());
     if hundredths % scale != 0 {
         return Err(RiskRefusal::Invalid);
@@ -294,76 +212,78 @@ fn desk_mark(hundredths: i128, base: &str, micros: i64) -> Result<i64, RiskRefus
     Ok(converted.amount.0)
 }
 
-pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProgram> {
-    builder
-        .produce::<Counterparties>(|r, c| {
-            Ok(u64::try_from(r.members(&c)?.len()).map_err(|_| RiskRefusal::Overflow)?)
-        })
-        .produce_rows::<PayLeg>(|r, t, rows| {
-            let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
-            let cents = r.read_field(t, FxSwap::PAY_CENTS)?;
-            let counter = rows.target::<ReceiveLeg>(key)?.into();
-            rows.put(key, NewSwapLeg { cents, counter })?;
-            Ok(cents)
-        })
-        .produce_rows::<Receive>(|r, t, rows| {
-            let key = LotKey(r.read_field(t, FxSwap::NUMBER)?);
-            let cents = r.read_field(t, FxSwap::RECEIVE_CENTS)?;
-            let counter = rows.target::<SwapLeg>(key)?.into();
-            rows.put(key, NewReceiveLeg { cents, counter })?;
-            Ok(cents)
-        })
-        .recipe::<Blotter>(|r, t| {
-            r.output::<crate::TradeSettle>(*t)?
-                .ok_or(Refused(RiskRefusal::Missing))
-        })
-        .recipe::<FxBandQuestion>(|r, q| {
-            let fx = r
-                .field(*q, DealerQuote::FX_MICROS)?
-                .present()
-                .ok_or(Refused(RiskRefusal::Missing))?;
-            let desk = r
-                .field(*q, DealerQuote::DESK)?
-                .present()
-                .ok_or(Refused(RiskRefusal::Missing))?;
-            let base = r
-                .field(*q, DealerQuote::CURRENCY)?
-                .present()
-                .ok_or(Refused(RiskRefusal::Missing))?;
-            let nav = amount(r.reduction::<DeskNav>(&GroupRef::new(desk, (desk,)))?)?;
-            // The band consists of all rates yielding the same USD cent.
-            // Convert the exact aggregate once, before the memo cutoff.
-            desk_mark(nav, base.as_str(), fx).map_err(Refused)
-        })
-        .recipe::<DeskMarkToMarketQuestion>(|r, q| {
-            Ok(MarkedNav {
-                cents: accepted(r.ask::<FxBandQuestion>(q)?)?,
-                expires_at: r
-                    .field(*q, DealerQuote::EXPIRES_AT)?
-                    .present()
-                    .ok_or(Refused(RiskRefusal::Missing))?,
-            })
-        })
-        .recipe::<FundReadinessQuestion>(|r, root| {
-            let node = r
-                .field(*root, Portfolio::ROOT)?
-                .present()
-                .ok_or(Refused(RiskRefusal::Missing))?;
-            let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
-            let quotes = r.neighbors::<Prices>(*root, 4096)?;
-            let mut expiry = None;
-            for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
-                let mark = accepted(reply)?;
-                expiry = Some(mark.expires_at.min(expiry.unwrap_or(mark.expires_at)));
-                total = total
-                    .checked_add(i128::from(mark.cents))
-                    .ok_or(Refused(RiskRefusal::Overflow))?;
-            }
-            Ok(MarkedNav {
-                cents: i64::try_from(total).map_err(|_| Refused(RiskRefusal::Overflow))?,
-                expires_at: expiry.ok_or(Refused(RiskRefusal::Missing))?,
-            })
-        })
+#[worth_query_host::recipe(
+    name = "fund.fx_band",
+    reads(DealerQuote::{DESK, CURRENCY, FX_MICROS}),
+    reductions(DeskNav)
+)]
+pub fn fx_band_question(
+    r: &Confined<'_, FundProgram, FxBandQuestion>,
+    q: &EntityRef<DealerQuote>,
+) -> Result<i64, Demanded<RiskRefusal>> {
+    let fx = r
+        .field(*q, DealerQuote::FX_MICROS)?
+        .present()
+        .ok_or(Refused(RiskRefusal::Missing))?;
+    let desk = r
+        .field(*q, DealerQuote::DESK)?
+        .present()
+        .ok_or(Refused(RiskRefusal::Missing))?;
+    let base = r
+        .field(*q, DealerQuote::CURRENCY)?
+        .present()
+        .ok_or(Refused(RiskRefusal::Missing))?;
+    let nav = amount(r.reduction::<DeskNav>(desk)?)?;
+    desk_mark(nav, base.as_str(), fx).map_err(Refused)
+}
+
+#[worth_query_host::recipe(
+    name = "fund.mark",
+    reads(DealerQuote::EXPIRES_AT),
+    uses(FxBandQuestion)
+)]
+pub fn desk_mark_to_market_question(
+    r: &Confined<'_, FundProgram, DeskMarkToMarketQuestion>,
+    q: &EntityRef<DealerQuote>,
+) -> Result<MarkedNav, Demanded<RiskRefusal>> {
+    Ok(MarkedNav {
+        cents: accepted(r.ask::<FxBandQuestion>(q)?)?,
+        expires_at: r
+            .field(*q, DealerQuote::EXPIRES_AT)?
+            .present()
+            .ok_or(Refused(RiskRefusal::Missing))?,
+    })
+}
+
+#[worth_query_host::recipe(
+    name = "fund.readiness",
+    reads(Portfolio::ROOT, DealerQuote::DESK),
+    outgoing(Prices),
+    uses(DeskMarkToMarketQuestion),
+    folds(LookThroughExposure)
+)]
+pub fn fund_readiness_question(
+    r: &Confined<'_, FundProgram, FundReadinessQuestion>,
+    root: &EntityRef<Portfolio>,
+) -> Result<MarkedNav, Demanded<RiskRefusal>> {
+    let node = r
+        .field(*root, Portfolio::ROOT)?
+        .present()
+        .ok_or(Refused(RiskRefusal::Missing))?;
+    let mut total = amount(r.fold::<LookThroughExposure>(node)?)?;
+    let quotes = r.neighbor_ids::<Prices>(*root, 4096)?;
+    let mut expiry = None;
+    for reply in r.ask_each::<DeskMarkToMarketQuestion>(&quotes)? {
+        let mark = accepted(reply)?;
+        expiry = Some(mark.expires_at.min(expiry.unwrap_or(mark.expires_at)));
+        total = total
+            .checked_add(i128::from(mark.cents))
+            .ok_or(Refused(RiskRefusal::Overflow))?;
+    }
+    Ok(MarkedNav {
+        cents: i64::try_from(total).map_err(|_| Refused(RiskRefusal::Overflow))?,
+        expires_at: expiry.ok_or(Refused(RiskRefusal::Missing))?,
+    })
 }
 
 mod trades;

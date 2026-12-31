@@ -1,10 +1,8 @@
 //! A separate domain can use Model without knowing the final program.
 #![forbid(unsafe_code)]
 use part_model::{Body, Model};
-use worth_query_decl::{
-    worth_part, ChangedKey, Declares, Entity, Scope, ScopeRows, Violation, WorthEntity,
-    WorthInvariant,
-};
+use worth_query_decl::lowering::{ChangedKey, Declares, Entity, WorthInvariant};
+use worth_query_decl::{worth_part, Scope, ScopeRows, Violation, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.seat")]
@@ -21,6 +19,14 @@ pub struct Fits {}
 pub struct Clearance;
 
 pub struct Positive;
+impl ::worth_query_decl::__macro::WorthDeclaration for Positive {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for Positive {
     const NAME: &'static str = "cad.positive";
     type Entity = Seat;
@@ -35,10 +41,7 @@ impl WorthInvariant for Positive {
 worth_part! {
     pub struct Assembly;
     uses: [Model],
-    entities: [Seat],
-    relations: [Fits],
-    recipes: [Clearance],
-    rules: [Positive],
+    declare: [Positive, Seat, Clearance, Fits],
 }
 
 const _: () = {

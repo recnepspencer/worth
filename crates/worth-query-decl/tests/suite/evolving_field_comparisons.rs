@@ -6,9 +6,10 @@
 //! `IN`), sort keys, filters, derived formulas and manual merge conditions.
 //! The same declarations over a field holding no evolving type assemble.
 
+use worth_query_decl::lowering::{Comparison, EntityDecl, SortDirection, WorthEntity};
 use worth_query_decl::{
-    lowering::OrderDecl, lowering::ParamDecl, lowering::ProgramParts, lowering::QueryDecl,
-    Comparison, EntityDecl, Error, ProgramDecl, SortDirection, WorthBinaryValue, WorthEntity,
+    lowering::OrderDecl, lowering::ParamDecl, lowering::ProgramParts, lowering::QueryDecl, Error,
+    ProgramDecl, WorthBinaryValue, WorthEntity,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]

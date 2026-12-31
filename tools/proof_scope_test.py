@@ -71,13 +71,13 @@ class ProofScope(unittest.TestCase):
         for path in ("crates/worth-query-decl/src/decl/record.rs",
                      "crates/worth-query-settle/src/schema/record.rs",
                      "crates/worth-query-host/src/write/record.rs",
-                     "crates/worth-query-host/src/kernel/platform_record.rs",
+                     "crates/worth-query-runtime/src/kernel/platform_record.rs",
                      "crates/worth-jobs/src/dispatch.rs"):
             with self.subTest(path=path):
                 self.assertIn("query_host", scope.select([path])[1])
 
     def test_discovered_reads_and_stale_contract_input(self):
-        replay = "crates/worth-query-host/tests/suite/footprint_memo/discovered.rs"
+        replay = "crates/worth-query-open/tests/suite/footprint_memo/discovered.rs"
         self.assertIn("HostSoundness", scope.select([replay])[0])
         stale = "crates/worth-query-settle/src/produce/deleted.rs"
         with patch.object(scope, "PRODUCER_READ_INPUTS", (*scope.PRODUCER_READ_INPUTS, stale)), \
@@ -94,7 +94,7 @@ class ProofScope(unittest.TestCase):
         # A mutant witnessing the same predicate must not satisfy production.
         remaining.append(["witness", "proofs/quint/jobs/external_admission.qnt",
                           "KeepOrphan", "witnessCleanup"])
-        stale = "crates/worth-query-host/tests/suite/footprint_memo/dynamic.rs"
+        stale = "crates/worth-query-open/tests/suite/footprint_memo/dynamic.rs"
         with patch.object(scope, "quint_calls", return_value=remaining), \
              patch.object(scope, "MEMO_SELECTION_INPUTS", (*scope.MEMO_SELECTION_INPUTS, stale)), \
              patch.object(scope.proof_ledger, "ledger_drift", return_value=[]):

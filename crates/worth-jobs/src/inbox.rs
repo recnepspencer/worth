@@ -4,9 +4,8 @@
 //! checkout or fork rewinds: an undo on `MAIN` after a delivery landed
 //! takes back its rows, never its inbox entry, so a sender's retry is
 //! answered from the entry and the delivery never lands twice.
-use worth_query_decl::{
-    BoundedString, Derivation, InlineBytes, Timestamp, Value, WorthAction, WorthRecord,
-};
+use worth_query_decl::lowering::Derivation;
+use worth_query_decl::{BoundedString, InlineBytes, Timestamp, WorthAction, WorthRecord};
 use worth_query_host::BranchId;
 
 use crate::wire::{EventId, ProviderId, MAX_WEBHOOK_BODY};
@@ -173,10 +172,8 @@ impl InboxKey {
         Self(bytes)
     }
 
-    pub(crate) fn key(self) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::RawBytes::try_new(
-            self.0.to_vec(),
-        )?)])
+    pub(crate) fn key(self) -> Result<InlineBytes<32>, Error> {
+        Ok(InlineBytes::new(self.0)?)
     }
 }
 
@@ -184,14 +181,12 @@ impl InboxKey {
 pub(crate) fn cursor_key(
     provider: ProviderId,
     subject: &[u8],
-) -> Result<([u8; 32], [Value; 1]), Error> {
+) -> Result<([u8; 32], InlineBytes<32>), Error> {
     let digest = Derivation::application("worth.jobs.webhook.cursor.v1")
         .framed(provider.as_str().as_bytes())
         .framed(subject)
         .finish();
-    let key = [Value::Bytes(worth_value::RawBytes::try_new(
-        digest.to_vec(),
-    )?)];
+    let key = InlineBytes::new(digest)?;
     Ok((digest, key))
 }
 
@@ -308,10 +303,8 @@ impl WebhookReply {
         })
     }
 
-    pub(crate) fn key(event: [u8; 32]) -> Result<[Value; 1], Error> {
-        Ok([Value::Bytes(worth_value::RawBytes::try_new(
-            event.to_vec(),
-        )?)])
+    pub(crate) fn key(event: [u8; 32]) -> Result<InlineBytes<32>, Error> {
+        Ok(InlineBytes::new(event)?)
     }
 }
 

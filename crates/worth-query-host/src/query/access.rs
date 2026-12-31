@@ -6,9 +6,8 @@ use std::ops::Bound;
 
 use worth_authz::{SortDirection, SortKey};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::{
-    lowering::IndexListing, lowering::ListedOrder, lowering::QueryAccess, lowering::QueryBound,
-    lowering::QuerySource, lowering::ValueRange, IndexProbe,
+use worth_query_decl::lowering::{
+    IndexListing, ListedOrder, QueryAccess, QueryBound, QuerySource, RawIndexProbe, ValueRange,
 };
 use worth_relational::{IndexQuery, Selector};
 use worth_value::{KeyRange, RawBytes, Value};
@@ -30,7 +29,7 @@ pub(super) fn selector(
         Some(QueryBound::Keys { field, ranges }) => {
             let around;
             let ranges = match ranges.as_slice() {
-                [(low, _), .., (_, high)] if ranges.len() > core.config.query.routed_points => {
+                [(low, _), .., (_, high)] if ranges.len() > core.query_policy().routed_points => {
                     around = [(low.clone(), high.clone())];
                     &around[..]
                 }
@@ -105,8 +104,8 @@ impl RowSource {
                 window,
             } => {
                 let probe = match partition {
-                    Some(key) => IndexProbe::OverlapsIn(key.clone(), window.clone()),
-                    None => IndexProbe::Overlaps(window.clone()),
+                    Some(key) => RawIndexProbe::OverlapsIn(key.clone(), window.clone()),
+                    None => RawIndexProbe::Overlaps(window.clone()),
                 };
                 let lowered = core.lowered.index(index)?;
                 Self::Spatial {

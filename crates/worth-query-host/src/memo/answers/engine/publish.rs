@@ -12,11 +12,11 @@ use worth_relational::{DirectDisclosure, ReadView, ReadingKey};
 
 use super::{lock, Book, Descent, Ended, Engine, Frame, Identity, Mode, Request, Settled};
 use crate::home::Pinned;
-use crate::kernel::{child_cutoff, covers_answer, retain_answer, Retention};
-use crate::memo::{Answer, Answers, Cached, Leader, Recording, Reservation};
 use crate::read::answers::persisted::{Saves, Slot};
 use crate::read::answers::stats;
 use crate::Error;
+use worth_query_runtime::{child_cutoff, covers_answer, retain_answer, Retention};
+use worth_query_runtime::{Answer, Answers, Cached, Leader, Recording, Reservation};
 
 /// What a question leaves its asker to release and to count, whether or not
 /// it was answered.
@@ -27,7 +27,7 @@ pub(in crate::read::answers) struct Left {
     /// Views relying on what recalled answers rest on.
     relied: Vec<Arc<ReadView>>,
     hits: Vec<Hit>,
-    pub(super) pending: Vec<crate::memo::Completion>,
+    pub(super) pending: Vec<worth_query_runtime::Completion>,
 }
 
 struct Hit {
@@ -206,14 +206,14 @@ impl Engine<'_> {
         ) && self.disclosure.current(pinned)?;
         let covered = match retain_answer(step, basis) {
             Retention::Discard => {
-                return Err(stop.map_or(Error::ReleaseUnavailable.into(), Ended::from));
+                return Err(stop.map_or(Error::release_unavailable().into(), Ended::from));
             }
             Retention::Local => false,
             Retention::Covered => true,
         };
         left.rely(
             &cached,
-            finding.view.ok_or(Error::ReleaseUnavailable)?,
+            finding.view.ok_or(Error::release_unavailable())?,
             finding.ran,
         )?;
         if let Some(from) = finding.from {
@@ -309,7 +309,7 @@ impl Engine<'_> {
         let pinned = self.pinned;
         work.require_running()?;
         if pinned.is_attempt() && self.moved()? {
-            return Err(Error::ReleaseUnavailable);
+            return Err(Error::release_unavailable());
         }
         left.release(pinned)?;
         let staged = std::mem::take(&mut lock(&self.book).staged);

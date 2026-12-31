@@ -6,9 +6,9 @@
 //! checkpoint and a cold reopen, and nothing of it is reclaimable.
 
 use worth_query_decl::{EntityRef, InlineBytes};
-use worth_query_host::{
-    PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, ReclaimReport, SnapshotRead, MAIN,
-};
+use worth_query_host::{PinnedSnapshot, SnapshotRead, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{ReclaimLimits, ReclaimReport};
 
 use super::bounds::logged;
 use super::program::{
@@ -60,7 +60,9 @@ fn holds(pin: &PinnedSnapshot<Parts>, rows: &[(AssemblyPart, Vec<Vec<u8>>)], ids
 
 fn reclaim(home: &worth_query_host::Home<Parts>) -> ReclaimReport {
     let limits = ReclaimLimits::UNBOUNDED;
-    home.reclaim_within_budget(limits).unwrap()
+    worth_query_ops::OpsHome::new(home)
+        .reclaim_within_budget(limits)
+        .unwrap()
 }
 
 #[test]
@@ -93,12 +95,18 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 
     // The commit is one step: undone, none of it is left; redone, all.
-    session.undo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .undo(&session.branch_head().unwrap())
+        .unwrap();
     let undone = session.pin().unwrap();
     assert_eq!(undone.commit(), head);
     assert!(!holds(&undone, &rows, &ids));
     drop(undone);
-    session.redo(&session.branch_head().unwrap()).unwrap();
+    session
+        .history()
+        .redo(&session.branch_head().unwrap())
+        .unwrap();
     assert!(holds(&session.pin().unwrap(), &rows, &ids));
 
     // Main moves meanwhile, so the merge is three-way.
@@ -109,7 +117,7 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     };
     let sibling = edit(&session, |d| d.insert(bracket.clone())).unwrap();
     branches.merge_branch(line, None, None).unwrap();
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     drop(session);
     home.close().unwrap();
     drop(home);
@@ -118,6 +126,6 @@ fn a_300_part_assembly_lands_in_one_commit_and_survives_merge_checkpoint_and_reo
     let pin = home.session(engineer).unwrap().pin().unwrap();
     assert!(holds(&pin, &rows, &ids), "read back cold");
     assert_eq!(pin.row(sibling).unwrap(), bracket);
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     assert_eq!(reclaim(&home), ReclaimReport::default());
 }

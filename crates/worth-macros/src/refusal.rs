@@ -96,6 +96,6 @@ pub(crate) fn derive(mut input: DeriveInput) -> Result<TokenStream> {
                 match self { #arms }
             }
         }
-        impl ::worth_query_decl::ProducerRefusal for #name {}
+        impl ::worth_query_decl::lowering::ProducerRefusal for #name {}
     })
 }

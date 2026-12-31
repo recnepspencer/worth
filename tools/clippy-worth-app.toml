@@ -9,6 +9,11 @@
 # rustc itself and need no entry here.
 disallowed-methods = [
   { path = "worth_id::ScopeKey::__from_raw_storage", reason = "raw scope keys are reserved for platform storage" },
+  { path = "worth_id::EntityId::new", reason = "entity ids are minted by the host or computed via EntityRef::keyed" },
+  { path = "worth_id::EntityId::from_le_bytes", reason = "raw entity id byte decoding bypasses typed EntityRef<T> table admission" },
+  { path = "worth_id::EntityId::to_le_bytes", reason = "raw entity id byte extraction exposes internal table/slot/generation layout" },
+  { path = "worth_value::PersistentNameId::to_bytes", reason = "persistent names stay opaque NamedRef<S> values inside the home" },
+  { path = "worth_value::PersistentNameId::from_bytes", reason = "persistent names are minted by the spine, never forged from raw bytes" },
   { path = "std::thread::spawn", reason = "run parallel work under a ManagedComputeJob" },
   { path = "std::thread::Builder::spawn", reason = "run parallel work under a ManagedComputeJob" },
 ]

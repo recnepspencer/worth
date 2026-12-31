@@ -4,8 +4,10 @@
 //! row leaving by its position), and a query's pages walked by cursor to
 //! the last.
 
-use worth_query_decl::{Declares, Query, WorthQuery};
-use worth_query_host::{DisclosedEntity, Frame, PageFrame, PinnedSnapshot, RowDelta, SnapshotRead};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
+use worth_query_host::{
+    DisclosedEntity, Frame, PinnedSnapshot, QueryOptions, QueryPage, RowDelta, SnapshotRead,
+};
 
 use super::lens::e;
 
@@ -26,7 +28,7 @@ pub fn fields<E>(row: &DisclosedEntity<E>) -> String {
 /// Brings `rows`, what the frames before built, to `frame`: its kind, and
 /// what it told.
 pub fn apply<E>(
-    frame: PageFrame<E>,
+    frame: Frame<QueryPage<E>, Vec<RowDelta<E>>>,
     rows: &mut Vec<DisclosedEntity<E>>,
 ) -> (&'static str, Vec<String>) {
     match frame {
@@ -75,6 +77,8 @@ pub fn walk<P: Declares<Query, Q>, Q: WorthQuery>(
         if pages.len() == WALK {
             return Err(format!("paging: {WALK} pages and the cursor goes on"));
         }
-        page = pin.query_after(query(), &next).map_err(e)?;
+        page = pin
+            .query_with(query(), QueryOptions::After(&next))
+            .map_err(e)?;
     }
 }

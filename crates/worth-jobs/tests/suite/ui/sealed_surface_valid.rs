@@ -5,8 +5,12 @@ use worth_jobs::{
     AdmissionMode, Error, FamilyLimits, JobBlob, JobDispatch, JobHost, JobId,
     JobLimits, JobOptions, JobRun, JobStatus, Parts, PluginSession, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthEntity, PurposeId};
-use worth_query_host::{Confined, Draft, PinnedSnapshot, Session};
+use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
+use worth_query_decl::{
+    worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
+    WorthAction, WorthBinaryValue, WorthEntity,
+};
+use worth_query_host::{Confined, Draft, PinnedSnapshot, Session, SnapshotRead};
 
 /// Asks every question of an artifact.
 #[derive(WorthAction)]
@@ -26,11 +30,10 @@ worth_program! {
     pub struct Desk;
     name: "ui.desk",
     version: 1,
-    entities: [Artifact, Answer, Page, Count, Approval],
-    records: [JobRun],
-    actions: [Ask, Attach],
-    recipes: [Brief],
-    effects: [JobDispatch<Render>, JobDispatch<Tally>],
+
+
+
+    declare: [Artifact, Answer, Page, Count, Approval, Ask, Attach, JobRun, JobDispatch<Render>, JobDispatch<Tally>, Brief],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -53,7 +56,7 @@ pub struct Artifact {
 pub struct Brief;
 
 impl Brief {
-    fn evaluate(reads: &Confined<'_, Desk, Self>, artifact: &EntityRef<Artifact>) -> Result<Pages,worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>> {
+    fn evaluate(reads: &Confined<'_, Desk, Self>, artifact: &EntityRef<Artifact>) -> Result<Pages,worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>> {
         let artifact = *artifact;
         let pages = reads.field(artifact, Artifact::PAGES)?.present();
         Ok(Pages {

@@ -159,13 +159,14 @@ impl Error {
     /// Whether a home refusal says the question or an authority behind the
     /// job no longer stands, rather than that the home could not decide.
     pub(crate) fn withdrawn(&self) -> bool {
-        use worth_query_host::Error as Host;
+        use worth_query_ops::OpsErrorExt;
         let Self::Home(error) = self else {
             return false;
         };
         error.closed_effect().is_some()
             || error.kind() == worth_query_host::RefusalKind::Authz
-            || matches!(error, Host::AnswerClosed(_) | Host::NotFound(_))
+            || error.code() == "HOST_ANSWER_CLOSED"
+            || error.not_found().is_some()
     }
 
     /// Why a question could not be handed to the agent it was sent to. The
@@ -182,15 +183,16 @@ impl Error {
     /// Neither loss of authority nor retirement identifies the cause to
     /// the worker. Preserve execution stops and unrelated storage failures.
     pub(crate) fn worker_refusal(self) -> Self {
-        use worth_query_host::Error as Host;
         if self.withdrawn() {
             return Self::JobEnded;
         }
-        if matches!(self, Self::Home(Host::LeaseChanged)) {
-            return Self::LeaseExpired;
-        }
-        if matches!(self, Self::Home(Host::AnswerRefused(_))) {
-            return Self::AnswerRefused;
+        if let Self::Home(error) = &self {
+            if error.code() == "REL_LEASE_CHANGED" {
+                return Self::LeaseExpired;
+            }
+            if error.code() == "HOST_ANSWER_REFUSED" {
+                return Self::AnswerRefused;
+            }
         }
         self
     }
@@ -207,9 +209,7 @@ impl From<Error> for worth_query_host::Error {
         if let Error::Home(host) = error {
             return host;
         }
-        Self::EffectHandler {
-            reason: error.to_string().into(),
-        }
+        Self::effect_handler(error.to_string())
     }
 }
 

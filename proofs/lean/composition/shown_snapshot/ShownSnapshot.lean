@@ -3,7 +3,7 @@ reviewed_before_head models Tx::decide_key (crates/worth-relational/src/keyed.rs
 and decide_write (crates/worth-relational/src/kernel/idempotency.rs). After authorization
 and retention checks, a receipt binds the reviewed request and survives movement.
 The head-first mutant loses the acknowledgement. reviewedVector is replayed
-through Session::act_reviewed in the Rust witnesses below.
+through Session::act (with Run::reviewed) in the Rust witnesses below.
 Receipt persistence, digest construction and concurrent sealing are outside this model.
 System guarantees: quiet_display_preserves_answers, unwoken_commit_leaves_producer,
 current_is_complete. A display with an accepted baseline polls after zero or
@@ -50,15 +50,15 @@ open's latest reading. WAL recovery supplies floor. Clock hardware, logging,
 and selection criteria are outside this model. The deadline vector exercises
 equality, hidden cells, late publication and rollback mutants.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/reviewed_basis/retries.rs::a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase
-  crates/worth-query-host/tests/suite/valid_until/deadlines.rs::deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery
+  crates/worth-query-open/tests/suite/reviewed_basis/retries.rs::a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase
+  crates/worth-query-open/tests/suite/valid_until/deadlines.rs::deadline_trace_matches_disclosure_and_both_seal_samples_even_after_recovery
   crates/worth-home/tests/suite/quint_traces/authority_expiry.rs::a_request_lands_only_on_a_right_in_force_when_it_is_published
-  crates/worth-query-host/tests/suite/live_frames.rs::supplier_accepts_the_same_frame_across_a_hidden_commit
-  crates/worth-query-host/tests/suite/live_frames.rs::row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings
-  crates/worth-query-host/tests/suite/live_frames.rs::edge_only_commit_changes_the_neighbor_producer
-  crates/worth-query-host/tests/suite/live_presence_wakes.rs::empty_query_and_coverage_producer_gain_the_first_match
-  crates/worth-query-host/tests/suite/typed_splits/confined.rs::live_frames_name_birth_wakes_a_cached_absence
-  crates/worth-query-host/tests/suite/display_question.rs::edit_while_screening
+  crates/worth-query-open/tests/suite/live_frames.rs::supplier_accepts_the_same_frame_across_a_hidden_commit
+  crates/worth-query-open/tests/suite/live_frames.rs::row_schedule_follows_the_accepted_pin_across_skips_and_failed_siblings
+  crates/worth-query-open/tests/suite/live_frames.rs::edge_only_commit_changes_the_neighbor_producer
+  crates/worth-query-open/tests/suite/live_presence_wakes.rs::empty_query_and_coverage_producer_gain_the_first_match
+  crates/worth-query-open/tests/suite/typed_splits/confined.rs::live_frames_name_birth_wakes_a_cached_absence
+  crates/worth-query-open/tests/suite/display_question.rs::edit_while_screening
 -/
 import LiveFootprint
 import StoppedAttempt

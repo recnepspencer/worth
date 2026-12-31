@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthAction, WorthEntity};
+use worth_query_decl::lowering::{WorthAction, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "acme.reading")]

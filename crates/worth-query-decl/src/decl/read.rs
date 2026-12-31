@@ -11,7 +11,7 @@ use crate::{
 pub struct ProducerRef(fn() -> &'static str);
 
 impl ProducerRef {
-    pub const fn of<W: crate::WorthProducer>() -> Self {
+    pub const fn of<W: crate::decl::WorthProducer>() -> Self {
         Self(|| W::PRODUCER.name())
     }
 

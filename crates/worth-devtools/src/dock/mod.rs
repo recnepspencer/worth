@@ -11,10 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{EntityId, PurposeId, Timestamp};
-use worth_query_host::{
-    BranchId, ChangeKind, Changes, CommitId, DeliveryCursor, Frame, Home, InspectionRevision,
-    RowChange, Session, SharedWindow,
-};
+use worth_query_host::{BranchId, ChangeKind, CommitId, Frame, Home, RowChange, Session};
+use worth_query_ops::{Changes, InspectionRevision, OpsHome, OpsSessionExt};
+use worth_signal::{DeliveryCursor, SharedWindow};
 
 pub use model::{BranchView, CommitView, DockModel, HealthView, InspectorView, LineView};
 
@@ -120,18 +119,15 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
         let result = self.refresh_view(session);
         if let Err(error) = &result {
             self.clear();
-            use worth_query_host::Error as Host;
             if let Error::Host(host) = error {
                 if host.is_fatal()
-                    || matches!(
-                        **host,
-                        Host::Authz(_) | Host::ForeignView | Host::LiveClosed
-                    )
+                    || matches!(host.code(), "HOST_FOREIGN_VIEW" | "HOST_LIVE_CLOSED")
+                    || host.spec().kind == worth_query_host::RefusalKind::Authz
                 {
                     self.detach();
                 } else {
                     self.invalidate();
-                    if matches!(**host, Host::SnapshotStale { .. }) {
+                    if host.code() == "HOST_SNAPSHOT_STALE" {
                         // The reload flag owns the retry. Rearm before notifying
                         // so the next visible commit can also wake the UI.
                         let wake = self.input.publish(());
@@ -173,9 +169,9 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
         {
             return Ok(false);
         }
-        let basis = self.home.inspection_revision(session)?;
+        let basis = OpsHome::new(&self.home).inspection_revision(session)?;
         if basis.branch != viewer.1 {
-            return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
+            return Err(worth_query_host::Error::snapshot_stale(basis.head).into());
         }
         if self
             .revision
@@ -188,7 +184,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
         self.read(session, viewer, &basis)?;
         // A grant can lapse or a different branch can be selected during
         // the journal walk. Never leave the previous model visible on refusal.
-        let current = self.home.inspection_revision(session)?;
+        let current = OpsHome::new(&self.home).inspection_revision(session)?;
         if !current.same_authority(&basis)
             || self
                 .moves
@@ -198,7 +194,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 .map_err(|_| Error::Poisoned)?
                 .unwrap_or(false)
         {
-            return Err(worth_query_host::Error::SnapshotStale { commit: basis.head }.into());
+            return Err(worth_query_host::Error::snapshot_stale(basis.head).into());
         }
         self.revision = Some(basis);
         self.model.generation += 1;
@@ -322,7 +318,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 current: *id == branch,
             })
             .collect();
-        let lines = (session.lines()?.iter())
+        let lines = (session.history().lines()?.iter())
             .map(|line| LineView {
                 name: None,
                 line: line.line(),
@@ -330,7 +326,7 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
                 commit: line.forked_at(),
             })
             .collect();
-        let bookmarks = (session.bookmarks()?.iter())
+        let bookmarks = (session.history().bookmarks()?.iter())
             .map(|mark| LineView {
                 name: Some(mark.name().to_owned()),
                 line: mark.origin(),
@@ -350,11 +346,12 @@ impl<P: worth_query_decl::WorthProgram> DevToolsDock<P> {
             rows: self.rows.values().cloned().collect(),
             transactions: self.tap.disclosed(session)?,
         });
+        let ops = OpsHome::new(&self.home);
         self.model.health = Some(HealthView {
-            census: self.home.census()?,
-            cache: self.home.cache_stats(),
-            budget: self.home.storage_budget(),
-            media: self.home.media_counters(),
+            census: ops.census()?,
+            cache: ops.cache_stats(),
+            budget: ops.storage_budget(),
+            media: ops.media_counters(),
             tap_missed: self.tap.missed()?,
         });
         Ok(())

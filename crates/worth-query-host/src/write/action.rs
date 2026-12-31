@@ -12,7 +12,8 @@ use worth_authz::{
 };
 use worth_home::ReleaseFence;
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, EffectPosture, WorthAction};
+use worth_query_decl::lowering::WorthAction;
+use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 
@@ -58,9 +59,11 @@ impl<'a> ActionRun<'a> {
             .into());
         }
         if sends_effects(&decl) && core.speculative(branch)? {
-            return Err(Error::SpeculativeEffect {
-                action: decl.name(),
-            });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::SpeculativeEffect {
+                    action: decl.name(),
+                },
+            ));
         }
         // An ordinary fresh action takes its release evidence from its
         // transaction. Committing alone does not require branch entry.
@@ -126,7 +129,9 @@ impl<'a> ActionRun<'a> {
                             case.check_challenge(answered, || core.refresh_case(&view, case, None))
                         })?;
                     }
-                    return Err(Error::StepUpRequired(subject));
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::StepUpRequired(subject),
+                    ));
                 }
                 admission
             }
@@ -159,7 +164,7 @@ impl<'a> ActionRun<'a> {
             }
             // Nothing to judge by releases nothing, whatever was answered.
             (true, _) => match compute() {
-                Ok(_) | Err(_) => Err(Error::ReleaseUnavailable.into()),
+                Ok(_) | Err(_) => Err(Error::release_unavailable().into()),
             },
             (false, Err(refused)) => match compute() {
                 Ok(_) | Err(_) => Err(refused.into()),
@@ -214,7 +219,9 @@ impl<'a> ActionRun<'a> {
                         e,
                         worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
                     ) {
-                        Error::StepUpRequired(self.subject)
+                        worth_query_runtime::error_from_inner(
+                            worth_query_runtime::ErrorInner::StepUpRequired(self.subject),
+                        )
                     } else {
                         e.into()
                     }
@@ -243,7 +250,9 @@ impl<'a> ActionRun<'a> {
             Ok(_) => Ok(()),
             Err(worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused {
                 ..
-            })) => Err(Error::StepUpRequired(self.subject)),
+            })) => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::StepUpRequired(self.subject),
+            )),
             Err(other) => Err(other.into()),
         }
     }
@@ -269,7 +278,7 @@ impl<'a> ActionRun<'a> {
 
 /// Whether action `decl` may send external effects.
 pub(crate) fn sends_effects(decl: &ActionDecl) -> bool {
-    decl.effect() == EffectPosture::ExternalEffect
+    decl.is_external()
 }
 
 /// Backstop for handwritten `Writes` and `WritesField` implementations. A whole row covers every
@@ -281,10 +290,12 @@ pub(super) fn confine(decl: &ActionDecl, log: &WriteLog) -> Result<(), Error> {
             ActionWrite::Field(field) => field.row() == row && Some(field.index()) == slot,
         });
         if !permitted {
-            return Err(Error::UndeclaredWrite {
-                action: decl.name(),
-                wrote: row,
-            });
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::UndeclaredWrite {
+                    action: decl.name(),
+                    wrote: row,
+                },
+            ));
         }
     }
     Ok(())

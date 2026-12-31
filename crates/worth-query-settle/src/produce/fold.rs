@@ -2,9 +2,9 @@
 //! request this calculation, nor inspect the tracked operands behind it.
 use super::{ProducedOutput, SettlementBindings};
 use crate::{schema::aspect_id, Error};
+use worth_query_decl::lowering::{WorthEntity, WorthFold};
 use worth_query_decl::{
-    lowering::decode_atomic, lowering::encode_atomic, lowering::FoldSubject,
-    lowering::ReleasedFold, WorthEntity, WorthFold,
+    lowering::decode_atomic, lowering::encode_atomic, lowering::FoldSubject, lowering::ReleasedFold,
 };
 use worth_relational::{AspectDecl, DerivedDecl, FoldLine, FoldNode};
 

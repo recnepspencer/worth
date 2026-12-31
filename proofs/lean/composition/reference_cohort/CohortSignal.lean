@@ -7,7 +7,7 @@ replays immutable writes. The independent oracle enumerates surviving roles.
 Mutants skip clean roles or admit a mismatching image. Physical pages, IO
 failure, and callback determinism are environment assumptions.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
+  crates/worth-query-open/tests/suite/stock_ledger.rs::cannot_withdraw_a_posted_lot
 -/
 import ReferenceCohort
 open ReferenceCohort

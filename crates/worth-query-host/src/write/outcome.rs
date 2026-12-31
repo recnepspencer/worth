@@ -55,22 +55,28 @@ impl<R> Acted<R> {
     }
 
     /// The write's answer and commit when this call ran it. An outcome
-    /// left to recovery returns [`worth_relational::Error::OutcomeUnknown`].
-    /// A keyed outcome that ran nothing returns [`Error::NotExecuted`].
+    /// left to recovery returns `worth_relational::Error::OutcomeUnknown`.
+    /// A keyed outcome that ran nothing returns `Error::not_executed()`.
     pub fn executed(self) -> Result<(R, Committed), Error> {
         match self {
             Self::Executed(answer, committed) => Ok((answer, committed)),
-            Self::Withheld => Err(Error::ReleaseUnavailable),
+            Self::Withheld => Err(Error::release_unavailable()),
             Self::Indeterminate(error) => Err(error),
-            Self::Replayed { .. } => Err(Error::NotExecuted {
-                outcome: "replayed",
-            }),
-            Self::InFlight => Err(Error::NotExecuted {
-                outcome: "in flight",
-            }),
-            Self::Conflict => Err(Error::NotExecuted {
-                outcome: "conflict",
-            }),
+            Self::Replayed { .. } => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::NotExecuted {
+                    outcome: "replayed",
+                },
+            )),
+            Self::InFlight => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::NotExecuted {
+                    outcome: "in flight",
+                },
+            )),
+            Self::Conflict => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::NotExecuted {
+                    outcome: "conflict",
+                },
+            )),
         }
     }
 }

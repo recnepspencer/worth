@@ -14,9 +14,9 @@ pub struct PreviewSnapshot<'a, P> {
 impl<'a, P> PreviewSnapshot<'a, P> {
     /// Borrow the same unpublished head for the inspection alone.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> PreviewSnapshot<'a, M>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> PreviewSnapshot<'a, M>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         PreviewSnapshot {
             settled: self.settled,

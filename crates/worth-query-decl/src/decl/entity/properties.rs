@@ -75,6 +75,36 @@ impl EntityDecl {
         Self { indexes, ..self }
     }
 
+    /// Inline foreign-key relations declared on the entity's own fields.
+    pub const fn inline_relations(
+        self,
+        inline_relations: &'static [crate::decl::RelationDecl],
+    ) -> Self {
+        Self {
+            inline_relations,
+            ..self
+        }
+    }
+
+    pub const fn inline_relation_decls(&self) -> &'static [crate::decl::RelationDecl] {
+        self.inline_relations
+    }
+
+    /// Inline topological ranks declared on the entity's own rank field.
+    pub const fn topological_ranks(
+        self,
+        topological_ranks: &'static [crate::decl::TopologicalRank],
+    ) -> Self {
+        Self {
+            topological_ranks,
+            ..self
+        }
+    }
+
+    pub const fn topological_rank_decls(&self) -> &'static [crate::decl::TopologicalRank] {
+        self.topological_ranks
+    }
+
     /// Owned by rows of `parent` (in `table`), keyed by the field at `key`
     /// if any.
     pub const fn owned_by(self, parent: &'static str, table: TableId, key: Option<u16>) -> Self {

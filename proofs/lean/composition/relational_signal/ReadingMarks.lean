@@ -8,7 +8,7 @@ crates/worth-relational/src/readings/recorded.rs RecordedRead::route and the hos
 Unmodeled Rust paths: physical tree layout, auth decisions and durable decoding.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/footprint_memo/frontier.rs::a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin
+  crates/worth-query-open/tests/suite/footprint_memo/frontier.rs::a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin
   crates/worth-relational/tests/suite/readings.rs::each_disclosed_read_keeps_distinct_observations_and_merges_repeats
   crates/worth-signal/tests/suite/composition_vectors.rs::the_graph_reports_each_crossing_even_while_the_reading_is_dirty
 -/

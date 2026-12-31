@@ -11,11 +11,19 @@
 //! ended at its next status question. The answer row the commit writes is
 //! judged there too, at the head it lands on. A staged job lands in two commits,
 //! as [`crate::job_quarantine`] tells.
+mod support;
+pub use support::JobAdmission;
+pub(crate) use support::{answer, Fence};
+use support::{denies_entry, output_digest, Gate};
+
 use crate::record::{RunControl, RunState};
-use worth_query_decl::{
-    Declares, Derivation, Effect, Entity, EntityRef, PurposeId, WorthAction, Writes,
+use worth_query_decl::lowering::{Declares, Effect, Entity, WorthAction, Writes};
+use worth_query_decl::{EntityRef, PurposeId};
+use worth_query_host::{BranchId, Draft, Stamp};
+use worth_query_ops::{
+    EffectPayload, OpsDraftExt, OpsGovernanceTxExt, OpsHome, OpsSessionExt, PlatformRecordGrant,
+    Supplying,
 };
-use worth_query_host::{BranchId, Domain, Draft, EffectPayload, RefusalKind, Stamp, Supplying};
 
 use worth_value::RawBytes;
 
@@ -28,40 +36,6 @@ use crate::{
     Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobProgram, JobRun, ValueOf,
     WorthJob,
 };
-
-/// A result that landed.
-// v2-guard: plain-data
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct JobAdmission {
-    pub job: JobId,
-    pub origin: BranchId,
-    pub attempt: u64,
-    /// The admission commit's stamp; `None` when this call found the same
-    /// attempt's same result already landed and landed nothing new.
-    pub stamp: Option<Stamp>,
-    /// The intake branch a staged result landed on; `None` on the origin.
-    pub intake: Option<BranchId>,
-}
-
-/// What the checks before an admission found.
-enum Gate {
-    /// The attempt may land its result on the job's authority.
-    Open(Attempt, JobAuthority),
-    /// The attempt's same result already landed, on the origin or an intake.
-    Landed(Attempt, Option<BranchId>),
-}
-
-/// What one admission commit is fenced on.
-pub(crate) struct Fence<'a, J: WorthJob> {
-    pub token: &'a JobLeaseToken,
-    pub attempt: &'a Attempt,
-    pub authority: JobAuthority,
-    /// The result's digest.
-    pub digest: [u8; 32],
-    /// The question the effect ledger dispatched.
-    pub message: &'a JobDispatch<J>,
-    pub row: EntityRef<J::Answer>,
-}
 
 impl<P: JobProgram> JobHost<P> {
     /// Supplies `value` as the answer the attempt `token` leased was asked
@@ -154,7 +128,7 @@ impl<P: JobProgram> JobHost<P> {
                 return Ok(answer(&token, &attempt, None, intake));
             }
         };
-        let effect = self.home().effect(token.effect())?;
+        let effect = OpsHome::new(self.home()).effect(token.effect())?;
         let (EffectPayload::Inline(bytes) | EffectPayload::WithInputs(bytes, _)) =
             &effect.intent().payload
         else {
@@ -221,7 +195,7 @@ impl<J: WorthJob> Fence<'_, J> {
         &self,
         d: &mut Draft<'_, P, S>,
         run: &JobRun,
-        grant: &worth_query_host::PlatformRecordGrant<P>,
+        grant: &PlatformRecordGrant<P>,
         write: &mut impl FnMut(
             &mut Draft<'_, P, S>,
             Supplying<J::Answer>,
@@ -257,10 +231,10 @@ impl<J: WorthJob> Fence<'_, J> {
 pub(crate) fn opened<P: JobProgram, S: WorthAction, J: WorthJob>(
     d: &mut Draft<'_, P, S>,
     fence: &Fence<'_, J>,
-    grant: &worth_query_host::PlatformRecordGrant<P>,
+    grant: &PlatformRecordGrant<P>,
 ) -> Result<Option<JobRun>, Error> {
     let (token, attempt) = (fence.token, fence.attempt);
-    d.require_before(attempt.expires_at)?;
+    d.require(worth_query_host::Precondition::Before(attempt.expires_at))?;
     let key = token.job().key()?;
     let run = d
         .platform_record::<JobRun>(grant, &key)?
@@ -274,40 +248,14 @@ pub(crate) fn opened<P: JobProgram, S: WorthAction, J: WorthJob>(
     d.require_effect_question(question, row)?;
     token.require_generation(d.require_current_effect(token.effect(), run.origin())?)?;
     if let JobAuthority::Delegated { grant, target, .. } = fence.authority {
-        d.require_grant_stands(token.agent(), target, grant, Some(token.purpose()))?;
+        d.require(worth_query_host::Precondition::GrantStands {
+            subject: token.agent(),
+            target,
+            grant,
+            purpose: Some(token.purpose()),
+        })?;
     }
     Ok(Some(run))
-}
-
-/// Whether `error` says the caller may not enter a branch, or that it is
-/// gone, rather than that the home could not tell.
-fn denies_entry(error: &worth_query_host::Error) -> bool {
-    matches!(error.kind(), RefusalKind::Authz | RefusalKind::NotFound)
-}
-
-fn output_digest(encoded: &[u8], limit: usize) -> Result<[u8; 32], Error> {
-    if encoded.len() > limit {
-        return Err(Error::BodyTooLarge);
-    }
-    Ok(Derivation::new(Domain::Effect)
-        .fixed(b"worth.jobs.result\0")
-        .fixed(encoded)
-        .finish())
-}
-
-pub(crate) fn answer(
-    token: &JobLeaseToken,
-    attempt: &Attempt,
-    stamp: Option<Stamp>,
-    intake: Option<BranchId>,
-) -> JobAdmission {
-    JobAdmission {
-        job: token.job(),
-        origin: token.origin(),
-        attempt: attempt.generation,
-        stamp,
-        intake,
-    }
 }
 
 impl<P: JobProgram> Inner<P> {
@@ -350,7 +298,7 @@ impl<P: JobProgram> Inner<P> {
                 Err(error) if denies_entry(&error) => false,
                 Err(fault) => return Err(fault.into()),
             };
-            if !worth_query_host::job_access(true, entered, None) {
+            if !worth_query_ops::job_access(true, entered, None) {
                 return Err(Error::JobEnded);
             }
             return Ok(Gate::Landed(attempt, run.intake()));
@@ -359,7 +307,7 @@ impl<P: JobProgram> Inner<P> {
         if run.effect() != token.effect() {
             return Err(Error::LeaseRefused);
         }
-        let effect = self.home.effect(token.effect())?;
+        let effect = OpsHome::new(&self.home).effect(token.effect())?;
         if effect.origin() != token.origin() {
             return Err(Error::LeaseRefused);
         }
@@ -402,9 +350,10 @@ impl<P: JobProgram> Inner<P> {
     /// Reports the job's dispatch effect confirmed immediately after the
     /// completion commit; probes remain the crash-recovery path.
     pub(crate) fn confirm_effect(&self, effect_id: u64) {
-        if let Ok(record) = self.home.effect(effect_id) {
+        let ops = OpsHome::new(&self.home);
+        if let Ok(record) = ops.effect(effect_id) {
             let key = record.intent().key(self.home.home_id());
-            drop(self.home.confirm_effect(effect_id, &key));
+            drop(ops.confirm_effect(effect_id, &key));
         }
     }
 
@@ -412,8 +361,10 @@ impl<P: JobProgram> Inner<P> {
     /// wrong or its question or authority no longer stands. A stop or a
     /// storage fault decides neither, so the attempt may try again.
     fn refused<R>(&self, job: JobId, attempt: &Attempt, refused: Error) -> Result<R, Error> {
-        if let Error::Home(worth_query_host::Error::AnswerRefused(refusal)) = &refused {
-            self.refuse(job, attempt, Some(refusal.as_bytes()))?;
+        if let Error::Home(host) = &refused
+            && let Some(refusal) = host.answer_refusal_bytes()
+        {
+            self.refuse(job, attempt, Some(refusal))?;
         } else if refused.withdrawn() {
             self.refuse(job, attempt, None)?;
         }

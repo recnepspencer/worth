@@ -5,7 +5,7 @@ use super::plugin_world::{
     checked, config, key, spec, Mart, SyncOrder, Test, World, ERP, HOME, SHIPPING,
 };
 use worth_jobs::{Error, PluginHost, PluginManifest, PluginSection, PluginState, SectionSchema};
-use worth_query_host::{Home, RamDisk, RamMedia};
+use worth_query_open::{RamDisk, RamMedia};
 use worth_sso::HybridSigningKey;
 
 const LANE: u64 = 0x4552_5001;
@@ -166,7 +166,7 @@ fn cold_discovery_crosses_audit_pages_and_returns_each_current_installation_once
     let w = World::new()?;
     let disk = RamDisk::new();
     let open = || {
-        checked(Home::<Mart>::builder(
+        checked(worth_query_open::HomeBuilder::<Mart>::new(
             RamMedia::new(&disk),
             config(HOME, &w.clock),
         ))
@@ -227,7 +227,7 @@ fn cold_history_pins_the_publisher_version_and_single_use_suspension() -> Test {
     let w = World::new()?;
     let disk = RamDisk::new();
     let open = || {
-        checked(Home::<Mart>::builder(
+        checked(worth_query_open::HomeBuilder::<Mart>::new(
             RamMedia::new(&disk),
             config(HOME, &w.clock),
         ))

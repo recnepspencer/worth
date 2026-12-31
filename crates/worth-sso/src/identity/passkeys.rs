@@ -19,6 +19,7 @@ use aws_lc_rs::{
 };
 use worth_query_decl::{InlineBytes, Timestamp};
 use worth_query_host::Draft;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// What a ceremony's challenge was drawn for.
 pub(crate) const REGISTER: u8 = 0;
@@ -33,7 +34,7 @@ pub(crate) fn random<const N: usize>() -> Result<[u8; N], Error> {
     Ok(out)
 }
 
-fn credential_key(id: &[u8]) -> Result<[worth_query_decl::Value; 1], worth_query_host::Error> {
+fn credential_key(id: &[u8]) -> Result<InlineBytes<32>, worth_query_host::Error> {
     key(digest(&SHA256, id).as_ref())
 }
 

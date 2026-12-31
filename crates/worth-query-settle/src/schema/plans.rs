@@ -2,7 +2,7 @@
 use super::{IndexPlan, LoweredIndex, Predicate};
 use crate::Error;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{lowering::RankOrder, IndexProbe};
+use worth_query_decl::lowering::{RankOrder, RawIndexProbe};
 use worth_value::{decode_admitted, DecodeBudget};
 
 impl LoweredIndex {
@@ -12,7 +12,7 @@ impl LoweredIndex {
     pub fn derived_input(self) -> bool {
         self.derived_input
     }
-    pub fn predicate(self, name: &'static str, probe: &IndexProbe) -> Result<Predicate, Error> {
+    pub fn predicate(self, name: &'static str, probe: &RawIndexProbe) -> Result<Predicate, Error> {
         Predicate::new(name, self.plan, probe)
     }
     pub fn spatial(self) -> Option<(SchemaAspectId, usize, Option<usize>, u8)> {
@@ -35,9 +35,9 @@ impl LoweredIndex {
         let probe = match partition {
             Some(_) => {
                 let (key, area) = decode_admitted(bytes, DecodeBudget::STORED)?;
-                IndexProbe::OverlapsIn(key, area)
+                RawIndexProbe::OverlapsIn(key, area)
             }
-            None => IndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?),
+            None => RawIndexProbe::Overlaps(decode_admitted(bytes, DecodeBudget::STORED)?),
         };
         self.predicate(name, &probe)
     }

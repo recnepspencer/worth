@@ -1,90 +1,55 @@
-//! The common disclosed reads. A sealed borrow prevents a generic reader
-//! from extracting a cloneable pin out of a borrowed preview.
-use worth_id::{EntityId, ScopeKey, Stamp};
-use worth_query_decl::{
-    lowering::{AllOpen, BlobSlot, ClassChild, EndRef, SplitsWith},
-    CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, FormulaField,
-    GroupRef, Index, IndexProbe, Naming, PairProducer, Producer, Query, Record, Reduced, Reduction,
-    Relation, SettledProducer, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
-    WorthNameDiscriminator, WorthPairProducer, WorthProjection, WorthQuery, WorthReduction,
-    WorthRelation, WorthRow, WorthSettledRow,
+//! The common disclosed reads shared by `PinnedSnapshot`, `PreviewSnapshot`,
+//! and `Confined`. A sealed borrow prevents a generic reader from extracting
+//! a cloneable pin out of a borrowed preview or confined recipe.
+use std::num::NonZeroUsize;
+
+use worth_id::{EntityId, Stamp};
+use worth_query_decl::lowering::{
+    disclosed_slot, AllOpen, BlobSlot, CheckVerdict, ComponentRef, Declares, Disclosed, Entity,
+    FieldRef, FieldType, Index, Naming, Producer, Query, Record, Reduced, Reduction, ReductionKey,
+    Relation, SettledProducer, SplitsWith, SubjectRef, WorthAspect, WorthCheck, WorthComponents,
+    WorthEntity, WorthIndex, WorthNameDiscriminator, WorthQuery, WorthReduction, WorthRelation,
+    WorthRow,
 };
-use worth_relational::{
-    EdgeDirection, EntityLineage, EntityName, NameSelection, PageRoutes, ResolvedName, WalkLimit,
-};
+use worth_query_decl::{EntityRef, FormulaField};
+use worth_relational::{EdgeDirection, EntityName, NameSelection, ResolvedName};
 use worth_store::BlobReader;
 
 use crate::disclose::DisclosedEntity;
 use crate::query::{Cursor, QueryPage, Ranked, Window};
-use crate::{EdgeChange, Error, RowChange};
+use crate::Error;
 
 mod neighborhood;
 mod source;
-use super::{
-    pairs::{PairsOf, Side},
-    NeighborBatch, PinnedSnapshot, SettledPage, Walk,
-};
+use super::Walk;
 use neighborhood::neighborhood;
 
-/// Disclosed reads common to a published pin and a borrowed settled preview.
-/// A preview cannot be cloned, persisted or used to read live lease state.
+/// Paging and slice options for [`SnapshotRead::query_with`].
+#[derive(Clone, Copy, Debug, Default)]
+pub enum QueryOptions<'a> {
+    /// First page in declared order with the query's default limit.
+    #[default]
+    First,
+    /// Continue after an authenticated cursor with the default limit.
+    After(&'a Cursor),
+    /// A smaller page capped at the query's page size.
+    Page {
+        after: Option<&'a Cursor>,
+        limit: NonZeroUsize,
+    },
+    /// All disclosed matches in query order under one release fence.
+    All,
+}
+
+/// Disclosed reads common to a published pin, a borrowed settled preview,
+/// and a confined recipe.
 // v2-guard: law-trait
 pub trait SnapshotRead<P>: source::Source<P> {
-    /// Look up an owner-relative occurrence. Invisible and absent children coincide.
-    fn get_child<E: ClassChild>(
-        &self,
-        owner: EntityRef<E::Owner>,
-        key: &[u8],
-    ) -> Result<Option<EntityRef<E>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        let id = EntityRef::new(worth_relational::class_child_id(
-            E::ENTITY.table(),
-            owner.id(),
-            key,
-        ))?;
-        Ok(self.exists(id)?.then_some(id))
-    }
-
     fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
-        self.snapshot().inner.name_of(entity)
-    }
-
-    fn lineage_of<E: WorthEntity>(
-        &self,
-        entity: EntityRef<E>,
-    ) -> Result<Option<EntityLineage<EntityRef<E>>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.snapshot().inner.lineage_of::<E>(entity)
-    }
-
-    fn verify_name(&self, bytes: [u8; 32]) -> Result<EntityName, Error> {
-        self.snapshot().inner.verify_name(bytes)
-    }
-
-    fn picked<E: WorthEntity, F: worth_query_decl::lowering::NameField, const I: u16>(
-        &self,
-        row: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Result<super::Picked<<F::Scheme as worth_query_decl::WorthNamingScheme>::Target>, Error>
-    where
-        P: Declares<Entity, E>,
-        <F::Scheme as worth_query_decl::WorthNamingScheme>::Target: WorthEntity,
-    {
-        self.snapshot().inner.picked(row, field)
-    }
-
-    fn broken_references<G: worth_query_decl::WorthReferenceGate, O: WorthEntity>(
-        &self,
-        owner: EntityRef<O>,
-    ) -> Result<Vec<super::BrokenPick>, Error>
-    where
-        P: Declares<Entity, O>,
-    {
-        self.snapshot().inner.broken_references::<G, O>(owner)
+        match self.door() {
+            source::Door::Pin(pin) => pin.name_of(entity),
+            source::Door::Confined(c) => c.name_of(entity),
+        }
     }
 
     fn resolve_name(
@@ -92,7 +57,10 @@ pub trait SnapshotRead<P>: source::Source<P> {
         name: EntityName,
         selection: NameSelection<'_>,
     ) -> Result<ResolvedName<EntityId>, Error> {
-        self.snapshot().inner.resolve_name(name, selection)
+        match self.door() {
+            source::Door::Pin(pin) => pin.resolve_stored_name(name.id(), selection),
+            source::Door::Confined(c) => c.resolve_stored_name(name.id().to_bytes(), selection),
+        }
     }
 
     fn resolve_side<S, D>(
@@ -107,7 +75,10 @@ pub trait SnapshotRead<P>: source::Source<P> {
         D: WorthNameDiscriminator<Role = S::Role>,
         P: Declares<Naming, S> + Declares<Entity, S::Target>,
     {
-        self.snapshot().inner.resolve_side::<S, D>(name, role, side)
+        match self.door() {
+            source::Door::Pin(pin) => pin.resolve_stored_side::<S, D>(name.id(), role, side),
+            source::Door::Confined(c) => c.resolve_side::<S, D>(name.id().to_bytes(), role, side),
+        }
     }
 
     /// Read an open row. Hidden and absent rows both return None.
@@ -115,7 +86,10 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.get_row::<E>(id)
+        match self.door() {
+            source::Door::Pin(pin) => pin.get_row::<E>(id),
+            source::Door::Confined(c) => c.get_row::<E>(id),
+        }
     }
 
     /// Read an open row, returning a not-found error if it is absent or hidden.
@@ -123,15 +97,21 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.row::<E>(id)
+        match self.door() {
+            source::Door::Pin(pin) => pin.row::<E>(id),
+            source::Door::Confined(c) => c.row::<E>(id),
+        }
     }
 
-    /// Read the row with each field disclosed according to the reader’s authority.
+    /// Read the row with each field disclosed according to the reader's authority.
     fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.view::<E>(id)
+        match self.door() {
+            source::Door::Pin(pin) => pin.view::<E>(id),
+            source::Door::Confined(c) => c.view::<E>(id),
+        }
     }
 
     /// Hidden and absent rows both return None.
@@ -139,7 +119,10 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.get_view(id)
+        match self.door() {
+            source::Door::Pin(pin) => pin.get_view(id),
+            source::Door::Confined(c) => c.get_view::<E>(id),
+        }
     }
 
     /// An invisible row discloses every field as absent.
@@ -151,27 +134,32 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        let slot = self.snapshot().inner.disclosed_field(id, field.index())?;
-        Ok(worth_query_decl::lowering::disclosed_slot(
-            slot.as_ref(),
-            field.name(),
-        )?)
+        match self.door() {
+            source::Door::Pin(pin) => {
+                let slot = pin.disclosed_field(id, field.index())?;
+                Ok(disclosed_slot(slot.as_ref(), field.name())?)
+            }
+            source::Door::Confined(c) => c.field::<E, T, I>(id, field),
+        }
     }
-
     fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.exists::<E>(id)
+        match self.door() {
+            source::Door::Pin(pin) => pin.exists::<E>(id),
+            source::Door::Confined(c) => c.exists::<E>(id),
+        }
     }
-
     fn stamp<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<Stamp>, Error>
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.stamp::<E>(id)
+        match self.door() {
+            source::Door::Pin(pin) => pin.stamp::<E>(id),
+            source::Door::Confined(c) => Err(c.outside(E::ROW_NAME)),
+        }
     }
-
     fn aspect<R: WorthAspect>(
         &self,
         entity: EntityRef<R::Of>,
@@ -179,13 +167,26 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Record, R>,
     {
-        self.snapshot().inner.aspect::<R>(entity)
+        match self.door() {
+            source::Door::Pin(pin) => pin.aspect::<R>(entity),
+            source::Door::Confined(c) => Err(c.outside(R::ROW_NAME)),
+        }
+    }
+    /// Resolve a mobile member's disclosed component.
+    fn component_of<C: WorthComponents>(
+        &self,
+        member: EntityRef<C::Member>,
+    ) -> Result<Option<ComponentRef<C>>, Error>
+    where
+        P: Declares<Entity, C::Member>,
+    {
+        match self.door() {
+            source::Door::Pin(pin) => pin.component_of::<C>(member),
+            source::Door::Confined(c) => c.component_of::<C>(member),
+        }
     }
 
-    /// The value formula field `field` of row `id` evaluates to, as the
-    /// reader is disclosed it: disclosed exactly as the formula's source.
-    /// Absent until the commit writing the formula settles it, and when it
-    /// fails to evaluate.
+    /// Evaluated formula value for `field` of row `id`.
     fn formula_value<E: WorthEntity, T: FieldType, const I: u16>(
         &self,
         id: EntityRef<E>,
@@ -194,34 +195,45 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.formula_value::<E, T, I>(id, field)
+        match self.door() {
+            source::Door::Pin(pin) => pin.formula_value::<E, T, I>(id, field),
+            source::Door::Confined(c) => Err(c.outside(E::ROW_NAME)),
+        }
     }
-
     /// Fold a declared group in its total order. Missing field or owner
     /// rights withhold even the distinction between empty and occupied.
     fn reduction<R: WorthReduction>(
         &self,
-        at: &GroupRef<R::Group>,
+        at: impl ReductionKey<R::Group>,
     ) -> Result<Reduced<R::Summary>, Error>
     where
         P: Declares<Reduction, R>,
     {
-        self.snapshot().inner.reduction::<R>(at)
+        let group = at.into_group_ref();
+        match self.door() {
+            source::Door::Pin(pin) => pin.reduction::<R>(&group),
+            source::Door::Confined(c) => c.reduction::<R>(&group),
+        }
     }
+
     fn output<W: SettledProducer>(
         &self,
-        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+        subject: impl SubjectRef<P, Subject = W::Subject>,
     ) -> Result<Option<W::Output>, Error>
     where
         P: Declares<Producer, W>,
     {
-        let (id, group) = subject.subject()?;
-        self.snapshot().inner.output::<W>(id, group, |_| {})
+        match self.door() {
+            source::Door::Pin(pin) => {
+                let (id, group) = subject.subject()?;
+                pin.output::<W>(id, group, |_| {})
+            }
+            source::Door::Confined(c) => c.output::<P, W>(subject),
+        }
     }
-
     fn check<W: WorthCheck>(
         &self,
-        subject: impl worth_query_decl::SubjectRef<P, Subject = W::Subject>,
+        subject: impl SubjectRef<P, Subject = W::Subject>,
     ) -> Result<CheckVerdict, Error>
     where
         P: Declares<Producer, W>,
@@ -229,44 +241,35 @@ pub trait SnapshotRead<P>: source::Source<P> {
         super::PinnedCore::verdict::<W>(self.output::<W>(subject))
     }
 
-    fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
-        self.snapshot().inner.project::<M>(id)
-    }
-
-    /// Project the requested rows under the same disclosure fence.
-    fn project_many<M: WorthProjection>(
-        &self,
-        refs: &[EntityRef<M::Of>],
-    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
-        self.snapshot().inner.project_many::<M>(refs)
-    }
-
     /// Read the first page in the declared order.
     fn query<Q: WorthQuery>(&self, query: Q) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
     {
-        self.snapshot().inner.run_query(query, Window::First, None)
+        self.query_with(query, QueryOptions::First)
     }
 
-    /// Continue from the authenticated cursor for this query.
-    fn query_after<Q: WorthQuery>(
+    /// Read a query with explicit paging or full-result options.
+    fn query_with<Q: WorthQuery>(
         &self,
         query: Q,
-        cursor: &Cursor,
+        options: QueryOptions<'_>,
     ) -> Result<QueryPage<Q::From>, Error>
     where
         P: Declares<Query, Q>,
     {
-        self.snapshot()
-            .inner
-            .run_query(query, Window::After(cursor), None)
+        let (window, limit) = match options {
+            QueryOptions::First => (Window::First, None),
+            QueryOptions::After(cursor) => (Window::After(cursor), None),
+            QueryOptions::Page { after, limit } => {
+                (after.map_or(Window::First, Window::After), Some(limit))
+            }
+            QueryOptions::All => (Window::All, None),
+        };
+        match self.door() {
+            source::Door::Pin(pin) => pin.run_query(query, window, limit),
+            source::Door::Confined(c) => c.run_query(query, window, limit),
+        }
     }
 
     fn search<I: WorthIndex<On: WorthEntity>>(
@@ -277,57 +280,28 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Index, I>,
     {
-        self.snapshot().inner.search::<I>(terms, limit)
+        match self.door() {
+            source::Door::Pin(pin) => pin.search::<I>(terms, limit),
+            source::Door::Confined(c) => Err(c.outside(I::INDEX.name())),
+        }
     }
 
     fn probe<I: WorthIndex<On: WorthEntity>>(
         &self,
-        probe: &IndexProbe,
+        probe: impl Into<I::Probe>,
     ) -> Result<Vec<DisclosedEntity<I::On>>, Error>
     where
         P: Declares<Index, I>,
     {
-        self.snapshot().inner.probe::<I>(probe)
+        let raw = I::lower_probe(probe.into())?;
+        match self.door() {
+            source::Door::Pin(pin) => pin.probe::<I>(&raw),
+            source::Door::Confined(c) => c.probe::<I>(&raw),
+        }
     }
 
-    neighborhood!(neighbors, neighbors_many, From, To, Out);
-    neighborhood!(neighbors_in, neighbors_in_many, To, From, In);
-
-    fn edge<R: WorthRelation>(
-        &self,
-        from: EntityRef<R::From>,
-        to: EntityRef<R::To>,
-    ) -> Result<bool, Error>
-    where
-        P: Declares<Relation, R>,
-    {
-        self.snapshot().inner.edge::<R>(from, to)
-    }
-
-    fn walk<R>(
-        &self,
-        from: EntityRef<R::From>,
-        direction: EdgeDirection,
-        limit: WalkLimit,
-    ) -> Result<Walk<R::From>, Error>
-    where
-        R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<Relation, R>,
-    {
-        self.snapshot().inner.walk::<R>(from, direction, limit)
-    }
-
-    #[must_use = "an incomplete traversal cannot establish absence"]
-    fn reaches<R: worth_query_decl::WorthReach>(
-        &self,
-        from: EntityRef<R::Over>,
-        to: EntityRef<R::Over>,
-    ) -> Result<bool, Error>
-    where
-        P: Declares<worth_query_decl::Reach, R>,
-    {
-        self.snapshot().inner.reaches::<R>(from, to)
-    }
+    neighborhood!(neighbors, From, To, Out);
+    neighborhood!(neighbors_in, To, From, In);
 
     /// Open the blob selected by the disclosed field on this snapshot.
     fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
@@ -338,63 +312,10 @@ pub trait SnapshotRead<P>: source::Source<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.snapshot().inner.open_blob::<E, F, I>(id, field)
-    }
-
-    fn partition<E: WorthEntity>(&self, scope: ScopeKey) -> Result<Vec<DisclosedEntity<E>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.snapshot().inner.partition::<E>(scope)
-    }
-
-    /// Read the complete disclosed result without a page boundary.
-    fn query_all<Q: WorthQuery>(&self, query: Q) -> Result<Vec<DisclosedEntity<Q::From>>, Error>
-    where
-        P: Declares<Query, Q>,
-    {
-        self.snapshot()
-            .inner
-            .run_query(query, Window::All, None)
-            .map(QueryPage::into_rows)
-    }
-
-    neighborhood::pairs!(pairs_of, Left, None);
-    neighborhood::pairs!(pairs_of_right, Right, None);
-    neighborhood::pairs!(pairs_of_within, Left, Some(clearance), clearance);
-
-    fn settled_pairs_in<W: WorthPairProducer>(
-        &self,
-        probe: &IndexProbe,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.snapshot().inner.paired::<W>(
-            &PairsOf::window::<W>(probe, clearance)?,
-            &mut PageRoutes::default(),
-        )
-    }
-
-    fn settled<I: WorthIndex<On: WorthSettledRow>>(
-        &self,
-        probe: &IndexProbe,
-    ) -> Result<SettledPage<I::On>, Error>
-    where
-        P: Declares<Index, I>,
-    {
-        self.snapshot().inner.settled::<I>(probe)
-    }
-
-    /// Compare disclosed rows with an earlier published pin.
-    fn diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<RowChange>, Error> {
-        self.snapshot().inner.row_changes(&earlier.inner)
-    }
-
-    /// Compare disclosed edges with an earlier published pin.
-    fn edge_diff_from(&self, earlier: &PinnedSnapshot<P>) -> Result<Vec<EdgeChange>, Error> {
-        self.snapshot().inner.edge_changes(&earlier.inner)
+        match self.door() {
+            source::Door::Pin(pin) => pin.open_blob::<E, F, I>(id, field),
+            source::Door::Confined(c) => Err(c.outside(E::ROW_NAME)),
+        }
     }
 }
 impl<P, S: source::Source<P>> SnapshotRead<P> for S {}

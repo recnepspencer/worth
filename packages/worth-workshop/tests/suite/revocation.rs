@@ -24,8 +24,7 @@ fn a_buyer_deactivated_mid_job_refuses_its_delegated_write_back() -> Test {
     let (mut worker, leases) = w.worker()?;
     worker.drain_due()?;
     let lease = leases.try_recv()?;
-    w.desk
-        .home()
+    worth_query_ops::OpsHome::new(w.desk.home())
         .governance()
         .deactivate_principal(w.buyer.principal)?;
     assert_eq!(w.complete(&lease, ORDER, 7001)?.status, 409);

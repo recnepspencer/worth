@@ -1,5 +1,13 @@
 error: `Relate` is not an ability: use a built-in one (Read, ReadSensitive, Reveal, Write, Merge, Approve, Enter, Commit, Fork, Protect, BreakGlass, Delete) or a #[derive(WorthAbilities)] variant such as `AcmeAbility::Publish`
-  --> tests/suite/ui/target_ability_not_an_ability.rs:18:72
+  --> tests/suite/ui/target_ability_not_an_ability.rs:19:72
    |
-18 | #[worth(name = "fence.uses", from = Order, to = Part, target_ability = Relate)]
+19 | #[worth(name = "fence.uses", from = Order, to = Part, target_ability = Relate)]
    |                                                                        ^^^^^^
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/target_ability_not_an_ability.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

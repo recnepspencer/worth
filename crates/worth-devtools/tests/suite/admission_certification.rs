@@ -7,7 +7,8 @@ use worth_devtools::{
     check_admission_plugin, AdmissionCheck as Check, AdmissionFault as Fault, AdmissionLease,
     AdmissionPluginBench, AdmissionReport, AdmissionWorld, Error, ProviderBench, SandboxProvider,
 };
-use worth_query_host::{Home, HomeConfig, RamMedia};
+use worth_query_host::Home;
+use worth_query_open::{HomeConfig, RamMedia};
 
 use super::provider_conformance::courier::{Courier, Defect};
 use super::provider_conformance::{open, ship, HostResult, Post};

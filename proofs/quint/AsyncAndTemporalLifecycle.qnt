@@ -18,8 +18,8 @@
 // outside this model.
 // ITF trace latest_job.itf.json
 // Rust witnesses:
-// crates/worth-query-host/tests/suite/display_question.rs::a_late_reply_cannot_land_after_subject_reuse
-// crates/worth-query-host/tests/suite/display_question.rs::launch_failure_leaves_nothing_running
+// crates/worth-query-open/tests/suite/display_question.rs::a_late_reply_cannot_land_after_subject_reuse
+// crates/worth-query-open/tests/suite/display_question.rs::launch_failure_leaves_nothing_running
 //
 // Joint safety: combinedSafe checks the tracked branch, gate, deadline,
 // demand and retry together. crates/worth-signal/src/graph/evaluate.rs

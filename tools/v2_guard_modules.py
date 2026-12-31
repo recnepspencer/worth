@@ -10,8 +10,13 @@ from v2_guard_rules import ROOT
 from v2_guard_tree import relative
 
 EXPORT_CONSUMERS = {
-    "worth-relational": ("worth-home", "worth-query-settle", "worth-query-host"),
-    "worth-home": ("worth-query-host",),
+    "worth-relational": (
+        "worth-home", "worth-query-settle", "worth-query-runtime",
+        "worth-query-host", "worth-query-open", "worth-query-ops",
+    ),
+    "worth-home": (
+        "worth-query-runtime", "worth-query-host", "worth-query-open", "worth-query-ops",
+    ),
 }
 _H2B = "H2-B: arenas, pages and inbound live changes are not yet driven by the host"
 
@@ -33,9 +38,10 @@ DEAD_EXPORT_ALLOW = {
         **dict.fromkeys((
             "GroupName",
             "GroupPart", "Lineage", "LineageOp", "Movement",
-            "NameKind", "OfGroup", "OfRelation", "PersistentName",
+            "OfGroup", "OfRelation",
             "RelationName"), _SIGNATURE),
         "MAX_COMMIT_SUMMARY": "the bound Tx::note refuses past; an embedder sizes summaries by it",
+        "LandedRow": "exercised by worth-home Tier-1 witnessed_rows wake tests",
         **dict.fromkeys(("SpillKind", "SpillRef", "StoredValue"), _STORED_FIELD),
         "SPILL_THRESHOLD_BYTES": "the size at which a field is stored outside its row; an embedder sizes fields by it",
     },

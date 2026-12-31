@@ -1,9 +1,10 @@
 //! A domain refusal is a canonical value. Its presentation is never its wire identity.
 use std::fmt::{self, Debug, Display};
 
-use crate::{ValueError, Verdict, WorthBinaryValue};
+use crate::{Verdict, WorthBinaryValue};
 use worth_value::ColumnReader;
 use worth_value::ColumnWriter;
+use worth_value::Error as ValueError;
 use worth_value::TypeFingerprint;
 
 /// A producer's bounded, reference-free domain evidence.

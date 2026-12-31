@@ -16,14 +16,15 @@ use crate::{
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use pagination::PageRequest;
-use serde::Deserialize as _;
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     sync::{Arc, Mutex},
 };
-use worth_query_decl::{Declares, Derivation, WorthAction, WorthProgram, WorthQuery};
-use worth_query_host::{Acted, Domain, Draft, Pace, Run, RunKey, Session, SnapshotRead};
+use worth_id::Domain;
+use worth_query_decl::lowering::{Declares, Derivation, WorthAction, WorthQuery};
+use worth_query_decl::WorthProgram;
+use worth_query_host::{Acted, Draft, Pace, Run, RunKey, Session, SnapshotRead};
 
 type Read<P> = dyn Fn(&Session<P>, PageRequest) -> Result<(Value, String), Error> + Send + Sync;
 type Subscribe<P> = dyn Fn(Arc<worth_query_host::LiveStreamController<P>>, &Value, Arc<Alarm>) -> Result<Source, Error>
@@ -49,17 +50,18 @@ pub(crate) struct Query<P> {
 impl<P: WorthProgram> Query<P> {
     fn page<Q: WorthQuery, C: QueryCodec<Q>>(pace: Pace) -> Self
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         let projection = codec::projection::<Q, C>();
         let read = |session: &Session<P>, request: PageRequest| {
             let query = codec::decode::<Q, C>(&request.params.0)?;
             let pinned = session.pin()?;
-            let page = match (request.cursor.as_ref(), request.limit) {
-                (cursor, Some(limit)) => pinned.query_limited(query, cursor, limit)?,
-                (Some(cursor), None) => pinned.query_after(query, cursor)?,
-                (None, None) => pinned.query(query)?,
+            let options = match (request.cursor.as_ref(), request.limit) {
+                (after, Some(limit)) => worth_query_host::QueryOptions::Page { after, limit },
+                (Some(cursor), None) => worth_query_host::QueryOptions::After(cursor),
+                (None, None) => worth_query_host::QueryOptions::First,
             };
+            let page = pinned.query_with(query, options)?;
             let rows = codec::page::<Q, C>(page.rows())?;
             let next_cursor = page.next().map(|cursor| BASE.encode(cursor.as_bytes()));
             let validator = wire::cursor(&rows)?;
@@ -133,7 +135,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         path: &'static str,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.paced_query::<Q, C>(path, Pace::immediate())
     }
@@ -144,7 +146,7 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         pace: Pace,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.insert(
             path,
@@ -159,12 +161,12 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
         pace: Pace,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Query, Q>,
     {
         let subscribe: Box<Subscribe<P>> = Box::new(move |controller, params, dirty| {
             let live = C::group(controller.live(codec::decode::<Q, C>(params)?, pace)?);
             let mut held = BTreeMap::new();
-            Source::new(
+            Source::new_group(
                 controller,
                 live,
                 move || dirty.publish(()).notify(),
@@ -182,18 +184,16 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
 
     /// An unconditional action rejects every If-Match.
     pub fn action<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
         &mut self,
         path: &'static str,
-        handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
-            + Send
-            + Sync
-            + 'static,
+        handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Action, A>,
+        P: Declares<worth_query_decl::lowering::Action, A>,
     {
         self.mount::<A, C>(path, handler, |_, _| Err(Error::Precondition))
     }
@@ -202,21 +202,20 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     /// joins table and authorization reads to the commit fence. Replays
     /// bypass the closure, preserving the original successful precondition.
     pub fn conditional_action<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
         Q: WorthQuery,
         D: QueryCodec<Q>,
     >(
         &mut self,
         path: &'static str,
-        query: impl Fn(&C::Input) -> Q + Send + Sync + 'static,
-        handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
-            + Send
-            + Sync
-            + 'static,
+        query: impl Fn(&A) -> Q + Send + Sync + 'static,
+        handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Action, A> + Declares<worth_query_decl::Query, Q>,
+        P: Declares<worth_query_decl::lowering::Action, A>
+            + Declares<worth_query_decl::lowering::Query, Q>,
     {
         self.mount::<A, C>(path, handler, move |draft, input| {
             let page = draft.query(query(input))?;
@@ -225,38 +224,33 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     }
 
     fn mount<
-        A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow,
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
         C: ActionCodec<A>,
     >(
         &mut self,
         path: &'static str,
-        handler: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<C::Output, Error>
-            + Send
-            + Sync
-            + 'static,
-        validator: impl Fn(&mut Draft<'_, P, A>, &C::Input) -> Result<String, Error>
-            + Send
-            + Sync
-            + 'static,
+        handler: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<C::Output, Error> + Send + Sync + 'static,
+        validator: impl Fn(&mut Draft<'_, P, A>, &A) -> Result<String, Error> + Send + Sync + 'static,
     ) -> Result<(), Error>
     where
-        P: Declares<worth_query_decl::Action, A>,
+        P: Declares<worth_query_decl::lowering::Action, A>,
     {
-        let shape = ActionShape::of::<A, C>();
+        let shape = ActionShape::of::<A, C>()?;
         let write: Box<Write<P>> = Box::new(move |session, action, shape| {
             if shape.is_some_and(|shape| !ActionShape::accepts(&shape.input, &action.input)) {
                 return Err(Error::Invalid);
             }
-            let input = C::Input::deserialize(&action.input).map_err(|_| Error::Invalid)?;
+            let input = C::decode_input(&action.input)?;
             let subject = C::subject(&input, session.principal());
-            let run = action.run::<A>(session.principal(), subject)?;
-            let acted = session.try_act::<_, _, Error>(run, |draft, _| {
+            let run = action.run::<A>(session.principal(), subject, input)?;
+            let acted = session.try_act::<_, _, Error>(run, |draft, input| {
                 if let Some(expected) = &action.expected
-                    && expected != &validator(draft, &input)?
+                    && expected != &validator(draft, input)?
                 {
                     return Err(Error::Precondition);
                 }
-                let output = handler(draft, &input)?;
+                let output = handler(draft, input)?;
                 let value = serde_json::to_value(output).map_err(|_| Error::Encoding)?;
                 if shape.is_some_and(|shape| !ActionShape::accepts(&shape.output, &value)) {
                     return Err(Error::Encoding);
@@ -312,18 +306,22 @@ pub(crate) fn acted_error<T>(outcome: Acted<T>) -> Result<Option<T>, Error> {
         Acted::Replayed { .. } => Ok(None),
         Acted::InFlight => Err(Error::InFlight),
         Acted::Conflict => Err(Error::Conflict),
-        Acted::Withheld => Err(worth_query_host::Error::ReleaseUnavailable.into()),
+        Acted::Withheld => Err(worth_query_host::Error::release_unavailable().into()),
         Acted::Indeterminate(_) => Err(Error::Indeterminate),
     }
 }
 
 impl Action {
-    fn run<A: WorthAction<Basis = worth_query_decl::Latest> + worth_query_decl::WorthRow>(
+    fn run<
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + worth_query_decl::lowering::WorthRow,
+    >(
         &self,
         caller: worth_query_decl::EntityId,
         subject: worth_query_decl::EntityId,
+        input: A,
     ) -> Result<Run<'static, A>, Error> {
-        let run = Run::fresh(subject, A::from_slots(&[]).map_err(|_| Error::Invalid)?);
+        let run = Run::fresh(subject, input);
         let Some(key) = &self.key else {
             return Ok(run);
         };

@@ -1,7 +1,10 @@
 //! A named, ordered fold over the members of one disclosure class.
+use crate::decl::WorthEntity;
+use crate::decl::WorthSubject;
+use crate::group::WorthGroup;
 use crate::{
-    decl::ClassChild, decl::ReductionDecl, Error, ExactSum, WorthBinaryValue, WorthEntity,
-    WorthGroup, WorthSubject, WorthSummary,
+    decl::ClassChild, decl::ReductionDecl, decl::ReductionLaw, Error, ExactSum, WorthBinaryValue,
+    WorthSummary,
 };
 use std::any::TypeId;
 use worth_value::Value;
@@ -44,7 +47,11 @@ pub trait ReductionRegistry {
 
 impl ReductionDecl {
     pub const fn of<R: WorthReduction>() -> Self {
-        let _ = worth_value::summary_wire_bound::<R::Summary>();
+        let bound = worth_value::summary_wire_bound::<R::Summary>();
+        assert!(
+            R::Summary::MIN_WIRE_BYTES <= bound,
+            "summary MAX_WIRE_BYTES is smaller than MIN_WIRE_BYTES"
+        );
         Self {
             name: R::NAME,
             group: R::Group::NAME,
@@ -59,7 +66,10 @@ impl ReductionDecl {
             leaf: R::LEAF,
             fingerprint: R::Summary::FINGERPRINT.wire_tag(),
             signed: R::Summary::SIGNED.is_some(),
-            kind: TypeId::of::<R>(),
+            law: ReductionLaw {
+                id: TypeId::of::<R>(),
+                check: crate::summary::validate_summary::<R::Summary>,
+            },
         }
     }
 }

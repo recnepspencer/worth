@@ -1,7 +1,7 @@
-use worth_query_decl::{
-    lowering::ReadsField, FieldRef, FieldType, Read, WorthEntity, WorthReadSet, WorthReads,
-    WorthRow,
+use worth_query_decl::lowering::{
+    FieldRef, FieldType, Read, WorthEntity, WorthIndex, WorthReadSet, WorthRow,
 };
+use worth_query_decl::{lowering::ReadsField, WorthEntity, WorthReads};
 
 #[derive(WorthEntity)]
 #[worth(name = "billing.account")]
@@ -22,9 +22,8 @@ fn placed_handle_selects_the_matching_permission_and_manifest_entry() {
     assert_eq!(Balance::READS, &[Read::Field(Account::CREDIT.id())]);
 }
 
-use worth_query_decl::{
-    lowering::ProgramParts, EntityRef, FieldPolicy, ProgramDecl, WorthProducer,
-};
+use worth_query_decl::lowering::{FieldPolicy, WorthProducer};
+use worth_query_decl::{lowering::ProgramParts, EntityRef, ProgramDecl, WorthProducer};
 
 #[derive(WorthEntity)]
 #[worth(name = "billing.entry", disclosed_with = Account)]
@@ -84,7 +83,7 @@ fn a_set_cannot_introduce_an_earlier_read_without_a_rank() {
     assert!(refusal.to_string().contains("rank and owner"), "{refusal}");
 }
 
-#[derive(worth_query_decl::WorthManagedIndex)]
+#[derive(worth_query_decl::WorthIndex)]
 #[worth(name = "billing.by_amount", on = Entry, ordered(amount))]
 struct ByAmount;
 
@@ -95,7 +94,8 @@ struct Total;
 
 #[test]
 fn probing_a_sensitive_key_protects_a_unit_result() {
-    use worth_query_decl::{lowering::decode_atomic, lowering::encode_atomic, WorthIndex};
+    use worth_query_decl::lowering::WorthIndex;
+    use worth_query_decl::{lowering::decode_atomic, lowering::encode_atomic};
     let parts = ProgramParts::new()
         .entities(&[Account::ENTITY, Entry::ENTITY])
         .indexes(&[ByAmount::INDEX])
@@ -122,7 +122,6 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
         owner = Entry::ACCOUNT, includes(Prefix), output = u64)]
     struct Count;
 
-    use worth_query_decl::WorthIndex;
     const EARLIER: Read = Read::Includes(Prefix::READS);
     const CURRENT: Read = Read::Probes(&ByAmount::INDEX);
     const AMOUNT: Read = Read::Field(Entry::AMOUNT.id());
@@ -151,6 +150,7 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
 
 #[test]
 fn a_name_follows_the_reach_of_its_row() {
+    use worth_query_decl::lowering::WorthNamingScheme;
     use worth_query_decl::{WorthNameRole, WorthNamingScheme};
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
     #[worth(name = "billing.roles")]
@@ -178,9 +178,8 @@ fn a_name_follows_the_reach_of_its_row() {
 
 #[test]
 fn every_graph_observation_inherits_the_bound_endpoint_capability() {
-    use worth_query_decl::{
-        lowering::ProducerDecl, TopologicalRank, WorthAbilities, WorthReach, WorthRelation,
-    };
+    use worth_query_decl::lowering::{TopologicalRank, WorthAbilities, WorthReach, WorthRelation};
+    use worth_query_decl::{lowering::ProducerDecl, WorthAbilities, WorthReach};
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
     #[worth(name = "billing.controls")]

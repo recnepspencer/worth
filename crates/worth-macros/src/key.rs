@@ -51,8 +51,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             quote_spanned!(ty.span()=> <#ty as ::worth_query_decl::lowering::KeyPart>::HAS_LIFE),
         );
         visits.push(quote_spanned!(ty.span()=> <#ty as ::worth_query_decl::lowering::KeyPart>::visit_part(&self.#member,visit);));
-        writes.push(quote!(out.write_opaque(::worth_query_decl::encode_column(&self.#member)?.as_bytes(), ::worth_query_decl::lowering::ColumnWriter::MAX_OPAQUE_BYTES)?;));
-        reads.push(quote!(#member: ::worth_query_decl::decode_admitted::<#ty>(&input.read_opaque(::worth_query_decl::lowering::ColumnWriter::MAX_OPAQUE_BYTES)?, ::worth_query_decl::DecodeBudget::STORED)?));
+        writes.push(quote!(out.write_opaque(::worth_query_decl::lowering::encode_column(&self.#member)?.as_bytes(), ::worth_query_decl::lowering::ColumnWriter::MAX_OPAQUE_BYTES)?;));
+        reads.push(quote!(#member: ::worth_query_decl::lowering::decode_admitted::<#ty>(&input.read_opaque(::worth_query_decl::lowering::ColumnWriter::MAX_OPAQUE_BYTES)?, ::worth_query_decl::lowering::DecodeBudget::STORED)?));
     }
     let (life, check) = if owner {
         (quote!(Owner), quote!())
@@ -67,29 +67,38 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         impl ::worth_query_decl::WorthBinaryValue for #ident {
             const FINGERPRINT: ::worth_query_decl::lowering::TypeFingerprint = #fingerprint;
             const MIN_WIRE_BYTES: usize = 7 + #name.len();
-            fn encode(&self,out:&mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(),::worth_query_decl::ValueError> {
+            fn encode(&self,out:&mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(),::worth_query_decl::lowering::ValueError> {
                 out.write_tag_u8(1);
                 out.write_opaque(#name.as_bytes(),::worth_query_decl::lowering::ColumnWriter::MAX_OPAQUE_BYTES)?;
                 out.write_tag_u16(#version);
                 #(#writes)*
                 ::core::result::Result::Ok(())
             }
-            fn decode(input:&mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self,::worth_query_decl::ValueError> {
+            fn decode(input:&mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self,::worth_query_decl::lowering::ValueError> {
                 if input.read_tag_u8()? != 1 || input.read_opaque(#name.len())? != #name.as_bytes() || input.read_tag_u16()? != #version {
-                    return ::core::result::Result::Err(::worth_query_decl::ValueError::NonCanonical {reason:"wrong emission key header"});
+                    return ::core::result::Result::Err(::worth_query_decl::lowering::ValueError::NonCanonical {reason:"wrong emission key header"});
                 }
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }
         }
         impl ::worth_query_decl::__macro::__KeyRecord for #ident {
             const HAS_ORIGIN:bool = false #(|| #lives)*;
-            fn origins(&self,visit:&mut impl FnMut(::worth_query_decl::TableId,::worth_query_decl::EntityId)) { #(#visits)* }
+            fn origins(&self,visit:&mut impl FnMut(::worth_query_decl::lowering::TableId,::worth_query_decl::EntityId)) { #(#visits)* }
         }
-        impl ::worth_query_decl::WorthKey for #ident {
+        impl ::worth_query_decl::lowering::WorthKey for #ident {
             const KEY: ::worth_query_decl::lowering::KeyDecl = ::worth_query_decl::lowering::KeyDecl {
                 name:#name, version:#version, fingerprint:<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT,
                 life: ::worth_query_decl::lowering::KeyLife::#life
             };
+        }
+        #[allow(dead_code)]
+        impl #ident {
+            pub fn encode_key(&self) -> ::core::result::Result<::worth_query_decl::lowering::RawBytes, ::worth_query_decl::Error> {
+                <Self as ::worth_query_decl::lowering::WorthKey>::encode_key(self)
+            }
+            pub fn decode_key(bytes: &::worth_query_decl::lowering::RawBytes) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
+                <Self as ::worth_query_decl::lowering::WorthKey>::decode_key(bytes)
+            }
         }
     })
 }

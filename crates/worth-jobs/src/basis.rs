@@ -2,7 +2,8 @@
 //! at the revision shown before checking divergence from the fork.
 
 use crate::Error;
-use worth_query_decl::{Action, Declares, Latest, Reviewed, WorthAction};
+use worth_query_decl::lowering::{Action, Declares, Latest, Reviewed, WorthAction};
+use worth_query_decl::WorthEmptyAction;
 use worth_query_host::{Acted, Draft, ReviewedHead, Run, Session};
 
 /// Dispatch the configured admission mode through the action's declared
@@ -27,27 +28,29 @@ pub trait AdmissionBasis<A: WorthAction> {
     }
 }
 
-impl<A: WorthAction<Basis = Latest> + worth_query_decl::WorthRow> AdmissionBasis<A> for Latest {
+impl<A: WorthAction<Basis = Latest> + WorthEmptyAction> AdmissionBasis<A> for Latest {
     fn direct<P: Declares<Action, A>, R>(
         session: &Session<P>,
         mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<R, Error>,
     ) -> Result<Acted<R>, Error> {
-        session.try_act(
-            Run::fresh(session.principal(), A::from_slots(&[])?),
-            |draft, _| write(draft),
-        )
+        session.try_act(Run::fresh(session.principal(), A::empty()), |draft, _| {
+            write(draft)
+        })
     }
 }
 
-impl<A: WorthAction<Basis = Reviewed>> AdmissionBasis<A> for Reviewed {
+impl<A: WorthAction<Basis = Reviewed> + WorthEmptyAction> AdmissionBasis<A> for Reviewed {
     fn stage<P: Declares<Action, A>>(
         session: &Session<P>,
         review: &ReviewedHead,
         key: [u8; 32],
         request: [u8; 32],
-        write: impl FnMut(&mut Draft<'_, P, A>) -> Result<(), Error>,
+        mut write: impl FnMut(&mut Draft<'_, P, A>) -> Result<(), Error>,
     ) -> Result<Acted<()>, Error> {
         let key = worth_query_host::RunKey::unbounded(key).with_request(request);
-        session.try_act_reviewed(review, key, session.principal(), None, write)
+        session.try_act(
+            Run::reviewed(review, key, session.principal(), A::empty()),
+            |draft, _| write(draft),
+        )
     }
 }

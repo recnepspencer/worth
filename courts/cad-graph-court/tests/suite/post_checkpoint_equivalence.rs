@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
-    Run, Session, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{OpsCommittedExt, OpsReadExt, PairQuery};
 
 mod lean_vector;
 
@@ -38,7 +38,7 @@ pub struct EquivPart {
 #[worth(name = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
 pub struct QuadLoad;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "equiv.areas", on = EquivPart, spatial(area))]
 pub struct EquivAreas;
 
@@ -94,12 +94,9 @@ pub struct EquivEdit {}
 worth_program! {
     pub struct EquivProgram;
     name: "equiv.program",
-    entities: [EquivPart, EquivRoute, EquivStep],
-    indexes: [EquivAreas],
-    settled: [EquivClash],
-    producers: [QuadLoad, StepOrder],
-    pair_producers: [CheckClash],
-    actions: [EquivEdit],
+
+
+    declare: [CheckClash, EquivAreas, EquivPart, EquivRoute, EquivStep, EquivClash, QuadLoad, StepOrder, EquivEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -118,15 +115,15 @@ fn open_equiv(
         CursorKey::new([0xE2; 32]),
     )
     .birth_key(super::paired_key());
-    Home::<EquivProgram>::builder(RamMedia::new(disk), config)
-        .footprint(EquivStep::POSITION, |at| Footprint::Keys(vec![at]))
-        .produce::<StepOrder>(|reads, id| Ok(reads.read_field(id, EquivStep::POSITION)?))
-        .produce::<QuadLoad>(move |reads, id| {
+    worth_query_open::HomeBuilder::<EquivProgram>::new(RamMedia::new(disk), config)
+        .bind_footprint(EquivStep::POSITION, 1, |at| Footprint::Keys(vec![at]))
+        .bind_producer::<StepOrder>(|reads, id| Ok(reads.read_field(id, EquivStep::POSITION)?))
+        .bind_producer::<QuadLoad>(move |reads, id| {
             quad_runs.lock().unwrap().push(id.id());
             let load = reads.read_field(id, EquivPart::LOAD)?;
             Ok(load * 4)
         })
-        .produce_pairs_with_detail::<CheckClash>(
+        .bind_pair_producer::<CheckClash>(
             move |reads, left, right| {
                 pair_runs.lock().unwrap().push((left.id(), right.id()));
                 let _ = reads.read_field(left, EquivPart::AREA)?;
@@ -137,11 +134,11 @@ fn open_equiv(
                     combined_load: a + b,
                 }))
             },
-            move |reads, left, right, open| {
+            Box::new(move |reads, left, right, open| {
                 let a = reads.read_field(left, EquivPart::COST)?;
                 let b = reads.read_field(right, EquivPart::COST)?;
                 Ok(open.combined_load + a + b)
-            },
+            }),
         )
         .open()
         .unwrap()
@@ -212,7 +209,12 @@ fn snapshot_state(
         let row = pin.view(id).unwrap();
         let quad = pin.output::<QuadLoad>(id).unwrap().unwrap();
         scalars.push((row.doubled, quad));
-        for clash in pin.pairs_of::<CheckClash>(id).unwrap().complete().unwrap() {
+        for (_, clash) in pin
+            .pairs::<CheckClash>(PairQuery::Left(id))
+            .unwrap()
+            .complete()
+            .unwrap()
+        {
             let left = present(clash.value(EquivClash::LEFT).unwrap()).id();
             let right = present(clash.value(EquivClash::RIGHT).unwrap()).id();
             let load = present(clash.value(EquivClash::COMBINED_LOAD).unwrap());
@@ -271,18 +273,20 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
 
     // Checkpoint, close, and reopen the second home while keeping `warm_home` in RAM.
     drop(cold_sess);
-    cold_home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&cold_home)
+        .checkpoint()
+        .unwrap();
     cold_home.close().unwrap();
     drop(cold_home);
 
     let cold_home = open_equiv(&cold_disk, cold_quad.clone(), cold_pair.clone());
     let cold_sess = cold_home.session(cold_admin_id).unwrap();
 
-    let warm_before = warm_home
+    let warm_before = worth_query_ops::OpsHome::new(&warm_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
-    let cold_before = cold_home
+    let cold_before = worth_query_ops::OpsHome::new(&cold_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
@@ -338,11 +342,11 @@ fn warm_and_post_checkpoint_commits_match_across_five_hundred_derived_nodes_regi
     let cold_out = snapshot_state(&cold_sess, &cold_ids);
     assert_eq!(warm_out, cold_out);
 
-    let warm_after = warm_home
+    let warm_after = worth_query_ops::OpsHome::new(&warm_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();
-    let cold_after = cold_home
+    let cold_after = worth_query_ops::OpsHome::new(&cold_home)
         .diagnostics()
         .settlement_stats::<QuadLoad>(None)
         .unwrap();

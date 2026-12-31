@@ -21,6 +21,7 @@ mod suite {
     mod publication;
     mod refusal_twins;
     mod requests;
+    mod schema_action_admission;
     mod session_standing;
     mod sessions;
     mod single_flight;
@@ -28,7 +29,7 @@ mod suite {
     mod worker_handoff;
 
     /// Keep entity IDs fixed when comparing wire bytes across simulations of one Home.
-    fn paired_key() -> bank::Test<worth_query_host::BirthKey> {
-        worth_query_host::BirthKey::new([19; 32]).ok_or_else(|| "nonzero simulation key".into())
+    fn paired_key() -> bank::Test<worth_query_open::BirthKey> {
+        worth_query_open::BirthKey::new([19; 32]).ok_or_else(|| "nonzero simulation key".into())
     }
 }

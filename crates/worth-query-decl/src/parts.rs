@@ -1,8 +1,10 @@
 //! Coordinates and row layout of an independently attached output.
-use crate::{
-    decl::AllOpen, field::BlobSlot, BlobField, EntityRef, Error, FieldRef, FieldType, QuestionOf,
-    WorthAnswer, WorthBinaryValue, WorthEntity,
-};
+use crate::answer::QuestionOf;
+use crate::answer::WorthAnswer;
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
+use crate::row::FieldRef;
+use crate::{decl::AllOpen, field::BlobSlot, BlobField, EntityRef, Error, WorthBinaryValue};
 use worth_value::Value;
 
 /// An output row is born through packed custody, never as an authored row.

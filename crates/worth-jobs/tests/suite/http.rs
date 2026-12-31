@@ -160,7 +160,9 @@ fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
     let job = w.request(1, w.delegated())?;
     worker.drain_due()?;
     let leased = leases.try_recv()?;
-    w.home.governance().deactivate_principal(w.people.ana)?;
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.people.ana)?;
     let body = completion(leased.lease.as_bytes(), &1)?;
     assert_eq!(post(&server, &body)?.0, 409);
     assert!(matches!(
@@ -174,7 +176,8 @@ fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
 #[test]
 fn landed_replay_hides_later_input_edits_from_the_supplier() -> Test {
     use super::input_blobs::{attach as source, issue, request};
-    use worth_query_host::{BirthKey, MAIN};
+    use worth_query_host::MAIN;
+    use worth_query_open::BirthKey;
 
     let key = BirthKey::new([19; 32]).ok_or("nonzero simulation key")?;
     let twin = |edit| -> Test<Vec<u8>> {

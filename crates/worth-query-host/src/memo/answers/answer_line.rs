@@ -4,9 +4,10 @@ use super::dependencies::{self, Compared};
 use super::engine::{self, Mode};
 use super::{record, MemoDisclosure, Pinned};
 use crate::home::{DisclosureFingerprint, Fenced};
-use crate::{Error, StandingVerdict, Work};
+use crate::{Error, Work};
 use std::sync::Arc;
 use worth_home::ReleaseFence;
+use worth_relational::StandingVerdict;
 use worth_relational::{
     AnswerLine, LineSettled, LineStep, ReadView, ReadsToCompare, RecordedReads,
 };
@@ -25,7 +26,7 @@ impl super::PinnedCore {
         let given = engine::given(&self.pinned, work, reads, AGAIN)?;
         given
             .map(|given| given.reads)
-            .ok_or(Error::ReleaseUnavailable)
+            .ok_or(Error::release_unavailable())
     }
 }
 

@@ -2,6 +2,7 @@
 //! whose record names an intake can reject it.
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, Error, ExternalCursor, ExternalVersion, InboxDelivery,
@@ -13,10 +14,8 @@ use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
     RebacPolicy, Rights, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{
-    Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Run, MAIN,
-};
+use worth_query_host::{Confined, Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::signing_key;
 use crate::suite::webhook_world::{signed, Test, World, SECRET};
@@ -45,11 +44,11 @@ impl Reading {
         entry: &EntityRef<Entry>,
     ) -> Result<
         Payload,
-        worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
     > {
         let entry = *entry;
         let tag = r.field(entry, Entry::TAG)?.present();
-        let tag = tag.ok_or(worth_query_host::Error::NotFound(entry.id()))?;
+        let tag = tag.ok_or_else(|| worth_query_host::Error::not_found_entity(entry.id()))?;
         let seq = u64::try_from(tag.as_str().len()).unwrap_or(u64::MAX);
         Ok(Payload { seq })
     }
@@ -118,11 +117,10 @@ worth_program! {
     struct Mixed;
     name: "mixed.ownership",
     version: 1,
-    entities: [Entry, Verdict],
-    records: [JobRun, WebhookInbox, ExternalCursor, WebhookReply],
-    actions: [File, RequestJob, AdmitHook, AppendWebhook],
-    recipes: [Reading],
-    effects: [JobDispatch<StagedJob>, InboxDelivery<StagedHook>],
+
+
+
+    declare: [Entry, Verdict, File, RequestJob, AdmitHook, AppendWebhook, JobRun, WebhookInbox, ExternalCursor, WebhookReply, JobDispatch<StagedJob>, InboxDelivery<StagedHook>, Reading],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -132,7 +130,7 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(
         1_700_000_000_000_000,
     )));
-    let (home, _) = Home::<Mixed>::builder(
+    let (home, _) = worth_query_open::HomeBuilder::<Mixed>::new(
         RamMedia::new(&disk),
         HomeConfig::new(
             HomeId::from_bytes([91; 16]),
@@ -140,8 +138,8 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
             CursorKey::new([91; 32]),
         ),
     )
-    .recipe::<Reading>(Reading::evaluate)
-    .admit_answer::<Verdict>(|_, _, _, _| Ok(()))
+    .bind_recipe::<Reading>(Reading::evaluate)
+    .bind_answer_check::<Verdict>(|_, _, _, _| Ok(()))
     .open()?;
     let keys = World::new()?;
     let signer = signing_key(&keys, "mixed-jobs")?;
@@ -192,9 +190,10 @@ fn an_intake_is_rejected_only_by_the_host_whose_record_names_it() -> Test {
 
     let (tx, rx) = std::sync::mpsc::channel();
     let mut runner = jobs
-        .serve::<StagedJob>(home.worker(), move |leased| {
-            tx.send(leased.lease).map_err(|_| Error::InvalidConfig)
-        })?
+        .serve::<StagedJob>(
+            worth_query_ops::HomeWorkerBuilder::new(&home),
+            move |leased| tx.send(leased.lease).map_err(|_| Error::InvalidConfig),
+        )?
         .build()?;
     let req = home.session(requester)?;
     let filed = req.act(Run::fresh(requester, File {}), |d, _| {

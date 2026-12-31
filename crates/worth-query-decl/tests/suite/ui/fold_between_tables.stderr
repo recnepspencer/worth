@@ -1,25 +1,33 @@
+warning: unused imports: `WorthEntity` and `WorthFold`
+ --> tests/suite/ui/fold_between_tables.rs:2:43
+  |
+2 | use worth_query_decl::lowering::{FoldLaw, WorthFold, WorthEntity};
+  |                                           ^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0271]: type mismatch resolving `<Line as WorthRelation>::To == Item`
-  --> tests/suite/ui/fold_between_tables.rs:16:42
+  --> tests/suite/ui/fold_between_tables.rs:17:42
    |
-16 | #[worth(name = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY), summary = ExactSum<u8>)]
+17 | #[worth(name = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY), summary = ExactSum<u8>)]
    |                                          ^^^^ type mismatch resolving `<Line as WorthRelation>::To == Item`
    |
 note: expected this to be `Item`
-  --> tests/suite/ui/fold_between_tables.rs:12:52
+  --> tests/suite/ui/fold_between_tables.rs:13:52
    |
-12 | #[worth(name = "stock.kit_line", from = Item, to = Crate, acyclic, identifiable)]
+13 | #[worth(name = "stock.kit_line", from = Item, to = Crate, acyclic, identifiable)]
    |                                                    ^^^^^
-note: required by a bound in `worth_query_decl::WorthFold::Along`
+note: required by a bound in `worth_query_decl::lowering::WorthFold::Along`
   --> src/fold.rs
    |
    |     type Along: WorthRelation<To = FoldSubject<Self>>;
    |                               ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthFold::Along`
 
 error[E0080]: evaluation panicked: acyclic and symmetric laws require the same entity at both ends
-  --> tests/suite/ui/fold_between_tables.rs:11:10
+  --> tests/suite/ui/fold_between_tables.rs:12:10
    |
-11 | #[derive(worth_query_decl::WorthRelation)]
-   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<Line as worth_query_decl::WorthRelation>::RELATION` failed inside this call
+12 | #[derive(worth_query_decl::WorthRelation)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `<Line as worth_query_decl::lowering::WorthRelation>::RELATION` failed inside this call
    |
 note: inside `RelationDecl::laws`
   --> $RUST/core/src/panic.rs
@@ -42,9 +50,17 @@ note: erroneous constant encountered
   |                     ^^^^^^^^^^^^^^^^^^
 
 note: erroneous constant encountered
-  --> tests/suite/ui/fold_between_tables.rs:15:10
+  --> tests/suite/ui/fold_between_tables.rs:16:10
    |
-15 | #[derive(WorthFold)]
+16 | #[derive(WorthFold)]
    |          ^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+note: erroneous constant encountered
+  --> tests/suite/ui/fold_between_tables.rs:12:10
+   |
+12 | #[derive(worth_query_decl::WorthRelation)]
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = note: this note originates in the derive macro `worth_query_decl::WorthRelation` (in Nightly builds, run with -Z macro-backtrace for more info)

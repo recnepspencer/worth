@@ -1,5 +1,0 @@
-error[E0080]: evaluation panicked: weak_ref is forbidden in a structural class
- --> tests/suite/ui/structural_weak_ref.rs:9:15
-  |
-9 |     pub list: worth_query_decl::EntityRef<List>,
-  |               ^^^^^^^^^^^^^^^^ evaluation of `_` failed here

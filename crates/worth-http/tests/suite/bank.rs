@@ -4,16 +4,16 @@ use std::{
     sync::Arc,
 };
 use worth_http::*;
+use worth_query_decl::lowering::{BranchGateDecl, BranchPolicyDecl, WorthBranchPolicy, WorthGate};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId,
-    EntityRef, Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate, WorthQuery,
-    WorthRelation,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, Landing, PurposeId,
+    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
+    WorthBranch, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock, Pace,
-    RamDisk, RamMedia, Run, Session, MAIN,
+    Grant, GrantTarget, Home, HomeId, Live, LiveGroup, Pace, Run, Session, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -46,6 +46,32 @@ pub struct BackedBy;
 #[derive(WorthAction)]
 #[worth(name = "bank.update", writes(Customer, Account, BackedBy))]
 pub struct Update {}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.deposit", writes(Customer, Account, BackedBy))]
+pub struct Deposit {
+    pub amount: i64,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.set_flag", writes(Account))]
+pub struct SetFlagAction {
+    pub enabled: bool,
+    pub revision: u32,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.wide", writes(Account))]
+pub struct WideAction {
+    pub signed: i64,
+    pub unsigned: u64,
+}
+
+#[derive(WorthAction)]
+#[worth(name = "bank.change", writes(Account))]
+pub struct ChangeAction {
+    pub enabled: bool,
+}
 
 #[derive(Default, WorthQuery)]
 #[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
@@ -85,6 +111,14 @@ impl WorthGate for BalanceLimit {
 }
 
 pub struct BankPolicy;
+impl ::worth_query_decl::__macro::WorthDeclaration for BankPolicy {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for BankPolicy {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "bank.policy",
@@ -104,12 +138,22 @@ pub struct Main;
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Customer, Account],
-    relations: [BackedBy],
-    actions: [Update],
-    queries: [Board, Owners, Flags],
-    branches: [Main], policies: [BankPolicy],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
+    declare: [
+        BankPolicy,
+        Main,
+        Customer,
+        Account,
+        Update,
+        Deposit,
+        SetFlagAction,
+        WideAction,
+        ChangeAction,
+        Board,
+        Owners,
+        Flags,
+        BackedBy,
+    ],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
 }
 
 pub struct Json;
@@ -124,14 +168,28 @@ impl QueryCodec<Board> for Json {
 }
 impl GroupCodec<Board> for Json {
     type Key = i64;
-    fn group<P>(live: Live<P, Board>) -> Live<P, Board, Grouped<i64>> {
-        live.group_by(Account::REGION).fold(Account::BALANCE)
+    fn group<P>(live: Live<P, Board>) -> LiveGroup<P, Board, i64> {
+        live.grouped(Account::REGION, Account::BALANCE)
     }
     const KEY: JsonGroupKey<i64> = JsonGroupKey::scalar();
 }
-impl ActionCodec<Update> for Json {
-    type Input = i64;
+impl ActionCodec<Deposit> for Json {
     type Output = i64;
+    fn decode_input(json: &Value) -> Result<Deposit, Error> {
+        if let Some(amount) = json.as_i64() {
+            Ok(Deposit { amount })
+        } else {
+            let map = json.as_object().ok_or(Error::Invalid)?;
+            if map.len() != 1 {
+                return Err(Error::Invalid);
+            }
+            let amount = map
+                .get("amount")
+                .and_then(Value::as_i64)
+                .ok_or(Error::Invalid)?;
+            Ok(Deposit { amount })
+        }
+    }
 }
 
 pub struct Auth;
@@ -192,7 +250,9 @@ pub fn world(
         CursorKey::new([3; 32]),
     )
     .birth_key(crate::suite::paired_key()?);
-    let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+            .open()?;
     let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {
@@ -233,26 +293,21 @@ pub fn world(
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", pace)?;
     routes.grouped::<Board, Json>("/regions", Pace::immediate())?;
-    routes.conditional_action::<Update, Json, Board, Json>(
+    routes.conditional_action::<Deposit, Json, Board, Json>(
         "/deposit",
         |_| Board,
-        move |d, n| {
+        move |d, input| {
             before();
             let balance = d
                 .read_field(account, Account::BALANCE)?
                 .ok_or(Error::Missing)?
-                + n;
+                + input.amount;
             d.set(account, Account::BALANCE, balance)?;
             Ok(balance)
         },
     )?;
-    routes.action::<Update, Json>("/refuse", |_, _| {
-        Err(worth_query_host::Error::DerivedField {
-            row: "hidden",
-            field: "hidden",
-            cause: worth_query_decl::lowering::FormulaCause::Overflow,
-        }
-        .into())
+    routes.action::<Deposit, Json>("/refuse", |_, _| {
+        Err(worth_query_host::Error::invariant_violation("hidden", "hidden").into())
     })?;
     let server = WorthHttpServer::new(home.clone(), routes, Auth, limits)?;
     Ok(World {

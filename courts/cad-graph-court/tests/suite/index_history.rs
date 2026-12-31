@@ -4,16 +4,18 @@ use std::io::Read;
 use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
+use worth_query_decl::lowering::WorthIndex;
 use worth_query_decl::{
     __macro::Member, __macro::PartAt, __macro::Place, lowering::IndexDecl, lowering::IndexKind,
     lowering::ProgramParts, lowering::ProgramScope, worth_part, Ability, BlobField,
-    BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, Rights, ScopeKey, Value, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthProgram,
+    BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthProgram,
 };
 use worth_query_host::{
-    Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
+    Acted, CommitId, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run, Session, SnapshotRead,
+    MAIN,
 };
+use worth_query_open::{CursorKey, DirectoryMode, HomeConfig};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "probe.data")]
@@ -49,7 +51,7 @@ pub struct Unused {
 #[worth(name = "probe.edit", writes(File))]
 pub struct Edit {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "probe.by_index", on = File, ordered(index))]
 pub struct ByIndex;
 
@@ -92,7 +94,7 @@ static INDEXES: [IndexDecl; 347] = {
 
 worth_part! {
     pub struct Probe;
-    entities: [File, Unused], actions: [Edit], indexes: [ByIndex],
+    declare: [ByIndex, File, Unused, Edit],
 }
 
 /// [`Probe`] with `N` more indexes, on its empty table.
@@ -128,13 +130,15 @@ fn open<const N: usize>(path: &Path, mode: DirectoryMode) -> Home<Files<N>> {
         clock(),
         CursorKey::new([9; 32]),
     );
-    let (home, report) = Home::directory(path, mode, config).open().unwrap();
+    let (home, report) = worth_query_open::HomeBuilder::directory(path, mode, config)
+        .open()
+        .unwrap();
     assert!(!report.from_checkpoint);
     home
 }
 
 fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>, CommitId) {
-    let mut writer = s.blob_writer().unwrap();
+    let mut writer = s.upload_blob().unwrap();
     writer.push(&[value]).unwrap();
     writer.flush().unwrap();
     let ticket = writer.commit().unwrap();
@@ -161,8 +165,8 @@ fn check<const N: usize>(pin: &PinnedSnapshot<Files<N>>, id: EntityRef<File>, va
         .read_to_end(&mut bytes)
         .unwrap();
     assert_eq!(bytes, [value]);
-    let probe = IndexProbe::pred([Value::UInt(u64::from(value) + 1)]);
-    let hits = pin.probe::<ByIndex>(&probe).unwrap();
+    let probe = worth_query_ops::OrderedProbe::pred(u32::from(value) + 1);
+    let hits = pin.probe::<ByIndex>(probe).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].id().unwrap(), id);
 }
@@ -171,20 +175,22 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     let pin = s.pin().unwrap();
     for (i, &(id, commit)) in rows.iter().enumerate() {
         check(&pin, id, i as u8);
-        let old = s.pin_at(commit).unwrap();
+        let old = s
+            .pin_at(worth_query_host::PinTarget::Commit(commit))
+            .unwrap();
         check(&old, id, i as u8);
-        let later = IndexProbe::succ([Value::UInt(i as u64)]);
-        assert!(old.probe::<ByIndex>(&later).unwrap().is_empty());
+        let later = worth_query_ops::OrderedProbe::succ(i as u32);
+        assert!(old.probe::<ByIndex>(later).unwrap().is_empty());
         if let Some(&(next, _)) = rows.get(i + 1) {
             assert!(!old.exists(next).unwrap());
         }
     }
-    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.history().undo(&s.branch_head().unwrap()).unwrap();
     let undone = s.pin().unwrap();
     assert!(!undone.exists(rows[39].0).unwrap());
     check(&undone, rows[38].0, 38);
     check(&pin, rows[39].0, 39);
-    s.redo(&s.branch_head().unwrap()).unwrap();
+    s.history().redo(&s.branch_head().unwrap()).unwrap();
     check(&s.pin().unwrap(), rows[39].0, 39);
 
     let branches = s.branches();
@@ -193,7 +199,7 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
     let (a, _) = insert(s, 40);
     branches.switch(MAIN).unwrap();
     let (b, _) = insert(s, 41);
-    let sibling = s.pin_branch(fork).unwrap();
+    let sibling = s.pin_at(worth_query_host::PinTarget::Branch(fork)).unwrap();
     check(&sibling, a, 40);
     assert!(!sibling.exists(b).unwrap());
     assert!(!s.pin().unwrap().exists(a).unwrap());

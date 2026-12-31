@@ -7,20 +7,33 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_devtools::TransactionTap;
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityId,
-    EntityRef, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
-    WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant, WorthManagedIndex,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, EntityId, EntityRef,
+    RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthIndex, WorthScalar,
 };
 use worth_query_host::{
-    Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Grant, GrantTarget, Home, HomeId, KmsScope, Run, Session, MAIN,
 };
+use worth_query_open::{
+    FsMedia, HomeConfig, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia,
+};
+
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "desk.task_title", max = 64)]
+pub struct TaskTitle(BoundedString<64>);
+
+impl std::fmt::Display for TaskTitle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
 #[derive(Clone, WorthEntity)]
 #[worth(name = "desk.task")]
 pub struct Task {
-    pub title: BoundedString<64>,
+    pub title: TaskTitle,
     pub notes: Option<BoundedString<64>>,
     #[worth(sensitive)]
     pub budget: i64,
@@ -45,13 +58,21 @@ pub struct Attachment {
 #[worth(name = "desk.blocks", from = Task, to = Task, acyclic, no_self_edge)]
 pub struct Blocks;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "desk.tasks_by_title", on = Task, ordered(title))]
 pub struct TasksByTitle;
 
 /// Every task has a title.
 pub struct TitledTasks;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for TitledTasks {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for TitledTasks {
     const NAME: &'static str = "desk.titled_tasks";
     type Entity = Task;
@@ -79,11 +100,10 @@ worth_program! {
     pub struct Desk;
     name: "desk",
     version: 1,
-    entities: [Task, Attachment],
-    relations: [Blocks],
-    indexes: [TasksByTitle],
-    rules: [TitledTasks],
-    actions: [Edit],
+
+
+
+    declare: [TitledTasks, TasksByTitle, Task, Attachment, Edit, Blocks],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -96,13 +116,14 @@ pub fn config() -> HomeConfig {
     HomeConfig::new(
         HOME,
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000))),
-        worth_query_host::CursorKey::new([7; 32]),
+        worth_query_open::CursorKey::new([7; 32]),
     )
-    .birth_key(worth_query_host::BirthKey::new([19; 32]).expect("paired key"))
+    .birth_key(worth_query_open::BirthKey::new([19; 32]).expect("paired key"))
 }
 
 pub fn open_on(media: impl Media + 'static) -> Home<Desk> {
-    Home::<Desk>::open(media, config())
+    worth_query_open::HomeBuilder::<Desk>::new(media, config())
+        .open()
         .expect("the desk home opens")
         .0
 }
@@ -191,7 +212,7 @@ pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
 
 pub fn task(title: &str, budget: i64) -> Task {
     Task {
-        title: text(title),
+        title: TaskTitle::new(title).expect("bounded title"),
         notes: None,
         budget,
         pin: None,
@@ -295,12 +316,12 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let session = owner(&home);
     insert_in(&session, PUBLIC, "first", task("first", 1));
     insert_in(&session, PUBLIC, "second", task("second", 2));
-    let mut upload = session.blob_writer().expect("an upload");
+    let mut upload = session.upload_blob().expect("an upload");
     let bytes: Vec<u8> = (0..100_000u32)
         .map(|at| u8::try_from(at % 251).expect("a byte"))
         .collect();
     upload.push(&bytes).expect("pushes");
-    let length = upload.len();
+    let length = u64::try_from(bytes.len()).expect("length");
     let staged = upload.commit().expect("commits the upload");
     session
         .act(Run::fresh(session.principal(), Edit {}), |w, _| {

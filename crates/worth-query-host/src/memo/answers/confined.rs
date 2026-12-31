@@ -2,10 +2,10 @@
 //! is made, and the answers of the questions it declares.
 
 use worth_exec::Work;
-use worth_query_decl::{
-    lowering::AllOpen, lowering::ClassChild, lowering::FieldId, lowering::ReductionDecl, Declares,
-    Entity, EntityRef, WorthEntity, WorthProjection, WorthRow,
+use worth_query_decl::lowering::{
+    AllOpen, ClassChild, FieldId, ReductionDecl, WorthEntity, WorthProjection, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::FieldSelection;
 
 use super::super::PinnedCore;
@@ -17,12 +17,12 @@ use crate::{Demanded, Error};
 /// it uses, and refuses the rest. A refusal the recipe handles still counts:
 /// nothing that rests on an unreadable input is kept.
 pub struct Confined<'s, P, W> {
-    pub(super) inner: ConfinedCore<'s>,
+    pub(crate) inner: ConfinedCore<'s>,
     pub(super) program: std::marker::PhantomData<fn(P, W) -> (P, W)>,
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct ConfinedCore<'s> {
+pub struct ConfinedCore<'s> {
     pub(super) call: &'s Call<'s>,
     pub(super) snapshot: &'s PinnedCore,
     pub(super) reads: &'s Footprint,
@@ -62,9 +62,9 @@ impl<'a, P, W> Confined<'a, P, W> {
 
     /// The same reads, for a domain crate that names only its own part.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&self) -> Confined<'a, M, W>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&self) -> Confined<'a, M, W>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         Confined::new(self.inner)
     }
@@ -81,86 +81,6 @@ impl<'a, P, W> Confined<'a, P, W> {
         let answer = run(self, call.work);
         call.running().map_err(Demanded::Stopped)?;
         call.ended(answer)
-    }
-
-    /// Optional full row, as in [`crate::SnapshotRead::get_row`].
-    #[inline]
-    pub fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.get_row::<E>(id)
-    }
-
-    /// Required full row, as in [`crate::SnapshotRead::row`].
-    #[inline]
-    pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.row::<E>(id)
-    }
-
-    /// Disclosed view, as in [`crate::SnapshotRead::view`].
-    #[inline]
-    pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.view::<E>(id)
-    }
-
-    /// Disclosed view where the row exists. A hidden row answers as an
-    /// absent one, and the answer depends on its absence.
-    #[inline]
-    pub fn get_view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.get_view::<E>(id)
-    }
-
-    #[inline]
-    pub fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.exists::<E>(id)
-    }
-
-    /// The occurrence under this owner and semantic key, if there is one.
-    #[inline]
-    pub fn get_child<E: ClassChild>(
-        &self,
-        owner: EntityRef<E::Owner>,
-        key: &[u8],
-    ) -> Result<Option<EntityRef<E>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.get_child::<E>(owner, key)
-    }
-
-    /// Project the selected fields of one row. Missing and withheld results
-    /// have the same meaning as on the pin.
-    #[inline]
-    pub fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
-        self.inner.project::<M>(id)
-    }
-
-    /// Track every requested identity, including those omitted from the result.
-    #[inline]
-    pub fn project_many<M: WorthProjection>(
-        &self,
-        refs: &[EntityRef<M::Of>],
-    ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error>
-    where
-        P: Declares<Entity, M::Of>,
-    {
-        self.inner.project_many::<M>(refs)
     }
 }
 
@@ -185,27 +105,33 @@ impl ConfinedCore<'_> {
         }
     }
 
-    pub(super) fn outside(&self, row: &'static str) -> Error {
-        Error::OutsideFootprint {
+    pub(crate) fn outside(&self, row: &'static str) -> Error {
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::OutsideFootprint {
             reading: self.reads.recipe,
             reduction: None,
             row,
-        }
+        })
     }
 
-    fn get_row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error> {
+    pub(in crate::read) fn get_row<E: AllOpen>(
+        &self,
+        id: EntityRef<E>,
+    ) -> Result<Option<E>, Error> {
         self.whole::<E, _>(id, || self.snapshot.get_row(id))
     }
 
-    fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
+    pub(in crate::read) fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error> {
         self.whole::<E, _>(id, || self.snapshot.row(id))
     }
 
-    fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
+    pub(in crate::read) fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error> {
         self.whole::<E, _>(id, || self.snapshot.view(id))
     }
 
-    fn get_view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<Option<E::View>, Error> {
+    pub(in crate::read) fn get_view<E: WorthEntity>(
+        &self,
+        id: EntityRef<E>,
+    ) -> Result<Option<E::View>, Error> {
         self.whole::<E, _>(id, || self.snapshot.get_view(id))
     }
 
@@ -223,14 +149,14 @@ impl ConfinedCore<'_> {
         })
     }
 
-    fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
+    pub(in crate::read) fn exists<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<bool, Error> {
         self.call.read(|| {
             self.observe_fields(id.id(), &[])?;
             self.snapshot.exists(id)
         })
     }
 
-    fn get_child<E: ClassChild>(
+    pub(crate) fn get_child<E: ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -244,14 +170,14 @@ impl ConfinedCore<'_> {
         })
     }
 
-    fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
+    pub(crate) fn project<M: WorthProjection>(&self, id: EntityRef<M::Of>) -> Result<M, Error> {
         self.call.read(|| {
             self.observe_fields(id.id(), M::FIELDS)?;
             self.snapshot.project::<M>(id)
         })
     }
 
-    fn project_many<M: WorthProjection>(
+    pub(crate) fn project_many<M: WorthProjection>(
         &self,
         refs: &[EntityRef<M::Of>],
     ) -> Result<Vec<(EntityRef<M::Of>, M)>, Error> {

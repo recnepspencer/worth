@@ -1,4 +1,5 @@
 use worth_query_decl::{ProducerRefusal, WorthProducer, WorthEntity};
+use worth_query_decl::lowering::{ProducerRefusal, WorthProducer, WorthEntity};
 
 #[derive(Clone, Debug, ProducerRefusal)]
 #[worth(name = "bank.hold_refusal")]

@@ -1,6 +1,8 @@
 //! Canonical emission addresses. The outer frame names the key, each
 //! inner frame contains exactly one admitted column, including its type.
-use crate::{decl::KeyDecl, EntityId, EntityRef, Error, TableId, WorthBinaryValue, WorthEntity};
+use crate::decl::WorthEntity;
+use crate::{decl::KeyDecl, EntityId, EntityRef, Error, WorthBinaryValue};
+use worth_id::TableId;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 // v2-guard: law-trait

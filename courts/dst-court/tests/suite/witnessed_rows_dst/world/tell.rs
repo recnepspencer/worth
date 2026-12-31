@@ -1,9 +1,12 @@
 //! What a reader is told of one line, in names that mean the same in every
 //! home.
 use std::collections::BTreeMap;
+use worth_query_ops::OpsReadExt;
 
-use worth_query_decl::{Disclosed, EntityId, IndexProbe, SettledRef, SpatialBox};
-use worth_query_host::{Gap, PinnedSnapshot, SnapshotRead};
+use worth_query_decl::lowering::{Disclosed, SettledRef};
+use worth_query_decl::{EntityId, SpatialBox};
+use worth_query_host::PinnedSnapshot;
+use worth_query_ops::Gap;
 
 use super::World;
 use crate::suite::witnessed_rows_dst::program::{Areas, Close, FindClose, Placed, Works};
@@ -48,22 +51,24 @@ impl World {
         let everywhere = SpatialBox::new([-1e6; 3], [1e6; 3]).expect("a box");
         let mut trails = BTreeMap::new();
         for (at, root) in self.ids.roots.iter().enumerate() {
-            let probe = IndexProbe::overlapping_in(*root, everywhere).expect("a probe");
-            let page = pin.settled::<Areas>(&probe).expect("a page");
+            let probe = (*root, everywhere);
+            let page = pin.settled::<Areas>(probe).expect("a page");
             let (rows, gaps) = page.into_parts();
             let mut placed = BTreeMap::new();
-            for row in &rows {
+            for (id, row) in &rows {
                 let Placed { trail, pose, .. } = row.decode().expect("an open row");
-                trails.insert(row.id().id(), (at, trail, row.id()));
+                trails.insert(id.id(), (at, trail, *id));
                 assert_eq!(placed.insert(trail, pose), None, "one row for a trail");
             }
             told.roots.push((placed, self.named(gaps, &trails)));
         }
         for &(root, trail, end) in trails.values() {
-            let page = pin.pairs_of::<FindClose>(end).expect("a page");
+            let page = pin
+                .pairs::<FindClose>(worth_query_ops::PairQuery::Left(end))
+                .expect("a page");
             let (rows, gaps) = page.into_parts();
             let mut pairs = BTreeMap::new();
-            for row in &rows {
+            for (_id, row) in &rows {
                 let end = |id: EntityId| trails[&id].1;
                 let (left, right) = (row.value(Close::LEFT), row.value(Close::RIGHT));
                 let shown = "an open field";

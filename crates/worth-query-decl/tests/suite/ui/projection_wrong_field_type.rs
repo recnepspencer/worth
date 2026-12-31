@@ -1,4 +1,5 @@
 use worth_query_decl::{BoundedString, WorthProjection, WorthEntity};
+use worth_query_decl::lowering::{WorthProjection, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "fence.account")]

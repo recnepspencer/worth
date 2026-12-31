@@ -4,12 +4,14 @@
 //! out otherwise than the program declares, and one followed the same way
 //! twice.
 
+use worth_query_decl::lowering::{
+    ChangedKey, EntityDecl, Follow, RuleDecl, TableId, Value, Watch, WorthEntity, WorthInvariant,
+    WorthRelation, WorthRow, WorthRule,
+};
 use worth_query_decl::{
     lowering::DisclosedField, lowering::FieldDecl, lowering::GraphLaw, lowering::Openness,
     lowering::ProgramParts, lowering::RelationDecl, lowering::RowScope, worth_program,
-    BranchAuthorization, ChangedKey, EntityDecl, Error, Follow, ProgramDecl, RebacPolicy, RuleDecl,
-    Scope, ScopeRows, TableId, Value, Violation, Watch, WorthEntity, WorthInvariant, WorthRelation,
-    WorthRow, WorthRule,
+    BranchAuthorization, Error, ProgramDecl, RebacPolicy, Scope, ScopeRows, Violation, WorthEntity,
 };
 
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task, TaskIntegrity};
@@ -175,7 +177,7 @@ following!(
     ]
 );
 
-const ENTITIES: &[worth_query_decl::EntityDecl] =
+const ENTITIES: &[worth_query_decl::lowering::EntityDecl] =
     &[Task::ENTITY, Milestone::ENTITY, Ledger::ENTITY];
 
 fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
@@ -262,6 +264,14 @@ fn a_rule_reaching_rows_laid_out_otherwise_than_the_program_declares_is_refused(
 macro_rules! declaration {
     ($watch:expr, $reads:expr) => {{
         struct Changes;
+        impl ::worth_query_decl::__macro::WorthDeclaration for Changes {
+            type Kind = ::worth_query_decl::lowering::Rule;
+            type Binding = ::worth_query_decl::__macro::ManualBound;
+            const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                ::worth_query_decl::__macro::ProgramEntry::Rule(
+                    ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+                );
+        }
         impl WorthRule for Changes {
             const RULE: RuleDecl = RuleDecl::changes(
                 "plan.changes",
@@ -271,12 +281,14 @@ macro_rules! declaration {
             );
         }
         worth_program! {
-            struct Plan;
-            name: "plan.program",
-            entities: [Task, Ledger],
-            rules: [Changes],
-            authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-        }
+                struct Plan;
+                name: "plan.program",
+
+
+
+        declare: [Changes, Task, Ledger],
+        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+            }
         ProgramDecl::of::<Plan>()
     }};
 }

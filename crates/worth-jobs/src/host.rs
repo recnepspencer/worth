@@ -4,10 +4,14 @@ use crate::record::{Attempt, Issued};
 use crate::record::{RunControl, RunState};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
+use worth_query_decl::lowering::{Declares, Record};
 use worth_query_decl::{
-    lowering::RefusalOf, Declares, EntityId, EntityRef, PurposeId, Record, Timestamp, WorthProgram,
+    lowering::RefusalOf, EntityId, EntityRef, PurposeId, Timestamp, WorthProgram,
 };
-use worth_query_host::{BranchId, EffectStanding, GovernanceTx, Home, RecordWatch, Session};
+use worth_query_host::{BranchId, GovernanceTx, Home, Session};
+use worth_query_ops::{
+    EffectStanding, JobDecision, OpsGovernanceTxExt, OpsHome, PlatformRecordGrant, RecordWatch,
+};
 use worth_sso::HybridSigningKey;
 
 /// A program that keeps jobs.
@@ -21,7 +25,7 @@ pub struct JobHost<P>(pub(crate) Arc<Inner<P>>);
 
 pub(crate) struct Inner<P> {
     pub home: Home<P>,
-    pub grant: worth_query_host::PlatformRecordGrant<P>,
+    pub grant: PlatformRecordGrant<P>,
     pub signer: HybridSigningKey,
     pub intakes: Intakes<P>,
 }
@@ -41,8 +45,9 @@ impl<P: JobProgram> JobHost<P> {
             crate::intake_records::attach_job_land::<P>,
             crate::intake_records::reject_job::<P>,
         )?;
+        let grant = OpsHome::new(&home).platform_record_grant::<JobRun>()?;
         Ok(Self(Arc::new(Inner {
-            grant: home.platform_record_grant::<JobRun>()?,
+            grant,
             home,
             signer,
             intakes,
@@ -75,7 +80,7 @@ impl<P: JobProgram> JobHost<P> {
             lease,
             self.0.signer.verifying_key(),
             home.home_id(),
-            home.recovery_epoch(),
+            OpsHome::new(home).recovery_epoch(),
         )
     }
 
@@ -156,9 +161,10 @@ impl<P: JobProgram> JobHost<P> {
         let home = &self.0.home;
         let key = job.key()?;
         home.govern_read(|g| visible(g, watcher, &key).map(drop))?;
-        home.watch_record::<JobRun>(watcher, &key, wake)
+        OpsHome::new(home)
+            .watch_record::<JobRun>(watcher, &key, wake)
             .map_err(|error| {
-                if matches!(error, worth_query_host::Error::Unsupported { .. }) {
+                if error.code() == "HOST_UNSUPPORTED" {
                     Error::UnknownJob
                 } else {
                     Error::Home(error)
@@ -170,7 +176,7 @@ impl<P: JobProgram> JobHost<P> {
 fn visible<P: JobProgram>(
     g: &mut GovernanceTx<'_, P, false>,
     viewer: &Session<P>,
-    key: &[worth_query_decl::Value],
+    key: &worth_query_decl::InlineBytes<32>,
 ) -> Result<JobRun, Error> {
     let run = g.record::<JobRun>(key)?;
     let requester = match &run {
@@ -181,9 +187,7 @@ fn visible<P: JobProgram>(
         Some(run) if requester => g.viewer_can_read(viewer, run.origin())?,
         Some(_) | None => false,
     };
-    if worth_query_host::job_disclosure(run.is_some(), requester, access)
-        != worth_query_host::JobDecision::Open
-    {
+    if worth_query_ops::job_disclosure(run.is_some(), requester, access) != JobDecision::Open {
         return Err(Error::UnknownJob);
     }
     run.ok_or(Error::UnknownJob)
@@ -204,7 +208,7 @@ impl<P: JobProgram> Inner<P> {
     pub(crate) fn attempt(&self, token: &JobLeaseToken) -> Result<Attempt, Error> {
         if !token.issued_by(self.signer.verifying_key())
             || token.home() != self.home.home_id()
-            || token.recovery_epoch() != self.home.recovery_epoch()
+            || token.recovery_epoch() != OpsHome::new(&self.home).recovery_epoch()
         {
             return Err(Error::LeaseRefused);
         }

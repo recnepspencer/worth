@@ -19,8 +19,9 @@ use super::bounds::{on_field, FieldRanges, Ranges};
 use crate::filter::ExpressionFilter;
 use crate::{
     decl::EntityDecl, decl::IndexDecl, decl::IndexKind, decl::ParamOp, decl::QueryDecl,
-    decl::QueryParam, row::FieldDecl, Comparison, Error,
+    decl::QueryParam, row::FieldDecl, Error,
 };
+use worth_authz::Comparison;
 
 /// One ordered tree: the leading field of an index alone, or its whole key.
 #[derive(Clone, Debug)]

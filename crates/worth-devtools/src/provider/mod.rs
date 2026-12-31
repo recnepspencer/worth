@@ -14,7 +14,9 @@ mod workload;
 
 use std::fmt;
 
-use worth_query_host::{EffectDriver, Home, HomeConfig, IdempotencyKey, RamMedia};
+use worth_query_host::Home;
+use worth_query_open::{HomeConfig, RamMedia};
+use worth_query_ops::{EffectDriver, IdempotencyKey};
 
 pub use admission::{
     check_admission_plugin, AdmissionCheck, AdmissionFault, AdmissionFinding, AdmissionLease,

@@ -27,5 +27,5 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     attrs.take("version")?;
     attrs.flag("structural")?;
     attrs.finish("name, version, structural, subject")?;
-    Ok(quote! { impl ::worth_query_decl::WorthQuestion for #ident { #about } })
+    Ok(quote! { impl ::worth_query_decl::lowering::WorthQuestion for #ident { #about } })
 }

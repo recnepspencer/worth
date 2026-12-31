@@ -1,4 +1,5 @@
 use worth_query_decl::*;
+use worth_query_decl::lowering::*;
 #[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
 #[worth(name = "plan.roles")]
 pub enum Role { Main = 1 }
@@ -9,9 +10,10 @@ pub struct Names;
 #[worth(name = "plan.references")]
 pub struct ReferencesGate;
 pub struct Release;
-impl worth_query_decl::WorthBranchPolicy for Release {
-    const POLICY: worth_query_decl::BranchPolicyDecl = worth_query_decl::BranchPolicyDecl::new(
-        "plan.release", &[worth_query_decl::BranchGateDecl::reference::<ReferencesGate>()], &[]);
+impl ::worth_query_decl::__macro::WorthDeclaration for Release { type Kind = ::worth_query_decl::lowering::Policy; type Binding = ::worth_query_decl::__macro::ManualBound; const ENTRY: ::worth_query_decl::__macro::ProgramEntry = ::worth_query_decl::__macro::ProgramEntry::Policy(<Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY); }
+impl worth_query_decl::lowering::WorthBranchPolicy for Release {
+    const POLICY: worth_query_decl::lowering::BranchPolicyDecl = worth_query_decl::lowering::BranchPolicyDecl::new(
+        "plan.release", &[worth_query_decl::lowering::BranchGateDecl::reference::<ReferencesGate>()], &[]);
 }
 
 #[derive(WorthEntity)]

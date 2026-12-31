@@ -6,20 +6,22 @@ use std::sync::Arc;
 
 use worth_exec::{ChargedBytes, Work};
 use worth_id::EntityId;
+use worth_query_decl::lowering::{Declares, Fold, WorthFold, WorthProducer};
 use worth_query_decl::{
     lowering::decode_atomic, lowering::encode_atomic, lowering::FoldMode, lowering::FoldRegistry,
     lowering::FoldSubject, lowering::ReaderFold, lowering::ReadsFold, lowering::ReleasedFold,
-    Declares, EntityRef, Fold, WorthFold, WorthProducer,
+    EntityRef,
 };
 use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold};
 use worth_value::{RawBytes, Reduced, Value};
 
 use super::engine::{settled, Ended, Mode};
 use super::{Confined, MemoWriter, PinnedSnapshot};
-use crate::error::Demanded;
 use crate::home::{Asks, Call, Pinned, Question, Recipe, Recipes};
-use crate::memo::stored::stamp;
-use crate::{Error, JobContext};
+use crate::read::JobContext;
+use crate::Error;
+use worth_query_runtime::stored_stamp as stamp;
+use worth_query_runtime::Demanded;
 
 /// A question about one root, answered from the graph below it.
 const ROOT: u8 = 0;
@@ -89,13 +91,15 @@ impl From<Ended> for Walked {
     }
 }
 
-impl FoldRegistry for Recipes {
+struct HostFoldRegistry<'a>(&'a mut Recipes);
+
+impl FoldRegistry for HostFoldRegistry<'_> {
     /// Installs a fold as the question a recipe asks about one root.
     fn register<F: WorthFold>(&mut self) {
         if matches!(F::FOLD.mode(), FoldMode::Releases { .. }) {
             return;
         }
-        self.derived(Recipe {
+        self.0.derived(Recipe {
             decl: F::FOLD.producer(),
             typed: false,
             about: |_| Ok(None),
@@ -103,6 +107,12 @@ impl FoldRegistry for Recipes {
             traced: false,
         });
     }
+}
+
+pub(crate) fn register_part_folds<P: worth_query_decl::lowering::ProgramScope>(
+    recipes: &mut Recipes,
+) {
+    P::register_folds(&mut HostFoldRegistry(recipes));
 }
 
 /// Answers for a recipe. Which rows lie below the root is known only after
@@ -198,19 +208,7 @@ impl<P> MemoWriter<P> {
 }
 
 impl<P> PinnedSnapshot<P> {
-    /// Evaluate the visible DAG. A hidden or absent root is undisclosed.
-    pub fn fold<F: WorthFold<Audience = ReaderFold>>(
-        &self,
-        root: EntityRef<FoldSubject<F>>,
-    ) -> Result<Reduced<F::Summary>, Error>
-    where
-        P: Declares<Fold, F>,
-    {
-        self.with_job(|job| job.fold::<F>(root))
-    }
-
-    /// Read only the bounded output already settled at this commit.
-    pub fn released_fold<F: WorthFold<Audience = ReleasedFold>>(
+    pub(crate) fn released_fold_inner<F: WorthFold<Audience = ReleasedFold>>(
         &self,
         root: EntityRef<FoldSubject<F>>,
     ) -> Result<Option<F::Summary>, Error>
@@ -224,10 +222,10 @@ impl<P> PinnedSnapshot<P> {
                 return Ok(None);
             }
             let value = crate::read::access::read_output(pin, view, root.id(), decl.name())?
-                .ok_or(Error::ReleaseUnavailable)?;
+                .ok_or(Error::release_unavailable())?;
             decode_atomic(&value)
                 .map(Some)
-                .map_err(|_| Error::ReleaseUnavailable)
+                .map_err(|_| Error::release_unavailable())
         })
     }
 }
@@ -265,7 +263,8 @@ impl<P, S> JobContext<'_, P, S> {
             });
             left.observe(view);
             let answer = answer?;
-            if !crate::kernel::fold_save(mode == Mode::Persist, pinned.is_attempt(), complete) {
+            if !worth_query_runtime::fold_save(mode == Mode::Persist, pinned.is_attempt(), complete)
+            {
                 engine.save_nothing();
             }
             Ok((answer, None))

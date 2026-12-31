@@ -1,8 +1,16 @@
+warning: unused imports: `WorthComponents` and `WorthEntity`
+ --> tests/suite/ui/component_cross_owner.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthComponents, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: component relations require same_partition
-  --> tests/suite/ui/component_cross_owner.rs:15:10
+  --> tests/suite/ui/component_cross_owner.rs:16:10
    |
-15 | #[derive(WorthComponents)]
-   |          ^^^^^^^^^^^^^^^ evaluation of `<Zone as worth_query_decl::WorthSubject>::GROUP` failed inside this call
+16 | #[derive(WorthComponents)]
+   |          ^^^^^^^^^^^^^^^ evaluation of `<Zone as worth_query_decl::lowering::WorthSubject>::GROUP` failed inside this call
    |
 note: inside `worth_query_decl::group::<impl ComponentJoin>::relation::<Bin, Lane>`
   --> $RUST/core/src/panic.rs
@@ -15,9 +23,9 @@ note: inside `worth_query_decl::group::<impl ComponentJoin>::relation::<Bin, Lan
    |         ------------------------------------------------------------ in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/component_cross_owner.rs:15:10
+  --> tests/suite/ui/component_cross_owner.rs:16:10
    |
-15 | #[derive(WorthComponents)]
+16 | #[derive(WorthComponents)]
    |          ^^^^^^^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthComponents` (in Nightly builds, run with -Z macro-backtrace for more info)

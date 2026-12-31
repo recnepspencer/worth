@@ -12,7 +12,7 @@ WORKER_CASES = [
      "\nfn bypass() { let _ = worth_exec::ExecutionRequestPolicy :: Serial; }\nuse ", SERIAL),
     ("grouped serial import", ORDERED, "\nuse ",
      "\nuse worth_exec::ExecutionRequestPolicy::{Automatic, Serial};\nuse ", SERIAL),
-    ("fixed preset", "crates/worth-query-host/src/config/mod.rs", "\nuse ",
+    ("fixed preset", "crates/worth-query-runtime/src/config/mod.rs", "\nuse ",
      "\nfn preset() { let _ = ExecutionRequestPolicy::Automatic(DESKTOP_WORKERS); }\nuse ",
      "Home defaults must inherit host parallelism"),
     ("worker cap after policy", ORDERED, ".min(items.len())", ".min(items.len())\n.min(16)", CAP),

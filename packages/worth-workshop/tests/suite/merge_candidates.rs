@@ -1,15 +1,18 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{Ability, BoundedString, Principal, Rights, Timestamp};
+use worth_query_decl::{Ability, Label, Principal, Rights, Timestamp};
 use worth_query_host::{
-    Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer, FreshAuthRequest,
-    FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, OpenReport,
-    RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
+    Acted, BranchId, Error, Grant, GrantTarget, Home, HomeId, RefusalKind, Run, Session, Side,
+    SnapshotRead, MAIN,
+};
+use worth_query_open::{
+    AuthenticatedEvent, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
+    HomeConfig, ManualClock, OpenReport, RamDisk, RamMedia,
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
-    DraftOrder, PoLine, PoLines, PurchaseOrder, Workshop,
+    DraftOrder, PoLine, PoLines, PurchaseOrder, Sku, Workshop,
 };
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -70,12 +73,12 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                 PurchaseOrder {
                     number: 1,
                     buyer: Principal::new(who),
-                    supplier: BoundedString::new("Acme")?,
+                    supplier: Label::new("Acme")?,
                     erp_status: 0,
                     shipment: 0,
                     shipment_seq: 0,
                     budget_cents: 500,
-                    internal_note: BoundedString::new("stock")?,
+                    internal_note: Label::new("stock")?,
                 },
             )?;
             d.in_scope(line_scope());
@@ -86,7 +89,7 @@ pub(super) fn draft(actor: &Session<Workshop>) -> Test {
                         po,
                         number: 1,
                         line,
-                        sku: BoundedString::new("washer")?,
+                        sku: Sku::new("washer")?,
                         quantity: 1,
                         unit_price_cents: 10,
                         approved_unit_price_cents: 10,
@@ -123,22 +126,29 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     let source = branches.create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     quantity(&actor, MAIN, 1, 4)?;
-    home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&home).checkpoint()?;
     let before = branches.list("")?;
     let head = actor.pin()?.commit();
-    let writes = home.media_counters().writes;
-    let memo = home.memo_stats()?;
-    let review = branches.review(source)?;
-    let mut res = review.clone();
-    let [conflict] = review.field_conflicts() else {
+    let writes = worth_query_ops::OpsHome::new(&home).media_counters().writes;
+    let memo = worth_query_ops::OpsHome::new(&home).memo_stats()?;
+    use worth_query_host::{Conflict, ReviewTarget};
+    let review = branches.review(ReviewTarget::Merge(source))?;
+    let mut res = review.clone_merge()?;
+    let [conflict] = review.conflicts() else {
         return Err("one quantity conflict".into());
     };
-    assert_eq!(conflict.field_id(), PoLine::QUANTITY.id());
-    assert_eq!(conflict.is(PurchaseOrder::NUMBER), None);
-    assert_eq!(conflict.is(PoLine::UNIT_PRICE_CENTS), None);
-    assert_eq!(conflict.is(PoLine::QUANTITY), Some(line_ref(1, 1)));
+    let Conflict::Field { field_id, .. } = *conflict else {
+        return Err("expected field conflict".into());
+    };
+    assert_eq!(field_id, PoLine::QUANTITY.id());
+    assert_eq!(conflict.matches_field(PurchaseOrder::NUMBER), None);
+    assert_eq!(conflict.matches_field(PoLine::UNIT_PRICE_CENTS), None);
+    assert_eq!(
+        conflict.matches_field(PoLine::QUANTITY),
+        Some(line_ref(1, 1))
+    );
     assert!(res.with_candidate(|_| Ok(())).is_err());
-    res.choose(conflict, Side::Source)?;
+    res.resolve(conflict, Side::Source)?;
     let summary = res.with_candidate(|preview| {
         let line = preview.row(line_ref(1, 1))?;
         Ok((
@@ -150,8 +160,11 @@ fn settled_inspection_creates_no_branch_wal_or_memo_even_after_crash() -> Test {
     assert_eq!(summary, (7, 70, 2));
     assert_eq!(actor.pin()?.row(line_ref(1, 1))?.quantity, 4);
     assert_eq!(branches.list("")?, before);
-    assert_eq!(home.memo_stats()?, memo);
-    assert_eq!(home.media_counters().writes, writes);
+    assert_eq!(worth_query_ops::OpsHome::new(&home).memo_stats()?, memo);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&home).media_counters().writes,
+        writes
+    );
     drop((actor, home));
     disk.crash();
     let (home, report) = open(&disk)?;
@@ -197,16 +210,18 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         if moved {
             quantity(&actor, MAIN, 1, target)?;
         }
-        let review = branches.review(source)?;
+        use worth_query_host::ReviewTarget;
+        use worth_query_ops::OpsConflictReviewExt;
+        let review = branches.review(ReviewTarget::Merge(source))?;
         // The Workshop settles answers, whose witnesses are judged by the
         // commit that lands them: even an unmoved target gets a merge commit.
         assert_eq!(
             (review.fast_forward(), review.up_to_date()),
             (false, current)
         );
-        let mut res = review.clone();
-        for c in review.field_conflicts() {
-            res.choose(c, Side::Source)?;
+        let mut res = review.clone_merge()?;
+        for c in review.conflicts() {
+            res.resolve(c, Side::Source)?;
         }
         macro_rules! disclosed_rows {
             ($snapshot:expr) => {{
@@ -246,7 +261,7 @@ fn candidate_equals_landed_disclosure_on_all_three_paths() -> Test {
         let first = candidate.1.first().ok_or("missing first line")?;
         assert_eq!((first.4, first.7), (expected, expected * 10));
         observed.extend([first.4, first.7]);
-        branches.ref_transaction()?.land(res.clone(), None)?;
+        branches.ref_transaction()?.land(res.clone_merge()?, None)?;
         let pin = actor.pin()?;
         assert_eq!(candidate, disclosed_rows!(pin));
     }
@@ -274,10 +289,11 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
         quantity(&owner, source, 2, 30)?;
     }
     quantity(&owner, MAIN, 2, if hidden_conflict { 20 } else { 10 })?;
+    use worth_query_host::ReviewTarget;
     let branches = viewer.branches();
-    let review = branches.review(source)?;
+    let review = branches.review(ReviewTarget::Merge(source))?;
     assert!(review.conflicts().is_empty());
-    let choices = review.clone();
+    let choices = review.clone_merge()?;
     let result = choices.with_candidate(|p| {
         let row = p.row(line_ref(1, 1))?;
         Ok((
@@ -288,10 +304,17 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
         ))
     })?;
     if hidden_conflict {
-        assert_eq!(owner.branches().review(source)?.conflicts().len(), 1);
+        assert_eq!(
+            owner
+                .branches()
+                .review(ReviewTarget::Merge(source))?
+                .conflicts()
+                .len(),
+            1
+        );
         assert!(branches
             .ref_transaction()?
-            .land(choices.clone(), None)
+            .land(choices.clone_merge()?, None)
             .is_err());
         assert_eq!(owner.pin()?.row(hidden)?.quantity, 20);
     }

@@ -1,8 +1,9 @@
 //! A failed row placement must leave the same shipping connection usable.
 //! Lost checkpoint history, in contrast, requires a fresh base.
 use super::*;
-use bank_program::{BoundedString, Print, Statement};
-use worth_query_host::{ReclaimLimits, ReseedReason, Run};
+use bank_program::{Print, Statement};
+use worth_query_host::Run;
+use worth_query_ops::{OpsSessionExt, ReclaimLimits, ReseedReason};
 
 fn decline(
     w: &World,
@@ -11,7 +12,7 @@ fn decline(
     read: impl FnOnce() -> Result<bool, worth_query_host::Error> + Send,
     while_in_flight: impl FnOnce() -> Test,
 ) -> Test {
-    let source = w.home.replica_source(r.site().clone())?;
+    let source = worth_query_ops::OpsHome::new(&w.home).replica_source(r.site().clone())?;
     std::thread::scope(|scope| -> Test {
         let (done, result) = std::sync::mpsc::sync_channel(1);
         scope.spawn(move || done.send(read()).is_ok());
@@ -50,7 +51,8 @@ fn oversized_disclosed_row_falls_back_and_shipping_continues() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let site = site(&w, &server, &client)?;
     let session = w.home.session(w.author)?;
-    let detail = BoundedString::new("s".repeat(16384))?;
+    let text = "s".repeat(16384);
+    let detail = worth_query_decl::Label::new(&text)?;
     let (row, _) = session
         .act(Run::fresh(w.author, Print {}), |d, _| {
             d.in_scope(SCOPE);
@@ -101,11 +103,12 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
     let before = r.status()?.applied;
     drop(link);
     let author = w.home.session(w.author)?;
-    let mut upload = author.blob_writer()?;
+    let mut upload = author.upload_blob()?;
     upload.push(b"temporary upload")?;
     let ticket = upload.commit()?;
-    author.abort_staged(ticket)?;
-    let swept = w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    worth_query_host::BlobUpload::abort_staged(&author, ticket)?;
+    let swept =
+        worth_query_ops::OpsHome::new(&w.home).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert_eq!(swept.objects_removed, 1);
     let mut resumed = Link::new(&w, &server, &client, &r)?;
     resumed.sync(&r)?;
@@ -123,11 +126,10 @@ fn reclaimed_upload_requires_reseed_on_reconnect() -> Test {
 
 #[test]
 fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test {
-    use worth_query_host::{Error, StoreError};
     let w = World::new()?;
     let site = site(&w, &Keys::new()?, &Keys::new()?)?;
     let r = open_replica(&w, &RamDisk::new(), &site)?;
-    let source = w.home.replica_source(site)?;
+    let source = worth_query_ops::OpsHome::new(&w.home).replica_source(site)?;
     let (_, base) = source.next(w.reader, &[])?.ok_or("no base")?;
     r.receive(&base)?;
     r.apply()?;
@@ -139,7 +141,7 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
     let replacement = source.connect(w.reader, [2; 32], || {})?;
     assert!(matches!(
         first.acknowledge(&source, &prior, None),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
+        Err(ref e) if e.code() == "STORE_REPLICA_ROLE"
     ));
     replacement.acknowledge(&source, &prior, None)?;
     assert_eq!(
@@ -154,11 +156,11 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
     assert!(recovered.next(&source, &end)?.is_none());
     assert!(matches!(
         recovered.acknowledge(&source, &prior, None),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     assert!(matches!(
         recovered.next(&source, &end),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     let (reset, _) = source.next(w.reader, &[])?.ok_or("no reset")?;
     assert_eq!(reset.lsn(), point.lsn());
@@ -166,7 +168,7 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
     assert!(!recovered.current()?);
     assert!(matches!(
         source.next(w.reader, &end),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     assert_eq!(w.home.session(w.author)?.replicated_row(w.row)?.balance, 71);
     assert_eq!(source.released_rows(), 0);
@@ -175,14 +177,12 @@ fn route_retries_only_its_own_offer_and_empty_resume_resets_placement() -> Test 
 
 #[test]
 fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
-    use worth_query_host::{Error, StoreError};
     let (server, client) = (Keys::new()?, Keys::new()?);
     let old = World::new()?;
     let old_site = site(&old, &server, &client)?;
     old.balance(61)?;
     let r = open_replica(&old, &RamDisk::new(), &old_site)?;
-    let (stale, base) = old
-        .home
+    let (stale, base) = worth_query_ops::OpsHome::new(&old.home)
         .replica_source(old_site)?
         .next(old.reader, &[])?
         .ok_or("old base")?;
@@ -190,11 +190,12 @@ fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
     r.apply()?;
     let resume = r.resume()?;
     let w = World::new()?;
-    let source = w.home.replica_source(site(&w, &server, &client)?)?;
+    let source =
+        worth_query_ops::OpsHome::new(&w.home).replica_source(site(&w, &server, &client)?)?;
     w.balance(92)?;
     assert!(matches!(
         source.next(w.reader, &resume),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     let (local, _) = source.next(w.reader, &[])?.ok_or("new base")?;
     assert_eq!(stale.lsn(), local.lsn());
@@ -205,11 +206,11 @@ fn authenticated_other_history_at_the_tip_requires_explicit_reseed() -> Test {
     *forged.first_mut().ok_or("missing token")? ^= 1;
     assert!(matches!(
         route.acknowledge(&source, &forged, None),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::ReplicaRole)
+        Err(ref e) if e.code() == "STORE_REPLICA_ROLE"
     ));
     assert!(matches!(
         route.acknowledge(&source, &resume, None),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     drop(route);
     let mut link = Link::new(&w, &server, &client, &r)?;
@@ -232,7 +233,7 @@ fn replace_during_read(update: Option<i64>) -> Test {
     let w = World::new()?;
     let site = site(&w, &Keys::new()?, &Keys::new()?)?;
     let r = open_replica(&w, &RamDisk::new(), &site)?;
-    let source = w.home.replica_source(site.clone())?;
+    let source = worth_query_ops::OpsHome::new(&w.home).replica_source(site.clone())?;
     let (_, base) = source.next(w.reader, &[])?.ok_or("no base")?;
     r.receive(&base)?;
     r.apply()?;
@@ -269,12 +270,12 @@ fn replace_during_read(update: Option<i64>) -> Test {
 
 #[test]
 fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test {
-    use worth_query_host::{Error, StoreError};
     let (server, client) = (Keys::new()?, Keys::new()?);
     let w = World::new()?;
     let site = site(&w, &server, &client)?;
     let initialize = |disk: &RamDisk| -> Test<_> {
-        let (home, _) = Home::<Bank>::builder(RamMedia::new(disk), config(&w)).open()?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(disk), config(&w)).open()?;
         let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
         home.govern(|tx| {
             tx.grant(&Grant::allow(
@@ -297,7 +298,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     let disk = RamDisk::new();
     let (home, reader) = initialize(&disk)?;
     let follower = open_replica(&w, &RamDisk::new(), &site)?;
-    let source = home.replica_source(site.clone())?;
+    let source = worth_query_ops::OpsHome::new(&home).replica_source(site.clone())?;
     let (_, base) = source.next(reader, &[])?.ok_or("seed")?;
     follower.receive(&base)?;
     follower.apply()?;
@@ -312,23 +313,24 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
         [5; 32],
         (&server.cert, &client.cert),
     )?;
-    let evict = home
+    let evict = worth_query_ops::OpsHome::new(&home)
         .replica_source(other)?
         .connect(reader, [2; 32], || {})?;
     assert!(!route.current()?);
     drop(evict);
     assert!(matches!(
         source.next(reader, &resume),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     drop(route);
     home.close()?;
     drop(home);
-    let (home, _) = Home::<Bank>::builder(RamMedia::new(&disk), config(&w)).open()?;
-    let reopened = home.replica_source(site.clone())?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&disk), config(&w)).open()?;
+    let reopened = worth_query_ops::OpsHome::new(&home).replica_source(site.clone())?;
     assert!(matches!(
         reopened.next(reader, &resume),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     let (tip, _) = reopened.next(reader, &[])?.ok_or("reopened base")?;
 
@@ -336,7 +338,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     // the recovered incarnation and issues an authentic, older-epoch token.
     let (twin, actor) = initialize(&RamDisk::new())?;
     twin.govern(|tx| tx.set_principal(b"extra", true))?;
-    let (old, bytes) = twin
+    let (old, bytes) = worth_query_ops::OpsHome::new(&twin)
         .replica_source(site.clone())?
         .next(actor, &[])?
         .ok_or("twin base")?;
@@ -348,7 +350,7 @@ fn reopening_or_evicting_a_binding_loses_even_an_authentic_tip_receipt() -> Test
     let active = reopened.connect(reader, [3; 32], || {})?;
     assert!(matches!(
         active.acknowledge(&reopened, &stale.resume()?, None),
-        Err(Error::Store(e)) if matches!(&*e, StoreError::OutsideCoverage)
+        Err(ref e) if e.code() == "STORE_OUTSIDE_COVERAGE"
     ));
     assert_eq!(reopened.released_rows(), 0);
     Ok(())

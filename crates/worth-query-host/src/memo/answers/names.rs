@@ -1,97 +1,18 @@
 //! Memo reuse compares disclosed resolutions. Only its disclosed answers
 //! become row inputs to causal inspection.
-use super::{Confined, Error};
+use super::Error;
+use crate::read::Picked;
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::NameField, lowering::SplitsWith, Declares, Entity, EntityRef, FieldRef, Naming,
-    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRow,
+use worth_query_decl::lowering::{
+    FieldRef, NameField, SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthRow,
 };
+use worth_query_decl::EntityRef;
 use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
-impl<P, W> Confined<'_, P, W> {
-    /// The disclosed name of a row the recipe declares.
-    #[inline]
-    pub fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
-        self.inner.name_of(entity)
-    }
-
-    /// Track both the authored field and the complete disclosed answer.
-    /// A replacement can change the holder while leaving the standing live.
-    #[inline]
-    pub fn picked<E: WorthEntity, F: NameField, const I: u16>(
-        &self,
-        row: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Result<crate::Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
-    where
-        P: Declares<Entity, E>,
-        <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
-    {
-        self.inner.picked(row, field)
-    }
-
-    /// Follow a held name through its disclosed lineage, to holders of the
-    /// entities the recipe declares. Refused under a field ceiling.
-    #[inline]
-    pub fn resolve_name(
-        &self,
-        name: EntityName,
-        selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Error> {
-        self.resolve_stored_name(name.id().to_bytes(), selection)
-    }
-
-    /// Verify a stored entity name and follow its disclosed lineage under
-    /// the same read restrictions as [`Self::resolve_name`]. A withheld
-    /// root is tracked and refused exactly like an absent one.
-    #[inline]
-    pub fn resolve_stored_name(
-        &self,
-        bytes: [u8; 32],
-        selection: NameSelection<'_>,
-    ) -> Result<ResolvedName<EntityId>, Error> {
-        self.inner.resolve_stored_name(bytes, selection)
-    }
-
-    /// Resolve a direct child by its declared role and full typed label.
-    #[inline]
-    pub fn resolve_side<S, D>(
-        &self,
-        name: EntityName,
-        role: S::Role,
-        side: &D,
-    ) -> Result<ResolvedName<EntityId>, Error>
-    where
-        S: SplitsWith<D>,
-        S::Target: WorthEntity,
-        D: WorthNameDiscriminator<Role = S::Role>,
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
-    {
-        self.resolve_stored_side::<S, D>(name.id().to_bytes(), role, side)
-    }
-
-    /// The same from a stored name, as a question carries one. A withheld
-    /// root is tracked and refused exactly like an absent one.
-    #[inline]
-    pub fn resolve_stored_side<S, D>(
-        &self,
-        bytes: [u8; 32],
-        role: S::Role,
-        side: &D,
-    ) -> Result<ResolvedName<EntityId>, Error>
-    where
-        S: SplitsWith<D>,
-        S::Target: WorthEntity,
-        D: WorthNameDiscriminator<Role = S::Role>,
-        P: Declares<Naming, S> + Declares<Entity, S::Target>,
-    {
-        self.inner.resolve_side::<S, D>(bytes, role, side)
-    }
-}
-
 impl super::ConfinedCore<'_> {
-    fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
+    pub(in crate::read) fn name_of(&self, entity: EntityId) -> Result<Option<EntityName>, Error> {
         self.call.read(|| {
             let pinned = self.snapshot.pinned()?;
             let row = pinned.core.lowered.layout(entity.table())?.name();
@@ -108,11 +29,11 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn picked<E: WorthEntity, F: NameField, const I: u16>(
+    pub(crate) fn picked<E: WorthEntity, F: NameField, const I: u16>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,
-    ) -> Result<crate::Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
+    ) -> Result<Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
     where
         <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
     {
@@ -124,7 +45,9 @@ impl super::ConfinedCore<'_> {
                 .fields()
                 .get(field.index())
                 .and_then(|f| f.pick())
-                .ok_or(Error::Undeclared { name: field.name() })?;
+                .ok_or(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Undeclared { name: field.name() },
+                ))?;
             self.observe_fields(row.id(), &[field.index(), standing])?;
             let cell = self.snapshot.disclosed_field(row, field.index())?;
             let disclosed = cell.as_ref().and_then(worth_authz::DisclosedField::value);
@@ -136,13 +59,13 @@ impl super::ConfinedCore<'_> {
             }
             let result = self.snapshot.picked(row, field)?;
             match &result {
-                crate::Picked::Holder(id) => self.record_row(id.id()),
-                crate::Picked::Choose(rows) => {
+                Picked::Holder(id) => self.record_row(id.id()),
+                Picked::Choose(rows) => {
                     for id in rows {
                         self.record_row(id.id());
                     }
                 }
-                crate::Picked::Cleared | crate::Picked::Gone | crate::Picked::Withheld => {}
+                Picked::Cleared | Picked::Gone | Picked::Withheld => {}
             }
             Ok(result)
         })
@@ -155,7 +78,7 @@ impl super::ConfinedCore<'_> {
         }
     }
 
-    fn resolve_stored_name(
+    pub(crate) fn resolve_stored_name(
         &self,
         bytes: [u8; 32],
         selection: NameSelection<'_>,
@@ -179,7 +102,7 @@ impl super::ConfinedCore<'_> {
         })
     }
 
-    fn resolve_side<S, D>(
+    pub(crate) fn resolve_side<S, D>(
         &self,
         bytes: [u8; 32],
         role: S::Role,

@@ -62,7 +62,7 @@ fn cuts(n: u32, per_pack: usize, uploading: bool) -> Test {
             // probe then fences the expired attempt and clears its spilled
             // upload directory, which is a live record until that fence.
             for _ in 0..=n {
-                if !storage
+                if !worth_query_ops::OpsHome::new(storage)
                     .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
                     .more_remaining
                 {
@@ -71,12 +71,16 @@ fn cuts(n: u32, per_pack: usize, uploading: bool) -> Test {
             }
             if !landed {
                 case.jobs
-                    .serve::<Solve>(case.jobs.home().worker(), |_| Ok(()))?
+                    .serve::<Solve>(
+                        worth_query_ops::HomeWorkerBuilder::new(case.jobs.home()),
+                        |_| Ok(()),
+                    )?
                     .build()?
                     .drain_due()?;
-                storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+                worth_query_ops::OpsHome::new(storage)
+                    .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
             }
-            let scrub = storage.scrub_step(512)?;
+            let scrub = worth_query_ops::OpsHome::new(storage).scrub_step(512)?;
             assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
             assert_eq!(
                 scrub.chunks_checked,
@@ -86,12 +90,15 @@ fn cuts(n: u32, per_pack: usize, uploading: bool) -> Test {
             if landed {
                 let pin = case.pin()?;
                 let (id, _) = mesh(&pin)?.ok_or("no mesh landed")?;
-                let reads = storage.blob_reads();
+                let reads = worth_query_ops::OpsHome::new(storage).blob_reads();
                 assert_eq!(
                     pin.part::<Block>(id, ((n - 1) / 8, (n - 1) % 8))?,
                     u64::from(n) + 99
                 );
-                assert_eq!(storage.blob_reads() - reads, 1);
+                assert_eq!(
+                    worth_query_ops::OpsHome::new(storage).blob_reads() - reads,
+                    1
+                );
             }
         }
     }
@@ -124,7 +131,7 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
         deployment: [1; 32],
         limits,
     };
-    let base = storage.start_archive(
+    let base = worth_query_ops::OpsHome::new(storage).start_archive(
         &mut archive,
         ArchivePlan {
             archive_id: [4; 32],
@@ -133,30 +140,31 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
             max_frames_per_range: 64,
         },
     )?;
-    storage.activate_archive(&base)?;
+    worth_query_ops::OpsHome::new(storage).activate_archive(&base)?;
     case.jobs.complete_with::<Solve>(token, &n, parts)?;
-    let tip = storage
+    let tip = worth_query_ops::OpsHome::new(storage)
         .archive_step(&mut archive, 64)?
         .acknowledged
         .ok_or("no archived publication")?;
-    storage.end_archive([4; 32], worth_query_host::ArchiveEnd::Drain)?;
+    worth_query_ops::OpsHome::new(storage)
+        .end_archive([4; 32], worth_query_ops::ArchiveEnd::Drain)?;
     let pin = case.pin()?;
     // Seal a mostly dead segment containing the live family. Each temporary
     // upload has unique content so the deduplication index cannot hide it.
     let session = home.session(case.people.robot)?;
     for byte in 1..=5 {
-        let mut writer = session.blob_writer()?;
-        let ticket = writer.lease();
+        let mut writer = session.upload_blob()?;
         writer.push(&vec![byte; 48 << 10])?;
-        writer.commit()?;
-        session.abort_staged(ticket)?;
+        let ticket = writer.commit()?;
+        worth_query_host::BlobUpload::abort_staged(&session, ticket)?;
     }
-    home.checkpoint()?;
-    let report = storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    worth_query_ops::OpsHome::new(home).checkpoint()?;
+    let report =
+        worth_query_ops::OpsHome::new(storage).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert!(report.segments_compacted > 0, "{report:?}");
     verify(&pin, n)?;
     verify(&case.pin()?, n)?;
-    let backup = storage.backup(
+    let backup = worth_query_ops::OpsHome::new(storage).backup(
         &mut archive,
         BackupRequest {
             attempt: [5; 32],
@@ -170,8 +178,9 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
         let disk = RamDisk::new();
         let child = HomeId::from_bytes([90 + i; 16]);
         let builder = || {
-            desk(RamMedia::new(&disk), config(child, &case.clock))
-                .recovery_source(HOME, request.deployment)
+            desk(RamMedia::new(&disk), config(child, &case.clock)).recovery_source(
+                worth_query_open::RecoveryOptions::new(HOME, request.deployment),
+            )
         };
         let (restored, _) = if i == 2 {
             builder().restore_isolated(archive.verify(backup.id, limits)?)?
@@ -208,15 +217,23 @@ fn abandoned_uploads_are_collectable_after_refusal_expiry_or_cancellation() -> T
         case.clock
             .advance(Duration::from_micros(rng.below(1_000_000)))?;
         let storage = &case.jobs.home();
-        storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
-        assert_eq!(storage.scrub_step(10)?.chunks_checked, u64::from(count));
+        worth_query_ops::OpsHome::new(storage).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+        assert_eq!(
+            worth_query_ops::OpsHome::new(storage)
+                .scrub_step(10)?
+                .chunks_checked,
+            u64::from(count)
+        );
         let mut worker = case
             .jobs
-            .serve::<Solve>(case.jobs.home().worker(), |_| Ok(()))?
+            .serve::<Solve>(
+                worth_query_ops::HomeWorkerBuilder::new(case.jobs.home()),
+                |_| Ok(()),
+            )?
             .build()?;
         let ends = match seed % 3 {
             0 => {
-                let g = case.jobs.home().governance();
+                let g = worth_query_ops::OpsHome::new(case.jobs.home()).governance();
                 g.deactivate_principal(case.people.robot)?;
                 Error::JobEnded
             }
@@ -235,8 +252,14 @@ fn abandoned_uploads_are_collectable_after_refusal_expiry_or_cancellation() -> T
         let refused = case.jobs.complete_with::<Solve>(lease, &count, parts);
         let refused = refused.expect_err("an abandoned attempt landed");
         assert_eq!(refused.to_string(), ends.to_string(), "seed {seed}");
-        storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
-        assert_eq!(storage.scrub_step(10)?.chunks_checked, 0, "seed {seed}");
+        worth_query_ops::OpsHome::new(storage).reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+        assert_eq!(
+            worth_query_ops::OpsHome::new(storage)
+                .scrub_step(10)?
+                .chunks_checked,
+            0,
+            "seed {seed}"
+        );
         verify(&case.pin()?, 0)?;
     }
     Ok(())

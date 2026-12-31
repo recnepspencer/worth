@@ -23,7 +23,7 @@ bytes. The row gate is `WitnessProjection.witness_conjunction`. The visibility
 premise of `WitnessRelease.twin_worlds_agree` applies to the same conjunction.
 The latter theorem models paths, not blob custody, authoring or merge.
 The public row and blob twins in
-crates/worth-query-host/tests/suite/witnessed_rows/authored.rs exercise this
+crates/worth-query-open/tests/suite/witnessed_rows/authored.rs exercise this
 composition. The first-witness-only mutant checks the common read gate.
 
 Modeled Rust paths:
@@ -35,14 +35,14 @@ Modeled Rust paths:
     relation_epoch
 
 Unmodeled Rust paths: field policies on the settled row, and what an answer
-kept for later stores (`crates/worth-query-host/src/memo/stored.rs`).
+kept for later stores (`crates/worth-query-runtime/src/memo/stored.rs`).
 
 Conformance: the release rule is replayed from
 `proofs/lean/composition/witnessed_settlement`. The epoch rule is replayed by
 `crates/worth-home/tests/suite/witnessed_rows/held_reads.rs` on a real home.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/witnessed_rows/authored.rs::supplier_data_changes_only_the_joint_readers_row_and_blob
+  crates/worth-query-open/tests/suite/witnessed_rows/authored.rs::supplier_data_changes_only_the_joint_readers_row_and_blob
   crates/worth-home/tests/suite/witnessed_rows/held_reads.rs::settling_rows_nobody_told_of_moves_no_readers_authority
 -/
 

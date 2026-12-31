@@ -1,7 +1,8 @@
 use super::{
     answer_aspect, inspect_answer, Arc, Asking, BlobRef, BoundPart, DraftCore, EntityId, Error,
-    Fenced, MemoWitness, PinnedCore, PurposeId, RawBytes, SupplyRight, Value, ValueKind, Work,
+    Fenced, MemoWitness, PinnedCore, PurposeId, RawBytes, SupplyRight, Value, ValueKind,
 };
+use worth_exec::Work;
 
 impl DraftCore<'_> {
     /// Requires `row` open for its value on this attempt's parent and
@@ -16,9 +17,11 @@ impl DraftCore<'_> {
         let pinned = pin.pinned()?;
         let found = pinned
             .read(|view| inspect_answer(pinned, view, row, work))?
-            .ok_or(Error::NotFound(row))?;
+            .ok_or(Error::not_found_entity(row))?;
         if !found.is_open() {
-            return Err(Error::AnswerClosed(row));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::AnswerClosed(row),
+            ));
         }
         self.tx.supply_witnessed(row, right)?;
         let below = pin.rests_on(&found.reads, work)?;
@@ -36,11 +39,14 @@ impl DraftCore<'_> {
         let layout = self.core.lowered.layout(row.table())?;
         self.core.installed.answers.run(
             layout.name(),
-            (asking.question.as_bytes(), value.as_bytes()),
+            (
+                worth_query_runtime::asking_question(&asking).as_bytes(),
+                value.as_bytes(),
+            ),
             (parts, self.core.rel.blobs()),
             work,
         )?;
-        asking.value = Some(value);
+        worth_query_runtime::asking_set_value(&mut asking, Some(value));
         let payload = asking.encode()?;
         (self.tx.field_writes()).put(row, answer_aspect(layout.name()), payload)?;
         self.log.wrote(layout.name());
@@ -56,9 +62,11 @@ impl DraftCore<'_> {
         ),
         agent: EntityId,
         purpose: PurposeId,
-    ) -> Result<Vec<crate::EffectInput>, Error> {
+    ) -> Result<Vec<worth_relational::EffectInput>, Error> {
         if !self.log.fields.created.contains(&row) {
-            return Err(Error::AnswerClosed(row));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::AnswerClosed(row),
+            ));
         }
         let mut sources = Vec::new();
         if !blobs.is_empty() {
@@ -103,47 +111,41 @@ impl DraftCore<'_> {
     }
 }
 
-impl crate::home::Core {
-    /// The publication fence of a dispatched question. Its answer row must
-    /// stand open at the origin's head for the worker and for the requester,
-    /// each covering everything the question read, so the worker is never
-    /// told something the requester may no longer see, nor the reverse.
-    pub(crate) fn effect_fence(
-        self: &Arc<Self>,
-        tx: &mut worth_relational::Tx,
-        question: crate::EffectQuestion,
-        row: EntityId,
-    ) -> Result<worth_relational::EffectFence, Error> {
-        let now = self.now()?;
-        let work = self.admission_work();
-        let mut evidence = None;
-        for view in tx.effect_views(&question, now)?.into_iter().flatten() {
-            let reader = view.audience().into();
-            let fenced = Fenced {
-                posture: view.posture()?.into(),
-                view,
-            };
-            let source = (self, self.rel.blobs().clone());
-            let pin = PinnedCore::previewed(
-                source,
-                fenced,
-                reader,
-                worth_relational::AttemptScope::Rehearsal,
-            );
-            let pinned = pin.pinned()?;
-            let found = pinned.read(|view| inspect_answer(pinned, view, row, &work))?;
-            let Some(found) = found.filter(|found| found.is_open()) else {
-                evidence = None;
-                break;
-            };
-            let held = evidence.get_or_insert_with(|| worth_relational::EffectEvidence {
-                line: found.line,
-                witnesses: found.witnesses,
-                below: Vec::new(),
-            });
-            held.below.extend(pin.rests_on(&found.reads, &work)?);
-        }
-        work.require_running()?;
-        Ok(tx.effect_fence(question, evidence, now)?)
+pub(crate) fn effect_fence(
+    core: &Arc<crate::home::Core>,
+    tx: &mut worth_relational::Tx,
+    question: worth_relational::EffectQuestion,
+    row: EntityId,
+) -> Result<worth_relational::EffectFence, Error> {
+    let now = core.now()?;
+    let work = core.admission_work();
+    let mut evidence = None;
+    for view in tx.effect_views(&question, now)?.into_iter().flatten() {
+        let reader = view.audience().into();
+        let fenced = Fenced {
+            posture: view.posture()?.into(),
+            view,
+        };
+        let source = (core, core.rel.blobs().clone());
+        let pin = PinnedCore::previewed(
+            source,
+            fenced,
+            reader,
+            worth_relational::AttemptScope::Rehearsal,
+        );
+        let pinned = pin.pinned()?;
+        let found = pinned.read(|view| inspect_answer(pinned, view, row, &work))?;
+        let Some(found) = found.filter(|found| found.is_open()) else {
+            evidence = None;
+            break;
+        };
+        let held = evidence.get_or_insert_with(|| worth_relational::EffectEvidence {
+            line: found.line,
+            witnesses: found.witnesses,
+            below: Vec::new(),
+        });
+        held.below.extend(pin.rests_on(&found.reads, &work)?);
     }
+    work.require_running()?;
+    Ok(tx.effect_fence(question, evidence, now)?)
 }

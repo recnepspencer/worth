@@ -18,9 +18,10 @@ use worth_query_decl::{
     RebacPolicy, Rights, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia,
-    RawBytes, Run, Session, Standing, MAIN,
+    Acted, Confined, Grant, GrantTarget, Home, Run, Session, SnapshotRead, Standing, MAIN,
 };
+use worth_query_open::{HomeConfig, RamMedia};
+use worth_query_ops::OpsSessionExt;
 use worth_workshop::{
     erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
 };
@@ -54,11 +55,10 @@ impl Handing {
     fn evaluate(
         reads: &Confined<'_, Relay, Self>,
         handoff: &EntityRef<Handoff>,
-    ) -> Result<PoRef, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<PoRef, worth_query_host::Demanded> {
         let handoff = *handoff;
         let number = reads.field(handoff, Handoff::NUMBER)?.present();
-        let number = number.ok_or(worth_query_host::Error::NotFound(handoff.id()))?;
+        let number = number.ok_or(worth_query_host::Error::not_found_entity(handoff.id()))?;
         Ok(PoRef { number })
     }
 }
@@ -82,16 +82,30 @@ pub struct Syncs;
 #[worth(name = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
 pub struct Ship {}
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "relay.parcel_send", destination = 1, operation = 1)]
+pub struct ParcelSend {
+    pub number: u64,
+}
+
 worth_program! {
     pub struct Relay;
     name: "relay",
     version: 1,
-    entities: [Parcel, Handoff, Synced],
-    records: [JobRun, PluginRecord],
-    queries: [Parcels, Syncs],
-    actions: [Ship, Receive],
-    recipes: [Handing],
-    effects: [JobDispatch<ReviewedSync>],
+    declare: [
+        Parcels,
+        Syncs,
+        JobRun,
+        PluginRecord,
+        JobDispatch<ReviewedSync>,
+        ParcelSend,
+        Parcel,
+        Handoff,
+        Synced,
+        Handing,
+        Ship,
+        Receive,
+    ],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -131,13 +145,7 @@ impl AdmissionPluginBench for Bench {
         let shipped = home
             .session(clerk)?
             .act(Run::fresh(clerk, Ship {}), |draft, _| {
-                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
-                draft.send_effect(EffectIntent {
-                    destination: 1,
-                    operation: number,
-                    payload,
-                    max_sends: None,
-                })?;
+                draft.send(&ParcelSend { number })?;
                 Ok(())
             });
         shipped.and_then(Acted::executed).map(|_| ())
@@ -196,9 +204,9 @@ pub(super) fn relay(
     media: RamMedia,
     config: HomeConfig,
 ) -> Result<Home<Relay>, worth_query_host::Error> {
-    let home = Home::<Relay>::builder(media, config)
-        .recipe::<Handing>(Handing::evaluate)
-        .admit_answer::<Synced>(|_, _, _, _| Ok(()));
+    let home = worth_query_open::HomeBuilder::<Relay>::new(media, config)
+        .bind_recipe::<Handing>(Handing::evaluate)
+        .bind_answer_check::<Synced>(|_, _, _, _| Ok(()));
     Ok(home.open()?.0)
 }
 
@@ -229,8 +237,8 @@ pub(super) fn ask(
 /// The acknowledgement `reader` finds standing at `row`.
 fn synced(reader: &Session<Relay>, row: EntityRef<Synced>) -> Test<Option<ErpAck>> {
     Ok(match reader.pin()?.standing(row)? {
-        Some(Standing::Current(found)) => Some(found.value().clone()),
-        Some(Standing::Open | Standing::Retired(_) | Standing::Expired { .. }) | None => None,
+        Some(Standing::Current { value, .. }) => Some(value),
+        Some(Standing::Open | Standing::Retired { .. } | Standing::Expired { .. }) | None => None,
     })
 }
 
@@ -250,7 +258,7 @@ pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::
 }
 
 pub(super) fn reviewers(home: &Home<Relay>) -> Test<(Session<Relay>, Session<Relay>)> {
-    let g = home.governance();
+    let g = worth_query_ops::OpsHome::new(home).governance();
     let buyer = home.govern(|tx| tx.set_principal(b"buyer", true))?.0;
     let lead = home.govern(|tx| tx.set_principal(b"lead", true))?.0;
     for (name, who, ability) in [
@@ -302,7 +310,7 @@ fn leased(
     let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
         jobs,
         plugin.plugin_id(),
-        jobs.home().worker(),
+        worth_query_ops::HomeWorkerBuilder::new(jobs.home()),
         move |job| {
             tx.send(job.lease)
                 .map_err(|_| worth_jobs::Error::InvalidConfig)
@@ -318,14 +326,14 @@ fn leased(
 pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObservation> {
     let id = worth_query_host::HomeId::from_bytes([89; 16]);
     let home = relay(
-        RamMedia::new(&worth_query_host::RamDisk::new()),
+        RamMedia::new(&worth_query_open::RamDisk::new()),
         config(id, &w.clock),
     )?;
     let plugin = install_staged(w, &home)?;
     let jobs = JobHost::open(home.clone(), w.leases.open()?)?;
     let (buyer, lead) = reviewers(&home)?;
     let (row, token) = leased(&jobs, &buyer, &plugin)?;
-    let g = home.governance();
+    let g = worth_query_ops::OpsHome::new(&home).governance();
     g.protect(MAIN, g.protection(MAIN)?.forbid_direct_writes())?;
     let before = lead.durable_branch_head()?;
     let ack = ErpAck {
@@ -351,7 +359,7 @@ pub(super) fn protected_main(w: &World) -> Test<worth_devtools::QuarantineObserv
     let mut reviewed_result_on_main = false;
     if quorum_refused && !refusal_moved_main {
         let review = jobs.intakes().preview_land(&buyer, intake)?;
-        let approval = buyer.branches().approve(review.proposal())?;
+        let approval = buyer.branches().approve(review.proposal()?)?;
         jobs.intakes().land(
             PRICE_INTAKES,
             &lead,

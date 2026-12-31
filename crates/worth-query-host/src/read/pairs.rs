@@ -1,10 +1,11 @@
 //! Settled pairs by one of their ends.
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_decl::IndexProbe;
+use worth_query_decl::lowering::RawIndexProbe;
 
 use worth_authz::DisclosedField;
 use worth_id::EntityId;
-use worth_query_decl::{WorthBinaryValue, WorthPairProducer, WorthSettledRow};
+use worth_query_decl::lowering::{FieldType, WorthIndex, WorthPairProducer, WorthSettledRow};
+use worth_query_decl::WorthBinaryValue;
 use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
 
@@ -13,6 +14,8 @@ use super::SettledPage;
 use crate::disclose::{disclose_fields, disclose_rows, Slots};
 use crate::Error;
 use worth_query_settle::{bounds, grown, Lowered, Settling};
+
+pub(crate) use worth_query_runtime::PairQuery;
 
 /// Which end a reader names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,24 +45,38 @@ pub(crate) struct PairsOf {
 
 pub(crate) fn spatial_selection<'a>(
     name: &'static str,
-    probe: &'a IndexProbe,
+    probe: &'a RawIndexProbe,
 ) -> Result<(Option<&'a Value>, &'a Value), Error> {
     Ok(match probe {
-        IndexProbe::Overlaps(area) => (None, area),
-        IndexProbe::OverlapsIn(key, area) => (Some(key), area),
-        IndexProbe::Exact(_)
-        | IndexProbe::All(_)
-        | IndexProbe::Any(_)
-        | IndexProbe::Range(..)
-        | IndexProbe::Predecessor { .. }
-        | IndexProbe::Successor { .. }
-        | IndexProbe::Stab(_) => {
+        RawIndexProbe::Overlaps(area) => (None, area),
+        RawIndexProbe::OverlapsIn(key, area) => (Some(key), area),
+        RawIndexProbe::Exact(_)
+        | RawIndexProbe::All(_)
+        | RawIndexProbe::Any(_)
+        | RawIndexProbe::Range(..)
+        | RawIndexProbe::Predecessor { .. }
+        | RawIndexProbe::Successor { .. }
+        | RawIndexProbe::Stab(_) => {
             return Err(Error::unsupported(name, "expected spatial selection"))
         }
     })
 }
 
 impl PairsOf {
+    pub(crate) fn from_query<W: WorthPairProducer>(query: PairQuery<W>) -> Result<Self, Error> {
+        match query {
+            PairQuery::Left(end) => Self::new::<W>(Side::Left, end.to_value()?, None),
+            PairQuery::Right(end) => Self::new::<W>(Side::Right, end.to_value()?, None),
+            PairQuery::Within { end, clearance } => {
+                Self::new::<W>(Side::Left, end.to_value()?, Some(clearance))
+            }
+            PairQuery::Window { probe, clearance } => {
+                let raw = <W::LeftIndex as WorthIndex>::lower_probe(probe)?;
+                Self::window::<W>(&raw, clearance)
+            }
+        }
+    }
+
     pub(crate) fn new<W: WorthPairProducer>(
         side: Side,
         end: Value,
@@ -72,7 +89,7 @@ impl PairsOf {
     }
 
     pub(crate) fn window<W: WorthPairProducer>(
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
         clearance: f64,
     ) -> Result<Self, Error> {
         let (key, area) = spatial_selection(W::NAME, probe)?;
@@ -129,8 +146,8 @@ impl PairsOf {
             Selection::End(id) => *id,
             Selection::Window(key, area) => {
                 let probe = match key {
-                    Some(key) => IndexProbe::OverlapsIn(key.clone(), area.clone()),
-                    None => IndexProbe::Overlaps(area.clone()),
+                    Some(key) => RawIndexProbe::OverlapsIn(key.clone(), area.clone()),
+                    None => RawIndexProbe::Overlaps(area.clone()),
                 };
                 return self.selected(view, lowered, by, routes, &probe);
             }
@@ -166,7 +183,7 @@ impl PairsOf {
         lowered: &Lowered,
         by: &Settling,
         routes: &mut PageRoutes,
-        probe: &IndexProbe,
+        probe: &RawIndexProbe,
     ) -> Result<(Vec<(EntityId, Slots)>, Vec<Gap>), Error> {
         let end = by.ends().first().ok_or_else(corrupt)?;
         let index = lowered.index(end.index())?;
@@ -259,7 +276,9 @@ impl crate::read::PinnedCore {
         let lowered = &pin.core.lowered;
         let by = lowered.settling(W::Row::SETTLED.layout().table());
         let by = by.filter(|by| by.producer() == W::NAME);
-        let by = by.ok_or(Error::Undeclared { name: W::NAME })?;
+        let by = by.ok_or(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Undeclared { name: W::NAME },
+        ))?;
         pin.read(|view| {
             let (rows, gaps) = asked.answer(view, lowered, by, routes)?;
             SettledPage::disclosed(view, by, rows, gaps)

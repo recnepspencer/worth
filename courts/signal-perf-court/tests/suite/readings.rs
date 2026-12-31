@@ -5,9 +5,10 @@ use worth_query_decl::{
     WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, CancellationSource, CursorKey, ExecutionBudget, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, ManualClock, RamDisk, RamMedia, Run, MAIN,
+    Acted, ExecutionBudget, Grant, GrantTarget, HomeId, Run, SnapshotRead, MAIN,
 };
+use worth_query_open::{CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "meter.item")]
@@ -18,12 +19,14 @@ pub struct Item {
 #[worth(name = "meter.resize", writes(Item))]
 pub struct Resize {}
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
+#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE), memo = none)]
 pub struct Measure;
 worth_program! {
  pub struct Meter;
- name:"meter",entities:[Item],actions:[Resize],recipes: [Measure],
- authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+ name:"meter",
+
+    declare: [Item, Resize, Measure],
+    authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 #[test]
@@ -31,8 +34,8 @@ fn marking_one_of_4096_readings() {
     let _alone = crate::alone();
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1000)));
     let config = HomeConfig::new(HomeId::from_bytes([42; 16]), clock, CursorKey::new([1; 32]));
-    let (home, _) = Home::<Meter>::builder(RamMedia::new(&RamDisk::new()), config)
-        .recipe::<Measure>(|c, id| Ok(c.view(*id)?.size))
+    let (home, _) = HomeBuilder::<Meter>::new(RamMedia::new(&RamDisk::new()), config)
+        .bind_recipe::<Measure>(|c, id| Ok(c.view(*id)?.size))
         .open()
         .unwrap();
     let who = home
@@ -77,7 +80,8 @@ fn marking_one_of_4096_readings() {
         .unwrap();
     let all = std::num::NonZeroU64::MAX;
     let stop = CancellationSource::new().token();
-    let job = editor
+    let pin = editor.pin().unwrap();
+    let job = pin
         .compute_job(ExecutionBudget::bounded(all, all), stop)
         .unwrap();
     job.run(|job| {
@@ -87,7 +91,7 @@ fn marking_one_of_4096_readings() {
         Ok(())
     })
     .unwrap();
-    let diag = home.diagnostics();
+    let diag = worth_query_ops::OpsHome::new(&home).diagnostics();
     assert_eq!(diag.reading_stats().nodes, 4096);
     let before = diag.reading_stats();
     use worth_value::{Clock, SystemClock};

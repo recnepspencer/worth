@@ -246,7 +246,9 @@ pub(super) fn drain(w: &mut World) {
 pub(super) fn undo(w: &mut World) {
     let before = w.read_payments();
     let session = w.home.session(w.people.billing).expect("a session");
-    let undone = session.undo(&session.branch_head().expect("observe history head"));
+    let undone = session
+        .history()
+        .undo(&session.branch_head().expect("observe history head"));
     let after = w.read_payments();
     assert!(
         after.is_subset(&before),
@@ -270,12 +272,13 @@ pub(super) fn undo(w: &mut World) {
 
 /// An environment fork holding the production signing key sends nothing.
 pub(super) fn fork(w: &mut World) {
-    let (forked, _) = w
-        .home
+    let (forked, _) = worth_query_ops::OpsHome::new(&w.home)
         .environment_fork(RamMedia::new(&RamDisk::new()), config(FORK, &w.clock))
         .expect("a fork");
     assert_eq!(
-        forked.effect_posture().expect("a posture"),
+        worth_query_ops::OpsHome::new(&forked)
+            .effect_posture()
+            .expect("a posture"),
         EffectPosture::Inert
     );
     let ingress = WorthWebhookIngress::open(forked.clone()).expect("an ingress");
@@ -285,10 +288,13 @@ pub(super) fn fork(w: &mut World) {
     let (posted, sent) = mpsc::channel();
     let notices = OutboundWebhooks::new(&ingress, OutboundSigner::new(key));
     let mut worker = notices
-        .serve::<Notice>(forked.worker(), move |signed| {
-            posted.send(signed).ok();
-            Ok(DriverOutcome::Accepted)
-        })
+        .serve::<Notice>(
+            worth_query_ops::HomeWorkerBuilder::new(&forked),
+            move |signed| {
+                posted.send(signed).ok();
+                Ok(DriverOutcome::Accepted)
+            },
+        )
         .build()
         .expect("a worker");
     let billing = w.people.billing;

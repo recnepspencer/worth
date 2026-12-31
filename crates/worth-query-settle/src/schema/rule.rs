@@ -1,4 +1,4 @@
-//! A declared [`WorthInvariant`](worth_query_decl::WorthInvariant) lowered
+//! A declared [`WorthInvariant`](worth_query_decl::lowering::WorthInvariant) lowered
 //! onto the spine: the rows it reads are the entity's field aspects, its
 //! scopes are the spine's, its owner edge lets the spine name a changed
 //! row's parent and load a parent's children, and each path it follows
@@ -11,9 +11,8 @@ use super::lookups::Lookups;
 use std::collections::BTreeMap;
 
 use worth_id::TableId;
-use worth_query_decl::{
-    lowering::RuleCheck, lowering::StoredRow, EntityDecl, LinkChange, ProgramDecl, Watch,
-};
+use worth_query_decl::lowering::{EntityDecl, LinkChange, Watch};
+use worth_query_decl::{lowering::RuleCheck, lowering::StoredRow, ProgramDecl};
 use worth_relational::{
     ChangeInputs, ChangedRow, InvariantChanges, InvariantDecl, InvariantRefusal, InvariantScope,
     OwnerEdge, ScopedRow,
@@ -97,7 +96,7 @@ pub(super) fn lower_rule(
 }
 
 fn prepare(
-    rule: worth_query_decl::RuleDecl,
+    rule: worth_query_decl::lowering::RuleDecl,
     changed: ChangedRow,
 ) -> Result<InvariantScope, InvariantRefusal> {
     rule.prepare(&changed).map_err(refusal)

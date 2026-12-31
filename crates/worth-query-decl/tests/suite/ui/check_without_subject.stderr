@@ -1,5 +1,13 @@
 error: a check is stored evidence: derive WorthProducer with `subject = Entity`
-  --> tests/suite/ui/check_without_subject.rs:18:12
+  --> tests/suite/ui/check_without_subject.rs:19:12
    |
-18 | pub struct Hold;
+19 | pub struct Hold;
    |            ^^^^
+
+warning: unused imports: `ProducerRefusal` and `WorthEntity`
+ --> tests/suite/ui/check_without_subject.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{ProducerRefusal, WorthEntity};
+  |                                  ^^^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

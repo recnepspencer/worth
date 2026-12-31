@@ -3,8 +3,10 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{Below, Home, HomeConfig, RamDisk, RamMedia, Reached};
+use worth_query_host::Home;
+use worth_query_open::{Below, HomeConfig, RamDisk, RamMedia, Reached};
 
 #[derive(WorthEntity)]
 #[worth(name = "works.container")]
@@ -46,7 +48,7 @@ pub struct Inner {}
 #[worth(name = "works.supplied", from = Member, to = Recipe, max_out = 1, cross_context)]
 pub struct Supplied {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "works.members", on = Member, ordered(container))]
 pub struct Members;
 
@@ -61,7 +63,7 @@ pub struct Placed {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "works.areas", on = Placed, spatial(root; area))]
 pub struct Areas;
 
@@ -125,9 +127,11 @@ pub struct Edit {}
 
 worth_program! {
     pub struct Works;
-    name: "works.program", entities: [Container, Root, Member, Recipe],
-    relations: [Inner, Supplied], indexes: [Members, Areas], settled: [Placed, Close],
-    path_producers: [Place], pair_producers: [FindClose], actions: [Edit],
+    name: "works.program",
+
+
+
+    declare: [FindClose, Members, Areas, Container, Root, Member, Recipe, Placed, Close, Edit, Place, Inner, Supplied],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -140,8 +144,8 @@ pub fn point(pose: i64) -> SpatialBox<3> {
 
 pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home<Works> {
     let [placed, paired, priced] = [runs.clone(), runs.clone(), runs.clone()];
-    Home::<Works>::builder(RamMedia::new(disk), config)
-        .produce_paths::<Place>(move |reads, at| {
+    worth_query_open::HomeBuilder::<Works>::new(RamMedia::new(disk), config)
+        .bind_path_producer::<Place>(move |reads, at| {
             placed.fetch_add(1, Ordering::Relaxed);
             let offset = reads.read_field(at.step, Member::OFFSET)?;
             if offset < 0 {
@@ -160,7 +164,7 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
             let below = Below::Declared;
             Ok(Some(Reached { row, below }))
         })
-        .produce_pairs_with_detail::<FindClose>(
+        .bind_pair_producer::<FindClose>(
             move |reads, left, right| {
                 paired.fetch_add(1, Ordering::Relaxed);
                 let (mut poses, mut weight) = (0, 0);
@@ -177,7 +181,7 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                     _ => Ok(Some(CloseOpen { weight })),
                 }
             },
-            move |reads, left, right, _| {
+            Box::new(move |reads, left, right, _| {
                 priced.fetch_add(1, Ordering::Relaxed);
                 let mut price = 0;
                 for end in [left, right] {
@@ -189,7 +193,7 @@ pub fn open(disk: &RamDisk, config: HomeConfig, runs: &Arc<AtomicUsize>) -> Home
                     price += cost;
                 }
                 Ok(price)
-            },
+            }),
         )
         .open()
         .expect("the works open")

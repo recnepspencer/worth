@@ -10,7 +10,8 @@ use super::{
 };
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use worth_query_decl::EntityId;
-use worth_query_host::{CursorKey, Home, HomeConfig, PrincipalStatus, RamDisk, RamMedia};
+use worth_query_host::{Home, PrincipalStatus};
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::SubjectId;
 use worth_value::{Clock, Error as ValueError, ManualClock, MonotonicInstant, Timestamp};
 
@@ -81,7 +82,11 @@ fn keys() -> Vec<Box<[u8]>> {
 /// The application home on `disk`, on a clock the test can cut off.
 pub(super) fn open(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<Home<App>> {
     let config = HomeConfig::new(APP, clock.clone(), CursorKey::new([17; 32]));
-    Ok(Home::<App>::open(RamMedia::new(disk), config)?.0)
+    Ok(
+        worth_query_open::HomeBuilder::<App>::new(RamMedia::new(disk), config)
+            .open()?
+            .0,
+    )
 }
 
 /// Each managed principal, registered active in `app`.
@@ -94,7 +99,7 @@ fn register(app: &Home<App>) -> Test<Vec<EntityId>> {
 }
 
 fn suspended(app: &Home<App>, members: &[EntityId]) -> Test<usize> {
-    let g = app.governance();
+    let g = worth_query_ops::OpsHome::new(app).governance();
     let mut count = 0;
     for &member in members {
         count += usize::from(g.principal_status(member)? == PrincipalStatus::Suspended);
@@ -117,7 +122,10 @@ fn reopened(disk: &RamDisk, clock: &Arc<CutOff>) -> Test<(Home<App>, Vec<EntityI
 fn batch_readings() -> Test<u32> {
     let clock = CutOff::new();
     let (twin, _) = reopened(&RamDisk::new(), &clock)?;
-    let (keys, binding) = (keys(), twin.standing_binding());
+    let (keys, binding) = (
+        keys(),
+        worth_query_ops::OpsHome::new(&twin).standing_binding(),
+    );
     let standings = keys.iter().take(BATCH).map(|key| (&**key, false));
     let (published, readings) = clock.readings(|| binding.set_standings(standings));
     assert!(published?, "the twin is open");

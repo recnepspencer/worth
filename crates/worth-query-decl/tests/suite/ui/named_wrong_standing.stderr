@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/named_wrong_standing.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0271]: type mismatch resolving `<NamedRef<Names> as NameField>::Standing == u64`
-  --> tests/suite/ui/named_wrong_standing.rs:14:13
+  --> tests/suite/ui/named_wrong_standing.rs:15:13
    |
-14 |     target: NamedRef<Names>,
+15 |     target: NamedRef<Names>,
    |             ^^^^^^^^^^^^^^^ expected `u64`, found `NameStanding`
    |
 note: required by a bound in `worth_query_decl::decl::scheme::<impl FieldDecl>::named`

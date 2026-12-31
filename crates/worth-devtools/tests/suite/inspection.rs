@@ -1,10 +1,12 @@
 //! A two-row page over a derived chain with a sensitive dependent.
 
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthEntity, WorthInvariant, WorthManagedIndex, WorthQuery,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, Scope, ScopeRows, Violation,
+    WorthAction, WorthEntity, WorthIndex, WorthQuery,
 };
-use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Home, Run, Session};
+use worth_query_open::{RamDisk, RamMedia};
 
 use super::fixture::{config, owner};
 
@@ -36,7 +38,7 @@ pub struct AtX {
     pub x: i64,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "trace.by_x", on = Row, ordered(x))]
 pub struct ByX;
 
@@ -46,6 +48,14 @@ pub struct Write {}
 
 pub struct Increasing;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Increasing {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for Increasing {
     const NAME: &'static str = "trace.increasing";
     type Entity = Row;
@@ -67,18 +77,19 @@ impl WorthInvariant for Increasing {
 worth_program! {
     pub struct Trace;
     name: "trace.program",
-    entities: [Row, Detail],
-    queries: [Rows, AtX],
-    indexes: [ByX],
-    rules: [Increasing],
-    actions: [Write],
+
+
+
+    declare: [Increasing, ByX, Row, Detail, Write, Rows, AtX],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 pub fn trace() -> (Home<Trace>, Session<Trace>) {
-    let home = Home::<Trace>::open(RamMedia::new(&RamDisk::new()), config())
-        .expect("opens")
-        .0;
+    let home =
+        worth_query_open::HomeBuilder::<Trace>::new(RamMedia::new(&RamDisk::new()), config())
+            .open()
+            .expect("opens")
+            .0;
     let writer = owner(&home);
     (home, writer)
 }

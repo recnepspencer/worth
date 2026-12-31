@@ -6,10 +6,10 @@ use std::marker::PhantomData;
 use worth_authz::{DisclosedField, DisclosedRow, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::{
-    lowering::FieldDecl, Disclosed, EntityRef, FieldRef, FieldType, WorthEntity, WorthProjection,
-    WorthRow,
+use worth_query_decl::lowering::{
+    Disclosed, FieldRef, FieldType, WorthEntity, WorthProjection, WorthRow,
 };
+use worth_query_decl::{lowering::FieldDecl, EntityRef};
 use worth_relational::{DisclosedFields, ReadView};
 use worth_value::Value;
 
@@ -108,7 +108,9 @@ pub(crate) fn projected<M: WorthProjection>(
                             .fields()
                             .get(field)
                             .map_or(layout.name(), FieldDecl::name);
-                        return Err(Error::Withheld { field: name });
+                        return Err(worth_query_runtime::error_from_inner(
+                            worth_query_runtime::ErrorInner::Withheld { field: name },
+                        ));
                     }
                 });
             }
@@ -244,9 +246,11 @@ impl<E: WorthRow> DisclosedEntity<E> {
                 // The slots are laid out from `E::FIELDS`, so the name is
                 // always found.
                 Some(DisclosedField::Withheld | DisclosedField::Redacted(_)) => {
-                    return Err(Error::Withheld {
-                        field: E::FIELDS.get(index).map_or("", FieldDecl::name),
-                    })
+                    return Err(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::Withheld {
+                            field: E::FIELDS.get(index).map_or("", FieldDecl::name),
+                        },
+                    ))
                 }
             });
         }

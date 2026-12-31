@@ -1,4 +1,5 @@
-use worth_query_decl::{FieldRef, WorthBinaryValue, WorthEntity};
+use worth_query_decl::{WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{FieldRef, WorthEntity};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "acme.gauge", version = 2)]

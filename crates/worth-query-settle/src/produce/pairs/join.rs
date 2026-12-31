@@ -11,9 +11,8 @@ use crate::produce::dispatch::Source;
 use crate::schema::{bounds, grid, grown, ordered_value, UndecidedReason};
 use crate::SettledWork;
 use worth_id::EntityId;
-use worth_query_decl::{
-    lowering::DetailPayload, lowering::OpenOf, WorthPairProducer, WorthSettledRow,
-};
+use worth_query_decl::lowering::{WorthPairProducer, WorthSettledRow};
+use worth_query_decl::{lowering::DetailPayload, lowering::OpenOf};
 use worth_relational::ProducerStop;
 use worth_value::Value;
 

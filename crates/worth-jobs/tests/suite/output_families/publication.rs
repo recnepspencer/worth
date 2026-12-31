@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::{OpsSessionExt, PinnedSnapshotOpsExt};
 
 #[test]
 fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
@@ -9,7 +10,7 @@ fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
     let s = s.reopen()?;
     let pin = s.session(s.w.people.reader)?.pin()?;
     let storage = &s.w.home;
-    let before = storage.blob_reads();
+    let before = worth_query_ops::OpsHome::new(storage).blob_reads();
     assert_eq!(
         pin.manifest(id)?
             .entries()
@@ -23,9 +24,15 @@ fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
         page.iter().map(|t| t.key).collect::<Vec<_>>(),
         [251, 252, 253, 254]
     );
-    assert_eq!(storage.blob_reads() - before, 0);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(storage).blob_reads() - before,
+        0
+    );
     assert_eq!(pin.part::<Tile>(id, 255)?.as_bytes(), 355u64.to_le_bytes());
-    assert_eq!(storage.blob_reads() - before, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(storage).blob_reads() - before,
+        1
+    );
     Ok(())
 }
 
@@ -57,7 +64,11 @@ fn packed_admission_fences_changed_inputs_but_replays_a_landed_receipt() -> Test
             assert!(matches!(complete(), Err(Error::JobEnded)));
             assert!(matches!(s.status(job)?, JobStatus::RefusedAuthority { .. }));
             assert!(solved(&reader)?.is_empty());
-            assert!(reader.pin()?.query_all(Tiles)?.is_empty());
+            assert!(reader
+                .pin()?
+                .query_with(Tiles, worth_query_host::QueryOptions::All)?
+                .into_rows()
+                .is_empty());
         } else {
             let first = complete()?;
             let intake = first.intake.ok_or("no intake")?;
@@ -74,7 +85,14 @@ fn packed_admission_fences_changed_inputs_but_replays_a_landed_receipt() -> Test
                 }
             );
             assert!(solved(&reader)?.is_empty(), "the edit retired the field");
-            assert_eq!(reader.pin()?.query_all(Tiles)?.len(), 2);
+            assert_eq!(
+                reader
+                    .pin()?
+                    .query_with(Tiles, worth_query_host::QueryOptions::All)?
+                    .into_rows()
+                    .len(),
+                2
+            );
         }
         assert!(s.open(BULK)?.is_empty());
     }
@@ -95,11 +113,18 @@ fn family_answer_job_without_family_limits_is_refused() -> Test {
         .is_err_and(|error| matches!(error.downcast_ref::<Error>(), Some(Error::InvalidConfig)));
     assert!(refused, "dispatched");
     let reader = s.session(s.w.people.reader)?;
-    assert!(reader.pin()?.query_all(Fields)?.is_empty());
+    assert!(reader
+        .pin()?
+        .query_with(Fields, worth_query_host::QueryOptions::All)?
+        .into_rows()
+        .is_empty());
 
     let mounted = jobs.completions().kind::<Unlimited>();
     assert!(matches!(mounted, Err(Error::InvalidConfig)));
-    let served = jobs.serve::<Unlimited>(s.w.home.worker(), |_| Ok(()));
+    let served = jobs
+        .serve::<Unlimited>(worth_query_ops::HomeWorkerBuilder::new(&s.w.home), |_| {
+            Ok(())
+        });
     assert!(matches!(served, Err(Error::InvalidConfig)));
 
     // A live lease does not open the door, and the refusal costs it nothing.
@@ -183,14 +208,14 @@ fn unclaimed_packed_tickets_expire_after_crash() -> Test {
     let s = s.reopen()?;
     let storage = &s.w.home;
     assert_eq!(
-        storage
+        worth_query_ops::OpsHome::new(storage)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         0
     );
     s.w.advance(std::time::Duration::from_secs(86401))?;
     assert_eq!(
-        storage
+        worth_query_ops::OpsHome::new(storage)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         3
@@ -238,7 +263,7 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
     drop(reader);
     let storage = &s.w.home;
     assert_eq!(
-        storage
+        worth_query_ops::OpsHome::new(storage)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         0
@@ -247,14 +272,14 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
         .intakes()
         .reject(BULK, &s.session(s.lead)?, intake)?;
     assert_eq!(
-        storage
+        worth_query_ops::OpsHome::new(storage)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         1
     );
     drop(hold);
     assert_eq!(
-        storage
+        worth_query_ops::OpsHome::new(storage)
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
             .chunks_removed,
         1
@@ -300,7 +325,7 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
     s.grant_main(outsider, "outsider@main", &[Ability::Enter, Ability::Read])?;
     let hidden = s.session(outsider)?.pin()?;
     let storage = &s.w.home;
-    let before = storage.blob_reads();
+    let before = worth_query_ops::OpsHome::new(storage).blob_reads();
     for key in [1, 3] {
         assert!(matches!(
             hidden.part::<Tile>(id, key),
@@ -323,6 +348,6 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
     })?;
     assert!(shown.part::<Tile>(id, 1).is_err());
     assert!(shown.parts::<Tile>(id, ..).is_err());
-    assert_eq!(storage.blob_reads(), before);
+    assert_eq!(worth_query_ops::OpsHome::new(storage).blob_reads(), before);
     Ok(())
 }

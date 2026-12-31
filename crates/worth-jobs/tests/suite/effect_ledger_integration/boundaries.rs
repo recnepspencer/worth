@@ -8,7 +8,9 @@ use worth_jobs::{
     OutboundWebhooks, WebhookAdmission, WebhookConfig,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{DriverOutcome, EffectDisposition, EffectState, Grant, GrantTarget, HomeId};
+use worth_query_host::{Grant, GrantTarget, HomeId};
+use worth_query_ops::EffectState;
+use worth_query_ops::{DriverOutcome, EffectDisposition};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::{emit_ack, emit_notice, signing_key};
@@ -196,10 +198,13 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             WebhookAdmission::new(|_, _| Ok(())),
         )?;
         let (sent_tx, sent_rx) = std::sync::mpsc::channel();
-        let worker = notices.serve::<ShipmentNotice>(a.home.worker(), move |signed| {
-            sent_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-            Ok(DriverOutcome::Uncertain)
-        });
+        let worker = notices.serve::<ShipmentNotice>(
+            worth_query_ops::HomeWorkerBuilder::new(&a.home),
+            move |signed| {
+                sent_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+                Ok(DriverOutcome::Uncertain)
+            },
+        );
         let mut a_worker = replies.serve(worker).build()?;
 
         emit_notice(&a, 88)?;
@@ -207,11 +212,15 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
         let notice = sent_rx.try_recv()?;
 
         for _ in 0..64 {
-            if a.home.effect(notice.effect)?.disposition() == EffectDisposition::ProbeExhausted {
+            if worth_query_ops::OpsHome::new(&a.home)
+                .effect(notice.effect)?
+                .disposition()
+                == EffectDisposition::ProbeExhausted
+            {
                 break;
             }
             let now = a.home.clock()?;
-            let due = a.home.next_effect_due()?;
+            let due = worth_query_ops::OpsHome::new(&a.home).next_effect_due()?;
             let step = due
                 .and_then(|at| at.unix_micros().checked_sub(now.unix_micros()))
                 .and_then(|us| u64::try_from(us).ok())
@@ -221,7 +230,9 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             a_worker.drain_due()?;
         }
         assert_eq!(
-            a.home.effect(notice.effect)?.disposition(),
+            worth_query_ops::OpsHome::new(&a.home)
+                .effect(notice.effect)?
+                .disposition(),
             EffectDisposition::ProbeExhausted
         );
 
@@ -236,10 +247,13 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
         }
         let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
         let (b_tx, b_rx) = std::sync::mpsc::channel();
-        let b_worker = acks.serve::<PartnerAck>(b.home.worker(), move |signed| {
-            b_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
-            Ok(DriverOutcome::Accepted)
-        });
+        let b_worker = acks.serve::<PartnerAck>(
+            worth_query_ops::HomeWorkerBuilder::new(&b.home),
+            move |signed| {
+                b_tx.send(signed).map_err(|_| Error::InvalidConfig)?;
+                Ok(DriverOutcome::Accepted)
+            },
+        );
         emit_ack(&b, notice.effect, notice.event)?;
         b_worker.build()?.drain_due()?;
         let reply = b_rx.try_recv()?;
@@ -252,11 +266,14 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
 
         // Reopen with a crash injected at `sync_cut` during admission drain.
         let plan = FaultPlan::crash_at(MediaOp::Sync, sync_cut, FaultEffect::CrashBefore);
-        let media = worth_query_host::RamMedia::with_faults(&disk, plan);
-        if let Ok((home, _)) = worth_query_host::Home::<crate::suite::webhook_world::Shop>::open(
-            media,
-            crate::suite::webhook_world::config(home_id, &clock),
-        ) && let Ok(ingress) = worth_jobs::WorthWebhookIngress::open(home.clone())
+        let media = worth_query_open::RamMedia::with_faults(&disk, plan);
+        if let Ok((home, _)) =
+            worth_query_open::HomeBuilder::<crate::suite::webhook_world::Shop>::new(
+                media,
+                crate::suite::webhook_world::config(home_id, &clock),
+            )
+            .open()
+            && let Ok(ingress) = worth_jobs::WorthWebhookIngress::open(home.clone())
             && let Ok(replies) = ingress.mount::<Partner, _>(
                 WebhookConfig::new(
                     HybridWebhookVerifier::new(partner_verifying.clone()),
@@ -264,7 +281,9 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
                 ),
                 WebhookAdmission::new(|_, _| Ok(())),
             )
-            && let Ok(mut worker) = replies.serve(home.worker()).build()
+            && let Ok(mut worker) = replies
+                .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
+                .build()
         {
             drop(worker.drain_due());
             drop((worker, replies, ingress, home));
@@ -273,10 +292,11 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
 
         // Reopen cleanly: when the crash landed after reply admission and
         // before outbound confirmation, on_reconcile must replay confirmation.
-        let (home, _) = worth_query_host::Home::<crate::suite::webhook_world::Shop>::open(
-            worth_query_host::RamMedia::new(&disk),
+        let (home, _) = worth_query_open::HomeBuilder::<crate::suite::webhook_world::Shop>::new(
+            worth_query_open::RamMedia::new(&disk),
             crate::suite::webhook_world::config(home_id, &clock),
-        )?;
+        )
+        .open()?;
         let ingress = worth_jobs::WorthWebhookIngress::open(home.clone())?;
         let replies = ingress.mount::<Partner, _>(
             WebhookConfig::new(
@@ -289,19 +309,30 @@ fn reply_admission_reconcile_recovers_confirmation_after_crash_on_probe_exhauste
             replies.status(inbox_key)?,
             worth_jobs::InboxStatus::Admitted { .. }
         );
-        let outbound_still_parked = home.effect(notice.effect)?.state() == EffectState::Uncertain;
+        let outbound_still_parked = worth_query_ops::OpsHome::new(&home)
+            .effect(notice.effect)?
+            .state()
+            == EffectState::Uncertain;
         if inbox_admitted && outbound_still_parked {
             hit_stranded_window = true;
-            let mut worker = replies.serve(home.worker()).build()?;
+            let mut worker = replies
+                .serve(worth_query_ops::HomeWorkerBuilder::new(&home))
+                .build()?;
             for _ in 0..8 {
                 worker.drain_due()?;
-                if home.effect(notice.effect)?.state() == EffectState::Completed {
+                if worth_query_ops::OpsHome::new(&home)
+                    .effect(notice.effect)?
+                    .state()
+                    == EffectState::Completed
+                {
                     break;
                 }
                 clock.advance(Duration::from_secs(5))?;
             }
             assert_eq!(
-                home.effect(notice.effect)?.state(),
+                worth_query_ops::OpsHome::new(&home)
+                    .effect(notice.effect)?
+                    .state(),
                 EffectState::Completed,
                 "on_reconcile must replay durable reply confirmation on ProbeExhausted effect"
             );

@@ -1,11 +1,5 @@
 use super::*;
-use serde::{Deserialize, Serialize};
-
-#[derive(Deserialize)]
-struct Flag {
-    enabled: bool,
-    revision: u32,
-}
+use serde::Serialize;
 
 #[derive(Serialize)]
 struct Receipt {
@@ -14,17 +8,11 @@ struct Receipt {
 }
 
 struct SetFlag;
-impl ActionCodec<Update> for SetFlag {
-    type Input = Flag;
+impl ActionCodec<SetFlagAction> for SetFlag {
     type Output = Receipt;
-    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+    const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
 }
-impl DescribableActionCodec<Update> for SetFlag {
-    fn input() -> JsonRecord<Flag> {
-        JsonRecord::<Flag>::default()
-            .boolean("enabled", |flag| &flag.enabled)
-            .u32("revision", |flag| &flag.revision)
-    }
+impl DescribableActionCodec<SetFlagAction> for SetFlag {
     fn output() -> JsonRecord<Receipt> {
         JsonRecord::<Receipt>::default()
             .boolean("applied", |receipt| &receipt.applied)
@@ -34,7 +22,7 @@ impl DescribableActionCodec<Update> for SetFlag {
 
 fn flags(routes: &mut WorthHttpRouter<Bank>, world: &World) -> Test {
     let account = world.account;
-    routes.conditional_action::<Update, SetFlag, Flags, Page>(
+    routes.conditional_action::<SetFlagAction, SetFlag, Flags, Page>(
         "/flags",
         |_| Flags,
         move |draft, flag| {
@@ -54,30 +42,26 @@ pub(super) fn bank(world: &World) -> Test<WorthHttpRouter<Bank>> {
     Ok(routes)
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Serialize)]
 struct Wide {
     signed: i64,
     unsigned: u64,
 }
-impl ActionCodec<Update> for Wide {
-    type Input = Self;
+impl ActionCodec<WideAction> for Wide {
     type Output = Self;
-    const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+    const JSON: Option<JsonAction<WideAction, Self>> = Some(JsonAction::of());
 }
-impl DescribableActionCodec<Update> for Wide {
-    fn input() -> JsonRecord<Self> {
+impl DescribableActionCodec<WideAction> for Wide {
+    fn output() -> JsonRecord<Self> {
         JsonRecord::<Self>::default()
             .i64("signed", |value| &value.signed)
             .u64("unsigned", |value| &value.unsigned)
-    }
-    fn output() -> JsonRecord<Self> {
-        Self::input()
     }
 }
 
 pub(super) fn wide(routes: &mut WorthHttpRouter<Bank>, world: &World) -> Test {
     let account = world.account;
-    routes.action::<Update, Wide>("/wide", move |draft, value| {
+    routes.action::<WideAction, Wide>("/wide", move |draft, value| {
         draft.set(account, Account::NOTE, value.signed)?;
         Ok(Wide {
             signed: value.signed,
@@ -96,10 +80,10 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
     reversed.query::<Flags, Page>("/flags")?;
     reversed.query::<Owners, Page>("/owners")?;
     assert!(reversed
-        .action::<Update, Json>("/flags", |_, value| Ok(*value))
+        .action::<Deposit, Json>("/flags", |_, value| Ok(value.amount))
         .is_err());
     assert!(reversed
-        .action::<Update, SetFlag>("bad", |_, _| Err(Error::Invalid))
+        .action::<SetFlagAction, SetFlag>("bad", |_, _| Err(Error::Invalid))
         .is_err());
     let original = original.client_contract()?;
     let reversed = reversed.client_contract()?;
@@ -145,15 +129,11 @@ fn post_and_get_share_a_path_without_order_or_failed_mount_drift() -> Test {
 #[test]
 fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
     struct WrongKey;
-    impl ActionCodec<Update> for WrongKey {
-        type Input = Flag;
+    impl ActionCodec<SetFlagAction> for WrongKey {
         type Output = Receipt;
-        const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+        const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
     }
-    impl DescribableActionCodec<Update> for WrongKey {
-        fn input() -> JsonRecord<Flag> {
-            SetFlag::input()
-        }
+    impl DescribableActionCodec<SetFlagAction> for WrongKey {
         fn output() -> JsonRecord<Receipt> {
             JsonRecord::<Receipt>::default()
                 .boolean("wrong", |receipt| &receipt.applied)
@@ -163,7 +143,7 @@ fn undeclared_input_and_mismatched_output_cannot_commit() -> Test {
     let world = open()?;
     let account = world.account;
     let mut routes = bank(&world)?;
-    routes.action::<Update, WrongKey>("/wrong-key", move |draft, flag| {
+    routes.action::<SetFlagAction, WrongKey>("/wrong-key", move |draft, flag| {
         draft.set(account, Account::CLASS, Some(flag.enabled))?;
         Ok(Receipt {
             applied: flag.enabled,
@@ -198,21 +178,17 @@ fn unsigned_output_alone_blocks_typescript_but_not_python() -> Test {
     struct Sequence {
         next: u64,
     }
-    impl ActionCodec<Update> for Sequence {
-        type Input = Flag;
+    impl ActionCodec<SetFlagAction> for Sequence {
         type Output = Self;
-        const JSON: Option<JsonAction<Update, Self>> = Some(JsonAction::of());
+        const JSON: Option<JsonAction<SetFlagAction, Self>> = Some(JsonAction::of());
     }
-    impl DescribableActionCodec<Update> for Sequence {
-        fn input() -> JsonRecord<Flag> {
-            SetFlag::input()
-        }
+    impl DescribableActionCodec<SetFlagAction> for Sequence {
         fn output() -> JsonRecord<Self> {
             JsonRecord::<Self>::default().u64("next", |value| &value.next)
         }
     }
     let mut routes = WorthHttpRouter::<Bank>::new();
-    routes.action::<Update, Sequence>("/advance", |_, _| Ok(Sequence { next: u64::MAX }))?;
+    routes.action::<SetFlagAction, Sequence>("/advance", |_, _| Ok(Sequence { next: u64::MAX }))?;
     let dir = Output::new("unsigned-output")?;
     let contract = routes.client_contract()?;
     assert!(matches!(
@@ -259,7 +235,7 @@ fn wide_action_refuses_lossy_plans_before_sync() -> Test {
 }
 
 pub(super) fn extra(routes: &mut WorthHttpRouter<Bank>, path: &'static str) -> Test {
-    routes.action::<Update, SetFlag>(path, |_, flag| {
+    routes.action::<SetFlagAction, SetFlag>(path, |_, flag| {
         Ok(Receipt {
             applied: flag.enabled,
             revision: flag.revision,

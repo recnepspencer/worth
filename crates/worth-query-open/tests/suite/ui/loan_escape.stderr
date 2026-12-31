@@ -1,0 +1,17 @@
+error: lifetime may not live long enough
+ --> tests/suite/ui/loan_escape.rs:5:22
+  |
+5 |     work.lend(|loan| (reading, loan)).unwrap()
+  |                ----- ^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'2`
+  |                |   |
+  |                |   return type of closure is (MeterReading, &'2 Loan<'_>)
+  |                has type `&'1 Loan<'_>`
+
+error: lifetime may not live long enough
+ --> tests/suite/ui/loan_escape.rs:5:22
+  |
+5 |     work.lend(|loan| (reading, loan)).unwrap()
+  |                ----- ^^^^^^^^^^^^^^^ returning this value requires that `'3` must outlive `'4`
+  |                |   |
+  |                |   return type of closure is (MeterReading, &Loan<'4>)
+  |                has type `&Loan<'3>`

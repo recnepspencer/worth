@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "freeze.state")]

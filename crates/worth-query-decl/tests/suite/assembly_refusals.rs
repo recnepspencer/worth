@@ -1,13 +1,16 @@
 //! Program assembly refuses every cross-declaration contradiction, naming
 //! the declaration at fault and the fix.
 
+use worth_query_decl::lowering::{
+    Comparison, EntityDecl, SortDirection, WorthEntity, WorthIndex, WorthQuery, WorthRecord,
+    WorthRelation, WorthRow,
+};
 use worth_query_decl::{
     lowering::ActionDecl, lowering::ActionWrite, lowering::FieldDecl, lowering::IndexDecl,
     lowering::IndexKind, lowering::MemoFootprint, lowering::OneOfDecl, lowering::OrderDecl,
     lowering::ParamDecl, lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl,
-    lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64, Comparison,
-    EntityDecl, EntityRef, Error, ProgramDecl, SecretField, SortDirection, WorthEntity, WorthIndex,
-    WorthManagedIndex, WorthQuery, WorthRecord, WorthRelation, WorthRow,
+    lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64, EntityRef, Error,
+    ProgramDecl, SecretField, WorthEntity, WorthQuery, WorthRecord,
 };
 
 #[derive(WorthEntity)]
@@ -67,9 +70,19 @@ pub struct Loose {
 #[worth(name = "refuse.watches", from = Task, to = Site)]
 pub struct Watches;
 
-#[derive(WorthManagedIndex)]
-#[worth(name = "refuse.by_score", on = Task, ordered(score))]
 pub struct ByScore;
+impl WorthIndex for ByScore {
+    type On = Task;
+    type Probe = worth_query_decl::lowering::NoProbe;
+    const INDEX: IndexDecl = IndexDecl::new(
+        "refuse.by_score",
+        "refuse.task",
+        IndexKind::Ordered { fields: &[1] },
+    );
+    fn lower_probe(probe: Self::Probe) -> Result<worth_query_decl::lowering::RawIndexProbe, Error> {
+        match probe {}
+    }
+}
 
 #[derive(WorthQuery)]
 #[worth(name = "refuse.counted", from = Task, public, filter = "rank + 1")]
@@ -165,7 +178,7 @@ fn assembly_refuses_one_of_members_that_are_not_aspects() {
 #[test]
 fn assembly_refuses_a_memo_field_outside_the_manifest() {
     const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1)
-        .reads(&[worth_query_decl::Read::Field(Task::RANK.id())])
+        .reads(&[worth_query_decl::lowering::Read::Field(Task::RANK.id())])
         .memo(MemoFootprint::new(&[Site::CODE.id()]));
     const MEMO: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[STRAY_MEMO]);
     refused_as(&MEMO, "refuse.stray", "does not read");

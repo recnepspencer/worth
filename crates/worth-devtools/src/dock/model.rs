@@ -3,9 +3,9 @@
 //! disclosed and the home's operational health, which holds counts only.
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{
-    BranchId, CacheStats, ChangeKind, CommitId, HolderCensus, MediaCounterSnapshot, RowChange,
-    StorageBudgetEnvelope, TransactionKind,
+use worth_query_host::{BranchId, ChangeKind, CommitId, RowChange};
+use worth_query_ops::{
+    CacheStats, HolderCensus, MediaCounterSnapshot, StorageBudgetEnvelope, TransactionKind,
 };
 
 use crate::field::{FieldCell, RowView};

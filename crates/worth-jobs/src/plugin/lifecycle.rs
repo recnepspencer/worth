@@ -3,6 +3,7 @@
 //! No generation ever uses another's principal, workload or grants.
 use worth_query_decl::{EntityId, Rights};
 use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home};
+use worth_query_ops::OpsGovernanceTxExt;
 use worth_sso::{HybridSigningKey, HybridVerifyingKey, IdentityHome};
 
 use super::provision::{grants_of, names, register, retire, Names};
@@ -126,7 +127,8 @@ impl PluginHost {
             let mut record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             let generation = record.generation();
             if record.state()? != PluginState::Suspended {
-                disable(home, g, &record.installed(g.home_id())?)?;
+                let installed = record.installed(g.home_id())?;
+                disable(home, g, &installed)?;
                 record.set(PluginState::Suspended);
                 record.save(g)?;
             }

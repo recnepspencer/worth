@@ -1,5 +1,0 @@
-error[E0599]: no method named `clone` found for struct `JobTicket<Q>` in the current scope
- --> tests/suite/ui/job_ticket_clone.rs:4:20
-  |
-4 |     let _ = ticket.clone();
-  |                    ^^^^^ method not found in `JobTicket<Q>`

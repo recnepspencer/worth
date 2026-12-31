@@ -1,0 +1,36 @@
+error[E0616]: field `0` of struct `worth_query_open::ProducerStop` is private
+ --> tests/suite/ui/forged_producer_stop.rs:6:31
+  |
+6 |     let _ = ProducerStop(held.0);
+  |                               ^ private field
+
+error[E0423]: cannot initialize a tuple struct which contains private fields
+ --> tests/suite/ui/forged_producer_stop.rs:6:13
+  |
+6 |     let _ = ProducerStop(held.0);
+  |             ^^^^^^^^^^^^
+  |
+  = note: a struct named `ProducerStop` exists in another namespace
+note: constructor is not visible here due to private fields
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
+  |
+  | pub struct ProducerStop(pub(super) worth_relational::ProducerStop);
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private field
+help: you might have meant to use the `defect` associated function
+  |
+6 |     let _ = ProducerStop::defect(held.0);
+  |                         ++++++++
+
+error[E0277]: the trait bound `worth_query_open::ProducerStop: From<worth_relational::ProducerDefect>` is not satisfied
+ --> tests/suite/ui/forged_producer_stop.rs:7:13
+  |
+7 |     let _ = ProducerStop::from(ProducerDefect::MissingRow);
+  |             ^^^^^^^^^^^^ the trait `From<worth_relational::ProducerDefect>` is not implemented for `worth_query_open::ProducerStop`
+  |
+help: the trait `From<worth_relational::ProducerDefect>` is not implemented for `worth_query_open::ProducerStop`
+      but trait `From<worth_exec::error::Error>` is implemented for it
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
+  |
+  | impl From<worth_exec::Error> for ProducerStop {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = help: for that trait implementation, expected `worth_exec::error::Error`, found `worth_relational::ProducerDefect`

@@ -5,16 +5,16 @@
 // Each branch's head ranges over four positions. Land, failure and drop
 // are atomic. The bounded wait graph projects the two active leaders.
 // Modeled Rust paths: crates/worth-signal/src/edge/election.rs,
-// crates/worth-query-host/src/memo/store.rs MemoStore::acquire and Leader::drop,
+// crates/worth-query-runtime/src/memo/store.rs MemoStore::acquire and Leader::drop,
 // crates/worth-query-host/src/memo/answers/persisted.rs Slot::save,
-// crates/worth-query-host/src/memo/resident.rs MemoStore::reserve and record.
+// crates/worth-query-runtime/src/memo/resident.rs MemoStore::reserve and record.
 // Unmodeled Rust paths: OS scheduling, disclosure and storage IO.
 // The six configuration switches remove the corresponding guards. The
 // witnesses below exercise waiting, unwind, refusal, save, drop and staging.
 //
 // ITF trace readings.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/host_quint_trace/readings.rs::reading_elections_saves_and_branch_lifetimes_match_the_model
+//   crates/worth-query-open/tests/suite/host_quint_trace/readings.rs::reading_elections_saves_and_branch_lifetimes_match_the_model
 //   crates/worth-signal/tests/suite/flight_elections.rs::the_host_reading_trace_replays_on_the_election_table
 module ReadingFlights {
   const checkCycle: bool

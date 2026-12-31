@@ -1,4 +1,5 @@
 use worth_query_decl::lowering::WitnessedProducer;
+use worth_query_decl::lowering::*;
 use worth_query_decl::lowering::{IndexDecl, JoinEnd, PathDecl, SettledDecl, SettledKey};
 use worth_query_decl::*;
 
@@ -29,7 +30,7 @@ pub struct Step {
 #[worth(name = "assembly.inner", from = Step, to = Container, max_out = 1)]
 pub struct Inner {}
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.members", on = Step, ordered(container))]
 pub struct Members;
 
@@ -42,7 +43,7 @@ pub struct PlacedPath {
     pub area: SpatialBox<3>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
 pub struct PlacedAreas;
 
@@ -54,8 +55,10 @@ pub struct PlacedAreas;
 pub struct PlacePaths;
 worth_program! {
     pub struct Assembly;
-    name: "assembly.program", entities: [Container, Root, Step], relations: [Inner],
-    indexes: [Members, PlacedAreas], settled: [PlacedPath], path_producers: [PlacePaths],
+    name: "assembly.program",
+
+
+    declare: [Members, PlacedAreas, Container, Root, Step, PlacedPath, PlacePaths, Inner],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -112,13 +115,25 @@ pub struct Impostor {
 pub struct OrdinaryIndex;
 impl WorthIndex for OrdinaryIndex {
     type On = Impostor;
+    type Probe = worth_query_decl::lowering::NoProbe;
     const INDEX: IndexDecl = PlacedAreas::INDEX;
+    fn lower_probe(probe: Self::Probe) -> Result<worth_query_decl::lowering::RawIndexProbe, Error> {
+        match probe {}
+    }
+}
+impl worth_query_decl::__macro::WorthDeclaration for OrdinaryIndex {
+    type Kind = worth_query_decl::lowering::Index;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Index(<Self as WorthIndex>::INDEX);
 }
 
 worth_program! {
     pub struct Forged;
-    name: "assembly.program", entities: [Container, Root, Step], relations: [Inner],
-    indexes: [Members, OrdinaryIndex], settled: [PlacedPath], path_producers: [PlacePaths],
+    name: "assembly.program",
+
+
+    declare: [Members, OrdinaryIndex, Container, Root, Step, PlacedPath, PlacePaths, Inner],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

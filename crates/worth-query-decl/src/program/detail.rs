@@ -2,12 +2,14 @@
 //! row's existence, and a failure to compute it is disclosed under the same
 //! policy as its value.
 
+use crate::field::FieldType;
 use crate::field::{__DerivedFieldMarker, encode_atomic};
-use crate::{
-    field::FieldShape, Error, FieldType, NoRefusal, ProducerRefusal, ValueError, WorthBinaryValue,
-};
+use crate::refusal::NoRefusal;
+use crate::refusal::ProducerRefusal;
+use crate::{field::FieldShape, Error, WorthBinaryValue};
 use worth_value::ColumnReader;
 use worth_value::ColumnWriter;
+use worth_value::Error as ValueError;
 use worth_value::TypeFingerprint;
 use worth_value::Value;
 

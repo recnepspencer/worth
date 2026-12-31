@@ -11,7 +11,7 @@ break these rules. The 65536-unit decision, encoded order, region geometry,
 and authorization of the observations are outside this algebra.
 Rust witnesses:
   crates/worth-relational/tests/suite/readings.rs::presence_whole_and_explicit_outputs_survive_union_in_either_order
-  crates/worth-query-host/tests/suite/footprint_memo/selection/warehouse.rs::boundary_union_survives_reopen_in_both_orders
+  crates/worth-query-open/tests/suite/footprint_memo/selection/warehouse.rs::boundary_union_survives_reopen_in_both_orders
 -/
 namespace FieldSelection
 

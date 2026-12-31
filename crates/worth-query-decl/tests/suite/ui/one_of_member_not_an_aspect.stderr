@@ -1,23 +1,31 @@
+warning: unused imports: `WorthEntity` and `WorthRecord`
+ --> tests/suite/ui/one_of_member_not_an_aspect.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthRecord, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: `Audit` is not an aspect of this entity
-  --> tests/suite/ui/one_of_member_not_an_aspect.rs:4:51
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:5:51
    |
- 4 | #[worth(name = "acme.door", one_of(state = [Open, Audit]))]
+ 5 | #[worth(name = "acme.door", one_of(state = [Open, Audit]))]
    |                                                   ^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthAspect` is not implemented for `Audit`
-  --> tests/suite/ui/one_of_member_not_an_aspect.rs:17:1
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:18:1
    |
-17 | pub struct Audit {
+18 | pub struct Audit {
    | ^^^^^^^^^^^^^^^^
    = note: declare it with #[derive(WorthRecord)] #[worth(name = "...", aspect_of = TheEntity)]
 help: the trait `WorthAspect` is implemented for `Open`
-  --> tests/suite/ui/one_of_member_not_an_aspect.rs:9:10
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:10:10
    |
- 9 | #[derive(WorthRecord)]
+10 | #[derive(WorthRecord)]
    |          ^^^^^^^^^^^
 note: required by a bound in `aspect_of`
-  --> tests/suite/ui/one_of_member_not_an_aspect.rs:3:10
+  --> tests/suite/ui/one_of_member_not_an_aspect.rs:4:10
    |
- 3 | #[derive(WorthEntity)]
+ 4 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ required by this bound in `aspect_of`
    = note: this error originates in the derive macro `WorthRecord` which comes from the expansion of the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

@@ -7,8 +7,10 @@ use crate::uploads::{JobBlob, JobBlobs, Upload};
 use crate::JobLimits;
 use crate::{Error, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
 use std::num::NonZeroU64;
-use worth_query_decl::{Declares, Effect, InlineBytes};
+use worth_query_decl::lowering::{Declares, Effect};
+use worth_query_decl::InlineBytes;
 use worth_query_host::{CancellationToken, ExecutionBudget, RefusalKind, WorkLedger};
+use worth_query_ops::{OpsHome, PinnedSnapshotOpsExt};
 use worth_value::encode_column;
 
 impl<P: JobProgram> JobHost<P> {
@@ -79,10 +81,10 @@ impl<P: JobProgram> JobHost<P> {
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
         let bound = NonZeroU64::new(ceiling).ok_or(Error::InvalidConfig)?;
-        let job = session.compute_job(
+        let job = session.pin()?.compute_job(
             ExecutionBudget::bounded(bound, bound),
             stop.cloned()
-                .unwrap_or_else(|| worth_query_host::CancellationSource::new().token()),
+                .unwrap_or_else(|| worth_query_ops::CancellationSource::new().token()),
         )?;
         let mut upload = Upload {
             parts: pack.parts,
@@ -98,7 +100,7 @@ impl<P: JobProgram> JobHost<P> {
                     {
                         return Ok(false);
                     }
-                    let mut writer = session.blob_writer()?;
+                    let mut writer = session.upload_blob()?;
                     upload.tickets.push(writer.lease());
                     for chunk in payload.chunks(65536) {
                         ctx.check_stop()?;
@@ -126,7 +128,7 @@ impl<P: JobProgram> JobHost<P> {
         if staged.is_err() {
             // On a crash or unavailable Home the normal custody deadline applies.
             for ticket in upload.tickets {
-                drop(session.abort_staged(ticket));
+                drop(worth_query_host::BlobUpload::abort_staged(&session, ticket));
             }
         }
         staged
@@ -186,12 +188,10 @@ impl<P: JobProgram> JobHost<P> {
         };
         check()?;
         let open = || {
-            self.home()
+            OpsHome::new(self.home())
                 .open_effect_input(token.effect(), index, token.agent(), token.purpose())
                 .map_err(|error| {
-                    if matches!(error, worth_query_host::Error::LeaseChanged)
-                        || error.kind() == RefusalKind::Authz
-                    {
+                    if error.code() == "REL_LEASE_CHANGED" || error.kind() == RefusalKind::Authz {
                         Error::LeaseRefused
                     } else {
                         Error::Home(error)
@@ -210,10 +210,10 @@ impl<P: JobProgram> JobHost<P> {
             .session(token.agent())?
             .with_purpose(Some(token.purpose()));
         session.branches().switch(token.origin())?;
-        let job = session.compute_job(
+        let job = session.pin()?.compute_job(
             ExecutionBudget::bounded(bound, bound),
             stop.cloned()
-                .unwrap_or_else(|| worth_query_host::CancellationSource::new().token()),
+                .unwrap_or_else(|| worth_query_ops::CancellationSource::new().token()),
         )?;
         reader
             .seek(SeekFrom::Start(offset))
@@ -228,11 +228,11 @@ impl<P: JobProgram> JobHost<P> {
                 while !rest.is_empty() {
                     let n = reader.read_some(rest)?;
                     if n == 0 {
-                        return Err(worth_query_host::Error::LeaseChanged);
+                        return Err(worth_query_host::Error::lease_changed());
                     }
                     rest = rest
                         .get_mut(n..)
-                        .ok_or(worth_query_host::Error::LeaseChanged)?;
+                        .ok_or_else(worth_query_host::Error::lease_changed)?;
                 }
             }
             Ok(bytes)

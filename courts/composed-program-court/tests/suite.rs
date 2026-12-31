@@ -12,15 +12,19 @@ mod suite {
         clearance, install_assembly, AssemblyPart, AssemblyRead, Clearance, Quote, Seat,
     };
     use cad_model::{diameter, install_model, Body, ByRadius, Diameter, ModelPart, PositiveRadius};
+    use worth_query_decl::lowering::Disclosed;
+    use worth_query_decl::lowering::{Action, Declares};
     use worth_query_decl::{
-        worth_program, Action, BranchAuthorization, Declares, EntityRef, RebacPolicy, Value,
-        WorthAction, WorthProgram,
+        worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProgram,
     };
-    use worth_query_decl::{Ability, Disclosed, IndexProbe, Rights, ScopeKey, Timestamp};
+    use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
     use worth_query_host::{
-        CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, HomeId,
-        ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+        Draft, Error, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
     };
+    use worth_query_open::{
+        BirthKey, CursorKey, HomeBuilder, HomeConfig, ManualClock, RamDisk, RamMedia,
+    };
+    use worth_query_ops::OpsHome;
 
     #[derive(WorthAction)]
     #[worth(name = "cad.edit", writes(Body, Seat))]
@@ -30,23 +34,24 @@ mod suite {
         pub struct ComposedCadApp;
         name: "cad.app",
         parts: [ModelPart, AssemblyPart],
-        actions: [Edit],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+    declare: [Edit],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     worth_program! {
         pub struct FlatCadApp;
         name: "cad.app",
-        entities: [Body, Seat],
-        indexes: [ByRadius],
-        rules: [PositiveRadius],
-        producers: [Diameter, Clearance], recipes: [Quote],
-        actions: [Edit],
-        authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+
+
+
+    declare: [PositiveRadius, ByRadius, Body, Seat, Diameter, Clearance, Edit, Quote],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }
 
     fn config() -> HomeConfig {
-        let Some(key) = worth_query_host::BirthKey::new([19; 32]) else {
+        let Some(key) = BirthKey::new([19; 32]) else {
             unreachable!("the paired simulation key is nonzero")
         };
         HomeConfig::new(
@@ -70,13 +75,13 @@ mod suite {
             // Bind the consumer first. Settlement must follow the declared
             // dependency even when the flat program binds in the opposite order.
             let (composed, _) = composed
-                .part::<AssemblyPart>(install_assembly)
-                .part::<ModelPart>(install_model)
+                .bind_part::<AssemblyPart>(install_assembly)
+                .bind_part::<ModelPart>(install_model)
                 .open()?;
             let (flat, _) = flat
-                .produce::<Diameter>(diameter)
-                .produce::<Clearance>(clearance)
-                .recipe::<Quote>(|reads, &body| {
+                .bind_producer::<Diameter>(diameter)
+                .bind_producer::<Clearance>(clearance)
+                .bind_recipe::<Quote>(|reads, &body| {
                     Ok(cad_assembly::quote_bytes(
                         reads.view(body)?.radius,
                         reads.field(body, Body::COST)?,
@@ -88,8 +93,8 @@ mod suite {
 
         fn ram() -> Result<Self, Error> {
             Self::open(
-                Home::builder(RamMedia::new(&RamDisk::new()), config()),
-                Home::builder(RamMedia::new(&RamDisk::new()), config()),
+                HomeBuilder::new(RamMedia::new(&RamDisk::new()), config()),
+                HomeBuilder::new(RamMedia::new(&RamDisk::new()), config()),
             )
         }
 
@@ -209,11 +214,7 @@ mod suite {
             assert_eq!(outputs, (Some(diameter), Some(clearance)));
             let hits = model.by_radius(radius)?;
             let reference = flat
-                .probe::<ByRadius>(&IndexProbe::Successor {
-                    key: vec![Value::Int(radius)],
-                    inclusive: true,
-                    upper: Some(vec![Value::Int(radius)]),
-                })?
+                .probe::<ByRadius>(worth_query_ops::OrderedProbe::Exact(radius))?
                 .iter()
                 .map(|row| row.id())
                 .collect::<Result<Vec<_>, _>>()?;
@@ -226,7 +227,7 @@ mod suite {
     #[test]
     fn edits_settle_only_dependent_outputs_and_reject_invalid_dimensions() -> Result<(), Error> {
         fn executions<P: WorthProgram>(home: &Home<P>) -> Result<(u64, u64), Error> {
-            let stats = home.diagnostics();
+            let stats = OpsHome::new(home).diagnostics();
             Ok((
                 stats
                     .settlement_stats::<Diameter>(None)?
@@ -264,10 +265,7 @@ mod suite {
         ] {
             assert!(matches!(
                 result,
-                Err(Error::Invariant {
-                    rule: "cad.positive_radius",
-                    ..
-                })
+                Err(ref err) if err.invariant().map(|v| v.rule()) == Some("cad.positive_radius")
             ));
         }
         drawing.check(6, 19, 12, 7)

@@ -63,7 +63,7 @@ pub use diff_scope::reached;
 pub use fields::{disclosable, DisclosedFields, MemoDeadline};
 pub use footprint::WatchFootprint;
 pub use fresh_auth::StepUp;
-pub use landing::{LandedEdge, LandedOwner, LandedRow, Landing};
+pub use landing::{LandedRow, Landing};
 pub(crate) use lookup::DisclosedLookup;
 pub use merge::FieldMerge;
 pub use ordered_scan::{OrderedRows, OrderedScan};

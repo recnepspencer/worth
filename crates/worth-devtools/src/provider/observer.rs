@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use worth_query_host::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, RamDisk,
-    ReconcileOutcome,
+use worth_query_open::RamDisk;
+use worth_query_ops::{
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, Probe, ReconcileOutcome,
 };
 
 use super::{ProviderBench, ProviderFault};

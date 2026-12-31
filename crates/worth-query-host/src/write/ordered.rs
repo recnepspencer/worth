@@ -3,10 +3,8 @@ use std::marker::PhantomData;
 
 use worth_exec::{unbounded_budget, uncancellable_token, Work};
 use worth_id::ScopeKey;
-use worth_query_decl::{
-    lowering::WritableField, lowering::WritesField, Declares, Entity, EntityRef, FieldRef,
-    FieldType, WorthEntity,
-};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{lowering::WritableField, lowering::WritesField, EntityRef};
 use worth_relational::{FieldReader, FieldWrites};
 
 use super::reads::Fields;
@@ -130,8 +128,7 @@ impl<'a> crate::write::EditStageCore<'a> {
 // Ordinary actions have a home worker policy and no caller budget or token.
 fn action_work(core: &Core) -> Work {
     core.lowered.confinement().track_work(
-        core.config
-            .engine
+        core.engine_config()
             .worker_pool()
             .issue_root_work(unbounded_budget(), uncancellable_token()),
     )

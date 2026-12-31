@@ -5,15 +5,15 @@ use std::sync::Arc;
 
 use dst_court::{Matrix, Rng};
 use worth_query_decl::Ability;
-use worth_query_host::{
-    Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, GateReadiness, GrantTarget, RamDisk,
-    ReadinessReason, Run, MAIN,
-};
+use worth_query_host::{Acted, ApprovalDiscard, ApprovalOutcome, GrantTarget, Run, MAIN};
+use worth_query_open::RamDisk;
+use worth_query_ops::{ApprovalProgress, GateReadiness, ReadinessReason};
 
 use super::super::governed_home::{
     administrator, allow, open, register, Edit, Folder, Revise, SetClock, OPEN, START,
 };
 use super::super::matrix_run::run_matrix;
+use worth_query_ops::OpsReadinessExt;
 
 const MATRIX: Matrix = Matrix::new("hidden_approvals_preserve_the_readiness_view", 8, 8);
 
@@ -55,19 +55,20 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         })
         .and_then(Acted::executed)
         .expect("the folder is committed");
-    let id = folder.id();
     let input = || Revise { label };
     let plan = reader
-        .plan_action(id, input())
+        .plan_action(folder, input())
         .expect("the reader can preview the folder revision");
     let mut transcript = Vec::new();
     let mut observe = || {
         let view = reader
+            .branches()
             .approval_readiness(plan.proposal())
             .expect("the reader can request readiness")
-            .approvals
-            .remove(0)
-            .1;
+            .details()
+            .approvals[0]
+            .1
+            .clone();
         assert_eq!(view.verdict, GateReadiness::Unknown);
         assert_eq!(view.reason, Some(ReadinessReason::AccountIdentitiesHidden));
         transcript.push(view);
@@ -75,7 +76,8 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     if own {
         assert_eq!(
             reader
-                .approve(&plan)
+                .branches()
+                .approve(plan.proposal())
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::Counted
@@ -84,14 +86,16 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     observe();
     if hidden {
         other
-            .approve(&plan)
+            .branches()
+            .approve(plan.proposal())
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the revision");
     }
     if own {
         assert_eq!(
             reader
-                .approve(&plan)
+                .branches()
+                .approve(plan.proposal())
                 .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::AlreadyCounted
@@ -99,48 +103,57 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
     }
     observe();
     let full = admin
+        .branches()
         .approval_readiness(plan.proposal())
         .expect("the administrator sees the full tally")
-        .approvals
-        .remove(0)
-        .1;
+        .details()
+        .approvals[0]
+        .1
+        .clone();
     assert_eq!(full.approvers.len(), usize::from(own) + usize::from(hidden));
     assert_eq!(full.verdict == GateReadiness::Pass, own || hidden);
     if hidden {
         let changed = || Revise { label: label + 1 };
         let next = other
-            .plan_action(id, changed())
+            .plan_action(folder, changed())
             .expect("the other reviewer can preview the changed input");
         other
-            .approve(&next)
+            .branches()
+            .approve(next.proposal())
             .map(|vote| vote.outcome())
             .expect("the changed input replaces the earlier approval");
         let stale = admin
+            .branches()
             .approval_readiness(plan.proposal())
             .expect("the administrator can inspect the stale approval")
-            .approvals
-            .remove(0)
-            .1;
+            .details()
+            .approvals[0]
+            .1
+            .clone();
         assert_eq!(stale.discarded[0].1, ApprovalDiscard::PlanChanged);
     }
     observe();
     if hidden {
         other
-            .approve(&plan)
+            .branches()
+            .approve(plan.proposal())
             .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the original input again");
     }
-    home.governance()
+    worth_query_ops::OpsHome::new(&home)
+        .governance()
         .deactivate_principal(other.principal())
         .expect("the other reviewer is deactivated");
     observe();
     if hidden {
         let after = admin
+            .branches()
             .approval_readiness(plan.proposal())
             .expect("the administrator can inspect the inactive approval")
-            .approvals
-            .remove(0)
-            .1;
+            .details()
+            .approvals[0]
+            .1
+            .clone();
         assert_eq!(after.discarded[0].1, ApprovalDiscard::Inactive);
     }
     transcript
@@ -176,18 +189,20 @@ fn a_withheld_subject_change_keeps_the_same_unknown_readiness() {
         })
         .and_then(Acted::executed)
         .expect("the item is committed");
-    let input = || Revise { label: 1 };
+    let input = || crate::suite::governed_home::ReviseItem { label: 1 };
     let plan = admin
         .plan_action(item, input())
         .expect("the administrator can preview the item");
     let observe = || {
         assert!(reader.plan_action(item, input()).is_err());
         reader
+            .branches()
             .approval_readiness(plan.proposal())
             .expect("a withheld cost still permits a readiness request")
-            .approvals
-            .remove(0)
+            .details()
+            .approvals[0]
             .1
+            .clone()
     };
     let before = observe();
     assert_eq!(before.verdict, GateReadiness::Unknown);

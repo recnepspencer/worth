@@ -54,10 +54,13 @@ fn largest_directory_stays_inline_and_rejects_a_further_key() -> Test {
     let s = s.reopen()?;
     let storage = &s.w.home;
     let pin = s.session(s.w.people.reader)?.pin()?;
-    let before = storage.blob_reads();
+    let before = worth_query_ops::OpsHome::new(storage).blob_reads();
     assert_eq!(pin.parts::<Tile>(owner, ..)?.len(), 340);
-    assert_eq!(storage.blob_reads(), before);
+    assert_eq!(worth_query_ops::OpsHome::new(storage).blob_reads(), before);
     assert_eq!(pin.part::<Tile>(owner, 0)?.as_bytes(), 100u64.to_le_bytes());
-    assert_eq!(storage.blob_reads() - before, 1);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(storage).blob_reads() - before,
+        1
+    );
     Ok(())
 }

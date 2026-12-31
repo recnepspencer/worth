@@ -9,10 +9,11 @@
 
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_query_decl::{
-    lowering::FormulaRead, Declares, Entity, EntityRef, FieldRef, FieldType, GroupKey, GroupRef,
-    Query, Reduction, WorthEntity, WorthQuery, WorthReduction,
+use worth_query_decl::lowering::{
+    Declares, Entity, FieldRef, FieldType, GroupKey, Query, Reduction, WorthEntity, WorthQuery,
+    WorthReduction,
 };
+use worth_query_decl::{lowering::FormulaRead, EntityRef};
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
 
@@ -23,40 +24,9 @@ use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
 use crate::Error;
 use worth_query_settle::{evaluate, EntityLayout};
 
-/// Exact signed aggregate of the admitted group after this draft's edits.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct SignedTotal {
-    count: u64,
-    sum: i128,
-}
-
-impl SignedTotal {
-    pub fn count(&self) -> u64 {
-        self.count
-    }
-    pub fn sum(&self) -> i128 {
-        self.sum
-    }
-}
+pub(crate) use worth_query_runtime::SignedTotal;
 
 impl<P, A> Draft<'_, P, A> {
-    /// Look up a class child in this transaction, tracking the selected row.
-    pub fn get_child<E: worth_query_decl::lowering::ClassChild>(
-        &mut self,
-        owner: EntityRef<E::Owner>,
-        key: &[u8],
-    ) -> Result<Option<EntityRef<E>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        let id = EntityRef::new(worth_relational::class_child_id(
-            E::ENTITY.table(),
-            owner.id(),
-            key,
-        ))?;
-        Ok(self.get_row::<E>(id)?.map(|_| id))
-    }
-
     /// Row `id` as this attempt leaves it, or `None` when it is absent or
     /// invisible; refused when a field it holds is withheld from the writer.
     #[inline]
@@ -67,10 +37,8 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.get_row::<E>(id)
     }
 
-    /// Row `id` as this attempt leaves it; refused as
-    /// [`Error::NotFound`] when absent or invisible.
     #[inline]
-    pub fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
+    pub(crate) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error>
     where
         P: Declares<Entity, E>,
     {
@@ -92,16 +60,15 @@ impl<P, A> Draft<'_, P, A> {
         self.inner.fields()?.field::<E, T, I>(id, field)
     }
 
-    /// Exact count and signed sum after the writes staged so far. A
-    /// publication (including a home effect) revalidates the base predicate.
     #[inline]
-    pub fn staged_total<R: WorthReduction>(
+    pub(crate) fn staged_total_inner<R: WorthReduction>(
         &mut self,
-        at: &GroupRef<R::Group>,
+        at: impl worth_query_decl::lowering::ReductionKey<R::Group>,
     ) -> Result<SignedTotal, Error>
     where
         P: Declares<Reduction, R>,
     {
+        let at = at.into_group_ref();
         let owner = at.owner().id();
         if !self.inner.log.fields.created.contains(&owner) {
             self.inner.view.exists(owner)?;
@@ -111,7 +78,7 @@ impl<P, A> Draft<'_, P, A> {
             .inner
             .tx
             .group_total(aspect, owner, &at.key().values()?)?;
-        Ok(SignedTotal { count, sum })
+        Ok(SignedTotal::new(count, sum))
     }
 
     /// The first page of declared query `query`, run as
@@ -148,7 +115,7 @@ impl crate::write::DraftCore<'_> {
     }
 
     pub(super) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error> {
-        self.get_row(id)?.ok_or(Error::NotFound(id.id()))
+        self.get_row(id)?.ok_or(Error::not_found_entity(id.id()))
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {
@@ -225,7 +192,7 @@ impl Fields<'_> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, Error> {
         let slots = self.read_slots((E::ENTITY.table(), id.id()), &[field.index()])?;
-        let slot = slots.ok_or(Error::NotFound(id.id()))?;
+        let slot = slots.ok_or(Error::not_found_entity(id.id()))?;
         let value = slot.into_iter().next().flatten();
         Ok(value.map(|value| T::from_value(&value)).transpose()?)
     }
@@ -244,12 +211,14 @@ impl Fields<'_> {
         let mut values = Vec::with_capacity(fields.len());
         for (&field, verdict) in fields.iter().zip(slots) {
             if !verdict.influence_bit() {
-                return Err(Error::Withheld {
-                    field: layout
-                        .fields()
-                        .get(field)
-                        .map_or(layout.name(), |decl| decl.name()),
-                });
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::Withheld {
+                        field: layout
+                            .fields()
+                            .get(field)
+                            .map_or(layout.name(), |decl| decl.name()),
+                    },
+                ));
             }
             values.push(verdict.present());
         }
@@ -277,18 +246,20 @@ impl Fields<'_> {
             }
             if let Some(formula) = layout.derivation(field) {
                 let value = match evaluate(formula, |read| self.operand((layout, id), read)) {
-                    Err(Error::Withheld { .. }) => {
+                    Err(ref e) if e.withheld_field().is_some() => {
                         slots.push(DisclosedOptional::Withheld);
                         continue;
                     }
                     other => other?,
                 };
                 slots.push(DisclosedOptional::Present(value.map_err(|cause| {
-                    Error::DerivedField {
-                        row: layout.name(),
-                        field: layout.fields().get(*field).map_or("", |f| f.name()),
-                        cause,
-                    }
+                    worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::DerivedField {
+                            row: layout.name(),
+                            field: layout.fields().get(*field).map_or("", |f| f.name()),
+                            cause,
+                        },
+                    )
                 })?));
                 continue;
             }

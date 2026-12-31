@@ -22,8 +22,11 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, PoisonError, RwLock},
 };
-use worth_query_decl::{EntityId, InlineBytes, TableId, Value};
+use worth_query_decl::lowering::TableId;
+use worth_query_decl::{EntityId, InlineBytes};
 use worth_query_host::{Draft, Home, HomeId, KeyProvider, KmsScope};
+use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{OpsDraftAdvancedExt, OpsSessionExt};
 use worth_value::SecretBinding;
 
 /// Where the identity home's signing seeds are sealed: a provider's
@@ -74,7 +77,7 @@ impl KeyCustody {
 }
 
 /// The one ring record's key.
-const RING: [Value; 1] = [Value::UInt(0)];
+const RING: u64 = 0;
 
 /// The id a record stores. Only this module writes one, always 32 bytes.
 fn id_of(stored: &InlineBytes<32>) -> KeyId {

@@ -1,0 +1,29 @@
+error[E0277]: `Picks` does not declare `Other` as `worth_query_decl::lowering::Reach`
+ --> tests/suite/ui/reach_undeclared.rs:5:25
+  |
+5 |     let _ = p.reaches::<Other>(a, b);
+  |                         ^^^^^ not declared as `worth_query_decl::lowering::Reach` by this scope
+  |
+help: the trait `worth_query_decl::__macro::ListedIn<Picks, worth_query_decl::lowering::Reach>` is not implemented for `Other`
+ --> tests/suite/ui/../compile_fences/reach.rs
+  |
+  | pub struct Other;
+  | ^^^^^^^^^^^^^^^^
+  = note: list `Other` as `worth_query_decl::lowering::Reach` directly or include its part
+  = help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`:
+            `Before` implements `worth_query_decl::__macro::ListedIn<Picks, <Before as WorthDeclaration>::Kind>`
+            `Member` implements `worth_query_decl::__macro::ListedIn<Picks, <Member as WorthDeclaration>::Kind>`
+            `Order` implements `worth_query_decl::__macro::ListedIn<Picks, <Order as WorthDeclaration>::Kind>`
+            `Path` implements `worth_query_decl::__macro::ListedIn<Picks, <Path as WorthDeclaration>::Kind>`
+            `Slot` implements `worth_query_decl::__macro::ListedIn<Picks, <Slot as WorthDeclaration>::Kind>`
+            `Task` implements `worth_query_decl::__macro::ListedIn<Picks, <Task as WorthDeclaration>::Kind>`
+  = note: required for `Picks` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reach, Other>`
+  = note: required for `Picks` to implement `Declares<worth_query_decl::lowering::Reach, Other>`
+note: required by a bound in `worth_query_ops::OpsReadExt::reaches`
+ --> $WORKSPACE/crates/worth-query-ops/src/ext/read_ops_ext.rs
+  |
+  |     fn reaches<R: WorthReach>(
+  |        ------- required by a bound in this associated function
+...
+  |         P: Declares<Reach, R>;
+  |            ^^^^^^^^^^^^^^^^^^ required by this bound in `OpsReadExt::reaches`

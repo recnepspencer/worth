@@ -80,6 +80,12 @@ impl BranchRuleDecl {
     pub const fn protection(&self) -> BranchProtection {
         self.protection
     }
+
+    pub(crate) const fn label(&self) -> &'static str {
+        match self.pattern {
+            BranchPattern::Exact(text) | BranchPattern::Prefix(text) => text,
+        }
+    }
 }
 
 /// A declared branch rule; derive it with `#[derive(WorthBranch)]`.

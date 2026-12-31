@@ -43,6 +43,10 @@ CASES = [
         "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nworth-macros = "1"\n',
         "src/lib.rs": "use worth_query_decl::WorthEntity;\n",
     }, errors=1),
+    Case("direct internal runtime dependency", {
+        "Cargo.toml": '[package]\nname = "app"\n[dependencies]\nworth-query-runtime = "1"\n',
+        "src/lib.rs": "use worth_query_runtime::Core;\n",
+    }, errors=2),
     Case("platform descriptors and expansion details", {
         "src/lib.rs": "use worth_query_decl::lowering::FieldDecl;\n"
                       "use worth_query_decl::{WorthEntity, __macro as internals};\n",

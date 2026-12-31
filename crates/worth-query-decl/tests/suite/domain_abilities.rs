@@ -4,11 +4,13 @@
 //! unauthorized queries, undeclared abilities, reused namespaces and more
 //! abilities than a program holds.
 
+use worth_query_decl::lowering::{
+    AbilityId, EntityDecl, FieldPolicy, WorthAbilities, WorthEntity, WorthQuery, WorthRow,
+};
 use worth_query_decl::{
     lowering::AbilitySetDecl, lowering::ProgramParts, lowering::QueryAuthority,
-    lowering::QueryDecl, worth_program, Ability, AbilityId, BoundedString, BranchAuthorization,
-    EntityDecl, Error, FieldPolicy, ProgramDecl, RebacPolicy, WorthAbilities, WorthEntity,
-    WorthProgram, WorthQuery, WorthRow,
+    lowering::QueryDecl, worth_program, Ability, BoundedString, BranchAuthorization, Error,
+    ProgramDecl, RebacPolicy, WorthAbilities, WorthEntity, WorthProgram, WorthQuery,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -59,9 +61,10 @@ pub struct AuditSymbols;
 worth_program! {
     pub struct Sace;
     name: "sace.index",
-    entities: [Symbol, ReleaseNote],
-    queries: [SymbolsNamed, AllSymbols, AuditSymbols],
-    abilities: [SaceAbility, CadAbility],
+
+
+
+    declare: [Symbol, ReleaseNote, SaceAbility, CadAbility, SymbolsNamed, AllSymbols, AuditSymbols],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

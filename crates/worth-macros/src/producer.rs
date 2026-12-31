@@ -15,7 +15,7 @@ pub(crate) fn refusal(attrs: &mut Attrs) -> Result<TokenStream> {
             let ty = entry.path()?;
             quote!(#ty)
         }
-        None => quote!(::worth_query_decl::NoRefusal),
+        None => quote!(::worth_query_decl::lowering::NoRefusal),
     })
 }
 
@@ -92,12 +92,12 @@ pub(crate) fn approval(input: DeriveInput) -> Result<TokenStream> {
     let reads = set.emit(ident)?;
     Ok(quote! {
         #reads
-        impl ::worth_query_decl::WorthApprovalCase for #ident {
+        impl ::worth_query_decl::lowering::WorthApprovalCase for #ident {
             type Subject = #subject;
             type Output = #output;
             const NAME: &'static str = #name;
             const VERSION: u16 = #version;
-            const READS: &'static [::worth_query_decl::Read] = <Self as ::worth_query_decl::WorthReadSet>::READS;
+            const READS: &'static [::worth_query_decl::lowering::Read] = <Self as ::worth_query_decl::lowering::WorthReadSet>::READS;
         }
     })
 }
@@ -143,7 +143,7 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
     };
     let mut decl = quote! {
         ::worth_query_decl::lowering::ProducerDecl::new::<#output>(#name, #version)
-            .reads(<Self as ::worth_query_decl::WorthReadSet>::READS)
+            .reads(<Self as ::worth_query_decl::lowering::WorthReadSet>::READS)
     };
     if let Some(subject) = &subject {
         decl.extend(quote!(.subject::<#subject>()));
@@ -182,21 +182,35 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         }
         decl.extend(quote!(.labels(&[#(#fields.id()),*])));
     }
-    decl.extend(quote!{.__derived_output(const {
-        use ::worth_query_decl::__macro::__DerivedFallback as _;
-        ::worth_query_decl::__macro::__DerivedProbe::<#output>::STRUCTURAL
-            && ::core::matches!(::worth_query_decl::__macro::__DerivedProbe::<#output>::LAYOUT.references, ::worth_query_decl::lowering::References::None)
-    })});
-    let check_memo = attrs.has("memo").then(|| {
+    decl.extend(quote!{.__derived_output(
+        const {
+            use ::worth_query_decl::__macro::__DerivedFallback as _;
+            ::worth_query_decl::__macro::__DerivedProbe::<#output>::STRUCTURAL
+                && ::core::matches!(::worth_query_decl::__macro::__DerivedProbe::<#output>::LAYOUT.references, ::worth_query_decl::lowering::References::None)
+        },
+        const {
+            use ::worth_query_decl::__macro::__DerivedFallback as _;
+            ::worth_query_decl::__macro::__DerivedProbe::<#output>::DERIVED_STRUCT
+        },
+    )});
+    let memo_entry = attrs.take("memo")?;
+    let memo_is_none = memo_entry
+        .as_ref()
+        .is_some_and(|e| matches!(&e.value, crate::attr::Value::Path(p) if p.is_ident("none")));
+    let check_memo = memo_entry.as_ref().filter(|_| !memo_is_none).map(|_| {
         let name = &input.ident;
-        quote! { const _: () = ::core::assert!(<#name as ::worth_query_decl::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field is missing from reads(...)"); }
+        quote! { const _: () = ::core::assert!(<#name as ::worth_query_decl::lowering::WorthProducer>::PRODUCER.undeclared_memo_field().is_none(), "memo field is missing from reads(...)"); }
     });
-    if let Some(entry) = attrs.take("memo")? {
-        let fields = entry.names()?;
-        decl.extend(
-            quote!(.memo(::worth_query_decl::lowering::MemoFootprint::new(&[#(#fields.id()),*]))),
-        );
-    }
+    let explicit_memo = match memo_entry {
+        Some(_) if memo_is_none => None,
+        Some(entry) => {
+            let fields = entry.names()?;
+            Some(
+                quote!(.memo(::worth_query_decl::lowering::MemoFootprint::new(&[#(#fields.id()),*]))),
+            )
+        }
+        None => None,
+    };
     if let Some(entry) = attrs.take("reproducibility")? {
         let posture =
             match entry.word()?.as_str() {
@@ -256,6 +270,16 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         }
     }
     set.parse(&mut attrs)?;
+    if let Some(memo_call) = explicit_memo {
+        decl.extend(memo_call);
+    } else if matches!(mode, Mode::Recipe)
+        && !memo_is_none
+        && (!set.fields_is_empty() || !set.includes_is_empty())
+    {
+        decl.extend(quote!(.memo_if_nonempty(
+            <Self as ::worth_query_decl::lowering::WorthReadSet>::FIELDS
+        )));
+    }
     if question.is_some() && attrs.has("emits") {
         return Err(Error::new(
             attrs.span(),
@@ -277,7 +301,9 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         .map(|e| e.names())
         .transpose()?
         .unwrap_or_default();
-    decl.extend(quote!(.targets(&[#(<#targets as ::worth_query_decl::WorthEntity>::ENTITY),*])));
+    decl.extend(
+        quote!(.targets(&[#(<#targets as ::worth_query_decl::lowering::WorthEntity>::ENTITY),*])),
+    );
     let mut permissions = std::collections::BTreeMap::new();
     for path in emits.iter().chain(&targets) {
         permissions.insert(quote!(#path).to_string(), path);
@@ -304,7 +330,7 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
     };
     let binding = subject.map(|subject| {
         quote! {
-            impl ::worth_query_decl::SettledProducer for #ident {
+            impl ::worth_query_decl::lowering::SettledProducer for #ident {
                 type Subject = #subject;
                 type Door = ::worth_query_decl::lowering::#door;
                 type Footprint = #source;
@@ -312,11 +338,11 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         }
     });
     let check = check.map(
-        |(pass, _)| quote!(impl ::worth_query_decl::WorthCheck for #ident { type Pass = #pass; }),
+        |(pass, _)| quote!(impl ::worth_query_decl::lowering::WorthCheck for #ident { type Pass = #pass; }),
     );
     let recipe = question.map(|question| {
         quote! {
-            impl ::worth_query_decl::WorthRecipe for #ident {
+            impl ::worth_query_decl::lowering::WorthRecipe for #ident {
                 type Question = #question;
             }
         }
@@ -329,7 +355,7 @@ pub(crate) fn derive(input: DeriveInput, mode: Mode) -> Result<TokenStream> {
         #label_checks
         #check_memo
         #(impl ::worth_query_decl::lowering::Emits<#emits> for #ident {})*
-        impl ::worth_query_decl::WorthProducer for #ident {
+        impl ::worth_query_decl::lowering::WorthProducer for #ident {
             type Output = #output;
             type Refusal = #refusal;
             const PRODUCER: ::worth_query_decl::lowering::ProducerDecl = #decl;

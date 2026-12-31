@@ -1,5 +1,13 @@
 error: unbounded `String` cannot be stored; use `BoundedString<N>` with an explicit byte bound
- --> tests/suite/ui/refusal_with_string.rs:7:29
+ --> tests/suite/ui/refusal_with_string.rs:8:29
   |
-7 |     Unavailable { evidence: String },
+8 |     Unavailable { evidence: String },
   |                             ^^^^^^
+
+warning: unused import: `worth_query_decl::lowering::*`
+ --> tests/suite/ui/refusal_with_string.rs:2:5
+  |
+2 | use worth_query_decl::lowering::*;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

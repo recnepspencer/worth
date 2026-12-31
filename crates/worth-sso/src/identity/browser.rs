@@ -12,6 +12,7 @@ use super::{
 use crate::{grant::CookieSecret, Error, RefreshTokenSecret};
 use std::time::Duration;
 use worth_query_decl::Timestamp;
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// A browser's access token, minted from its cookie.
 pub(crate) struct BrowserAccess {

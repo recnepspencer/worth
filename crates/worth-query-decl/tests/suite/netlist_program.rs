@@ -4,11 +4,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use worth_query_decl::lowering::{WorthIndex, WorthNameRole, WorthProducer, WorthRelation};
 use worth_query_decl::{
     lowering::GraphLaw, lowering::IndexKind, worth_program, BlobField, BoundedString,
     BranchAuthorization, EntityRef, ProgramDecl, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthEntity, WorthIndex, WorthManagedIndex, WorthMultikeyIndex,
-    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthRecord, WorthRelation,
+    WorthBinaryValue, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthNameRole,
+    WorthProducer, WorthRecord,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
@@ -92,15 +93,15 @@ pub struct LogicLevels;
 #[worth(name = "netlist.slack", subject = Cell, output = Slack, outgoing(Drives))]
 pub struct TimingSlack;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "netlist.placement_grid", on = Cell, spatial(footprint))]
 pub struct PlacementGrid;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "netlist.waveform_tags", on = Waveform, each(tags))]
 pub struct WaveformTags;
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "netlist.waveforms_by_cell", on = Waveform, ordered(cell))]
 pub struct WaveformsByCell;
 
@@ -114,12 +115,12 @@ pub struct Place {
 worth_program! {
     pub struct Netlist;
     name: "netlist.core",
-    entities: [Cell, Waveform],
-    records: [Placement],
-    relations: [Drives],
-    actions: [Place],
-    producers: [LogicLevels, TimingSlack],
-    indexes: [PlacementGrid, WaveformTags, WaveformsByCell],
+
+
+
+
+
+    declare: [PlacementGrid, WaveformTags, WaveformsByCell, Cell, Waveform, LogicLevels, TimingSlack, Place, Placement, Drives],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -162,7 +162,7 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
     for reason in ["read", "enter", "suspend", "assignment"] {
         let w = World::new()?;
         let group = w.home.govern(|tx| tx.set_principal(b"team", true))?.0;
-        w.home.govern(|tx| tx.add_member(w.reader, group))?;
+        w.home.govern(|tx| tx.set_member(w.reader, group, true))?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
@@ -172,11 +172,11 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
         s.blob_chunk(id, 2, b"queued")?;
         assert_eq!(s.step(id, &[], None)?.queued_frames, 2);
         s.wait(Some(Duration::ZERO))?;
-        let g = w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&w.home).governance();
         match reason {
             "assignment" => w
                 .home
-                .govern(|tx| tx.remove_member(w.reader, group))
+                .govern(|tx| tx.set_member(w.reader, group, false))
                 .map(|_| ())?,
             "read" => w
                 .home
@@ -201,7 +201,7 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
         assert!(s.wait(Some(Duration::ZERO))?);
         let p = s.step(id, &[], None)?;
         assert_eq!((p.queued_frames, p.queued_bytes), (1, 4));
-        assert_eq!(w.home.census()?.total(), 0);
+        assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
         assert_eq!(
             read(&mut c, &mut s, id)?,
             if reason == "assignment" {
@@ -232,7 +232,7 @@ fn expired_lease_withdraws_even_if_the_connection_is_silent() -> Test {
     s.disconnect(id);
     w.clock.advance(Duration::from_secs(30))?;
     assert_eq!(read(&mut c2, &mut s, id2)?, WorthFrame::Withdraw);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 
@@ -244,14 +244,14 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
     for reason in ["read", "enter", "suspend", "assignment", "expiry"] {
         let w = World::new()?;
         let group = w.home.govern(|tx| tx.set_principal(b"team", true))?.0;
-        w.home.govern(|tx| tx.add_member(w.reader, group))?;
+        w.home.govern(|tx| tx.set_member(w.reader, group, true))?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
         send(&mut c, &mut s, id)?;
         w.balance(61)?;
         assert!(s.step(id, &[], Some(&mut Partial(true)))?.wants_write);
-        let g = w.home.governance();
+        let g = worth_query_ops::OpsHome::new(&w.home).governance();
         match reason {
             "read" => w
                 .home
@@ -274,7 +274,7 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
             "suspend" => g.deactivate_principal(w.reader)?,
             "assignment" => w
                 .home
-                .govern(|tx| tx.remove_member(w.reader, group))
+                .govern(|tx| tx.set_member(w.reader, group, false))
                 .map(|_| ())?,
             _ => w.clock.advance(Duration::from_secs(30))?,
         }
@@ -283,7 +283,11 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
         let result = s.step(id, &[], Some(&mut leaked));
         assert!(matches!(result, Err(Error::Unauthorized)), "{reason}");
         assert!(leaked.is_empty(), "{reason} leaked {} bytes", leaked.len());
-        assert_eq!(w.home.census()?.total(), 0, "{reason}");
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&w.home).census()?.total(),
+            0,
+            "{reason}"
+        );
     }
     Ok(())
 }

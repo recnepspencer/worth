@@ -6,7 +6,9 @@ use worth_jobs::{
     PluginState, RejectReason,
 };
 use worth_query_decl::{Ability, Rights};
-use worth_query_host::{plugin_forbidden_rights, GrantTarget, PrincipalStatus, Run, MAIN};
+use worth_query_host::{GrantTarget, PrincipalStatus, Run, MAIN};
+use worth_query_ops::plugin_forbidden_rights;
+use worth_query_ops::OpsGovernanceTxExt;
 
 use super::plugin_world::{
     grants, key, spec, ShipOrder, SyncOrder, Synced, Test, World, CATALOG, ERP, SCOPE, SHIPPING,
@@ -216,7 +218,12 @@ fn a_plugin_is_served_only_the_lanes_and_providers_its_manifest_declares() -> Te
     let erp = w.install("erp", ERP, 0x4552_5001)?;
     let ship = w.install("ship", SHIPPING, 0x5348_5001)?;
     let id = erp.installed.plugin_id();
-    let refused = PluginHost::serve_jobs::<_, ShipOrder>(&w.jobs, id, w.home.worker(), |_| Ok(()));
+    let refused = PluginHost::serve_jobs::<_, ShipOrder>(
+        &w.jobs,
+        id,
+        worth_query_ops::HomeWorkerBuilder::new(&w.home),
+        |_| Ok(()),
+    );
     assert!(matches!(refused, Err(Error::UndeclaredRoute)));
     // The shipping plugin owns no provider, and the ERP's needs its principal.
     assert!(matches!(w.erp(&ship), Err(Error::UndeclaredRoute)));

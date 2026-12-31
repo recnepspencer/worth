@@ -6,11 +6,12 @@
 //! split, merged or retired, and for no naming write elsewhere.
 
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{lowering::SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole};
+use worth_query_decl::lowering::SplitsWith;
+use worth_query_decl::lowering::{WorthEntity, WorthNameDiscriminator, WorthNameRole};
 use worth_relational::{EntityName, NameSelection, ProducerDefect, ProducerStop, ResolvedName};
 
 use super::reads::Evaluation;
-use worth_query_decl::WorthNamingScheme;
+use worth_query_decl::lowering::WorthNamingScheme;
 
 impl Evaluation<'_, '_, '_> {
     /// The live persistent name `entity` holds, if it is a row of an

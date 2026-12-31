@@ -3,6 +3,7 @@
 //! and compared with what production computes. The Lean kernel proves each
 //! model produces its vector; these tests prove production does too.
 use std::time::Duration;
+use worth_query_ops::OpsGovernanceTxExt;
 
 use worth_jobs::{Error, GrantSpec, InboxStatus, PluginAdmission, PluginManifest, SignedJobLease};
 use worth_query_decl::{Ability, Rights, ScopeKey};

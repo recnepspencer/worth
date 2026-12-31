@@ -4,10 +4,12 @@
 use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
+use worth_query_decl::lowering::{
+    EntityDecl, FieldType, Read, WorthEntity, WorthIndex, WorthRelation, WorthSubject,
+};
 use worth_query_decl::{
-    lowering::decode_atomic, lowering::IndexDecl, lowering::LinkedInput, lowering::RelationDecl,
-    EntityDecl, EntityRef, FieldType, IndexProbe, Read, WorthEntity, WorthIndex, WorthRelation,
-    WorthSubject,
+    lowering::decode_atomic, lowering::IndexDecl, lowering::LinkedInput, lowering::RawIndexProbe,
+    lowering::RelationDecl, EntityRef,
 };
 use worth_relational::{DerivedReads, EdgeDirection, ProducerDefect, ProducerStop};
 
@@ -74,11 +76,11 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     }
 
     /// An owner may read a complete fold only in its own disclosure class.
-    pub(super) fn read_reduction<R: worth_query_decl::WorthReduction>(
+    pub(super) fn read_reduction<R: worth_query_decl::lowering::WorthReduction>(
         &self,
-        at: &worth_query_decl::GroupRef<R::Group>,
+        at: &worth_query_decl::lowering::GroupRef<R::Group>,
     ) -> Result<R::Summary, ProducerStop> {
-        use worth_query_decl::GroupKey;
+        use worth_query_decl::lowering::GroupKey;
         let declared = self.inputs.reductions.get(R::NAME);
         let (_, aspect) = declared
             .filter(|(decl, _)| *decl == worth_query_decl::lowering::ReductionDecl::of::<R>())
@@ -214,7 +216,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     /// Any identifiable relation in the union refuses the output, even
     /// when the callback catches the stop.
     #[must_use = "an incomplete traversal cannot establish absence"]
-    pub(super) fn reaches<R: worth_query_decl::WorthReach>(
+    pub(super) fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &mut self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
@@ -270,7 +272,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     /// Reads another required output from its producing node, even
     /// before its row is written. The same owner and field policies apply
     /// as for a field read. Propagate a pending read with `?`.
-    pub(super) fn output<W: worth_query_decl::SettledProducer>(
+    pub(super) fn output<W: worth_query_decl::lowering::SettledProducer>(
         &mut self,
         subject: impl worth_query_decl::lowering::SubjectAddress<Subject = W::Subject>,
         earlier: bool,

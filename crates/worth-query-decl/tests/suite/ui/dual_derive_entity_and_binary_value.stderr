@@ -1,0 +1,9 @@
+error[E0119]: conflicting implementations of trait `worth_query_decl::__macro::__SingleWorthRole` for type `DualRole`
+ --> tests/suite/ui/dual_derive_entity_and_binary_value.rs:3:23
+  |
+3 | #[derive(WorthEntity, WorthBinaryValue)]
+  |          -----------  ^^^^^^^^^^^^^^^^ conflicting implementation for `DualRole`
+  |          |
+  |          first implementation here
+  |
+  = note: this error originates in the derive macro `WorthBinaryValue` (in Nightly builds, run with -Z macro-backtrace for more info)

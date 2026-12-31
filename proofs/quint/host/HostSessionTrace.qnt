@@ -19,8 +19,8 @@
 //      state carries, so a drifting recorder fails the replay.
 //
 // Modeled Rust paths: those of HostSessionLifecycle.qnt, reached through the
-//   recorders crates/worth-query-host/tests/suite/host_quint_trace/drive.rs and
-//   crates/worth-query-host/tests/suite/host_quint_trace/ops.rs, which
+//   recorders crates/worth-query-open/tests/suite/host_quint_trace/drive.rs and
+//   crates/worth-query-open/tests/suite/host_quint_trace/ops.rs, which
 //   drive real homes and require their traces to equal the committed files.
 //
 // Unmodeled Rust paths: those HostSessionLifecycle.qnt lists.
@@ -28,8 +28,8 @@
 // ITF trace drive_session.itf.json
 // ITF trace ops_session.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/host_quint_trace/drive.rs::a_relation_bound_home_replays_through_the_host_model
-//   crates/worth-query-host/tests/suite/host_quint_trace/ops.rs::a_plain_home_replays_through_the_host_model
+//   crates/worth-query-open/tests/suite/host_quint_trace/drive.rs::a_relation_bound_home_replays_through_the_host_model
+//   crates/worth-query-open/tests/suite/host_quint_trace/ops.rs::a_plain_home_replays_through_the_host_model
 //   crates/worth-net/tests/suite/formal_vectors.rs::host_session_lifecycle_immediate_watch_and_revocation
 module HostSessionTrace {
   import HostSessionLifecycle(

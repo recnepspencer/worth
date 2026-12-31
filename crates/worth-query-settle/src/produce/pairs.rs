@@ -8,11 +8,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
+use worth_query_decl::lowering::{FieldType, WorthIndex, WorthPairProducer, WorthSettledRow};
 use worth_query_decl::{
     lowering::DetailOf, lowering::DetailRefusalOf, lowering::EndRef, lowering::FieldId,
     lowering::IndexDecl, lowering::JoinEnd, lowering::OpenOf, lowering::PairDecl,
-    lowering::WitnessedProducer, FieldType, ProgramDecl, WorthIndex, WorthPairProducer,
-    WorthSettledRow,
+    lowering::WitnessedProducer, ProgramDecl,
 };
 use worth_relational::{DerivedDecl, DerivedOutput, PairEnd, PairInputs, ProducerStop};
 use worth_value::Value;
@@ -74,7 +74,7 @@ pub(super) struct Inputs {
 
 impl SettlementBindings {
     pub fn pairs_without_detail<
-        W: WorthPairProducer<Row: WorthSettledRow<Detail = worth_query_decl::NoDetail>>,
+        W: WorthPairProducer<Row: WorthSettledRow<Detail = worth_query_decl::lowering::NoDetail>>,
     >(
         &mut self,
         decide: impl Fn(

@@ -9,7 +9,11 @@ use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, ChangedRow, InvariantScope, Scope};
 use super::{RuleChanges, Watch, WorthRule};
-use crate::{decl::EntityDecl, Error, FieldRef, FieldType, WorthEntity, WorthRow};
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
+use crate::row::FieldRef;
+use crate::row::WorthRow;
+use crate::{decl::EntityDecl, Error};
 
 /// Why a rule refused a candidate, and the declared fields that witness it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -100,10 +104,10 @@ impl fmt::Display for Violation {
 /// once for [`WorthInvariant::check`]. Reading a row while choosing a scope
 /// is unrepresentable, so a rule never reads the same rows twice.
 ///
-/// A rule can read across relations with [`Row::reached`](crate::Row::reached).
+/// A rule can read across relations with [`Row::reached`](crate::invariant::Row::reached).
 /// Each [`Follow`] in [`WorthInvariant::FOLLOWS`] declares a path starting
-/// with [`FollowPath::targets`](crate::FollowPath::targets) or
-/// [`FollowPath::sources`](crate::FollowPath::sources). On every commit,
+/// with [`FollowPath::targets`](crate::invariant::FollowPath::targets) or
+/// [`FollowPath::sources`](crate::invariant::FollowPath::sources). On every commit,
 /// rebase and merge the spine checks a row again whenever a followed edge
 /// is added or removed or a reached row changes.
 ///
@@ -182,7 +186,7 @@ impl<I: WorthInvariant> WorthRule for I {
             check: |scope, rows, reads| decide(I::NAME, I::FOLLOWS, (scope, rows, reads), I::check),
         },
         bound_type: None,
-        listed_as: None,
+        listed_as: Some(TypeId::of::<I>),
     };
 }
 
@@ -243,7 +247,7 @@ impl RuleDecl {
                 reads: R::READS,
             },
             bound_type: Some(bound_type),
-            listed_as: None,
+            listed_as: Some(TypeId::of::<R>),
         }
     }
 
@@ -259,14 +263,14 @@ impl RuleDecl {
                 prepare: |change| prepare(change, I::prepare_scope),
             },
             bound_type: Some(bound_type),
-            listed_as: None,
+            listed_as: Some(TypeId::of::<I>),
         }
     }
 
     /// Protect each bucket of the installed index, including blind writes.
-    pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self
+    pub const fn nonnegative<I: crate::reduction::WorthReduction>(name: &'static str) -> Self
     where
-        I::Group: crate::WorthGroup<Key = (i64,)>,
+        I::Group: crate::group::WorthGroup<Key = (i64,)>,
     {
         let index = crate::decl::ReductionDecl::of::<I>();
         Self {
@@ -374,17 +378,13 @@ impl RuleDecl {
 pub(super) fn follows<E: WorthEntity>(follows: &'static [Follow<E>]) -> Vec<FollowDecl> {
     follows.iter().map(Follow::decl).collect()
 }
-
 fn prepare<E: WorthEntity>(
-    change: &ChangedRow,
-    scope: fn(ChangedKey<'_, E>) -> Scope<E>,
+    c: &ChangedRow,
+    s: fn(ChangedKey<'_, E>) -> Scope<E>,
 ) -> Result<InvariantScope, Error> {
-    Ok(scope(ChangedKey::admit(change)?).select())
+    Ok(s(ChangedKey::admit(c)?).select())
 }
-
-/// Admits one scope's rows as rows of `E` following `follows`, and
-/// decides them by `check`: a violation refuses as rule `name`, unless a
-/// charge or lookup failed first.
+/// Admits one scope's rows as rows of `E` following `follows`, and decides them by `check`.
 pub(super) fn decide<E: WorthEntity>(
     name: &'static str,
     follows: &'static [Follow<E>],

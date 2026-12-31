@@ -16,11 +16,13 @@
 
 use crate::suite::one_job;
 use std::collections::BTreeMap;
+use worth_query_ops::OpsSessionExt;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
-use worth_query_decl::{Disclosed, EntityId, EntityRef};
-use worth_query_host::{
-    ChangeKind, DisclosedEntity, DisclosureFingerprint, Error, Frame, RowChange, SnapshotRead,
-};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{EntityId, EntityRef};
+use worth_query_host::{ChangeKind, DisclosedEntity, Error, Frame, RowChange, SnapshotRead};
+use worth_query_ops::DisclosureFingerprint;
 
 use super::ops::Op;
 use super::plan::Plan;
@@ -237,8 +239,11 @@ fn held(world: &mut World, (plan, twin): (&Plan, usize)) -> Result<(), String> {
         world.surfaces.held = world.alice.pin().map_err(e)?;
     }
     let held = &world.surfaces.held;
-    let fresh = (world.alice.pin_at(held.commit()).map_err(e))
-        .and_then(|fresh| answers(&fresh, plan, twin));
+    let fresh = (world
+        .alice
+        .pin_at(worth_query_host::PinTarget::Commit(held.commit()))
+        .map_err(e))
+    .and_then(|fresh| answers(&fresh, plan, twin));
     match (answers(held, plan, twin), fresh) {
         (Ok(kept), Ok(fresh)) if kept == fresh => Ok(()),
         (Err(_), Err(_)) => {
@@ -301,17 +306,22 @@ fn read_only_surfaces(
         .dock
         .refresh(&world.alice)
         .map_err(|error| error.to_string())?;
-    world.home.reconciliation_status().map_err(e)?;
-    world.home.effect_posture().map_err(e)?;
-    world
-        .home
+    worth_query_ops::OpsHome::new(&world.home)
+        .reconciliation_status()
+        .map_err(e)?;
+    worth_query_ops::OpsHome::new(&world.home)
+        .effect_posture()
+        .map_err(e)?;
+    worth_query_ops::OpsHome::new(&world.home)
         .governance()
         .protection(worth_query_host::MAIN)
         .map_err(e)?;
     if let Some(feature) = feature {
         // A merge preview may be refused (the feature deleted, or
         // nothing to merge); it must still write nothing.
-        let _previewed = (world.editor.branches()).review(feature).is_ok();
+        let _previewed = (world.editor.branches())
+            .review(worth_query_host::ReviewTarget::Merge(feature))
+            .is_ok();
     }
     Ok(())
 }

@@ -1,0 +1,227 @@
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:15:18
+   |
+15 |     let _ = home.close();
+   |                  ^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `worth_query_host::Home::<P>::close`
+  --> $WORKSPACE/crates/worth-query-host/src/home/mod.rs
+   |
+   |     pub fn close(&self) -> Result<(), Error>
+   |            ----- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram,
+   |            ^^^^^^^^^^^^ required by this bound in `Home::<P>::close`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: the method `behind` exists for struct `worth_query_host::Home<Model>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:16:18
+   |
+16 |     let _ = home.behind::<App>();
+   |                  ^^^^^^ method cannot be called on `worth_query_host::Home<Model>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
+
+error[E0599]: the method `begin_gesture` exists for struct `Session<Model>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:17:21
+   |
+17 |     let _ = session.begin_gesture();
+   |                     ^^^^^^^^^^^^^ method cannot be called on `Session<Model>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
+
+error[E0599]: the method `cherry_pick` exists for struct `SessionBranches<'_, Model>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:19:22
+   |
+19 |     let _ = branches.cherry_pick(commit);
+   |                      ^^^^^^^^^^^ method cannot be called on `SessionBranches<'_, Model>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
+
+error[E0599]: the method `revert_commit` exists for struct `SessionBranches<'_, Model>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:20:22
+   |
+20 |     let _ = branches.revert_commit(commit);
+   |                      ^^^^^^^^^^^^^ method cannot be called on `SessionBranches<'_, Model>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:21:22
+   |
+21 |     let _ = branches.reapply_undone_merge(commit);
+   |                      ^^^^^^^^^^^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `reapply_undone_merge`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/branches_ops.rs
+   |
+   |     fn reapply_undone_merge(&self, commit: CommitId) -> Result<Receipt, Error>
+   |        -------------------- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram;
+   |            ^^^^^^^^^^^^ required by this bound in `OpsSessionBranchesExt::reapply_undone_merge`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: the method `approve` exists for struct `SessionBranches<'_, Model>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:22:22
+   |
+22 |     let _ = branches.approve(proposal);
+   |                      ^^^^^^^ method cannot be called on `SessionBranches<'_, Model>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:23:22
+   |
+23 |     let _ = branches.create("fork");
+   |                      ^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `SessionBranches::<'s, P>::create`
+  --> $WORKSPACE/crates/worth-query-host/src/session/branches.rs
+   |
+   |     pub fn create(&self, name: &str) -> Result<BranchId, Error>
+   |            ------ required by a bound in this associated function
+   |     where
+   |         P: worth_query_decl::WorthProgram,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SessionBranches::<'s, P>::create`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: the trait bound `Model: WorthProgram` is not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:24:21
+   |
+24 |     let _ = session.add_member(session.principal(), session.principal());
+   |                     ^^^^^^^^^^ unsatisfied trait bound
+   |
+help: the trait `WorthProgram` is not implemented for `Model`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the trait `WorthProgram` is implemented for `App`
+  --> tests/suite/ui/parts/mod.rs
+   |
+   | / worth_program! {
+   | |     pub struct App;
+   | |__________________^
+note: required by a bound in `add_member`
+  --> $WORKSPACE/crates/worth-query-ops/src/ext/session_ops.rs
+   |
+   |     fn add_member(&self, member: EntityId, group: EntityId) -> Result<(), Error>
+   |        ---------- required by a bound in this associated function
+   |     where
+   |         P: WorthProgram;
+   |            ^^^^^^^^^^^^ required by this bound in `OpsSessionExt::add_member`
+   = note: this error originates in the macro `worth_part` which comes from the expansion of the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0599]: the method `bookmarks` exists for struct `SessionHistory<'_, Model>`, but its trait bounds were not satisfied
+  --> tests/suite/ui/whole_program_operations.rs:25:31
+   |
+25 |     let _ = session.history().bookmarks();
+   |                               ^^^^^^^^^ method cannot be called on `SessionHistory<'_, Model>` due to unsatisfied trait bounds
+   |
+  ::: tests/suite/ui/parts/mod.rs
+   |
+   | worth_part! { pub struct Model;
+   | ------------------------------ doesn't satisfy `Model: WorthProgram`
+   |
+   = note: the following trait bounds were not satisfied:
+           `Model: WorthProgram`
+note: the trait `WorthProgram` must be implemented
+  --> $WORKSPACE/crates/worth-query-decl/src/program/mod.rs
+   |
+   | / pub trait WorthProgram:
+   | |     ProgramScope<Kind = ScopeKind<true>, Parts: listed::sealed::Complete<Self>> + Contains<Self> + Sized
+   | |________________________________________________________________________________________________________^

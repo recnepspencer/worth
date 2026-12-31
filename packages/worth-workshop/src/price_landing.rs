@@ -1,5 +1,5 @@
 //! The desk's only publication of a reviewed supplier price.
-use worth_query_host::{Approval, MergeReview, Receipt, Session};
+use worth_query_host::{Approval, ConflictReview, Receipt, Session};
 
 use crate::{Error, PurchaseDesk, Workshop, PRICE_INTAKES};
 
@@ -8,7 +8,7 @@ impl PurchaseDesk {
     pub fn land(
         &self,
         lander: &Session<Workshop>,
-        review: MergeReview<Workshop>,
+        review: ConflictReview<Workshop>,
         approval: Option<&Approval>,
     ) -> Result<Receipt, Error> {
         Ok(self

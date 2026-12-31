@@ -127,7 +127,7 @@ fn a_name_and_a_certificate_register_once_even_after_revocation() -> Test {
         idp.register_workload(spec(WORKER, key()?)?),
         Error::WorkloadRefused
     );
-    let (_, standing) = home
+    let (_, standing) = worth_query_ops::OpsHome::new(&home)
         .governance()
         .find_principal(b"worth:workload:indexer")?;
     assert_eq!(standing, PrincipalStatus::Suspended);

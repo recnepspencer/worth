@@ -11,9 +11,11 @@ use worth_query_decl::{
     ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
-    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoWriter, PinnedSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+    Acted, ChangeKind, ClassOwner, Error, Grant, GrantTarget, Home, HomeId, PinnedSnapshot, Run,
+    Session, SnapshotRead, MAIN,
 };
+use worth_query_open::{HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{MemoWriter, OpsHome, OpsReadExt, PinnedSnapshotOpsExt};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -42,27 +44,30 @@ pub struct File {}
 
 /// The hours of the tickets the reader sees.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK))]
+#[worth(name = "shop.hours", question = EntityRef<Ticket>, output = i64, reads(Ticket::DESK), memo = none)]
 pub struct Hours;
 
 worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-    entities: [Desk, Ticket, Label],
-    actions: [File],
-    recipes: [Hours],
+
+
+
+    declare: [Desk, Ticket, Label, Hours, File],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Result<Home<Shop>, Error> {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
-    let key = worth_query_host::CursorKey::new([5; 32]);
+    let key = worth_query_open::CursorKey::new([5; 32]);
     let config = HomeConfig::new(HomeId::from_bytes([5; 16]), clock, key);
-    Ok(Home::<Shop>::builder(RamMedia::new(disk), config)
-        .recipe::<Hours>(|reads, ticket| Ok(reads.row(*ticket)?.hours))
-        .open()?
-        .0)
+    Ok(
+        worth_query_open::HomeBuilder::<Shop>::new(RamMedia::new(disk), config)
+            .bind_recipe::<Hours>(|reads, ticket| Ok(reads.row(*ticket)?.hours))
+            .open()?
+            .0,
+    )
 }
 
 /// `name`, holding `abilities` on `scopes` and on `main`.
@@ -132,7 +137,7 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
         })?;
         w.insert(Ticket { desk, hours: 3 })
     })?;
-    let writer = home.memo_writer();
+    let writer = OpsHome::new(&home).memo_writer();
     let pin = clerk.pin()?;
     let worker = writer.clone();
     let computed = std::thread::scope(|s| s.spawn(|| hours(&worker, &pin, ticket)).join());
@@ -143,16 +148,14 @@ fn a_producer_host_persists_through_a_memo_writer_that_never_holds_the_home() ->
     let home = open(&disk)?;
     let pin = home.session(who)?.pin()?;
     let stale = hours(&writer, &pin, ticket);
-    assert!(
-        matches!(stale, Err(Error::Relational(_))),
-        "a dropped home's writer refuses"
-    );
+    assert!(stale.is_err(), "a dropped home's writer refuses");
     let sample = || {
-        home.diagnostics()
+        worth_query_ops::OpsHome::new(&home)
+            .diagnostics()
             .question_stats::<Hours>(&pin, Some(&ticket))
     };
     let before = sample()?;
-    let warm = hours(&home.memo_writer(), &pin, ticket)?;
+    let warm = hours(&OpsHome::new(&home).memo_writer(), &pin, ticket)?;
     let ran = sample()?.since(before)?.settlement.executions;
     assert_eq!(
         (warm, ran),

@@ -17,9 +17,9 @@ use super::act::{withheld, Write};
 use super::action::ActionRun;
 use super::preview::Staging;
 use super::Acted;
-use crate::error::IdempotencyUnknownReason;
 use crate::home::Core;
 use crate::Error;
+use worth_query_runtime::IdempotencyUnknownReason;
 
 /// An idempotency key: windowed by the instant its caller first issued
 /// the request, or unbounded.
@@ -32,8 +32,8 @@ pub struct RunKey {
 
 impl RunKey {
     /// A key its caller first issued at `issued_at`: its receipt retires
-    /// once `Home::retire_keyed_runs` passes that instant, and a
-    /// retry after that is answered [`Error::IdempotencyUnknown`].
+    /// once `OpsHome::retire_keyed_runs` passes that instant, and a
+    /// retry after that is answered `ErrorKind::IdempotencyUnknown`.
     pub const fn windowed(issued_at: Timestamp, raw: [u8; 32]) -> Self {
         Self {
             raw,
@@ -71,7 +71,9 @@ impl RunKey {
         self
     }
 
-    pub(crate) fn reviewed<A: worth_query_decl::WorthAction>(self) -> Result<super::Repeat, Error> {
+    pub(crate) fn reviewed<A: worth_query_decl::lowering::WorthAction>(
+        self,
+    ) -> Result<super::Repeat, Error> {
         let payload = match &self.request {
             Some(bytes) => bytes.as_slice(),
             None if A::ACTION.field_decls().is_empty() => &[],
@@ -100,13 +102,8 @@ impl RunKey {
         }
     }
 
-    pub fn raw(&self) -> [u8; 32] {
+    pub(crate) fn raw(&self) -> [u8; 32] {
         self.raw
-    }
-
-    /// When the caller first issued the request; `None` when unbounded.
-    pub fn issued_at(&self) -> Option<Timestamp> {
-        self.issued
     }
 
     /// The issue instant the spine keeps: an unbounded key's lies past
@@ -187,7 +184,7 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
                 }
                 Landed::Staged(preview) => {
                     let (Some(staging), Some(view)) = (staging.as_mut(), basis.as_ref()) else {
-                        return Err(Error::ReleaseUnavailable.into());
+                        return Err(Error::release_unavailable().into());
                     };
                     let settled = (staging.settle)(action, answer, *preview, view);
                     return settled.map_err(Refused::Caller);
@@ -203,7 +200,10 @@ pub(super) fn run<P, A, R, T: From<Acted<R>>, E: From<Error>>(
             KeyedOutcome::Indeterminate(error) => Acted::indeterminate(error),
             KeyedOutcome::IdempotencyUnknown => {
                 let reason = IdempotencyUnknownReason::RetentionExpired;
-                return Err(Error::IdempotencyUnknown { reason }.into());
+                return Err(worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::IdempotencyUnknown { reason },
+                )
+                .into());
             }
         };
         Ok(acted.into())

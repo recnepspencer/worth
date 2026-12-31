@@ -26,7 +26,8 @@ fn ended() -> Test<(Idp, Ended)> {
     );
     idp.home
         .session(idp.idp.service_principal())?
-        .bookmark("before")?;
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Create("before"))?;
     let code = idp.idp.issue_code(auth(subject(CLERK)))?;
     idp.idp.exchange_code(&code, AUDIENCE)?;
     idp.idp.logout(signed_out.family_id)?;
@@ -79,7 +80,7 @@ fn undoing_the_identity_home_brings_back_no_ending() -> Test {
     let session = idp.home.session(idp.idp.service_principal())?;
     // Every ending is a home record or a spent nonce, which undo never
     // reaches: undo whatever history holds, and none returns.
-    while session.undo(&session.branch_head()?).is_ok() {}
+    while session.history().undo(&session.branch_head()?).is_ok() {}
     drop(session);
     still_ended(&idp, &e)?;
     let fresh = idp.reopen()?;
@@ -90,7 +91,9 @@ fn undoing_the_identity_home_brings_back_no_ending() -> Test {
 fn checking_out_history_from_before_the_endings_brings_back_none_of_them() -> Test {
     let (idp, e) = ended()?;
     let session = idp.home.session(idp.idp.service_principal())?;
-    session.goto_bookmark("before")?;
+    session
+        .history()
+        .bookmark(worth_query_host::BookmarkOp::Goto("before"))?;
     drop(session);
     still_ended(&idp, &e)?;
     let fresh = idp.reopen()?;

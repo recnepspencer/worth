@@ -1,9 +1,17 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/freeze_wrong_enum.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/freeze_wrong_enum.rs:20:51
+  --> tests/suite/ui/freeze_wrong_enum.rs:21:51
    |
-19 | #[derive(WorthEntity)]
+20 | #[derive(WorthEntity)]
    |          ----------- arguments to this function are incorrect
-20 | #[worth(name = "freeze.item", frozen_when(STATE = Other::Released))]
+21 | #[worth(name = "freeze.item", frozen_when(STATE = Other::Released))]
    |                                                   ^^^^^^^^^^^^^^^ expected `State`, found `Other`
    |
 note: method defined here

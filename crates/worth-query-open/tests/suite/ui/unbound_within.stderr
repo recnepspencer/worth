@@ -1,0 +1,13 @@
+error: within requires a mandatory bound owner link on this row
+ --> tests/suite/ui/unbound_within.rs:9:13
+  |
+9 |     #[worth(within = part, on_broken = ask, standing = state)]
+  |             ^^^^^^
+
+warning: unused import: `worth_query_decl::lowering::*`
+ --> tests/suite/ui/unbound_within.rs:3:5
+  |
+3 | use worth_query_decl::lowering::*;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

@@ -1,4 +1,5 @@
-use worth_query_decl::{ChangedKey, Follow, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity};
+use worth_query_decl::{Scope, ScopeRows, Violation, WorthEntity};
+use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "plan.task")]
@@ -20,6 +21,7 @@ pub struct PartOf;
 /// milestones only.
 pub struct Upstream;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Upstream { type Kind = ::worth_query_decl::lowering::Rule; type Binding = ::worth_query_decl::__macro::ManualBound; const ENTRY: ::worth_query_decl::__macro::ProgramEntry = ::worth_query_decl::__macro::ProgramEntry::Rule(::worth_query_decl::lowering::RuleDecl::of::<Self>()); }
 impl WorthInvariant for Upstream {
     const NAME: &'static str = "plan.upstream";
     type Entity = Task;

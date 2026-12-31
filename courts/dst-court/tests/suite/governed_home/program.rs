@@ -4,10 +4,10 @@
 //! filing edge is authorization-bearing), accounts owning debits under a
 //! cross-row ceiling, a public query and a memoized producer.
 
+use worth_query_decl::lowering::{ChangedKey, WorthInvariant};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthEntity, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthQuery,
-    WorthRelation,
+    worth_program, BranchAuthorization, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
+    WorthEntity, WorthNameRole, WorthNamingScheme, WorthQuery,
 };
 
 #[derive(WorthEntity)]
@@ -96,7 +96,7 @@ pub enum Tally {
 
 /// What a reader memoizes over items.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "gov.seen", question = Tally, output = i64, reads(Item::{AMOUNT,COST}))]
+#[worth(name = "gov.seen", question = Tally, output = i64, reads(Item::{AMOUNT,COST}), memo = none)]
 pub struct Seen;
 
 /// The most one account may be debited in total.
@@ -105,6 +105,14 @@ pub const CEILING: i64 = 100;
 /// An account's debits never sum past [`CEILING`].
 pub struct DebitCeiling;
 
+impl ::worth_query_decl::__macro::WorthDeclaration for DebitCeiling {
+    type Kind = ::worth_query_decl::lowering::Rule;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Rule(
+            ::worth_query_decl::lowering::RuleDecl::of::<Self>(),
+        );
+}
 impl WorthInvariant for DebitCeiling {
     const NAME: &'static str = "gov.debit_ceiling";
     type Entity = Debit;
@@ -147,8 +155,12 @@ pub struct Revision {
 }
 
 #[derive(worth_query_decl::WorthApprovalCase)]
-#[worth(name = "gov.revision_of", subject = Folder, output = Revision, reads(Folder::LABEL, Item::COST))]
+#[worth(name = "gov.revision_of", subject = Folder, output = Revision, reads(Folder::LABEL))]
 pub struct RevisionOf;
+
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "gov.item_revision_of", subject = Item, output = Revision, reads(Item::COST))]
+pub struct ItemRevisionOf;
 
 #[derive(WorthAction)]
 #[worth(name = "gov.revise", writes(Folder), quorum = REVIEW, approves = RevisionOf)]
@@ -156,18 +168,18 @@ pub struct Revise {
     pub label: i64,
 }
 
+#[derive(WorthAction)]
+#[worth(name = "gov.revise_item", writes(Item), quorum = REVIEW, approves = ItemRevisionOf)]
+pub struct ReviseItem {
+    pub label: i64,
+}
+
 worth_program! {
     pub struct Gov;
     name: "gov.court",
     version: 1,
-    entities: [Item, Folder, Account, Debit, Chain],
-    relations: [Linked, FiledIn],
-    queries: [Items, ItemPages, Chains],
-    naming: [Names],
-    rules: [DebitCeiling],
-    actions: [Edit, Revise],
-    recipes: [Seen],
+    declare: [DebitCeiling, Item, Folder, Account, Debit, Chain, Edit, Revise, ReviseItem, Names, Items, ItemPages, Chains, Seen, Linked, FiledIn],
     authorization: BranchAuthorization::all_from(
-        RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
+        RebacPolicy::new().inherit_through::<FiledIn>()
     ),
 }

@@ -3,8 +3,11 @@ use std::num::NonZeroU64;
 use std::sync::Arc;
 use worth_query_decl::{Ability, EntityRef, Label, Rights, ScopeKey, SpatialBox, Timestamp};
 use worth_query_host::{
-    BirthKey, CursorKey, ExecutionBudget, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, MemoBudget, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+    ExecutionBudget, Grant, GrantTarget, Home, HomeId, Run, Session, SnapshotRead, MAIN,
+};
+use worth_query_open::{
+    BirthKey, CursorKey, FsMedia, HomeBuilder, HomeConfig, ManualClock, MemoBudget, RamDisk,
+    RamMedia,
 };
 pub(super) type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 pub(super) type User = Session<FundProgram>;
@@ -47,7 +50,7 @@ pub(super) struct Market {
     pub(super) book: EntityRef<Book>,
 }
 pub(super) fn market(s: &User) -> Result<Market> {
-    Ok(s.act(Run::fresh(s.principal(), OpenFund {}), |d, _| {
+    Ok(s.act(Run::fresh(s.principal(), OpenFund), |d, _| {
         let fund = d.insert(Fund {
             name: Label::new("Capital")?,
         })?;
@@ -95,7 +98,7 @@ pub(super) fn dated_order(
     value_cents: i64,
     note: &str,
 ) -> Result<EntityRef<Trade>> {
-    Ok(s.act(Run::fresh(desk.id(), TradeOrder {}), |d, _| {
+    Ok(s.act(Run::fresh(desk.id(), TradeOrder), |d, _| {
         let trade = d.insert(Trade {
             desk,
             rank: ticket,
@@ -120,10 +123,10 @@ pub(super) fn budget() -> ExecutionBudget {
 }
 
 pub(super) fn quote(s: &User, m: &Market) -> Result<EntityRef<DealerQuote>> {
-    Ok(s.act(Run::fresh(m.desk.id(), Allocate {}), |d, _| {
+    Ok(s.act(Run::fresh(m.desk.id(), Allocate), |d, _| {
         d.insert(DealerQuote {
             desk: m.desk,
-            currency: Label::new("EUR")?,
+            currency: CurrencyCode::new("EUR")?,
             fx_micros: 1_200_000,
             spread: 100,
             expires_at: Timestamp::from_unix_micros(9_000_000),
@@ -162,7 +165,7 @@ impl Disk {
         // Paired worlds model the same Home with different private histories.
         .birth_key(BirthKey::new([19; 32]).ok_or("zero simulation birth key")?)
         .memo_budget(memos);
-        Ok(install(Home::builder(
+        Ok(install(HomeBuilder::new(
             FsMedia::open(self.path.join("home"))?,
             config,
         ))
@@ -209,7 +212,7 @@ pub(super) fn counterparty(home: &Home<FundProgram>, name: &str, m: &Market) -> 
 
 pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge>> {
     let target_lot = lot_name(s, number)?;
-    Ok(s.act(Run::fresh(m.buyer.id(), BookHedge {}), |d, _| {
+    Ok(s.act(Run::fresh(m.buyer.id(), BookHedge), |d, _| {
         d.insert(
             NewHedge {
                 buyer: m.buyer,
@@ -224,6 +227,7 @@ pub(super) fn hedge(s: &User, m: &Market, number: u64) -> Result<EntityRef<Hedge
 }
 
 pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedRef<LotNames>> {
+    use worth_query_ops::PinnedSnapshotOpsExt;
     let pin = s.pin()?;
     for row in pin.query(Positions)?.rows() {
         let lot = row.id()?;
@@ -235,7 +239,7 @@ pub(super) fn lot_name(s: &User, number: u64) -> Result<worth_query_decl::NamedR
 }
 
 pub(super) fn allocate(s: &User, t: EntityRef<Trade>, allocation: Allocation) -> Result {
-    s.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+    s.act(Run::fresh(t.id(), TradeOrder), |d, _| {
         d.set(t, Trade::ALLOCATION, allocation)
     })?
     .executed()?;
@@ -257,7 +261,7 @@ pub(super) fn reviewed(
     let DisplayFrame::Offered(offer) = screen.poll()? else {
         return Err("no risk offer".into());
     };
-    let mut question = DisplayQuestion::<SignoffQuestion>::new();
+    let mut question = DisplayQuestion::<FundProgram, SignoffQuestion>::new();
     let mut prepared = None;
     question.want(offer.shown(), period, |ticket, basis, _| {
         prepared = Some((ticket, basis));
@@ -274,7 +278,7 @@ pub(super) fn reviewed(
     let run = shown.pin().row(period)?.run;
     assert!(matches!(
         shown.pin().standing(run)?,
-        Some(Standing::Current(_))
+        Some(Standing::Current { .. })
     ));
     let key = RunKey::unbounded([key; 32]);
     sign(s, shown.head(), key, signoff)?.executed()?;
@@ -286,7 +290,7 @@ pub(super) fn reviewed(
 }
 
 pub(super) fn swap(s: &User, m: &Market) -> Result<EntityRef<FxSwap>> {
-    Ok(s.act(Run::fresh(m.desk.id(), Swap {}), |d, _| {
+    Ok(s.act(Run::fresh(m.desk.id(), Swap), |d, _| {
         d.insert(FxSwap {
             desk: m.desk,
             number: 7,
@@ -317,7 +321,7 @@ pub(super) fn diamond(
 ) -> Result<EntityRef<Portfolio>> {
     let leaf = s.pin()?.row(m.desk)?.desk;
     let ((root, l, r), _) = s
-        .act(Run::fresh(m.fund.id(), OpenFund {}), |d, _| {
+        .act(Run::fresh(m.fund.id(), OpenFund), |d, _| {
             let mut node = |name, kind| {
                 d.insert(Desk {
                     kind,
@@ -333,7 +337,7 @@ pub(super) fn diamond(
             ))
         })?
         .executed()?;
-    Ok(s.act(Run::fresh(root.id(), Allocate {}), |d, _| {
+    Ok(s.act(Run::fresh(root.id(), Allocate), |d, _| {
         for (a, b) in [(root, l), (root, r), (l, leaf), (r, leaf)] {
             d.relate::<Owns>(a, b)?;
         }
@@ -347,7 +351,7 @@ pub(super) fn diamond(
 
 pub(super) fn netting(s: &User, m: &Market) -> Result {
     let ((a, b, c), _) = s
-        .act(Run::fresh(m.fund.id(), Net {}), |d, _| {
+        .act(Run::fresh(m.fund.id(), Net), |d, _| {
             let mut party = |name, grounded| {
                 d.insert(Clearinghouse {
                     fund: m.fund,
@@ -380,7 +384,7 @@ pub(super) fn netting(s: &User, m: &Market) -> Result {
 pub(super) fn open_at(disk: &RamDisk, clock: Arc<ManualClock>) -> Result<Home<FundProgram>> {
     let config = HomeConfig::new(HomeId::from_bytes([1; 16]), clock, CursorKey::new([7; 32]));
     Ok(
-        install(Home::<FundProgram>::builder(RamMedia::new(disk), config))
+        install(HomeBuilder::<FundProgram>::new(RamMedia::new(disk), config))
             .open()?
             .0,
     )

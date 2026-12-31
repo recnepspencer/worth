@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/raw_scalar_inside_composite.rs:4:34
+  |
+4 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:23:15
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:24:15
    |
-23 |     pub pair: Pair<Text>,
+24 |     pub pair: Pair<Text>,
    |               ^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -17,12 +25,12 @@ error[E0277]: `String` is not a declarable field type
              CanonicalF64
            and $N others
 note: required for `Pair<String>` to implement `worth_query_decl::__macro::__DerivedFieldMarker`
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:13:12
    |
-10 | #[derive(WorthBinaryValue)]
+11 | #[derive(WorthBinaryValue)]
    |          ---------------- type parameter would need to implement `worth_query_decl::__macro::__DerivedFieldMarker`
-11 | #[worth(name = "acme.pair")]
-12 | pub struct Pair<T> {
+12 | #[worth(name = "acme.pair")]
+13 | pub struct Pair<T> {
    |            ^^^^^^^
    = help: consider manually implementing `worth_query_decl::__macro::__DerivedFieldMarker` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
@@ -36,9 +44,9 @@ note: required by a bound in `SHAPE`
    |           ----- required by a bound in this associated constant
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:19:15
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:20:15
    |
-19 |     pub tags: BTreeSet<Text>,
+20 |     pub tags: BTreeSet<Text>,
    |               ^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -56,9 +64,9 @@ error[E0277]: `String` is not a declarable field type
    = note: required for `BTreeSet<String>` to implement `FieldType`
 
 error[E0277]: `Vec<u8>` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:20:16
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:21:16
    |
-20 |     pub notes: BTreeMap<u16, Bytes>,
+21 |     pub notes: BTreeMap<u16, Bytes>,
    |                ^^^^^^^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
@@ -76,9 +84,9 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:21:17
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:22:17
    |
-21 |     pub secret: SecretField<Text>,
+22 |     pub secret: SecretField<Text>,
    |                 ^^^^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -96,9 +104,9 @@ error[E0277]: `String` is not a declarable field type
    = note: required for `SecretField<String>` to implement `FieldType`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:22:15
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:23:15
    |
-22 |     pub scan: BlobField<Text>,
+23 |     pub scan: BlobField<Text>,
    |               ^^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -116,9 +124,9 @@ error[E0277]: `String` is not a declarable field type
    = note: required for `BlobField<String>` to implement `FieldType`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:19:15
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:20:15
    |
-19 |     pub tags: BTreeSet<Text>,
+20 |     pub tags: BTreeSet<Text>,
    |               ^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -142,9 +150,9 @@ note: required by a bound in `FieldDecl::of`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `Vec<u8>` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:20:16
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:21:16
    |
-20 |     pub notes: BTreeMap<u16, Bytes>,
+21 |     pub notes: BTreeMap<u16, Bytes>,
    |                ^^^^^^^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
@@ -168,9 +176,9 @@ note: required by a bound in `FieldDecl::of`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:21:17
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:22:17
    |
-21 |     pub secret: SecretField<Text>,
+22 |     pub secret: SecretField<Text>,
    |                 ^^^^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -194,9 +202,9 @@ note: required by a bound in `FieldDecl::of`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:22:15
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:23:15
    |
-22 |     pub scan: BlobField<Text>,
+23 |     pub scan: BlobField<Text>,
    |               ^^^^^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -220,9 +228,9 @@ note: required by a bound in `FieldDecl::of`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:23:15
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:24:15
    |
-23 |     pub pair: Pair<Text>,
+24 |     pub pair: Pair<Text>,
    |               ^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -238,12 +246,12 @@ error[E0277]: `String` is not a declarable field type
              CanonicalF64
            and $N others
 note: required for `Pair<String>` to implement `FieldType`
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:13:12
    |
-10 | #[derive(WorthBinaryValue)]
+11 | #[derive(WorthBinaryValue)]
    |          ---------------- type parameter would need to implement `FieldType`
-11 | #[worth(name = "acme.pair")]
-12 | pub struct Pair<T> {
+12 | #[worth(name = "acme.pair")]
+13 | pub struct Pair<T> {
    |            ^^^^^^^
    = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
@@ -255,9 +263,9 @@ note: required by a bound in `FieldDecl::of`
    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -276,9 +284,9 @@ error[E0277]: `String` is not a declarable field type
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Vec<u8>` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
@@ -297,9 +305,9 @@ error[E0277]: `Vec<u8>` is not a declarable field type
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -316,16 +324,16 @@ error[E0277]: `String` is not a declarable field type
            and $N others
    = note: required for `BTreeSet<String>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
-  --> src/row/mod.rs
+  --> src/row/slots.rs
    |
    |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
    |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Vec<u8>` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
@@ -342,16 +350,16 @@ error[E0277]: `Vec<u8>` is not a declarable field type
            and $N others
    = note: required for `BTreeMap<u16, Vec<u8>>` to implement `FieldType`
 note: required by a bound in `RowSlots::<'a>::field`
-  --> src/row/mod.rs
+  --> src/row/slots.rs
    |
    |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
    |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -378,9 +386,9 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `Vec<u8>` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `Vec<u8>`
@@ -407,9 +415,9 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -436,9 +444,9 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -465,9 +473,9 @@ note: required by a bound in `FieldRef::<R, T, F>::new`
    = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: `String` is not a declarable field type
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:16:10
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:17:10
    |
-16 | #[derive(WorthEntity)]
+17 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ not a field type
    |
    = help: the trait `FieldType` is not implemented for `String`
@@ -483,12 +491,12 @@ error[E0277]: `String` is not a declarable field type
              CanonicalF64
            and $N others
 note: required for `Pair<String>` to implement `FieldType`
-  --> tests/suite/ui/raw_scalar_inside_composite.rs:12:12
+  --> tests/suite/ui/raw_scalar_inside_composite.rs:13:12
    |
-10 | #[derive(WorthBinaryValue)]
+11 | #[derive(WorthBinaryValue)]
    |          ---------------- type parameter would need to implement `FieldType`
-11 | #[worth(name = "acme.pair")]
-12 | pub struct Pair<T> {
+12 | #[worth(name = "acme.pair")]
+13 | pub struct Pair<T> {
    |            ^^^^^^^
    = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
    = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>

@@ -1,0 +1,33 @@
+error[E0599]: no method named `write` found for reference `&PreviewSnapshot<'_, P>` in the current scope
+  --> tests/suite/ui/merge_writes.rs:12:17
+   |
+12 |         preview.write();
+   |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
+
+error[E0599]: no method named `commit` found for reference `&PreviewSnapshot<'_, P>` in the current scope
+  --> tests/suite/ui/merge_writes.rs:13:17
+   |
+13 |         preview.commit();
+   |                 ^^^^^^ method not found in `&PreviewSnapshot<'_, P>`
+
+error[E0599]: no method named `lease` found for reference `&PreviewSnapshot<'_, P>` in the current scope
+  --> tests/suite/ui/merge_writes.rs:14:17
+   |
+14 |         preview.lease();
+   |                 ^^^^^ method not found in `&PreviewSnapshot<'_, P>`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/merge_writes.rs:16:69
+   |
+16 |             Ok(OpsHome::new(home).memo_writer().persist_answer::<W>(job, asked))
+   |                                                 ------------------- ^^^ expected `&JobContext<'_, P>`, found `&JobContext<'_, P, _>`
+   |                                                 |
+   |                                                 arguments to this method are incorrect
+   |
+   = note: expected reference `&JobContext<'_, P, PinnedSnapshot<P>>`
+              found reference `&JobContext<'_, P, PreviewSnapshot<'_, P>>`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-ops/src/compute.rs
+   |
+   |     pub fn persist_answer<W: WorthRecipe>(
+   |            ^^^^^^^^^^^^^^

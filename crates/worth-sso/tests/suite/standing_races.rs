@@ -5,7 +5,9 @@
 //! and key. Each race lands on the calling thread, with no sleep.
 use super::fixture::*;
 use std::sync::{Arc, Mutex, PoisonError};
-use worth_query_host::{CursorKey, Home, HomeConfig, RamDisk, RamMedia, TransactionFeed};
+use worth_query_host::Home;
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
+use worth_query_ops::TransactionFeed;
 use worth_sso::*;
 use worth_value::{Clock, Error as ValueError, ManualClock, MonotonicInstant};
 
@@ -87,7 +89,9 @@ impl Raced {
     pub fn open() -> Test<Self> {
         let clock = Interrupting::new();
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
-        let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         let idp = IdentityHome::open(home.clone(), Arc::new(Custody::new()?).key_custody())?;
         Ok(Self { idp, home, clock })
     }
@@ -109,7 +113,7 @@ const ACTING: [(&str, Attempted, u32); 2] = [
 /// Deactivates subject 1 in `home`'s directory alone, signing nothing
 /// out: only the standing a call read can stop it.
 fn deactivate(home: &Home<Identity>) -> Result<(), worth_query_host::Error> {
-    let g = home.governance();
+    let g = worth_query_ops::OpsHome::new(home).governance();
     g.deactivate_principal(g.find_principal(&subject(1).principal_key())?.0)
 }
 
@@ -130,7 +134,10 @@ fn a_deactivation_landing_mid_attempt_reruns_the_call_which_refuses_and_lands_no
         let (home, after) = (r.home.clone(), landed.clone());
         r.clock.arm(reading, move || {
             deactivate(&home).unwrap_or_default();
-            let feed = home.diagnostics().subscribe_transactions().ok();
+            let feed = worth_query_ops::OpsHome::new(&home)
+                .diagnostics()
+                .subscribe_transactions()
+                .ok();
             *after.lock().unwrap_or_else(PoisonError::into_inner) = feed;
         });
         let (raced, readings) = r.clock.readings(|| call(&r.idp));

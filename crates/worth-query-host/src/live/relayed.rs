@@ -5,15 +5,16 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_home::Subscription;
-use worth_query_decl::{lowering::QueryParam, WorthQuery};
+use worth_query_decl::lowering::QueryParam;
+use worth_query_decl::lowering::WorthQuery;
 use worth_signal::DirtySignal;
 
 use super::admitted::Admitted;
 use super::delta::evaluate_page;
 use super::demand::Demand;
 use super::page::{Held, State, Ties};
-use super::{Frame, LiveDelivery, LiveStreamController, Pace, PageFrame};
-use crate::query::{self, Serves};
+use super::{Frame, LiveDelivery, LiveStreamController, Pace, RowDelta};
+use crate::query::{self, QueryPage, Serves};
 use crate::{DisclosedEntity, Error};
 
 /// One query's page on a shared audience watch, evaluated against the rows
@@ -40,7 +41,10 @@ impl<P> Drop for Audience<P> {
 }
 
 type Prior<'a, E> = Option<&'a [Arc<DisclosedEntity<E>>]>;
-type Evaluated<E> = (PageFrame<E>, Vec<DisclosedEntity<E>>);
+type Evaluated<E> = (
+    Frame<QueryPage<E>, Vec<RowDelta<E>>>,
+    Vec<DisclosedEntity<E>>,
+);
 
 impl<P, Q: WorthQuery> RelayedPage<P, Q> {
     pub(super) fn open(
@@ -103,27 +107,31 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
         }
         let demand = (self.active).get_or_insert_with(|| Arc::new(Demand::new(Pace::immediate())));
         let mut held = None;
-        let frame = demand.poll(core, crate::kernel::PollPlan::Paced { changed }, || {
-            let (branch, reader) = self.audience.0.audience();
-            core.open_view(branch, reader, None)?;
-            // Drained before the head is read, which rearms the wake.
-            self.subscription.poll()?;
-            held = prior.map(|rows| Held::Page {
-                rows: rows
-                    .iter()
-                    .map(|row| (row.entity(), row.slots().clone()))
-                    .collect(),
-                folded: None,
-            });
-            let mut state = State {
-                params: &self.params,
-                held: &mut held,
-                admitted: &mut Admitted::new(true, None),
-                seen: &mut None,
-                ties: Ties::Arrival,
-            };
-            evaluate_page::<P, Q>(&(core.clone(), branch, reader), &mut state)
-        });
+        let frame = demand.poll(
+            core,
+            worth_query_runtime::PollPlan::Paced { changed },
+            || {
+                let (branch, reader) = self.audience.0.audience();
+                core.open_view(branch, reader, None)?;
+                // Drained before the head is read, which rearms the wake.
+                self.subscription.poll()?;
+                held = prior.map(|rows| Held::Page {
+                    rows: rows
+                        .iter()
+                        .map(|row| (row.entity(), row.slots().clone()))
+                        .collect(),
+                    folded: None,
+                });
+                let mut state = State {
+                    params: &self.params,
+                    held: &mut held,
+                    admitted: &mut Admitted::new(true, None),
+                    seen: &mut None,
+                    ties: Ties::Arrival,
+                };
+                evaluate_page::<P, Q>(&(core.clone(), branch, reader), &mut state)
+            },
+        );
         if demand.next_wake().is_none() {
             self.active = None;
         }
@@ -132,7 +140,7 @@ impl<P, Q: WorthQuery> RelayedPage<P, Q> {
             return Ok((frame, Vec::new()));
         }
         let Some(Held::Page { rows, .. }) = held else {
-            return Err(Error::LiveClosed);
+            return Err(Error::live_closed());
         };
         let rows = rows
             .iter()

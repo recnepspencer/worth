@@ -14,9 +14,10 @@ use std::sync::Arc;
 use worth_authz::{RowFilter, RowRef};
 use worth_exec::{ChargedBytes, Work};
 use worth_id::{usize_to_u64, EntityId, SchemaAspectId};
+use worth_query_decl::lowering::Comparison;
 use worth_query_decl::{
     lowering::ParamOp, lowering::QueryAccess, lowering::QueryAuthority, lowering::QueryDecl,
-    lowering::QueryParam, Comparison,
+    lowering::QueryParam,
 };
 use worth_relational::{OrderedRows, OrderedScan, ReadView, WatchFootprint};
 
@@ -155,7 +156,9 @@ pub(crate) fn footprint(
 /// The access the program planned for `decl`, bound to `params`.
 fn access(core: &Core, decl: &QueryDecl, params: &[QueryParam]) -> Result<QueryAccess, Error> {
     let plan =
-        (core.program.query_access(decl.name())).ok_or(Error::Undeclared { name: decl.name() })?;
+        (core.program.query_access(decl.name())).ok_or(worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::Undeclared { name: decl.name() },
+        ))?;
     Ok(plan.bind(params))
 }
 

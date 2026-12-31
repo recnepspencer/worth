@@ -5,11 +5,11 @@ use super::{
 };
 use crate::{Error, KeyId};
 use worth_query_decl::EntityId;
-use worth_query_host::IsolatedHome;
+use worth_query_open::IsolatedHome;
 
 /// An identity home restored to an earlier point, read without changing
 /// it. A restore that applies later revocations
-/// ([`LaterAuthority::Apply`](worth_query_host::LaterAuthority::Apply)) keeps
+/// ([`LaterAuthority::Apply`](worth_query_open::LaterAuthority::Apply)) keeps
 /// every family, sign-out and retirement that ended after its point
 /// ended, though the records it rewinds do not say so.
 pub struct RestoredIdentity<'a> {

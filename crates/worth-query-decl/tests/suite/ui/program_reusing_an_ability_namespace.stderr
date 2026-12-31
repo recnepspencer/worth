@@ -1,12 +1,12 @@
 error[E0080]: evaluation panicked: two ability sets of this program share a namespace; every set has its own namespace
-  --> tests/suite/ui/program_reusing_an_ability_namespace.rs:15:1
+  --> tests/suite/ui/program_reusing_an_ability_namespace.rs:16:1
    |
-15 | / worth_program! {
-16 | |     pub struct Acme;
-17 | |     name: "acme.app",
-18 | |     abilities: [Publishing, Payroll],
-19 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-20 | | }
+16 | / worth_program! {
+17 | |     pub struct Acme;
+18 | |     name: "acme.app",
+...  |
+22 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+23 | | }
    | |_^ evaluation of `_` failed inside this call
    |
 note: inside `AbilitySetDecl::check_program`
@@ -21,3 +21,11 @@ note: inside `AbilitySetDecl::check_program`
    | |             "two ability sets of this program share a namespace; every set has its own namespace"
    | |         );
    | |_________- in this macro invocation
+
+warning: unused import: `WorthAbilities`
+ --> tests/suite/ui/program_reusing_an_ability_namespace.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAbilities};
+  |                                  ^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

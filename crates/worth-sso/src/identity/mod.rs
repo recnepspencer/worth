@@ -56,7 +56,8 @@ use keys::{open_ring, Unsealed};
 use program::{IdentityStore, Record};
 use std::sync::Arc;
 use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
-use worth_query_host::{Draft, Grant, GrantTarget, Home, Run, Session, StandingBindings, MAIN};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, Run, Session, MAIN};
+use worth_query_ops::{OpsHome, StandingBindings};
 
 /// The principal the identity home writes as.
 const SERVICE: &[u8] = b"worth.sso.service";
@@ -172,7 +173,7 @@ impl IdentityHome {
     /// standing change's commit to its publication, and from a binding's
     /// catch-up to its joining the list.
     fn applications(&self) -> Result<StandingBindings<'_>, Error> {
-        Ok(self.0.home.lock_standing_bindings()?)
+        Ok(OpsHome::new(&self.0.home).lock_standing_bindings()?)
     }
 
     fn session(&self) -> Result<Session<IdentityStore>, Error> {

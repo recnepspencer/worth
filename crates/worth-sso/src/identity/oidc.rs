@@ -19,6 +19,7 @@ use aws_lc_rs::{
 };
 use std::time::Duration;
 use worth_query_decl::{BoundedString, PurposeId};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// An authorization request, admitted against its client's registration.
 // v2-guard: plain-data

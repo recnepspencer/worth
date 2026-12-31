@@ -2,6 +2,7 @@
 //! status events, and ledger rows in a vault no plugin is granted.
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_host::SnapshotRead;
 
 use worth_jobs::{
     AdmissionMode, AppendWebhook, ExternalCursor, ExternalVersion, GrantSpec, JobDispatch, JobRun,
@@ -12,10 +13,8 @@ use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, EntityRef, EvidenceRef, PurposeId,
     RebacPolicy, Rights, ScopeKey, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
-use worth_query_host::{
-    Confined, CursorKey, GrantTarget, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock,
-    MAIN,
-};
+use worth_query_host::{Confined, GrantTarget, HomeId, KmsScope, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock};
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding};
 
@@ -43,6 +42,7 @@ pub struct Mirror {
 #[derive(WorthEntity)]
 #[worth(name = "shop.item")]
 pub struct Item {
+    #[worth(snapshot = "last known upstream row state queued for sync")]
     pub known: Row,
 }
 
@@ -54,12 +54,14 @@ impl Due {
     pub(crate) fn evaluate(
         reads: &Confined<'_, Shop, Self>,
         item: &EntityRef<Item>,
-    ) -> Result<Row, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        Row,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let item = *item;
         let known = reads.field(item, Item::KNOWN)?.present();
         known
-            .ok_or(worth_query_host::Error::NotFound(item.id()))
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(item.id()))
             .map_err(Into::into)
     }
 }
@@ -121,12 +123,10 @@ worth_program! {
     pub struct Shop;
     name: "shop",
     version: 1,
-    entities: [Mirror, Item, Synced, Ledger],
-    records: [JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Mirrors, Syncs, Ledgers],
-    actions: [Request, Stock, WriteMirror, Status, Book, AppendWebhook],
-    recipes: [Due],
-    effects: [JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>],
+
+
+
+    declare: [Mirror, Item, Synced, Ledger, Request, Stock, WriteMirror, Status, Book, AppendWebhook, JobRun, PluginRecord, WebhookInbox, ExternalCursor, WebhookReply, Mirrors, Syncs, Ledgers, JobDispatch<Sync>, JobDispatch<ReviewedSync>, worth_jobs::InboxDelivery<Events>, Due],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

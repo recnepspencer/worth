@@ -1,8 +1,9 @@
-worth_macros::worth_program! {
-    struct Desk;
-    name: "desk",
-    topological_ranks: [Rank::new() Rank::other()],
-    authorization: authorization(),
+use worth_macros::WorthEntity;
+
+#[derive(WorthEntity)]
+#[worth(name = "desk.item", rank(bad = 1))]
+struct Item {
+    x: i64,
 }
 
 fn main() {}

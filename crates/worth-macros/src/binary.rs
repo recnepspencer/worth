@@ -6,7 +6,7 @@ use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Error, Expr, ExprLit, Fields, Lit, Result};
 
 use crate::attr::{refuse_on, Attrs};
-use crate::codec::{impls, Codec};
+use crate::codec::{impls, tag_width, Codec};
 use crate::evolution::Layouts;
 use crate::fields::{check_scalar, persisted};
 
@@ -19,23 +19,41 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         attrs.finish(KEYS)?;
         return crate::opaque::emit(input, opaque);
     }
-    // A question shares its codec attributes with WorthBinaryValue.
+    // Question, effect, and shared derives share codec attributes with WorthBinaryValue.
     if let Some(subject) = attrs.take("subject")? {
         subject.path()?;
     }
-    let part = if matches!(&input.data, Data::Enum(data) if data.variants.iter().all(|v| matches!(v.fields,Fields::Unit)))
-    {
-        let ident = &input.ident;
-        quote!(impl ::worth_query_decl::__macro::__KeyRecord for #ident {})
-    } else {
-        TokenStream::new()
+    let _ = attrs.take("destination")?;
+    let _ = attrs.take("operation")?;
+    let _ = attrs.take("output")?;
+    let (part, key_domain) = match &input.data {
+        Data::Enum(data)
+            if data
+                .variants
+                .iter()
+                .all(|v| matches!(v.fields, Fields::Unit)) =>
+        {
+            let ident = &input.ident;
+            let key_domain = if matches!(tag_width(&input), Ok(8)) {
+                quote!(impl ::worth_query_decl::__macro::KeyDomain for #ident {})
+            } else {
+                TokenStream::new()
+            };
+            (
+                quote!(impl ::worth_query_decl::__macro::__KeyRecord for #ident {}),
+                key_domain,
+            )
+        }
+        Data::Struct(_) | Data::Enum(_) | Data::Union(_) => {
+            (TokenStream::new(), TokenStream::new())
+        }
     };
     let structural = attrs.flag("structural")? || !part.is_empty();
     let namespace = attrs.name("acme.point")?;
     let version = attrs.version()?;
     let codec = emit_named(input, namespace, version, structural)?;
     attrs.finish(KEYS)?;
-    Ok(quote!(#codec #part))
+    Ok(quote!(#codec #part #key_domain))
 }
 
 /// The codec impls, taking `namespace` and `version` from `attrs`.
@@ -61,7 +79,7 @@ pub(crate) fn emit_named(
             ))
         }
     };
-    Ok(impls(input, codec, structural))
+    Ok(impls(input, codec, structural, false))
 }
 
 /// The fingerprint fold, minimum width, field bindings and constructor of
@@ -203,7 +221,7 @@ fn enum_codec(
         decode: quote! {
             match input.#read_tag()? {
                 #(#decode_arms)*
-                tag => ::core::result::Result::Err(::worth_query_decl::ValueError::UnknownTag { tag: ::core::convert::From::from(tag) }),
+                tag => ::core::result::Result::Err(::worth_query_decl::lowering::ValueError::UnknownTag { tag: ::core::convert::From::from(tag) }),
             }
         },
         historical: TokenStream::new(),
@@ -218,31 +236,6 @@ fn tag_literal(variant: &syn::Variant, repr: u8, tag: u16) -> Result<Literal> {
     let narrow = u8::try_from(tag)
         .map_err(|_| Error::new(variant.ident.span(), "the tag does not fit #[repr(u8)]"))?;
     Ok(Literal::u8_suffixed(narrow))
-}
-
-/// The declared tag width, 8 or 16 bits; untagged enums are refused.
-fn tag_width(input: &DeriveInput) -> Result<u8> {
-    let mut width = None;
-    for attr in input
-        .attrs
-        .iter()
-        .filter(|attr| attr.path().is_ident("repr"))
-    {
-        attr.parse_nested_meta(|meta| {
-            if meta.path.is_ident("u8") {
-                width = Some(8);
-            } else if meta.path.is_ident("u16") {
-                width = Some(16);
-            }
-            Ok(())
-        })?;
-    }
-    width.ok_or_else(|| {
-        Error::new(
-            input.ident.span(),
-            "a WorthBinaryValue enum needs an explicit tag width: add #[repr(u8)] or #[repr(u16)] and give every variant an explicit tag (`Variant = 1`)",
-        )
-    })
 }
 
 pub(crate) fn explicit_tag(variant: &syn::Variant, width: u8) -> Result<u16> {

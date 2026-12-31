@@ -11,7 +11,7 @@ rank alone at this boundary. The Rust test reach_vector_agrees_with_both_models
 replays a repaired mixed path with an unreachable later task.
 Unmodeled: access decisions, physical range order, storage and retries.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/stockroom/pick_order/reach.rs::reach_vector_agrees_with_both_models
+  crates/worth-query-open/tests/suite/stockroom/pick_order/reach.rs::reach_vector_agrees_with_both_models
 -/
 import TopologicalRank
 import Reach

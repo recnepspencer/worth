@@ -4,8 +4,11 @@ use std::any::TypeId;
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-use crate::Read;
-use crate::{row::FieldDecl, row::FieldId, FieldRef, FieldType, WorthEntity};
+use crate::decl::Read;
+use crate::decl::WorthEntity;
+use crate::field::FieldType;
+use crate::row::FieldRef;
+use crate::{row::FieldDecl, row::FieldId};
 
 mod inputs;
 pub use inputs::ClassifiedInputs;
@@ -60,6 +63,7 @@ pub struct ProducerDecl {
     /// is never stored.
     output_type: TypeId,
     pub(crate) structural_output: bool,
+    pub(crate) derived_struct_output: bool,
     shared: &'static [SharedDecl],
     labels: &'static [FieldId],
     reads: &'static [Read],
@@ -87,6 +91,7 @@ impl ProducerDecl {
             output: T::FINGERPRINT,
             output_type: TypeId::of::<T>(),
             structural_output: false,
+            derived_struct_output: false,
             shared: &[],
             labels: &[],
             reads: &[],
@@ -146,9 +151,14 @@ impl ProducerDecl {
     }
 
     #[doc(hidden)]
-    pub const fn __derived_output(self, structural_output: bool) -> Self {
+    pub const fn __derived_output(
+        self,
+        structural_output: bool,
+        derived_struct_output: bool,
+    ) -> Self {
         Self {
             structural_output,
+            derived_struct_output,
             ..self
         }
     }
@@ -242,7 +252,16 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn subject<S: crate::WorthSubject>(self) -> Self {
+    /// Sets the field-only memo ceiling when `fields` is non-empty.
+    pub const fn memo_if_nonempty(self, fields: &'static [FieldId]) -> Self {
+        if fields.is_empty() {
+            self
+        } else {
+            self.memo(MemoFootprint::new(fields))
+        }
+    }
+
+    pub const fn subject<S: crate::decl::WorthSubject>(self) -> Self {
         Self {
             subject: Some(S::Input::ENTITY),
             group: S::GROUP.as_ref(),
@@ -312,7 +331,7 @@ impl ProducerDecl {
 // v2-guard: law-trait
 pub trait WorthProducer: 'static {
     /// Domain evidence, or NoRefusal when the declaration omits it.
-    type Refusal: crate::ProducerRefusal;
+    type Refusal: crate::refusal::ProducerRefusal;
     type Output: WorthBinaryValue + 'static;
     const PRODUCER: ProducerDecl;
 }
@@ -343,7 +362,7 @@ pub enum Answer<T, R> {
 /// A fresh producer answered by one recipe installed on a home. Derived by
 /// `WorthRecipe` with `question = MyQuestion`.
 #[diagnostic::on_unimplemented(
-    note = "move settled WorthProducer declarations to producers:; list only recipes in recipes:"
+    note = "declare a WorthRecipe with `question = ...` (or `#[worth_query_host::recipe]`) and list it in `declare: [...]`"
 )]
 // v2-guard: law-trait
 pub trait WorthRecipe: WorthProducer {
@@ -359,28 +378,5 @@ pub trait WorthShared: WorthBinaryValue + 'static {
     const VERSION: u16;
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-// v2-guard: plain-data
-pub struct SharedDecl {
-    pub input: TypeFingerprint,
-    pub output: TypeFingerprint,
-    pub version: u16,
-    implementation: TypeId,
-}
-
-impl SharedDecl {
-    pub const fn of<Q: WorthShared>() -> Self {
-        assert!(
-            Q::VERSION != 0,
-            "a shared evaluation needs a positive version"
-        );
-        Self {
-            input: Q::FINGERPRINT,
-            output: Q::Output::FINGERPRINT,
-            version: Q::VERSION,
-            implementation: TypeId::of::<Q>(),
-        }
-    }
-}
-
 mod dependencies;
+pub use dependencies::SharedDecl;

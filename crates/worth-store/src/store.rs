@@ -27,6 +27,12 @@ pub enum StoreSource {
     Directory(PathBuf, DirectoryMode),
 }
 
+impl<M: Media + 'static> From<M> for StoreSource {
+    fn from(media: M) -> Self {
+        Self::Shared(Arc::new(media))
+    }
+}
+
 /// Borrowed permission to inspect or activate archive enrollment.
 pub struct ArchiveControl<'a> {
     pub(crate) store: &'a Store,

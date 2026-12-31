@@ -1,4 +1,5 @@
 use worth_query_decl::{WorthRecord, WorthEntity};
+use worth_query_decl::lowering::{WorthRecord, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "acme.door", one_of(state = [Open, Audit]))]

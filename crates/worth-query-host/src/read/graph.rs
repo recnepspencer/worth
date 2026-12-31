@@ -6,36 +6,17 @@
 //! never entered nor counted: it answers exactly as one that is absent.
 
 use std::collections::BTreeMap;
-use std::marker::PhantomData;
 
 use worth_id::EntityId;
-use worth_query_decl::{
-    Declares, Entity, EntityRef, Relation, WorthEntity, WorthProjection, WorthRelation,
-};
+use worth_query_decl::lowering::{Declares, Entity, WorthEntity, WorthProjection, WorthRelation};
+use worth_query_decl::EntityRef;
 use worth_relational::{EdgeDirection, ReadView, WalkLimit, Walked};
 
 use super::PinnedSnapshot;
 use crate::disclose::DisclosedEntity;
 use crate::Error;
 
-/// One declared relation joining rows of `E` in program `P`.
-pub struct WalkRelation<P, E> {
-    name: &'static str,
-    marker: PhantomData<fn() -> (P, E)>,
-}
-
-impl<P, E: WorthEntity> WalkRelation<P, E> {
-    pub fn of<R>() -> Self
-    where
-        R: WorthRelation<From = E, To = E>,
-        P: Declares<Relation, R>,
-    {
-        Self {
-            name: R::RELATION.name(),
-            marker: PhantomData,
-        }
-    }
-}
+pub(crate) use worth_query_runtime::{NeighborBatch, WalkRelation};
 
 /// The rows a bounded graph read reached, as the reader observes them:
 /// each with its distance in edges from where the read began, in
@@ -90,40 +71,11 @@ impl<E> Walk<E> {
             // The walk entered only rows the view shows, so each discloses.
             steps.push((
                 distance,
-                rows.remove(&entity).ok_or(Error::NotFound(entity))?,
+                rows.remove(&entity)
+                    .ok_or(Error::not_found_entity(entity))?,
             ));
         }
         Ok(Self { steps, truncated })
-    }
-}
-
-/// Disclosed adjacency lists sharing one projection per distinct target.
-pub struct NeighborBatch<Src, M: WorthProjection> {
-    by_source: BTreeMap<EntityRef<Src>, Vec<EntityRef<M::Of>>>,
-    targets: Vec<EntityRef<M::Of>>,
-    values: Vec<M>,
-    truncated: bool,
-}
-
-impl<Src, M: WorthProjection> NeighborBatch<Src, M> {
-    /// Targets of this source in entity order, empty for an unseen source.
-    pub fn for_source(&self, src: EntityRef<Src>) -> &[EntityRef<M::Of>] {
-        self.by_source.get(&src).map_or(&[], Vec::as_slice)
-    }
-
-    /// The sorted target references, ready for another hop.
-    pub fn unique_targets(&self) -> &[EntityRef<M::Of>] {
-        &self.targets
-    }
-
-    /// The projection shared by every source that reached this target.
-    pub fn target(&self, id: EntityRef<M::Of>) -> Option<&M> {
-        self.values.get(self.targets.binary_search(&id).ok()?)
-    }
-
-    /// Whether the bound omitted a visible source-target pair.
-    pub fn truncated(&self) -> bool {
-        self.truncated
     }
 }
 
@@ -136,7 +88,7 @@ impl<P> PinnedSnapshot<P> {
     /// last level partial. Check [`Walk::truncated`] before using it as a
     /// complete component.
     #[inline]
-    pub fn component<E: WorthEntity>(
+    pub(crate) fn component_inner<E: WorthEntity>(
         &self,
         from: EntityRef<E>,
         relations: &[WalkRelation<P, E>],
@@ -146,8 +98,12 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.inner
-            .component(from, &mut relations.iter().map(|r| r.name), rows, edges)
+        self.inner.component(
+            from,
+            &mut relations.iter().map(WalkRelation::name),
+            rows,
+            edges,
+        )
     }
 }
 
@@ -179,7 +135,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
+    pub(crate) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
         &self,
         sources: &[EntityRef<S>],
         direction: EdgeDirection,
@@ -205,16 +161,11 @@ impl crate::read::PinnedCore {
             let (targets, values) = crate::disclose::projected::<M>(view, layout, &ids)?
                 .into_iter()
                 .unzip();
-            Ok(NeighborBatch {
-                by_source,
-                targets,
-                values,
-                truncated,
-            })
+            Ok(NeighborBatch::new(by_source, targets, values, truncated))
         })
     }
 
-    pub(super) fn edge<R: WorthRelation>(
+    pub(crate) fn edge<R: WorthRelation>(
         &self,
         from: EntityRef<R::From>,
         to: EntityRef<R::To>,
@@ -224,7 +175,7 @@ impl crate::read::PinnedCore {
             .read(|view| Ok(view.related(relation, from.id(), to.id())?))
     }
 
-    pub(super) fn walk<R>(
+    pub(crate) fn walk<R>(
         &self,
         from: EntityRef<R::From>,
         direction: EdgeDirection,
@@ -240,7 +191,7 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn reaches<R: worth_query_decl::WorthReach>(
+    pub(crate) fn reaches<R: worth_query_decl::lowering::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,

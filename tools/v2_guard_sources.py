@@ -68,7 +68,10 @@ def check_workers(guard: Findings, rel: str, code: str) -> None:
                     "forced ExecutionRequestPolicy::Serial; inherit the request or Home policy")
     # The presets must inherit Home's policy even when a named constant
     # hides the actual worker count.
-    if rel in ("crates/worth-home/src/config.rs", "crates/worth-query-host/src/config/mod.rs"):
+    if rel in (
+        "crates/worth-home/src/config.rs",
+        "crates/worth-query-runtime/src/config/mod.rs",
+    ):
         for m in re.finditer(r"\bExecutionRequestPolicy\s*::\s*Automatic\b", code):
             guard.error(f"{rel}:{line_of(code, m.start())}", "Home defaults must inherit host parallelism")
     for m in LITERAL_MIN.finditer(code):
@@ -140,6 +143,10 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
     check_fns(guard, rel, code)
     for m in re.finditer(r"\bpub\s+(?:enum|struct)\s+(\w+Error)\b", code):
         guard.error(f"{rel}:{line_of(code, m.start())}", f"`{m.group(1)}`: one public `Error` enum per crate")
+    if name == "worth-query-runtime":
+        if re.search(r"\bpub\s+enum\s+Error\b", code):
+            guard.error(rel, "worth-query-runtime Error must be an opaque pub struct, not a pub enum")
+        return len(re.findall(r"\bpub\s+struct\s+Error\b", code))
     return len(re.findall(r"\bpub\s+enum\s+Error\b", code))
 
 
@@ -201,7 +208,7 @@ def check_fns(guard: Findings, rel: str, code: str) -> None:
 
 
 WORTH_ATTRIBUTE = re.compile(r"#\s*\[\s*worth\s*\(")
-PROJECTION = re.compile(r"\b(?:stage_)?footprint(?:_versioned)?\s*(?:::\s*<[^()]*>)?\s*\(")
+PROJECTION = re.compile(r"\b(?:bind_)?(?:stage_)?footprint(?:_versioned)?\s*(?:::\s*<[^()]*>)?\s*\(")
 BARE_ALL = re.compile(
     r"(?:return\s+)?(?:Ok\s*\()?\s*(?:\w+\s*::\s*)*Footprint\s*::\s*All"
     r"(?:\s*\.\s*into\s*\(\s*\))?\s*\)?\s*;?\s*")
@@ -347,6 +354,18 @@ class SourceChecks(Findings):
             exports = re.finditer(r"\bpub\s+use\s+worth_relational\s*::\s*Error\s*;", root)
             if sum(root[:m.start()].count("{") == root[:m.start()].count("}") for m in exports) != 1:
                 self.error(self.rel(crate / "src/lib.rs"), "must re-export the spine Error at the crate root")
+        elif name in ("worth-query-host", "worth-query-open", "worth-query-ops"):
+            root = sanitize(self.tree.read(crate / "src/lib.rs"))
+            reexported = bool(re.search(
+                r"\bpub\s+use\s+worth_query_(?:runtime|host)\s*::\s*(?:Error\b|\{[^;]*\bError\b)",
+                root,
+            ))
+            if not reexported or error_enums != 0:
+                self.error(self.rel(crate / "src/lib.rs"),
+                           "must re-export the shared opaque Error at the crate root without declaring a second Error")
+        elif name == "worth-query-runtime":
+            if error_enums != 1:
+                self.error(f"crates/{name}/src", f"{error_enums} public opaque `Error` structs; exactly one is required")
         elif name != PROC_MACRO and error_enums != 1:
             self.error(f"crates/{name}/src", f"{error_enums} public `Error` enums; exactly one is required")
         self.check_lib(name, crate)

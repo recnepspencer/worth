@@ -109,17 +109,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
             /// This ability's identity, its namespace and persisted name,
             /// usable in constants.
-            pub const fn id(self) -> ::worth_query_decl::AbilityId {
+            pub const fn id(self) -> ::worth_query_decl::lowering::AbilityId {
                 match self {
-                    #(Self::#variants => const { ::worth_query_decl::AbilityId::named(#namespace, #names) },)*
+                    #(Self::#variants => const { ::worth_query_decl::lowering::AbilityId::named(#namespace, #names) },)*
                 }
             }
         }
-        impl ::worth_query_decl::WorthAbilities for #ident {
+        impl ::worth_query_decl::lowering::WorthAbilities for #ident {
             const ABILITIES: ::worth_query_decl::lowering::AbilitySetDecl =
                 ::worth_query_decl::lowering::AbilitySetDecl::new(#namespace, &[#(#names),*]);
             const ALL: &'static [Self] = &[#(Self::#variants),*];
-            fn id(self) -> ::worth_query_decl::AbilityId {
+            fn id(self) -> ::worth_query_decl::lowering::AbilityId {
                 #ident::id(self)
             }
         }

@@ -3,7 +3,7 @@ use crate::{
     live::Slot, server::Caller, socket, wire::Encoded, HttpLimits, WorthFrame, WorthHttpServer,
 };
 use worth_query_decl::{Timestamp, WorthProgram};
-use worth_query_host::Obligation;
+use worth_signal::Obligation;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Via {

@@ -1,0 +1,23 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/producer_field_wrong_entity.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/producer_field_wrong_entity.rs:25:26
+   |
+25 |     reads.read_field(id, RateCard::RATE)
+   |           ----------     ^^^^^^^^^^^^^^ expected `FieldRef<Panel, i64, 0>`, found `FieldRef<RateCard, i64, 0>`
+   |           |
+   |           arguments to this method are incorrect
+   |
+   = note: expected struct `FieldRef<Panel, i64, 0>`
+              found struct `FieldRef<RateCard, i64, 0>`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
+   |
+   |     pub fn read_field<E: JoinEnd, T: FieldType, const I: u16>(
+   |            ^^^^^^^^^^

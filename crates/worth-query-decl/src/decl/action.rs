@@ -1,25 +1,12 @@
 //! Actions: the named, typed writes a program accepts.
 
-use crate::{ApprovalRule, ApprovalTrigger};
+use crate::decl::ApprovalRule;
+use crate::decl::ApprovalTrigger;
 use worth_authz::{Ability, AbilityId, AuthChallengePolicy, QuorumExpr};
 use worth_value::SchemaDescriptor;
 
 use crate::row::{lower, FieldDecl, FieldId};
 use crate::Error;
-
-/// Whether an action reaches outside the home. The posture decides where it
-/// may run: an external effect cannot be taken back, so it is refused on a
-/// speculative ref (a memory-only branch, a workspace gesture or a preview
-/// before `.adopt()`) at admission.
-#[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
-pub enum EffectPosture {
-    /// Only writes rows; undo, discard and fork take it back completely.
-    #[default]
-    Pure,
-    /// Sends something outside the home (a webhook, an email, a payment)
-    /// through the effect ledger.
-    ExternalEffect,
-}
 
 /// One entry in an action's write set. Only a whole row grants structural
 /// operations such as insertion, replacement and deletion.
@@ -47,7 +34,7 @@ pub struct ActionDecl {
     version: u16,
     fields: &'static [FieldDecl],
     writes: &'static [ActionWrite],
-    effect: EffectPosture,
+    external: bool,
     fresh_auth: Option<AuthChallengePolicy>,
     required_ability: Option<Ability>,
     approval: Option<ApprovalRule>,
@@ -59,7 +46,9 @@ struct CaseDecl {
     producer: std::any::TypeId,
     name: &'static str,
     version: u16,
-    reads: &'static [crate::Read],
+    reads: &'static [crate::decl::Read],
+    subject_name: &'static str,
+    subject_table: worth_id::TableId,
 }
 
 impl ActionDecl {
@@ -69,7 +58,7 @@ impl ActionDecl {
             version,
             fields: &[],
             writes: &[],
-            effect: EffectPosture::Pure,
+            external: false,
             fresh_auth: None,
             required_ability: None,
             approval: None,
@@ -89,7 +78,7 @@ impl ActionDecl {
     /// The action sends an external effect, so it is refused on
     /// speculative refs.
     pub const fn external_effect(mut self) -> Self {
-        self.effect = EffectPosture::ExternalEffect;
+        self.external = true;
         self
     }
 
@@ -134,8 +123,17 @@ impl ActionDecl {
                 name: C::NAME,
                 version: C::VERSION,
                 reads: C::READS,
+                subject_name: <C::Subject as crate::decl::WorthEntity>::ENTITY.name(),
+                subject_table: <C::Subject as crate::decl::WorthEntity>::ENTITY.table(),
             }),
             ..self.branch_quorum(quorum)
+        }
+    }
+
+    pub const fn approval_subject(&self) -> Option<(&'static str, worth_id::TableId)> {
+        match self.case {
+            Some(case) => Some((case.subject_name, case.subject_table)),
+            None => None,
         }
     }
 
@@ -183,8 +181,8 @@ impl ActionDecl {
         self.writes
     }
 
-    pub const fn effect(&self) -> EffectPosture {
-        self.effect
+    pub const fn is_external(&self) -> bool {
+        self.external
     }
 
     /// The step-up policy every run must satisfy, if any.
@@ -216,24 +214,40 @@ mod sealed {
 // v2-guard: law-trait
 pub trait WorthAction: 'static {
     type Basis: sealed::Basis;
+    type Subject: Copy + Into<worth_id::EntityId>;
     const ACTION: ActionDecl;
+}
+
+/// Sealed marker emitted solely by `#[derive(WorthAction)]` on zero-field
+/// action structs so external code cannot hand-implement [`WorthEmptyAction`]
+/// on a field-bearing action.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait __EmptyAction {}
+
+/// Marker implemented automatically by `#[derive(WorthAction)]` for
+/// zero-field actions. Media, secret, and fieldless job routes bind on this
+/// trait so mounting a field-bearing action fails at compile time.
+#[diagnostic::on_unimplemented(
+    message = "action `{Self}` declares input fields and cannot be mounted on a fieldless route",
+    label = "this route only accepts a zero-field `WorthAction`",
+    note = "use a zero-field `#[derive(WorthAction)]` struct, or mount on a typed JSON action route"
+)]
+// v2-guard: law-trait
+pub trait WorthEmptyAction: WorthAction + crate::row::WorthRow + __EmptyAction {
+    /// Construct the zero-field action value without fallible slot decoding.
+    fn empty() -> Self;
 }
 
 /// A required, read-bound producer of a case row. Its canonical slots
 /// and issued answer references travel together through the host.
 // v2-guard: law-trait
 pub trait WorthApprovalCase: 'static {
-    type Subject: crate::WorthEntity;
-    type Output: crate::WorthEntity;
+    type Subject: crate::decl::WorthEntity;
+    type Output: crate::decl::WorthEntity;
     const NAME: &'static str;
     const VERSION: u16;
-    const READS: &'static [crate::Read];
-}
-
-/// The producer selected by an entity action's `approves` declaration.
-// v2-guard: law-trait
-pub trait Approves: WorthAction<Basis = Latest> + crate::WorthRow {
-    type Case: WorthApprovalCase;
+    const READS: &'static [crate::decl::Read];
 }
 
 /// This action includes the entire declared write set of A.

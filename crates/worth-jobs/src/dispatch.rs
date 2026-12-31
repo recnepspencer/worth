@@ -4,9 +4,10 @@
 use crate::record::{RunControl, RunState};
 use std::marker::PhantomData;
 
-use worth_query_decl::WorthEffect;
-use worth_query_decl::{Declares, Effect, Entity, QuestionOf, WorthAction};
+use worth_query_decl::lowering::WorthEffect;
+use worth_query_decl::lowering::{Declares, Effect, Entity, QuestionOf, WorthAction};
 use worth_query_host::{Asked, Draft};
+use worth_query_ops::{OpsDraftAdvancedExt, OpsDraftExt};
 use worth_value::{
     decode_admitted, ColumnReader, ColumnWriter, DecodeBudget, RawBytes, TypeFingerprint,
     WorthBinaryValue,
@@ -63,6 +64,15 @@ impl<J: WorthJob> WorthBinaryValue for JobDispatch<J> {
 impl<J: WorthJob> WorthEffect for JobDispatch<J> {
     const DESTINATION: u64 = J::DESTINATION;
     const OPERATION: u64 = J::OPERATION;
+}
+
+impl<J: WorthJob> worth_query_decl::__macro::WorthDeclaration for JobDispatch<J> {
+    type Kind = worth_query_decl::lowering::Effect;
+    type Binding = worth_query_decl::__macro::ManualBound;
+    const ENTRY: worth_query_decl::__macro::ProgramEntry =
+        worth_query_decl::__macro::ProgramEntry::Effect(
+            worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
 }
 
 impl<P: crate::JobProgram> crate::JobHost<P> {

@@ -9,14 +9,16 @@ use bytes::Bytes;
 use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::lowering::SecretSlot;
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, Action, Declares, DecodeBudget, Entity, FieldRef, WorthAction,
+    WorthEntity,
+};
 use worth_query_decl::{
-    decode_admitted, encode_column, lowering::WritableField, lowering::WritesField, Action,
-    Declares, DecodeBudget, Entity, EntityId, EntityRef, FieldRef, WorthAction, WorthEntity,
+    lowering::WritableField, lowering::WritesField, EntityId, EntityRef, WorthEmptyAction,
     WorthProgram,
 };
 use worth_query_host::{
-    self as host, reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope,
-    Run, Session,
+    reveal_intent, FreshAuthProof, GrantTarget, IntentDigest, KeyProvider, KmsScope, Run, Session,
 };
 use zeroize::Zeroizing;
 
@@ -42,8 +44,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + WorthEmptyAction
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         S: SecretSlot + 'static,
@@ -119,8 +121,8 @@ impl Authority {
     ) -> Result<Reply, Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + WorthEmptyAction
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I>,
         S: SecretSlot,
@@ -135,10 +137,9 @@ impl Authority {
                 );
                 crate::router::acted_error(
                     session
-                        .act(
-                            Run::fresh(id, A::from_slots(&[]).map_err(|_| Error::Invalid)?),
-                            |d, _| d.seal(id, field, &plain, custody),
-                        )
+                        .act(Run::fresh(id, A::empty()), |d, _| {
+                            d.seal(id, field, &plain, custody)
+                        })
                         .map_err(|_| Error::Missing)?,
                 )?;
             }
@@ -146,15 +147,12 @@ impl Authority {
                 let version = keys.active_version(kms).map_err(|_| Error::Transport)?;
                 crate::router::acted_error(
                     session
-                        .act(
-                            Run::fresh(id, A::from_slots(&[]).map_err(|_| Error::Invalid)?),
-                            |d, _| {
-                                // Require disclosure before even a no-op rotation
-                                // can distinguish a populated slot from absence.
-                                d.read_field(id, field)?;
-                                d.rotate(id, field, custody, version)
-                            },
-                        )
+                        .act(Run::fresh(id, A::empty()), |d, _| {
+                            // Require disclosure before even a no-op rotation
+                            // can distinguish a populated slot from absence.
+                            d.read_field(id, field)?;
+                            d.rotate(id, field, custody, version)
+                        })
                         .map_err(|_| Error::Missing)?,
                 )?;
             }
@@ -167,7 +165,7 @@ impl Authority {
                     .reveal(id, field, &proof, keys.as_ref(), kms)
                     .map_err(|error| {
                         // A row the caller may not reveal refuses alike.
-                        if matches!(error, host::Error::StepUpRequired(_)) {
+                        if error.step_up_subject().is_some() {
                             step_up()
                         } else {
                             Error::Missing

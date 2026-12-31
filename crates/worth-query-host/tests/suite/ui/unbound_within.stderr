@@ -1,5 +1,0 @@
-error: within requires a mandatory bound owner link on this row
- --> tests/suite/ui/unbound_within.rs:8:13
-  |
-8 |     #[worth(within = part, on_broken = ask, standing = state)]
-  |             ^^^^^^

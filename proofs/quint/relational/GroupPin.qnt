@@ -3,7 +3,7 @@
 // disclose the selected snapshot's pair. No denied probe. Discard even
 // errors on a release race. Rust replay in
 // crates/worth-home/tests/suite/quint_traces/groups.rs.
-// crates/worth-query-host/src/home/pinned.rs Pinned::disclosed/refenced and
+// crates/worth-query-runtime/src/core/pinned.rs Pinned::disclosed/refenced and
 // crates/worth-relational/src/commit/root.rs branch_commit: reachability is weaker
 // than origin (RetroactivePin, witnessSecond, witnessTip).
 // crates/worth-relational/src/git/transition.rs transition and
@@ -222,7 +222,7 @@ module GroupPinTrace {
 // Unmodeled Rust paths: persistent row and key codecs, authorization and WAL.
 // ITF trace group_subject.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/stockroom/waves/conformance.rs::occupied_subjects_match_quint
+//   crates/worth-query-open/tests/suite/stockroom/waves/conformance.rs::occupied_subjects_match_quint
 module Occupancy {
   const defect: str
   type St = { op: int, member: int, a: int, b: int, rows: int, life: int, births: int }

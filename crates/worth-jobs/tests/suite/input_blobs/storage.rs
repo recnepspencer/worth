@@ -37,7 +37,11 @@ fn directory_reopen_reissues_the_original_bytes_and_fences_the_old_epoch() -> Te
 fn directory_retry(path: &Path) -> Test {
     let clock = std::sync::Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     let config = config(HOME, &clock);
-    let created = Home::<Desk>::directory(path, DirectoryMode::CreateOnly, config.clone());
+    let created = worth_query_open::HomeBuilder::<Desk>::directory(
+        path,
+        DirectoryMode::CreateOnly,
+        config.clone(),
+    );
     let w = World::opened(clock, RamDisk::new(), created)?;
     let id = attach(&w, MAIN, None, b"original")?;
     let job = request::<Render>(&w, MAIN, &[id], w.workload(), 3)?;
@@ -49,12 +53,14 @@ fn directory_retry(path: &Path) -> Test {
         w.jobs.download::<Render>(&token, input, 0, 8)?.0,
         b"original"
     );
-    w.home.checkpoint()?;
+    worth_query_ops::OpsHome::new(&w.home).checkpoint()?;
     w.home.close()?;
     let w = w.reopened(|_, home| {
         drop(home);
         let existing = DirectoryMode::ExistingOnly;
-        Ok(Home::<Desk>::directory(path, existing, config))
+        Ok(worth_query_open::HomeBuilder::<Desk>::directory(
+            path, existing, config,
+        ))
     })?;
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, 0, 8),
@@ -91,7 +97,7 @@ fn a_missing_storage_segment_is_an_outage_when_opening_a_declared_input() -> Tes
     }
     assert!(matches!(
         w.jobs.download::<Render>(&token, input, 0, 5),
-        Err(Error::Home(worth_query_host::Error::Store(_)))
+        Err(Error::Home(ref err)) if err.interruption() == Some(worth_query_host::Interruption::Storage)
     ));
     assert_eq!(
         remote(&server(&w)?, &leased.lease, input, 0, 5)?,
@@ -135,7 +141,7 @@ fn bounded_world(units: u64) -> Test<World> {
         NonZeroU64::new(4).ok_or("bytes")?,
     );
     World::with(worth_store::FaultPlan::none(), |config| {
-        config.execution(worth_query_host::ExecutionProfile {
+        config.execution(worth_query_open::ExecutionProfile {
             managed_jobs: budget,
             ..Default::default()
         })
@@ -144,8 +150,7 @@ fn bounded_world(units: u64) -> Test<World> {
 
 const UNITS: u64 = 256;
 
-const OVER_BUDGET: worth_query_host::Stop =
-    worth_query_host::Stop::Execution(worth_query_host::ExecutionStop::BudgetExceeded);
+const OVER_BUDGET: worth_query_host::Interruption = worth_query_host::Interruption::BudgetExceeded;
 
 #[test]
 fn the_operator_budget_refuses_oversized_reads_and_stops_structural_admission() -> Test {
@@ -184,10 +189,11 @@ fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
     // Deletion withdraws authority immediately. Only the live dispatch
     // still roots the original until cancellation.
     s.session(w.people.ana)?.branches().delete("feature")?;
-    let sweep = || w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+    let sweep =
+        || worth_query_ops::OpsHome::new(&w.home).reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     let replacement = sweep()?;
     assert_eq!(replacement.chunks_removed, 1);
-    let scrub = w.home.scrub_step(2)?;
+    let scrub = worth_query_ops::OpsHome::new(&w.home).scrub_step(2)?;
     assert_eq!(scrub.chunks_checked, 1);
     assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
     assert!(matches!(download(), Err(Error::JobEnded)));
@@ -196,7 +202,7 @@ fn deleting_the_origin_keeps_the_input_until_dispatch_cancellation() -> Test {
     let (mut worker, _) = w.worker()?;
     assert!(
         w.pump_until(&mut worker, LEASE + Duration::from_secs(62), || {
-            w.home
+            worth_query_ops::OpsHome::new(&w.home)
                 .effect(token.effect())
                 .is_ok_and(|record| record.state() == EffectState::Cancelled)
         })?
@@ -219,10 +225,12 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
         let input = first(&leased)?;
         let token = w.jobs.verify(&leased.lease)?;
         let effect = token.effect();
-        let before = w.home.effect(effect)?;
+        let before = worth_query_ops::OpsHome::new(&w.home).effect(effect)?;
         assert!(before.retained_input(0).is_some());
         attach(w, branch, None, b"unrelated")?;
-        let sweep = || w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
+        let sweep = || {
+            worth_query_ops::OpsHome::new(&w.home).reclaim_within_budget(ReclaimLimits::UNBOUNDED)
+        };
         assert_eq!(sweep()?.chunks_removed, 0);
         assert_eq!(
             w.jobs.download::<Render>(&token, input, 0, 8)?.0,
@@ -237,7 +245,9 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
                 w.jobs.acknowledge_cancel(&token)?;
             }
             "refuse" => {
-                w.home.governance().deactivate_principal(w.people.robot)?;
+                worth_query_ops::OpsHome::new(&w.home)
+                    .governance()
+                    .deactivate_principal(w.people.robot)?;
                 assert!(matches!(
                     s.complete::<Render>(&leased.lease, 3),
                     Err(Error::JobEnded)
@@ -253,7 +263,7 @@ fn only_live_dispatches_hold_inputs_after_the_last_history_reference_is_gone() -
             }
             _ => return Err("unknown ending".into()),
         }
-        let after = w.home.effect(effect)?;
+        let after = worth_query_ops::OpsHome::new(&w.home).effect(effect)?;
         assert_eq!(before.intent(), after.intent());
         assert!(after.retained_input(0).is_none(), "{end}");
         // History itself owns the old object until the feature is retired.
@@ -307,7 +317,7 @@ fn losing_only_sensitive_field_access_hides_the_next_range_even_on_a_visible_row
         ))
     })?;
     let ana = w.home.session(w.people.ana)?;
-    let mut writer = ana.blob_writer()?;
+    let mut writer = ana.upload_blob()?;
     writer.push(b"secret")?;
     let ticket = writer.commit()?;
     let id = ana

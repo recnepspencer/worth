@@ -11,17 +11,19 @@ use std::sync::Arc;
 
 use worth_authz::DisclosedField;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
+use worth_query_decl::lowering::{Disclosed, FieldRef, FieldType, WorthQuery, WorthRow};
 use worth_relational::Reader;
 
 use super::page::{advance, Held, State, Ties};
-use super::{Frame, PageFrame};
+use super::Frame;
 use crate::disclose::{observed, DisclosedEntity, Slots};
 use crate::home::Core;
-use crate::kernel::{admit_page, PageAdmission};
 use crate::query::{Paging, QueryPage};
 use crate::session::{changed_fields, PageRows, Point};
 use crate::Error;
+use worth_query_runtime::{admit_page, PageAdmission};
+
+type PageFrame<E> = Frame<QueryPage<E>, Vec<RowDelta<E>>>;
 
 /// How one row of a live page changed since the last frame.
 #[derive(Clone, Debug)]

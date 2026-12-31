@@ -9,14 +9,14 @@
 // DerivedReads::read_partition retains misses (LostEmpty). crates/worth-relational/src/commit/settle/reads.rs
 // fence_reads and the host Session::publish_preview prevent stale release
 // (StalePreview). The environment supplies an intact checkpoint and WAL.
-// Output and calls are observed in crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs.
+// Output and calls are observed in crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery.rs.
 // Unmodeled: media failures, disclosure, names, exact intervals and threads.
 //
 // ITF trace discovery.itf.json
 // ITF trace refusal.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery.rs::discovered_footprint_settlement_equals_fresh
-//   crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery/refusal.rs::deferred_attempts_match_the_prefix_trace
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery.rs::discovered_footprint_settlement_equals_fresh
+//   crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery/refusal.rs::deferred_attempts_match_the_prefix_trace
 module Discovery {
   const defect: str
   type St = { pc: int, writer: int, edge: bool, watched: bool, moved: bool,
@@ -90,7 +90,7 @@ module DiscoveryTrace {
 // isolates the attempt. crates/worth-relational/src/commit/settle/dag/prefix.rs
 // Publication::wait_for_prefix orders the retry behind rank 2. EarlyRefusal
 // skips that wait in crates/worth-relational/src/commit/settle/dag.rs.
-// Trace from crates/worth-query-host/tests/suite/settlement_indexes/footprint/discovery/refusal.rs.
+// Trace from crates/worth-query-open/tests/suite/settlement_indexes/footprint/discovery/refusal.rs.
 // Each observation covers a whole independent edit. No crashes or rebase.
 module PendingWriter {
   const early: bool

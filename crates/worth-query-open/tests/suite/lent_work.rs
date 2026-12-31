@@ -1,0 +1,388 @@
+//! A producer that catches the stop of the work or the reads it was lent,
+//! and answers as though nothing happened, still ends its commit with that
+//! stop. The head, the unique claims, the index and the memos stay as they
+//! were, and the same write lands once nothing stops it.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use worth_query_ops::OpsDraftAdvancedExt;
+use worth_relational::ProducerDefect;
+
+use worth_query_decl::{
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthEntity, WorthIndex, WorthProducer, WorthQuery,
+};
+use worth_query_host::{
+    Acted, ChargedBytes, Error, ExecutionStop, Home, Run, Session, SnapshotRead,
+};
+use worth_query_open::{ExecutionRequestPolicy, ProducerReads, ProducerStop, RamDisk, RamMedia};
+use worth_query_ops::CancellationSource;
+
+use super::fixture::{budget, config, principal, EDITOR};
+use super::one_job::AskOnce;
+
+#[derive(WorthEntity)]
+#[worth(name = "freight.lot", unique(code))]
+pub struct Lot {
+    pub code: u64,
+    pub crates: u64,
+    pub routes: BTreeSet<u64>,
+}
+
+#[derive(WorthIndex)]
+#[worth(name = "freight.by_route", on = Lot, each(routes))]
+pub struct ByRoute;
+
+#[derive(WorthProducer)]
+#[worth(name = "freight.weigh", subject = Lot, output = u64, reads(Lot::CRATES))]
+pub struct Weigh;
+
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "freight.shipment")]
+#[repr(u8)]
+pub enum Shipment {
+    Every = 1,
+}
+
+/// A memoized total over every lot.
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "freight.manifest", question = Shipment, output = u64, reads(Lot::CRATES), memo = none)]
+pub struct Manifest;
+
+#[derive(WorthQuery)]
+#[worth(name = "freight.lots", from = Lot, public, order_by(code))]
+pub struct Lots;
+
+#[derive(WorthAction)]
+#[worth(name = "freight.move", writes(Lot))]
+pub struct Move {}
+
+worth_program! {
+    pub struct Freight;
+    name: "freight.program",
+
+
+    declare: [ByRoute, Lot, Weigh, Move, Lots, Manifest],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+}
+
+/// The route every lot goes by.
+const ROUTE: u64 = 7;
+/// Far more than settling a lot spends, and less than [`EXCESS`].
+const CEILING: u64 = 1 << 20;
+const EXCESS: u64 = 1 << 40;
+
+/// Where the producer meets a stop it then hides.
+#[derive(Clone, Copy, Debug)]
+enum Caught {
+    Charge,
+    Nested,
+    Mapped,
+    Read,
+    /// A cancellation nobody asks the work about.
+    Unasked,
+    /// An overcharge, with a cancellation right behind it.
+    ChargeThenRead,
+    /// No stop of the request: a scope's own, handled.
+    Scope,
+    /// The same, passed on as though it were the request's.
+    EscapedScope,
+}
+
+type Script = Arc<Mutex<Option<(Caught, CancellationSource)>>>;
+
+/// Meets the stop `caught` names. What it returns is what the producer goes
+/// on with; every stop of the request is hidden here.
+fn meet(
+    reads: &mut ProducerReads<'_, Weigh>,
+    lot: EntityRef<Lot>,
+    caught: Caught,
+    stop: &CancellationSource,
+) -> Result<(), ProducerStop> {
+    let over = |work: &worth_query_host::Work| work.charge(EXCESS, ChargedBytes::ZERO);
+    match caught {
+        Caught::Charge => {
+            let hidden = reads.with_work(|_, work| {
+                assert!(over(work).is_err());
+                Ok(())
+            });
+            assert!(hidden.is_err(), "leaving the work tells its stop");
+        }
+        Caught::Nested => {
+            let hidden = reads.with_work(|reads, _| {
+                let _ = reads.with_work(|_, work| Ok(over(work)?));
+                assert!(
+                    reads.with_work(|_, _| Ok(())).is_err(),
+                    "no work is lent again"
+                );
+                Ok(())
+            });
+            assert!(hidden.is_err());
+        }
+        Caught::Mapped => {
+            let _ = reads.with_work(|_, work| {
+                let children = work.map_ordered(&[1, EXCESS, 2], |child, &units| {
+                    child.charge(units, ChargedBytes::ZERO)?;
+                    Ok::<_, worth_exec::Error>(units)
+                });
+                assert!(children.is_err());
+                Ok(())
+            });
+        }
+        Caught::Read => {
+            let hidden = reads.with_work(|reads, work| {
+                stop.cancel();
+                assert!(work.checkpoint().is_err());
+                assert!(reads.read_field(lot, Lot::CRATES).is_err());
+                Ok(())
+            });
+            assert!(hidden.is_err());
+            assert!(reads.read_field(lot, Lot::CRATES).is_err());
+        }
+        Caught::Unasked => stop.cancel(),
+        Caught::ChargeThenRead => {
+            let _ = reads.with_work(|_, work| Ok(over(work)?));
+            stop.cancel();
+            assert!(reads.read_field(lot, Lot::CRATES).is_err());
+        }
+        Caught::Scope | Caught::EscapedScope => {
+            let ended = reads.with_work(|_, work| {
+                let scope = work.nested(budget(2, 1), |scope| scope.charge(3, ChargedBytes::ZERO));
+                assert!(scope.is_err());
+                if matches!(caught, Caught::EscapedScope) {
+                    scope?;
+                }
+                Ok(())
+            });
+            if matches!(caught, Caught::EscapedScope) {
+                assert!(ended.is_err());
+            } else {
+                ended?;
+            }
+        }
+    }
+    Ok(())
+}
+
+struct World {
+    _home: Home<Freight>,
+    session: Session<Freight>,
+    script: Script,
+    totals: Arc<AtomicU64>,
+}
+
+fn world(workers: usize) -> World {
+    let script = Script::default();
+    let told = script.clone();
+    let totals = Arc::<AtomicU64>::default();
+    let counted = totals.clone();
+    let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
+    let (home, _) = worth_query_open::HomeBuilder::<Freight>::new(
+        RamMedia::new(&RamDisk::new()),
+        config().workers(policy),
+    )
+    .bind_producer::<Weigh>(move |reads, lot| {
+        let crates = reads.read_field(lot, Lot::CRATES)?;
+        let armed = told.lock().unwrap().clone();
+        if let Some((caught, stop)) = armed {
+            meet(reads, lot, caught, &stop)?;
+        }
+        Ok(crates * 3)
+    })
+    .bind_recipe::<Manifest>(move |c, Shipment::Every| {
+        counted.fetch_add(1, Ordering::SeqCst);
+        let mut sum = 0;
+        for lot in c.query(Lots)?.rows() {
+            sum += c.view(lot.id()?)?.crates;
+        }
+        Ok(sum)
+    })
+    .open()
+    .unwrap();
+    let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
+    World {
+        _home: home,
+        session,
+        script,
+        totals,
+    }
+}
+
+impl World {
+    fn load(&self, code: u64, caught: Option<Caught>) -> Result<EntityRef<Lot>, Error> {
+        let stop = CancellationSource::new();
+        *self.script.lock().unwrap() = caught.map(|caught| (caught, stop.clone()));
+        let landed = self
+            .session
+            .act(Run::fresh(self.session.principal(), Move {}), |draft, _| {
+                draft.limit_settlement(budget(CEILING, 1 << 20), stop.token());
+                draft.insert(Lot {
+                    code,
+                    crates: 5,
+                    routes: BTreeSet::from([ROUTE]),
+                })
+            })
+            .and_then(Acted::executed);
+        *self.script.lock().unwrap() = None;
+        landed.map(|(lot, _)| lot)
+    }
+
+    /// The head, the claimed codes, the index, and the memo with how often
+    /// it was ever worked out.
+    fn state(&self) -> (worth_query_host::CommitId, Vec<u64>, usize, u64, u64) {
+        let pin = self.session.pin().unwrap();
+        let lots = pin.query(Lots).unwrap();
+        let codes: Vec<u64> = (lots.rows().iter())
+            .map(|row| pin.view(row.id().unwrap()).unwrap().code)
+            .collect();
+        let on_route = worth_query_ops::SetProbe::Exact(ROUTE);
+        let indexed = pin.probe::<ByRoute>(on_route).unwrap().len();
+        let total = pin.once::<Manifest>(Shipment::Every).unwrap();
+        let worked = self.totals.load(Ordering::SeqCst);
+        (pin.commit(), codes, indexed, total, worked)
+    }
+}
+
+#[test]
+fn a_caught_stop_still_stops() {
+    for workers in [1, 2, 8] {
+        let world = world(workers);
+        world.load(1, None).unwrap();
+        let stops = [
+            (Caught::Charge, ExecutionStop::BudgetExceeded),
+            (Caught::Nested, ExecutionStop::BudgetExceeded),
+            (Caught::Mapped, ExecutionStop::BudgetExceeded),
+            (Caught::Read, ExecutionStop::Cancelled),
+            (Caught::Unasked, ExecutionStop::Cancelled),
+            (Caught::ChargeThenRead, ExecutionStop::BudgetExceeded),
+        ];
+        for (code, (caught, stop)) in (2..).zip(stops) {
+            let before = world.state();
+            let refused = world.load(code, Some(caught)).unwrap_err();
+            // The settlement looks for a cancellation between producers, so
+            // beside helpers it may meet this one before the overcharge.
+            let raced = workers > 1
+                && matches!(caught, Caught::ChargeThenRead)
+                && refused.interruption() == Some(worth_query_host::Interruption::Cancelled);
+            let expected = match stop {
+                ExecutionStop::Cancelled => worth_query_host::Interruption::Cancelled,
+                ExecutionStop::TimedOut => worth_query_host::Interruption::TimedOut,
+                ExecutionStop::BudgetExceeded => worth_query_host::Interruption::BudgetExceeded,
+                ExecutionStop::NestedBudgetExceeded => {
+                    worth_query_host::Interruption::NestedBudgetExceeded
+                }
+                ExecutionStop::WorkerPanicked => worth_query_host::Interruption::WorkerPanicked,
+            };
+            assert!(
+                raced || refused.interruption() == Some(expected),
+                "{caught:?} under {workers}: {refused:?}"
+            );
+            assert_eq!(world.state(), before, "{caught:?} under {workers}");
+            // The refused write claimed nothing: the same code is free.
+            let lot = world.load(code, None).unwrap();
+            let pin = world.session.pin().unwrap();
+            assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(15));
+        }
+    }
+}
+
+#[test]
+fn a_scopes_own_stop_is_the_producers_to_handle_and_a_defect_to_pass_on() {
+    let world = world(2);
+    world.load(1, Some(Caught::Scope)).unwrap();
+    let before = world.state();
+    let refused = world.load(2, Some(Caught::EscapedScope)).unwrap_err();
+    assert_eq!(refused.interruption(), None, "{refused:?}");
+    assert!(
+        matches!(
+            worth_query_runtime::error_inner(&refused),
+            worth_query_runtime::ErrorInner::ProducerDefect {
+                defect: ProducerDefect::LocalStopEscaped,
+                ..
+            }
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(world.state(), before);
+    world.load(2, None).unwrap();
+}
+
+#[test]
+fn a_settlement_helper_can_share_its_producers_work() {
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::sync::{Barrier, Condvar};
+    use std::thread;
+    use std::time::Duration;
+
+    let caller = thread::current().id();
+    let pair = Barrier::new(2);
+    let claimed = AtomicBool::new(false);
+    let running = AtomicUsize::new(0);
+    let peak = Arc::new(AtomicUsize::new(0));
+    let high = peak.clone();
+    let ids = Arc::new(Mutex::new(Vec::new()));
+    let seen = ids.clone();
+    let joined = Condvar::new();
+    let policy = ExecutionRequestPolicy::Automatic(8.try_into().unwrap());
+    let (home, _) = worth_query_open::HomeBuilder::<Freight>::new(
+        RamMedia::new(&RamDisk::new()),
+        config().workers(policy),
+    )
+    .bind_producer::<Weigh>(move |reads, lot| {
+        let crates = reads.read_field(lot, Lot::CRATES)?;
+        // Neither side can consume both ready lots. The wave may
+        // also include other nodes, so both lots can be on helpers.
+        // Only one helper gets to run the heavy calculation.
+        pair.wait();
+        if thread::current().id() == caller || claimed.swap(true, Ordering::SeqCst) {
+            return Ok(crates * 3);
+        }
+        Ok(reads.with_work(|_, work| {
+            let values = work.map_ordered(&[1, 2], |_, &factor| {
+                let mut threads = seen.lock().unwrap();
+                threads.push(thread::current().id());
+                let now = running.fetch_add(1, Ordering::SeqCst) + 1;
+                high.fetch_max(now, Ordering::SeqCst);
+                joined.notify_all();
+                // Only an escape for a serial implementation. The oracle
+                // below checks overlap and thread identity, never latency.
+                let _joined = joined
+                    .wait_timeout_while(threads, Duration::from_secs(10), |ids| ids.len() < 2)
+                    .unwrap();
+                running.fetch_sub(1, Ordering::SeqCst);
+                Ok::<_, worth_exec::Error>(crates * factor)
+            })?;
+            assert_eq!(values, [crates, crates * 2]);
+            Ok(values.into_iter().sum())
+        })?)
+    })
+    .bind_recipe::<Manifest>(|_, _| panic!("settlement never asks for a manifest"))
+    .open()
+    .unwrap();
+    let session = home.session(principal(&home, "keeper", EDITOR)).unwrap();
+    let (lots, _) = session
+        .act(Run::fresh(session.principal(), Move {}), |draft, _| {
+            [1, 2]
+                .into_iter()
+                .map(|code| {
+                    draft.insert(Lot {
+                        code,
+                        crates: code,
+                        routes: BTreeSet::from([ROUTE]),
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let pin = session.pin().unwrap();
+    for (lot, weight) in lots.into_iter().zip([3, 6]) {
+        assert_eq!(pin.output::<Weigh>(lot).unwrap(), Some(weight));
+    }
+    let threads = ids.lock().unwrap();
+    assert_eq!(peak.load(Ordering::SeqCst), 2, "{threads:?}");
+    assert_eq!(threads.len(), 2);
+    assert!(!threads.contains(&caller));
+    assert_ne!(threads[0], threads[1]);
+}

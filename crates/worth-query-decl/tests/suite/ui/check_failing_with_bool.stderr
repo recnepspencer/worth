@@ -1,7 +1,15 @@
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/check_failing_with_bool.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthProducer, WorthEntity};
+  |                                  ^^^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0277]: the trait bound `bool: ProducerRefusal` is not satisfied
-  --> tests/suite/ui/check_failing_with_bool.rs:11:73
+  --> tests/suite/ui/check_failing_with_bool.rs:12:73
    |
-11 | #[worth(name = "bank.hold", subject = Account, check(pass = i64, fail = bool))]
+12 | #[worth(name = "bank.hold", subject = Account, check(pass = i64, fail = bool))]
    |                                                                         ^^^^ the trait `ProducerRefusal` is not implemented for `bool`
    |
 help: the trait `ProducerRefusal` is implemented for `NoRefusal`
@@ -9,8 +17,8 @@ help: the trait `ProducerRefusal` is implemented for `NoRefusal`
    |
    | impl ProducerRefusal for NoRefusal {}
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-note: required by a bound in `worth_query_decl::WorthProducer::Refusal`
+note: required by a bound in `worth_query_decl::lowering::WorthProducer::Refusal`
   --> src/decl/producer.rs
    |
-   |     type Refusal: crate::ProducerRefusal;
-   |                   ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthProducer::Refusal`
+   |     type Refusal: crate::refusal::ProducerRefusal;
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `WorthProducer::Refusal`

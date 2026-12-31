@@ -13,9 +13,10 @@ use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::{EntityId, Timestamp};
-use worth_query_host::{
-    BranchId, CommitId, Error as HostError, Home, MediaCounterSnapshot, Session, TransactionEvent,
-    TransactionFeed, TransactionKind,
+use worth_query_host::{BranchId, CommitId, Error as HostError, Home, Session};
+use worth_query_ops::{
+    MediaCounterSnapshot, OpsHome, OpsSessionExt, TransactionEvent, TransactionFeed,
+    TransactionKind,
 };
 
 use crate::error::Error;
@@ -138,7 +139,7 @@ struct Started {
 /// that principal meets there, which no commit wake would announce.
 pub(crate) struct Watcher {
     pub(crate) viewer: (EntityId, BranchId),
-    pub(crate) changes: std::sync::Weak<worth_query_host::SharedWindow<()>>,
+    pub(crate) changes: std::sync::Weak<worth_signal::SharedWindow<()>>,
 }
 
 struct TapState {
@@ -198,7 +199,7 @@ impl<P> TransactionTap<P> {
     where
         P: worth_query_decl::WorthProgram,
     {
-        let feed = home.diagnostics().subscribe_transactions()?;
+        let feed = OpsHome::new(home).diagnostics().subscribe_transactions()?;
         let state = TapState {
             config,
             feed,
@@ -234,7 +235,7 @@ impl<P> TransactionTap<P> {
         let started = Started {
             principal: session.principal(),
             branch: session.branch().ok(),
-            media: self.home.media_counters(),
+            media: OpsHome::new(&self.home).media_counters(),
             at: self.home.clock().ok(),
         };
         let result = write(session);
@@ -250,7 +251,9 @@ impl<P> TransactionTap<P> {
         });
         let work = WorkMetrics {
             elapsed_micros: u64::try_from(elapsed).unwrap_or(0),
-            media: self.home.media_counters().since(&started.media),
+            media: OpsHome::new(&self.home)
+                .media_counters()
+                .since(&started.media),
         };
         let Ok(mut state) = self.state.lock() else {
             return;

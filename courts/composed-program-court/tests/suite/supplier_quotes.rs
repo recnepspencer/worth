@@ -1,6 +1,7 @@
 use super::*;
 use cad_assembly::quote_bytes;
-use worth_query_host::{CancellationSource, ExecutionBudget, SnapshotRead};
+use worth_query_host::{ExecutionBudget, SnapshotRead};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 fn quote(
     composed: &Session<ComposedCadApp>,

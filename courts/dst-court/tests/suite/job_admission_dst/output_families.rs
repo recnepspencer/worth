@@ -10,15 +10,16 @@ use worth_jobs::{
     AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
     JobOptions, JobStatus, Parts, ReadPin, WorthJob,
 };
+use worth_query_decl::lowering::{FamilyAnswer, PartLayout};
 use worth_query_decl::{
-    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, PurposeId,
-    Timestamp, WorthEntity, WorthQuery, WorthRecipe,
+    BlobField, EntityRef, EvidenceRef, ProducerRefusal, PurposeId, Timestamp, WorthEntity,
+    WorthQuery, WorthRecipe,
 };
-use worth_query_host::{
-    AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined, CursorKey, HomeConfig,
-    HomeId, ManualClock, PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, RecoveryLimits, Run,
-    SnapshotRead, Standing,
+use worth_query_host::{Confined, HomeId, PinnedSnapshot, Run, SnapshotRead, Standing};
+use worth_query_open::{
+    AnswerRejection, CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia, RecoveryLimits,
 };
+use worth_query_ops::{ArchivePlan, BackupArchive, BackupRequest, ReclaimLimits};
 use worth_store::{FaultEffect, FaultPlan, StoragePolicy};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -46,12 +47,14 @@ impl Grid {
     pub(crate) fn evaluate(
         reads: &Confined<'_, Desk, Self>,
         model: &EntityRef<Model>,
-    ) -> Result<u32, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u32,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let model = *model;
         let count = reads.field(model, Model::COUNT)?.present();
         count
-            .ok_or(worth_query_host::Error::NotFound(model.id()))
+            .ok_or_else(|| worth_query_host::Error::not_found_entity(model.id()))
             .map_err(Into::into)
     }
 }
@@ -176,9 +179,10 @@ impl Case {
         let (send, recv) = mpsc::channel();
         let mut worker = self
             .jobs
-            .serve::<Solve>(home.worker(), move |issued| {
-                send.send(issued.lease).map_err(|_| Error::InvalidConfig)
-            })?
+            .serve::<Solve>(
+                worth_query_ops::HomeWorkerBuilder::new(home),
+                move |issued| send.send(issued.lease).map_err(|_| Error::InvalidConfig),
+            )?
             .build()?;
         worker.drain_due()?;
         Ok(self.jobs.verify(&recv.try_recv()?)?)
@@ -200,7 +204,7 @@ impl Case {
     }
 
     fn mutations(&self) -> u64 {
-        let c = self.jobs.home().media_counters();
+        let c = worth_query_ops::OpsHome::new(self.jobs.home()).media_counters();
         c.writes + c.syncs() + c.atomic_replaces + c.removals + c.truncations
     }
 
@@ -220,10 +224,13 @@ impl Case {
 /// The one mesh solved, whose question still stands, and its count.
 fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
     let mut landed = Vec::new();
-    for row in pin.query_all(Meshes)? {
+    for row in pin
+        .query_with(Meshes, worth_query_host::QueryOptions::All)?
+        .into_rows()
+    {
         let row = row.id()?;
-        if let Some(Standing::Current(found)) = pin.standing(row)? {
-            landed.push((row, *found.value()));
+        if let Some(Standing::Current { value, .. }) = pin.standing(row)? {
+            landed.push((row, value));
         }
     }
     assert!(landed.len() < 2, "one mesh was asked for");
@@ -233,7 +240,9 @@ fn mesh(pin: &PinnedSnapshot<Desk>) -> Test<Option<(EntityRef<Mesh>, u32)>> {
 fn verify(pin: &PinnedSnapshot<Desk>, n: u32) -> Test {
     let landed = mesh(pin)?;
     assert_eq!(landed.is_some(), n != 0);
-    let blocks = pin.query_all(Blocks)?;
+    let blocks = pin
+        .query_with(Blocks, worth_query_host::QueryOptions::All)?
+        .into_rows();
     assert_eq!(blocks.len(), n as usize);
     if let Some((id, count)) = landed {
         assert_eq!(count, n);

@@ -1,0 +1,56 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/approval_case_output.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/approval_case_output.rs:41:70
+   |
+41 |     let _ = builder.bind_case::<Release>(|reads, _, _| Ok(reads.case(Other { quantity: 1 })));
+   |                                                                 ---- ^^^^^^^^^^^^^^^^^^^^^ expected `Part`, found `Other`
+   |                                                                 |
+   |                                                                 arguments to this method are incorrect
+   |
+help: the return type of this call is `Other` due to the type of the argument passed
+  --> tests/suite/ui/approval_case_output.rs:41:59
+   |
+41 |     let _ = builder.bind_case::<Release>(|reads, _, _| Ok(reads.case(Other { quantity: 1 })));
+   |                                                           ^^^^^^^^^^^---------------------^
+   |                                                                      |
+   |                                                                      this argument influences the return type of `case`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-host/src/read/../memo/answers/approved_case.rs
+   |
+   |     pub fn case<C: WorthEntity>(&self, row: C) -> CaseOutput<'read, C> {
+   |            ^^^^
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/approval_case_output.rs:45:55
+   |
+45 |     let _ = builder.bind_case::<Release>(|_, _, _| Ok(Part { quantity: 1 }));
+   |                                                    -- ^^^^^^^^^^^^^^^^^^^^ expected `CaseOutput<'_, Part>`, found `Part`
+   |                                                    |
+   |                                                    arguments to this enum variant are incorrect
+   |
+   = note: expected struct `CaseOutput<'_, Part>`
+              found struct `Part`
+help: the type constructed contains `Part` due to the type of the argument passed
+  --> tests/suite/ui/approval_case_output.rs:45:52
+   |
+45 |     let _ = builder.bind_case::<Release>(|_, _, _| Ok(Part { quantity: 1 }));
+   |                                                    ^^^--------------------^
+   |                                                       |
+   |                                                       this argument influences the type of `Ok`
+note: tuple variant defined here
+  --> $RUST/core/src/result.rs
+
+error: lifetime may not live long enough
+  --> tests/suite/ui/approval_case_output.rs:49:5
+   |
+48 | fn escape(reads: &Confined<'_, Plant, Inspect>) -> CaseOutput<'static, Part> {
+   |           ----- has type `&Confined<'1, Plant, Inspect>`
+49 |     reads.case(Part { quantity: 1 })
+   |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ returning this value requires that `'1` must outlive `'static`

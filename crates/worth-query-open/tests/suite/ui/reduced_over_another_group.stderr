@@ -1,0 +1,24 @@
+error[E0277]: the trait bound `&GroupRef<Other>: ReductionKey<Pockets>` is not satisfied
+ --> tests/suite/ui/reduced_over_another_group.rs:8:39
+  |
+8 |     let _ = pin.reduction::<ByPocket>(&worth_query_decl::lowering::GroupRef::<Other>::new(owner,(7,)));
+  |                 ---------             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionKey<Pockets>` is not implemented for `&GroupRef<Other>`
+  |                 |
+  |                 required by a bound introduced by this call
+  |
+help: the following other types implement trait `ReductionKey<G>`
+ --> $WORKSPACE/crates/worth-query-decl/src/group.rs
+  |
+  | impl<G: WorthGroup> ReductionKey<G> for &GroupRef<G> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `&GroupRef<G>`
+...
+  | impl<G: WorthGroup> ReductionKey<G> for GroupRef<G> {
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `GroupRef<G>`
+note: required by a bound in `reduction`
+ --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+  |
+  |     fn reduction<R: WorthReduction>(
+  |        --------- required by a bound in this associated function
+  |         &self,
+  |         at: impl ReductionKey<R::Group>,
+  |                  ^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::reduction`

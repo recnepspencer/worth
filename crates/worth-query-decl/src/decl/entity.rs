@@ -14,7 +14,7 @@ pub enum RowScope {
     /// Authored state: forks with branches and rewinds on undo.
     Branch,
     /// Home-wide records: never fork or rewind with a branch. Observed,
-    /// never persisted state is a [`WorthObservedChannel`](crate::WorthObservedChannel).
+    /// never persisted state is a [`WorthObservedChannel`](crate::observed::WorthObservedChannel).
     Home,
 }
 
@@ -157,6 +157,8 @@ pub struct EntityDecl {
     one_of: &'static [OneOfDecl],
     owner: Option<OwnerDecl>,
     indexes: &'static [IndexDecl],
+    inline_relations: &'static [crate::decl::RelationDecl],
+    topological_ranks: &'static [crate::decl::TopologicalRank],
     deadline: Option<(u16, &'static str)>,
     structural: bool,
     witnessed: bool,
@@ -211,6 +213,8 @@ impl EntityDecl {
             one_of: &[],
             owner: None,
             indexes: &[],
+            inline_relations: &[],
+            topological_ranks: &[],
             deadline: None,
             structural: false,
             witnessed: false,
@@ -244,7 +248,7 @@ impl EntityDecl {
     }
 
     #[doc(hidden)]
-    pub const fn __answers<Q: crate::WorthProducer, S: WorthEntity>(mut self) -> Self {
+    pub const fn __answers<Q: crate::decl::WorthProducer, S: WorthEntity>(mut self) -> Self {
         let question = Q::PRODUCER;
         assert!(
             !question.requires_fresh_occurrence(),
@@ -314,8 +318,8 @@ pub trait WorthEntity: WorthRow<Kind = ()> {
     const ENTITY: EntityDecl;
 
     /// The row as one reader observes it: open fields as their values,
-    /// fields the reader may be refused as [`crate::Disclosed`] or
-    /// [`crate::Sealed`].
+    /// fields the reader may be refused as [`crate::row::Disclosed`] or
+    /// [`crate::row::Sealed`].
     type View;
 
     /// The view of one row's disclosed slots, one per declared field.

@@ -14,7 +14,8 @@ use std::marker::PhantomData;
 use std::sync::{Arc, Mutex};
 
 use worth_id::BranchId;
-use worth_query_decl::{lowering::QueryParam, Declares, FieldRef, Query, WorthQuery};
+use worth_query_decl::lowering::QueryParam;
+use worth_query_decl::lowering::{Declares, FieldRef, Query, WorthQuery};
 use worth_relational::Reader;
 use worth_value::Timestamp;
 
@@ -25,26 +26,11 @@ use super::{demand::Demand, Changes};
 use super::{Aggregate, Foldable, Frame, LiveCursor, LiveStats, Pace};
 use crate::home::Pinned;
 use crate::home::{Core, DisclosureFingerprint, Mark};
-use crate::kernel::plan_poll;
 use crate::query::{self, Matcher, QueryPage, Serves};
 use crate::read::PinnedSnapshot;
 use crate::session::{LiveId, PageRows, Session, Watches};
 use crate::Error;
-
-/// A live query that folds nothing.
-pub enum Unfolded {}
-/// A page with an integer or counter fold ([`Live::fold`]).
-pub enum Folded {}
-
-/// A live query serving its first page: [`Unfolded`] or [`Folded`].
-// v2-guard: law-trait
-pub trait Paged: super::sealed::Paged {}
-
-impl Paged for Unfolded {}
-impl Paged for Folded {}
-
-/// The frames a live query delivers.
-pub type PageFrame<E> = Frame<QueryPage<E>, Vec<RowDelta<E>>>;
+use worth_query_runtime::plan_poll;
 
 /// What the last frame left the consumer holding.
 #[derive(Clone, PartialEq)]
@@ -59,7 +45,7 @@ pub(super) enum Held {
 }
 
 /// One principal's live view of one declared query on one branch.
-pub struct Live<P, Q, F = Unfolded> {
+pub struct Live<P, Q> {
     id: LiveId,
     changes: Changes,
     demand: Arc<Demand>,
@@ -67,7 +53,7 @@ pub struct Live<P, Q, F = Unfolded> {
     params: Vec<QueryParam>,
     held: Option<Held>,
     admitted: Admitted,
-    program: PhantomData<fn() -> (P, Q, F)>,
+    program: PhantomData<fn() -> (P, Q)>,
 }
 
 impl<P> Session<P> {
@@ -124,17 +110,15 @@ impl<P, Q: WorthQuery> Live<P, Q> {
 
     /// Also folds `field`, an integer or a counter, over every row the
     /// query admits, and watches it from now on; the next poll delivers a
-    /// `Reset` with the fold as of it ([`Live::folded`]).
-    pub fn fold<T: Foldable, const I: u16>(
-        self,
-        field: FieldRef<Q::From, T, I>,
-    ) -> Live<P, Q, Folded> {
+    /// `Reset` with the fold available via [`Live::folded`].
+    #[must_use]
+    pub fn with_fold<T: Foldable, const I: u16>(self, field: FieldRef<Q::From, T, I>) -> Self {
         self.refold(true, Fold::of(field.index()))
     }
 
     /// The live query, its page kept when `ranked`, folding by `fold` and
     /// watching what it reads from now on; it starts afresh.
-    pub(super) fn refold<G>(self, ranked: bool, fold: Fold) -> Live<P, Q, G> {
+    pub(super) fn refold(self, ranked: bool, fold: Fold) -> Self {
         self.demand.clear();
         let mut live = Live {
             id: self.id,
@@ -154,20 +138,17 @@ impl<P, Q: WorthQuery> Live<P, Q> {
         let _unwatched = live.watch();
         live
     }
-}
 
-impl<P, Q: WorthQuery, F: Paged> Live<P, Q, F> {
     /// The frame since the last poll, when what the principal observes
     /// changed and the pace lets the re-evaluation through now; the first
     /// poll, and the first after the principal's posture moved, evaluate
     /// at once.
-    pub fn poll(&mut self) -> Result<PageFrame<Q::From>, Error> {
+    pub fn poll(&mut self) -> Result<Frame<QueryPage<Q::From>, Vec<RowDelta<Q::From>>>, Error> {
         self.evaluate(super::delta::evaluate_page::<P, Q>)
     }
-}
 
-impl<P, Q: WorthQuery> Live<P, Q, Folded> {
-    /// The fold as of the last frame; `None` before the first.
+    /// The fold as of the last frame; `None` if no fold is configured or
+    /// before the first poll.
     pub fn folded(&self) -> Option<Aggregate> {
         match &self.held {
             Some(Held::Page { folded, .. }) => *folded,
@@ -180,7 +161,7 @@ impl<P, Q: WorthQuery> Live<P, Q, Folded> {
 pub(super) type Evaluate<D> =
     fn(&(Arc<Core>, BranchId, Reader), &mut State<'_>) -> Result<Option<D>, Error>;
 
-impl<P, Q: WorthQuery, F> Live<P, Q, F> {
+impl<P, Q: WorthQuery> Live<P, Q> {
     /// Authority moves and first reads bypass pacing.
     pub(super) fn evaluate<R, D>(
         &mut self,
@@ -218,8 +199,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
         self.demand.next_wake()
     }
 
-    /// The identifier returned by [`Session::live_impact`] for this handle.
-    pub fn id(&self) -> LiveId {
+    pub(crate) fn id_inner(&self) -> LiveId {
         self.id
     }
 
@@ -245,7 +225,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 
     /// What the live query has cost: every figure counts only what the
     /// principal observes.
-    pub fn stats(&self) -> LiveStats {
+    pub(crate) fn stats_inner(&self) -> LiveStats {
         let touched = self.admitted.touched;
         LiveStats {
             evaluations: self.evaluations,
@@ -259,7 +239,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 
     /// Closes the live query: its subscription is released at once, any
     /// evaluation the pace still held is dropped, and every later poll
-    /// refuses with [`Error::LiveClosed`].
+    /// refuses with [`Error::live_closed()`].
     pub fn close(&mut self) {
         self.admitted.release();
         self.changes.cursor.close();
@@ -322,7 +302,7 @@ pub(super) fn advance<P, Q: WorthQuery, T>(
     Ok((snapshot, posture, then))
 }
 
-impl<P, Q, F> Live<P, Q, F> {
+impl<P, Q> Live<P, Q> {
     /// Ordinary and settled pages observe one cursor transition before
     /// consulting the same pacing rule, including authority-only moves.
     /// Pacing hears only what is fresh, so a change still owed neither
@@ -331,7 +311,7 @@ impl<P, Q, F> Live<P, Q, F> {
         changes: &mut Changes,
         first: bool,
         awaiting: bool,
-    ) -> Result<(super::cursor::Wake, crate::kernel::PollPlan), Error> {
+    ) -> Result<(super::cursor::Wake, worth_query_runtime::PollPlan), Error> {
         changes.cursor.core().require_open()?;
         let wake = changes.cursor.poll()?;
         let fresh = wake.fresh;

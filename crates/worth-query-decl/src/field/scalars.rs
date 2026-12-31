@@ -33,23 +33,23 @@ macro_rules! direct_field {
 }
 
 direct_field! {
-    bool => Bool(Value::Bool), FieldShape::stored(ValueKind::Bool).keyed();
-    i64 => Int(Value::Int), FieldShape::stored(ValueKind::Int).keyed();
-    u64 => UInt(Value::UInt), FieldShape::stored(ValueKind::UInt).keyed();
+    bool => Bool(Value::Bool), FieldShape::stored(ValueKind::Bool).keyed().key_domain();
+    i64 => Int(Value::Int), FieldShape::stored(ValueKind::Int).keyed().key_domain();
+    u64 => UInt(Value::UInt), FieldShape::stored(ValueKind::UInt).keyed().key_domain();
     CanonicalF64 => Float(Value::Float), FieldShape::stored(ValueKind::Float);
     Decimal => Decimal(Value::decimal), FieldShape::stored(ValueKind::Decimal);
     BigInt => BigInt(Value::big_int), FieldShape::stored(ValueKind::BigInt);
-    CivilDate => Date(Value::Date), FieldShape::stored(ValueKind::Date).keyed();
-    Timestamp => Timestamp(Value::Timestamp), FieldShape::stored(ValueKind::Timestamp).keyed();
-    PersistentNameId => Name(Value::name), FieldShape::stored(ValueKind::Name).keyed();
-    Stamp => Stamp(Value::Stamp), FieldShape::stored(ValueKind::Stamp).keyed();
+    CivilDate => Date(Value::Date), FieldShape::stored(ValueKind::Date).keyed().key_domain();
+    Timestamp => Timestamp(Value::Timestamp), FieldShape::stored(ValueKind::Timestamp).keyed().key_domain();
+    PersistentNameId => Name(Value::name), FieldShape::stored(ValueKind::Name).keyed().key_domain();
+    Stamp => Stamp(Value::Stamp), FieldShape::stored(ValueKind::Stamp).keyed().key_domain();
 }
 
 /// A narrower integer stored widened, refused on read if out of range.
 macro_rules! narrow_int {
     ($($ty:ty => $variant:ident($wide:ty);)*) => {$(
         impl FieldType for $ty {
-            const SHAPE: FieldShape = FieldShape::stored(ValueKind::$variant).keyed();
+            const SHAPE: FieldShape = FieldShape::stored(ValueKind::$variant).keyed().key_domain();
             const IDENTITY: TypeFingerprint = <$ty as WorthBinaryValue>::FINGERPRINT;
 
             fn to_value(self) -> Result<Value, Error> {

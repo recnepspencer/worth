@@ -10,12 +10,11 @@ use worth_jobs::{
     OutOfOrderPolicy, OutboundSigner, OutboundWebhooks, RejectReason, SealedSecret, SignedWebhook,
     StagingPolicy, WebhookAdmission, WebhookConfig, WorthWebhook, WorthWebhookIngress,
 };
-use worth_query_decl::WorthEffect;
-use worth_query_decl::{Ability, Declares, Effect, PurposeId, Rights};
-use worth_query_host::{
-    DriverOutcome, EffectPosture, EffectState, Grant, GrantTarget, HomeId, HomeWorker, RamDisk,
-    RamMedia, Run, MAIN,
-};
+use worth_query_decl::lowering::{Declares, Effect, WorthEffect};
+use worth_query_decl::{Ability, PurposeId, Rights};
+use worth_query_host::{Grant, GrantTarget, HomeId, Run, MAIN};
+use worth_query_open::{RamDisk, RamMedia};
+use worth_query_ops::{DriverOutcome, EffectPosture, EffectState, HomeWorker};
 use worth_sso::HybridSigningKey;
 
 use super::webhook_world::{
@@ -23,6 +22,14 @@ use super::webhook_world::{
     PARTNER, SECRET,
 };
 
+impl ::worth_query_decl::__macro::WorthDeclaration for PartnerAck {
+    type Kind = ::worth_query_decl::lowering::Effect;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Effect(
+            ::worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
+}
 impl WorthEffect for PartnerAck {
     const DESTINATION: u64 = 0x5041_0001;
     const OPERATION: u64 = 1;
@@ -70,9 +77,9 @@ where
 /// A worker posting `W` to a channel, every delivery accepted.
 fn outbound<W: WorthEffect>(
     outbound: &OutboundWebhooks<Shop>,
-    worker: worth_query_host::HomeWorkerBuilder<'static, Shop>,
+    worker: worth_query_ops::HomeWorkerBuilder<'static, Shop>,
 ) -> (
-    worth_query_host::HomeWorkerBuilder<'static, Shop>,
+    worth_query_ops::HomeWorkerBuilder<'static, Shop>,
     Receiver<SignedWebhook>,
 )
 where
@@ -122,7 +129,8 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
         WebhookConfig::new(HybridWebhookVerifier::new(b_verifier), a.people.partner),
         WebhookAdmission::new(|_, _| Ok(())),
     )?;
-    let (worker, posted) = outbound::<ShipmentNotice>(&notices, a.home.worker());
+    let (worker, posted) =
+        outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
     emit(&a, &ShipmentNotice { order: 7 })?;
     a_worker.drain_due()?;
@@ -168,7 +176,8 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
 
     // Its signed reply lands at the shop and confirms the notice's effect.
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
-    let (b_worker, b_posted) = outbound::<PartnerAck>(&acks, b.home.worker());
+    let (b_worker, b_posted) =
+        outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
     emit(
         &b,
         &PartnerAck {
@@ -180,7 +189,10 @@ fn a_signed_notice_verifies_at_a_worth_home_and_its_signed_reply_confirms_it() -
     let reply = b_posted.try_recv()?;
     let receipt = replies.receive(&reply.headers, &reply.body)?;
     let confirmed = pump(&a, &mut a_worker, || {
-        Ok(a.home.effect(notice.effect)?.state().is_terminal())
+        Ok(worth_query_ops::OpsHome::new(&a.home)
+            .effect(notice.effect)?
+            .state()
+            .is_terminal())
     })?;
     assert!(confirmed, "the reply confirmed the notice");
     assert!(matches!(
@@ -203,13 +215,15 @@ fn a_reply_naming_an_event_the_home_never_sent_confirms_nothing() -> Test {
         ),
         WebhookAdmission::new(|_, _| Ok(())),
     )?;
-    let (worker, posted) = outbound::<ShipmentNotice>(&notices, a.home.worker());
+    let (worker, posted) =
+        outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
     emit(&a, &ShipmentNotice { order: 7 })?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
-    let (b_worker, b_posted) = outbound::<PartnerAck>(&acks, b.home.worker());
+    let (b_worker, b_posted) =
+        outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
     let mut forged = notice.event;
     *forged.first_mut().ok_or("an event id")? ^= 1;
     emit(
@@ -227,7 +241,10 @@ fn a_reply_naming_an_event_the_home_never_sent_confirms_nothing() -> Test {
         reason: RejectReason::UnknownCorrelation,
     };
     assert_eq!(replies.status(key)?, refused);
-    assert!(!a.home.effect(notice.effect)?.state().is_terminal());
+    assert!(!worth_query_ops::OpsHome::new(&a.home)
+        .effect(notice.effect)?
+        .state()
+        .is_terminal());
     Ok(())
 }
 
@@ -243,13 +260,15 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
         ),
         WebhookAdmission::new(|_, _| Ok(())),
     )?;
-    let (worker, posted) = outbound::<ShipmentNotice>(&notices, a.home.worker());
+    let (worker, posted) =
+        outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
     emit(&a, &ShipmentNotice { order: 7 })?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
-    let (b_worker, b_posted) = outbound::<PartnerAck>(&acks, b.home.worker());
+    let (b_worker, b_posted) =
+        outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
     emit(
         &b,
         &PartnerAck {
@@ -261,7 +280,9 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
     let reply = b_posted.try_recv()?;
     let key = replies.receive(&reply.headers, &reply.body)?.key;
     // The genuine reply arrives, but its admitting principal is gone.
-    a.home.governance().deactivate_principal(a.people.partner)?;
+    worth_query_ops::OpsHome::new(&a.home)
+        .governance()
+        .deactivate_principal(a.people.partner)?;
     a_worker.drain_due()?;
     let refused = InboxStatus::Rejected {
         reason: RejectReason::Authority,
@@ -269,7 +290,10 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
     assert_eq!(replies.status(key)?, refused);
     // No reply was recorded, so no status question ever confirms it.
     let confirmed = pump(&a, &mut a_worker, || {
-        Ok(a.home.effect(notice.effect)?.state() == EffectState::Completed)
+        Ok(worth_query_ops::OpsHome::new(&a.home)
+            .effect(notice.effect)?
+            .state()
+            == EffectState::Completed)
     })?;
     assert!(!confirmed, "an unadmitted reply confirmed the notice");
     Ok(())
@@ -279,25 +303,31 @@ fn a_reply_its_integration_principal_may_no_longer_admit_confirms_nothing() -> T
 fn an_environment_fork_signs_and_sends_no_webhook() -> Test {
     let a = World::new()?;
     let disk = RamDisk::new();
-    let (fork, _) = a.home.environment_fork(
+    let (fork, _) = worth_query_ops::OpsHome::new(&a.home).environment_fork(
         RamMedia::new(&disk),
         config(HomeId::from_bytes([54; 16]), &a.clock),
     )?;
-    assert_eq!(fork.effect_posture()?, EffectPosture::Inert);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&fork).effect_posture()?,
+        EffectPosture::Inert
+    );
     let forked = World {
         clock: a.clock.clone(),
         disk,
         ingress: WorthWebhookIngress::open(fork.clone())?,
         home: fork,
         people: a.people,
-        kms: worth_query_host::LocalKmsProvider::from_master_key(worth_value::MasterKey::hybrid(
+        kms: worth_query_open::LocalKmsProvider::from_master_key(worth_value::MasterKey::hybrid(
             [5; 32],
         )),
         scope: a.scope.clone(),
     };
     // The fork's operator holds the production key and serves notices.
     let notices = OutboundWebhooks::new(&forked.ingress, OutboundSigner::new(key(&a, "a")?));
-    let (worker, posted) = outbound::<ShipmentNotice>(&notices, forked.home.worker());
+    let (worker, posted) = outbound::<ShipmentNotice>(
+        &notices,
+        worth_query_ops::HomeWorkerBuilder::new(&forked.home),
+    );
     let mut worker = worker.build()?;
     emit(&forked, &ShipmentNotice { order: 9 })?;
     pump(&forked, &mut worker, || Ok(false))?;
@@ -356,13 +386,15 @@ fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {
         ),
         WebhookAdmission::new(|_, _| Ok(())),
     )?;
-    let (worker, posted) = outbound::<ShipmentNotice>(&notices, a.home.worker());
+    let (worker, posted) =
+        outbound::<ShipmentNotice>(&notices, worth_query_ops::HomeWorkerBuilder::new(&a.home));
     let mut a_worker = replies.serve(worker).build()?;
     emit(&a, &ShipmentNotice { order: 7 })?;
     a_worker.drain_due()?;
     let notice = posted.try_recv()?;
     let acks = OutboundWebhooks::new(&b.ingress, OutboundSigner::new(key_b));
-    let (b_worker, b_posted) = outbound::<PartnerAck>(&acks, b.home.worker());
+    let (b_worker, b_posted) =
+        outbound::<PartnerAck>(&acks, worth_query_ops::HomeWorkerBuilder::new(&b.home));
     let ack = PartnerAck {
         effect: notice.effect,
         event: notice.event,
@@ -373,7 +405,10 @@ fn a_quarantined_reply_still_confirms_the_notice_it_answers() -> Test {
     let receipt = replies.receive(&reply.headers, &reply.body)?;
     let effects = &a.home;
     let confirmed = pump(&a, &mut a_worker, || {
-        Ok(effects.effect(notice.effect)?.state().is_terminal())
+        Ok(worth_query_ops::OpsHome::new(effects)
+            .effect(notice.effect)?
+            .state()
+            .is_terminal())
     })?;
     assert!(confirmed, "the quarantined reply confirmed the notice");
     let InboxStatus::Quarantined { branch_id } = replies.status(receipt.key)? else {

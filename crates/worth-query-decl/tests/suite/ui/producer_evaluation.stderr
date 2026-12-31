@@ -1,5 +1,13 @@
 error: remove evaluation; derive WorthProducer for settlement, WorthRecipe for demand or WorthApprovalCase for approvals
-  --> tests/suite/ui/producer_evaluation.rs:11:53
+  --> tests/suite/ui/producer_evaluation.rs:12:53
    |
-11 | #[worth(name = "ledger.balance", subject = Account, evaluation = fresh)]
+12 | #[worth(name = "ledger.balance", subject = Account, evaluation = fresh)]
    |                                                     ^^^^^^^^^^
+
+warning: unused imports: `WorthEntity` and `WorthProducer`
+ --> tests/suite/ui/producer_evaluation.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity, WorthProducer};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

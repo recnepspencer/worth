@@ -6,10 +6,10 @@ use super::{
 
 use std::any::TypeId;
 use std::sync::Arc;
-use worth_query_decl::{
-    lowering::decode_atomic, lowering::RankedFootprint, FieldRef, FieldType, SettledProducer,
-    WorthEntity, WorthProducer,
+use worth_query_decl::lowering::{
+    FieldRef, FieldType, SettledProducer, WorthEntity, WorthProducer,
 };
+use worth_query_decl::{lowering::decode_atomic, lowering::RankedFootprint};
 
 pub(super) type Binding =
     Box<dyn Fn(&EntityLayout, DerivedDecl) -> Result<DerivedDecl, Error> + Send + Sync>;
@@ -172,7 +172,7 @@ impl SettlementBindings {
             };
             if (owner.row() == subject && via != owner.index())
                 || source.is_computed()
-                || source.identity() != <u64 as worth_query_decl::FieldType>::IDENTITY
+                || source.identity() != <u64 as worth_query_decl::lowering::FieldType>::IDENTITY
             {
                 return Err(Error::unsupported(
                     name,

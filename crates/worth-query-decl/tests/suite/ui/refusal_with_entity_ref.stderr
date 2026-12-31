@@ -1,5 +1,13 @@
-error[E0080]: evaluation panicked: refusal evidence must be bounded and reference-free; secrets and unknown codecs are forbidden
- --> tests/suite/ui/refusal_with_entity_ref.rs:7:24
+warning: unused import: `worth_query_decl::lowering::*`
+ --> tests/suite/ui/refusal_with_entity_ref.rs:2:5
   |
-7 | #[derive(Clone, Debug, ProducerRefusal)]
+2 | use worth_query_decl::lowering::*;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0080]: evaluation panicked: refusal evidence must be bounded and reference-free; secrets and unknown codecs are forbidden
+ --> tests/suite/ui/refusal_with_entity_ref.rs:8:24
+  |
+8 | #[derive(Clone, Debug, ProducerRefusal)]
   |                        ^^^^^^^^^^^^^^^ evaluation of `_` failed here

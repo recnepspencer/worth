@@ -2,7 +2,8 @@
 //! `proofs/lean/WorthSignal/WorthSignal.lean` through settled pairs: which
 //! callbacks one edit runs, what they read, and what the pair then holds.
 use super::*;
-use worth_query_host::{Draft, Error, SnapshotRead};
+use worth_query_host::{Draft, Error};
+use worth_query_ops::{OpsReadExt, PairQuery};
 
 const MODEL: &str = include_str!("../../../../../proofs/lean/WorthSignal/WorthSignal.lean");
 
@@ -36,8 +37,8 @@ fn open(disk: &RamDisk, reads: &Reads) -> Home<CadPairProgram> {
         CursorKey::new([0xD1; 32]),
     );
     let Reads { decided, priced } = reads.clone();
-    Home::<CadPairProgram>::builder(RamMedia::new(disk), config)
-        .produce_pairs_with_detail::<CheckFit>(
+    worth_query_open::HomeBuilder::<CadPairProgram>::new(RamMedia::new(disk), config)
+        .bind_pair_producer::<CheckFit>(
             move |reads, _, right| {
                 let open = reads.read_field(right, PartnerPart::CLEARANCE_UM)?;
                 decided.lock().unwrap().push((right.id(), 1));
@@ -45,11 +46,11 @@ fn open(disk: &RamDisk, reads: &Reads) -> Home<CadPairProgram> {
                     margin_um: open.min(100),
                 }))
             },
-            move |reads, _, right, open| {
+            Box::new(move |reads, _, right, open| {
                 let cost = reads.read_field(right, PartnerPart::UNIT_COST)?;
                 priced.lock().unwrap().push((right.id(), 1));
                 Ok(open.margin_um + cost)
-            },
+            }),
         )
         .open()
         .unwrap()
@@ -93,7 +94,9 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
     let (decided, priced) = take();
     assert_eq!((decided.len(), priced.len()), (2, 2));
     let replayed = || {
-        let stats = home.diagnostics().pair_stats::<CheckFit>();
+        let stats = worth_query_ops::OpsHome::new(&home)
+            .diagnostics()
+            .pair_stats::<CheckFit>();
         stats.replayed_sibling_reads
     };
     let before = replayed();
@@ -111,12 +114,12 @@ fn observe(edit: Edit<'_>) -> [[i64; 5]; 2] {
     let traced: u64 = sibling.map(|(_, fields)| fields).sum();
     assert_eq!(replayed() - before, traced);
     let pin = admin.pin().unwrap();
-    let rows = pin.pairs_of::<CheckFit>(anchor).unwrap();
+    let rows = pin.pairs::<CheckFit>(PairQuery::Left(anchor)).unwrap();
     let rows = rows.complete().unwrap();
     partners.map(|partner| {
-        let row = rows
+        let (_, row) = rows
             .iter()
-            .find(|row| present(row.value(FitCheck::RIGHT).unwrap()) == partner)
+            .find(|(_, row)| present(row.value(FitCheck::RIGHT).unwrap()) == partner)
             .unwrap();
         let Detailed::Computed(detail) = present(row.value(FitCheck::MITIGATION_COST).unwrap());
         let runs = |calls: &[(EntityId, u64)]| {

@@ -1,0 +1,23 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/clear_required_field.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/clear_required_field.rs:31:35
+   |
+31 |     draft.set(id, Account::LABEL, None)
+   |           ---                     ^^^^ expected `BoundedString<8>`, found `Option<_>`
+   |           |
+   |           arguments to this method are incorrect
+   |
+   = note: expected struct `BoundedString<8>`
+                found enum `Option<_>`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-host/src/write/rows.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |            ^^^

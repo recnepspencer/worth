@@ -8,7 +8,7 @@
 use std::io::{Read, Write as _};
 use std::process::ExitCode;
 use worth_devtools::{AuditVerifier, ExpectedInterval, TrustedAuditPolicy};
-use worth_query_host::{AuditSigner, RecoveryLimits};
+use worth_query_ops::{AuditSigner, RecoveryLimits};
 
 use worth_devtools::{Error, StoreDirectory};
 use worth_query_host::HomeId;

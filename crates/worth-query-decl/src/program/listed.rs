@@ -5,44 +5,47 @@
 //! [`ProgramDecl::of`] refuses a list naming what the program's parts do
 //! not install.
 
-use std::any::{type_name, TypeId};
+use std::any::TypeId;
 use std::collections::BTreeSet;
 use std::marker::PhantomData;
 
+mod entries;
+
+use super::declaration::ManualBound;
 use super::kind::{
-    Action, Effect, Entity, Fold, Index, Naming, Observed, PairProducer, PathProducer, Producer,
-    Query, Reach, Record, Relation, Rule, Settled,
+    AbilitySet, Action, Binding, Branch, Effect, Entity, Fold, Index, Naming, Observed,
+    PairProducer, PathProducer, Policy, Producer, Query, Reach, Record, Reduction, Relation, Rule,
+    Settled,
 };
 use super::{ProgramDecl, ProgramParts, ProgramScope, WorthProgram};
 use crate::{
-    decl::EffectDecl, observed::ObservedChannelDecl, Error, WorthAction, WorthEntity, WorthFold,
-    WorthIndex, WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer,
-    WorthProducer, WorthQuery, WorthReach, WorthRecord, WorthRelation, WorthRule, WorthSettledRow,
+    decl::{
+        WorthAbilities, WorthAction, WorthBranch, WorthEntity, WorthIndex, WorthNamingScheme,
+        WorthProducer, WorthQuery, WorthReach, WorthRecord, WorthRelation,
+    },
+    fold::WorthFold,
+    invariant::{WorthBranchPolicy, WorthRule},
+    observed::WorthObservedChannel,
+    program::{WorthPairProducer, WorthPathProducer, WorthSettledRow},
+    Error,
 };
 
-/// The program `Self` declares `D` as a `K`: [`Entity`], [`Record`],
-/// [`Relation`], [`Action`], [`Query`], [`Producer`], [`Index`], [`Rule`],
-/// [`Naming`], [`Observed`] or [`Effect`], one per `worth_program!` list.
-/// Every typed host operation is bounded by the kind it uses, so naming an
-/// undeclared row, or a type listed only as another kind, is a compile
-/// error. A bound on it is proof that the program installs `D`: no crate
-/// can implement it, only list `D` in the program.
+/// The program `Self` declares `D` as a `K`. Every typed host operation is
+/// bounded by the kind it uses, so naming an undeclared row or a type listed
+/// only as another kind is a compile error.
 ///
 /// ```
+/// # use worth_query_decl::lowering::{Declares, Rule};
 /// # use worth_query_decl::*;
 /// # #[derive(WorthEntity)]
 /// # #[worth(name = "cell.body")]
 /// # pub struct Body { pub volume: i64 }
-/// # pub struct Closed;
-/// # impl WorthInvariant for Closed {
-/// #     const NAME: &'static str = "cell.closed";
-/// #     type Entity = Body;
-/// #     fn prepare_scope(_: ChangedKey<'_, Body>) -> Scope<Body> { Scope::table() }
-/// #     fn check(_: &Scope<Body>, _: ScopeRows<'_, Body>) -> Result<(), Violation> { Ok(()) }
-/// # }
+/// # #[worth_query_decl::invariant(name = "cell.closed", on = Body, as = Closed)]
+/// # pub fn closed(_: ScopeRows<'_, Body>) -> Result<(), Violation> { Ok(()) }
 /// worth_program! {
 ///     pub struct Cells;
-///     name: "cell.program", entities: [Body], rules: [Closed],
+///     name: "cell.program",
+///     declare: [Body, Closed],
 ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 /// }
 /// fn keeps_cells_closed<P: Declares<Rule, Closed>>() {}
@@ -52,20 +55,17 @@ use crate::{
 /// The same rule left out of the list cannot be claimed:
 ///
 /// ```compile_fail,E0277
+/// # use worth_query_decl::lowering::{Declares, Rule};
 /// # use worth_query_decl::*;
 /// # #[derive(WorthEntity)]
 /// # #[worth(name = "cell.body")]
 /// # pub struct Body { pub volume: i64 }
-/// # pub struct Closed;
-/// # impl WorthInvariant for Closed {
-/// #     const NAME: &'static str = "cell.closed";
-/// #     type Entity = Body;
-/// #     fn prepare_scope(_: ChangedKey<'_, Body>) -> Scope<Body> { Scope::table() }
-/// #     fn check(_: &Scope<Body>, _: ScopeRows<'_, Body>) -> Result<(), Violation> { Ok(()) }
-/// # }
+/// # #[worth_query_decl::invariant(name = "cell.closed", on = Body, as = Closed)]
+/// # pub fn closed(_: ScopeRows<'_, Body>) -> Result<(), Violation> { Ok(()) }
 /// worth_program! {
 ///     pub struct Cells;
-///     name: "cell.program", entities: [Body],
+///     name: "cell.program",
+///     declare: [Body],
 ///     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 /// }
 /// impl Declares<Rule, Closed> for Cells {}
@@ -83,9 +83,9 @@ impl<P: sealed::Holds<K, D>, K, D> Declares<K, D> for P {}
 /// The declarations a check of the list has met, by kind and name.
 type Seen = BTreeSet<(TypeId, &'static str)>;
 
-/// One entry of a program's list: `D`, declared as a `K`.
+/// One entry of a program's list: `D`, declared as a `K`, with host-binding marker `B`.
 #[doc(hidden)]
-pub struct Listing<K, D>(PhantomData<fn() -> (K, D)>);
+pub struct Listing<K, D, B = ManualBound>(PhantomData<fn() -> (K, D, B)>);
 
 /// A place in a program's list: sixteen blocks of sixteen rows of sixteen
 /// entries, so no lookup is deeper than three steps.
@@ -137,9 +137,22 @@ pub trait Contains<M>: ProgramScope + sealed::Has<M> {}
 
 impl<P: ProgramScope + sealed::Has<M>, M> Contains<M> for P {}
 
+/// An inline index handle generated on entity `E`: automatically declared as
+/// [`Index`] in every program or part that declares `E`.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait InlineIndexOf<E: WorthEntity>: WorthIndex<On = E> {}
+
+/// An inline foreign-key relation generated on entity `E`: automatically
+/// declared as [`Relation`] in every program or part that declares `E`.
+#[doc(hidden)]
+// v2-guard: law-trait
+pub trait InlineRelationOf<E: WorthEntity>: WorthRelation<From = E> {}
+
 pub(super) mod sealed {
     use super::{
-        Contains, Error, ListedIn, Listing, Member, PartAt, Place, ProgramParts, ProgramScope, Seen,
+        Contains, Entity, Error, Index, InlineIndexOf, InlineRelationOf, ListedIn, Listing, Member,
+        PartAt, Place, ProgramParts, ProgramScope, Relation, Seen, WorthEntity,
     };
 
     // v2-guard: law-trait
@@ -148,13 +161,24 @@ pub(super) mod sealed {
     impl<P: ProgramScope + PartAt<M>, M> Has<M> for P where P::Parts: Lookup<P::At, Entry = Member<M>> {}
 
     // v2-guard: law-trait
+    pub trait OwnedListing<K, D> {}
+
+    impl<K, D, B> OwnedListing<K, D> for Listing<K, D, B> {}
+    impl<E: WorthEntity, I: InlineIndexOf<E>, B> OwnedListing<Index, I> for Listing<Entity, E, B> {}
+    impl<E: WorthEntity, R: InlineRelationOf<E>, B> OwnedListing<Relation, R>
+        for Listing<Entity, E, B>
+    {
+    }
+
+    // v2-guard: law-trait
     pub trait Holds<K, D> {}
 
     impl<P, K, D> Holds<K, D> for P
     where
         D: ListedIn<P, K>,
         P: Contains<D::Part>,
-        <D::Part as ProgramScope>::Declared: Lookup<D::At, Entry = Listing<K, D>>,
+        <D::Part as ProgramScope>::Declared: Lookup<D::At>,
+        <<D::Part as ProgramScope>::Declared as Lookup<D::At>>::Entry: OwnedListing<K, D>,
     {
     }
 
@@ -244,85 +268,6 @@ tuple! {
     0 A, 1 B, 2 C, 3 D, 4 E, 5 F, 6 G, 7 H, 8 I, 9 J, 10 K, 11 L, 12 M, 13 N, 14 O, 15 P,
 }
 
-/// Refuses a listing its program does not install, and a second one of the
-/// same declaration: each declaration is installed for one type, so no
-/// same-named twin of a declared type is declared too.
-fn require<K: 'static>(installed: bool, name: &'static str, seen: &mut Seen) -> Result<(), Error> {
-    if !installed {
-        return Err(Error::invalid(
-            name,
-            "the program lists this declaration but does not install it",
-        ));
-    }
-    match seen.insert((TypeId::of::<K>(), name)) {
-        true => Ok(()),
-        false => Err(Error::DuplicateName { name: name.into() }),
-    }
-}
-
-macro_rules! listed_kinds {
-    ($($kind:ident: $law:ident, $list:ident, $decl:ident;)*) => {$(
-        impl<D: $law> Entries for Listing<$kind, D> {
-            fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-                require::<$kind>(parts.$list.contains(&D::$decl), D::$decl.name(), seen)
-            }
-        }
-    )*};
-}
-
-listed_kinds! {
-    Entity: WorthEntity, entities, ENTITY;
-    Settled: WorthSettledRow, settled, SETTLED;
-    PathProducer: WorthPathProducer, path_producers, PATHS;
-    PairProducer: WorthPairProducer, pair_producers, PAIRS;
-    Record: WorthRecord, records, RECORD;
-    Relation: WorthRelation, relations, RELATION;
-    Fold: WorthFold, folds, FOLD;
-    Reach: WorthReach, reaches, REACH;
-    Action: WorthAction, actions, ACTION;
-    Query: WorthQuery, queries, QUERY;
-    Naming: WorthNamingScheme, naming, SCHEME;
-}
-
-impl<D: WorthObservedChannel> Entries for Listing<Observed, D> {
-    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-        let channel = ObservedChannelDecl::of::<D>();
-        require::<Observed>(parts.observed.contains(&channel), channel.name(), seen)
-    }
-}
-
-/// A rule is its type: one of the same name and entity may check nothing.
-impl<D: WorthRule> Entries for Listing<Rule, D> {
-    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-        let mut rules = parts.rules.iter();
-        let installed = rules.any(|rule| rule.listed_as() == Some(TypeId::of::<D>()));
-        require::<Rule>(installed, D::RULE.name(), seen)
-    }
-}
-
-/// Typed reads resolve a producer's own name and decode its own output, so
-/// both are those of the declaration installed for it.
-impl<D: WorthProducer> Entries for Listing<Producer, D> {
-    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-        let decl = D::PRODUCER;
-        if !decl.hands_over::<D::Output>() {
-            return Err(Error::invalid(
-                decl.name(),
-                "the producer's output is not its declaration's",
-            ));
-        }
-        require::<Producer>(parts.producers.contains(&decl), decl.name(), seen)
-    }
-}
-
-/// An effect is its type and has no name to share.
-impl<D: 'static> Entries for Listing<Effect, D> {
-    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-        let installed = parts.effects.contains(&EffectDecl::of::<D>());
-        require::<D>(installed, type_name::<D>(), seen)
-    }
-}
-
 impl ProgramDecl {
     /// The whole program `P`, lowered to schema descriptors and checked:
     /// every reference resolves, every law holds, every filter admits, and
@@ -337,31 +282,5 @@ impl ProgramDecl {
     /// here, so a home of this program can be used as one of `Q`.
     pub fn installs<Q: WorthProgram>(&self) -> Result<(), Error> {
         Q::Parts::installed(self.parts(), &mut Seen::new())
-    }
-}
-
-impl<R: crate::WorthReduction> Entries for Listing<crate::Reduction, R> {
-    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-        require::<crate::Reduction>(
-            parts
-                .reductions
-                .contains(&crate::decl::ReductionDecl::of::<R>()),
-            R::NAME,
-            seen,
-        )
-    }
-}
-
-impl<I: WorthIndex> Entries for Listing<Index, I> {
-    fn installed(parts: &ProgramParts, seen: &mut Seen) -> Result<(), Error> {
-        use crate::WorthRow;
-        let index = I::INDEX;
-        let settled = parts.settled.iter().any(|row| row.name() == index.on());
-        let typed = TypeId::of::<<I::On as WorthRow>::Kind>() == TypeId::of::<Settled>();
-        require::<Index>(
-            parts.indexes.contains(&index) && I::On::ROW_NAME == index.on() && typed == settled,
-            index.name(),
-            seen,
-        )
     }
 }

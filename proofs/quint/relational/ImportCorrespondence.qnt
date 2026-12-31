@@ -24,10 +24,10 @@
 // ITF trace import_restored_gesture.itf.json
 // ITF trace import_fresh_gesture.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/merge_review_drafts/references/depth.rs::import_correspondence_trace
-//   crates/worth-query-host/tests/suite/merge_review_drafts/references/depth.rs::a_backport_before_the_first_merge_uses_the_main_lot
-//   crates/worth-query-host/tests/suite/merge_review_drafts/references/depth.rs::adoption_cannot_rebind_a_restored_lot_after_withdrawal
-//   crates/worth-query-host/tests/suite/merge_review_drafts/references/depth.rs::adoption_transports_independent_births_to_the_parent_lot
+//   crates/worth-query-open/tests/suite/merge_review_drafts/references/depth.rs::import_correspondence_trace
+//   crates/worth-query-open/tests/suite/merge_review_drafts/references/depth.rs::a_backport_before_the_first_merge_uses_the_main_lot
+//   crates/worth-query-open/tests/suite/merge_review_drafts/references/depth.rs::adoption_cannot_rebind_a_restored_lot_after_withdrawal
+//   crates/worth-query-open/tests/suite/merge_review_drafts/references/depth.rs::adoption_transports_independent_births_to_the_parent_lot
 // The op selects the input.
 // Outside scope: disclosure, clocks, other addresses, resource exhaustion,
 // physical ID allocation, durability and the choice of individual fields.

@@ -1,5 +1,5 @@
-error: duplicate declaration in entities: remove this second entry
- --> tests/suite/ui/duplicate_entry.rs:6:9
+error: duplicate declaration in declare: remove this second entry
+ --> tests/suite/ui/duplicate_entry.rs:7:9
   |
-6 |         Book,
+7 |         Book],
   |         ^^^^

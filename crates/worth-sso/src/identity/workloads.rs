@@ -27,6 +27,7 @@ use std::collections::BTreeSet;
 use worth_http::AuthenticatedCaller;
 use worth_query_decl::{Ability, BoundedString, PurposeId, Rights, Timestamp};
 use worth_query_host::{Draft, Grant, GrantTarget, MAIN};
+use worth_query_ops::OpsDraftAdvancedExt;
 
 /// A workload's access token and its expiry.
 // v2-guard: plain-data

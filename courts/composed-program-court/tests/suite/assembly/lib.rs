@@ -2,13 +2,11 @@
 #![forbid(unsafe_code)]
 
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
-use worth_query_decl::{
-    worth_part, Disclosed, EntityRef, ProducerRefusal, WorthEntity, WorthProducer,
-};
-use worth_query_host::{
-    CancellationSource, Error, ExecutionBudget, PartBuilder, PinnedSnapshot, ProducerReads,
-    SnapshotRead, Unproduced,
-};
+use worth_query_decl::lowering::Disclosed;
+use worth_query_decl::{worth_part, EntityRef, ProducerRefusal, WorthEntity, WorthProducer};
+use worth_query_host::{Error, ExecutionBudget, PinnedSnapshot, SnapshotRead};
+use worth_query_open::{PartBuilder, ProducerReads, Unproduced};
+use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 #[derive(WorthEntity)]
 #[worth(name = "cad.seat", disclosed_with = Body)]
@@ -31,14 +29,13 @@ pub enum ClearanceRefusal {
 pub struct Clearance;
 
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "cad.quote", question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST))]
+#[worth(name = "cad.quote", question = EntityRef<Body>, output = Vec<u8>, reads(Body::COST), memo = none)]
 pub struct Quote;
 
 worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
-    entities: [Seat],
-    producers: [Clearance], recipes: [Quote],
+    declare: [Seat, Clearance, Quote],
 }
 
 pub fn clearance(
@@ -56,8 +53,8 @@ pub fn clearance(
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
     builder
-        .produce::<Clearance>(clearance)
-        .recipe::<Quote>(|reads, &id| {
+        .bind_producer::<Clearance>(clearance)
+        .bind_recipe::<Quote>(|reads, &id| {
             let model = reads.part::<ModelPart>();
             Ok(quote_bytes(
                 reads.view(id)?.radius,

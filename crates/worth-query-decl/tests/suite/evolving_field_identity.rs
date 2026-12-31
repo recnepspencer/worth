@@ -6,9 +6,8 @@
 
 use std::panic::{catch_unwind, UnwindSafe};
 
-use worth_query_decl::{
-    lowering::TypeFingerprint, FieldRef, FieldType, WorthBinaryValue, WorthEntity,
-};
+use worth_query_decl::lowering::{FieldRef, FieldType};
+use worth_query_decl::{lowering::TypeFingerprint, WorthBinaryValue, WorthEntity};
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
 #[worth(name = "acme.gauge", version = 2)]

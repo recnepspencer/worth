@@ -13,23 +13,24 @@ mod bounded;
 mod collections;
 mod delta;
 mod formula;
+mod scalar_support;
 mod scalars;
-pub(crate) use atomic::atomic_codec;
+pub(crate) use atomic::{atomic_codec, kind_mismatch};
+pub use atomic::{decode_atomic, encode_atomic};
+pub(crate) use scalar_support::StructVisitor;
+pub use scalar_support::{__ScalarBacking, __ScalarCheck, __SingleWorthRole};
 pub use scalars::{NameStanding, SecretSlot};
 mod spatial;
 
 pub use blob::{BlobField, BlobSlot};
 pub use bounded::{BoundedString, BoundedVec, InlineBytes, Label};
-pub use collections::{ElementKeys, MultikeyField, SetField, SetMembers};
+pub use collections::{ElementKeys, MultikeyField, SetMembers};
 pub use delta::{Counter, DeltaSum, Summand};
 pub use formula::FormulaField;
 pub use spatial::SpatialBox;
 
 use worth_authz::{AbilityId, FieldPolicy};
-use worth_value::{
-    decode_evolved, encode_column, DecodeBudget, MergeLaw, TypeFingerprint, Value, ValueKind,
-    WorthBinaryValue,
-};
+use worth_value::{MergeLaw, TypeFingerprint, Value, ValueKind, WorthBinaryValue};
 
 use crate::Error;
 
@@ -41,6 +42,7 @@ pub(crate) const fn reference_identity(target: &'static str) -> TypeFingerprint 
 const KEY: u8 = 1;
 const TEXT: u8 = 2;
 const MULTIKEY: u8 = 4;
+const KEY_DOMAIN: u8 = 8;
 
 /// The storage, merge, disclosure and indexing shape of a field type.
 ///
@@ -63,6 +65,8 @@ pub struct FieldShape {
     resolver: Option<AbilityId>,
     /// An opaque payload field's payload type.
     pub(crate) opaque: Option<TypeFingerprint>,
+    /// Nominal key identity for nominal `KeyDomain` types.
+    key_identity: Option<TypeFingerprint>,
 }
 
 impl FieldShape {
@@ -79,6 +83,7 @@ impl FieldShape {
             when: None,
             resolver: None,
             opaque: None,
+            key_identity: None,
         }
     }
 
@@ -87,14 +92,22 @@ impl FieldShape {
         Self::stored(ValueKind::Bytes)
     }
 
-    /// Holds values of `identity`, recording an opaque payload type's layout.
+    /// Holds values of `identity`, recording an opaque payload type's layout
+    /// and a nominal key domain's type identity.
     pub const fn holding(self, identity: TypeFingerprint) -> Self {
-        match identity.opaque_max_bytes() {
-            Some(_) => Self {
-                opaque: Some(identity),
-                ..self
-            },
-            None => self,
+        let opaque = match identity.opaque_max_bytes() {
+            Some(_) => Some(identity),
+            None => self.opaque,
+        };
+        let key_identity = if self.caps & KEY_DOMAIN != 0 {
+            Some(identity)
+        } else {
+            self.key_identity
+        };
+        Self {
+            opaque,
+            key_identity,
+            ..self
         }
     }
 
@@ -102,6 +115,14 @@ impl FieldShape {
     pub const fn keyed(self) -> Self {
         Self {
             caps: self.caps | KEY,
+            ..self
+        }
+    }
+
+    /// Admitted as an ordered, interval, or spatial-partition index key.
+    pub const fn key_domain(self) -> Self {
+        Self {
+            caps: self.caps | KEY_DOMAIN,
             ..self
         }
     }
@@ -219,7 +240,9 @@ impl FieldShape {
     /// Whether two fields use the same key type. Orderability and disclosure
     /// are checked separately for each index.
     pub fn same_key_type(self, other: Self) -> bool {
-        self.kind == other.kind && self.target == other.target
+        self.kind == other.kind
+            && self.target == other.target
+            && self.key_identity == other.key_identity
     }
 
     /// A probe compares ordered values of one kind, including the target of a reference.
@@ -231,6 +254,10 @@ impl FieldShape {
 
     pub const fn is_key(self) -> bool {
         self.caps & KEY != 0
+    }
+
+    pub const fn is_key_domain(self) -> bool {
+        self.caps & KEY_DOMAIN != 0
     }
 
     pub const fn is_text(self) -> bool {
@@ -273,7 +300,7 @@ pub trait FieldType: Sized + __DerivedFieldMarker {
     /// each bound `N`, entity target and payload type, so a [`FieldRef`]
     /// cannot read a declared field as another type of the same shape.
     ///
-    /// [`FieldRef`]: crate::FieldRef
+    /// [`FieldRef`]: crate::row::FieldRef
     const IDENTITY: TypeFingerprint;
     /// The kind a formula field evaluates to; `None` for every other type.
     const FORMULA: Option<ValueKind> = None;
@@ -363,32 +390,5 @@ impl<T: FieldType> FieldType for Option<T> {
 
     fn write_slot(self) -> Result<Option<Value>, Error> {
         self.map(T::to_value).transpose()
-    }
-}
-
-/// The field value of an atomic [`WorthBinaryValue`]: its fingerprinted
-/// column bytes.
-pub fn encode_atomic<T: WorthBinaryValue>(value: &T) -> Result<Value, Error> {
-    let bytes = encode_column(value)?.into_vec();
-    Ok(Value::Bytes(worth_value::RawBytes::try_new(bytes)?))
-}
-
-/// Decodes an atomic field value, refusing bytes another type wrote even
-/// when their layout is identical; an evolving type's earlier layouts are
-/// admitted as [`decode_evolved`](worth_value::decode_evolved) admits them.
-pub fn decode_atomic<T: WorthBinaryValue>(value: &Value) -> Result<T, Error> {
-    let Value::Bytes(bytes) = value else {
-        return Err(kind_mismatch(ValueKind::Bytes, value));
-    };
-    Ok(decode_evolved(bytes.as_bytes(), DecodeBudget::STORED)?)
-}
-
-/// The refusal for a value of the wrong kind; the field is named by the
-/// caller that knows it.
-pub(crate) fn kind_mismatch(expected: ValueKind, found: &Value) -> Error {
-    Error::FieldKind {
-        field: String::new(),
-        expected,
-        found: found.kind(),
     }
 }

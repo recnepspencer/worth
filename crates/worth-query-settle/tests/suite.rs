@@ -11,7 +11,9 @@ pub struct Part {
 worth_program! {
     pub struct Inventory;
     name: "inventory",
-    entities: [Part],
+
+
+    declare: [Part],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

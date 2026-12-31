@@ -7,7 +7,7 @@ use std::sync::{
 use std::time::Duration;
 
 use worth_query_decl::Timestamp;
-use worth_query_host::{Clock, CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_open::{Clock, CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_sso::*;
 
 use super::{
@@ -50,7 +50,9 @@ fn a_watermark_revokes_every_token_alive_at_its_issue_time_as_the_clock_advances
         step: AtomicI64::new(1),
     });
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([78; 32]));
-    let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (home, _) =
+        worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+            .open()?;
     let idp = IdentityHome::open(home, Arc::new(Custody::new()?).key_custody())?;
     let sub = subject(7);
     idp.register_subject(sub)?;

@@ -36,10 +36,10 @@ OWNERSHIP_CASES = [
     ("imported landing", None, {SRC + "write/ownership_probe.rs":
      "use super::act::landed;\nfn reply() { landed(core, (branch, actor), receipt, attempts)?; }"}, None, ISSUE),
     plant("schedule wake", "fn alarm(home: &Home) { home.next_wake(branch)?; }"),
-    ("duplicate coverage audit", SRC + "home/backup.rs",
+    ("duplicate coverage audit", "crates/worth-query-runtime/src/core/backup.rs",
      "audit_publications(&self.chain)",
      "audit_publications(&self.chain)?; audit_publications(&self.chain)", ISSUE),
-    ("sibling coverage audit", SRC + "home/backup.rs",
+    ("sibling coverage audit", "crates/worth-query-runtime/src/core/backup.rs",
      "Ok(self.chain.point(inclusive)?)",
      "audit_publications(&self.chain)?; Ok(self.chain.point(inclusive)?)", ISSUE),
     plant("new caller", "fn extend(h: &Home) { h.drive_effects(); }"),
@@ -53,8 +53,8 @@ OWNERSHIP_CASES = [
 OWNERSHIP_CONTROLS = [
     ("application report", None, {"packages/bank-program/src/ownership_probe.rs":
      "fn submit(session: &Session<P>) { session.report(1, sample)?; Session::report(session, 2, sample)?; }"}, None, ISSUE),
-    consumer("public reviewed action", "use worth_query_host::RunKey;\n"
-             "fn issue(s: &Session<P>, k: RunKey) { s.act_reviewed(head, k, id, None, f); }"),
+    consumer("public reviewed action", "use worth_query_host::{Run, RunKey};\n"
+             "fn issue(s: &Session<P>, k: RunKey) { s.act(Run::reviewed(head, k, id, req), f); }"),
     consumer("public keyed run", "fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
     consumer("imported keyed run", "use worth_query_host::Run; fn issue(key: RunKey) { Run::fresh(id, req).with_request_key(key); }"),
     plant("graph subscription", "fn observe(graph: &mut Graph) { graph.subscribe(node)?; }"),

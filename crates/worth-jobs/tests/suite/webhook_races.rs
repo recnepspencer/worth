@@ -56,7 +56,11 @@ fn deactivating_the_integration_principal_mid_admission_rejects_it_and_lands_not
     let billing = w.people.billing;
     let (mount, raced) = racing(
         &w,
-        Box::new(move |_| Ok(home.governance().deactivate_principal(billing)?)),
+        Box::new(move |_| {
+            Ok(worth_query_ops::OpsHome::new(&home)
+                .governance()
+                .deactivate_principal(billing)?)
+        }),
     )?;
     let key = receive(&mount, &delivery(&w, 1, 1)?)?;
     let status = mount.admit(key)?;

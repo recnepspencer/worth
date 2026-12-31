@@ -7,7 +7,7 @@ use crate::{Error, Session};
 use std::sync::{Arc, Mutex, Weak};
 use worth_home::Subscription;
 use worth_id::BranchId;
-use worth_query_decl::{Declares, Query, WorthQuery};
+use worth_query_decl::lowering::{Declares, Query, WorthQuery};
 use worth_relational::Reader;
 
 pub struct LiveStreamController<P> {
@@ -44,10 +44,6 @@ impl<P> LiveStreamController<P> {
         Live::open(self.cursor()?, &self.watches, query, pace)
     }
 
-    /// Open a page a consumer relays without its row handles, on the shared
-    /// audience watch. `wake` runs when a commit changes what the query
-    /// reads or the reader's authority moves, and should only schedule an
-    /// evaluation.
     pub fn relayed<Q: WorthQuery>(
         self: &Arc<Self>,
         query: Q,

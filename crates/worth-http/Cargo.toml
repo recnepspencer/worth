@@ -15,6 +15,8 @@ default = ["http"]
 http = ["dep:base64","dep:http","dep:httparse","dep:serde_json","dep:sha1"]
 
 [dependencies]
+worth-id.workspace = true
+worth-signal.workspace = true
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
 zeroize.workspace = true
@@ -36,6 +38,8 @@ nix = { version = "0.32", default-features = false, features = ["socket"] }
 
 [dev-dependencies]
 worth-store.workspace = true
+worth-query-open.workspace = true
+worth-query-ops.workspace = true
 trybuild.workspace = true
 allocation-counter = "0.8"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs"] }

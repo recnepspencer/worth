@@ -6,7 +6,8 @@ use super::{
     BlobField, BoundedString, BoundedVec, DeltaSum, FieldType, FormulaField, InlineBytes, Label,
     NameStanding, SpatialBox, Summand,
 };
-use crate::{NoRefusal, Verdict};
+use crate::refusal::NoRefusal;
+use crate::Verdict;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_value::{
     BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, PersistentNameId, References,
@@ -141,7 +142,15 @@ pub trait __DerivedFieldMarker {
     type Storage: __DerivedKind;
     /// Opt in only for bounded evidence without references or secrets.
     const REFUSAL_EVIDENCE: bool = false;
+    /// True only for structs derived with `#[derive(WorthBinaryValue)]`.
+    const DERIVED_STRUCT: bool = false;
+    /// False for unbounded `String`, `Arc<str>`, and raw `Vec<u8>`.
+    const ADMITTED_BINARY: bool = true;
+    /// True only for bare `u8`, so `Vec<u8>` is semantically refused even
+    /// behind a type alias.
+    const IS_RAW_BYTE: bool = false;
     const CONTENT: __DerivedLayout = __DerivedLayout::new(References::None);
+    fn visit_derived_structs(_visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {}
 }
 
 /// At a concrete derive site Rust resolves the inherent constant when a
@@ -153,14 +162,22 @@ pub struct __DerivedProbe<T>(std::marker::PhantomData<T>);
 // v2-guard: law-trait
 pub trait __DerivedFallback {
     const REFUSAL_EVIDENCE: bool = false;
+    const DERIVED_STRUCT: bool = false;
+    const ADMITTED_BINARY: bool = true;
     const LAYOUT: __DerivedLayout = __DerivedLayout::new(References::Unknown);
     const STRUCTURAL: bool = false;
+    fn visit_structs(_visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {}
 }
 impl<T> __DerivedFallback for __DerivedProbe<T> {}
 impl<T: __DerivedFieldMarker> __DerivedProbe<T> {
     pub const REFUSAL_EVIDENCE: bool = T::REFUSAL_EVIDENCE;
+    pub const DERIVED_STRUCT: bool = T::DERIVED_STRUCT;
+    pub const ADMITTED_BINARY: bool = T::ADMITTED_BINARY;
     pub const LAYOUT: __DerivedLayout = T::CONTENT;
     pub const STRUCTURAL: bool = T::Storage::NESTED;
+    pub fn visit_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+        T::visit_derived_structs(visit);
+    }
 }
 
 macro_rules! scalars {
@@ -168,9 +185,21 @@ macro_rules! scalars {
 }
 scalars!(Structural, false; BigInt);
 scalars!(Structural, true; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, Decimal, CanonicalF64, CivilDate, Timestamp);
-scalars!(__DerivedByte, true; u8);
+impl __DerivedFieldMarker for u8 {
+    type Storage = __DerivedByte;
+    const REFUSAL_EVIDENCE: bool = true;
+    const IS_RAW_BYTE: bool = true;
+}
 scalars!(Structural, true; NoRefusal);
-scalars!(Ordinary, false; String, std::sync::Arc<str>, worth_value::RawBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
+scalars!(Ordinary, false; worth_value::RawBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
+impl __DerivedFieldMarker for String {
+    type Storage = Ordinary;
+    const ADMITTED_BINARY: bool = false;
+}
+impl __DerivedFieldMarker for std::sync::Arc<str> {
+    type Storage = Ordinary;
+    const ADMITTED_BINARY: bool = false;
+}
 // Only direct fields perform the finite binary32 conversion. The raw
 // binary32 codec also represents infinities and canonical NaN.
 scalars!(__DerivedSlot, false; NameStanding, CanonicalF32);
@@ -211,15 +240,23 @@ impl<T> __DerivedFieldMarker for FormulaField<T> {
 }
 impl<T: __DerivedFieldMarker> __DerivedFieldMarker for Option<T> {
     const REFUSAL_EVIDENCE: bool = T::REFUSAL_EVIDENCE;
+    const ADMITTED_BINARY: bool = T::ADMITTED_BINARY;
     type Storage = <T::Storage as __DerivedKind>::Optional;
     const CONTENT: __DerivedLayout = T::CONTENT;
+    fn visit_derived_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+        T::visit_derived_structs(visit);
+    }
 }
 macro_rules! sequence {
     ($container:ty) => {
         impl<T: __DerivedFieldMarker, const N: usize> __DerivedFieldMarker for $container {
             const REFUSAL_EVIDENCE: bool = T::REFUSAL_EVIDENCE;
+            const ADMITTED_BINARY: bool = T::ADMITTED_BINARY;
             type Storage = <T::Storage as __DerivedKind>::Sequence;
             const CONTENT: __DerivedLayout = T::CONTENT;
+            fn visit_derived_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+                T::visit_derived_structs(visit);
+            }
         }
     };
 }
@@ -228,24 +265,46 @@ sequence!(BoundedVec<T,N>);
 macro_rules! ordinary {
     ($($container:ty),*) => {$(
         impl<T: __DerivedFieldMarker> __DerivedFieldMarker for $container {
+            const ADMITTED_BINARY: bool = T::ADMITTED_BINARY;
             type Storage = Ordinary;
             const CONTENT: __DerivedLayout = T::CONTENT;
+            fn visit_derived_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+                T::visit_derived_structs(visit);
+            }
         }
     )*};
 }
-ordinary!(BlobField<T>, SecretField<T>, Vec<T>, BTreeSet<T>);
+ordinary!(BlobField<T>, SecretField<T>, BTreeSet<T>);
+impl<T: __DerivedFieldMarker> __DerivedFieldMarker for Vec<T> {
+    const ADMITTED_BINARY: bool = T::ADMITTED_BINARY && !T::IS_RAW_BYTE;
+    type Storage = Ordinary;
+    const CONTENT: __DerivedLayout = T::CONTENT;
+    fn visit_derived_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+        T::visit_derived_structs(visit);
+    }
+}
 macro_rules! pair {
     ($container:ty) => {
         impl<A: __DerivedFieldMarker, B: __DerivedFieldMarker> __DerivedFieldMarker for $container {
+            const ADMITTED_BINARY: bool = A::ADMITTED_BINARY && B::ADMITTED_BINARY;
             type Storage = Ordinary;
             const CONTENT: __DerivedLayout = A::CONTENT.combine(B::CONTENT);
+            fn visit_derived_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+                A::visit_derived_structs(visit);
+                B::visit_derived_structs(visit);
+            }
         }
     };
 }
 /// Check evidence is held as its proof and its reason are.
 impl<P: __DerivedFieldMarker, R: __DerivedFieldMarker> __DerivedFieldMarker for Verdict<P, R> {
+    const ADMITTED_BINARY: bool = P::ADMITTED_BINARY && R::ADMITTED_BINARY;
     type Storage = <P::Storage as __DerivedKind>::Beside<R::Storage>;
     const CONTENT: __DerivedLayout = P::CONTENT.combine(R::CONTENT);
+    fn visit_derived_structs(visit: &mut dyn FnMut(worth_value::TypeFingerprint)) {
+        P::visit_derived_structs(visit);
+        R::visit_derived_structs(visit);
+    }
 }
 pair!(BTreeMap<A,B>);
 pair!((A, B));

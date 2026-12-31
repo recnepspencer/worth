@@ -1,7 +1,12 @@
 //! Pending rows contain typed addresses, never placeholder entity ids.
+use crate::decl::WorthEntity;
+use crate::decl::WorthRelation;
+use crate::field::FieldType;
+use crate::key::WorthKey;
+use crate::row::FieldRef;
+use crate::row::WorthRow;
 use crate::{
     decl::__Emission, decl::ClassChild, decl::Emitted, decl::Openness, EntityId, EntityRef, Error,
-    FieldRef, FieldType, WorthEntity, WorthKey, WorthRelation, WorthRow,
 };
 use std::{marker::PhantomData, sync::Arc};
 use worth_value::RawBytes;
@@ -265,10 +270,10 @@ impl<E: EmittedEntity> RowSink<E> {
 pub struct LocalAddress {
     key: RawBytes,
     batch: Arc<()>,
-    table: crate::TableId,
+    table: worth_id::TableId,
 }
 impl LocalAddress {
-    pub fn __address(&self, batch: &Arc<()>) -> Option<(crate::TableId, RawBytes)> {
+    pub fn __address(&self, batch: &Arc<()>) -> Option<(worth_id::TableId, RawBytes)> {
         Arc::ptr_eq(batch, &self.batch).then(|| (self.table, self.key.clone()))
     }
 }

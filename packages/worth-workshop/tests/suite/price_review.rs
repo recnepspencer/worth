@@ -6,13 +6,13 @@
 //! price on `MAIN` around the step-up: not a bare revision, and not the
 //! sync plugin, which writes no line at all.
 use worth_jobs::{InboxStatus, PluginHost};
-use worth_query_decl::BoundedString;
 use worth_query_host::{
-    Acted, BranchId, FreshAuthProof, HomeWorker, RefusalKind, ReviewedHead, Run, RunKey, Session,
+    Acted, BranchId, FreshAuthProof, RefusalKind, ReviewedHead, Run, RunKey, Session,
 };
+use worth_query_ops::HomeWorker;
 use worth_workshop::{
     line_key, line_ref, line_scope, order_ref, order_scope, AcceptPrice, DraftOrder, Error, PoLine,
-    PriceEvent, RevisePrice, SupplierPrice, Workshop,
+    PriceEvent, RevisePrice, Sku, SupplierPrice, Workshop,
 };
 
 use super::desk_world::{Test, World, BOLTS, BOLT_PRICE, ORDER};
@@ -68,13 +68,19 @@ fn accept_bolts(
 ) -> Result<Acted<()>, worth_query_host::Error> {
     let line = line_ref(BOLTS.0, BOLTS.1);
     let acceptance = AcceptPrice { price };
-    buyer.act_reviewed::<AcceptPrice, _>(
+    let run = Run::reviewed(
         reviewed,
         key.with_request(acceptance.request()),
         line.id(),
-        proof,
-        |d| d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, acceptance.price),
-    )
+        acceptance,
+    );
+    let run = match proof {
+        Some(proof) => run.with_proof(proof),
+        None => run,
+    };
+    buyer.act(run, |d, input| {
+        d.set(line, PoLine::APPROVED_UNIT_PRICE_CENTS, input.price)
+    })
 }
 
 /// Whether `refusal` is `MAIN`'s gate refusing a line outside the lines'
@@ -107,7 +113,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     assert_eq!(bolt(&w)?, (BOLT_PRICE, BOLT_PRICE), "MAIN holds none of it");
     let (buyer, lead) = (w.buyer_session()?, w.session(w.lead)?);
     let review = w.desk.review(&buyer, intake)?;
-    assert!(review.conflicts().is_empty() && review.field_conflicts().is_empty());
+    assert!(review.conflicts().is_empty());
     // No quorum: the lead alone lands nothing.
     assert!(w
         .desk
@@ -126,6 +132,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
             .is_err(),
         "nor lands its own"
     );
+    use worth_query_ops::OpsSessionExt;
     // Standing behind it takes a step-up, which is spent once.
     let shown = buyer.durable_shown()?;
     let saved = shown.review_token()?;
@@ -133,7 +140,7 @@ fn a_price_beyond_tolerance_lands_only_after_step_up_and_a_distinct_approval() -
     let unproven = accept_bolts(&buyer, shown.head(), key, QUOTED, None);
     assert!(matches!(
         &unproven,
-        Err(worth_query_host::Error::StepUpRequired(_))
+        Err(e) if e.step_up_subject().is_some()
     ));
     let proof = w.step_up(BOLTS)?;
     let (_, committed) =
@@ -175,6 +182,7 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     let mut w = World::open()?;
     let (_worker, intake) = quarantined(&w)?;
     let buyer = w.buyer_session()?;
+    use worth_query_ops::OpsSessionExt;
     let stale = buyer.durable_shown()?;
     w.draft(ORDER + 1)?;
     let proof = w.step_up(BOLTS)?;
@@ -182,7 +190,7 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     let moved = accept_bolts(&buyer, stale.head(), key, 130, Some(&proof));
     assert!(matches!(
         moved,
-        Err(worth_query_host::Error::HeadMoved { .. })
+        Err(ref e) if e.is_lost_race()
     ));
     accept_bolts(
         &buyer,
@@ -194,7 +202,7 @@ fn a_concurrent_revision_on_main_surfaces_a_conflict_in_the_review() -> Test {
     .executed()?;
     w.desk.revise_price(&buyer, BOLTS, 130)?;
     let review = w.desk.review(&buyer, intake)?;
-    let conflicts = review.conflicts().len() + review.field_conflicts().len();
+    let conflicts = review.conflicts().len();
     assert!(conflicts > 0, "the review names the conflict");
     w.desk.reject(&w.session(w.lead)?, intake)?;
     assert!(w.desk.price_intakes()?.is_empty());
@@ -208,12 +216,15 @@ fn a_price_written_straight_onto_main_lands_only_once_stepped_up_to() -> Test {
     w.draft(ORDER)?;
     let buyer = w.buyer_session()?;
     let line = line_ref(BOLTS.0, BOLTS.1);
-    let direct = buyer.act_reviewed::<SupplierPrice, _>(
-        buyer.durable_shown()?.head(),
-        worth_query_host::RunKey::unbounded([37; 32]).with_request([1; 32]),
-        line.id(),
-        None,
-        |d| d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED),
+    use worth_query_ops::OpsSessionExt;
+    let direct = buyer.act(
+        Run::reviewed(
+            buyer.durable_shown()?.head(),
+            worth_query_host::RunKey::unbounded([37; 32]).with_request([1; 32]),
+            line.id(),
+            SupplierPrice {},
+        ),
+        |d, _| d.set(line, PoLine::UNIT_PRICE_CENTS, QUOTED),
     );
     assert!(
         matches!(&direct, Err(e) if gated(e)),
@@ -254,7 +265,7 @@ fn the_sync_plugins_own_session_writes_no_line_on_main() -> Test {
         revised.map(drop)
     );
     let total = w.order(ORDER)?.total_cents;
-    let sku = BoundedString::new("ROGUE")?;
+    let sku = Sku::new("ROGUE")?;
     let rogue = || PoLine {
         po: order_ref(ORDER),
         number: ORDER,

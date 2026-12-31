@@ -1,7 +1,8 @@
 //! Lower producer inputs once. Dynamic nodes forward tracked reads to the spine.
 
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{lowering::FieldId, FieldType, WorthBinaryValue};
+use worth_query_decl::lowering::FieldType;
+use worth_query_decl::{lowering::FieldId, WorthBinaryValue};
 use worth_relational::{IndexQuery, LinkedInput, LinkedTarget, ProducerDefect, ProducerStop};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};
 

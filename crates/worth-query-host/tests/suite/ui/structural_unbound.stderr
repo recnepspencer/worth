@@ -1,5 +1,0 @@
-error[E0080]: evaluation panicked: a structural reference requires an owner, a bound link or a typed name with standing
- --> tests/suite/ui/structural_unbound.rs:8:15
-  |
-8 |     pub list: worth_query_decl::EntityRef<List>,
-  |               ^^^^^^^^^^^^^^^^ evaluation of `_` failed here

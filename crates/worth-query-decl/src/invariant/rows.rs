@@ -5,8 +5,10 @@ use worth_value::Value;
 
 use super::attempt::Attempt;
 use super::follow::{Follow, FollowDecl};
+use crate::decl::WorthEntity;
 use crate::field::FieldType;
-use crate::{EntityRef, Error, FieldRef, WorthEntity};
+use crate::row::FieldRef;
+use crate::{EntityRef, Error};
 
 /// One stored row, as the platform hands it to a rule check: its identity,
 /// its disclosure scope, one slot per declared field, for each path the

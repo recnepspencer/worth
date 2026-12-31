@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_decl::encode_column;
+use worth_query_decl::lowering::encode_column;
 use worth_query_host::KeyVersion;
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
@@ -8,7 +8,7 @@ fn during_last_sync(build: impl Fn(&World) -> Test<Vec<u8>>) -> Test {
     let syncs = {
         let w = world()?;
         exchange(&w, &build(&w)?, 204)?;
-        let ops = w.home.media_counters();
+        let ops = worth_query_ops::OpsHome::new(&w.home).media_counters();
         ops.full_syncs + ops.barrier_syncs
     };
     let disk = RamDisk::new();

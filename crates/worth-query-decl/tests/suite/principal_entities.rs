@@ -3,9 +3,9 @@
 //! it only as a branch row placed on its own, so a principal's row is
 //! placed under exactly the id the home registered it as.
 
+use worth_query_decl::lowering::{WorthEntity, WorthPrincipal};
 use worth_query_decl::{
     lowering::ProgramParts, BoundedString, EntityRef, Error, ProgramDecl, WorthEntity,
-    WorthPrincipal,
 };
 
 #[derive(WorthEntity)]

@@ -1,7 +1,15 @@
-error[E0277]: a named field requires NamedRef<S> or Option<NamedRef<S>>
- --> tests/suite/ui/named_index.rs:7:5
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/named_index.rs:2:34
   |
-7 |     target: u64,
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: a named field requires NamedRef<S> or Option<NamedRef<S>>
+ --> tests/suite/ui/named_index.rs:8:5
+  |
+8 |     target: u64,
   |     ^^^^^^ the trait `NameField` is not implemented for `u64`
   |
 help: the following other types implement trait `NameField`

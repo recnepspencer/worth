@@ -8,9 +8,11 @@ use std::{
     time::Duration,
 };
 use worth_net::*;
-use worth_query_host::{
-    Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Error as HostError,
-    IdempotencyKey, MissedTicks, Probe, RawBytes, ReconcileOutcome, Run, Temporal, TickSpan, MAIN,
+use worth_query_host::{Error as HostError, Run, TickSpan, MAIN};
+use worth_query_ops::OpsDraftExt;
+use worth_query_ops::{
+    Dispatch, DriverOutcome, EffectDriver, EffectIntent, IdempotencyKey, MissedTicks, Probe,
+    ReconcileOutcome, Temporal,
 };
 
 fn schedule(w: &World, name: &[u8], at: u64) -> Test {
@@ -42,9 +44,9 @@ fn earlier_schedule_wakes_listener_without_network_activity() -> Test {
     let clock = w.clock.clone();
     let home = w.home.clone();
     let advance = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let _subscription = w.home.home_work(move || {
+    let _subscription = worth_query_ops::OpsHome::new(&w.home).home_work(move || {
         if advance.swap(false, Ordering::AcqRel) {
-            let _result = home.tick_schedules(MAIN);
+            let _result = worth_query_ops::OpsHome::new(&home).tick_schedules(MAIN);
             let _result = clock.advance(Duration::from_secs(1));
         }
     })?;
@@ -86,19 +88,17 @@ fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() ->
     let changed = std::sync::Mutex::new(changed);
     let w = World::with_handler(move |draft| match called.fetch_add(1, Ordering::SeqCst) {
         0 => {
-            let row = *row.get().ok_or(HostError::LiveClosed)?;
+            let row = *row.get().ok_or_else(HostError::live_closed)?;
             let _snapshot = draft.read_field(row, bank_program::Account::BALANCE)?;
-            read_ready.send(()).map_err(|_| HostError::LiveClosed)?;
+            read_ready.send(()).map_err(|_| HostError::live_closed())?;
             changed
                 .lock()
-                .map_err(|_| HostError::LiveClosed)?
+                .map_err(|_| HostError::live_closed())?
                 .recv_timeout(Duration::from_secs(5))
-                .map_err(|_| HostError::LiveClosed)?;
+                .map_err(|_| HostError::live_closed())?;
             Ok(())
         }
-        1 => Err(HostError::Undeclared {
-            name: "test handler",
-        }),
+        1 => Err(HostError::undeclared("test handler")),
         _ => Ok(()),
     })?;
     target.set(w.row).map_err(|_| "duplicate target")?;
@@ -144,7 +144,9 @@ fn schedule_conflict_and_handler_failure_back_off_without_losing_subscriber() ->
     w.clock.advance(Duration::from_millis(250))?;
     assert!(!d.pump()?);
     assert_eq!(count.load(Ordering::SeqCst), 3);
-    assert!(w.home.next_wake(MAIN)?.is_some_and(|t| t.get() > 1_250_100));
+    assert!(worth_query_ops::OpsHome::new(&w.home)
+        .next_wake(MAIN)?
+        .is_some_and(|t| t.get() > 1_250_100));
     Ok(())
 }
 
@@ -167,22 +169,21 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     d.set_effect_driver(Provider(tx));
     assert!(!d.pump()?);
     let session = w.home.session(w.author)?;
-    for operation in 0..17 {
-        let intent = EffectIntent {
-            destination: 7,
-            operation,
-            payload: EffectPayload::Inline(RawBytes::try_new(vec![1])?),
-            max_sends: None,
-        };
+    for sequence in 0..17u64 {
         session
             .act(Run::fresh(w.row, Notify {}), |draft, _| {
-                draft.send_effect(intent.clone())
+                draft.send(&bank_program::AlertOne { sequence })
             })?
             .executed()?;
     }
     let ledger = &w.home;
-    assert!(ledger.due_effects(0)?.is_empty());
-    assert_eq!(ledger.due_effects(2)?.len(), 2);
+    assert!(worth_query_ops::OpsHome::new(ledger)
+        .due_effects(0)?
+        .is_empty());
+    assert_eq!(
+        worth_query_ops::OpsHome::new(ledger).due_effects(2)?.len(),
+        2
+    );
     let receive = |d: &mut WorthNetDaemon<bank_program::Bank>| -> Test<_> {
         let mut observed = Vec::new();
         for _ in 0..64 {
@@ -197,10 +198,16 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
     };
     let sent = receive(&mut d)?;
     assert!(sent.iter().all(|(reconcile, _)| !*reconcile));
-    assert!(ledger.due_effects(1)?.is_empty());
+    assert!(worth_query_ops::OpsHome::new(ledger)
+        .due_effects(1)?
+        .is_empty());
     // Wait for settlement before advancing the authority clock.
     for _ in 0..8 {
-        if w.home.census()?.in_flight_effects == 0 {
+        if worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .in_flight_effects
+            == 0
+        {
             break;
         }
         assert!(d.server().wait(Some(Duration::from_secs(5)))?);
@@ -232,16 +239,10 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
     let mut d = WorthNetDaemon::new(w.server(&Keys::new()?, &Keys::new()?, b"reader")?)?;
     d.set_effect_driver(Broken);
     assert!(!d.pump()?);
-    let intent = EffectIntent {
-        destination: 7,
-        operation: 0,
-        payload: EffectPayload::Inline(RawBytes::try_new(vec![1])?),
-        max_sends: None,
-    };
     w.home
         .session(w.author)?
         .act(Run::fresh(w.row, Notify {}), |draft, _| {
-            draft.send_effect(intent.clone())
+            draft.send(&bank_program::AlertOne { sequence: 0 })
         })?
         .executed()?;
     for _ in 0..8 {
@@ -286,10 +287,14 @@ fn an_activation_callback_can_retry_without_waiting_on_its_own_tick() -> Test {
     schedule(&w, b"activate", 1_000_000)?;
     let home = w.home.clone();
     let (tx, rx) = mpsc::channel();
-    let _work = w.home.home_work(move || {
-        let _sent = tx.send(home.tick_schedules(MAIN).is_err_and(|e| e.is_conflict()));
+    let _work = worth_query_ops::OpsHome::new(&w.home).home_work(move || {
+        let _sent = tx.send(
+            worth_query_ops::OpsHome::new(&home)
+                .tick_schedules(MAIN)
+                .is_err_and(|e| e.is_conflict()),
+        );
     })?;
-    w.home.tick_schedules(MAIN)?;
+    worth_query_ops::OpsHome::new(&w.home).tick_schedules(MAIN)?;
     assert!(rx.try_recv()?);
     Ok(())
 }
@@ -300,7 +305,7 @@ fn a_publication_cannot_shorten_backoff_after_a_timer_fires() -> Test {
     let attempts = count.clone();
     let w = World::with_handler(move |_| {
         if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
-            return Err(HostError::Undeclared { name: "handler" });
+            return Err(HostError::undeclared("handler"));
         }
         Ok(())
     })?;

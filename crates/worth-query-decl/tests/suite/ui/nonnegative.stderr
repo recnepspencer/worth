@@ -1,120 +1,126 @@
-error[E0277]: `Bank` does not declare `Ordered` as `Reduction`
-  --> tests/suite/ui/nonnegative.rs:28:16
+warning: unused imports: `WorthEntity` and `WorthIndex`
+ --> tests/suite/ui/nonnegative.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthIndex, WorthEntity};
+  |                                  ^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0277]: `Bank` does not declare `Ordered` as `worth_query_decl::lowering::Reduction`
+  --> tests/suite/ui/nonnegative.rs:29:16
    |
-28 |     pub struct Bank;
-   |                ^^^^ not declared as `Reduction` by this scope
+29 |     pub struct Bank;
+   |                ^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
    |
-   = note: list `Ordered` as `Reduction` directly or include its part
-help: the trait `ListedIn<Bank, Reduction>` is not implemented for `Ordered`
-      but trait `ListedIn<Bank, worth_query_decl::Index>` is implemented for it
-  --> tests/suite/ui/nonnegative.rs:27:1
+   = note: list `Ordered` as `worth_query_decl::lowering::Reduction` directly or include its part
+help: the trait `ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `Ordered`
+      but trait `ListedIn<Bank, worth_query_decl::lowering::Index>` is implemented for it
+  --> tests/suite/ui/nonnegative.rs:28:1
    |
-27 | / worth_program! {
-28 | |     pub struct Bank;
-29 | |     name: "bank",
-30 | |     entities: [Account, Allocation],
-31 | |     indexes: [Ordered],
-   | |_____________________^
-   = help: for that trait implementation, expected `worth_query_decl::Index`, found `Reduction`
-   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<Reduction, Ordered>`
-   = note: required for `Bank` to implement `Declares<Reduction, Ordered>`
-note: required by a bound in `<Bank as ProgramScope>::OWN::declared`
-  --> tests/suite/ui/nonnegative.rs:27:1
-   |
-27 | / worth_program! {
-28 | |     pub struct Bank;
-29 | |     name: "bank",
-30 | |     entities: [Account, Allocation],
+28 | / worth_program! {
+29 | |     pub struct Bank;
+30 | |     name: "bank",
 ...  |
-33 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-34 | | }
+35 | |     declare: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing"), Ordered, Account, Allocation],
+   | |________________________________________________________________________________________________________^
+   = help: for that trait implementation, expected `worth_query_decl::lowering::Index`, found `worth_query_decl::lowering::Reduction`
+   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, Ordered>`
+   = note: required for `Bank` to implement `Declares<worth_query_decl::lowering::Reduction, Ordered>`
+note: required by a bound in `ENTRIES::declared`
+  --> tests/suite/ui/nonnegative.rs:28:1
+   |
+28 | / worth_program! {
+29 | |     pub struct Bank;
+30 | |     name: "bank",
+...  |
+36 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+37 | | }
    | |_^ required by this bound in `declared`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: the trait bound `Ordered: WorthReduction` is not satisfied
-  --> tests/suite/ui/nonnegative.rs:32:25
+  --> tests/suite/ui/nonnegative.rs:35:27
    |
-32 |     rules: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing")],
-   |                         ^^^^^^^ unsatisfied trait bound
+35 |     declare: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing"), Ordered, Account, Allocation],
+   |                           ^^^^^^^ unsatisfied trait bound
    |
 help: the trait `WorthReduction` is not implemented for `Ordered`
-  --> tests/suite/ui/nonnegative.rs:25:1
+  --> tests/suite/ui/nonnegative.rs:26:1
    |
-25 | pub struct Ordered;
+26 | pub struct Ordered;
    | ^^^^^^^^^^^^^^^^^^
 help: the following other types implement trait `WorthReduction`
-  --> tests/suite/ui/nonnegative.rs:19:10
+  --> tests/suite/ui/nonnegative.rs:20:10
    |
-19 | #[derive(worth_query_decl::WorthReduction)]
+20 | #[derive(worth_query_decl::WorthReduction)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ByPocket`
 ...
-42 | #[derive(worth_query_decl::WorthReduction)]
+45 | #[derive(worth_query_decl::WorthReduction)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `ByPair`
 note: required by a bound in `RuleDecl::nonnegative`
   --> src/invariant/rule.rs
    |
-   |     pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self
-   |                                 ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
+   |     pub const fn nonnegative<I: crate::reduction::WorthReduction>(name: &'static str) -> Self
+   |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
    = note: this error originates in the derive macro `worth_query_decl::WorthReduction` (in Nightly builds, run with -Z macro-backtrace for more info)
 
-error[E0277]: `Bank` does not declare `ByPocket` as `Reduction`
-  --> tests/suite/ui/nonnegative.rs:28:16
+error[E0277]: `Bank` does not declare `ByPocket` as `worth_query_decl::lowering::Reduction`
+  --> tests/suite/ui/nonnegative.rs:29:16
    |
-28 |     pub struct Bank;
-   |                ^^^^ not declared as `Reduction` by this scope
+29 |     pub struct Bank;
+   |                ^^^^ not declared as `worth_query_decl::lowering::Reduction` by this scope
    |
-help: the trait `worth_query_decl::__macro::ListedIn<Bank, Reduction>` is not implemented for `ByPocket`
-  --> tests/suite/ui/nonnegative.rs:21:1
+help: the trait `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::lowering::Reduction>` is not implemented for `ByPocket`
+  --> tests/suite/ui/nonnegative.rs:22:1
    |
-21 | pub struct ByPocket;
+22 | pub struct ByPocket;
    | ^^^^^^^^^^^^^^^^^^^
-   = note: list `ByPocket` as `Reduction` directly or include its part
+   = note: list `ByPocket` as `worth_query_decl::lowering::Reduction` directly or include its part
 help: the following other types implement trait `worth_query_decl::__macro::ListedIn<P, K>`
-  --> tests/suite/ui/nonnegative.rs:27:1
+  --> tests/suite/ui/nonnegative.rs:28:1
    |
-27 | /// worth_program! {
-28 | |||     pub struct Bank;
-29 | |||     name: "bank",
-30 | |||     entities: [Account, Allocation],
-   | |||______________________^___________^ `Allocation` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Entity>`
-   | ||_______________________|
-   | |                        `Account` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Entity>`
-31 | |       indexes: [Ordered],
-   | |_______________________^ `Ordered` implements `worth_query_decl::__macro::ListedIn<Bank, worth_query_decl::Index>`
-   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<Reduction, ByPocket>`
-   = note: required for `Bank` to implement `Declares<Reduction, ByPocket>`
-note: required by a bound in `<Bank as ProgramScope>::OWN::declared`
-  --> tests/suite/ui/nonnegative.rs:27:1
+28 | /// worth_program! {
+29 | |||     pub struct Bank;
+30 | |||     name: "bank",
+...  |||
+35 | |||     declare: [nonnegative(Ordered, "bank.ordered_floor"), nonnegative(ByPocket, "bank.missing"), Ordered, Account, Allocation],
+   | |||________________________________________________________________________________________________________^________^___________^ `Allocation` implements `worth_query_decl::__macro::ListedIn<Bank, <Allocation as WorthDeclaration>::Kind>`
+   | |_|________________________________________________________________________________________________________|________|
+   |   |________________________________________________________________________________________________________|        `Account` implements `worth_query_decl::__macro::ListedIn<Bank, <Account as WorthDeclaration>::Kind>`
+   |                                                                                                            `Ordered` implements `worth_query_decl::__macro::ListedIn<Bank, <Ordered as WorthDeclaration>::Kind>`
+   = note: required for `Bank` to implement `worth_query_decl::program::listed::sealed::Holds<worth_query_decl::lowering::Reduction, ByPocket>`
+   = note: required for `Bank` to implement `Declares<worth_query_decl::lowering::Reduction, ByPocket>`
+note: required by a bound in `ENTRIES::declared`
+  --> tests/suite/ui/nonnegative.rs:28:1
    |
-27 | / worth_program! {
-28 | |     pub struct Bank;
-29 | |     name: "bank",
-30 | |     entities: [Account, Allocation],
+28 | / worth_program! {
+29 | |     pub struct Bank;
+30 | |     name: "bank",
 ...  |
-33 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-34 | | }
+36 | |     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+37 | | }
    | |_^ required by this bound in `declared`
    = note: this error originates in the macro `worth_program` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
-  --> tests/suite/ui/nonnegative.rs:46:81
+  --> tests/suite/ui/nonnegative.rs:49:101
    |
-46 | const _: worth_query_decl::RuleDecl = worth_query_decl::RuleDecl::nonnegative::<ByPair>("bank.pair_floor");
-   |                                                                                 ^^^^^^ type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
+49 | const _: worth_query_decl::lowering::RuleDecl = worth_query_decl::lowering::RuleDecl::nonnegative::<ByPair>("bank.pair_floor");
+   |                                                                                                     ^^^^^^ type mismatch resolving `<Pairs as WorthGroup>::Key == (i64,)`
    |
 note: expected this to be `(i64,)`
-  --> tests/suite/ui/nonnegative.rs:38:10
+  --> tests/suite/ui/nonnegative.rs:41:10
    |
-38 | #[derive(worth_query_decl::WorthGroup)]
+41 | #[derive(worth_query_decl::WorthGroup)]
    |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: expected tuple `(i64,)`
               found tuple `(i64, i64)`
 note: required by a bound in `RuleDecl::nonnegative`
   --> src/invariant/rule.rs
    |
-   |     pub const fn nonnegative<I: crate::WorthReduction>(name: &'static str) -> Self
+   |     pub const fn nonnegative<I: crate::reduction::WorthReduction>(name: &'static str) -> Self
    |                  ----------- required by a bound in this associated function
    |     where
-   |         I::Group: crate::WorthGroup<Key = (i64,)>,
-   |                                     ^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
+   |         I::Group: crate::group::WorthGroup<Key = (i64,)>,
+   |                                            ^^^^^^^^^^^^ required by this bound in `RuleDecl::nonnegative`
    = note: this error originates in the derive macro `worth_query_decl::WorthGroup` (in Nightly builds, run with -Z macro-backtrace for more info)

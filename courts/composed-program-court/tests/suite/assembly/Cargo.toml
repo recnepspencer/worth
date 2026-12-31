@@ -17,4 +17,6 @@ workspace = true
 [dependencies]
 worth-query-decl.workspace = true
 worth-query-host.workspace = true
+worth-query-open.workspace = true
+worth-query-ops.workspace = true
 cad-model = { path = "../model" }

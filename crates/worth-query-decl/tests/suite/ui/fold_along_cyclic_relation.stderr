@@ -1,8 +1,16 @@
+warning: unused imports: `WorthEntity` and `WorthFold`
+ --> tests/suite/ui/fold_along_cyclic_relation.rs:2:43
+  |
+2 | use worth_query_decl::lowering::{FoldLaw, WorthFold, WorthEntity};
+  |                                           ^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0080]: evaluation panicked: a fold requires an acyclic relation
-  --> tests/suite/ui/fold_along_cyclic_relation.rs:11:10
+  --> tests/suite/ui/fold_along_cyclic_relation.rs:12:10
    |
-11 | #[derive(WorthFold)]
-   |          ^^^^^^^^^ evaluation of `<Mass as worth_query_decl::WorthFold>::FOLD` failed inside this call
+12 | #[derive(WorthFold)]
+   |          ^^^^^^^^^ evaluation of `<Mass as worth_query_decl::lowering::WorthFold>::FOLD` failed inside this call
    |
 note: inside `FoldDecl::new::<Mass>`
   --> $RUST/core/src/panic.rs
@@ -15,9 +23,9 @@ note: inside `FoldDecl::new::<Mass>`
    |         ------------------------------------------------------- in this macro invocation
 
 note: erroneous constant encountered
-  --> tests/suite/ui/fold_along_cyclic_relation.rs:11:10
+  --> tests/suite/ui/fold_along_cyclic_relation.rs:12:10
    |
-11 | #[derive(WorthFold)]
+12 | #[derive(WorthFold)]
    |          ^^^^^^^^^
    |
    = note: this note originates in the derive macro `WorthFold` (in Nightly builds, run with -Z macro-backtrace for more info)

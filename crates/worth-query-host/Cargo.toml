@@ -11,6 +11,7 @@ publish = false
 test = false
 
 [dependencies]
+worth-query-runtime.workspace = true
 worth-query-settle.workspace = true
 worth-id.workspace = true
 worth-value.workspace = true
@@ -26,9 +27,3 @@ zeroize.workspace = true
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-pick-parts = { path = "tests/suite/compile_fences/pick-parts" }
-allocation-counter = "0.8"
-sha2.workspace = true
-trybuild.workspace = true

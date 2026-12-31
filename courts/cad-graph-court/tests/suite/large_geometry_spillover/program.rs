@@ -10,11 +10,12 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthEntity, WorthIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
+    WorthScalar,
 };
-use worth_query_host::{
-    Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
-    HomeId, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
+use worth_query_host::{Acted, Error, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_open::{
+    CursorKey, DirectoryMode, HomeBuilder, HomeConfig, ManualClock, Media, RamDisk, RamMedia,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
@@ -42,10 +43,14 @@ pub struct SweepFeature {
     pub revision: u32,
 }
 
+#[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthScalar)]
+#[worth(name = "cad.feature_name", max = 64)]
+pub struct FeatureName(BoundedString<64>);
+
 #[derive(Clone, Debug, PartialEq, WorthEntity)]
 #[worth(name = "cad.wrap_cut_feature")]
 pub struct WrapCutFeature {
-    pub name: BoundedString<64>,
+    pub name: FeatureName,
     pub slot_count: u32,
     pub revision: u32,
 }
@@ -84,7 +89,7 @@ pub struct PartSheet {
     pub sheet: InlineBytes<{ 16 << 10 }>,
 }
 
-#[derive(WorthManagedIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
@@ -128,13 +133,12 @@ worth_program! {
     pub struct Parts;
     name: "cad.parts",
     version: 1,
-    entities: [SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet],
-    indexes: [CutsByName],
-    queries: [Quotes],
-    actions: [Edit],
-    naming: [CutNames],
-    producers: [SweepSolver, WrapCutSolver],
-    abilities: [Operations],
+
+
+
+
+
+    declare: [CutsByName, SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet, Operations, SweepSolver, WrapCutSolver, Edit, CutNames, Quotes],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -187,12 +191,12 @@ pub fn solvers(builder: HomeBuilder<Parts>) -> HomeBuilder<Parts> {
 /// can derive the same parts with short shells.
 pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuilder<Parts> {
     builder
-        .produce::<SweepSolver>(move |reads, id| {
+        .bind_producer::<SweepSolver>(move |reads, id| {
             let lumens = reads.read_field(id, SweepFeature::LUMENS)?;
             let revision = reads.read_field(id, SweepFeature::REVISION)?;
             Ok(payload(sweep, seed(1, lumens, revision), lumens * 6))
         })
-        .produce::<WrapCutSolver>(move |reads, id| {
+        .bind_producer::<WrapCutSolver>(move |reads, id| {
             let slots = reads.read_field(id, WrapCutFeature::SLOT_COUNT)?;
             let revision = reads.read_field(id, WrapCutFeature::REVISION)?;
             let faces = slots * FACES_PER_SLOT;
@@ -206,11 +210,11 @@ pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xCB; 32]))
         .birth_key(crate::suite::paired_key())
-        .storage(worth_query_host::StoragePolicy {
+        .storage(worth_query_open::StoragePolicy {
             max_commit_bytes: 64 << 20,
             ..Default::default()
         })
-        .delivery(worth_query_host::DeliveryPolicy {
+        .delivery(worth_query_open::DeliveryPolicy {
             recent_steps: 1,
             ..Default::default()
         })
@@ -222,7 +226,7 @@ pub fn config() -> HomeConfig {
 
 /// The home on `media`, which must open.
 pub fn open(media: impl Media + 'static) -> Home<Parts> {
-    solvers(Home::<Parts>::builder(media, config()))
+    solvers(worth_query_open::HomeBuilder::<Parts>::new(media, config()))
         .open()
         .unwrap()
         .0
@@ -230,10 +234,14 @@ pub fn open(media: impl Media + 'static) -> Home<Parts> {
 
 /// The home in `dir`, created or reopened as `mode` says.
 pub fn directory(dir: &Path, mode: DirectoryMode) -> Home<Parts> {
-    solvers(Home::<Parts>::directory(dir, mode, config()))
-        .open()
-        .unwrap()
-        .0
+    solvers(worth_query_open::HomeBuilder::<Parts>::directory(
+        dir,
+        mode,
+        config(),
+    ))
+    .open()
+    .unwrap()
+    .0
 }
 
 /// The abilities an engineer holds on every row.
@@ -298,7 +306,7 @@ pub fn text<const N: usize>(value: &str) -> BoundedString<N> {
 /// A wrap cut named `name` of `slots` slots at revision 0.
 pub fn wrap_cut(name: &str, slots: u32) -> WrapCutFeature {
     WrapCutFeature {
-        name: text(name),
+        name: FeatureName::new(name).unwrap(),
         slot_count: slots,
         revision: 0,
     }

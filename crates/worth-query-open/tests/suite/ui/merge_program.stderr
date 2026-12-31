@@ -1,0 +1,21 @@
+error[E0308]: mismatched types
+ --> tests/suite/ui/merge_program.rs:6:27
+  |
+5 | fn cross<A: WorthProgram, B: WorthProgram>(a: &ConflictReview<A>, b: &mut ConflictReview<B>) {
+  |          -                - expected type parameter
+  |          |
+  |          found type parameter
+6 |     let _ = b.carry_merge(a);
+  |               ----------- ^ expected `&ConflictReview<B>`, found `&ConflictReview<A>`
+  |               |
+  |               arguments to this method are incorrect
+  |
+  = note: expected reference `&ConflictReview<B>`
+             found reference `&ConflictReview<A>`
+  = note: a type parameter was expected, but a different one was found; you might be missing a type parameter or trait bound
+  = note: for more information, visit https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
+note: method defined here
+ --> $WORKSPACE/crates/worth-query-ops/src/ext/review_ops.rs
+  |
+  |     fn carry_merge(&mut self, earlier: &Self) -> Result<Vec<Conflict>, Error>;
+  |        ^^^^^^^^^^^

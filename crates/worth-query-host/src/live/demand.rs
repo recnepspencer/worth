@@ -11,7 +11,8 @@ use worth_signal::{
 use worth_value::Timestamp;
 
 use super::{Frame, Pace};
-use crate::{home::Core, kernel::PollPlan, Error};
+use crate::{home::Core, Error};
+use worth_query_runtime::PollPlan;
 
 pub(super) struct Demand {
     pace: Pace,
@@ -63,7 +64,7 @@ impl Demand {
         };
         // The reactor takes wall instants. Translate the remaining duration
         // afresh even if wall time jumped while the socket was parked.
-        let now = core.config.engine.clock().monotonic().nanos() / 1000;
+        let now = core.engine_config().clock().monotonic().nanos() / 1000;
         if now >= wake.get() {
             return Some(Timestamp::MIN);
         }
@@ -121,7 +122,7 @@ impl Refresh {
             Some(time) => changed.pace(time),
             None => changed,
         })?;
-        let delivery = core.config.engine.delivery_policy();
+        let delivery = core.engine_config().delivery_policy();
         let policy = AsyncPolicy {
             retry: RetryPolicy {
                 limit: RetryLimit::WhileDemanded,
@@ -172,8 +173,7 @@ impl Refresh {
             if tick.get()
                 > (u64::MAX / 1_000).saturating_sub(
                     self.core
-                        .config
-                        .engine
+                        .engine_config()
                         .delivery_policy()
                         .live_retry_cap
                         .get(),
@@ -191,7 +191,7 @@ impl Refresh {
 
     fn now(&self) -> Result<Tick, Error> {
         Tick::from_nanos(u128::from(
-            self.core.config.engine.clock().monotonic().nanos(),
+            self.core.engine_config().clock().monotonic().nanos(),
         ))
         .ok_or_else(|| signal(worth_signal::Error::TimeOverflow))
     }

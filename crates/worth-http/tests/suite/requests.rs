@@ -31,7 +31,9 @@ fn refused_heads_consume_no_body_or_pipelined_bytes() -> Test {
         (AUTH, "Content-Length: 6", 401),
     ] {
         if auth == AUTH && status == 401 {
-            world.home.governance().deactivate_principal(world.clerk)?;
+            worth_query_ops::OpsHome::new(&world.home)
+                .governance()
+                .deactivate_principal(world.clerk)?;
         }
         let id = r.connect(None)?;
         let head = format!("POST /deposit HTTP/1.1\r\nHost: bank\r\n{auth}{fields}\r\n\r\n");
@@ -44,14 +46,23 @@ fn refused_heads_consume_no_body_or_pipelined_bytes() -> Test {
         assert_eq!(p.consumed, head.len());
         assert!(p.closed);
         assert!(out.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
-        assert_eq!(world.home.census()?.total(), 0);
+        assert_eq!(
+            worth_query_ops::OpsHome::new(&world.home).census()?.total(),
+            0
+        );
     }
     assert_eq!(
-        world.home.governance().find_principal(b"ghost")?.1,
+        worth_query_ops::OpsHome::new(&world.home)
+            .governance()
+            .find_principal(b"ghost")?
+            .1,
         PrincipalStatus::Unknown
     );
     assert_eq!(
-        world.home.governance().find_principal(b"clerk")?.1,
+        worth_query_ops::OpsHome::new(&world.home)
+            .governance()
+            .find_principal(b"clerk")?
+            .1,
         PrincipalStatus::Suspended
     );
     Ok(())
@@ -156,7 +167,10 @@ fn in_flight_retries_and_shutdown_never_fence_the_admitted_writer() -> Test {
         assert!(reply.contains("Connection: close") && reply.contains("\"result\":53"));
         Ok(())
     })?;
-    assert_eq!(world.home.census()?.total(), 0);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&world.home).census()?.total(),
+        0
+    );
     world.server.shutdown(Duration::ZERO)?;
     Ok(())
 }

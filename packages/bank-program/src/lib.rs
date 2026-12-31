@@ -1,10 +1,10 @@
 //! Shared application declarations for the two transport suites.
 #![forbid(unsafe_code)]
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEntity,
-    WorthQuery, WorthRelation,
+    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEffect,
+    WorthEntity, WorthQuery,
 };
-pub use worth_query_decl::{BoundedString, EntityRef};
+pub use worth_query_decl::{BoundedString, EntityRef, Label};
 #[derive(WorthEntity)]
 #[worth(name = "bank.customer", structural)]
 pub struct Customer {
@@ -53,6 +53,18 @@ pub struct Minimum {
     pub amount: i64,
 }
 
+#[derive(worth_query_decl::WorthBinaryValue, WorthEffect)]
+#[worth(name = "bank.alert_one", destination = 7, operation = 1)]
+pub struct AlertOne {
+    pub sequence: u64,
+}
+
+#[derive(worth_query_decl::WorthBinaryValue, WorthEffect)]
+#[worth(name = "bank.alert_two", destination = 7, operation = 2)]
+pub struct AlertTwo {
+    pub sequence: u64,
+}
+
 #[derive(WorthAction)]
 #[worth(name="bank.notify",writes(Account),effect=external)]
 pub struct Notify {}
@@ -60,7 +72,7 @@ pub struct Notify {}
 #[derive(WorthEntity)]
 #[worth(name = "bank.statement")]
 pub struct Statement {
-    pub detail: BoundedString<16384>,
+    pub detail: Label<16384>,
 }
 
 #[derive(WorthQuery)]
@@ -92,10 +104,13 @@ pub enum Operations {
 worth_program! {
     pub struct Bank;
     name: "bank",
-    entities: [Customer, Account, Statement, Attachment, Safe],
-    relations: [BackedBy],
-    actions: [Update,Notify,Print,Seal],
-    queries: [Board,Minimum,Statements],
-    abilities: [Operations],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(BackedBy::RELATION.kind()))
+    declare: [
+        Customer, Account, Statement, Attachment, Safe,
+        BackedBy,
+        Update, Notify, Print, Seal,
+        AlertOne, AlertTwo,
+        Board, Minimum, Statements,
+        Operations,
+    ],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<BackedBy>())
 }

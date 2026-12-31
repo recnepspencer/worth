@@ -83,6 +83,10 @@ jobs:
         # pairs for every rule, and one live plant per real rule. Each live
         # plant rescans only the files it changed.
         run: python3 -B tools/choke_audit/selftest.py
+      - name: Host boundary and 4-edge surface unit tests
+        run: |
+          python3 -B tools/v2_guard_boundaries_test.py
+          python3 -B tools/query_host_surface_test.py
       - name: Guard rules catch planted violations
         # One process per core, each running the guard in process over its
         # own scratch copy and rescanning only the files a plant changed.
@@ -124,6 +128,15 @@ jobs:
       - name: Clippy
         if: matrix.task == 'lint'
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: App clippy policy
+        if: matrix.task == 'lint'
+        run: |
+          conf_dir="$(mktemp -d)"
+          trap 'rm -rf "$conf_dir"' EXIT
+          cp tools/clippy-worth-app.toml "$conf_dir/clippy.toml"
+          CLIPPY_CONF_DIR="$conf_dir" cargo clippy --no-deps --lib \
+            -p bank-program -p fund-workbench -p worth-review-pkg -p worth-workshop \
+            -- -D clippy::disallowed-methods -D warnings
       - uses: actions/setup-node@v4
         if: matrix.task != 'lint'
         with:

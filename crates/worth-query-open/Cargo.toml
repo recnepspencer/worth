@@ -1,0 +1,36 @@
+[package]
+name = "worth-query-open"
+description = "Role 3 opening, binding, recovery and configuration facade over worth-query-runtime and worth-query-host."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+publish = false
+
+[lib]
+test = false
+
+[dependencies]
+worth-query-runtime.workspace = true
+worth-query-host.workspace = true
+worth-query-settle.workspace = true
+worth-query-decl.workspace = true
+worth-id.workspace = true
+worth-value.workspace = true
+worth-authz.workspace = true
+worth-exec.workspace = true
+worth-relational.workspace = true
+worth-home.workspace = true
+worth-store.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+worth-query-ops.workspace = true
+pick-parts = { path = "tests/suite/compile_fences/pick-parts" }
+allocation-counter = "0.8"
+sha2.workspace = true
+trybuild.workspace = true
+worth-signal.workspace = true
+worth-merge.workspace = true

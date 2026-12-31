@@ -1,0 +1,10 @@
+use worth_query_decl::EntityId;
+use worth_query_ops::MemoWriter;
+
+fn doors<P>(writer: &MemoWriter<P>, who: EntityId) {
+    let _ = writer.session(who);
+    let _ = writer.ref_transaction();
+    let _ = writer.branches();
+}
+
+fn main() {}

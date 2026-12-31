@@ -1,5 +1,13 @@
 error: name the field holding the owner: add `via = field`, a field of type `EntityRef<Account>`
-  --> tests/suite/ui/disclosed_with_missing_owner.rs:19:29
+  --> tests/suite/ui/disclosed_with_missing_owner.rs:20:29
    |
-19 | #[worth(name = "acme.memo", disclosed_with = Account)]
+20 | #[worth(name = "acme.memo", disclosed_with = Account)]
    |                             ^^^^^^^^^^^^^^
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/disclosed_with_missing_owner.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

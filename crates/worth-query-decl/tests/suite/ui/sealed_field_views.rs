@@ -1,4 +1,5 @@
 use worth_query_decl::{BoundedString, lowering::SecretEnvelope, SecretField, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 
 // A secret is sealed already: marking it sensitive would view it as
 // `Disclosed<T>` and lose its seal.

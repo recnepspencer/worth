@@ -1,7 +1,8 @@
 #[path = "pass/answer_reference.rs"]
 mod shop;
 use shop::Price;
-use worth_query_decl::{AnswerRef, WorthBinaryValue, WorthEntity};
+use worth_query_decl::{WorthBinaryValue, WorthEntity};
+use worth_query_decl::lowering::{AnswerRef, WorthEntity};
 
 #[derive(WorthBinaryValue)]
 #[worth(name = "shop.bundle")]

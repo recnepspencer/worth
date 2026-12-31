@@ -2,7 +2,8 @@
 use crate::home::Fenced;
 use crate::{Error, PinnedSnapshot, PreviewSnapshot};
 use std::sync::Arc;
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, WorthEntity};
+use worth_query_decl::EntityRef;
 use worth_relational::{BranchHead, Reader, HEAD_WIRE_BYTES};
 use worth_value::Timestamp;
 
@@ -36,24 +37,28 @@ impl ReviewedHead {
     /// Only keyed admission can decide whether movement matters.
     pub(crate) fn decode(
         bytes: &[u8],
-        key: &crate::CursorKey,
+        key: &worth_query_runtime::CursorKey,
         reader: Reader,
         current: BranchHead,
     ) -> Result<Self, Error> {
-        let (payload, tag) = bytes.split_last_chunk::<32>().ok_or(Error::ForeignView)?;
-        let (wire, binding) = payload.split_last_chunk::<32>().ok_or(Error::ForeignView)?;
+        let (payload, tag) = bytes
+            .split_last_chunk::<32>()
+            .ok_or(Error::foreign_view())?;
+        let (wire, binding) = payload
+            .split_last_chunk::<32>()
+            .ok_or(Error::foreign_view())?;
         if wire.len() != HEAD_WIRE_BYTES * 2 {
-            return Err(Error::ForeignView);
+            return Err(Error::foreign_view());
         }
-        let text = std::str::from_utf8(wire).map_err(|_| Error::ForeignView)?;
-        let position = BranchHead::from_wire(text.parse().map_err(|_| Error::ForeignView)?);
-        if !crate::kernel::admit_review(
+        let text = std::str::from_utf8(wire).map_err(|_| Error::foreign_view())?;
+        let position = BranchHead::from_wire(text.parse().map_err(|_| Error::foreign_view())?);
+        if !worth_query_runtime::admit_review(
             key.authenticates(REVIEW_DOMAIN, payload, tag),
             position.same_home(&current),
             *binding == reader_binding(reader, wire),
             position.branch() == current.branch(),
         ) {
-            return Err(Error::ForeignView);
+            return Err(Error::foreign_view());
         }
         Ok(Self { position, reader })
     }
@@ -97,10 +102,10 @@ impl<P> Shown<P> {
         &self.head
     }
     /// Save this durable review before submitting the write. After a
-    /// restart, recover it with [`crate::Session::decode_reviewed_head`]
+    /// restart, recover it with `OpsSessionExt::decode_reviewed_head`
     /// using the same home key, principal, purpose and branch.
     pub fn review_token(&self) -> Result<Vec<u8>, Error> {
-        let key = &self.pin.pinned()?.core.config.cursor_key;
+        let key = self.pin.pinned()?.core.cursor_key();
         let mut bytes = self.head.position.to_wire()?.to_string().into_bytes();
         let binding = reader_binding(self.head.reader, &bytes);
         bytes.extend_from_slice(&binding);

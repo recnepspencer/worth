@@ -16,15 +16,16 @@ use worth_jobs::{
     InboxDelivery, InboxKey, OutOfOrderPolicy, SealedSecret, StagingPolicy, WebhookAdmission,
     WebhookConfig, WebhookInbox, WebhookMount, WebhookReply, WorthWebhook, WorthWebhookIngress,
 };
-use worth_query_decl::WorthEffect;
+use worth_query_decl::lowering::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
     ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
-    BranchId, CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KmsScope,
-    LocalKmsProvider, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN,
+    BranchId, Draft, Grant, GrantTarget, Home, HomeId, KmsScope, SnapshotRead, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::HomeWorker;
 use worth_value::{MasterKey, SecretBinding};
 
 use super::super::coverage::Coverage;
@@ -102,7 +103,9 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(START)));
         let disk = RamDisk::new();
         let (home, _) =
-            Home::<Till>::open(RamMedia::new(&disk), config(HOME, &clock)).expect("a home");
+            worth_query_open::HomeBuilder::<Till>::new(RamMedia::new(&disk), config(HOME, &clock))
+                .open()
+                .expect("a home");
         let people = enroll(&home);
         let ingress = WorthWebhookIngress::open(home.clone()).expect("an ingress");
         let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([6; 32]));
@@ -170,7 +173,9 @@ impl World {
         drop((worker, mount, staged, ingress, home));
         disk.crash();
         let (home, _) =
-            Home::<Till>::open(RamMedia::new(&disk), config(HOME, &clock)).expect("a reopen");
+            worth_query_open::HomeBuilder::<Till>::new(RamMedia::new(&disk), config(HOME, &clock))
+                .open()
+                .expect("a reopen");
         let ingress = WorthWebhookIngress::open(home.clone()).expect("an ingress");
         let mount = mounted(&ingress, &kms, &scope, &people, generation);
         let ledger = ledger(&ingress, &kms, &scope, &people);
@@ -243,7 +248,7 @@ impl World {
 }
 
 fn serve(home: &Home<Till>, mount: &Mount, ledger: &LedgerMount) -> HomeWorker<'static, Till> {
-    let worker = ledger.serve(mount.serve(home.worker()));
+    let worker = ledger.serve(mount.serve(worth_query_ops::HomeWorkerBuilder::new(home)));
     worker.build().expect("a worker")
 }
 

@@ -3,8 +3,10 @@ The pin requires a field of the subject's entity, not a field of a
 related entity, even when both fields have the same value type.
 
 ```compile_fail,E0308
-use worth_query_decl::{Declares, Entity, EntityRef, WorthEntity};
-use worth_query_host::{CausalBudget, PinnedSnapshot};
+use worth_query_decl::lowering::{Declares, Entity};
+use worth_query_decl::{EntityRef, WorthEntity};
+use worth_query_host::PinnedSnapshot;
+use worth_query_ops::{CausalBudget, PinnedSnapshotOpsExt};
 #[derive(WorthEntity)]
 #[worth(name = "trace.row")]
 pub struct Row { pub x: i64 }

@@ -5,12 +5,12 @@
 
 use std::fmt::{self, Display};
 use std::time::Duration;
+use worth_query_ops::BreakGlassReason;
 
 use dst_court::Rng;
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{
-    Acted, BreakGlassReason, BreakGlassRequest, Error, GrantTarget, Run, SnapshotRead, MAIN,
-};
+use worth_query_host::{Acted, Error, GrantTarget, Run, SnapshotRead, MAIN};
+use worth_query_ops::BreakGlassRequest;
 
 use super::super::governed_home::{allow_until, Edit, Item, OPEN, SEALED};
 use super::world::World;
@@ -118,7 +118,9 @@ pub fn apply(world: &mut World, op: Op, step: usize) -> Result<Applied, Error> {
                 ttl: Duration::from_secs(secs),
                 reason: BreakGlassReason::new("pager: sealed item").expect("a reason"),
             };
-            let elevation = world.home().governance().activate_break_glass(&request)?;
+            let elevation = worth_query_ops::OpsHome::new(world.home())
+                .governance()
+                .activate_break_glass(&request)?;
             let until = elevation.grant.expires_at().expect("an elevation lapses");
             Applied::Until(until.unix_micros())
         }
@@ -194,7 +196,7 @@ fn delayed(world: &World, late: bool, step: usize) -> Result<Applied, Error> {
     }
     let landed = match written {
         Ok(_) => true,
-        Err(Error::Authz(_)) => false,
+        Err(ref e) if e.category() == worth_query_host::ErrorKind::Unauthorized => false,
         Err(other) => return Err(other),
     };
     Ok(Applied::Delayed {

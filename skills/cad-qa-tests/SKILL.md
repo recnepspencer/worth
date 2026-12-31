@@ -122,7 +122,7 @@ until it ships. Never simulate the missing guarantee in a fixture.
    dependency and verify the changed geometry and reuse of independent
    results. Reject process-local caches and read-path `Author` commits.
 2. **Incremental edits and branches.** Check the affected objects for
-   `diff_from`, `edit_delta` and `MergeReview::landed()`, including removals
+   `diff_from`, `edit_delta` and `ConflictReview::with_candidate`, including removals
    and unresolved conflicts. Reject whole-workspace `partition::<T>` rebuilds.
 3. **Derived updates.** Exercise derived producers in coarse `Stage::Dag`
    transactions. Verify dependent geometry updates together and refusal
@@ -131,15 +131,15 @@ until it ships. Never simulate the missing guarantee in a fixture.
 4. **Identity.** Check selections across `NamePlan` operations (`birth`,
    `split`, `merge`, `retire`). A replacement must never inherit a retired
    identity via first-free `{slug}-{n}` reuse. Reject `Debug` string keys.
-5. **Lookup and traversal.** Exercise managed indexes (`WorthManagedIndex`,
-   `WorthMultikeyIndex`, `SpatialBox<3>`) and `Walk` with unrelated objects
+5. **Lookup and traversal.** Exercise managed indexes (`WorthIndex` / inline
+   `#[worth(index(...))]`, `SpatialBox<3>`) and `Walk` with unrelated objects
    present. Check matches and work. Reject linear `partition::<T>` lookups
    and hardcoded `65536` scans.
 6. **Typed storage.** Reopen typed `#[derive(WorthBinaryValue)]` results
    on both sides of 16 KiB, including platform spillover above that size.
    Reject `StoredPayload`, `rmp_serde` and `serde_json` blobs in durable
    rows or producer outputs.
-7. **Authority and disclosure.** Exercise `WorthGate` and `WorthInvariant`
+7. **Authority and disclosure.** Exercise `#[gate]` and `#[invariant]`
    at the commit door, including a direct edit bypassing the UI. Check
    strict S8 disclosure at **external / supplier / cross-org boundaries
    and secret reveals** (not opaque twin-world hiding for trusted internal

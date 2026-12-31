@@ -1,0 +1,61 @@
+error[E0271]: type mismatch resolving `<EntityRef<Carton> as SubjectAddress>::Subject == Bin`
+ --> tests/suite/ui/check_of_another_subject.rs:9:37
+  |
+9 |     let _ = pin.check::<CheckCount>(carton);
+  |                 -----               ^^^^^^ expected `Bin`, found `Carton`
+  |                 |
+  |                 required by a bound introduced by this call
+  |
+note: required by a bound in `worth_query_host::SnapshotRead::check`
+ --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+  |
+  |     fn check<W: WorthCheck>(
+  |        ----- required by a bound in this associated function
+  |         &self,
+  |         subject: impl SubjectRef<P, Subject = W::Subject>,
+  |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+
+error[E0271]: type mismatch resolving `<&GroupRef<OtherLots> as SubjectAddress>::Subject == Lots`
+  --> tests/suite/ui/check_of_another_subject.rs:14:35
+   |
+14 |     let _ = pin.check::<CheckLot>(&worth_query_decl::lowering::GroupRef::<OtherLots>::new(bin, (7,)));
+   |                 -----             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Lots`, found `OtherLots`
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+note: required by a bound in `worth_query_host::SnapshotRead::check`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn check<W: WorthCheck>(
+   |        ----- required by a bound in this associated function
+   |         &self,
+   |         subject: impl SubjectRef<P, Subject = W::Subject>,
+   |                                     ^^^^^^^^^^^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+
+error[E0277]: the trait bound `checks::Weight: WorthCheck` is not satisfied
+  --> tests/suite/ui/check_of_another_subject.rs:19:25
+   |
+19 |     let _ = pin.check::<Weight>(bin);
+   |                 -----   ^^^^^^ unsatisfied trait bound
+   |                 |
+   |                 required by a bound introduced by this call
+   |
+help: the trait `WorthCheck` is not implemented for `checks::Weight`
+  --> tests/suite/ui/../compile_fences/checks.rs
+   |
+   | pub struct Weight;
+   | ^^^^^^^^^^^^^^^^^
+help: the following other types implement trait `WorthCheck`
+  --> tests/suite/ui/../compile_fences/checks.rs
+   |
+   | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ `checks::CheckCount`
+...
+   | #[derive(WorthProducer)]
+   |          ^^^^^^^^^^^^^ `checks::CheckLot`
+note: required by a bound in `worth_query_host::SnapshotRead::check`
+  --> $WORKSPACE/crates/worth-query-host/src/read/surface.rs
+   |
+   |     fn check<W: WorthCheck>(
+   |                 ^^^^^^^^^^ required by this bound in `SnapshotRead::check`
+   = note: this error originates in the derive macro `WorthProducer` (in Nightly builds, run with -Z macro-backtrace for more info)

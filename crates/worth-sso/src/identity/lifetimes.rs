@@ -1,7 +1,8 @@
 //! Issuance windows and provider key caching for one identity service.
 use crate::Error;
 use std::{num::NonZeroU32, time::Duration};
-use worth_query_host::{Backoff, FlightPolicy, RetryLimit, RetryPolicy, TickSpan};
+use worth_query_host::TickSpan;
+use worth_signal::{Backoff, FlightPolicy, RetryLimit, RetryPolicy};
 
 /// Shorter credential windows apply at issuance. Retention only determines
 /// how long an expired, unspent grant can still be recognized.

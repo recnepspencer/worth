@@ -92,22 +92,22 @@ fn relation(ident: &Ident, attrs: &mut Attrs) -> Result<TokenStream> {
         #identity
         impl ::worth_query_decl::__macro::__Emission for #ident {
             type Allowed = ::worth_query_decl::lowering::Openness<{::worth_query_decl::__macro::__unbound(
-                <#from as ::worth_query_decl::WorthRow>::FIELDS,
-                <#ident as ::worth_query_decl::WorthRow>::ROW_NAME
+                <#from as ::worth_query_decl::lowering::WorthRow>::FIELDS,
+                <#ident as ::worth_query_decl::lowering::WorthRow>::ROW_NAME
             )}>;
         }
-        impl ::worth_query_decl::WorthRelation for #ident {
+        impl ::worth_query_decl::lowering::WorthRelation for #ident {
             type From = #from;
             type To = #to;
             const RELATION: ::worth_query_decl::lowering::RelationDecl = ::worth_query_decl::lowering::RelationDecl::new(
-                <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
-                <Self as ::worth_query_decl::WorthRow>::VERSION,
-                <#from as ::worth_query_decl::WorthRow>::ROW_NAME,
-                <#to as ::worth_query_decl::WorthRow>::ROW_NAME,
+                <Self as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
+                <Self as ::worth_query_decl::lowering::WorthRow>::VERSION,
+                <#from as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
+                <#to as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
             )
             .typed::<Self>()
             .laws(&[#(#laws),*])
-            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
+            .fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS)
             #governance;
         }
     })

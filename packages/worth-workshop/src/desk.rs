@@ -8,19 +8,18 @@ use worth_jobs::{
     InstalledPlugin, JobAuthority, JobHost, JobId, JobOptions, PluginHost, VerifiedPluginManifest,
     WorthWebhookIngress,
 };
-use worth_query_decl::{Ability, BoundedString, EntityId, Principal, Rights};
-use worth_query_host::{
-    FreshAuthIssuer, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, Media, RefusalKind, Run,
-    Session, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, Label, Principal, Rights};
+use worth_query_host::{Grant, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
+use worth_query_open::{FreshAuthIssuer, HomeBuilder, HomeConfig, Media};
+use worth_query_ops::{OpsHome, OpsSessionExt};
 use worth_sso::{
     HybridSigningKey, Identity, KeyCustody, SsoConfig, SsoStepUpAuthenticator, SubjectId, WorthSso,
 };
 
-use crate::erp::{admit_ack, ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
+use crate::erp::{ErpSync, SyncPurchaseOrderToErp, SYNC_LEASE};
 use crate::program::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, AcceptPrice, DraftOrder,
-    PoLine, PurchaseOrder, RevisePrice, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
+    PoLine, PurchaseOrder, RevisePrice, Sku, SubmitOrder, Workshop, ERP_DRAFT, ERP_SUBMITTED,
     SHIPMENT_NONE,
 };
 use crate::Error;
@@ -96,7 +95,7 @@ impl PurchaseDesk {
         config: HomeConfig,
     ) -> Result<Home<Workshop>, Error> {
         let config = config.action_issuer::<AcceptPrice, _>(&self.issuer);
-        Ok(self.home.environment_fork(media, config)?.0)
+        Ok(OpsHome::new(&self.home).environment_fork(media, config)?.0)
     }
 
     pub fn home(&self) -> &Home<Workshop> {
@@ -189,7 +188,7 @@ impl PurchaseDesk {
         );
         self.home
             .govern(|tx| tx.grant(&if delegable { grant.delegable() } else { grant }))?;
-        let label = [&b"workshop.lines\0"[..], &who.to_le_bytes()].concat();
+        let label = format!("workshop.lines\0{who}").into_bytes();
         self.home.govern(|tx| {
             tx.grant(&Grant::allow(
                 worth_query_host::grant_named(&label),
@@ -205,7 +204,7 @@ impl PurchaseDesk {
     /// lander, which the price intakes' quorum demands. The protection is
     /// extended, never replaced: the price gate's policy stays governing.
     pub fn require_distinct_approver(&self) -> Result<(), Error> {
-        let g = self.home.governance();
+        let g = OpsHome::new(&self.home).governance();
         let protection = g.protection(MAIN)?.require_distinct_approver();
         Ok(g.protect(MAIN, protection)?)
     }
@@ -219,12 +218,12 @@ impl PurchaseDesk {
         plugin: &InstalledPlugin,
     ) -> Result<JobAuthority, Error> {
         let parent = worth_query_host::grant_named(&rows_label(buyer.principal()));
-        let label = [
-            &b"workshop.delegation\0"[..],
-            &buyer.principal().to_le_bytes(),
-            plugin.plugin_id().as_str().as_bytes(),
-        ]
-        .concat();
+        let label = format!(
+            "workshop.delegation\0{}\0{}",
+            buyer.principal(),
+            plugin.plugin_id().as_str()
+        )
+        .into_bytes();
         let grant = worth_query_host::grant_named(&label);
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
         let target = GrantTarget::Scope(order_scope());
@@ -247,12 +246,12 @@ impl PurchaseDesk {
                 PurchaseOrder {
                     number: order.number,
                     buyer: Principal::new(who),
-                    supplier: BoundedString::new(&order.supplier)?,
+                    supplier: Label::new(&order.supplier)?,
                     erp_status: ERP_DRAFT,
                     shipment: SHIPMENT_NONE,
                     shipment_seq: 0,
                     budget_cents: order.budget_cents,
-                    internal_note: BoundedString::new(&order.internal_note)?,
+                    internal_note: Label::new(&order.internal_note)?,
                 },
             )?;
             d.in_scope(line_scope());
@@ -263,7 +262,7 @@ impl PurchaseDesk {
                         po,
                         number: order.number,
                         line,
-                        sku: BoundedString::new(&new.sku)?,
+                        sku: Sku::new(&new.sku)?,
                         quantity: new.quantity,
                         unit_price_cents: new.unit_price_cents,
                         approved_unit_price_cents: new.unit_price_cents,
@@ -329,15 +328,13 @@ impl PurchaseDesk {
     }
 }
 
-/// The desk's home on `media` under `config`, not yet open, with the check
-/// every acknowledgement of a sync must pass.
+/// The desk's home on `media` under `config`, not yet open; `ErpHandoff` and
+/// `AdmitAck` auto-install on `Home::open()`.
 pub fn workshop_home(media: impl Media + 'static, config: HomeConfig) -> HomeBuilder<Workshop> {
-    Home::builder(media, config)
-        .recipe::<crate::erp::ErpHandoff>(crate::erp::ErpHandoff::evaluate)
-        .admit_answer::<ErpSync>(|asked, ack, _, _| admit_ack(asked, ack))
+    HomeBuilder::new(media, config)
 }
 
 /// The label of `who`'s grant on the orders' rows.
 fn rows_label(who: EntityId) -> Vec<u8> {
-    [&b"workshop.orders\0"[..], &who.to_le_bytes()].concat()
+    format!("workshop.orders\0{who}").into_bytes()
 }

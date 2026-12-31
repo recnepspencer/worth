@@ -10,7 +10,8 @@
 use worth_authz::{PageCursor, RowOrder};
 use worth_id::{Derivation, Domain};
 
-use crate::{CursorKey, CursorRefusal, Error};
+use crate::{CursorRefusal, Error};
+use worth_query_runtime::CursorKey;
 
 /// Names the order positions are taken in. Version 2 also placed a row by
 /// its disclosure scope, so its positions name no place in this order: one
@@ -68,7 +69,9 @@ pub(super) fn verify(
     order: &RowOrder,
     cursor: &Cursor,
 ) -> Result<PageCursor, Error> {
-    let refuse = |refusal| Error::Cursor(refusal);
+    let refuse = |refusal| {
+        worth_query_runtime::error_from_inner(worth_query_runtime::ErrorInner::Cursor(refusal))
+    };
     let bytes = &cursor.0;
     let framed = (bytes.len() > 1 + 32 + TAG)
         .then(|| bytes.split_last_chunk::<TAG>())

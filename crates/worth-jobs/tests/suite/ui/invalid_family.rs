@@ -3,6 +3,7 @@ mod valid;
 
 use valid::{Answer, Artifact};
 use worth_query_decl::{BlobField, EntityRef, WorthEntity};
+use worth_query_decl::lowering::{WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "ui.bad_target", part_of = Artifact, key(n))]

@@ -9,7 +9,8 @@ use std::time::Duration;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ClientConfig, ClientConnection, NamedGroup, RootCertStore, StreamOwned};
 use worth_http::{TlsConfig, WorthHttpServer, WorthProgram};
-use worth_query_decl::{decode_admitted, DecodeBudget, WorthBinaryValue};
+use worth_query_decl::WorthBinaryValue;
+use worth_query_ops::{decode_admitted, DecodeBudget};
 
 use super::desk_world::Test;
 

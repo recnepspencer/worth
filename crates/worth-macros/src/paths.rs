@@ -31,7 +31,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let linked = access.linked_fields(&mut attrs)?;
     for index in &probes {
-        access.push(quote!(#index,5),quote!(::worth_query_decl::Read::Probes(&<#index as ::worth_query_decl::WorthIndex>::INDEX)));
+        access.push(quote!(#index,5),quote!(::worth_query_decl::lowering::Read::Probes(&<#index as ::worth_query_decl::lowering::WorthIndex>::INDEX)));
     }
     let grants = access.emit(ident)?;
     attrs.finish(
@@ -43,13 +43,13 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             const NAME: &'static str = #name;
             type Refusal = #refusal;
         }
-        impl ::worth_query_decl::WorthPathProducer for #ident {
+        impl ::worth_query_decl::lowering::WorthPathProducer for #ident {
             const PATHS: ::worth_query_decl::lowering::PathDecl = ::worth_query_decl::lowering::PathDecl::new::<Self,#inward,_>(#start,#depth)
                 .with_version(#version).reads(&[#(#reads.id()),*])
-                .probes(&[#(<#probes as ::worth_query_decl::WorthIndex>::INDEX),*]).labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);
+                .probes(&[#(<#probes as ::worth_query_decl::lowering::WorthIndex>::INDEX),*]).labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);
             type Root = #root;
-            type Step = <#inward as ::worth_query_decl::WorthRelation>::From;
-            type Container = <#inward as ::worth_query_decl::WorthRelation>::To;
+            type Step = <#inward as ::worth_query_decl::lowering::WorthRelation>::From;
+            type Container = <#inward as ::worth_query_decl::lowering::WorthRelation>::To;
             type Steps = #steps;
             type Row = #row;
         }

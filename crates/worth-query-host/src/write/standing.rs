@@ -9,31 +9,12 @@ use super::Draft;
 use crate::Error;
 
 impl<P, A> Draft<'_, P, A> {
-    /// Refuses unless `principal` is active as committed when the attempt
-    /// began ([`worth_authz::Error::PrincipalInactive`]).
     #[inline]
-    pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
-        self.inner.require_principal_active(principal)
-    }
-
-    /// The principal `key` names, refused unless it is active.
-    #[inline]
-    pub fn require_principal_key_active(&mut self, key: &[u8]) -> Result<EntityId, Error> {
-        self.inner.require_principal_key_active(key)
-    }
-
-    /// Refuses unless grant `grant` on `target`, held by `subject`, stands
-    /// now for `purpose`, and again if it lapses before the commit seals.
-    #[inline]
-    pub fn require_grant_stands(
+    pub(crate) fn require_principal_key_active_inner(
         &mut self,
-        subject: EntityId,
-        target: GrantTarget,
-        grant: EntityId,
-        purpose: Option<PurposeId>,
-    ) -> Result<(), Error> {
-        self.inner
-            .require_grant_stands(subject, target, grant, purpose)
+        key: &[u8],
+    ) -> Result<EntityId, Error> {
+        self.inner.require_principal_key_active(key)
     }
 
     /// The authenticated principal on whose authority this attempt runs.
@@ -47,38 +28,45 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// Require every attachment so far to come from this principal's
     /// supplied tickets, releasing unused finished uploads on publication.
     #[inline]
-    pub fn settle_uploads(&mut self, tickets: &[crate::StagedBlobId]) -> Result<(), Error> {
+    pub(crate) fn settle_uploads_inner(
+        &mut self,
+        tickets: &[crate::StagedBlobId],
+    ) -> Result<(), Error> {
         self.inner.settle_uploads(tickets)
     }
 
     /// The purpose this attempt acts for, if any.
-    pub fn purpose(&self) -> Option<PurposeId> {
+    pub(crate) fn purpose_inner(&self) -> Option<PurposeId> {
         self.inner.view.audience().purpose()
     }
 
     /// Judge the question asked by answer row `row` inside this attempt,
     /// retaining its origin for retry and its audience for the final
     /// publication fence.
-    pub fn require_effect_question(
+    pub(crate) fn require_effect_question_inner(
         &mut self,
-        question: crate::EffectQuestion,
+        question: worth_relational::EffectQuestion,
         row: EntityId,
     ) -> Result<(), Error> {
-        let fence = self.inner.core.effect_fence(self.inner.tx, question, row)?;
+        let fence = super::answer::effect_fence(self.inner.core, self.inner.tx, question, row)?;
         self.inner.tx.require_effect_fence(fence);
         Ok(())
     }
 
     /// Branch and zero-based position of the next dispatch in this commit.
     #[inline]
-    pub fn effect_origin(&self) -> (BranchId, u64) {
+    pub(crate) fn effect_origin_inner(&self) -> (BranchId, u64) {
         self.inner.effect_origin()
     }
 
     /// Refuses a dispatch after its issuing line was rewound or lost.
     /// Returns the claim generation tracked through this commit.
     #[inline]
-    pub fn require_current_effect(&mut self, effect: u64, origin: BranchId) -> Result<u64, Error> {
+    pub(crate) fn require_current_effect_inner(
+        &mut self,
+        effect: u64,
+        origin: BranchId,
+    ) -> Result<u64, Error> {
         self.inner.require_current_effect(effect, origin)
     }
 }

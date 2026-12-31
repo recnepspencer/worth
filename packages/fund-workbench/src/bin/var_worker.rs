@@ -11,8 +11,8 @@ use worth_jobs::{
     JobBlob, JobCompletion, JobCompletionReceipt, JobDownload, JobHeartbeat, Parts, COMPLETE_PATH,
     DOWNLOAD_PATH, HEARTBEAT_PATH, UPLOAD_PATH,
 };
-use worth_query_decl::{decode_admitted, encode_column, DecodeBudget};
 use worth_query_host::RawBytes;
+use worth_query_ops::{decode_admitted, encode_column, DecodeBudget};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn std::error::Error>>;
 const TIMEOUT: Duration = Duration::from_secs(15);

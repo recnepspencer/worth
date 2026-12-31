@@ -8,14 +8,14 @@ use std::{sync::Arc, time::Duration};
 use worth_net::{
     ConnectionId, Error, ReportStatus, WorthFrame, WorthNetClient, WorthNetDaemon, WorthNetServer,
 };
+use worth_query_decl::lowering::WorthObservedChannel;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthEntity, WorthObservedChannel, WorthRelation,
+    Timestamp, WorthAction, WorthEntity, WorthObservedChannel,
 };
-use worth_query_host::{
-    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
-    RamMedia, Run, MAIN,
-};
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, Run, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
+use worth_query_ops::{ObservedValue, OpsDraftAdvancedExt, OpsSessionExt};
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(
@@ -51,8 +51,10 @@ struct Place {}
 
 worth_program! {
     struct Cell;
-    name: "cell", entities: [Worker], relations: [Link], actions: [Place], observed: [Health, Load],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through(Link::RELATION.kind())),
+    name: "cell",
+
+    declare: [Health, Load, Worker, Place, Link],
+    authorization: BranchAuthorization::all_from(RebacPolicy::new().inherit_through::<Link>()),
 }
 
 type Server = WorthNetServer<Cell>;
@@ -79,7 +81,9 @@ impl World {
             clock.clone(),
             CursorKey::new([3; 32]),
         );
-        let (home, _) = Home::<Cell>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (home, _) =
+            worth_query_open::HomeBuilder::<Cell>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         let worker = home.govern(|tx| tx.set_principal(b"worker", true))?.0;
         let planner = home.govern(|tx| tx.set_principal(b"planner", true))?.0;
         let enter = GrantTarget::Branch(MAIN);

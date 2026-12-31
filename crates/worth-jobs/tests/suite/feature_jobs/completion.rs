@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_ops::OpsSessionExt;
 
 #[test]
 fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() -> Test {
@@ -28,8 +29,10 @@ fn a_feature_carries_a_staged_result_to_main_protected_since_before_enqueue() ->
     assert_eq!(ana.durable_branch_head()?, before);
     assert!(s.pages_on(MAIN)?.is_empty());
     let rev = s.session(s.rev)?;
-    let review = rev.branches().review(branch)?;
-    let approval = rev.branches().approve(review.proposal())?;
+    let review = rev
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(branch))?;
+    let approval = rev.branches().approve(review.proposal()?)?;
     lead.branches()
         .merge_branch(branch, Some(approval.digest()), Some(&approval))?;
     assert_eq!(s.pages_on(MAIN)?, [12]);
@@ -78,8 +81,14 @@ where
         _ => return Err("unexpected result branch".into()),
     };
     let storage = &s.w.home;
-    storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
-    assert_eq!(storage.scrub_step(8)?.chunks_checked, 2);
+    worth_query_ops::OpsHome::new(storage)
+        .reclaim_within_budget(worth_query_ops::ReclaimLimits::UNBOUNDED)?;
+    assert_eq!(
+        worth_query_ops::OpsHome::new(storage)
+            .scrub_step(8)?
+            .chunks_checked,
+        2
+    );
     let reader = s.session(s.w.people.reader)?;
     reader.branches().switch(branch)?;
     let [field] = solved(&reader)?[..] else {
@@ -111,15 +120,15 @@ fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> T
         )
     };
     let (first, job) = ask()?;
-    ana.undo(&ana.branch_head()?)?;
+    ana.history().undo(&ana.branch_head()?)?;
     assert!(ana.pin()?.standing(first)?.is_none());
-    ana.redo(&ana.branch_head()?)?;
+    ana.history().redo(&ana.branch_head()?)?;
     assert!(matches!(
         ana.pin()?.standing(first)?,
         Some(worth_query_host::Standing::Open)
     ));
     assert_eq!(s.status(job)?, JobStatus::Pending);
-    ana.undo(&ana.branch_head()?)?;
+    ana.history().undo(&ana.branch_head()?)?;
     let (next, replacement) = ask()?;
     assert_ne!(first, next);
     assert_ne!(job, replacement);
@@ -168,14 +177,17 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
             worth_query_host::ApprovalOutcome::Counted
         );
         drop((ana, worker));
-        s.w.home.checkpoint()?;
+        worth_query_ops::OpsHome::new(&s.w.home).checkpoint()?;
         let s = s.reopen()?;
         let ana = s.session(s.w.people.ana)?;
         let _other = quoted(&ana, Quote::of(2))?;
         let fresh = ana.plan_action(quote, Print { rendering })?;
         assert_eq!(plan.digest(), fresh.digest());
-        let readiness = ana.approval_readiness(fresh.proposal())?;
-        let [(_, progress)] = readiness.approvals.as_slice() else {
+        let readiness = ana.branches().approval_readiness(fresh.proposal())?;
+        let [(_, progress)] = worth_query_ops::OpsReadinessExt::details(&readiness)
+            .approvals
+            .as_slice()
+        else {
             return Err("one print approval rule".into());
         };
         assert!(progress.met(), "{progress:?}");

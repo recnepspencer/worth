@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/neighbor_read_as_another_entity.rs:2:70
+  |
+2 | use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant, WorthEntity};
+  |                                                                      ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/neighbor_read_as_another_entity.rs:34:31
+  --> tests/suite/ui/neighbor_read_as_another_entity.rs:36:31
    |
-34 |                 milestone.get(Task::DONE)?;
+36 |                 milestone.get(Task::DONE)?;
    |                           --- ^^^^^^^^^^ expected `FieldRef<Milestone, _, _>`, found `FieldRef<Task, bool, 0>`
    |                           |
    |                           arguments to this method are incorrect

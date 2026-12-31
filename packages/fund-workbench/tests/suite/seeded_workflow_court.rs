@@ -11,8 +11,11 @@ use super::{
 use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
-use worth_query_decl::{CheckVerdict, GroupRef, Label, NameStanding, Reduced, Timestamp};
-use worth_query_host::{Error, LandingOutcome, MemoBudget, Run, SnapshotRead, Standing};
+use worth_query_decl::{Label, NameStanding, Timestamp};
+use worth_query_host::Reduced;
+use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
+use worth_query_open::MemoBudget;
+use worth_query_ops::{CheckVerdict, OpsReadinessExt};
 
 struct Ledger {
     trades: BTreeMap<u64, i64>,
@@ -35,7 +38,7 @@ impl Ledger {
         let net = self.net();
         let pin = s.pin()?;
         let mut actual = BTreeMap::new();
-        for row in pin.query_all(Positions)? {
+        for row in pin.query_with(Positions, QueryOptions::All)?.into_rows() {
             let lot = pin.row(row.id()?)?;
             if lot.desk == m.desk {
                 assert!(actual.insert(lot.number, lot.value_cents).is_none());
@@ -52,8 +55,7 @@ impl Ledger {
             }),
             "step {step}"
         );
-        let Reduced::Complete(nav) = pin.reduction::<DeskNav>(&GroupRef::new(m.desk, (m.desk,)))?
-        else {
+        let Reduced::Complete(nav) = pin.reduction::<DeskNav>(m.desk)? else {
             return Err("missing NAV".into());
         };
         assert_eq!(
@@ -249,31 +251,33 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Swap => {
                     ledger.pay = -i64::try_from(seed.draw() % 2000)?;
                     ledger.receive = i64::try_from(seed.draw() % 2000)?;
-                    s.act(Run::fresh(legs.id(), fund_workbench::Swap {}), |d, _| {
+                    s.act(Run::fresh(legs.id(), fund_workbench::Swap), |d, _| {
                         d.set(legs, FxSwap::PAY_CENTS, ledger.pay)?;
                         d.set(legs, FxSwap::RECEIVE_CENTS, ledger.receive)
                     })?
                     .executed()?;
                 }
                 Edit => {
-                    stage_trade(&s, current()?, -12_000)?.adopt()?;
+                    stage_trade(&s, current()?, -12_000)?.adopt(None)?;
                     ledger.trades.insert(ticket, -12_000);
                 }
                 Undo => {
-                    s.undo(&s.branch_head()?)?;
+                    s.history().undo(&s.branch_head()?)?;
                     ledger.trades.insert(ticket, amount);
                 }
                 Fork => {
                     let fork = s.branches().create(&format!("scenario-{month}"))?;
                     let draft = h.session(trader)?;
                     draft.branches().switch(fork)?;
-                    stage_trade(&draft, current()?, -amount)?.adopt()?;
+                    stage_trade(&draft, current()?, -amount)?.adopt(None)?;
                     branch = Some(fork);
                 }
                 Land => {
-                    let review = s.branches().review(branch.ok_or("no branch")?)?;
+                    let review = s
+                        .branches()
+                        .review(ReviewTarget::Merge(branch.ok_or("no branch")?))?;
                     assert!(matches!(
-                        s.branches().land(review, None)?,
+                        review.commit(None, None)?,
                         LandingOutcome::Landed { .. }
                     ));
                     ledger.trades.insert(ticket, -amount);
@@ -288,7 +292,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Refresh => {
                     let deadline =
                         Timestamp::from_unix_micros(h.clock()?.unix_micros() + 8_000_000);
-                    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+                    s.act(Run::fresh(q.id(), Allocate), |d, _| {
                         d.set(q, DealerQuote::EXPIRES_AT, deadline)
                     })?
                     .executed()?;
@@ -305,23 +309,23 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 Race => {
                     let (row, frame) = pending.take().ok_or("no attempt")?;
                     stale_completion(custody.as_ref().ok_or("no service")?, frame, || {
-                        stage_trade(&s, current()?, amount + 1)?.adopt()?;
+                        stage_trade(&s, current()?, amount + 1)?.adopt(None)?;
                         Ok(())
                     })?;
                     ledger.trades.insert(ticket, amount + 1);
                     assert!(matches!(
                         s.pin()?.standing(row)?,
-                        Some(Standing::Retired(_))
+                        Some(Standing::Retired { .. })
                     ));
                 }
                 Complete => {
                     let (row, frame) = pending.take().ok_or("no attempt")?;
                     custody.as_ref().ok_or("no service")?.complete(frame)?;
                     let p = s.pin()?;
-                    let Some(Standing::Current(answer)) = p.standing(row)? else {
+                    let Some(Standing::Current { value: answer, .. }) = p.standing(row)? else {
                         return Err("no worker answer".into());
                     };
-                    let losses = reference_losses(ledger.net(), 1000, answer.value())?;
+                    let losses = reference_losses(ledger.net(), 1000, &answer)?;
                     for (bucket, group) in losses.as_chunks::<100>().0.iter().enumerate() {
                         let bucket = u32::try_from(bucket)?;
                         let part = p.part::<VarScenarioSliceRow>(row, (10, bucket))?;
@@ -329,7 +333,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                             (part.horizon_days, part.quantile_bucket, part.path_count),
                             (10, bucket, 100)
                         );
-                        assert_eq!(part.question, answer.value().question);
+                        assert_eq!(part.question, answer.question);
                         assert_eq!(
                             real(part.min_loss_cents)?,
                             *group.first().ok_or("empty bucket")?
@@ -356,7 +360,7 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     )?;
                     let signoff = reviewed(&h.session(officer)?, id, ledger.net(), month)?;
                     period = Some(id);
-                    plan = Some(s.plan_action(id.id(), CloseAccountingPeriod { signoff })?);
+                    plan = Some(s.plan_action(id, CloseAccountingPeriod { signoff })?);
                 }
                 VoteA | VoteB => {
                     let proposal = plan.as_ref().ok_or("no case")?.proposal();
@@ -364,7 +368,8 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                     h.session(if a { first } else { second })?
                         .branches()
                         .approve(proposal)?;
-                    let progress = s.approval_readiness(proposal)?;
+                    let readiness = s.branches().approval_readiness(proposal)?;
+                    let progress = readiness.details();
                     let [(_, votes)] = progress.approvals.as_slice() else {
                         return Err("missing votes".into());
                     };
@@ -377,12 +382,12 @@ fn two_hundred_interleaved_operations_agree_with_fresh_ledgers() -> Result {
                 FrozenEdit => {
                     let id = period.ok_or("missing period")?;
                     assert!(matches!(
-                        s.act(Run::fresh(id.id(), RenamePeriod {}), |d, _| d.set(
+                        s.act(Run::fresh(id.id(), RenamePeriod), |d, _| d.set(
                             id,
                             AccountingPeriod::NAME,
                             Label::new("new")?
                         )),
-                        Err(Error::Frozen { .. })
+                        Err(ref err) if err.code() == "REL_FROZEN"
                     ));
                 }
                 Evict => evict(&h, &s, model, current()?)?,

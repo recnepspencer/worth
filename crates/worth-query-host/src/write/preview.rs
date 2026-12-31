@@ -12,7 +12,7 @@ use std::sync::Arc;
 use worth_authz::FreshAuthProof;
 use worth_home::CommitPreview;
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::WorthAction;
+use worth_query_decl::lowering::WorthAction;
 use worth_relational::{ReadView, Reader};
 use worth_value::Timestamp;
 
@@ -66,7 +66,7 @@ impl<P, W, R> PreparedPreview<P, W, R> {
         match self {
             Self::Settled(inspected, staged) => Ok((inspected, staged)),
             // A key never answers with an execution.
-            Self::Answered(acted) => acted.executed().and(Err(Error::ReleaseUnavailable)),
+            Self::Answered(acted) => acted.executed().and(Err(Error::release_unavailable())),
         }
     }
 }
@@ -211,5 +211,5 @@ pub(crate) fn prepare_preview<P, A: WorthAction, W, R>(
 /// `run` for the single call a staged attempt makes of it.
 fn once<F>(run: F) -> impl FnMut() -> Result<F, Error> {
     let mut run = Some(run);
-    move || run.take().ok_or(Error::ReleaseUnavailable)
+    move || run.take().ok_or(Error::release_unavailable())
 }

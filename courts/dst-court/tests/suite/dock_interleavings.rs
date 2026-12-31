@@ -11,10 +11,8 @@ use std::sync::{
 };
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{Ability, Timestamp};
-use worth_query_host::{
-    Acted, Clock, CursorKey, Error, GrantTarget, HomeConfig, ManualClock, RamDisk, Run, Session,
-    MAIN,
-};
+use worth_query_host::{Acted, GrantTarget, Run, Session, MAIN};
+use worth_query_open::{Clock, CursorKey, HomeConfig, ManualClock, RamDisk};
 
 type Race = (usize, Box<dyn FnOnce() + Send>);
 
@@ -120,20 +118,28 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
                 clock.arm(2, move || {
                     other.branches().delete(&name).expect("delete sibling");
                 });
-                let revision = home.inspection_revision(&viewer).expect("catalog");
+                let revision = worth_query_ops::OpsHome::new(&home)
+                    .inspection_revision(&viewer)
+                    .expect("catalog");
                 assert_eq!(revision.catalog, expected);
                 dock.invalidate();
                 let before = wakes.load(SeqCst);
                 let result = dock.refresh(&viewer);
                 assert!(clock.race.lock().expect("race").is_none());
                 assert!(
-                    matches!(&result, Err(worth_devtools::Error::Host(e)) if matches!(**e, Error::SnapshotStale { .. })),
+                    matches!(&result, Err(worth_devtools::Error::Host(e)) if matches!(**e, ref e if e.code() == "HOST_SNAPSHOT_STALE")),
                     "{result:?}"
                 );
                 assert!(dock.model().view.is_none() && dock.model().health.is_none());
-                assert_eq!(home.census().expect("attached").live_subscriptions, 1);
+                assert_eq!(
+                    worth_query_ops::OpsHome::new(&home)
+                        .census()
+                        .expect("attached")
+                        .live_subscriptions,
+                    1
+                );
                 assert!(wakes.load(SeqCst) > before, "stale refresh scheduled retry");
-                assert!(home
+                assert!(worth_query_ops::OpsHome::new(&home)
                     .inspection_revision(&viewer)
                     .expect("visible")
                     .catalog
@@ -158,10 +164,16 @@ fn dock_interleavings_rearm_on_sibling_loss_and_detach_on_revocation() {
                 .expect("revoke viewer");
             let refusal = dock.refresh(&viewer);
             assert!(
-                matches!(refusal, Err(worth_devtools::Error::Host(e)) if matches!(*e, Error::Authz(_)))
+                matches!(refusal, Err(worth_devtools::Error::Host(e)) if matches!(*e, ref e if e.category() == worth_query_host::ErrorKind::Unauthorized))
             );
             assert!(dock.model().view.is_none() && dock.model().health.is_none());
-            assert_eq!(home.census().expect("detached").live_subscriptions, 0);
+            assert_eq!(
+                worth_query_ops::OpsHome::new(&home)
+                    .census()
+                    .expect("detached")
+                    .live_subscriptions,
+                0
+            );
             let before = wakes.load(SeqCst);
             enter();
             publish(&writer, 100);
@@ -197,11 +209,15 @@ fn a_sibling_storm_never_refuses_the_viewers_own_branch() {
             }
         });
         while !storm.is_finished() {
-            let seen = home.inspection_revision(&viewer).expect("own branch");
+            let seen = worth_query_ops::OpsHome::new(&home)
+                .inspection_revision(&viewer)
+                .expect("own branch");
             assert!(seen.catalog.len() <= 1, "one sibling lives at a time");
         }
         storm.join().expect("storm");
     });
-    let last = home.inspection_revision(&viewer).expect("calm");
+    let last = worth_query_ops::OpsHome::new(&home)
+        .inspection_revision(&viewer)
+        .expect("calm");
     assert!(last.catalog.is_empty());
 }

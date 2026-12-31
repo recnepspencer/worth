@@ -5,11 +5,14 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_id::TableId;
+use worth_query_decl::lowering::{
+    Endpoint, Slot, Target, WorthEntity, WorthKey, WorthNameDiscriminator, WorthNameRole,
+    WorthNamingScheme, WorthProducer,
+};
 use worth_query_decl::{
     __macro::PendingRow, __macro::PendingValue, lowering::Emits, lowering::EmittedEntity,
     lowering::NamingSchemeDecl, lowering::OwnerKeyed, lowering::SplitsWith, lowering::Targets,
-    lowering::UnboundRelation, Endpoint, Slot, Target, WorthEntity, WorthKey,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
+    lowering::UnboundRelation,
 };
 use worth_relational::{DerivedReads, EmittedEndpoint, ProducerDefect};
 use worth_value::RawBytes;
@@ -147,7 +150,7 @@ fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<RawBytes>
 }
 
 struct Image {
-    entity: &'static worth_query_decl::EntityDecl,
+    entity: &'static worth_query_decl::lowering::EntityDecl,
     slots: Vec<Option<PendingValue>>,
 }
 

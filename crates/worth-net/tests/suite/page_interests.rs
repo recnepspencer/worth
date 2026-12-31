@@ -76,12 +76,25 @@ fn streams_of_one_reader_wake_apart_yet_all_end_with_its_authority() -> Test {
         let (id, c, _) = handshake(&mut s, c)?;
         streams.push((id, c));
     }
-    assert_eq!(w.home.census()?.live_subscriptions, 1, "one shared watch");
-    w.home.governance().deactivate_principal(w.reader)?;
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        1,
+        "one shared watch"
+    );
+    worth_query_ops::OpsHome::new(&w.home)
+        .governance()
+        .deactivate_principal(w.reader)?;
     assert!(woken(&mut s)?);
     for (id, mut c) in streams {
         assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
     }
-    assert_eq!(w.home.census()?.live_subscriptions, 0);
+    assert_eq!(
+        worth_query_ops::OpsHome::new(&w.home)
+            .census()?
+            .live_subscriptions,
+        0
+    );
     Ok(())
 }

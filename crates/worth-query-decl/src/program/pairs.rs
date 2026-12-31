@@ -5,8 +5,9 @@ use std::collections::BTreeSet;
 use super::assemble::Catalog;
 use crate::{
     decl::IndexDecl, decl::IndexKind, decl::RowScope, program::PairDecl, program::SettledDecl,
-    program::SettledKey, row::FieldDecl, row::FieldId, Error, FieldPolicy,
+    program::SettledKey, row::FieldDecl, row::FieldId, Error,
 };
+use worth_authz::FieldPolicy;
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     catalog

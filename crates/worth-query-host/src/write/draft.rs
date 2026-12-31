@@ -18,7 +18,7 @@ use worth_query_settle::{check_written, AspectWrite, EntityLayout, RowState, Wri
 
 /// One attempt of action `A`'s writes on program `P`'s rows. It writes
 /// only what `A` declares: each write method is bounded by
-/// [`Writes`](worth_query_decl::Writes), so an undeclared write does not
+/// [`Writes`](worth_query_decl::lowering::Writes), so an undeclared write does not
 /// compile.
 pub struct Draft<'a, P, A> {
     pub(crate) inner: DraftCore<'a>,
@@ -53,9 +53,7 @@ impl<'a, P, A> Draft<'a, P, A> {
         }
     }
 
-    /// Narrow this action's settlement budget and observe cancellation
-    /// through WAL admission. After admission the receipt is binding.
-    pub fn limit_settlement(
+    pub(crate) fn limit_settlement_inner(
         &mut self,
         budget: worth_exec::ExecutionBudget,
         stop: worth_exec::CancellationToken,
@@ -65,17 +63,17 @@ impl<'a, P, A> Draft<'a, P, A> {
 
     /// Reborrow the same transaction and write log with the original action's rights.
     #[inline]
-    pub fn part<M: worth_query_decl::WorthPart>(&mut self) -> Draft<'_, M, A>
+    pub fn part<M: worth_query_decl::lowering::WorthPart>(&mut self) -> Draft<'_, M, A>
     where
-        P: worth_query_decl::Contains<M>,
+        P: worth_query_decl::lowering::Contains<M>,
     {
         self.reborrow()
     }
 
-    /// Borrow this transaction through a composed write declaration.
-    /// Only the outer action runs and owns admission and effects.
     #[inline]
-    pub fn subaction<B: worth_query_decl::WorthAction>(&mut self) -> Draft<'_, P, B>
+    pub(crate) fn subaction_inner<B: worth_query_decl::lowering::WorthAction>(
+        &mut self,
+    ) -> Draft<'_, P, B>
     where
         A: worth_query_decl::lowering::Composes<B>,
     {
@@ -111,12 +109,9 @@ impl<'a, P, A> Draft<'a, P, A> {
         self
     }
 
-    /// Commits in undo group `group`: consecutive commits of one group
-    /// undo and redo as one step.
     #[inline]
-    pub fn undo_group(&mut self, group: u64) -> &mut Self {
+    pub(crate) fn undo_group_inner(&mut self, group: u64) {
         self.inner.tx.set_undo_group(group);
-        self
     }
 }
 
@@ -132,7 +127,7 @@ impl<'a> crate::write::DraftCore<'a> {
             || self.tx.field_reader()?.visible(entity)?
         {
             true => Ok(()),
-            false => Err(Error::NotFound(entity)),
+            false => Err(Error::not_found_entity(entity)),
         }
     }
 
@@ -159,7 +154,7 @@ impl crate::write::EditStageCore<'_> {
         if self.created(entity) || self.tx.visible(entity)? {
             Ok(())
         } else {
-            Err(Error::NotFound(entity))
+            Err(Error::not_found_entity(entity))
         }
     }
 

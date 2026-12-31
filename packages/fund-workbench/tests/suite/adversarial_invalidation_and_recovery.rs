@@ -7,9 +7,10 @@ use std::{num::NonZeroUsize, time::Duration};
 use worth_jobs::{Error as JobError, JobStatus, ReadPin};
 use worth_query_decl::{Answer, EntityRef, Label, SpatialBox, Timestamp};
 use worth_query_host::{
-    Accepted, CancellationSource, DisplayFrame, DisplayQuestion, Home, JobEnd, MemoBudget, Run,
-    SnapshotRead, Standing,
+    Accepted, DisplayFrame, DisplayQuestion, Home, JobEnd, Run, SnapshotRead, Standing,
 };
+use worth_query_open::MemoBudget;
+use worth_query_ops::{CancellationSource, OpsHome, PinnedSnapshotOpsExt};
 
 pub(super) fn evict(
     h: &Home<FundProgram>,
@@ -17,17 +18,19 @@ pub(super) fn evict(
     model: EntityRef<Scenario>,
     trade: EntityRef<Trade>,
 ) -> Result {
-    let job = s.compute_job(budget(), CancellationSource::new().token())?;
+    let job = s
+        .pin()?
+        .compute_job(budget(), CancellationSource::new().token())?;
     assert!(matches!(
         job.run(|j| j.ask::<VarQuestion>(&model))?.0,
         Answer::Answered(_)
     ));
-    let before = h.memo_stats()?.evictions;
+    let before = OpsHome::new(h).memo_stats()?.evictions;
     assert!(matches!(
         job.run(|j| j.ask::<Blotter>(&trade))?.0,
         Answer::Answered(_)
     ));
-    assert!(h.memo_stats()?.evictions > before);
+    assert!(OpsHome::new(h).memo_stats()?.evictions > before);
     Ok(())
 }
 
@@ -52,11 +55,11 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
         let (prior, _, frame) = c.dispatch(&desk, &agent, model)?;
         c.complete(frame)?;
         let pin = desk.pin()?;
-        let Some(Standing::Current(value)) = pin.standing(prior)? else {
+        let Some(Standing::Current { value, .. }) = pin.standing(prior)? else {
             return Err("no baseline answer".into());
         };
         let edit = || {
-            desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+            desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
                 d.set(t, Trade::VALUE_CENTS, 1100)
             })?
             .executed()
@@ -64,11 +67,11 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
         edit()?;
         assert!(matches!(
             desk.pin()?.standing(prior)?,
-            Some(Standing::Retired(_))
+            Some(Standing::Retired { .. })
         ));
-        desk.undo(&desk.branch_head()?)?;
+        desk.history().undo(&desk.branch_head()?)?;
         assert!(
-            matches!(desk.pin()?.standing(prior)?,Some(Standing::Current(v)) if v.value()==value.value())
+            matches!(desk.pin()?.standing(prior)?,Some(Standing::Current { value: v, .. }) if v == value)
         );
         let (pending, _, frame) = c.dispatch(&desk, &agent, model)?;
         stale_completion(&c, frame, || {
@@ -87,7 +90,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                 }
                 Correction::Spatial => {
                     let change = |area| {
-                        desk.act(Run::fresh(t.id(), TradeOrder {}), |d, _| {
+                        desk.act(Run::fresh(t.id(), TradeOrder), |d, _| {
                             d.set(t, Trade::RISK_BUCKET, area)
                         })?
                         .executed()
@@ -102,7 +105,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
                     );
                     assert!(matches!(
                         desk.pin()?.standing(pending)?,
-                        Some(Standing::Retired(_))
+                        Some(Standing::Retired { .. })
                     ));
                     change(SpatialBox::new([5., 98.], [20., 102.])?)?;
                 }
@@ -121,16 +124,16 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
             }
             evict(&h, &desk, model, t)?;
             assert!(
-                matches!(desk.pin()?.standing(prior)?,Some(Standing::Retired(v)) if v.historical()==Some(value.value()))
+                matches!(desk.pin()?.standing(prior)?,Some(Standing::Retired { historical }) if historical.as_ref() == Some(&value))
             );
             assert!(
-                matches!(desk.pin()?.standing(pending)?,Some(Standing::Retired(v)) if v.historical().is_none())
+                matches!(desk.pin()?.standing(pending)?,Some(Standing::Retired { historical }) if historical.is_none())
             );
             Ok(())
         })?;
         assert!(matches!(
             desk.pin()?.standing(pending)?,
-            Some(Standing::Retired(_))
+            Some(Standing::Retired { .. })
         ));
     }
     Ok(())
@@ -140,7 +143,7 @@ fn net_round_trip_bucket_excursion_and_inverse_commit_each_end_real_completions(
 fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open() -> Result {
     let disk = Disk::new("recovery")?;
     let h = disk.open(Default::default())?;
-    let epoch = h.recovery_epoch();
+    let epoch = OpsHome::new(&h).recovery_epoch();
     let desk = user(&h, "desk", true)?;
     let agent = user(&h, "agent", true)?;
     let who = desk.principal();
@@ -157,7 +160,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
         ));
         drop((desk, agent, c, h));
         let h = disk.open(Default::default())?;
-        assert!(h.recovery_epoch() > epoch);
+        assert!(OpsHome::new(&h).recovery_epoch() > epoch);
         let next = Custody::open(&h, &mut key)?;
         let result = next
             .jobs
@@ -209,7 +212,7 @@ fn crash_after_upload_fences_the_old_worker_and_reuses_settlement_on_cold_open()
             bucket_gross_cents: 3200
         })
     );
-    let d = cold.diagnostics();
+    let d = OpsHome::new(&cold).diagnostics();
     assert_eq!(
         [
             d.settlement_stats::<TradeSettle>(None)?
@@ -251,7 +254,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let ask = || -> Result<[u64; 3]> {
         let p = s.pin()?;
         let stats = || -> Result<_> {
-            let d = h.diagnostics();
+            let d = OpsHome::new(&h).diagnostics();
             Ok([
                 d.question_stats::<FxBandQuestion>(&p, None)?
                     .settlement
@@ -268,7 +271,8 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         let value = p
             .compute_job(budget(), CancellationSource::new().token())?
             .run(|j| {
-                h.memo_writer()
+                OpsHome::new(&h)
+                    .memo_writer()
                     .persist_answer::<FundReadinessQuestion>(j, &portfolio)
             })?
             .0;
@@ -283,7 +287,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
         Ok([a - x, b - y, c - z])
     };
     assert_eq!(ask()?, [1, 1, 1]);
-    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+    s.act(Run::fresh(q.id(), Allocate), |d, _| {
         d.set(q, DealerQuote::FX_MICROS, 1_200_001)
     })?
     .executed()?;
@@ -294,14 +298,14 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let period = begin_period(&s, run, q, Label::new("December")?)?;
     let approve = |key| -> Result<_> {
         let signoff = reviewed(&risk, period, 5000, key)?;
-        let plan = s.plan_action(period.id(), CloseAccountingPeriod { signoff })?;
+        let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
         a.branches().approve(plan.proposal())?;
         b.branches().approve(plan.proposal())?;
         Ok(plan)
     };
     let plan = approve(21)?;
     let mut display = risk.live_display()?;
-    let mut question = DisplayQuestion::<FundReadinessQuestion>::new();
+    let mut question = DisplayQuestion::<FundProgram, FundReadinessQuestion>::new();
     let DisplayFrame::Offered(first) = display.poll()? else {
         return Err("no display".into());
     };
@@ -330,7 +334,7 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     let refusal = close_period(&s, &plan).err().ok_or("expired close")?;
     assert_eq!(refusal.spec().code, "REL_STALE_PLAN", "{refusal:?}");
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
-    s.act(Run::fresh(q.id(), Allocate {}), |d, _| {
+    s.act(Run::fresh(q.id(), Allocate), |d, _| {
         d.set(
             q,
             DealerQuote::EXPIRES_AT,
@@ -341,5 +345,58 @@ fn exact_deadline_wakes_once_and_requires_a_fresh_close_case() -> Result {
     assert!(close_period(&s, &plan).is_err());
     close_period(&s, &approve(22)?)?.executed()?;
     assert_eq!(s.pin()?.row(period)?.state, PeriodState::Closed);
+    Ok(())
+}
+
+#[test]
+fn breaking_risk_limit_check_after_signoff_refuses_close_period_deterministically() -> Result {
+    let disk = Disk::new("close_limit_breach")?;
+    let h = disk.open(Default::default())?;
+    let s = user(&h, "desk", true)?;
+    let risk = user(&h, "risk", true)?;
+    let a = user(&h, "officer-a", true)?;
+    let b = user(&h, "officer-b", true)?;
+    let m = market(&s)?;
+    order(&s, m.desk, 1, 2_000)?;
+    let q = quote(&s, &m)?;
+    let mut c = Custody::open(&h, &mut None)?;
+    let (run, _, frame) = c.dispatch(&s, &user(&h, "agent", true)?, scenario(&s, &m, 1000, 10)?)?;
+    c.complete(frame)?;
+    let period = begin_period(&s, run, q, Label::new("January")?)?;
+    let signoff = reviewed(&risk, period, 2_000, 31)?;
+    let plan = s.plan_action(period, CloseAccountingPeriod { signoff })?;
+    a.branches().approve(plan.proposal())?;
+    b.branches().approve(plan.proposal())?;
+
+    // Breach RiskLimitCheck by lowering Book::LIMIT_CENTS below 2_000 (which
+    // VarQuestion, BookExposure, and CloseCaseOf do not read) so p.run stays
+    // Standing::Current and the approval plan stays valid.
+    s.act(Run::fresh(m.book.id(), OpenFund), |d, _| {
+        d.set(m.book, Book::LIMIT_CENTS, 1_000)
+    })?
+    .executed()?;
+    let pin = s.pin()?;
+    assert_eq!(
+        pin.check::<RiskLimitCheck>(m.book)?,
+        worth_query_ops::CheckVerdict::Fail
+    );
+    assert!(matches!(pin.standing(run)?, Some(Standing::Current { .. })));
+    assert!(matches!(
+        pin.standing(signoff)?,
+        Some(Standing::Retired { .. })
+    ));
+
+    // `close_period` relies purely on `rely_on(input.signoff)` (no outer `pin`)
+    // and deterministically refuses with `NotFound(signoff.id())` once
+    // `RiskLimitCheck` fails while `p.run` is still current.
+    let err = close_period(&s, &plan)
+        .err()
+        .ok_or("close_period must refuse retired signoff")?;
+    assert_eq!(
+        err.not_found(),
+        Some(signoff.id()),
+        "expected NotFound(signoff.id()), got {err:?}"
+    );
+    assert_eq!(s.pin()?.row(period)?.state, PeriodState::Open);
     Ok(())
 }

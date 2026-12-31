@@ -1,4 +1,5 @@
-use worth_query_decl::{lowering::IndexKind, SpatialBox, WorthIndex, WorthMultikeyIndex, WorthEntity};
+use worth_query_decl::{lowering::IndexKind, SpatialBox, WorthIndex, WorthEntity};
+use worth_query_decl::lowering::{WorthIndex, WorthEntity};
 
 #[derive(WorthEntity)]
 #[worth(name = "map.room")]
@@ -7,7 +8,7 @@ pub struct Room {
     floor: u64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "map.rooms", on = Room, spatial(floor; area))]
 pub struct Rooms;
 

@@ -1,10 +1,10 @@
 //! Resolve the installed declarations while recording, never during a clean hit.
 use super::predicates::Probe;
 use super::{Error, Pinned};
-use crate::memo::stored::{producer, stamp};
 use std::collections::BTreeSet;
 use worth_id::EntityId;
-use worth_query_decl::{IndexProbe, WorthProjection, WorthRow};
+use worth_query_decl::lowering::{RawIndexProbe, WorthProjection, WorthRow};
+use worth_query_runtime::{stored_producer as producer, stored_stamp as stamp};
 use worth_relational::{FieldSelection, ReadSession, RecordedRead as Read, RecordedReads};
 use worth_value::encode_column;
 
@@ -36,7 +36,10 @@ impl super::ConfinedCore<'_> {
 }
 
 // Keep the unpartitioned operand in its original single-value format.
-pub(super) fn spatial_operands(name: &'static str, probe: &IndexProbe) -> Result<Vec<u8>, Error> {
+pub(super) fn spatial_operands(
+    name: &'static str,
+    probe: &RawIndexProbe,
+) -> Result<Vec<u8>, Error> {
     let (key, area) = crate::read::pairs::spatial_selection(name, probe)?;
     Ok(match key {
         Some(key) => encode_column(&(key.clone(), area.clone()))?.into_vec(),
@@ -61,9 +64,12 @@ pub(super) fn predicate(
             }
             let predicate = lower.stored_spatial(index, &operands)?;
             let aspect = predicate.aspect();
-            let (partition, (lo, hi)) = predicate
-                .into_region()
-                .ok_or(Error::Undeclared { name: index })?;
+            let (partition, (lo, hi)) =
+                predicate
+                    .into_region()
+                    .ok_or(worth_query_runtime::error_from_inner(
+                        worth_query_runtime::ErrorInner::Undeclared { name: index },
+                    ))?;
             session.observe(Read::Area {
                 aspect,
                 partition,
@@ -100,9 +106,11 @@ impl super::ConfinedCore<'_> {
             .core
             .program
             .entity(M::Of::ROW_NAME)
-            .ok_or(Error::Undeclared {
-                name: M::Of::ROW_NAME,
-            })?
+            .ok_or(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::Undeclared {
+                    name: M::Of::ROW_NAME,
+                },
+            ))?
             .table();
         let layout = pinned.core.lowered.layout(target)?;
         let projected: BTreeSet<_> = M::FIELDS

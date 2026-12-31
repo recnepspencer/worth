@@ -6,15 +6,17 @@ use super::{
     scim::{hex, patch, user},
 };
 use std::{num::NonZeroU8, sync::Arc};
+use worth_query_decl::lowering::{
+    ApprovalRule, ApprovalTrigger, BranchPolicyDecl, WorthBranchPolicy,
+};
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
-    QuorumExpr, RebacPolicy, Rights, ScopeKey, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthEntity,
+    worth_program, Ability, BranchAuthorization, QuorumExpr, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthBranch, WorthEntity,
 };
 use worth_query_host::{
-    ApprovalDiscard, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, PrincipalStatus,
-    RamDisk, RamMedia, Run, Session, MAIN,
+    ApprovalDiscard, Grant, GrantTarget, Home, HomeId, PrincipalStatus, Run, Session, MAIN,
 };
+use worth_query_open::{CursorKey, HomeConfig, RamDisk, RamMedia};
 use worth_sso::{FederatedSubject, RelyingParty};
 
 #[derive(WorthEntity)]
@@ -37,6 +39,14 @@ const TEAMS: QuorumExpr = QuorumExpr::BranchGroups {
 pub struct Release {}
 
 pub struct Review;
+impl ::worth_query_decl::__macro::WorthDeclaration for Review {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
 impl WorthBranchPolicy for Review {
     const POLICY: BranchPolicyDecl = BranchPolicyDecl::new(
         "review.policy",
@@ -55,7 +65,9 @@ pub struct Main;
 
 worth_program! {
     pub struct App;
-    name: "review", entities: [Part], actions: [Edit, Release], branches: [Main], policies: [Review],
+    name: "review",
+
+    declare: [Review, Main, Part, Edit, Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -98,7 +110,8 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
         w.clock.clone(),
         CursorKey::new([17; 32]),
     );
-    let (app, _) = Home::<App>::open(RamMedia::new(&RamDisk::new()), config)?;
+    let (app, _) =
+        worth_query_open::HomeBuilder::<App>::new(RamMedia::new(&RamDisk::new()), config).open()?;
     auth.bind(&app)?;
     assert!(auth.clone().bind(&w.bank).is_err());
     let token = w.scim_token(OKTA, 1)?;
@@ -123,14 +136,14 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     let local = signer(&app, b"local")?;
     let reviewer = signer(&app, &alice.principal_key())?;
     let other = signer(&app, b"idp:okta:sub:other")?;
-    let g = app.governance();
+    let g = worth_query_ops::OpsHome::new(&app).governance();
     let quality = app.govern(|tx| tx.set_principal(b"quality", true))?.0;
     let structural = app.govern(|tx| tx.set_principal(b"structural", true))?.0;
     let one = NonZeroU8::MIN;
     let who = reviewer.principal();
-    app.govern(|tx| tx.add_member(who, quality))?;
-    app.govern(|tx| tx.add_member(who, structural))?;
-    app.govern(|tx| tx.add_member(other.principal(), quality))?;
+    app.govern(|tx| tx.set_member(who, quality, true))?;
+    app.govern(|tx| tx.set_member(who, structural, true))?;
+    app.govern(|tx| tx.set_member(other.principal(), quality, true))?;
     let source = local.branches().create("proposal")?;
     local.branches().switch(source)?;
     for size in [5, 6] {
@@ -140,12 +153,16 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
             })?
             .executed()?;
     }
-    let plan = lander.branches().review(source)?;
+    let plan = lander
+        .branches()
+        .review(worth_query_host::ReviewTarget::Merge(source))?;
     let progress = || -> Test<_> {
+        use worth_query_ops::OpsReadinessExt;
         Ok(lander
             .branches()
-            .review(source)?
-            .readiness()
+            .review(worth_query_host::ReviewTarget::Merge(source))?
+            .readiness()?
+            .details()
             .approvals
             .first()
             .ok_or("one rule")?
@@ -160,17 +177,17 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
             .ok_or("a discard")?
             .1)
     };
-    reviewer.branches().approve(plan.proposal())?;
+    reviewer.branches().approve(plan.proposal()?)?;
     assert!(!progress()?.met());
-    app.govern(|tx| tx.add_approval_group(MAIN, quality, one))?;
-    app.govern(|tx| tx.add_approval_group(MAIN, structural, one))?;
+    app.govern(|tx| tx.set_approval_group(MAIN, quality, Some(one)))?;
+    app.govern(|tx| tx.set_approval_group(MAIN, structural, Some(one)))?;
     assert!(app.govern_read(|tx| tx.approval_groups(source))?.is_empty());
     assert!(!progress()?.met());
-    other.branches().approve(plan.proposal())?;
+    other.branches().approve(plan.proposal()?)?;
     assert!(progress()?.met());
-    app.govern(|tx| tx.remove_member(other.principal(), quality))?;
+    app.govern(|tx| tx.set_member(other.principal(), quality, false))?;
     assert_eq!(discard()?, ApprovalDiscard::LacksAbility);
-    app.govern(|tx| tx.add_member(other.principal(), quality))?;
+    app.govern(|tx| tx.set_member(other.principal(), quality, true))?;
     active(false)?;
     assert_eq!(g.principal_status(who)?, PrincipalStatus::Suspended);
     assert_eq!(discard()?, ApprovalDiscard::Inactive);
@@ -180,7 +197,7 @@ fn scim_rejudges_a_pending_team_vote_and_never_lifts_a_local_suspension() -> Tes
     idp.link_federated_author(&app, local.principal(), &alice)?;
     assert_eq!(discard()?, ApprovalDiscard::AuthorCannotApprove);
     assert!(!progress()?.met());
-    app.govern(|tx| tx.remove_approval_group(MAIN, structural))?;
+    app.govern(|tx| tx.set_approval_group(MAIN, structural, None))?;
     assert!(progress()?.met());
     active(false)?;
     g.deactivate_principal(who)?;

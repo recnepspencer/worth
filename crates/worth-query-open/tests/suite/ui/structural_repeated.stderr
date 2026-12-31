@@ -1,0 +1,13 @@
+error: declare structural only on the disclosure root; children inherit its profile
+ --> tests/suite/ui/structural_repeated.rs:7:53
+  |
+7 | #[worth(name = "stock.item", disclosed_with = List, structural)]
+  |                                                     ^^^^^^^^^^
+
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/structural_repeated.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthEntity};
+  |                                  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

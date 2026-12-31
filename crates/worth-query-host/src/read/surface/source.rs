@@ -1,34 +1,33 @@
-//! The only two sources of a borrowed read. Neither exposes the underlying
-//! pin to a generic reader, even for the lifetime of a preview.
+//! The three sources of a borrowed read (`PinnedSnapshot`, `PreviewSnapshot`,
+//! and `Confined`). None exposes the underlying pin to a generic reader.
+use crate::read::answers::{Confined, ConfinedCore};
 use crate::read::{PinnedCore, PinnedSnapshot, PreviewSnapshot};
-use std::marker::PhantomData;
 
-pub struct SnapshotCore<'a, P> {
-    pub(super) inner: &'a PinnedCore,
-    program: PhantomData<fn(P) -> P>,
-}
-
-impl<'a, P> SnapshotCore<'a, P> {
-    fn new(inner: &'a PinnedCore) -> Self {
-        Self {
-            inner,
-            program: PhantomData,
-        }
-    }
+pub enum Door<'a> {
+    Pin(&'a PinnedCore),
+    Confined(ConfinedCore<'a>),
 }
 
 // v2-guard: law-trait
 pub trait Source<P> {
-    fn snapshot(&self) -> SnapshotCore<'_, P>;
+    #[doc(hidden)]
+    fn door(&self) -> Door<'_>;
 }
 
 impl<P> Source<P> for PinnedSnapshot<P> {
-    fn snapshot(&self) -> SnapshotCore<'_, P> {
-        SnapshotCore::new(&self.inner)
+    fn door(&self) -> Door<'_> {
+        Door::Pin(&self.inner)
     }
 }
+
 impl<P> Source<P> for PreviewSnapshot<'_, P> {
-    fn snapshot(&self) -> SnapshotCore<'_, P> {
-        SnapshotCore::new(self.settled)
+    fn door(&self) -> Door<'_> {
+        Door::Pin(self.settled)
+    }
+}
+
+impl<P, W> Source<P> for Confined<'_, P, W> {
+    fn door(&self) -> Door<'_> {
+        Door::Confined(self.inner)
     }
 }

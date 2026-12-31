@@ -1,30 +1,27 @@
 //! Implementation details named by declaration expansions.
-pub use crate::decl::__Emission;
+pub use crate::decl::{__Emission, __EmptyAction};
 pub use crate::field::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
-    __DerivedSlot, __DerivedValue,
+    __DerivedSlot, __DerivedValue, __ScalarBacking, __ScalarCheck, __SingleWorthRole,
 };
 pub use crate::key::__KeyRecord;
 pub use crate::parts::Unpacked;
 pub use crate::pending::{__LinkField, __LowerRow, __unbound, PendingRow, PendingValue, RowSink};
-pub use crate::program::{
-    __Used, __UsedQuestion, ListedIn, Listing, Member, PartAt, Place, ReadAt, ReadSlot, ScopeKind,
+pub use crate::probe::KeyDomain;
+pub use crate::program::declaration::{
+    collect_abilities, collect_actions, collect_branches, collect_effects, collect_entities,
+    collect_folds, collect_indexes, collect_naming, collect_observed, collect_pair_producers,
+    collect_path_producers, collect_policies, collect_producers, collect_queries, collect_reaches,
+    collect_read_fields, collect_records, collect_reductions, collect_relations, collect_rules,
+    collect_settled, collect_topological_ranks, count_abilities, count_actions, count_branches,
+    count_effects, count_entities, count_folds, count_indexes, count_naming, count_observed,
+    count_pair_producers, count_path_producers, count_policies, count_producers, count_queries,
+    count_reaches, count_read_fields, count_records, count_reductions, count_relations,
+    count_rules, count_settled, count_topological_ranks,
 };
-
-/// A diagnostic hint only. The sealed lookup verifies actual membership.
-// v2-guard: law-trait
-pub trait DeclarationList {
-    const LIST: (&'static str, &'static str);
-}
-
-pub struct Placement<T>(std::marker::PhantomData<T>);
-
-/// Handwritten declarations have no derive hint and use the trait checks alone.
-// v2-guard: law-trait
-pub trait Unmarked {
-    const HINT: Option<(&'static str, &'static str)> = None;
-}
-impl<T> Unmarked for Placement<T> {}
-impl<T: DeclarationList> Placement<T> {
-    pub const HINT: Option<(&'static str, &'static str)> = Some(T::LIST);
-}
+pub use crate::program::{
+    __Used, __UsedQuestion, AbilitySet, Binding, Branch, CaseBinding, HostBound, InlineIndexOf,
+    InlineRelationOf, ListedIn, Listing, ManualBound, Member, PartAt, Place, Policy, ProgramEntry,
+    ReadAt, ReadSlot, ScopeKind, WorthDeclaration,
+};
+pub use worth_macros::{host_admit, host_approval_case, host_producer, host_recipe};

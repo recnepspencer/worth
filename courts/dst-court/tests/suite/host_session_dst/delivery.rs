@@ -4,12 +4,12 @@
 use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
+use worth_query_ops::OpsSessionExt;
 
 use dst_court::{Matrix, Rng};
 use worth_query_decl::{Ability, Rights, Timestamp};
-use worth_query_host::{
-    Acted, CursorKey, Frame, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, Run,
-};
+use worth_query_host::{Acted, Frame, Grant, GrantTarget, Run};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 use super::program::{configured, Edit, Ledger, HOME, SCOPE};
 use super::{run_matrix, world::setup};
@@ -21,7 +21,7 @@ fn interrupted_streams_rearm_on_resync() {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let config = HomeConfig::new(HOME, clock, CursorKey::new([9; 32]))
             .birth_key(crate::suite::birth_key())
-            .delivery(worth_query_host::DeliveryPolicy {
+            .delivery(worth_query_open::DeliveryPolicy {
                 live_capacity: NonZeroUsize::MIN,
                 ..Default::default()
             });

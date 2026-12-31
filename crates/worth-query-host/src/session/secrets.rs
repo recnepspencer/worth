@@ -9,7 +9,8 @@
 use worth_authz::{Ability, FreshAuthDecision, FreshAuthProof, IntentDigest, Rights};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
-use worth_query_decl::{Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::lowering::{Declares, Entity, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::EntityRef;
 use worth_relational::{FreshAuthSpend, ReadView, RevealAuthorization, RevealRequest, StepUp};
 use worth_value::{KeyProvider, KmsScope, RevealedSecret, Timestamp};
 
@@ -112,7 +113,9 @@ impl super::SessionCore {
             if let worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. }) =
                 error
             {
-                Error::StepUpRequired(cell.entity)
+                worth_query_runtime::error_from_inner(
+                    worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+                )
             } else {
                 error.into()
             }
@@ -128,8 +131,10 @@ impl super::SessionCore {
         proof: &FreshAuthProof,
     ) -> Result<(Option<Timestamp>, FreshAuthSpend), Error> {
         let core = &self.core;
-        let refused = Error::StepUpRequired(cell.entity);
-        let policy = core.config.engine.authentication().ok_or(refused)?;
+        let refused = worth_query_runtime::error_from_inner(
+            worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+        );
+        let policy = core.engine_config().authentication().ok_or(refused)?;
         core.require_live(view.branch())?;
         let step = StepUp {
             policy,
@@ -138,11 +143,15 @@ impl super::SessionCore {
         };
         let decided = view.step_up(cell.entity, step, Some(proof))?;
         let FreshAuthDecision::Allowed(admission) = decided else {
-            return Err(Error::StepUpRequired(cell.entity));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+            ));
         };
         // A reusable action challenge cannot authorize plaintext release.
         if admission.spends().is_none() {
-            return Err(Error::StepUpRequired(cell.entity));
+            return Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+            ));
         }
         let principal = self.principal();
         let deadline = admission
@@ -159,7 +168,9 @@ impl super::SessionCore {
             Err(
                 worth_relational::Error::Authz(worth_authz::Error::FreshAuthRefused { .. })
                 | worth_relational::Error::Conflict(_),
-            ) => Err(Error::StepUpRequired(cell.entity)),
+            ) => Err(worth_query_runtime::error_from_inner(
+                worth_query_runtime::ErrorInner::StepUpRequired(cell.entity),
+            )),
             Err(other) => Err(other.into()),
         }
     }

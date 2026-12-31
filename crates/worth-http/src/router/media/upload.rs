@@ -9,12 +9,13 @@ use aws_lc_rs::hmac;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::StatusCode;
 use std::sync::Arc;
-use worth_query_decl::{
-    decode_admitted, encode_column, lowering::BlobSlot, lowering::WritableField,
-    lowering::WritesField, Action, Declares, DecodeBudget, Derivation, Entity, EntityRef, FieldRef,
-    WorthAction, WorthEntity, WorthProgram,
+use worth_id::Domain;
+use worth_query_decl::lowering::{
+    decode_admitted, encode_column, Action, BlobSlot, Declares, DecodeBudget, Derivation, Entity,
+    FieldRef, WorthAction, WorthEntity, WritableField, WritesField,
 };
-use worth_query_host::{BlobUpload, BranchId, Domain, Run, Session, StagedBlobId};
+use worth_query_decl::{EntityRef, WorthEmptyAction, WorthProgram};
+use worth_query_host::{BlobUpload, BranchId, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;
 
 type Resolve<E> = dyn Fn(&QueryParams) -> Result<(BranchId, EntityRef<E>), Error> + Send + Sync;
@@ -49,8 +50,8 @@ impl<P: WorthProgram> WorthHttpRouter<P> {
     ) -> Result<(), Error>
     where
         P: Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + WorthEmptyAction
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,
@@ -95,8 +96,8 @@ impl Destination {
     ) -> Result<Payload, Error>
     where
         P: WorthProgram + Declares<Entity, E> + Declares<Action, A>,
-        A: WorthAction<Basis = worth_query_decl::Latest>
-            + worth_query_decl::WorthRow
+        A: WorthAction<Basis = worth_query_decl::lowering::Latest>
+            + WorthEmptyAction
             + WritesField<E, I>,
         E: WorthEntity + WritableField<I> + 'static,
         F: BlobSlot + 'static,
@@ -131,10 +132,11 @@ impl Destination {
             field.name(),
             session,
             move |session, staged| {
-                crate::router::acted_error(session.act(
-                    Run::fresh(id, A::from_slots(&[]).map_err(|_| Error::Invalid)?),
-                    |draft, _| draft.attach_blob(id, field, staged),
-                )?)
+                crate::router::acted_error(
+                    session.act(Run::fresh(id, A::empty()), |draft, _| {
+                        draft.attach_blob(id, field, staged)
+                    })?,
+                )
                 .map(drop)
             },
         )
@@ -195,7 +197,7 @@ fn receive<P: WorthProgram>(
     let session = Arc::new(session);
     let (writer, form, complete) = match (head.post(), op, token, offset) {
         (true, Some("create"), None, None) if matches!(head.body, Body::Fixed(0)) => {
-            let mut writer = session.blob_writer()?;
+            let mut writer = session.upload_blob()?;
             if writer.flush().is_err() {
                 drop(writer.abort());
                 return Err(Error::Transport);
@@ -210,9 +212,8 @@ fn receive<P: WorthProgram>(
             )));
         }
         (false, None, Some(token), None) => {
-            let offset = session
-                .upload_offset(ticket.decode(token)?)
-                .map_err(lease_error)?;
+            let offset =
+                BlobUpload::offset(&session, ticket.decode(token)?).map_err(lease_error)?;
             return Ok(Payload::Ready(ack(offset)));
         }
         (true, Some("append" | "finish"), Some(token), Some(offset)) => {
@@ -223,11 +224,11 @@ fn receive<P: WorthProgram>(
             }
             let offset: u64 = offset.parse().map_err(|_| Error::Invalid)?;
             let id = ticket.decode(token)?;
-            if offset != session.upload_offset(id).map_err(lease_error)? {
+            if offset != BlobUpload::offset(&session, id).map_err(lease_error)? {
                 return Err(Error::Offset);
             }
             // Another request may have advanced the log since the probe.
-            let writer = session.resume_upload(id).map_err(lease_error)?;
+            let writer = BlobUpload::resume(&session, id).map_err(lease_error)?;
             if offset != writer.durable_len() {
                 return Err(Error::Offset);
             }
@@ -236,7 +237,7 @@ fn receive<P: WorthProgram>(
         (true, None, None, None) => {
             let owner = session.clone();
             let form = Multipart::new(media.ok_or(Error::Invalid)?, field, limits, move || {
-                Ok(owner.blob_writer()?)
+                Ok(owner.upload_blob()?)
             })?;
             (None, Some(form), true)
         }
@@ -261,7 +262,7 @@ fn receive<P: WorthProgram>(
                 .map_err(|_| Error::Transport)
                 .and_then(|staged| attach(&session, staged));
             if result.is_err() && !matches!(result, Err(Error::Indeterminate)) {
-                drop(session.abort_staged(lease));
+                drop(BlobUpload::abort_staged(&session, lease));
             }
             result
         }),

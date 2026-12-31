@@ -1,7 +1,15 @@
+warning: unused import: `WorthEntity`
+ --> tests/suite/ui/relation_read_against_its_direction.rs:2:70
+  |
+2 | use worth_query_decl::lowering::{ChangedKey, Follow, WorthInvariant, WorthEntity};
+  |                                                                      ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
 error[E0308]: mismatched types
-  --> tests/suite/ui/relation_read_against_its_direction.rs:34:26
+  --> tests/suite/ui/relation_read_against_its_direction.rs:36:26
    |
-34 |             task.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
+36 |             task.reached(worth_query_decl::FollowPath::sources::<PartOf>())?;
    |                  ------- ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `FollowPath<Task, _>`, found `FollowPath<Milestone, Task>`
    |                  |
    |                  arguments to this method are incorrect

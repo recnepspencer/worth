@@ -191,16 +191,20 @@ impl RecordDecl {
 // v2-guard: law-trait
 pub trait WorthRecord: WorthRow {
     const RECORD: RecordDecl;
+    /// Typed lookup key of a keyed record (`()` for an aspect).
+    type Key;
     /// [`BranchRead`] or [`Owned`], as [`RecordDecl::access`] states.
     type Access;
     /// [`Permanent`] or [`Expiring`], as [`RecordDecl::expiry`] states.
     type Expiry;
+    #[doc(hidden)]
+    fn encode_record_key(key: &Self::Key) -> Result<Vec<worth_value::Value>, Error>;
 }
 
 mod platform {
     // v2-guard: law-trait
     pub trait Eligible {}
-    impl Eligible for crate::JobRun {}
+    impl Eligible for crate::decl::JobRun {}
 }
 
 /// Only the platform's permanent, owned ledger can receive a host grant.
@@ -209,7 +213,7 @@ pub trait PlatformRecord:
     WorthRecord<Expiry = Permanent, Access = Owned> + platform::Eligible
 {
 }
-impl PlatformRecord for crate::JobRun {}
+impl PlatformRecord for crate::decl::JobRun {}
 
 /// A record that is an aspect of [`WorthAspect::Of`].
 #[diagnostic::on_unimplemented(

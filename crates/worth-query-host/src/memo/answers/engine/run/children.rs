@@ -137,7 +137,7 @@ impl Engine<'_> {
         let caller = std::thread::current().id();
         let (dues, available, depth) = (&at.dues, at.room, at.depth);
         let settle = |work: &Work, piece: &Piece<'_>, dues| {
-            let room = crate::kernel::stack_room(
+            let room = worth_query_runtime::stack_room(
                 std::thread::current().id() == caller,
                 available,
                 SHALLOW,
@@ -171,7 +171,7 @@ impl Engine<'_> {
         order
             .into_iter()
             .map(|(index, repeat)| {
-                let answer = answers.get(index).ok_or(Error::ObservationUnavailable)?;
+                let answer = answers.get(index).ok_or(Error::observation_unavailable())?;
                 if repeat {
                     left.repeated(decl, &answer.cached);
                 }

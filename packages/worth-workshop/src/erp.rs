@@ -12,7 +12,8 @@ use worth_jobs::{
 use worth_query_decl::{
     EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
 };
-use worth_query_host::{AnswerRejection, Confined, Draft};
+use worth_query_host::{Confined, Demanded, Draft, SnapshotRead, Work};
+use worth_query_open::{AnswerRejection, UploadedParts};
 
 use crate::program::{
     line_ref, order_ref, PoLine, PurchaseOrder, ShipmentUpdate, SupplierPrice, Workshop,
@@ -58,22 +59,15 @@ pub enum SyncRefused {
 
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
-#[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "workshop.erp_handoff", question = EntityRef<PurchaseOrder>, reads(PurchaseOrder::NUMBER),
-        memo(PurchaseOrder::NUMBER), output = PoRef, refusal = SyncRefused)]
-pub struct ErpHandoff;
-
-impl ErpHandoff {
-    pub(crate) fn evaluate(
-        reads: &Confined<'_, Workshop, Self>,
-        order: &EntityRef<PurchaseOrder>,
-    ) -> Result<PoRef, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
-        let order = *order;
-        let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
-        let number = number.ok_or(worth_query_host::Error::NotFound(order.id()))?;
-        Ok(PoRef { number })
-    }
+#[worth_query_host::recipe(name = "workshop.erp_handoff", reads(PurchaseOrder::NUMBER))]
+pub fn erp_handoff(
+    reads: &Confined<'_, Workshop, ErpHandoff>,
+    order: &EntityRef<PurchaseOrder>,
+) -> Result<PoRef, Demanded<SyncRefused>> {
+    let order = *order;
+    let number = reads.field(order, PurchaseOrder::NUMBER)?.present();
+    let number = number.ok_or(worth_query_host::Error::not_found_entity(order.id()))?;
+    Ok(PoRef { number })
 }
 
 /// The sync of one submitted order: asked as it is submitted, and answered
@@ -89,7 +83,13 @@ pub struct ErpSync {
 }
 
 /// An acknowledgement answers for the order it was asked about alone.
-pub(crate) fn admit_ack(asked: &PoRef, ack: &ErpAck) -> Result<(), AnswerRejection<SyncRefused>> {
+#[worth_query_host::admit(for = ErpSync)]
+pub fn admit_ack(
+    asked: &PoRef,
+    ack: &ErpAck,
+    _: &UploadedParts<'_, ErpSync>,
+    _: &Work,
+) -> Result<(), AnswerRejection<SyncRefused>> {
     if ack.number != asked.number {
         return Err(AnswerRejection::refused(SyncRefused::AnotherOrder {
             asked: asked.number,

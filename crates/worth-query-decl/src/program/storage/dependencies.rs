@@ -34,7 +34,8 @@ pub(super) fn fed(
     producer: &ProducerDecl,
     outputs: &BTreeMap<&str, FieldPolicy>,
 ) -> Result<FieldPolicy, Error> {
-    use crate::{row::FieldId, Read};
+    use crate::decl::Read;
+    use crate::row::FieldId;
     let invalid = || Error::invalid(producer.name(), "undeclared or mismatched producer input");
     let relation_policy = |relation: &crate::decl::RelationDecl| {
         if !catalog.parts.relations.contains(relation) {

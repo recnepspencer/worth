@@ -3,10 +3,8 @@ use super::{aspect_id, EntityLayout, IndexPlan, LoweredIndex};
 use crate::Error;
 use std::{collections::BTreeMap, marker::PhantomData};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{
-    lowering::ReductionDecl, lowering::ReductionRegistry, ProgramDecl, ReductionLeaf,
-    WorthReduction,
-};
+use worth_query_decl::lowering::{ReductionDecl, ReductionRegistry, WorthReduction};
+use worth_query_decl::{ProgramDecl, ReductionLeaf};
 use worth_relational::{ReductionPlan, ReductionSource, SchemaBuilder};
 
 struct Source<R>(PhantomData<R>);
@@ -25,16 +23,6 @@ impl ReductionRegistry for Registry {
         self.0.insert(
             R::NAME,
             (ReductionDecl::of::<R>(), |aspect, sources| {
-                worth_query_decl::validate_summary::<R::Summary>().map_err(|error| {
-                    if let worth_query_decl::Error::UnlawfulSummary { law, .. } = error {
-                        Error::UnlawfulSummary {
-                            reduction: R::NAME,
-                            law,
-                        }
-                    } else {
-                        error.into()
-                    }
-                })?;
                 let decl = ReductionDecl::of::<R>();
                 Ok(ReductionPlan::new::<Source<R>>(
                     aspect,

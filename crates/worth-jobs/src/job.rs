@@ -2,9 +2,8 @@
 //! where its value lands, for which purpose and on whose authority.
 use std::time::Duration;
 
-use worth_query_decl::{
-    EntityId, PurposeId, Timestamp, WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow,
-};
+use worth_query_decl::lowering::{WorthAnswer, WorthRow};
+use worth_query_decl::{EntityId, PurposeId, Timestamp, WorthBinaryValue, WorthProgram};
 use worth_query_host::GrantTarget;
 
 use crate::{Error, JobAnswered};
@@ -31,7 +30,7 @@ pub const MAX_JOB_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 /// worker is given the question's output and writes nothing else. Its
 /// dispatch is an ordinary effect sent to `(DESTINATION, OPERATION)`, so
 /// the program lists `JobDispatch<Self>` in its `effects`, and
-/// [`HomeBuilder::admit_answer`](worth_query_host::HomeBuilder::admit_answer)
+/// `HomeBuilder::admit_answer`
 /// registers the check its value passes before it lands.
 // v2-guard: law-trait
 pub trait WorthJob: 'static {

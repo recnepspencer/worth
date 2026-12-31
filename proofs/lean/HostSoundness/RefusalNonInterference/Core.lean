@@ -27,7 +27,7 @@ Assumptions:
   A1 The edge reads nothing of a refusal but its spec, and answers an unsafe
      one as a missing route: `Error::problem` (crates/worth-http/src/error.rs)
      over `Error::spec` (crates/worth-relational/src/error/spec.rs,
-     crates/worth-query-host/src/error/spec.rs, crates/worth-store/src/error.rs,
+     crates/worth-query-runtime/src/error/spec.rs, crates/worth-store/src/error.rs,
      crates/worth-merge/src/error.rs). Modelled by `answer`. The twin-world suite
      crates/worth-http/tests/suite/refusal_twins.rs compares status, headers and
      body byte for byte.
@@ -74,7 +74,7 @@ Declassified on purpose, so outside the guarantee:
 
 Modeled Rust paths:
   - crates/worth-relational/src/error/spec.rs
-  - crates/worth-query-host/src/error/spec.rs
+  - crates/worth-query-runtime/src/error/spec.rs
   - crates/worth-http/src/error.rs
   - crates/worth-home/src/replay.rs
   - crates/worth-relational/src/naming/visibility.rs
@@ -97,7 +97,7 @@ crates/worth-home/tests/suite/refusal_twins/names.rs replays `mintVector`, and
 crates/worth-relational/tests/suite/refusal_specs.rs replays `gateVector`.
 The adjudication table is compared with the exact set of safe codes by
 crates/worth-relational/tests/suite/refusal_specs.rs,
-crates/worth-query-host/tests/suite/refusal_rulings.rs,
+crates/worth-query-runtime/tests/suite/refusal_rulings.rs,
 crates/worth-merge/tests/suite/refusal_rulings.rs and
 crates/worth-store/tests/suite/refusal_specs.rs, and the codes HTTP served in
 crates/worth-http/tests/suite/refusal_twins.rs are ruled a principal's.
@@ -110,7 +110,7 @@ Rust witnesses:
   crates/worth-home/tests/suite/refusal_twins/names.rs::minting_a_name_answers_as_the_refusal_model_says
   crates/worth-relational/tests/suite/refusal_specs.rs::a_gate_refusal_is_safe_only_under_a_declared_public_reason
   crates/worth-relational/tests/suite/refusal_specs.rs::every_safe_code_is_ruled_on
-  crates/worth-query-host/tests/suite/refusal_rulings.rs::every_safe_code_of_the_front_door_is_ruled_on
+  crates/worth-query-runtime/tests/suite/refusal_rulings.rs::every_safe_code_of_the_front_door_is_ruled_on
   crates/worth-merge/tests/suite/refusal_rulings.rs::every_merge_refusal_is_safe_and_ruled_on
   crates/worth-store/tests/suite/refusal_specs.rs::every_storage_refusal_is_s8_safe_and_ruled_on
 -/

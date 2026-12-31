@@ -61,7 +61,7 @@ impl World {
     ) -> Test<(HomeWorker<'static, Mart>, Leases, Leases)> {
         let (syncs, synced) = mpsc::channel();
         let (ships, shipped) = mpsc::channel();
-        let worker = self.home.worker();
+        let worker = worth_query_ops::HomeWorkerBuilder::new(&self.home);
         let worker = PluginHost::serve_jobs::<Mart, SyncOrder>(
             &self.jobs,
             erp.installed.plugin_id(),
@@ -153,15 +153,21 @@ impl World {
         let session = self.home.session(self.auditor)?;
         let pinned = session.pin()?;
         let mut orders = Vec::new();
-        for row in pinned.query_all(Orders)? {
+        for row in pinned
+            .query_with(Orders, worth_query_host::QueryOptions::All)?
+            .rows()
+        {
             let row = row.decode()?;
             orders.push((row.order, row.seq));
         }
-        for row in pinned.query_all(Filings)? {
+        for row in pinned
+            .query_with(Filings, worth_query_host::QueryOptions::All)?
+            .rows()
+        {
             let filing = row.id()?;
-            if let Some(Standing::Current(found)) = pinned.standing(filing)? {
+            if let Some(Standing::Current { value, .. }) = pinned.standing(filing)? {
                 let due = pinned.view(filing)?;
-                orders.push((pinned.view(due)?.order, *found.value()));
+                orders.push((pinned.view(due)?.order, value));
             }
         }
         orders.sort_unstable();

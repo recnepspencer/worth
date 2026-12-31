@@ -40,7 +40,7 @@ pub(crate) struct ProviderKeys {
 impl ProviderKeys {
     pub(crate) fn new(
         transport: Transport,
-        policy: worth_query_host::FlightPolicy,
+        policy: worth_signal::FlightPolicy,
         wait: std::time::Duration,
     ) -> Self {
         Self {

@@ -1,0 +1,52 @@
+warning: unused imports: `WorthAction` and `WorthEntity`
+ --> tests/suite/ui/edit_ordered.rs:2:34
+  |
+2 | use worth_query_decl::lowering::{WorthAction, WorthEntity};
+  |                                  ^^^^^^^^^^^  ^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+error[E0599]: no method named `set` found for mutable reference `&mut EditView<'_, Records, Change>` in the current scope
+  --> tests/suite/ui/edit_ordered.rs:32:18
+   |
+32 |     let _ = view.set(row, Row::RANK, 1);
+   |                  ^^^ method not found in `&mut EditView<'_, Records, Change>`
+
+error[E0308]: mismatched types
+  --> tests/suite/ui/edit_ordered.rs:33:28
+   |
+33 |     let _ = stage.set(row, Row::TOTAL, 1);
+   |                   ---      ^^^^^^^^^^ expected `0`, found `1`
+   |                   |
+   |                   arguments to this method are incorrect
+   |
+   = note: expected struct `FieldRef<Row, {integer}, 0>`
+              found struct `FieldRef<Row, i64, 1>`
+note: method defined here
+  --> $WORKSPACE/crates/worth-query-host/src/write/ordered.rs
+   |
+   |     pub fn set<E: WorthEntity + WritableField<I>, T: FieldType, const I: u16>(
+   |            ^^^
+
+error[E0277]: action `Change` does not declare that it writes `_`
+  --> tests/suite/ui/edit_ordered.rs:34:26
+   |
+34 |     let _ = stage.insert(Row { rank: 1, total: 0 });
+   |                   ------ ^^^^^^^^^^^^^^^^^^^^^^^^^ this write is outside the action's declaration
+   |                   |
+   |                   required by a bound introduced by this call
+   |
+help: the trait `Writes<_>` is not implemented for `Change`
+  --> tests/suite/ui/edit_ordered.rs:14:1
+   |
+14 | pub struct Change {}
+   | ^^^^^^^^^^^^^^^^^
+   = note: add `_` to the action's `#[worth(writes(..))]`, or run the write as an action that declares it
+note: required by a bound in `worth_query_host::write::edges::<impl EditStage<'_, P, A>>::insert`
+  --> $WORKSPACE/crates/worth-query-host/src/write/edges.rs
+   |
+   |     pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
+   |            ------ required by a bound in this associated function
+...
+   |         A: Writes<E>,
+   |            ^^^^^^^^^ required by this bound in `worth_query_host::write::edges::<impl EditStage<'_, P, A>>::insert`

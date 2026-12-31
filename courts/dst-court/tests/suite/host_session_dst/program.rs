@@ -8,15 +8,14 @@
 //! branches nothing may fork from.
 
 use std::sync::Arc;
+use worth_query_host::SnapshotRead;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
     ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
-    WorthRelation,
 };
-use worth_query_host::{
-    EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, ManualClock, RawBytes,
-};
+use worth_query_host::HomeId;
+use worth_query_open::{HomeBuilder, HomeConfig, ManualClock};
 
 #[derive(WorthEntity)]
 #[worth(name = "dst.folder")]
@@ -58,7 +57,7 @@ pub struct Weight;
 
 /// A doc's size as its reader sees it, memoized.
 #[derive(worth_query_decl::WorthRecipe)]
-#[worth(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64, reads(Doc::{COST, SIZE}))]
+#[worth(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64, reads(Doc::{COST, SIZE}), memo = none)]
 pub struct Seen;
 
 #[derive(WorthQuery)]
@@ -89,20 +88,35 @@ pub struct Edit {}
 #[worth(prefix = "release/", forbid_branch_from, forbid_delete)]
 pub struct Release;
 
+#[derive(Clone, Debug, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthEffect)]
+#[worth(name = "dst.vault_notice", destination = 9, operation = 1)]
+pub struct VaultNotice {
+    pub operation: u64,
+}
+
 worth_program! {
     pub struct Vault;
     name: "dst.vault",
     version: 1,
-    entities: [Folder, Doc, Ledger],
-    relations: [FiledIn, Flagged],
-    queries: [Docs],
-    actions: [Edit, Notify, Book],
-    producers: [Weight], recipes: [Seen],
-    branches: [Release],
+    declare: [
+        Release,
+        Folder,
+        Doc,
+        Ledger,
+        Weight,
+        Edit,
+        Notify,
+        Book,
+        VaultNotice,
+        Docs,
+        Seen,
+        FiledIn,
+        Flagged,
+    ],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
-            .inherit_through(FiledIn::RELATION.kind())
-            .deny_on_relation(Flagged::RELATION.kind(), Rights::of(&[Ability::Write]))
+            .inherit_through::<FiledIn>()
+            .deny_on_relation::<Flagged>(Rights::of(&[Ability::Write]))
     ),
 }
 
@@ -122,51 +136,45 @@ pub fn weight(size: i64, cost: i64) -> i64 {
     size * 3 + cost
 }
 
-pub fn intent(operation: u64) -> EffectIntent {
-    let bytes = RawBytes::try_new(b"notify".to_vec()).expect("inline bytes");
-    EffectIntent {
-        destination: 9,
-        operation,
-        payload: EffectPayload::Inline(bytes),
-        max_sends: None,
-    }
+pub fn notice(operation: u64) -> VaultNotice {
+    VaultNotice { operation }
 }
 
 /// The program's home builder on `media`, its producer and schedules
 /// implemented.
 pub fn builder(
-    media: impl worth_query_host::Media + 'static,
+    media: impl worth_query_open::Media + 'static,
     clock: &Arc<ManualClock>,
-    memo: worth_query_host::MemoBudget,
+    memo: worth_query_open::MemoBudget,
 ) -> HomeBuilder<Vault> {
     let config = HomeConfig::new(
         HOME,
         clock.clone(),
-        worth_query_host::CursorKey::new([9; 32]),
+        worth_query_open::CursorKey::new([9; 32]),
     )
     .birth_key(crate::suite::birth_key());
     configured(media, config.memo_budget(memo))
 }
 
 pub(super) fn configured(
-    media: impl worth_query_host::Media + 'static,
+    media: impl worth_query_open::Media + 'static,
     config: HomeConfig,
 ) -> HomeBuilder<Vault> {
-    Home::<Vault>::builder(media, config)
-        .recipe::<Seen>(|r, &doc| {
+    worth_query_open::HomeBuilder::<Vault>::new(media, config)
+        .bind_recipe::<Seen>(|r, &doc| {
             Ok(if r.exists(doc)? {
                 r.view(doc)?.size
             } else {
                 -1
             })
         })
-        .produce::<Weight>(|reads, id| {
+        .bind_producer::<Weight>(|reads, id| {
             Ok(weight(
                 reads.read_field(id, Doc::SIZE)?,
                 reads.read_field(id, Doc::COST)?,
             ))
         })
-        .on_schedule::<Book>(|w, occurrence| {
+        .bind_schedule::<Book>(|w, occurrence| {
             let amount = i64::try_from(occurrence.ordinal()).unwrap_or(i64::MAX);
             w.insert(Ledger { amount }).map(|_| ())
         })

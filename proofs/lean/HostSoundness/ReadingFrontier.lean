@@ -7,8 +7,8 @@ and crates/worth-query-host/src/memo/answers/dependencies.rs compare.
 Unmodeled Rust paths: the graph's reverse index and concurrent lease retirement.
 
 Rust witnesses:
-  crates/worth-query-host/tests/suite/footprint_memo/frontier.rs::a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin
-  crates/worth-query-host/tests/suite/footprint_memo/predicates/hidden.rs::crossing_the_frontier_limit_changes_work_only_for_the_operator
+  crates/worth-query-open/tests/suite/footprint_memo/frontier.rs::a_second_crossing_survives_restoring_the_first_and_reading_an_old_pin
+  crates/worth-query-open/tests/suite/footprint_memo/predicates/hidden.rs::crossing_the_frontier_limit_changes_work_only_for_the_operator
 -/
 namespace ReadingFrontier
 

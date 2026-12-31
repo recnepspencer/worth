@@ -13,6 +13,7 @@ use crate::Error;
 /// by one.
 // v2-guard: law-trait
 pub trait MultikeyField: FieldType {
+    type Element: FieldType + OrderedKey;
     const KEY: FieldShape;
     /// The keys one stored value posts: each element of a set, each key of
     /// a map.
@@ -20,6 +21,7 @@ pub trait MultikeyField: FieldType {
 }
 
 impl<T: FieldType + WorthBinaryValue + OrderedKey> MultikeyField for BTreeSet<T> {
+    type Element = T;
     const KEY: FieldShape = T::SHAPE;
     fn element_keys(value: &Value) -> Result<Vec<Value>, Error> {
         let set: Self = decode_atomic(value)?;
@@ -32,6 +34,7 @@ where
     K: FieldType + WorthBinaryValue + OrderedKey,
     V: FieldType + WorthBinaryValue,
 {
+    type Element = K;
     const KEY: FieldShape = K::SHAPE;
     fn element_keys(value: &Value) -> Result<Vec<Value>, Error> {
         let map: Self = decode_atomic(value)?;

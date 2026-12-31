@@ -5,12 +5,10 @@ pub use action::{DescribableActionCodec, JsonAction, JsonRecord};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
-use worth_query_decl::{
-    lowering::DisclosedField, lowering::FieldDecl, EntityId, FieldType, Value, ValueKind,
-    WorthAction, WorthQuery, WorthRow,
-};
+use worth_query_decl::lowering::{FieldType, Value, ValueKind, WorthAction, WorthQuery, WorthRow};
+use worth_query_decl::{lowering::DisclosedField, lowering::FieldDecl, EntityId};
 use worth_query_host::{
-    Aggregate, DisclosedEntity, Frame, GroupDelta, GroupFrame, Grouped, Live, PageFrame, RowDelta,
+    Aggregate, DisclosedEntity, Frame, GroupDelta, Live, LiveGroup, QueryPage, RowDelta,
 };
 
 /// A parameterless GET using the built-in scalar encoder. The same typed
@@ -101,6 +99,18 @@ pub(crate) enum Scalar {
 }
 
 impl Scalar {
+    pub(crate) fn of_field(decl: &FieldDecl) -> Option<Self> {
+        use worth_query_decl::WorthBinaryValue;
+        let id = decl.identity().identity_tag();
+        if id == i32::FINGERPRINT.identity_tag() {
+            return Some(Self::I32);
+        }
+        if id == u32::FINGERPRINT.identity_tag() {
+            return Some(Self::U32);
+        }
+        Self::of(decl.shape().kind())
+    }
+
     fn of(kind: ValueKind) -> Option<Self> {
         use ValueKind as K;
         Some(match kind {
@@ -136,13 +146,17 @@ impl Scalar {
     }
 }
 
-/// The remote action input, disclosed result and authorization subject.
+/// The remote action output, optional custom JSON input decoder, and
+/// authorization subject. By default JSON request bodies decode directly into
+/// `A` through `A::FIELDS` and `A::from_slots`, strictly rejecting unknown keys.
 // v2-guard: law-trait
-pub trait ActionCodec<A: WorthAction>: 'static {
+pub trait ActionCodec<A: WorthAction + WorthRow>: 'static {
     const JSON: Option<JsonAction<A, Self>> = None;
-    type Input: DeserializeOwned;
     type Output: Serialize;
-    fn subject(_input: &Self::Input, principal: EntityId) -> EntityId {
+    fn decode_input(json: &Json) -> Result<A, Error> {
+        action::decode_action::<A>(json)
+    }
+    fn subject(_input: &A, principal: EntityId) -> EntityId {
         principal
     }
 }
@@ -151,7 +165,7 @@ pub trait ActionCodec<A: WorthAction>: 'static {
 // v2-guard: law-trait
 pub trait GroupCodec<Q: WorthQuery>: QueryCodec<Q> {
     type Key: FieldType + Ord + Send + 'static;
-    fn group<P>(live: Live<P, Q>) -> Live<P, Q, Grouped<Self::Key>>;
+    fn group<P>(live: Live<P, Q>) -> LiveGroup<P, Q, Self::Key>;
     const KEY: JsonGroupKey<Self::Key>;
 }
 
@@ -290,7 +304,7 @@ pub(crate) enum Change {
 
 pub(crate) fn rows<Q: WorthQuery, C: QueryCodec<Q>>(
     held: &mut Vec<DisclosedEntity<Q::From>>,
-    frame: PageFrame<Q::From>,
+    frame: Frame<QueryPage<Q::From>, Vec<RowDelta<Q::From>>>,
 ) -> Result<Change, Error> {
     let changes = match frame {
         Frame::Reset(page) => {
@@ -327,7 +341,7 @@ pub(crate) fn rows<Q: WorthQuery, C: QueryCodec<Q>>(
 
 pub(crate) fn groups<Q: WorthQuery, C: GroupCodec<Q>>(
     held: &mut BTreeMap<C::Key, Aggregate>,
-    frame: GroupFrame<C::Key>,
+    frame: Frame<BTreeMap<C::Key, Aggregate>, Vec<GroupDelta<C::Key>>>,
 ) -> Result<Change, Error> {
     let bucket = |key: &C::Key, a: &Aggregate| -> Result<Json, Error> {
         Ok(json!({"key":(C::KEY.encode)(key)?,"count":a.count,"sum":a.sum,"min":a.min,"max":a.max}))

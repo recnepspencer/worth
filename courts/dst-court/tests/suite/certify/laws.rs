@@ -9,7 +9,10 @@
 //!   lens, its head, its posture and the program's own observation.
 
 use dst_court::Rng;
-use worth_query_host::{CommitId, DisclosureFingerprint, MediaCounterSnapshot};
+use worth_query_host::CommitId;
+use worth_query_ops::DisclosureFingerprint;
+use worth_query_ops::MediaCounterSnapshot;
+use worth_query_ops::PinnedSnapshotOpsExt;
 
 use super::{e, writes, Certifiable, Twin};
 

@@ -9,7 +9,8 @@ use std::{
     time::Duration,
 };
 use worth_http::StepUpChallenge;
-use worth_query_host::{reveal_intent, FreshAuthIssuer, GrantTarget, IntentDigest};
+use worth_query_host::{reveal_intent, GrantTarget, IntentDigest};
+use worth_query_open::FreshAuthIssuer;
 use worth_sso::{step_up_challenge, Error, StepUpAssertion};
 
 /// A signed-in owner with a passkey: the browser's cookie and token.

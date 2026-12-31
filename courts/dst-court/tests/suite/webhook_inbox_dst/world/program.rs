@@ -50,11 +50,9 @@ worth_program! {
     pub struct Till;
     name: "till",
     version: 1,
-    entities: [Payment],
-    records: [WebhookInbox, ExternalCursor, WebhookReply],
-    queries: [Payments],
-    actions: [RecordPayment, StageRecordPayment, Notify, AppendWebhook],
-    effects: [InboxDelivery<Billing>, InboxDelivery<Ledger>, Notice],
+
+
+    declare: [Payment, RecordPayment, StageRecordPayment, Notify, AppendWebhook, WebhookInbox, ExternalCursor, WebhookReply, Payments, InboxDelivery<Billing>, InboxDelivery<Ledger>, Notice],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -113,12 +111,20 @@ pub struct Notice {
     pub order: u64,
 }
 
+impl ::worth_query_decl::__macro::WorthDeclaration for Notice {
+    type Kind = ::worth_query_decl::lowering::Effect;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Effect(
+            ::worth_query_decl::lowering::EffectDecl::of::<Self>(),
+        );
+}
 impl WorthEffect for Notice {
     const DESTINATION: u64 = 0x5449_4c02;
     const OPERATION: u64 = 1;
 }
 
-pub fn record<A: worth_query_decl::Writes<Payment>>(
+pub fn record<A: worth_query_decl::lowering::Writes<Payment>>(
     d: &mut Draft<'_, Till, A>,
     event: &InvoicePaid,
 ) -> Result<(), Error> {

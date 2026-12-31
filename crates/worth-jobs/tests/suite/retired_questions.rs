@@ -2,6 +2,7 @@
 //! value, a set of neighbours or a region of space, an edit made and undone
 //! since it was asked ends the job, and asking again is another job.
 use std::sync::{mpsc, Arc};
+use worth_query_host::SnapshotRead;
 
 use super::plugin_world::key;
 use super::world::{config, Test, HOME, LEASE, SCOPE};
@@ -9,15 +10,13 @@ use worth_jobs::{
     AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobOptions,
     JobRun, JobStatus, WorthJob,
 };
+use worth_query_decl::lowering::{Declares, Effect, Entity, Producer, WorthAnswer};
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef,
-    IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
-    WorthAnswer, WorthEntity, WorthMultikeyIndex,
+    worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, PurposeId, RebacPolicy,
+    Rights, SpatialBox, Timestamp, WorthAction, WorthEntity, WorthIndex,
 };
-use worth_query_host::{
-    Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
-    Standing, MAIN,
-};
+use worth_query_host::{Confined, Draft, Grant, GrantTarget, Home, Run, Session, Standing, MAIN};
+use worth_query_open::{ManualClock, RamDisk, RamMedia};
 
 type Host<T> = Result<T, worth_query_host::Error>;
 
@@ -29,7 +28,7 @@ pub struct Pallet {
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "yard.areas", on = Pallet, spatial(area))]
 pub struct Areas;
 
@@ -60,8 +59,10 @@ impl Scale {
     fn evaluate(
         r: &Confined<'_, Yard, Self>,
         pallet: &EntityRef<Pallet>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let pallet = *pallet;
         Ok(r.field(pallet, Pallet::WEIGHT)?.present().unwrap_or(0))
     }
@@ -71,10 +72,12 @@ impl Load {
     fn evaluate(
         r: &Confined<'_, Yard, Self>,
         pallet: &EntityRef<Pallet>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let pallet = *pallet;
-        let load = r.neighbors_in::<Stacked>(pallet, 8)?;
+        let load = r.neighbor_ids_in::<Stacked>(pallet, 8)?;
         Ok(u64::try_from(load.len()).unwrap_or(u64::MAX))
     }
 }
@@ -83,10 +86,12 @@ impl Gate {
     fn evaluate(
         r: &Confined<'_, Yard, Self>,
         _: &EntityRef<Pallet>,
-    ) -> Result<u64, worth_query_host::Demanded<<Self as worth_query_decl::WorthProducer>::Refusal>>
-    {
+    ) -> Result<
+        u64,
+        worth_query_host::Demanded<<Self as worth_query_decl::lowering::WorthProducer>::Refusal>,
+    > {
         let window = SpatialBox::new([0.; 2], [2.; 2])?;
-        let near = r.probe_ids::<Areas>(&IndexProbe::overlapping(window)?)?;
+        let near = r.probe_ids::<Areas>(window)?;
         Ok(u64::try_from(near.len()).unwrap_or(u64::MAX))
     }
 }
@@ -134,13 +139,11 @@ worth_program! {
     pub struct Yard;
     name: "yard",
     version: 1,
-    entities: [Pallet, Weighed, Inspected, Cleared],
-    relations: [Stacked],
-    indexes: [Areas],
-    records: [JobRun],
-    actions: [Shift],
-    recipes: [Scale, Weight, Load, Gate],
-    effects: [JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>],
+
+
+
+
+    declare: [Areas, Pallet, Weighed, Inspected, Cleared, Shift, JobRun, JobDispatch<Weigh>, JobDispatch<Inspect>, JobDispatch<Clear>, Scale, Weight, Load, Gate, Stacked],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -161,17 +164,17 @@ impl World {
     fn new() -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let media = RamMedia::new(&RamDisk::new());
-        let (home, _) = Home::<Yard>::builder(media, config(HOME, &clock))
-            .recipe::<Scale>(Scale::evaluate)
-            .recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
+        let (home, _) = worth_query_open::HomeBuilder::<Yard>::new(media, config(HOME, &clock))
+            .bind_recipe::<Scale>(Scale::evaluate)
+            .bind_recipe::<Weight>(|r, subject| match r.ask::<Scale>(subject)? {
                 worth_query_decl::Answer::Answered(value) => Ok(value),
                 worth_query_decl::Answer::Declined(never) => match never {},
             })
-            .recipe::<Load>(Load::evaluate)
-            .recipe::<Gate>(Gate::evaluate)
-            .admit_answer::<Weighed>(|_, _, _, _| Ok(()))
-            .admit_answer::<Inspected>(|_, _, _, _| Ok(()))
-            .admit_answer::<Cleared>(|_, _, _, _| Ok(()))
+            .bind_recipe::<Load>(Load::evaluate)
+            .bind_recipe::<Gate>(Gate::evaluate)
+            .bind_answer_check::<Weighed>(|_, _, _, _| Ok(()))
+            .bind_answer_check::<Inspected>(|_, _, _, _| Ok(()))
+            .bind_answer_check::<Cleared>(|_, _, _, _| Ok(()))
             .open()?;
         let rows = [Ability::Read, Ability::Write];
         let branch = [
@@ -231,7 +234,7 @@ impl World {
     where
         J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet>,
-        Shift: worth_query_decl::Writes<J::Answer>,
+        Shift: worth_query_decl::lowering::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
@@ -250,7 +253,7 @@ impl World {
             .executed()?
             .0;
         let (sent, leased) = mpsc::channel();
-        let worker = self.home.worker();
+        let worker = worth_query_ops::HomeWorkerBuilder::new(&self.home);
         let worker = self.jobs.serve::<J>(worker, move |job| {
             sent.send(job.lease).map_err(|_| Error::InvalidConfig)
         })?;
@@ -272,7 +275,7 @@ impl World {
     where
         J: WorthJob,
         J::Answer: WorthAnswer<Subject = Pallet, Value = u64>,
-        Shift: worth_query_decl::Writes<J::Answer>,
+        Shift: worth_query_decl::lowering::Writes<J::Answer>,
         Yard: Declares<Entity, J::Answer>
             + Declares<Producer, <J::Answer as WorthAnswer>::Question>
             + Declares<Effect, JobDispatch<J>>,
@@ -282,9 +285,9 @@ impl World {
         self.jobs.complete::<J>(token, &5)?;
         let standing = |row| -> Test<_> {
             Ok(match self.foreman.pin()?.standing(row)? {
-                Some(Standing::Current(found)) => Some(*found.value()),
-                Some(Standing::Retired(found)) => {
-                    assert_eq!(found.historical(), None);
+                Some(Standing::Current { value, .. }) => Some(value),
+                Some(Standing::Retired { historical, .. }) => {
+                    assert_eq!(historical, None);
                     None
                 }
                 Some(Standing::Open | Standing::Expired { .. }) | None => {

@@ -1,5 +1,6 @@
 //! Producer subject declarations and the fields determining membership.
-use crate::{decl::EntityDecl, EntityId, Error, WorthEntity};
+use crate::decl::WorthEntity;
+use crate::{decl::EntityDecl, EntityId, Error};
 use worth_value::Value;
 
 /// A producer ranges over a row type or its occupied groups.

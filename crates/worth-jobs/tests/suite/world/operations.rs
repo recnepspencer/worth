@@ -18,7 +18,8 @@ impl World {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let disk = RamDisk::new();
         let media = RamMedia::with_faults(&disk, plan);
-        let builder = Home::<Desk>::builder(media, configure(config(HOME, &clock)));
+        let builder =
+            worth_query_open::HomeBuilder::<Desk>::new(media, configure(config(HOME, &clock)));
         Self::opened(clock, disk, builder)
     }
 
@@ -49,7 +50,7 @@ impl World {
         self.reopened(|w, home| {
             drop(home);
             w.disk.crash();
-            Ok(Home::<Desk>::builder(
+            Ok(worth_query_open::HomeBuilder::<Desk>::new(
                 RamMedia::new(w.disk),
                 config(HOME, w.clock),
             ))
@@ -62,7 +63,7 @@ impl World {
             home.close()?;
             drop(home);
             change(w.disk, config(HOME, w.clock))?;
-            Ok(Home::<Desk>::builder(
+            Ok(worth_query_open::HomeBuilder::<Desk>::new(
                 RamMedia::new(w.disk),
                 config(HOME, w.clock),
             ))
@@ -146,9 +147,10 @@ impl World {
         let (sent, leases) = mpsc::channel();
         let worker = self
             .jobs
-            .serve::<Render>(self.home.worker(), move |leased| {
-                sent.send(leased).map_err(|_| Error::InvalidConfig)
-            })?
+            .serve::<Render>(
+                worth_query_ops::HomeWorkerBuilder::new(&self.home),
+                move |leased| sent.send(leased).map_err(|_| Error::InvalidConfig),
+            )?
             .on_error(|error| {
                 use std::io::Write;
                 let _written = writeln!(std::io::stderr(), "worker failed: {error}");
@@ -310,10 +312,13 @@ asks!(
 pub(in super::super) fn rendered(session: &Session<Desk>) -> Test<Vec<u32>> {
     let pin = session.pin()?;
     let mut pages = Vec::new();
-    for row in pin.query_all(Renderings)? {
+    for row in pin
+        .query_with(Renderings, worth_query_host::QueryOptions::All)?
+        .rows()
+    {
         match pin.standing(row.id()?)? {
-            Some(Standing::Current(found)) => pages.push(*found.value()),
-            Some(Standing::Retired(found)) => pages.extend(found.historical().copied()),
+            Some(Standing::Current { value, .. }) => pages.push(value),
+            Some(Standing::Retired { historical, .. }) => pages.extend(historical),
             Some(Standing::Open | Standing::Expired { .. }) | None => {}
         }
     }

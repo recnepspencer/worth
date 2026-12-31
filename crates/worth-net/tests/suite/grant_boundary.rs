@@ -45,7 +45,7 @@ fn a_shorter_window_installed_after_join_revokes_at_its_own_expiry() -> Test {
     let (mut s, id, mut c) = reissue(&w, Duration::from_secs(10), 10_000_100)?;
     w.clock.advance(Duration::from_secs(9))?;
     assert_eq!(read(&mut c, &mut s, id)?, WorthFrame::Revoked);
-    assert_eq!(w.home.census()?.total(), 0);
+    assert_eq!(worth_query_ops::OpsHome::new(&w.home).census()?.total(), 0);
     Ok(())
 }
 

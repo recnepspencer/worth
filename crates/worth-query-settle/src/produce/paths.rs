@@ -16,10 +16,10 @@ use std::{
     sync::Arc,
 };
 use worth_id::{EntityId, SchemaAspectId};
+use worth_query_decl::lowering::{WorthEntity, WorthIndex, WorthPathProducer, WorthSettledRow};
 use worth_query_decl::{
     lowering::IndexDecl, lowering::OpenOf, lowering::PathDecl, lowering::SettledKey,
-    lowering::WitnessedProducer, EntityRef, ProgramDecl, WorthEntity, WorthIndex,
-    WorthPathProducer, WorthSettledRow,
+    lowering::WitnessedProducer, EntityRef, ProgramDecl,
 };
 use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerStop};
 
@@ -184,7 +184,7 @@ impl Inputs {
         reads: &mut DerivedReads<'_, '_>,
         visible: &mut BTreeSet<EntityId>,
         witness: EntityId,
-        probe: &worth_query_decl::IndexProbe,
+        probe: &worth_query_decl::lowering::RawIndexProbe,
     ) -> Result<Vec<EntityRef<I::On>>, ProducerStop> {
         let Some((decl, index)) = self.indexes.get(I::INDEX.name()) else {
             return Err(reads.undisclosed_link());
@@ -203,7 +203,9 @@ impl Inputs {
             return Err(ProducerDefect::Undeclared.into());
         }
         let (aspect, query) = match (index.ordered(), probe) {
-            (Some(aspect), worth_query_decl::IndexProbe::Exact(v)) => (aspect, exact(v)?),
+            (Some(aspect), worth_query_decl::lowering::RawIndexProbe::Exact(v)) => {
+                (aspect, exact(v)?)
+            }
             _ => {
                 let p = index.predicate(decl.name(), probe).map_err(codec)?;
                 (p.aspect(), p.into_query())

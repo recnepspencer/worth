@@ -124,6 +124,10 @@ impl<const N: usize> InlineBytes<N> {
         self.0.to_vec()
     }
 
+    pub(crate) fn into_raw_bytes(self) -> worth_value::RawBytes {
+        self.0
+    }
+
     fn bounded(bytes: worth_value::RawBytes) -> Result<Self, worth_value::Error> {
         admit(bytes.len(), N)?;
         Ok(Self(bytes))

@@ -1,0 +1,20 @@
+error[E0277]: the trait bound `i64: PairDetail<W>` is not satisfied
+  --> tests/suite/ui/detail_not_supplied.rs:11:13
+   |
+11 |     builder.bind_pair_producer::<W>(
+   |             ^^^^^^^^^^^^^^^^^^ the trait `PairDetail<W>` is not implemented for `i64`
+   |
+help: the following other types implement trait `PairDetail<W>`
+  --> src/builder/pair.rs
+   |
+   | / impl<W> PairDetail<W> for NoDetail
+   | | where
+   | |     W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
+   | |__________________________________________________________________^ `NoDetail`
+...
+   | / impl<T, R, W> PairDetail<W> for Detailed<T, R>
+   | | where
+   | |     T: WorthBinaryValue + 'static,
+   | |     R: ProducerRefusal,
+   | |     W: WorthPairProducer<Row: WorthSettledRow<Detail = Detailed<T, R>>>,
+   | |________________________________________________________________________^ `Detailed<T, R>`

@@ -39,6 +39,7 @@ mod suite {
     mod netlist_program;
     mod observed_channels;
     mod opaque_payloads;
+    mod output_in_field;
     mod persistent_names;
     mod principal_entities;
     mod producer_refusals;
@@ -57,6 +58,7 @@ mod suite {
     mod summary;
     mod table_collisions;
     mod target_and_action_abilities;
+    mod worth_scalar;
 
     use worth_query_decl::lowering::CheckReads;
 

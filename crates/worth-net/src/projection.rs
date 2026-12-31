@@ -11,9 +11,10 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use worth_http::{Declares, Query, WorthQuery};
-use worth_query_decl::{lowering::DisclosedField, EntityId, PurposeId, Timestamp, Value};
+use worth_query_decl::lowering::Value;
+use worth_query_decl::{lowering::DisclosedField, EntityId, PurposeId, Timestamp};
 use worth_query_host::{
-    DisclosedEntity, Frame, LiveDelivery, LiveStreamController, PageFrame, RelayedPage, RowDelta,
+    DisclosedEntity, Frame, LiveDelivery, LiveStreamController, QueryPage, RelayedPage, RowDelta,
     Session,
 };
 
@@ -126,7 +127,7 @@ impl Slot {
         self.stream.fence.assignment_withdrawn().unwrap_or(false)
     }
     pub fn authorized(&self) -> bool {
-        matches!(self.stream.fence.posture(), Ok(Some(_)))
+        matches!(self.stream.fence.is_continuous(), Ok(true))
     }
     pub fn wake_deadline(&self) -> Option<Timestamp> {
         self.stream.fence.wake_deadline()
@@ -166,7 +167,7 @@ impl<E> Page<E> {
 
     fn update<Q: WorthQuery<From = E>>(
         &mut self,
-        frame: PageFrame<E>,
+        frame: Frame<QueryPage<E>, Vec<RowDelta<E>>>,
         rows: Vec<DisclosedEntity<E>>,
         reset: bool,
     ) -> Result<Option<Snapshot>, worth_http::Error> {

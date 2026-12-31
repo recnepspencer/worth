@@ -9,14 +9,14 @@ use std::{
     time::Duration,
 };
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_decl::{
-    worth_program, Ability, AuthChallengePolicy, BoundedString, BranchAuthorization, EntityId,
-    EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue,
-    WorthEntity, WorthProgram,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
+    Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue, WorthEntity, WorthProgram,
 };
-use worth_query_host::{
-    CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, MAIN,
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Run, MAIN};
+use worth_query_open::{
+    CursorKey, FreshAuthIssuer, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
 use worth_sso::*;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
@@ -46,10 +46,10 @@ pub struct Edit {}
 worth_program! {
     pub struct Vault;
     name: "vault",
-    entities: [Locker],
-    relations: [],
-    actions: [Edit],
-    queries: [],
+
+
+
+    declare: [Locker, Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new())
 }
 
@@ -139,7 +139,9 @@ impl World {
         let clock = Arc::new(ManualClock::new(NOW));
         let custody = Arc::new(Custody::new()?);
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
-        let (identity, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (identity, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         let delivered = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&delivered);
         let config = SsoConfig::new(ORIGIN)?
@@ -163,7 +165,9 @@ impl World {
             CursorKey::new([4; 32]),
         )
         .fresh_auth(policy);
-        let (app, _) = Home::<Vault>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (app, _) =
+            worth_query_open::HomeBuilder::<Vault>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         step_up.bind(&app)?;
         let owner = join(&app, 1)?;
         let keys = Arc::new(LocalKmsProvider::from_master_key([3; 32]));

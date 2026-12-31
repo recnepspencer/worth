@@ -19,7 +19,7 @@
 //
 // ITF trace fork_schedules.itf.json
 // Rust witnesses:
-//   crates/worth-query-host/tests/suite/host_quint_trace/fork_schedules.rs::replay_preview_requires_separate_schedule_and_provider_opt_in
+//   crates/worth-query-open/tests/suite/host_quint_trace/fork_schedules.rs::replay_preview_requires_separate_schedule_and_provider_opt_in
 module ForkProtocol {
   const FENCE: bool
   type Model = { event: str, seeded: bool, running: bool, enabled: bool, due: bool,

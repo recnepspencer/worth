@@ -1,5 +1,13 @@
 error: each refusal variant requires `say`
- --> tests/suite/ui/refusal_missing_say.rs:6:5
+ --> tests/suite/ui/refusal_missing_say.rs:7:5
   |
-6 |     Unavailable { evidence: u64 },
+7 |     Unavailable { evidence: u64 },
   |     ^^^^^^^^^^^
+
+warning: unused import: `worth_query_decl::lowering::*`
+ --> tests/suite/ui/refusal_missing_say.rs:2:5
+  |
+2 | use worth_query_decl::lowering::*;
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default

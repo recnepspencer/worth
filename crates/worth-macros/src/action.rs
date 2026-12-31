@@ -17,10 +17,10 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let name = attrs.name("acme.open_account")?;
     let version = attrs.version()?;
     let basis = match attrs.take("basis")? {
-        None => quote!(::worth_query_decl::Latest),
+        None => quote!(::worth_query_decl::lowering::Latest),
         Some(entry) => match entry.word()?.as_str() {
-            "latest" => quote!(::worth_query_decl::Latest),
-            "reviewed" => quote!(::worth_query_decl::Reviewed),
+            "latest" => quote!(::worth_query_decl::lowering::Latest),
+            "reviewed" => quote!(::worth_query_decl::lowering::Reviewed),
             _ => return Err(Error::new(entry.span(), "basis is `latest` or `reviewed`")),
         },
     };
@@ -62,13 +62,17 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let ident = &input.ident;
     let mut binding = TokenStream::new();
+    let mut subject = quote!(::worth_query_decl::EntityId);
+    let mut host_binding = quote!(::worth_query_decl::__macro::ManualBound);
     if let Some(entry) = attrs.take("quorum")? {
         let quorum = entry.path()?;
         let producer = attrs.required("approves", "an entity quorum")?;
         let case = producer.path()?;
         posture.extend(quote!(.quorum::<#case>(#quorum)));
+        subject = quote!(::worth_query_decl::EntityRef<<#case as ::worth_query_decl::lowering::WorthApprovalCase>::Subject>);
+        host_binding = quote!(<#case as ::worth_query_decl::__macro::CaseBinding>::Binding);
         binding.extend(quote! {
-            impl ::worth_query_decl::Approves for #ident {
+            impl ::worth_query_decl::lowering::Approves for #ident {
                 type Case = #case;
             }
         });
@@ -88,41 +92,89 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         posture.extend(quote!(.bypassable_by(#bypass)));
     }
     attrs.finish(KEYS)?;
+    let is_empty = fields.is_empty();
     let row = emit_row(ident, &name, version, &mut fields, false)?;
-    let (targets, write_impls) = written(ident, &writes)?;
+    let empty_impl = if is_empty {
+        quote! {
+            impl ::worth_query_decl::__macro::__EmptyAction for #ident {}
+            impl ::worth_query_decl::WorthEmptyAction for #ident {
+                fn empty() -> Self {
+                    Self {}
+                }
+            }
+        }
+    } else {
+        TokenStream::new()
+    };
+    let (targets, whole_rows, write_impls) = written(ident, &writes)?;
     let read_impls = read(ident, &reads, &writes)?;
-    let writes = composed_writes(&targets, &sources);
+    let writes = composed_writes(&targets, &whole_rows, &sources);
     Ok(quote! {
         #(impl ::worth_query_decl::lowering::Composes<#sources> for #ident {})*
         #row
         #binding
-        impl ::worth_query_decl::WorthAction for #ident {
+        impl ::worth_query_decl::lowering::WorthAction for #ident {
             type Basis = #basis;
+            type Subject = #subject;
             const ACTION: ::worth_query_decl::lowering::ActionDecl = ::worth_query_decl::lowering::ActionDecl::new(
-                <Self as ::worth_query_decl::WorthRow>::ROW_NAME,
-                <Self as ::worth_query_decl::WorthRow>::VERSION,
+                <Self as ::worth_query_decl::lowering::WorthRow>::ROW_NAME,
+                <Self as ::worth_query_decl::lowering::WorthRow>::VERSION,
             )
-            .fields(<Self as ::worth_query_decl::WorthRow>::FIELDS)
+            .fields(<Self as ::worth_query_decl::lowering::WorthRow>::FIELDS)
             .writes(#writes)
             #posture;
+        }
+        #empty_impl
+        impl ::worth_query_decl::__macro::WorthDeclaration for #ident {
+            type Kind = ::worth_query_decl::lowering::Action;
+            type Binding = #host_binding;
+            const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+                ::worth_query_decl::__macro::ProgramEntry::Action(
+                    <Self as ::worth_query_decl::lowering::WorthAction>::ACTION
+                );
+        }
+        #[allow(dead_code)]
+        impl #ident {
+            /// Canonical 32-byte digest of this action's name and typed input slots.
+            pub fn request_digest(self) -> ::core::result::Result<[u8; 32], ::worth_query_decl::Error> {
+                let slots = <Self as ::worth_query_decl::lowering::WorthRow>::into_slots(self)?;
+                let encoded = ::worth_query_decl::lowering::encode_column(&slots)?;
+                ::core::result::Result::Ok(
+                    ::worth_query_decl::lowering::Derivation::application(
+                        <Self as ::worth_query_decl::lowering::WorthAction>::ACTION.name(),
+                    )
+                    .framed(encoded.as_bytes())
+                    .finish(),
+                )
+            }
         }
         #write_impls
         #read_impls
     })
 }
 
-fn composed_writes(targets: &[TokenStream], sources: &[syn::Path]) -> TokenStream {
-    if sources.is_empty() {
+fn composed_writes(
+    targets: &[TokenStream],
+    whole_rows: &[syn::Path],
+    sources: &[syn::Path],
+) -> TokenStream {
+    if sources.is_empty() && whole_rows.is_empty() {
         quote!(&[#(#targets),*])
     } else {
-        // Flatten at const evaluation. The program validator and runtime
-        // backstop see exactly the same targets as an explicit declaration.
+        // Flatten direct writes, inline FK writes of written entities, and
+        // composed source actions at const evaluation.
         quote!({
             const DIRECT: &[::worth_query_decl::lowering::ActionWrite] = &[#(#targets),*];
             const SETS: &[&[::worth_query_decl::lowering::ActionWrite]] = &[
-                DIRECT, #(<#sources as ::worth_query_decl::WorthAction>::ACTION.written()),*
+                DIRECT,
+                #(<#sources as ::worth_query_decl::lowering::WorthAction>::ACTION.written()),*
             ];
-            const COUNT: usize = DIRECT.len() #(+ <#sources as ::worth_query_decl::WorthAction>::ACTION.written().len())*;
+            const INLINE_SETS: &[&[&'static str]] = &[
+                #(<#whole_rows as ::worth_query_decl::lowering::WorthRow>::INLINE_WRITES),*
+            ];
+            const COUNT: usize = DIRECT.len()
+                #(+ <#whole_rows as ::worth_query_decl::lowering::WorthRow>::INLINE_WRITES.len())*
+                #(+ <#sources as ::worth_query_decl::lowering::WorthAction>::ACTION.written().len())*;
             const ALL: [::worth_query_decl::lowering::ActionWrite; COUNT] = {
                 let mut out = [::worth_query_decl::lowering::ActionWrite::Row(""); COUNT];
                 let mut rest: &mut [_] = &mut out;
@@ -132,6 +184,18 @@ fn composed_writes(targets: &[TokenStream], sources: &[syn::Path]) -> TokenStrea
                     slots.copy_from_slice(source);
                     rest = tail_slots;
                     sets = tail;
+                }
+                let mut inlines = INLINE_SETS;
+                while let [names, tail @ ..] = inlines {
+                    let mut n = *names;
+                    while let [name, rest_names @ ..] = n {
+                        if let [slot, tail_slots @ ..] = rest {
+                            *slot = ::worth_query_decl::lowering::ActionWrite::Row(*name);
+                            rest = tail_slots;
+                        }
+                        n = rest_names;
+                    }
+                    inlines = tail;
                 }
                 out
             };
@@ -143,9 +207,13 @@ fn composed_writes(targets: &[TokenStream], sources: &[syn::Path]) -> TokenStrea
 /// The targets `writes(..)` names, and the write impls: `Writes<Row>` and every
 /// field for a whole row, `WritesField<Entity, F>` alone for a field
 /// (`Entity::FIELD`). A row named both ways, or twice whole, is refused.
-fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<TokenStream>, TokenStream)> {
+fn written(
+    action: &syn::Ident,
+    writes: &[syn::Path],
+) -> Result<(Vec<TokenStream>, Vec<syn::Path>, TokenStream)> {
     let key = |path: &syn::Path| quote!(#path).to_string();
     let mut targets = Vec::new();
+    let mut whole_rows = Vec::new();
     let mut rows = std::collections::BTreeMap::new();
     let mut impls = TokenStream::new();
     for path in writes {
@@ -164,12 +232,13 @@ fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<TokenStream
                 impl ::worth_query_decl::lowering::WritesField<#row, { #path.position() }> for #action {}
             });
         } else {
+            whole_rows.push(row.clone());
             targets.push(quote!(::worth_query_decl::lowering::ActionWrite::Row(
-                <#row as ::worth_query_decl::WorthRow>::ROW_NAME
+                <#row as ::worth_query_decl::lowering::WorthRow>::ROW_NAME
             )));
             impls.extend(quote! {
                 impl ::worth_query_decl::lowering::Reads<#row> for #action {}
-                impl ::worth_query_decl::Writes<#row> for #action {}
+                impl ::worth_query_decl::lowering::Writes<#row> for #action {}
                 impl<const F: u16> ::worth_query_decl::lowering::WritesField<#row, F> for #action {}
             });
         }
@@ -188,7 +257,7 @@ fn written(action: &syn::Ident, writes: &[syn::Path]) -> Result<(Vec<TokenStream
             }
         }
     }
-    Ok((targets, impls))
+    Ok((targets, whole_rows, impls))
 }
 
 /// The impls of `reads(..)`: each names a record the action reads and does
@@ -207,7 +276,7 @@ fn read(action: &syn::Ident, reads: &[syn::Path], writes: &[syn::Path]) -> Resul
         impls.extend(quote! {
             impl ::worth_query_decl::lowering::Reads<#path> for #action
             where
-                #path: ::worth_query_decl::WorthRecord,
+                #path: ::worth_query_decl::lowering::WorthRecord,
             {
             }
         });

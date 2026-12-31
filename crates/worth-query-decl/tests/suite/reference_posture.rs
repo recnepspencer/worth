@@ -1,10 +1,13 @@
 //! Admission sees through wrappers and checks relation declarations, not just names.
 use super::relation_rules::{BlockedBy, Milestone, PartOf, Task};
 use std::collections::{BTreeMap, BTreeSet};
+use worth_query_decl::lowering::{
+    Direction, PersistentNameId, Watch, WorthBranchPolicy, WorthEntity, WorthNamingScheme,
+    WorthRelation,
+};
 use worth_query_decl::{
-    lowering::FieldDecl, lowering::ProgramParts, lowering::References, Direction, EntityId,
-    EntityRef, NameStanding, NamedRef, PersistentNameId, ProgramDecl, Watch, WorthBinaryValue,
-    WorthBranchPolicy, WorthEntity, WorthNamingScheme, WorthRelation,
+    lowering::FieldDecl, lowering::ProgramParts, lowering::References, EntityId, EntityRef,
+    NameStanding, NamedRef, ProgramDecl, WorthBinaryValue, WorthEntity,
 };
 
 #[derive(worth_query_decl::WorthRelation)]
@@ -226,12 +229,23 @@ pub struct Names;
 #[worth(name = "plan.references")]
 pub struct ReferencesGate;
 pub struct Release;
-impl worth_query_decl::WorthBranchPolicy for Release {
-    const POLICY: worth_query_decl::BranchPolicyDecl = worth_query_decl::BranchPolicyDecl::new(
-        "plan.release",
-        &[worth_query_decl::BranchGateDecl::reference::<ReferencesGate>()],
-        &[],
-    );
+impl ::worth_query_decl::__macro::WorthDeclaration for Release {
+    type Kind = ::worth_query_decl::lowering::Policy;
+    type Binding = ::worth_query_decl::__macro::ManualBound;
+    const ENTRY: ::worth_query_decl::__macro::ProgramEntry =
+        ::worth_query_decl::__macro::ProgramEntry::Policy(
+            <Self as ::worth_query_decl::lowering::WorthBranchPolicy>::POLICY,
+        );
+}
+impl worth_query_decl::lowering::WorthBranchPolicy for Release {
+    const POLICY: worth_query_decl::lowering::BranchPolicyDecl =
+        worth_query_decl::lowering::BranchPolicyDecl::new(
+            "plan.release",
+            &[worth_query_decl::lowering::BranchGateDecl::reference::<
+                ReferencesGate,
+            >()],
+            &[],
+        );
 }
 #[derive(WorthEntity)]
 #[worth(name = "plan.drawing")]
@@ -311,8 +325,9 @@ fn a_name_needs_a_disclosure_safe_standing_even_with_a_historical_reason() {
 
 #[test]
 fn a_manual_codec_borrowing_a_scalar_fingerprint_is_still_unknown() {
+    use worth_query_decl::lowering::ValueError;
     use worth_query_decl::{
-        lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, ValueError,
+        lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint,
     };
 
     struct Manual(u32);

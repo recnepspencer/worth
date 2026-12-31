@@ -1,7 +1,7 @@
 error[E0271]: type mismatch resolving `<(((Member<Empty>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Model>`
-  --> tests/suite/ui/forged_part.rs:16:13
+  --> tests/suite/ui/forged_part.rs:17:13
    |
-16 |     needs::<Empty>();
+17 |     needs::<Empty>();
    |             ^^^^^ expected `Member<Model>`, found `Member<Empty>`
    |
    = note: expected struct `Member<Model>`
@@ -9,7 +9,7 @@ error[E0271]: type mismatch resolving `<(((Member<Empty>,),),) as Lookup<Place<0
    = note: required for `Empty` to implement `worth_query_decl::program::listed::sealed::Has<Model>`
    = note: required for `Empty` to implement `Contains<Model>`
 note: required by a bound in `needs`
-  --> tests/suite/ui/forged_part.rs:15:17
+  --> tests/suite/ui/forged_part.rs:16:17
    |
-15 |     fn needs<P: Contains<Model>>() {}
+16 |     fn needs<P: Contains<Model>>() {}
    |                 ^^^^^^^^^^^^^^^ required by this bound in `needs`

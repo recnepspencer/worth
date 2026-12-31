@@ -15,9 +15,9 @@ use worth_http::{
     DescribableCodec, HttpLimits, JsonPage, QueryCodec, WorthHttpRouter, WorthHttpServer,
 };
 use worth_query_decl::{Ability, AuthChallengePolicy, EntityId, PurposeId, Rights, ScopeKey};
-use worth_query_host::{
-    CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, Pace, RamDisk, RamMedia, Run, MAIN,
+use worth_query_host::{Grant, GrantTarget, Home, HomeId, KmsScope, Pace, Run, MAIN};
+use worth_query_open::{
+    CursorKey, FreshAuthIssuer, HomeConfig, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
 };
 use worth_sso::*;
 
@@ -121,7 +121,9 @@ impl Enterprise {
     pub fn open() -> Test<Self> {
         let clock = Arc::new(ManualClock::new(NOW));
         let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([3; 32]));
-        let (identity, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (identity, _) =
+            worth_query_open::HomeBuilder::<Identity>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         Self::with_identity(identity, clock, SsoConfig::new(ORIGIN)?)
     }
 
@@ -172,7 +174,9 @@ impl Enterprise {
             CursorKey::new([4; 32]),
         )
         .fresh_auth(policy);
-        let (bank, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
+        let (bank, _) =
+            worth_query_open::HomeBuilder::<Bank>::new(RamMedia::new(&RamDisk::new()), config)
+                .open()?;
         step_up.bind(&bank)?;
         let clerk = member(&bank, &subject(1).principal_key(), 1)?;
         let session = bank.session(clerk)?;

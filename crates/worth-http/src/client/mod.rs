@@ -10,8 +10,8 @@ use crate::ClientContractError;
 pub use directory::SyncReport;
 use openapi::quote;
 use std::collections::{BTreeMap, BTreeSet};
-use worth_query_decl::Derivation;
-use worth_query_host::Domain;
+use worth_id::Domain;
+use worth_query_decl::lowering::Derivation;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClientTarget {

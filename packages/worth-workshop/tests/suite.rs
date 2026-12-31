@@ -12,7 +12,7 @@ mod suite {
     mod memo_writer_and_class_owners;
     mod merge_candidates;
     mod nested_confined_produce;
-    #[path = "../../../../crates/worth-query-host/tests/suite/question_job.rs"]
+    #[path = "../../../../crates/worth-query-open/tests/suite/question_job.rs"]
     mod one_job;
     mod passkey_device;
     mod price_review;

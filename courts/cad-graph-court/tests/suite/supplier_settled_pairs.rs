@@ -11,11 +11,10 @@ mod lifecycle;
 
 use std::sync::{Arc, Mutex};
 
+use worth_query_decl::lowering::*;
 use worth_query_decl::*;
-use worth_query_host::{
-    Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
-    Run, Session, MAIN,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, HomeId, Run, Session, MAIN};
+use worth_query_open::{CursorKey, HomeConfig, ManualClock, RamDisk, RamMedia};
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
 const SUPPLIER_B: ScopeKey = ScopeKey::__from_raw_storage(0x5002);
@@ -49,11 +48,11 @@ pub struct PartnerPart {
     pub unit_cost: i64,
 }
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad_pairs.anchor_boxes", on = AnchorPart, spatial(bounds))]
 pub struct AnchorBoxes;
 
-#[derive(WorthMultikeyIndex)]
+#[derive(WorthIndex)]
 #[worth(name = "cad_pairs.partner_boxes", on = PartnerPart, spatial(bounds))]
 pub struct PartnerBoxes;
 
@@ -90,11 +89,9 @@ pub struct CadPairEdit {}
 worth_program! {
     pub struct CadPairProgram;
     name: "cad_pairs.program",
-    entities: [AnchorPart, PartnerPart],
-    indexes: [AnchorBoxes, PartnerBoxes],
-    settled: [FitCheck],
-    pair_producers: [CheckFit],
-    actions: [CadPairEdit],
+
+
+    declare: [CheckFit, AnchorBoxes, PartnerBoxes, AnchorPart, PartnerPart, FitCheck, CadPairEdit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -134,8 +131,8 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
     .birth_key(super::paired_key());
     let decided = trace.decided.clone();
     let priced = trace.priced.clone();
-    Home::<CadPairProgram>::builder(RamMedia::new(disk), config)
-        .produce_pairs_with_detail::<CheckFit>(
+    worth_query_open::HomeBuilder::<CadPairProgram>::new(RamMedia::new(disk), config)
+        .bind_pair_producer::<CheckFit>(
             move |reads, left, right| {
                 decided.lock().unwrap().push((left.id(), right.id()));
                 let tol = reads.read_field(left, AnchorPart::TOLERANCE_UM)?;
@@ -144,12 +141,12 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
                     margin_um: clr - tol,
                 }))
             },
-            move |reads, left, right, open| {
+            Box::new(move |reads, left, right, open| {
                 priced.lock().unwrap().push((left.id(), right.id()));
                 let rework = reads.read_field(left, AnchorPart::REWORK_COST)?;
                 let unit = reads.read_field(right, PartnerPart::UNIT_COST)?;
                 Ok(rework + unit + open.margin_um.abs())
-            },
+            }),
         )
         .open()
         .unwrap()
@@ -234,7 +231,9 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
     assert_eq!(initial_priced.len(), 200);
 
     // Warm edit of 1 partner's clearance field -> exactly 1 decide callback, 0 sibling reads.
-    let before = home.diagnostics().pair_stats::<CheckFit>();
+    let before = worth_query_ops::OpsHome::new(&home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     let target = partners[137];
     admin
         .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
@@ -243,14 +242,18 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = trace.take();
-    let after = home.diagnostics().pair_stats::<CheckFit>();
+    let after = worth_query_ops::OpsHome::new(&home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     assert_eq!(decided, vec![(anchor.id(), target.id())]);
     assert_eq!(priced, vec![(anchor.id(), target.id())]);
     assert_eq!(after.pair_evaluations - before.pair_evaluations, 1);
     assert_eq!(after.replayed_sibling_reads, 0);
 
     // Detail-only edit on 1 partner -> 0 decide callbacks, 1 detail callback, 0 sibling reads.
-    let before = home.diagnostics().pair_stats::<CheckFit>();
+    let before = worth_query_ops::OpsHome::new(&home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     admin
         .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
             d.set(partners[42], PartnerPart::UNIT_COST, 777)
@@ -258,7 +261,9 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = trace.take();
-    let after = home.diagnostics().pair_stats::<CheckFit>();
+    let after = worth_query_ops::OpsHome::new(&home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     assert!(decided.is_empty());
     assert_eq!(priced, vec![(anchor.id(), partners[42].id())]);
     assert_eq!(after.pair_evaluations - before.pair_evaluations, 0);
@@ -266,13 +271,15 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
 
     // Checkpoint, close, reopen -> edit 1 partner -> STILL 1 pair evaluation & 0 sibling reads.
     drop(admin);
-    home.checkpoint().unwrap();
+    worth_query_ops::OpsHome::new(&home).checkpoint().unwrap();
     home.close().unwrap();
     drop(home);
 
     let home = open_cad_pairs(&disk, &trace);
     let admin = home.session(admin_id).unwrap();
-    let before = home.diagnostics().pair_stats::<CheckFit>();
+    let before = worth_query_ops::OpsHome::new(&home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     let target2 = partners[19];
     admin
         .act(Run::fresh(admin.principal(), CadPairEdit {}), |d, _| {
@@ -281,7 +288,9 @@ fn editing_one_of_two_hundred_partners_evaluates_one_pair_with_zero_sibling_repl
         .and_then(Acted::executed)
         .unwrap();
     let (decided, priced) = trace.take();
-    let after = home.diagnostics().pair_stats::<CheckFit>();
+    let after = worth_query_ops::OpsHome::new(&home)
+        .diagnostics()
+        .pair_stats::<CheckFit>();
     assert_eq!(decided, vec![(anchor.id(), target2.id())]);
     assert_eq!(priced, vec![(anchor.id(), target2.id())]);
     assert_eq!(after.pair_evaluations - before.pair_evaluations, 1);

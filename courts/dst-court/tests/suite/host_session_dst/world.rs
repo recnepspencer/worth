@@ -6,14 +6,19 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_ops::OpsDraftExt;
+use worth_query_ops::OpsSessionExt;
 
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
 use worth_query_decl::{Ability, BoundedString, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, Changes, DeliveryCursor, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home,
-    ManualClock, MissedTicks, PinnedSnapshot, PostureChange, RamDisk, RamMedia, Run, Session,
-    Temporal, TickSpan, MAIN,
+    Acted, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home, PinnedSnapshot, Run,
+    Session, TickSpan, MAIN,
 };
+use worth_query_open::{ManualClock, RamDisk, RamMedia};
+use worth_query_ops::Changes;
+use worth_query_ops::{MissedTicks, PostureChange, Temporal};
+use worth_signal::DeliveryCursor;
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
 use super::super::certify::Lens;
@@ -27,7 +32,7 @@ pub const FOLDERS: usize = 3;
 
 /// One home and what is open on it.
 pub struct World {
-    pub memo: worth_query_host::MemoBudget,
+    pub memo: worth_query_open::MemoBudget,
     pub disk: RamDisk,
     pub clock: Arc<ManualClock>,
     pub home: Home<Vault>,
@@ -67,10 +72,10 @@ impl World {
     /// A fresh world: principals, grants, folders, a ledger line booked
     /// every second, and a release branch.
     pub fn create() -> Self {
-        Self::with_budget(worth_query_host::MemoBudget::default())
+        Self::with_budget(worth_query_open::MemoBudget::default())
     }
 
-    pub fn with_budget(memo: worth_query_host::MemoBudget) -> Self {
+    pub fn with_budget(memo: worth_query_open::MemoBudget) -> Self {
         let disk = RamDisk::new();
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let (home, _) = builder(RamMedia::new(&disk), &clock, memo)
@@ -86,7 +91,7 @@ impl World {
         clock: Arc<ManualClock>,
         ids: Ids,
         faults: Option<FaultPlan>,
-        memo: worth_query_host::MemoBudget,
+        memo: worth_query_open::MemoBudget,
     ) -> Self {
         let media = match faults {
             Some(plan) => RamMedia::with_faults(&disk, plan),
@@ -103,7 +108,7 @@ impl World {
         clock: Arc<ManualClock>,
         home: Home<Vault>,
         ids: Ids,
-        memo: worth_query_host::MemoBudget,
+        memo: worth_query_open::MemoBudget,
     ) -> Self {
         let session = |who| home.session(who).expect("a session opens");
         let alice = session(ids.alice);
@@ -124,7 +129,7 @@ impl World {
 
     /// The durable media counters that a write moves.
     pub fn writes(&self) -> MediaCounterSnapshot {
-        let mut counters = self.home.media_counters();
+        let mut counters = worth_query_ops::OpsHome::new(&self.home).media_counters();
         (counters.reads, counters.read_bytes) = (0, 0);
         counters
     }
@@ -177,7 +182,7 @@ impl Surfaces {
             changes: alice.changes().expect("watch Alice's changes"),
             held: alice.pin().expect("pins"),
             dock,
-            postures: home
+            postures: worth_query_ops::OpsHome::new(home)
                 .governance()
                 .watch_postures()
                 .expect("watches postures"),

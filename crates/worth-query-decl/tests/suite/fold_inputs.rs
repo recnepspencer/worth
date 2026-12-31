@@ -1,7 +1,8 @@
 //! A fold input is one required stored value, whoever builds the declaration.
 use std::collections::BTreeSet;
 use std::panic::catch_unwind;
-use worth_query_decl::{lowering::FoldDecl, ExactSum, FoldLaw, WorthEntity, WorthFold};
+use worth_query_decl::lowering::FoldLaw;
+use worth_query_decl::{lowering::FoldDecl, ExactSum, WorthEntity, WorthFold};
 
 #[derive(WorthEntity)]
 #[worth(name = "stock.item")]

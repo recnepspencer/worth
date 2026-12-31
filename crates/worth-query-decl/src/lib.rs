@@ -2,14 +2,11 @@
 //! derives and accepts, declared in typed Rust and lowered to one
 //! [`lowering::SchemaDescriptor`] per row shape.
 //!
-//! Derive `WorthEntity`, `WorthRelation` or `WorthRecord` for stored data.
-//! List `WorthProducer` in `producers:` for settlement and `WorthRecipe` in
-//! `recipes:` for demand. A custom `WorthQuestion` can name a subject field.
-//! An action names its `WorthApprovalCase` through `approves`.
-//! [`worth_program!`] lists the declarations with the program's
-//! [`BranchAuthorization`]. Fields are addressed through typed handles
-//! (`Account::BALANCE` is a [`FieldRef<Account, Counter>`]), so handles of
-//! different tables or types never mix.
+//! Derive `WorthEntity`, `WorthRelation`, `WorthRecord`, `WorthAction`,
+//! `WorthQuery`, `WorthIndex`, `WorthReduction`, `WorthFold`, `WorthPolicy`
+//! or attach `#[rule]`, `#[invariant]`, `#[gate]` (and `#[worth_query_host::producer]`,
+//! `::recipe`, `::approval_case`, `::admit`), then assemble them in one flat
+//! [`worth_program!`] `declare: [...]` list with a typed [`BranchAuthorization`].
 //!
 //! ```
 //! use worth_query_decl::{BoundedString, BranchAuthorization, Counter, EntityRef, worth_program};
@@ -25,7 +22,8 @@
 //! pub struct Open { pub owner: EntityRef<Owner>, pub code: BoundedString<16> }
 //! worth_program! {
 //!     pub struct Acme;
-//!     name: "acme.ledger", entities: [Owner, Account], actions: [Open],
+//!     name: "acme.ledger",
+//!     declare: [Owner, Account, Open],
 //!     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 //! }
 //! let program = ProgramDecl::of::<Acme>()?;
@@ -33,7 +31,6 @@
 //! assert_eq!(Account::BALANCE.name(), "balance");
 //! # Ok::<(), worth_query_decl::Error>(())
 //! ```
-
 //!
 //! Typed keys round-trip through the admitted binary codec.
 //!
@@ -57,6 +54,7 @@ mod verus_macros;
 extern crate self as worth_query_decl;
 
 mod answer;
+mod authz;
 mod decl;
 mod error;
 mod field;
@@ -72,6 +70,7 @@ mod naming;
 mod observed;
 mod parts;
 mod pending;
+mod probe;
 mod program;
 mod reduction;
 mod refusal;
@@ -81,71 +80,49 @@ mod verdict;
 
 #[doc(hidden)]
 pub mod __macro;
-/// Platform lowering and registration. Applications author declarations at the root.
+/// Platform lowering, descriptors, and trait plumbing. Applications author declarations at the root.
 pub mod lowering;
 
-pub use answer::{AnswerRef, Computed, EvidenceRef, Person, QuestionOf, WorthAnswer};
-pub use decl::{
-    Answer, ApprovalRule, ApprovalTrigger, Approves, EffectPosture, EntityDecl, JobRun, Latest,
-    NamedRef, Read, Reviewed, TopologicalRank, WorthAbilities, WorthAction, WorthApprovalCase,
-    WorthAspect, WorthBranch, WorthEffect, WorthEntity, WorthExtractor, WorthIndex,
-    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
-    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject,
-    Writes,
-};
-pub use error::Error;
-pub use field::{
-    BlobField, BoundedString, BoundedVec, Counter, DeltaSum, FieldShape, FieldType, FormulaField,
-    InlineBytes, Label, NameStanding, SetField, SpatialBox,
-};
-pub use fold::WorthFold;
-pub use group::{ComponentRef, GroupKey, GroupRef, WorthComponents, WorthGroup};
-pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
-pub use invariant::{
-    BranchGateDecl, BranchPolicyDecl, ChangedKey, Delta, EdgeDirection, Follow, FollowPath,
-    IndexProbe, InvariantScope, Landing, LinkChange, LinkDelta, Prior, Projected, ProjectedRow,
-    RefMove, Row, RuleChanges, RuleDecl, Scope, ScopeRows, Violation, Watch, WorthBoundChangeRule,
-    WorthBoundInvariant, WorthBranchPolicy, WorthGate, WorthInvariant, WorthReferenceGate,
-    WorthRule,
-};
-pub use key::WorthKey;
-pub use naming::{WorthNameDiscriminator, WorthNameRole};
-pub use observed::WorthObservedChannel;
-pub use parts::{FamilyAnswer, FamilyPart, Packed, PartKey, PartLayout};
-pub use pending::{Endpoint, New, Slot, Target};
-pub use program::{
-    Action, Contains, Declares, Detailed, Direction, Effect, Entity, Fold, Index, Naming, NoDetail,
-    Observed, PairProducer, PathProducer, Producer, ProgramDecl, Query, Reach, Record, Reduction,
-    Relation, Rule, Settled, SettledProducer, SettledRef, SubjectRef, WorthCheck,
-    WorthPairProducer, WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
-};
-pub use reduction::{ReductionLeaf, WorthReduction};
-pub use refusal::{NoRefusal, ProducerRefusal};
-pub use row::{Disclosed, FieldRef, Seal, Sealed, Shown, WorthRow};
-pub use summary::validate_summary;
-pub use verdict::{CheckVerdict, Verdict};
-pub use worth_authz::{
-    Ability, AbilityId, ApprovalClause, AuthChallengePolicy, AuthorSet, BranchAuthorization,
-    BranchProtection, Bypass, Comparison, FieldPolicy, Hop, HopPredicate, PathEffect, PathRule,
-    PublicationEdit, PublicationEdits, PurposeId, QuorumExpr, RebacPolicy, RefOrigin, RelationKind,
-    Rights, RowFilter, RowOrder, RuleId, SortDirection,
-};
-pub use worth_expr::ExpressionProfile;
-pub use worth_id::{CommitSeq, Derivation, EntityId, ScopeKey, TableId};
+// --- Declaration & rule macros (41) ---
 pub use worth_macros::{
-    worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthApprovalCase,
-    WorthBinaryValue, WorthBranch, WorthComponents, WorthEntity, WorthFold, WorthGroup, WorthKey,
-    WorthManagedIndex, WorthMultikeyIndex, WorthNameDiscriminator, WorthNameRole,
-    WorthNamingScheme, WorthObservedChannel, WorthPairProducer, WorthPathProducer, WorthProducer,
-    WorthProjection, WorthQuery, WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord,
-    WorthReduction, WorthReferenceGate, WorthRelation, WorthSettledRow,
-};
-pub use worth_value::{
-    decode_admitted, encode_column, BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate,
-    Decimal, DecodeBudget, Error as ValueError, ExactSum, FoldLaw, Footprint, PersistentNameId,
-    Reduced, SecretField, Timestamp, Value, ValueKind, WorthBinaryValue, WorthSummary,
+    gate, invariant, rule, worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction,
+    WorthApprovalCase, WorthBinaryValue, WorthBoundInvariant, WorthBoundRule, WorthBranch,
+    WorthComponents, WorthEffect, WorthEntity, WorthFold, WorthGroup, WorthIndex, WorthKey,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthObservedChannel,
+    WorthPairProducer, WorthPathProducer, WorthPolicy, WorthProducer, WorthProjection, WorthQuery,
+    WorthQuestion, WorthReach, WorthReads, WorthRecipe, WorthRecord, WorthReduction,
+    WorthReferenceGate, WorthRelation, WorthScalar, WorthSettledRow, WorthShared,
 };
 
-/// The largest column value: a [`WorthBinaryValue`] whose minimum encoding
-/// exceeds it does not build.
-pub const MAX_COLUMN_BYTES: usize = worth_value::RawBytes::MAXIMUM_LENGTH;
+// --- Field & value types (18) ---
+pub use decl::Answer;
+pub use field::{
+    BlobField, BoundedString, BoundedVec, Counter, FormulaField, InlineBytes, Label, NameStanding,
+    SpatialBox,
+};
+pub use program::Detailed;
+pub use worth_value::{BigInt, CanonicalF64, CivilDate, Decimal, ExactSum, SecretField, Timestamp};
+
+// --- Typed handles (5) ---
+pub use answer::EvidenceRef;
+pub use decl::NamedRef;
+pub use handles::{EntityRef, Principal};
+pub use worth_id::EntityId;
+
+// --- Authorization & program (16) ---
+pub use authz::{BranchAuthorization, Hop, PathRule, RebacPolicy};
+pub use program::{ProgramDecl, WorthProgram};
+pub use worth_authz::{
+    Ability, ApprovalClause, AuthChallengePolicy, BranchProtection, PublicationEdit, PurposeId,
+    QuorumExpr, Rights, RuleId,
+};
+pub use worth_id::ScopeKey;
+
+// --- Outcomes, rules, traits & error (14; 13 unique names + WorthBinaryValue trait) ---
+pub use decl::{WorthEmptyAction, WorthExtractor};
+pub use error::Error;
+pub use invariant::{FollowPath, Landing, RefMove, Scope, ScopeRows, Violation};
+pub use reduction::ReductionLeaf;
+pub use verdict::Verdict;
+pub use worth_expr::ExpressionProfile;
+pub use worth_value::{WorthBinaryValue, WorthSummary};
