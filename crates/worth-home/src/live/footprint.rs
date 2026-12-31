@@ -29,15 +29,19 @@ use worth_relational::{RowChange, PRESENCE, RESERVED_CLUSTERS};
 /// included. None else could tell it a row it reads.
 pub(super) fn judged(footprint: &WatchFootprint, changes: &[RowChange]) -> Vec<RowChange> {
     let born: BTreeSet<EntityId> = (changes.iter())
-        .filter(|change| change.key.aspect() == PRESENCE && footprint.covers(&change.key))
+        .filter(|change| {
+            change.key.cluster() < RESERVED_CLUSTERS
+                && change.key.aspect() == PRESENCE
+                && footprint.covers(&change.key)
+        })
         .map(|change| change.key.entity())
         .collect();
     (changes.iter())
         .filter(|change| {
             let key = &change.key;
-            (moved(change) && footprint.watches_table(key.entity().table()))
-                || key.cluster() < RESERVED_CLUSTERS
-                    && (footprint.covers(key) || born.contains(&key.entity()))
+            (moved(change) && footprint.watches_row(key.entity()))
+                || footprint.covers(key)
+                || key.cluster() < RESERVED_CLUSTERS && born.contains(&key.entity())
         })
         .cloned()
         .collect()
@@ -64,22 +68,25 @@ impl Subscription {
             .cloned()
             .unwrap_or_else(|| Arc::new(footprint));
         let interest = watch.interest(self.interest)?;
+        let footprint = (!footprint.is_broad()).then_some(footprint);
         if interest.range.is_none() {
             let schema = &self.home.shared.schema;
             let held = interest.routes(schema, reader);
-            let next = Routes::of(schema, reader, &footprint);
+            let next = footprint
+                .as_deref()
+                .map(|fp| Routes::of(schema, reader, fp));
             ranges.entry(branch).or_default().replace(
                 self.destination(),
                 Some(Posting::of(held.as_ref(), posture)),
-                Some(Posting::of(Some(&next), posture)),
+                Some(Posting::of(next.as_ref(), posture)),
             );
         }
         records.replace(
             self.destination(),
             interest.footprint.as_deref(),
-            Some(&footprint),
+            footprint.as_deref(),
         );
-        interest.footprint = Some(footprint);
+        interest.footprint = footprint;
         Ok(())
     }
 }
