@@ -5,10 +5,10 @@ use super::{
 use fund_workbench::*;
 use worth_jobs::ReadPin;
 use worth_query_decl::{Answer, EntityRef, Label, NameStanding};
+use worth_query_host::Reduced;
 use worth_query_host::{
     Home, LandingOutcome, PinnedSnapshot, ReviewTarget, Run, SnapshotRead, Standing,
 };
-use worth_query_ops::Reduced;
 use worth_query_ops::{
     CancellationSource, OpsHome, OpsReadExt, OpsReadinessExt, PinnedSnapshotOpsExt,
 };

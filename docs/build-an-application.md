@@ -380,7 +380,7 @@ pub struct CheckCount;
 Ok(Verdict::Refuted(CountReason::Short { by }))
 
 let verdict: CheckVerdict = session.pin()?.check::<CheckCount>(room)?;
-let lot = session.pin()?.check::<CheckLot>(&worth_query_ops::GroupRef::<ByLot>::new(room, (7,)))?;
+let lot = session.pin()?.check::<CheckLot>(&worth_query_host::GroupRef::<ByLot>::new(room, (7,)))?;
 ```
 
 `Verdict::Refuted` and `Verdict::Undecided` save the design beside their
@@ -1908,7 +1908,7 @@ open authored field on the ranked root. For a stored `SpatialBox<3>` the
 binding can be as small as this.
 
 ```rust,ignore
-use worth_query_host::Footprint;
+use worth_query_open::Footprint;
 
 let builder = builder.bind_footprint(Feature::BOUNDS, 1, |bounds| {
     Footprint::SpatialBox3D { scope: None, min: bounds.min(), max: bounds.max() }
@@ -2138,7 +2138,7 @@ let builder = builder.bind_producer::<Units>(|reads, wave| {
     Ok(units)
 });
 
-let units = pin.output::<Units>(&worth_query_ops::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
+let units = pin.output::<Units>(&worth_query_host::GroupRef::<Wave>::new(order, (carrier, cutoff)))?;
 ```
 
 Declare `Units` among the program's producers and register it with the
@@ -3700,7 +3700,7 @@ pub struct ByPocket;
 fn balance(session: &Session<Bank>, account: EntityRef<Account>)
     -> Result<Reduced<ExactSum<Cents>>, worth_query_host::Error>
 {
-    session.pin()?.reduction::<ByPocket>(&worth_query_ops::GroupRef::<Pockets>::new(account, (7,)))
+    session.pin()?.reduction::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))
 }
 ```
 
@@ -3782,11 +3782,11 @@ fn withdraw(
     key: RunKey, request: [u8; 32],
 ) -> Result<Acted<i128>, Withdrawal> {
     teller.try_act::<_, _, Withdrawal>(Run::fresh(account, Teller {}).with_request_key(key.with_request(request)), |w, _| {
-            if w.staged_total::<ByPocket>(&worth_query_ops::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
+            if w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum() < 60 {
                 return Err(Withdrawal::InsufficientFunds);
             }
             w.insert(Allocation { account, pocket: 7, usd_cents: -60 })?;
-            Ok(w.staged_total::<ByPocket>(&worth_query_ops::GroupRef::<Pockets>::new(account, (7,)))?.sum())
+            Ok(w.staged_total::<ByPocket>(&worth_query_host::GroupRef::<Pockets>::new(account, (7,)))?.sum())
         },
     )
 }
@@ -4180,7 +4180,7 @@ The session must hold fork and commit rights on the target and
 
 ```rust
 use worth_query_decl::BranchProtection;
-use worth_query_host::RefOrigin;
+use worth_query_ops::RefOrigin;
 
 let cutover = session.branches().ref_transaction()?
     .pin("release/v1", RefOrigin::LandedCommit)
@@ -4225,7 +4225,8 @@ authentication evidence to that issuer.
 ```rust
 use std::num::NonZeroU8;
 use worth_query_decl::{BranchProtection, RuleId};
-use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget, RefOrigin};
+use worth_query_host::{BranchId, BranchIntent, ExtraClauses, GrantTarget};
+use worth_query_ops::RefOrigin;
 
 let mut extra = ExtraClauses::default().group(RuleId::new(73), team, NonZeroU8::MIN, true);
 extra.require_fresh_auth = true;

@@ -10,7 +10,8 @@ use worth_query_host::{
     Accepted, DisplayChange, DisplayFrame, Grant, GrantTarget, LiveDisplay, QueryOptions, Run,
     SnapshotRead, Standing,
 };
-use worth_query_ops::{encode_column, Disclosed, Reduced};
+use worth_query_host::{Disclosed, Reduced};
+use worth_query_ops::encode_column;
 use worth_query_ops::{CancellationSource, PinnedSnapshotOpsExt};
 
 /// Compare WORTH encodings and the actual ledger returned to the caller.

@@ -12,9 +12,10 @@ use fund_workbench::*;
 use std::{collections::BTreeMap, num::NonZeroUsize, time::Duration};
 use worth_jobs::ReadPin;
 use worth_query_decl::{Label, NameStanding, Timestamp};
+use worth_query_host::Reduced;
 use worth_query_host::{LandingOutcome, QueryOptions, ReviewTarget, Run, SnapshotRead, Standing};
 use worth_query_open::MemoBudget;
-use worth_query_ops::{CheckVerdict, OpsReadinessExt, Reduced};
+use worth_query_ops::{CheckVerdict, OpsReadinessExt};
 
 struct Ledger {
     trades: BTreeMap<u64, i64>,

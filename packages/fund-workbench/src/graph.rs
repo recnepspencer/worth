@@ -7,12 +7,11 @@ use crate::{
 use worth_query_decl::*;
 use worth_query_host::Demanded::{self, Refused};
 use worth_query_host::{
-    Accepted, Confined, DisplayFrame, DisplayQuestion, Error, JobEnd, JobStanding, LiveDisplay,
-    Run, Session, SnapshotRead, WorkspaceGesture,
+    Accepted, ComponentRef, Confined, DisplayFrame, DisplayQuestion, Error, JobEnd, JobStanding,
+    LiveDisplay, Reduced, Run, Session, SnapshotRead, WorkspaceGesture,
 };
 use worth_query_open::{ProducerReads, RowSet, Unproduced};
 use worth_query_ops::OpsPreviewExt;
-use worth_query_ops::{ComponentRef, Reduced};
 
 #[derive(WorthRelation)]
 #[worth(name = "fund.owns", from = Desk, to = Desk, acyclic)]

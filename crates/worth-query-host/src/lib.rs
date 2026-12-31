@@ -85,14 +85,16 @@ pub use write::{
 // Curated opaque error & runtime vocabulary (ZERO raw internal engine errors,
 // ZERO setup/ops/replica/bridge types).
 pub use worth_authz::{
-    ApprovalDiscard, FreshAuthProof, Grant, GrantTarget, IntentDigest, PrincipalStatus,
+    ApprovalDiscard, DisclosedOptional as Disclosed, FreshAuthProof, Grant, GrantTarget,
+    IntentDigest, PrincipalStatus,
 };
 pub use worth_exec::{
     CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Work, WorkLedger,
 };
-pub use worth_home::{BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
+pub use worth_home::{try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
+pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, Reduced, SetProbe};
 pub use worth_query_runtime::{
     CaseOutput, CursorRefusal, Demanded, Error, ErrorKind, FormulaFault, GateRefusal, Interruption,
     Violation,
