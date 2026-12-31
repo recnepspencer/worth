@@ -12,7 +12,7 @@ use crate::{Error, JobAnswered};
 /// Fraction of the current attempt completed, in hundredths of a percent.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.progress")]
+#[worth(name = "worth.jobs.progress")]
 pub struct JobProgress {
     pub basis_points: u64,
 }
@@ -53,7 +53,7 @@ pub type ValueOf<J> = <<J as WorthJob>::Answer as WorthAnswer>::Value;
 /// (including the directory) are separately bounded by JobLimits.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.family_limits")]
+#[worth(name = "worth.jobs.family_limits")]
 pub struct FamilyLimits {
     pub max_parts: u64,
     pub max_part_bytes: u64,

@@ -11,7 +11,7 @@ use std::{
     sync::{Arc, Mutex, Weak},
 };
 use worth_http::{Declares, Query, WorthQuery};
-use worth_query_decl::{DisclosedField, EntityId, PurposeId, Timestamp, Value};
+use worth_query_decl::{lowering::DisclosedField, lowering::Value, EntityId, PurposeId, Timestamp};
 use worth_query_host::{
     DisclosedEntity, Frame, LiveDelivery, LiveStreamController, PageFrame, RelayedPage, RowDelta,
     Session,

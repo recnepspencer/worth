@@ -8,7 +8,7 @@ use worth_query_decl::{encode_column, WorthBinaryValue};
 use worth_query_host::{HomeWorker, RawBytes};
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "fund.assignment")]
+#[worth(name = "fund.assignment")]
 pub struct Assignment {
     pub lease: RawBytes,
     pub question: Mandate,

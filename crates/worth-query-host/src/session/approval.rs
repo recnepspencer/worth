@@ -11,7 +11,7 @@ use worth_home::ApprovalProposal;
 use worth_id::BranchMergePair;
 use worth_id::EntityId;
 use worth_merge::ApprovalDigest;
-use worth_query_decl::{Action, ActionDecl, Approves, Declares, WorthAction, WorthRow};
+use worth_query_decl::{lowering::ActionDecl, Action, Approves, Declares, WorthAction, WorthRow};
 use worth_relational::{ActionPlan as BoundAction, ApprovalOutcome};
 use worth_value::{encode_column, Value};
 

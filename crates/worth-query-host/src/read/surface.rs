@@ -2,10 +2,10 @@
 //! from extracting a cloneable pin out of a borrowed preview.
 use worth_id::{EntityId, ScopeKey, Stamp};
 use worth_query_decl::{
-    AllOpen, BlobSlot, CheckVerdict, Declares, Entity, EntityRef, FieldRef, Index, IndexProbe,
-    Naming, Producer, Query, Record, Relation, SplitsWith, WorthAspect, WorthCheck, WorthEntity,
-    WorthIndex, WorthNameDiscriminator, WorthProducer, WorthProjection, WorthQuery, WorthRelation,
-    WorthRow,
+    lowering::AllOpen, lowering::BlobSlot, lowering::SplitsWith, CheckVerdict, Declares, Entity,
+    EntityRef, FieldRef, Index, IndexProbe, Naming, Producer, Query, Record, Relation, WorthAspect,
+    WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator, WorthProducer, WorthProjection,
+    WorthQuery, WorthRelation, WorthRow,
 };
 use worth_relational::{
     EdgeDirection, EntityLineage, EntityName, NameSelection, ResolvedName, WalkLimit,
@@ -47,7 +47,7 @@ mod sealed {
 // v2-guard: law-trait
 pub trait SnapshotRead<P>: sealed::Source<P> {
     /// Look up an owner-relative occurrence. Invisible and absent children coincide.
-    fn class_child_keyed<E: worth_query_decl::ClassChild>(
+    fn class_child_keyed<E: worth_query_decl::lowering::ClassChild>(
         &self,
         owner: EntityRef<E::Owner>,
         key: &[u8],
@@ -85,7 +85,7 @@ pub trait SnapshotRead<P>: sealed::Source<P> {
     }
 
     /// Resolve a pick against this snapshot, including staged changes.
-    fn picked<E: WorthEntity, F: worth_query_decl::NameField, const I: u16>(
+    fn picked<E: WorthEntity, F: worth_query_decl::lowering::NameField, const I: u16>(
         &self,
         row: EntityRef<E>,
         field: FieldRef<E, F, I>,

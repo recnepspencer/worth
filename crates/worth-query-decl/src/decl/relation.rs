@@ -297,7 +297,7 @@ pub trait IdentifiableRelation: WorthRelation {}
 /// directed edge in any of the listed relations runs from earlier to later.
 #[derive(Clone, Copy, Debug)]
 pub struct TopologicalRank {
-    field: crate::FieldId,
+    field: crate::row::FieldId,
     owner: &'static RelationDecl,
     edges: &'static [RelationDecl],
 }
@@ -316,7 +316,7 @@ impl TopologicalRank {
         }
     }
 
-    pub const fn rank_field(&self) -> crate::FieldId {
+    pub const fn rank_field(&self) -> crate::row::FieldId {
         self.field
     }
 

@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use worth_authz::{DisclosedField, RowOrder, SortDirection, SortKey};
 use worth_id::{EntityId, TableId};
-use worth_query_decl::QueryDecl;
+use worth_query_decl::lowering::QueryDecl;
 
 use super::{slot, Paging, QueryPage, QueryPlan};
 use crate::disclose::{DisclosedEntity, Slots};

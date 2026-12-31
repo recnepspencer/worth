@@ -7,7 +7,7 @@ use worth_value::Value;
 use super::entity::{EntityDecl, WorthEntity};
 use crate::field::FieldType;
 use crate::filter::ExpressionFilter;
-use crate::{Error, FieldId, FieldRef};
+use crate::{row::FieldId, Error, FieldRef};
 
 use worth_authz::Comparison;
 

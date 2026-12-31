@@ -10,8 +10,7 @@ use worth_jobs::{
     AdmissionMode, Error, ExternalVersion, OutOfOrderPolicy, StagingPolicy, WorthJob, WorthWebhook,
 };
 use worth_query_decl::{
-    EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthProducer,
-    WorthSchema,
+    EntityRef, EvidenceRef, ProducerRefusal, PurposeId, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{AnswerRejection, Confined, Draft};
 
@@ -36,14 +35,14 @@ pub const PRICE_INTAKES: StagingPolicy = StagingPolicy {
 
 /// The order a sync is about, and all its worker is told.
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
-#[worth(namespace = "workshop.po_ref")]
+#[worth(name = "workshop.po_ref")]
 pub struct PoRef {
     pub number: u64,
 }
 
 /// The ERP's acknowledgement of a sync: its own number for the order.
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
-#[worth(namespace = "workshop.erp_ack")]
+#[worth(name = "workshop.erp_ack")]
 pub struct ErpAck {
     pub number: u64,
     pub erp_order: u64,
@@ -51,7 +50,7 @@ pub struct ErpAck {
 
 /// Why an acknowledgement is not the one a sync asked for.
 #[derive(Clone, Debug, PartialEq, Eq, ProducerRefusal)]
-#[worth(namespace = "workshop.sync_refusal")]
+#[worth(name = "workshop.sync_refusal")]
 pub enum SyncRefused {
     #[worth(say = "order {acknowledged} was acknowledged, not order {asked}")]
     AnotherOrder { asked: u64, acknowledged: u64 },
@@ -59,8 +58,8 @@ pub enum SyncRefused {
 
 /// Tells the ERP which order to take up. It reads the order's number alone,
 /// so nothing that happens to the order meanwhile unsettles its sync.
-#[derive(WorthProducer)]
-#[worth(producer = "workshop.erp_handoff", question = EntityRef<PurchaseOrder>, evaluation = fresh, reads(PurchaseOrder::NUMBER),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "workshop.erp_handoff", question = EntityRef<PurchaseOrder>, reads(PurchaseOrder::NUMBER),
         memo(PurchaseOrder::NUMBER), output = PoRef, refusal = SyncRefused)]
 pub struct ErpHandoff;
 
@@ -79,8 +78,8 @@ impl ErpHandoff {
 
 /// The sync of one submitted order: asked as it is submitted, and answered
 /// by the ERP's acknowledgement. An order is synced while one stands here.
-#[derive(WorthSchema)]
-#[worth(entity = "workshop.erp_sync", answers = ErpHandoff)]
+#[derive(WorthEntity)]
+#[worth(name = "workshop.erp_sync", answers = ErpHandoff)]
 pub struct ErpSync {
     pub po: EntityRef<PurchaseOrder>,
     #[worth(evidence)]
@@ -102,7 +101,7 @@ pub(crate) fn admit_ack(asked: &PoRef, ack: &ErpAck) -> Result<(), AnswerRejecti
 
 /// The ERP's shipment state of an order, the `seq`th it reported.
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
-#[worth(namespace = "workshop.shipment_event")]
+#[worth(name = "workshop.shipment_event")]
 pub struct ShipmentEvent {
     pub number: u64,
     pub seq: u64,
@@ -111,7 +110,7 @@ pub struct ShipmentEvent {
 
 /// A supplier's new unit price for one line, the `seq`th it reported.
 #[derive(Clone, Debug, PartialEq, Eq, WorthBinaryValue)]
-#[worth(namespace = "workshop.price_event")]
+#[worth(name = "workshop.price_event")]
 pub struct PriceEvent {
     pub number: u64,
     pub line: u64,

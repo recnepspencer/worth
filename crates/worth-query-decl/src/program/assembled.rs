@@ -20,7 +20,10 @@ use super::uses::check_uses;
 use crate::decl::protection_for;
 use crate::names::check_name;
 use crate::row::row_shape;
-use crate::{EffectDecl, EntityDecl, Error, IndexDecl, RecordDecl, RelationDecl};
+use crate::{
+    decl::EffectDecl, decl::EntityDecl, decl::IndexDecl, decl::RecordDecl, decl::RelationDecl,
+    Error,
+};
 
 /// Which end of a relation the covered entity occupies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -60,9 +63,9 @@ fn check_effects(effects: &[EffectDecl]) -> Result<(), Error> {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Expressions {
     pub(super) formulas: BTreeMap<(&'static str, usize), crate::Formula>,
-    pub(super) conditions: BTreeMap<(&'static str, usize), crate::ManualCondition>,
+    pub(super) conditions: BTreeMap<(&'static str, usize), crate::decl::ManualCondition>,
     pub(super) references: BTreeMap<&'static str, Vec<(worth_id::TableId, usize)>>,
-    pub(super) gates: BTreeMap<(&'static str, &'static str), crate::LoweredGate>,
+    pub(super) gates: BTreeMap<(&'static str, &'static str), crate::invariant::LoweredGate>,
 }
 impl ProgramDecl {
     /// The compiled derivation of an entity field.
@@ -74,7 +77,7 @@ impl ProgramDecl {
         &self,
         entity: &'static str,
         index: usize,
-    ) -> Option<&crate::ManualCondition> {
+    ) -> Option<&crate::decl::ManualCondition> {
         self.expressions.conditions.get(&(entity, index))
     }
     /// Sorted source fields, including optional clears whose resolution can be withheld.
@@ -82,7 +85,11 @@ impl ProgramDecl {
         self.expressions.references.get(name).map(Vec::as_slice)
     }
     /// Gate names are local to their branch policy.
-    pub fn gate(&self, policy: &'static str, name: &'static str) -> Option<&crate::LoweredGate> {
+    pub fn gate(
+        &self,
+        policy: &'static str,
+        name: &'static str,
+    ) -> Option<&crate::invariant::LoweredGate> {
         self.expressions.gates.get(&(policy, name))
     }
 

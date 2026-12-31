@@ -5,7 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::{ProgramDecl, RuleBinding, RuleCheck, RuleDecl};
+use worth_query_decl::{
+    lowering::RuleBinding, lowering::RuleCheck, lowering::RuleDecl, ProgramDecl,
+};
 
 use crate::Error;
 

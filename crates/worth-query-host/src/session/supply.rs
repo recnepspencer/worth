@@ -1,7 +1,7 @@
 //! The commit through which an external answerer supplies an asked value.
 //! No program declares it: only the holder of the answer's permit runs it,
 //! and it acts on the answer row alone.
-use worth_query_decl::{EntityRef, JobAnswered, WorthAction, WorthAnswer, Writes};
+use worth_query_decl::{lowering::JobAnswered, EntityRef, WorthAction, WorthAnswer, Writes};
 
 use super::Session;
 use crate::{Acted, Draft, Error, Run};

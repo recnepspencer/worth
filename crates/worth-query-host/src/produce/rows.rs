@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use worth_id::TableId;
 use worth_query_decl::{
-    Emits, EmittedEntity, Endpoint, NamingSchemeDecl, OwnerKeyed, PendingRow, PendingValue, Slot,
-    SplitsWith, Target, Targets, UnboundRelation, WorthEntity, WorthKey, WorthNameDiscriminator,
-    WorthNameRole, WorthNamingScheme, WorthProducer,
+    __macro::PendingRow, __macro::PendingValue, lowering::Emits, lowering::EmittedEntity,
+    lowering::NamingSchemeDecl, lowering::OwnerKeyed, lowering::SplitsWith, lowering::Targets,
+    lowering::UnboundRelation, Endpoint, Slot, Target, WorthEntity, WorthKey,
+    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer,
 };
 use worth_relational::{DerivedReads, EmittedEndpoint, ProducerDefect};
 use worth_value::RawBytes;
@@ -146,7 +147,7 @@ fn distinct(keys: &[impl WorthKey], minimum: usize) -> Engine<BTreeSet<RawBytes>
 }
 
 struct Image {
-    entity: &'static worth_query_decl::EntityDecl,
+    entity: &'static worth_query_decl::lowering::EntityDecl,
     slots: Vec<Option<PendingValue>>,
 }
 
@@ -157,7 +158,7 @@ pub struct RowSet<'a, W: WorthProducer> {
     rows: BTreeMap<(TableId, RawBytes), Image>,
     batch: Arc<()>,
     links: Vec<(
-        worth_query_decl::RelationDecl,
+        worth_query_decl::lowering::RelationDecl,
         EmittedEndpoint,
         EmittedEndpoint,
     )>,

@@ -4,9 +4,12 @@
 
 use crate::field::{__DerivedFieldMarker, decode_atomic, encode_atomic};
 use crate::{
-    ColumnReader, ColumnWriter, Error, FieldShape, FieldType, NoRefusal, ProducerRefusal,
-    TypeFingerprint, Value, ValueError, WorthBinaryValue,
+    field::FieldShape, Error, FieldType, NoRefusal, ProducerRefusal, ValueError, WorthBinaryValue,
 };
+use worth_value::ColumnReader;
+use worth_value::ColumnWriter;
+use worth_value::TypeFingerprint;
+use worth_value::Value;
 
 /// What a settled row's `detail` callback computes, read out of the field
 /// the row declares.
@@ -80,8 +83,8 @@ impl<T: WorthBinaryValue, R: WorthBinaryValue> WorthBinaryValue for Detailed<T, 
 }
 
 impl<T: __DerivedFieldMarker, R: __DerivedFieldMarker> __DerivedFieldMarker for Detailed<T, R> {
-    type Storage = crate::Ordinary;
-    const CONTENT: crate::__DerivedLayout = T::CONTENT.combine(R::CONTENT);
+    type Storage = crate::field::Ordinary;
+    const CONTENT: crate::field::__DerivedLayout = T::CONTENT.combine(R::CONTENT);
 }
 impl<T, R> FieldType for Detailed<T, R>
 where

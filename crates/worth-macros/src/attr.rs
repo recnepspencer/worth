@@ -6,11 +6,10 @@
 //! keys it knows; any key left over is refused with the keys it accepts.
 
 use proc_macro2::Span;
-use syn::meta::ParseNestedMeta;
+mod parse;
+use parse::entry;
 use syn::spanned::Spanned;
-use syn::{
-    bracketed, parenthesized, Attribute, Error, LitFloat, LitInt, LitStr, Path, Result, Token,
-};
+use syn::{Attribute, Error, LitFloat, LitInt, LitStr, Path, Result};
 
 pub(crate) enum Value {
     Flag,
@@ -149,24 +148,6 @@ impl Attrs {
         Ok(Self { entries, span })
     }
 
-    /// Accept a grouped declaration such as `action(name = "...", quorum = Q)`.
-    pub(crate) fn expand_named(&mut self, key: &str) -> Result<()> {
-        let Some(entry) = self.take(key)? else {
-            return Ok(());
-        };
-        let Value::List(entries) = entry.value else {
-            self.entries.push(entry);
-            return Ok(());
-        };
-        for mut inner in entries {
-            if inner.path.is_ident("name") {
-                inner.path = entry.path.clone();
-            }
-            self.entries.push(inner);
-        }
-        Ok(())
-    }
-
     pub(crate) fn empty(span: Span) -> Self {
         Self {
             entries: Vec::new(),
@@ -233,7 +214,7 @@ impl Attrs {
         }
     }
 
-    /// A grouped declaration such as `query(name = "...", from = Row)`.
+    /// A nested attribute group.
     pub(crate) fn group(&mut self, key: &str) -> Result<Option<Self>> {
         if !self
             .entries
@@ -256,7 +237,8 @@ impl Attrs {
     }
 
     /// The required `key = "name"`, with `example` in the diagnostic.
-    pub(crate) fn name(&mut self, key: &str, example: &str) -> Result<String> {
+    pub(crate) fn name(&mut self, example: &str) -> Result<String> {
+        let key = "name";
         match self.take(key)? {
             Some(entry) => entry.str(),
             None => Err(Error::new(
@@ -295,162 +277,6 @@ impl Attrs {
             )),
         }
     }
-}
-
-fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
-    let path = meta.path.clone();
-    let value = if meta.input.peek(Token![=]) {
-        let input = meta.value()?;
-        if input.peek(LitStr) {
-            Value::Str(input.parse()?)
-        } else if input.peek(LitInt) {
-            Value::Int(input.parse()?)
-        } else if input.peek(LitFloat) {
-            Value::Float(input.parse()?)
-        } else if input.peek(syn::token::Bracket) {
-            let content;
-            bracketed!(content in input);
-            let paths = content.parse_terminated(Path::parse_mod_style, Token![,])?;
-            Value::Paths(paths.into_iter().collect())
-        } else {
-            let value: Path = input.parse()?;
-            if path.is_ident("on_broken")
-                && value.is_ident("block")
-                && input.peek(syn::token::Paren)
-            {
-                let content;
-                parenthesized!(content in input);
-                let gate = content.parse()?;
-                if !content.is_empty() {
-                    return Err(content.error("expected block(Gate)"));
-                }
-                Value::List(vec![Entry {
-                    path: gate,
-                    value: Value::Flag,
-                }])
-            } else if path.is_ident("footprint")
-                && value.is_ident("global")
-                && input.peek(syn::token::Paren)
-            {
-                let reason;
-                parenthesized!(reason in input);
-                let text: LitStr = reason.parse()?;
-                if !reason.is_empty() || text.value().trim().is_empty() {
-                    return Err(Error::new(
-                        text.span(),
-                        "global footprint requires one non-empty reason",
-                    ));
-                }
-                Value::GlobalBarrier(text)
-            } else {
-                Value::Path(value)
-            }
-        }
-    } else if meta.input.peek(syn::token::Paren) {
-        if ["reads", "reads_earlier", "evaluates", "departing"]
-            .iter()
-            .any(|k| path.is_ident(k))
-        {
-            let content;
-            parenthesized!(content in meta.input);
-            let mut fields = Vec::new();
-            while !content.is_empty() {
-                let mut owner = Path::from(content.parse::<syn::Ident>()?);
-                let mut grouped = false;
-                while content.peek(Token![::]) {
-                    content.parse::<Token![::]>()?;
-                    if content.peek(syn::token::Brace) {
-                        grouped = true;
-                        let group;
-                        syn::braced!(group in content);
-                        for ident in
-                            group.parse_terminated(|i| i.parse::<syn::Ident>(), Token![,])?
-                        {
-                            let mut field = owner.clone();
-                            field.segments.push(ident.into());
-                            fields.push(Entry {
-                                path: field,
-                                value: Value::Flag,
-                            });
-                        }
-                        break;
-                    }
-                    owner.segments.push(content.parse::<syn::Ident>()?.into());
-                }
-                if !content.is_empty() {
-                    content.parse::<Token![,]>()?;
-                }
-                if !grouped {
-                    fields.push(Entry {
-                        path: owner,
-                        value: Value::Flag,
-                    });
-                }
-            }
-            return Ok(Entry {
-                path,
-                value: Value::List(fields),
-            });
-        }
-        if path.is_ident("on_broken") {
-            return Err(meta.error("expected on_broken = ask | block(Gate) | clear"));
-        }
-        let probe = meta.input.fork();
-        let content;
-        parenthesized!(content in probe);
-        if path.is_ident("groups") {
-            let body;
-            parenthesized!(body in meta.input);
-            let row = body.parse()?;
-            let by: syn::Ident = body.parse()?;
-            if by != "by" {
-                return Err(Error::new(
-                    by.span(),
-                    "expected groups(Row by (Row::FIELD, ...))",
-                ));
-            }
-            let keys;
-            parenthesized!(keys in body);
-            let fields = keys.parse_terminated(Path::parse_mod_style, Token![,])?;
-            if !body.is_empty() || !(1..=4).contains(&fields.len()) {
-                return Err(body.error("expected one to four group fields"));
-            }
-            return Ok(Entry {
-                path,
-                value: Value::Paths(std::iter::once(row).chain(fields).collect()),
-            });
-        }
-        if path.is_ident("spatial") && content.peek2(Token![;]) {
-            let content;
-            parenthesized!(content in meta.input);
-            let key = content.parse()?;
-            content.parse::<Token![;]>()?;
-            let area = content.parse()?;
-            if !content.is_empty() {
-                return Err(content.error("expected spatial(partition; area)"));
-            }
-            return Ok(Entry {
-                path,
-                value: Value::Partitioned(key, area),
-            });
-        }
-        let mut entries = Vec::new();
-        // An empty `key()` parses as an empty list, so the derive that reads
-        // the key refuses it with its own fix instead of a parser error.
-        if content.is_empty() {
-            let _empty;
-            parenthesized!(_empty in meta.input);
-        } else {
-            meta.parse_nested_meta(|inner| {
-                entries.push(entry(&inner)?);
-                Ok(())
-            })?;
-        }
-        Value::List(entries)
-    } else {
-        Value::Flag
-    };
-    Ok(Entry { path, value })
 }
 
 /// Refuses `#[worth(..)]` where a derive reads none, rather than ignoring

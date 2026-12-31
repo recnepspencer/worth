@@ -137,7 +137,7 @@ pub(crate) fn declaration(
         };
         impl ::worth_query_decl::FamilyPart for #ident {
             type Owner = #owner;
-            type Permit = ::worth_query_decl::JobAnswered;
+            type Permit = ::worth_query_decl::lowering::JobAnswered;
             type Key = (#(#key_types),*);
             type Metadata = (#(#metadata,)*);
             type Payload = #body;
@@ -147,7 +147,7 @@ pub(crate) fn declaration(
             fn owner(&self) -> ::worth_query_decl::EntityRef<#owner> { self.#via }
             fn payload(&self) -> ::core::option::Option<::worth_query_decl::BlobField<Self::Payload>> { #get }
             fn metadata_slots(owner: ::worth_query_decl::EntityRef<#owner>, key: Self::Key, metadata: Self::Metadata)
-                -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
+                -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::lowering::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(::std::vec![#(#slots),*])
             }
         }

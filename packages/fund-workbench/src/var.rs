@@ -12,7 +12,7 @@ use worth_query_host::{
 };
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "fund.calibration")]
+#[worth(name = "fund.calibration")]
 pub struct Calibration {
     pub equity_bps: u32,
     pub fx_bps: u32,
@@ -20,8 +20,8 @@ pub struct Calibration {
     pub fx_delta_cents: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.scenario")]
+#[derive(WorthEntity)]
+#[worth(name = "fund.scenario")]
 pub struct Scenario {
     #[worth(link = ScenarioBook)]
     pub book: EntityRef<Book>,
@@ -31,9 +31,9 @@ pub struct Scenario {
     pub horizon: u32,
     pub seed: u64,
 }
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.scenario_book",
+    name = "fund.scenario_book",
     from = Scenario,
     to = Book,
     max_out = 1,
@@ -42,7 +42,7 @@ pub struct Scenario {
 pub struct ScenarioBook;
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "fund.mandate")]
+#[worth(name = "fund.mandate")]
 pub struct Mandate {
     pub exposure: i64,
     pub model: Calibration,
@@ -76,19 +76,18 @@ impl Mandate {
         })
     }
 }
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthRecipe)]
 #[worth(
-    producer = "fund.var",
+    name = "fund.var",
     question = EntityRef<Scenario>,
-    evaluation = fresh,
     output = Mandate,
     refusal = RiskRefusal,
     reads(Scenario::{BOOK, CALIBRATION, PATHS, BUCKETS, HORIZON, SEED}, Book::DESK),
     memo(Scenario::BOOK, Scenario::CALIBRATION, Scenario::PATHS, Scenario::BUCKETS, Scenario::HORIZON, Scenario::SEED, Book::DESK)
 )]
 pub struct VarQuestion;
-#[derive(WorthSchema)]
-#[worth(entity = "fund.var_run", answers = VarQuestion)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.var_run", answers = VarQuestion)]
 pub struct VarRun {
     pub scenario: EntityRef<Scenario>,
     #[worth(evidence)]
@@ -96,8 +95,8 @@ pub struct VarRun {
     #[worth(answer = job)]
     pub summary: Option<VarSummary>,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "fund.var_slice", part_of = VarRun, key(horizon, bucket))]
+#[derive(WorthEntity)]
+#[worth(name = "fund.var_slice", part_of = VarRun, key(horizon, bucket))]
 pub struct VarScenarioSliceRow {
     pub owner: EntityRef<VarRun>,
     pub horizon: u32,
@@ -152,10 +151,10 @@ impl WorthJob for ComputeIntradayVarJob {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "fund.calibrate", writes(Scenario, ScenarioBook))]
+#[worth(name = "fund.calibrate", writes(Scenario, ScenarioBook))]
 pub struct Calibrate {}
 #[derive(WorthAction)]
-#[worth(action = "fund.request", writes(VarRun, worth_jobs::JobRun), effect = external)]
+#[worth(name = "fund.request", writes(VarRun, worth_jobs::JobRun), effect = external)]
 pub struct RequestVar {}
 
 pub fn request_var(

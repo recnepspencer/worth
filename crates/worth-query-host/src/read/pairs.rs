@@ -5,7 +5,8 @@ use worth_query_decl::IndexProbe;
 use worth_authz::DisclosedField;
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, EndRef, FieldType, PairProducer, WorthBinaryValue, WorthPairProducer, WorthSettledRow,
+    lowering::EndRef, Declares, FieldType, PairProducer, WorthBinaryValue, WorthPairProducer,
+    WorthSettledRow,
 };
 use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
@@ -24,7 +25,7 @@ pub(crate) enum Side {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.settled.selection")]
+#[worth(name = "worth.settled.selection")]
 #[repr(u8)]
 enum Selection {
     End(EntityId) = 0,
@@ -33,7 +34,7 @@ enum Selection {
 
 /// A single end or a spatial self-join.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.settled.pairs_of")]
+#[worth(name = "worth.settled.pairs_of")]
 pub(crate) struct PairsOf {
     either: bool,
     right: bool,
@@ -93,7 +94,7 @@ impl PairsOf {
         if let Some(clearance) = clearance {
             let declared = matches!(
                 W::PAIRS.left.kind(),
-                worth_query_decl::IndexKind::Spatial { .. }
+                worth_query_decl::lowering::IndexKind::Spatial { .. }
             );
             // Written so that no NaN passes.
             let settled = clearance >= 0.0 && clearance <= W::PAIRS.pad.unwrap_or_default();
@@ -362,52 +363,4 @@ impl crate::read::PinnedCore {
     }
 }
 
-impl<P> PreviewSnapshot<'_, P> {
-    /// Canonical pairs with both ends in the same disclosed spatial
-    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
-    #[inline]
-    pub fn settled_pairs_in<W: WorthPairProducer>(
-        &self,
-        probe: &IndexProbe,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.settled_pairs_in::<W>(probe, clearance)
-    }
-
-    #[inline]
-    pub fn pairs_of<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.pairs_of::<W>(end)
-    }
-
-    #[inline]
-    pub fn pairs_of_right<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.pairs_of_right::<W>(end)
-    }
-
-    #[inline]
-    pub fn pairs_of_within<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.pairs_of_within::<W>(end, clearance)
-    }
-}
+mod preview;

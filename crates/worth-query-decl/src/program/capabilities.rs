@@ -9,7 +9,7 @@ pub trait WorthReadSet: 'static {
     #[doc(hidden)]
     type Permissions;
     #[doc(hidden)]
-    const FIELDS: &'static [crate::FieldId] = &[];
+    const FIELDS: &'static [crate::row::FieldId] = &[];
     const READS: &'static [Read];
 }
 
@@ -33,6 +33,9 @@ where
 
 /// Only a settled producer has a subject: an entity, a group or a
 /// component. The registration door is fixed by its emission list.
+#[diagnostic::on_unimplemented(
+    note = "WorthRecipe declarations belong in recipes:; list only settled producers in producers:"
+)]
 // v2-guard: law-trait
 pub trait SettledProducer: WorthProducer + WorthReadSet {
     type Subject: WorthSubject;
@@ -159,7 +162,7 @@ pub struct WitnessFields<S>(PhantomData<S>);
 
 impl<S: WorthReadSet> WorthReadSet for WitnessFields<S> {
     type Permissions = S::Permissions;
-    const FIELDS: &'static [crate::FieldId] = S::FIELDS;
+    const FIELDS: &'static [crate::row::FieldId] = S::FIELDS;
     const READS: &'static [Read] = S::READS;
 }
 
@@ -211,12 +214,12 @@ pub trait __UsedQuestion {
 }
 
 impl<T: WorthRecipe> __UsedQuestion for __Used<T> {
-    const READ: Read = Read::Asks(crate::ProducerRef::of::<T>());
+    const READ: Read = Read::Asks(crate::decl::ProducerRef::of::<T>());
 }
 
 impl<T: SettledProducer> __Used<T> {
     pub const READ: Read = Read::Uses(
-        crate::ProducerRef::of::<T>(),
+        crate::decl::ProducerRef::of::<T>(),
         <<T::Subject as WorthSubject>::Input as WorthRow>::ROW_NAME,
     );
 }

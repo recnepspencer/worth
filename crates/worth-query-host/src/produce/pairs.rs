@@ -9,9 +9,10 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    DetailOf, DetailPayload, DetailRefusalOf, EndRef, FieldId, FieldType, IndexDecl, JoinEnd,
-    OpenOf, PairDecl, ProgramDecl, WitnessedProducer, WorthIndex, WorthPairProducer,
-    WorthSettledRow,
+    lowering::DetailOf, lowering::DetailPayload, lowering::DetailRefusalOf, lowering::EndRef,
+    lowering::FieldId, lowering::IndexDecl, lowering::JoinEnd, lowering::OpenOf,
+    lowering::PairDecl, lowering::WitnessedProducer, FieldType, ProgramDecl, WorthIndex,
+    WorthPairProducer, WorthSettledRow,
 };
 use worth_relational::{DerivedDecl, DerivedOutput, PairEnd, PairInputs, ProducerStop};
 use worth_value::Value;
@@ -196,7 +197,7 @@ impl Inputs {
     }
 
     fn sides(&self) -> [usize; 2] {
-        use worth_query_decl::SettledKey::{Pair, Path};
+        use worth_query_decl::lowering::SettledKey::{Pair, Path};
         match self.pair.row.key() {
             Pair { left, right } => [left.into(), right.into()],
             // Assembly gave a pair producer a pair's row.

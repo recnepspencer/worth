@@ -1,10 +1,11 @@
 //! Pending rows contain typed addresses, never placeholder entity ids.
 use crate::{
-    __Emission, ClassChild, Emitted, EntityId, EntityRef, Error, FieldRef, FieldType, Openness,
-    Value, WorthEntity, WorthKey, WorthRelation, WorthRow,
+    decl::__Emission, decl::ClassChild, decl::Emitted, decl::Openness, EntityId, EntityRef, Error,
+    FieldRef, FieldType, WorthEntity, WorthKey, WorthRelation, WorthRow,
 };
 use std::{marker::PhantomData, sync::Arc};
 use worth_value::RawBytes;
+use worth_value::Value;
 
 pub enum OwnerKeyed {}
 pub enum SubjectKeyed {}
@@ -38,7 +39,7 @@ pub type New<E> = <E as EmittedEntity>::New;
 // A relation's source already lists every bound field. Resolve the marker
 // at compile time even when the two derives live in separate modules.
 #[doc(hidden)]
-pub const fn __unbound(mut fields: &[crate::FieldDecl], name: &str) -> bool {
+pub const fn __unbound(mut fields: &[crate::row::FieldDecl], name: &str) -> bool {
     while let [field, rest @ ..] = fields {
         if let Some(link) = field.linked_relation()
             && same_name(link.as_bytes(), name.as_bytes())

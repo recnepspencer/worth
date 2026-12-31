@@ -9,7 +9,7 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use worth_id::{BranchId, CommitId, Derivation, Domain, EntityId, SchemaAspectId};
-use worth_query_decl::{ProducerDecl, ProgramDecl};
+use worth_query_decl::{lowering::ProducerDecl, ProgramDecl};
 use worth_relational::{MemoStanding, ReadSource, RecipeStamp, StoredCell};
 use worth_value::Value;
 
@@ -221,7 +221,12 @@ fn recipes(program: &ProgramDecl) -> impl Iterator<Item = ProducerDecl> + '_ {
         parts
             .folds
             .iter()
-            .filter(|f| !matches!(f.mode(), worth_query_decl::FoldMode::Releases { .. }))
+            .filter(|f| {
+                !matches!(
+                    f.mode(),
+                    worth_query_decl::lowering::FoldMode::Releases { .. }
+                )
+            })
             .map(|f| f.producer()),
     )
 }

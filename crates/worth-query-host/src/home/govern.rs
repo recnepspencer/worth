@@ -15,7 +15,7 @@ use std::sync::Arc;
 use worth_authz::{Ability, BranchProtection, Grant, GrantTarget, PrincipalStatus, PurposeId};
 use worth_home::{CommitOutcome, HomeRecords, RecordKey, RecordPage};
 use worth_id::{BranchId, EntityId};
-use worth_query_decl::{Declares, Expiring, Permanent, Record, WorthRecord};
+use worth_query_decl::{lowering::Expiring, lowering::Permanent, Declares, Record, WorthRecord};
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 

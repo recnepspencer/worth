@@ -55,14 +55,14 @@ impl SignedRevocationDelta {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.principal_cutoff")]
+#[worth(name = "worth.sso.principal_cutoff")]
 struct Cutoff {
     principal: RawBytes,
     sign_outs: u64,
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.revocation_delta")]
+#[worth(name = "worth.sso.revocation_delta")]
 struct Body {
     epoch: u64,
     page: u32,
@@ -75,7 +75,7 @@ struct Body {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.signed_revocation_delta")]
+#[worth(name = "worth.sso.signed_revocation_delta")]
 struct Signed {
     kid: [u8; 32],
     body: RawBytes,

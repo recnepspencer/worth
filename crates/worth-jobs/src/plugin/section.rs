@@ -10,7 +10,7 @@ const MAX_KEY: usize = 64;
 
 /// One signed domain declaration, keyed by lowercase dotted components.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.plugin_section")]
+#[worth(name = "worth.jobs.plugin_section")]
 pub struct PluginSection {
     key: BoundedString<MAX_KEY>,
     column: RawBytes,

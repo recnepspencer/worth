@@ -7,9 +7,10 @@
 //! formula fields alone, and the write that would close one is refused.
 
 use crate::{
-    reads_itself, EntityDecl, Error, Formula, FormulaRead, IndexKind, MergeLaw, RowScope,
-    UniqueDecl,
+    decl::reads_itself, decl::EntityDecl, decl::FormulaRead, decl::IndexKind, decl::RowScope,
+    decl::UniqueDecl, Error, Formula,
 };
+use worth_value::MergeLaw;
 
 use super::assemble::Catalog;
 
@@ -22,7 +23,7 @@ pub(super) fn check_formulas(
         .chain(parts.records.iter().map(|r| (r.name(), r.field_decls())))
         .chain(parts.actions.iter().map(|a| (a.name(), a.field_decls())));
     for (name, fields) in others {
-        if fields.iter().any(crate::FieldDecl::is_computed) {
+        if fields.iter().any(crate::row::FieldDecl::is_computed) {
             return Err(Error::invalid(
                 name,
                 "derived and formula fields are an entity's",

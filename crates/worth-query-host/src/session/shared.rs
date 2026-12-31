@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_authz::SortKey;
 use worth_id::EntityId;
-use worth_query_decl::QueryParam;
+use worth_query_decl::lowering::QueryParam;
 use worth_relational::Reader;
 
 use crate::disclose::Slots;

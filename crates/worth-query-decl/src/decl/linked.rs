@@ -2,7 +2,8 @@
 //! subject reaches along declared single links.
 
 use crate::{
-    ClassChild, EntityDecl, FieldId, FieldRef, FieldType, ProducerDecl, RelationDecl, WorthRelation,
+    decl::ClassChild, decl::EntityDecl, decl::ProducerDecl, decl::RelationDecl, row::FieldId,
+    FieldRef, FieldType, WorthRelation,
 };
 
 /// One declared cross-class input: a public projection of the row the

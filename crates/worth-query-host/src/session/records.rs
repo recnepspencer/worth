@@ -10,7 +10,7 @@ use worth_authz::{Ability, RowShape};
 use worth_home::ReleaseFence;
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Record, RecordAccess, WorthEntity, WorthRecord,
+    lowering::RecordAccess, Declares, Entity, EntityRef, Record, WorthEntity, WorthRecord,
 };
 use worth_value::Value;
 

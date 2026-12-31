@@ -4,7 +4,7 @@
 //! Only governance commits write it, each with the grants and standing it
 //! records, so no part of a plugin is ever kept anywhere else.
 use worth_query_decl::{
-    Declares, Derivation, EntityId, InlineBytes, Record, Timestamp, Value, WorthProgram,
+    lowering::Value, Declares, Derivation, EntityId, InlineBytes, Record, Timestamp, WorthProgram,
     WorthRecord,
 };
 use worth_query_host::{Domain, GovernanceTx, HomeId};
@@ -19,7 +19,7 @@ const SUSPENDED: u64 = 2;
 
 /// One installed plugin. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.plugin", key(plugin, slot), access = "owned")]
+#[worth(name = "worth.jobs.plugin", key(plugin, slot), access = "owned")]
 pub struct PluginRecord {
     plugin: InlineBytes<32>,
     slot: u64,

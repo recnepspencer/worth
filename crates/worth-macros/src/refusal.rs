@@ -9,7 +9,7 @@ use crate::{attr::Attrs, binary, fields::persisted};
 pub(crate) fn derive(mut input: DeriveInput) -> Result<TokenStream> {
     let name = input.ident.clone();
     let mut attrs = Attrs::parse(&input.attrs, name.span())?;
-    let namespace = attrs.name("namespace", "acme.refusal")?;
+    let namespace = attrs.name("acme.refusal")?;
     if namespace.trim().is_empty() {
         return Err(Error::new(
             name.span(),
@@ -18,7 +18,7 @@ pub(crate) fn derive(mut input: DeriveInput) -> Result<TokenStream> {
     }
     let version = attrs.version()?;
     let structural = attrs.flag("structural")?;
-    attrs.finish("namespace, version, structural")?;
+    attrs.finish("name, version, structural")?;
     let Data::Enum(data) = &mut input.data else {
         return Err(Error::new(name.span(), "a ProducerRefusal is an enum"));
     };
@@ -86,9 +86,9 @@ pub(crate) fn derive(mut input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #codec
         const _: () = ::core::assert!(
-            <#name as ::worth_query_decl::__DerivedFieldMarker>::REFUSAL_EVIDENCE &&
-            ::core::matches!(<#name as ::worth_query_decl::__DerivedFieldMarker>::CONTENT.references,
-                ::worth_query_decl::References::None),
+            <#name as ::worth_query_decl::__macro::__DerivedFieldMarker>::REFUSAL_EVIDENCE &&
+            ::core::matches!(<#name as ::worth_query_decl::__macro::__DerivedFieldMarker>::CONTENT.references,
+                ::worth_query_decl::lowering::References::None),
             "refusal evidence must be bounded and reference-free; secrets and unknown codecs are forbidden"
         );
         impl ::core::fmt::Display for #name {

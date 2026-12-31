@@ -3,7 +3,7 @@ use crate::Error;
 use aws_lc_rs::signature::{UnparsedPublicKey, ED25519};
 use std::collections::BTreeMap;
 use std::io::Read;
-use worth_query_decl::Value;
+use worth_query_decl::lowering::Value;
 use worth_query_host::{
     AuditEvent, AuditPublication, AuditSigner, BranchId, CommitId, InstalledRelease, PrefixReport,
     RecordedAccount, RecoveryLimits, SignedAnchor,

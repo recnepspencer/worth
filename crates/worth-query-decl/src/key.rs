@@ -1,6 +1,6 @@
 //! Canonical emission addresses. The outer frame names the key, each
 //! inner frame contains exactly one admitted column, including its type.
-use crate::{EntityId, EntityRef, Error, KeyDecl, TableId, WorthBinaryValue, WorthEntity};
+use crate::{decl::KeyDecl, EntityId, EntityRef, Error, TableId, WorthBinaryValue, WorthEntity};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 // v2-guard: law-trait
@@ -56,7 +56,7 @@ macro_rules! scalar {
 }
 scalar!(bool, u8, u16, u32, u64, u128, i8, i16, i32, i64, i128);
 
-impl<E: WorthEntity<Origin = crate::Authored>> __KeyRecord for EntityRef<E> {
+impl<E: WorthEntity<Origin = crate::decl::Authored>> __KeyRecord for EntityRef<E> {
     const HAS_ORIGIN: bool = true;
     fn origins(&self, visit: &mut impl FnMut(TableId, EntityId)) {
         visit(E::ENTITY.table(), self.id());

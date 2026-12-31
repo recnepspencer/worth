@@ -3,7 +3,8 @@
 use super::{Changes, Frame};
 use crate::{Error, PinnedSnapshot, Session, Work};
 use worth_query_decl::{
-    Declares, EntityRef, Fold, FoldMode, FoldSubject, ReaderFold, Reduced, ReleasedFold, WorthFold,
+    lowering::FoldMode, lowering::FoldSubject, lowering::ReaderFold, lowering::ReleasedFold,
+    Declares, EntityRef, Fold, Reduced, WorthFold,
 };
 
 type Evaluate<T> = dyn Fn(&Changes, &Work) -> Result<T, Error> + Send + Sync;

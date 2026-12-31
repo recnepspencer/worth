@@ -1,5 +1,6 @@
-use crate::{EntityId, EntityRef, Error, MemberAddress, Value, WorthEntity, WorthSubject};
+use crate::{group::MemberAddress, EntityId, EntityRef, Error, WorthEntity, WorthSubject};
 use std::any::TypeId;
+use worth_value::Value;
 mod sealed {
     // v2-guard: law-trait
     pub trait Address {}

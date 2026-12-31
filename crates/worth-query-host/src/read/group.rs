@@ -2,7 +2,7 @@
 use super::PinnedSnapshot;
 use crate::{schema::IndexPlan, Error};
 use worth_query_decl::{
-    Declares, GroupKey, GroupRef, Reduced, Reduction, ReductionDecl, WorthReduction,
+    lowering::ReductionDecl, Declares, GroupKey, GroupRef, Reduced, Reduction, WorthReduction,
 };
 
 impl<P> PinnedSnapshot<P> {

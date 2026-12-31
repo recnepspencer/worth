@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use worth_id::EntityId;
-use worth_query_decl::{NoRefusal, ProducerDecl, ProgramDecl};
+use worth_query_decl::{lowering::ProducerDecl, NoRefusal, ProgramDecl};
 use worth_relational::RecipeStamp;
 use worth_value::{RawBytes, Value};
 

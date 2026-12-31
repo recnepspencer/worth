@@ -1,7 +1,9 @@
 //! Reference posture is checked for every persisted field, including edge payloads.
 use super::assemble::Catalog;
-use crate::{row::Posture, Error, GraphLaw, References, RowScope};
+use crate::{decl::RowScope, row::Posture, Error};
 use std::collections::BTreeSet;
+use worth_value::GraphLaw;
+use worth_value::References;
 use worth_value::{DeleteRule, ValueKind};
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
@@ -46,18 +48,18 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
                         .flat_map(|p| p.gates())
                         .filter(|g| g.subject().is_none());
                     match policy {
-                        crate::OnBroken::Ask if gates.next().is_none() => {
+                        crate::row::OnBroken::Ask if gates.next().is_none() => {
                             return Err(invalid("on_broken = ask requires a reference gate"))
                         }
-                        crate::OnBroken::Block(name) if !gates.any(|g| g.name() == name) => {
+                        crate::row::OnBroken::Block(name) if !gates.any(|g| g.name() == name) => {
                             return Err(invalid("block requires the declared reference gate"))
                         }
-                        crate::OnBroken::Clear if !shape.is_optional() => {
+                        crate::row::OnBroken::Clear if !shape.is_optional() => {
                             return Err(invalid("clear requires an optional pick"))
                         }
-                        crate::OnBroken::Ask
-                        | crate::OnBroken::Block(_)
-                        | crate::OnBroken::Clear => {}
+                        crate::row::OnBroken::Ask
+                        | crate::row::OnBroken::Block(_)
+                        | crate::row::OnBroken::Clear => {}
                     }
                     let named = catalog.entity(row, scheme.entity())?;
                     let owner = named.disclosure_owner().map_or(named.name(), |d| d.owner());
@@ -134,7 +136,7 @@ pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {
     Ok(())
 }
 
-fn admits_link(field: &crate::FieldDecl, relation: &crate::RelationDecl) -> bool {
+fn admits_link(field: &crate::row::FieldDecl, relation: &crate::decl::RelationDecl) -> bool {
     field.shape().kind() == ValueKind::Entity
         && field.shape().target() == Some(relation.to())
         && field.references() == References::Entities

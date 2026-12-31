@@ -2,7 +2,7 @@
 use super::{rule::stored, EntityLayout};
 use crate::Error;
 use std::collections::BTreeMap;
-use worth_query_decl::{Prior, StoredRow};
+use worth_query_decl::{lowering::StoredRow, Prior};
 use worth_relational::{RowBefore, ScopedRow};
 
 pub(super) struct Lookups {
@@ -22,13 +22,13 @@ impl Lookups {
         &self,
         (item, layout): (&'static str, &EntityLayout),
         reads: worth_relational::CheckReads<'_>,
-        check: impl FnOnce(worth_query_decl::CheckReads<'_>) -> T,
+        check: impl FnOnce(worth_query_decl::lowering::CheckReads<'_>) -> T,
     ) -> Option<T> {
         // The spine keeps what failed and answers with it.
         let interrupted = || worth_query_decl::Error::Interrupted { item };
         let charge = |units| (reads.charge)(units).ok_or_else(interrupted);
         let Some(read) = reads.lookups else {
-            return Some(check(worth_query_decl::CheckReads {
+            return Some(check(worth_query_decl::lowering::CheckReads {
                 charge: &charge,
                 lookups: None,
             }));
@@ -68,12 +68,12 @@ impl Lookups {
             })?;
             (read.before)(*kind, id, direction).ok_or_else(interrupted)
         };
-        let readers = worth_query_decl::GateReads {
+        let readers = worth_query_decl::lowering::GateReads {
             work: read.work,
             probe: &probe,
             before: &before,
         };
-        let result = check(worth_query_decl::CheckReads {
+        let result = check(worth_query_decl::lowering::CheckReads {
             charge: &charge,
             lookups: Some(readers),
         });

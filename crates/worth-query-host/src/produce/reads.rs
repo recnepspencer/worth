@@ -5,8 +5,9 @@ use std::collections::BTreeMap;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    decode_atomic, EntityDecl, EntityRef, FieldType, IndexDecl, IndexProbe, LinkedInput, Read,
-    RelationDecl, WorthEntity, WorthIndex, WorthRelation, WorthSubject,
+    lowering::decode_atomic, lowering::EntityDecl, lowering::IndexDecl, lowering::LinkedInput,
+    lowering::RelationDecl, EntityRef, FieldType, IndexProbe, Read, WorthEntity, WorthIndex,
+    WorthRelation, WorthSubject,
 };
 use worth_relational::{DerivedReads, EdgeDirection, ProducerDefect, ProducerStop};
 
@@ -15,25 +16,30 @@ use crate::schema::EntityLayout;
 
 pub(super) struct Inputs {
     pub(super) shared: super::shared::Evaluations,
-    pub(super) reductions:
-        BTreeMap<&'static str, (worth_query_decl::ReductionDecl, worth_id::SchemaAspectId)>,
+    pub(super) reductions: BTreeMap<
+        &'static str,
+        (
+            worth_query_decl::lowering::ReductionDecl,
+            worth_id::SchemaAspectId,
+        ),
+    >,
     pub(super) manifest: super::dispatch::Manifest,
-    pub(super) fields: std::collections::BTreeSet<worth_query_decl::FieldId>,
-    pub(super) labels: &'static [worth_query_decl::FieldId],
+    pub(super) fields: std::collections::BTreeSet<worth_query_decl::lowering::FieldId>,
+    pub(super) labels: &'static [worth_query_decl::lowering::FieldId],
     /// The exact declaration of the producer's subject entity.
     pub(super) subject: EntityDecl,
     /// Each declared cross-class input as the spine admits it.
     pub(super) linked: Vec<super::fetch::Link>,
     /// Exact read and emission declarations exclude same-named twins.
     pub(super) declared: BTreeMap<TableId, EntityDecl>,
-    pub(super) naming: &'static [worth_query_decl::NamingSchemeDecl],
+    pub(super) naming: &'static [worth_query_decl::lowering::NamingSchemeDecl],
     /// Each declared naming scheme, lowered, by scheme name.
     pub(super) schemes: crate::schema::Schemes,
     /// Each readable index paired with its declaration.
     pub(super) indexes: BTreeMap<&'static str, (IndexDecl, crate::schema::LoweredIndex)>,
     pub(super) emitted: BTreeMap<TableId, EntityLayout>,
     pub(super) layouts: BTreeMap<TableId, EntityLayout>,
-    pub(super) reaches: Vec<worth_query_decl::ReachDecl>,
+    pub(super) reaches: Vec<worth_query_decl::lowering::ReachDecl>,
     pub(super) relations: Vec<Read>,
     /// Resolving emitted links grants no observation of existing edges.
     pub(super) emission_relations: &'static [RelationDecl],
@@ -75,7 +81,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         use worth_query_decl::GroupKey;
         let declared = self.inputs.reductions.get(R::NAME);
         let (_, aspect) = declared
-            .filter(|(decl, _)| *decl == worth_query_decl::ReductionDecl::of::<R>())
+            .filter(|(decl, _)| *decl == worth_query_decl::lowering::ReductionDecl::of::<R>())
             .ok_or(ProducerDefect::Undeclared)?;
         let key = at.key().values().map_err(codec)?;
         let mut reads = self.reads.borrow_mut();
@@ -83,7 +89,7 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
     }
 
     /// The complete membership of the current group, ordered by member id.
-    pub(super) fn members<G: worth_query_decl::MemberAddress>(
+    pub(super) fn members<G: worth_query_decl::lowering::MemberAddress>(
         &self,
         group: &G,
     ) -> Result<Vec<EntityRef<G::Row>>, ProducerStop> {
@@ -284,105 +290,12 @@ impl<'p, 'r, 'g> Evaluation<'p, 'r, 'g> {
         entities(self.reads.borrow_mut().earlier()?)
     }
 
-    pub(super) fn linked<R: WorthRelation, T: FieldType>(
-        &mut self,
-        from: EntityRef<R::From>,
-        input: LinkedInput,
-        exact: bool,
-        key: Option<&[u8]>,
-    ) -> Result<Option<T>, ProducerStop> {
-        let declared = (self.inputs.linked.iter()).find(|(declared, _)| *declared == input);
-        let Some((_, lowered)) = declared.filter(|_| {
-            exact
-                && from.id() == self.subject
-                && R::From::ENTITY == self.inputs.subject
-                && R::RELATION.matches_endpoints::<R>()
-        }) else {
-            return Err(self.reads.borrow_mut().undisclosed_link());
-        };
-        let value = self.reads.borrow_mut().linked_field(*lowered, key)?;
-        super::fetch::projected(value.as_ref())
-    }
-
-    /// Offer either direction of an authored relation between competing
-    /// rows. New disputes use branch order when an exclusive row fixes it
-    /// and canonical entity order when both rows are shared. The relation
-    /// must be directed, authored and keyed by these endpoints alone.
-    pub(super) fn dispute_precedence<R: WorthRelation>(
-        &mut self,
-        a: EntityRef<R::From>,
-        b: EntityRef<R::To>,
-    ) -> Result<(), ProducerStop> {
-        let kind = self.dependency::<R>(Read::Disputes(&R::RELATION))?;
-        self.layout(a)?;
-        self.reads
-            .borrow_mut()
-            .dispute_precedence(kind, a.id(), b.id())
-    }
-
-    /// A registered precedence query over a declared co-disclosed input.
-    /// Any identifiable relation in the union refuses the output, even
-    /// when the callback catches the stop.
-    #[must_use = "an incomplete traversal cannot establish absence"]
-    pub(super) fn reaches<R: worth_query_decl::WorthReach>(
-        &mut self,
-        from: EntityRef<R::Over>,
-        to: EntityRef<R::Over>,
-    ) -> Result<bool, ProducerStop> {
-        let plan = crate::schema::reach::<R>(&self.inputs.reaches);
-        let plan = plan.map_err(|_| ProducerDefect::Undeclared)?;
-        self.layout(from)?;
-        self.layout(to)?;
-        self.reads.borrow_mut().reaches(&plan, from.id(), to.id())
-    }
-
-    /// Direct targets in entity order. Declare `outgoing(R)` so a writer
-    /// settles before an unranked reader, including for an empty range.
-    pub(super) fn outgoing<R: WorthRelation>(
-        &mut self,
-        from: EntityRef<R::From>,
-    ) -> Result<Vec<EntityRef<R::To>>, ProducerStop> {
-        self.admit_relation::<R>(Read::Outgoing(&R::RELATION))?;
-        self.layout(from)?;
-        self.adjacent::<R, R::To>(from.id(), EdgeDirection::Out)
-    }
-
-    /// Direct sources, with the same disclosure as [`Self::outgoing`].
-    pub(super) fn incoming<R: WorthRelation>(
-        &mut self,
-        to: EntityRef<R::To>,
-    ) -> Result<Vec<EntityRef<R::From>>, ProducerStop> {
-        self.admit_relation::<R>(Read::Incoming(&R::RELATION))?;
-        self.layout(to)?;
-        self.adjacent::<R, R::From>(to.id(), EdgeDirection::In)
-    }
-
-    fn adjacent<R: WorthRelation, E: WorthEntity>(
-        &mut self,
-        id: EntityId,
-        direction: EdgeDirection,
-    ) -> Result<Vec<EntityRef<E>>, ProducerStop> {
-        let relation = R::RELATION;
-        // An identifiable edge is a row of its own, which adjacency would skip.
-        if relation.is_identifiable()
-            || !self.inputs.layouts.contains_key(&E::ENTITY.table())
-            || !self.declares::<E>()
-        {
-            return Err(ProducerDefect::Undeclared.into());
-        }
-        entities(
-            self.reads
-                .borrow_mut()
-                .neighbors(relation.kind().get(), direction, id)?,
-        )
-    }
-
     /// Reads another required output from its producing node, even
     /// before its row is written. The same owner and field policies apply
     /// as for a field read. Propagate a pending read with `?`.
     pub(super) fn output<W: worth_query_decl::SettledProducer>(
         &mut self,
-        subject: impl worth_query_decl::SubjectAddress<Subject = W::Subject>,
+        subject: impl worth_query_decl::lowering::SubjectAddress<Subject = W::Subject>,
         earlier: bool,
     ) -> Result<Option<W::Output>, ProducerStop> {
         let (id, group) = subject.subject().map_err(codec)?;
@@ -427,3 +340,5 @@ fn entities<E: WorthEntity>(ids: Vec<EntityId>) -> Result<Vec<EntityRef<E>>, Pro
         .map(|id| Ok(EntityRef::new(id).map_err(codec)?))
         .collect()
 }
+
+mod graph;

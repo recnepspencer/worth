@@ -2,7 +2,9 @@
 
 use worth_authz::DisclosedOptional;
 use worth_home::BlobUpload;
-use worth_query_decl::{BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow};
+use worth_query_decl::{
+    lowering::BlobSlot, Declares, Entity, EntityRef, FieldRef, WorthEntity, WorthRow,
+};
 use worth_relational::StagedBlobId;
 use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
@@ -153,7 +155,7 @@ impl crate::read::PinnedCore {
             let Some(value) = row.field(field) else {
                 return Ok(None);
             };
-            let worth_query_decl::DisclosedField::Value(value) = value else {
+            let worth_query_decl::lowering::DisclosedField::Value(value) = value else {
                 return Err(Error::Withheld {
                     field: field.name(),
                 });

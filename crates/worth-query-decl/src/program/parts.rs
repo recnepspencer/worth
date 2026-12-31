@@ -1,9 +1,11 @@
 //! The static declarations a program lists.
 
 use crate::{
-    AbilitySetDecl, ActionDecl, BranchPolicyDecl, BranchRuleDecl, EffectDecl, EntityDecl,
-    IndexDecl, NamingSchemeDecl, ObservedChannelDecl, PairDecl, PathDecl, ProducerDecl, QueryDecl,
-    RecordDecl, RelationDecl, RuleDecl, SettledDecl,
+    decl::AbilitySetDecl, decl::ActionDecl, decl::BranchRuleDecl, decl::EffectDecl,
+    decl::EntityDecl, decl::IndexDecl, decl::ProducerDecl, decl::QueryDecl, decl::RecordDecl,
+    decl::RelationDecl, invariant::RuleDecl, naming::NamingSchemeDecl,
+    observed::ObservedChannelDecl, program::PairDecl, program::PathDecl, program::SettledDecl,
+    BranchPolicyDecl,
 };
 
 /// Everything a program declares, as `worth_program!` lists it. A consumer
@@ -17,14 +19,14 @@ pub struct ProgramParts {
     pub pair_producers: &'static [PairDecl],
     pub entities: &'static [EntityDecl],
     pub records: &'static [RecordDecl],
-    pub folds: &'static [crate::FoldDecl],
-    pub reaches: &'static [crate::ReachDecl],
+    pub folds: &'static [crate::fold::FoldDecl],
+    pub reaches: &'static [crate::decl::ReachDecl],
     pub topological_ranks: &'static [crate::TopologicalRank],
     pub relations: &'static [RelationDecl],
     pub actions: &'static [ActionDecl],
     pub queries: &'static [QueryDecl],
     pub producers: &'static [ProducerDecl],
-    pub reductions: &'static [crate::ReductionDecl],
+    pub reductions: &'static [crate::decl::ReductionDecl],
     pub indexes: &'static [IndexDecl],
     pub rules: &'static [RuleDecl],
     pub abilities: &'static [AbilitySetDecl],
@@ -65,14 +67,14 @@ impl ProgramParts {
         pair_producers: PairDecl,
         entities: EntityDecl,
         records: RecordDecl,
-        folds: crate::FoldDecl,
-        reaches: crate::ReachDecl,
+        folds: crate::fold::FoldDecl,
+        reaches: crate::decl::ReachDecl,
         topological_ranks: crate::TopologicalRank,
         relations: RelationDecl,
         actions: ActionDecl,
         queries: QueryDecl,
         producers: ProducerDecl,
-        reductions: crate::ReductionDecl,
+        reductions: crate::decl::ReductionDecl,
         indexes: IndexDecl,
         rules: RuleDecl,
         /// The domain ability sets queries, grants and conflict rules may use.

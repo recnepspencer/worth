@@ -4,8 +4,8 @@
 
 use super::{assemble::Catalog, assembled::Expressions};
 use crate::{
-    row::Posture, Error, FieldDecl, FieldId, FormulaRead, IndexDecl, IndexKind, ProducerDecl,
-    RecordPlacement,
+    decl::FormulaRead, decl::IndexDecl, decl::IndexKind, decl::ProducerDecl, decl::RecordPlacement,
+    row::FieldDecl, row::FieldId, row::Posture, Error,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

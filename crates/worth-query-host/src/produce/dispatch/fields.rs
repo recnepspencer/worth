@@ -3,7 +3,10 @@ use super::{
     WorthEntity, WorthRelation,
 };
 use crate::produce::{fetch, refusal::codec};
-use d::{FieldRef, FieldType, JoinEnd, ProducerDecl};
+use d::{
+    lowering::{JoinEnd, ProducerDecl},
+    FieldRef, FieldType,
+};
 use worth_id::EntityId;
 use worth_value::Value;
 
@@ -21,7 +24,7 @@ impl<C> ProducerReads<'_, C> {
         field: FieldRef<E, T, I>,
     ) -> Result<T, ProducerStop>
     where
-        C: d::ReadsField<E, I>,
+        C: d::lowering::ReadsField<E, I>,
     {
         match row.to_value() {
             Ok(Value::Entity(id)) => self.column::<E, T, I>(id, field, Op::Field(field.id())),
@@ -84,7 +87,7 @@ impl<C> ProducerReads<'_, C> {
         field: FieldRef<E, d::FormulaField<T>, I>,
     ) -> Result<Option<T>, ProducerStop>
     where
-        C: d::EvaluatesField<E, I>,
+        C: d::lowering::EvaluatesField<E, I>,
     {
         self.ordinary(Op::Evaluates(field.id()), Some(id.id()), |r| {
             let aspect = *r
@@ -102,7 +105,7 @@ impl<C> ProducerReads<'_, C> {
         field: FieldRef<R::To, T, I>,
     ) -> Result<Option<T>, ProducerStop>
     where
-        C: d::ReadsLinked<(R,), I>,
+        C: d::lowering::ReadsLinked<(R,), I>,
     {
         let input = ProducerDecl::linked_field::<R, T, I>(field);
         self.call(Op::link(&input), Some(from.id()), |s| {
@@ -139,7 +142,7 @@ impl<C> ProducerReads<'_, C> {
         field: FieldRef<S::From, T, I>,
     ) -> Result<Option<T>, ProducerStop>
     where
-        C: d::ReadsLinked<(R, S), I>,
+        C: d::lowering::ReadsLinked<(R, S), I>,
     {
         let input = ProducerDecl::linked_through::<R, S, T, I>(field);
         self.ordinary(Op::link(&input), Some(from.id()), |r| {
@@ -148,7 +151,7 @@ impl<C> ProducerReads<'_, C> {
     }
     pub fn linked_keyed<
         R: WorthRelation,
-        E: d::ClassChild<Owner = R::To>,
+        E: d::lowering::ClassChild<Owner = R::To>,
         T: FieldType,
         const I: u16,
     >(
@@ -158,7 +161,7 @@ impl<C> ProducerReads<'_, C> {
         field: FieldRef<E, T, I>,
     ) -> Result<Option<T>, ProducerStop>
     where
-        C: d::ReadsLinked<(R, E, ()), I>,
+        C: d::lowering::ReadsLinked<(R, E, ()), I>,
     {
         let input = ProducerDecl::linked_keyed::<R, E, T, I>(field);
         self.ordinary(Op::link(&input), Some(from.id()), |r| {
@@ -173,7 +176,7 @@ impl<C> EarlierReads<'_, C> {
         field: FieldRef<E, T, I>,
     ) -> Result<T, ProducerStop>
     where
-        C: d::ReadsEarlierField<E, I>,
+        C: d::lowering::ReadsEarlierField<E, I>,
     {
         self.0
             .column::<E, T, I>(id.id(), field, Op::Earlier(field.id()))

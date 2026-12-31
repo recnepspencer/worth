@@ -4,7 +4,8 @@ use crate::Error;
 use std::{collections::BTreeMap, marker::PhantomData};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
-    ProgramDecl, ReductionDecl, ReductionLeaf, ReductionRegistry, WorthReduction,
+    lowering::ReductionDecl, lowering::ReductionRegistry, ProgramDecl, ReductionLeaf,
+    WorthReduction,
 };
 use worth_relational::{ReductionPlan, ReductionSource, SchemaBuilder};
 
@@ -24,7 +25,7 @@ impl ReductionRegistry for Registry {
         self.0.insert(
             R::NAME,
             (ReductionDecl::of::<R>(), |aspect, sources| {
-                worth_query_decl::validate_summary::<R::Summary>().map_err(|error| {
+                worth_query_decl::lowering::validate_summary::<R::Summary>().map_err(|error| {
                     if let worth_query_decl::Error::UnlawfulSummary { law, .. } = error {
                         Error::UnlawfulSummary {
                             reduction: R::NAME,

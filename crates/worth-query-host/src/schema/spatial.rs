@@ -1,6 +1,6 @@
 //! Pad absent axes with zero and use the same closed cover for postings and probes.
 
-use worth_query_decl::{decode_atomic, SpatialBox};
+use worth_query_decl::{lowering::decode_atomic, SpatialBox};
 use worth_relational::Aabb;
 use worth_value::Value;
 

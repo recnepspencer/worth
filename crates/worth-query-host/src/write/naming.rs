@@ -1,7 +1,7 @@
 //! Persistent names assigned by a declared writer.
 
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Naming, SplitsWith, WorthEntity, WorthNameDiscriminator,
+    lowering::SplitsWith, Declares, Entity, EntityRef, Naming, WorthEntity, WorthNameDiscriminator,
     WorthNameRole, Writes,
 };
 use worth_relational::{Birth, EntityName, NameSpec, NamingBatch, OfEntity};

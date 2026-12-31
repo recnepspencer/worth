@@ -21,24 +21,24 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 /// use worth_jobs::Parts;
 /// use worth_query_decl::{
 ///     BlobField, EntityRef, Error, EvidenceRef, FamilyAnswer, PartLayout, WorthProducer,
-///     WorthSchema,
+///     WorthEntity,
 /// };
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.model")]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "mesh.model")]
 /// pub struct Model {
 ///     pub steps: u64,
 /// }
 ///
 /// /// What the solver is told, and so all its blocks can depend on.
-/// #[derive(WorthProducer)]
-/// #[worth(producer = "mesh.solve", evaluation = fresh, question = EntityRef<Model>,
+/// #[derive(worth_query_decl::WorthRecipe)]
+/// #[worth(name = "mesh.solve", question = EntityRef<Model>,
 ///         reads(Model::STEPS),
 ///         memo(Model::STEPS), output = u64)]
 /// pub struct Solve;
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.run", answers = Solve)]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "mesh.run", answers = Solve)]
 /// pub struct Run {
 ///     pub model: EntityRef<Model>,
 ///     #[worth(evidence)]
@@ -47,8 +47,8 @@ type Payload<A> = <<A as FamilyAnswer>::Part as FamilyPart>::Payload;
 ///     pub residual: Option<u64>,
 /// }
 ///
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "mesh.block", part_of = Run, key(step, region))]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "mesh.block", part_of = Run, key(step, region))]
 /// pub struct Block {
 ///     pub run: EntityRef<Run>,
 ///     pub step: u32,

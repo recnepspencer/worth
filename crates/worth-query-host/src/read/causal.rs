@@ -1,7 +1,9 @@
 //! Typed causal inspection on one freshly fenced view of the pin.
 
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{Declares, Entity, EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{
+    lowering::FieldId, Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity,
+};
 use worth_relational::{
     CausalBudget, CausalField, DerivedCauseTree, EntityLineage, ImpactReport, MemoQuery,
 };

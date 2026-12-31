@@ -5,7 +5,8 @@
 
 use worth_authz::FieldPolicy;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, WorthEntity, WritableField, WritesField,
+    lowering::WritableField, lowering::WritesField, Declares, Entity, EntityRef, FieldRef,
+    FieldType, WorthEntity,
 };
 use worth_value::{
     rotate_secret, seal_secret, KeyProvider, KeyVersion, KmsScope, SecretBinding, SecretField,

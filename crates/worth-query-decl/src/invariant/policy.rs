@@ -4,7 +4,7 @@
 //! gate and each approval rule are persisted by the digest of their names.
 
 use super::BranchGateDecl;
-use crate::{name_digest, ApprovalRule};
+use crate::{names::name_digest, ApprovalRule};
 use worth_authz::{BranchPolicyId, GateId};
 
 /// One branch policy.

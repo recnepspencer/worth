@@ -301,9 +301,9 @@ impl LoweredGate {
                     .lookups
                     .ok_or_else(|| Violation::new("missing deadline index"))?;
                 let expired = crate::IndexProbe::Successor {
-                    key: vec![crate::Value::Timestamp(crate::Timestamp::MIN)],
+                    key: vec![worth_value::Value::Timestamp(crate::Timestamp::MIN)],
                     inclusive: true,
-                    upper: Some(vec![crate::Value::Timestamp(landing.now)]),
+                    upper: Some(vec![worth_value::Value::Timestamp(landing.now)]),
                 };
                 if (lookup.probe)(index, None, &expired)?.is_empty() {
                     Ok(())

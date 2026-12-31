@@ -49,7 +49,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             type Of = #of;
             const FIELDS: &'static [usize] = &[#(#positions),*];
             fn from_slots(
-                slots: &[::core::option::Option<::worth_query_decl::Value>],
+                slots: &[::core::option::Option<::worth_query_decl::lowering::Value>],
             ) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
                 ::core::result::Result::Ok(Self { #(#reads),* })
             }

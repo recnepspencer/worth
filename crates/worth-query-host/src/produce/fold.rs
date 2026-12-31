@@ -3,7 +3,8 @@
 use super::{ProducedOutput, ProducerRegistry};
 use crate::{schema::aspect_id, Error};
 use worth_query_decl::{
-    decode_atomic, encode_atomic, FoldSubject, ReleasedFold, WorthEntity, WorthFold,
+    lowering::decode_atomic, lowering::encode_atomic, lowering::FoldSubject,
+    lowering::ReleasedFold, WorthEntity, WorthFold,
 };
 use worth_relational::{AspectDecl, DerivedDecl, FoldLine, FoldNode};
 

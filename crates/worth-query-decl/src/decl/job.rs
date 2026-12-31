@@ -3,7 +3,7 @@ use crate::{InlineBytes, Timestamp, WorthRecord};
 
 /// One job, as the home keeps it. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.run", key(job), access = "owned")]
+#[worth(name = "worth.jobs.run", key(job), access = "owned")]
 // v2-guard: plain-data
 pub struct JobRun {
     pub job: InlineBytes<32>,

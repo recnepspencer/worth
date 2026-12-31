@@ -4,8 +4,8 @@
 //! it rewinds the records.
 use std::collections::{BTreeMap, BTreeSet};
 use worth_query_decl::{
-    BoundedString, InlineBytes, SecretEnvelope, Timestamp, Value, WorthBinaryValue, WorthQuery,
-    WorthRecord, WorthSchema,
+    lowering::SecretEnvelope, lowering::Value, BoundedString, InlineBytes, Timestamp,
+    WorthBinaryValue, WorthEntity, WorthQuery, WorthRecord,
 };
 use worth_query_host::{Error, WorthEffect};
 
@@ -53,7 +53,7 @@ pub(crate) const PARAM: usize = 512;
 
 /// One sign-in on one device, and the refresh chain it rotates through.
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(record = "worth.sso.family", key(family))]
+#[worth(name = "worth.sso.family", key(family))]
 pub(crate) struct Family {
     pub family: InlineBytes<16>,
     pub subject: InlineBytes<PRINCIPAL_KEY>,
@@ -72,7 +72,7 @@ pub(crate) struct Family {
 
 /// Which family and generation a refresh token was minted for.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.refresh_grant", key(digest))]
+#[worth(name = "worth.sso.refresh_grant", key(digest))]
 pub(crate) struct RefreshGrant {
     pub digest: InlineBytes<48>,
     pub family: InlineBytes<16>,
@@ -82,7 +82,7 @@ pub(crate) struct RefreshGrant {
 /// An authorization code: what it was issued for, and the family its
 /// exchange began.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.code_grant", key(digest), expiring, ttl_secs = 60)]
+#[worth(name = "worth.sso.code_grant", key(digest), expiring, ttl_secs = 60)]
 pub(crate) struct CodeGrant {
     pub digest: InlineBytes<48>,
     pub subject: InlineBytes<PRINCIPAL_KEY>,
@@ -97,7 +97,7 @@ pub(crate) struct CodeGrant {
 /// A signing key's sealed seeds and the classical keys allowed to sign
 /// for it, keyed by each algorithm's explicit wire bit.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.signing_key", key(key))]
+#[worth(name = "worth.sso.signing_key", key(key))]
 pub(crate) struct SigningKey {
     pub key: InlineBytes<32>,
     pub seeds: SecretEnvelope,
@@ -106,7 +106,7 @@ pub(crate) struct SigningKey {
 
 /// The ring: its active key and every key it ever held.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.key_ring", key(slot))]
+#[worth(name = "worth.sso.key_ring", key(slot))]
 pub(crate) struct KeyRing {
     pub slot: u64,
     pub active: InlineBytes<32>,
@@ -116,7 +116,7 @@ pub(crate) struct KeyRing {
 /// Where a nonce-chain counter last stood: a hint, since a restore can
 /// rewind it while the chain's nonces stay spent.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.counter", key(counter))]
+#[worth(name = "worth.sso.counter", key(counter))]
 pub(crate) struct Counter {
     pub counter: InlineBytes<320>,
     pub count: u64,
@@ -124,7 +124,7 @@ pub(crate) struct Counter {
 
 /// A subject's passkey, keyed by the SHA-256 of its credential id.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.passkey", key(credential))]
+#[worth(name = "worth.sso.passkey", key(credential))]
 pub(crate) struct Passkey {
     pub credential: InlineBytes<32>,
     pub subject: InlineBytes<PRINCIPAL_KEY>,
@@ -137,12 +137,7 @@ pub(crate) struct Passkey {
 
 /// A WebAuthn challenge the home drew, for one ceremony until it expires.
 #[derive(Clone, WorthRecord)]
-#[worth(
-    record = "worth.sso.ceremony",
-    key(challenge),
-    expiring,
-    ttl_secs = 300
-)]
+#[worth(name = "worth.sso.ceremony", key(challenge), expiring, ttl_secs = 300)]
 pub(crate) struct Ceremony {
     pub challenge: InlineBytes<32>,
     pub kind: u8,
@@ -153,7 +148,7 @@ pub(crate) struct Ceremony {
 
 /// A recovery code's digest, valid while its set is the subject's latest.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.recovery_code", key(digest))]
+#[worth(name = "worth.sso.recovery_code", key(digest))]
 pub(crate) struct RecoveryGrant {
     pub digest: InlineBytes<48>,
     pub subject: InlineBytes<PRINCIPAL_KEY>,
@@ -162,7 +157,7 @@ pub(crate) struct RecoveryGrant {
 
 /// A subject's TOTP seed, sealed under the home's custody.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.totp", key(subject))]
+#[worth(name = "worth.sso.totp", key(subject))]
 pub(crate) struct TotpSeed {
     pub subject: InlineBytes<PRINCIPAL_KEY>,
     pub seed: SecretEnvelope,
@@ -172,7 +167,7 @@ pub(crate) struct TotpSeed {
 
 /// An authorization request waiting for its user to sign in.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.auth_tx", key(tx), expiring, ttl_secs = 600)]
+#[worth(name = "worth.sso.auth_tx", key(tx), expiring, ttl_secs = 600)]
 pub(crate) struct AuthTx {
     pub tx: InlineBytes<48>,
     pub client: BoundedString<CLIENT>,
@@ -188,7 +183,7 @@ pub(crate) struct AuthTx {
 /// What an OIDC code binds beyond its session: the client, the exact
 /// redirect, the PKCE challenge and the ID token's nonce.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.oidc_code", key(digest), expiring, ttl_secs = 60)]
+#[worth(name = "worth.sso.oidc_code", key(digest), expiring, ttl_secs = 60)]
 pub(crate) struct OidcCode {
     pub digest: InlineBytes<48>,
     pub client: BoundedString<CLIENT>,
@@ -199,7 +194,7 @@ pub(crate) struct OidcCode {
 
 /// A browser's cookie: the digest of its grant and the family it holds.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.cookie", key(digest), expiring)]
+#[worth(name = "worth.sso.cookie", key(digest), expiring)]
 pub(crate) struct CookieGrant {
     pub digest: InlineBytes<48>,
     pub family: InlineBytes<16>,
@@ -208,7 +203,7 @@ pub(crate) struct CookieGrant {
 /// A registered workload: its credential, its terms, the family its own
 /// tokens belong to, and the users' delegations it holds.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.workload", key(name))]
+#[worth(name = "worth.sso.workload", key(name))]
 pub(crate) struct Workload {
     pub name: InlineBytes<WORKLOAD_NAME>,
     pub kind: u8,
@@ -224,7 +219,7 @@ pub(crate) struct Workload {
 
 /// Which workload presents the certificate with this SHA-256.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.workload_cert", key(fingerprint))]
+#[worth(name = "worth.sso.workload_cert", key(fingerprint))]
 pub(crate) struct WorkloadCert {
     pub fingerprint: InlineBytes<32>,
     pub name: InlineBytes<WORKLOAD_NAME>,
@@ -232,7 +227,7 @@ pub(crate) struct WorkloadCert {
 
 /// An external OpenID provider whose sign-ins this home accepts.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.federation", key(id))]
+#[worth(name = "worth.sso.federation", key(id))]
 pub(crate) struct Federation {
     pub id: InlineBytes<PROVIDER>,
     pub issuer: BoundedString<URI>,
@@ -244,12 +239,7 @@ pub(crate) struct Federation {
 
 /// A sign-in sent to an external provider, until its callback returns.
 #[derive(Clone, WorthRecord)]
-#[worth(
-    record = "worth.sso.federated_tx",
-    key(state),
-    expiring,
-    ttl_secs = 600
-)]
+#[worth(name = "worth.sso.federated_tx", key(state), expiring, ttl_secs = 600)]
 pub(crate) struct FederatedTx {
     pub state: InlineBytes<48>,
     pub provider: BoundedString<PROVIDER>,
@@ -261,7 +251,7 @@ pub(crate) struct FederatedTx {
 /// A principal of an external provider: the name SCIM provisioned it
 /// under, and the groups its provider's ID tokens last claimed.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.federated_user", key(principal))]
+#[worth(name = "worth.sso.federated_user", key(principal))]
 pub(crate) struct FederatedUser {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
     pub user_name: Option<BoundedString<PARAM>>,
@@ -271,7 +261,7 @@ pub(crate) struct FederatedUser {
 /// Which principal a provider's SCIM client named `userName`, keyed by
 /// `<provider>:<userName>`.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.federated_name", key(name))]
+#[worth(name = "worth.sso.federated_name", key(name))]
 pub(crate) struct FederatedName {
     pub name: InlineBytes<NAME>,
     pub principal: InlineBytes<PRINCIPAL_KEY>,
@@ -280,7 +270,7 @@ pub(crate) struct FederatedName {
 /// A group SCIM provisioned, and the principal keys of the members SCIM
 /// gave it.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.federated_group", key(principal))]
+#[worth(name = "worth.sso.federated_group", key(principal))]
 pub(crate) struct FederatedGroup {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
     pub members: BTreeSet<InlineBytes<PRINCIPAL_KEY>>,
@@ -289,7 +279,7 @@ pub(crate) struct FederatedGroup {
 /// A principal whose standing the identity home has set: enumerated
 /// directly by native home-record prefix scan.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.standing_entry", key(principal))]
+#[worth(name = "worth.sso.standing_entry", key(principal))]
 pub(crate) struct StandingEntry {
     pub principal: InlineBytes<PRINCIPAL_KEY>,
 }
@@ -298,7 +288,7 @@ pub(crate) struct StandingEntry {
 /// `b'f' || family_id[16]` (family end) or `b'p' || principal_key` (sign-out
 /// cutoff). Expires automatically once every token it ends has expired.
 #[derive(Clone, WorthRecord)]
-#[worth(record = "worth.sso.revocation_entry", key(entry), expiring)]
+#[worth(name = "worth.sso.revocation_entry", key(entry), expiring)]
 pub(crate) struct RevocationEntry {
     pub entry: InlineBytes<{ 1 + PRINCIPAL_KEY }>,
     pub sign_outs: u64,
@@ -307,7 +297,7 @@ pub(crate) struct RevocationEntry {
 /// Durable reconciliation effect enqueued on principal activation / SCIM
 /// reactivation so bound App Homes converge via idempotent `catch_up`.
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "worth.sso.reconcile_standing")]
+#[worth(name = "worth.sso.reconcile_standing")]
 pub(crate) struct ReconcileStanding {
     pub principal: worth_value::RawBytes,
     pub revision: u64,
@@ -320,8 +310,8 @@ impl WorthEffect for ReconcileStanding {
 
 /// One page of the latest signed revocation delta, replaced on each publish.
 // v2-guard: plain-data
-#[derive(Clone, Debug, WorthSchema)]
-#[worth(entity = "worth.sso.watermark")]
+#[derive(Clone, Debug, WorthEntity)]
+#[worth(name = "worth.sso.watermark")]
 pub struct Watermark {
     pub epoch: i64,
     pub page: i64,
@@ -333,7 +323,7 @@ pub struct Watermark {
 /// follow it over `worth-net`.
 #[derive(WorthQuery)]
 #[worth(
-    query = "worth.sso.revocation_watermark",
+    name = "worth.sso.revocation_watermark",
     from = Watermark,
     public,
     order_by(epoch = desc),
@@ -349,7 +339,7 @@ pub struct RevocationWatermark {
 /// Internal query returning all stored watermark rows so each publish
 /// replaces every page of the prior epoch.
 #[derive(WorthQuery)]
-#[worth(query = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
+#[worth(name = "worth.sso.all_watermarks", from = Watermark, ability = Read, order_by(epoch = desc), select(epoch))]
 pub(crate) struct AllWatermarks;
 
 /// The key of a record keyed by one byte string.

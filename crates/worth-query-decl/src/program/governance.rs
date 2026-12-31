@@ -12,7 +12,9 @@ use worth_value::{DeleteRule, GraphLaw};
 use super::assemble::Catalog;
 use crate::decl::{check_ability_sets, check_branch_rules};
 use crate::names::check_name;
-use crate::{Error, FieldDecl, NamingSchemeDecl, QueryAuthority, RelationDecl};
+use crate::{
+    decl::QueryAuthority, decl::RelationDecl, naming::NamingSchemeDecl, row::FieldDecl, Error,
+};
 
 /// Checks authority and naming, returning the declared domain abilities.
 pub(super) fn check_governance(catalog: &Catalog<'_>) -> Result<Rights, Error> {
@@ -109,7 +111,7 @@ fn check_target_ability(
         .any(|index| {
             fields
                 .get(index)
-                .and_then(crate::FieldDecl::linked_relation)
+                .and_then(crate::row::FieldDecl::linked_relation)
                 == Some(relation.name())
         });
     let refused = if relation.has(GraphLaw::Symmetric) {

@@ -6,7 +6,8 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_query_decl::{
-    FamilyAnswer, FamilyPart, PartKey, ProgramDecl, RefusalOf, WorthAnswer, WorthBinaryValue,
+    lowering::RefusalOf, FamilyAnswer, FamilyPart, PartKey, ProgramDecl, WorthAnswer,
+    WorthBinaryValue,
 };
 use worth_store::{BlobId, BlobStore};
 use worth_value::{decode_admitted, BlobRef, DecodeBudget};

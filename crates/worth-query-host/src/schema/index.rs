@@ -7,8 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use worth_authz::FieldPolicy;
 use worth_id::{usize_to_u64, Derivation, Domain, SchemaAspectId, TableId};
-use worth_query_decl::FieldShape;
-use worth_query_decl::{ElementKeys, ExtractorDecl, IndexDecl as Declared, IndexKind, RankOrder};
+use worth_query_decl::lowering::FieldShape;
+use worth_query_decl::{
+    lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl as Declared,
+    lowering::IndexKind, lowering::RankOrder,
+};
 use worth_relational::{AspectDecl, Extractor, IndexDecl, SchemaBuilder};
 use worth_value::Value;
 
@@ -32,7 +35,7 @@ pub(crate) enum IndexPlan {
         leading: Option<usize>,
         aspect: SchemaAspectId,
         fields: &'static [u16],
-        row: &'static [worth_query_decl::FieldDecl],
+        row: &'static [worth_query_decl::lowering::FieldDecl],
     },
     /// Stabs the derived interval aspect.
     Interval {
@@ -270,7 +273,7 @@ pub(super) fn lower_indexes(
             layout
                 .fields
                 .get(usize::from(f))
-                .is_some_and(worth_query_decl::FieldDecl::is_computed)
+                .is_some_and(worth_query_decl::lowering::FieldDecl::is_computed)
         };
         let derived_input = match index.kind() {
             IndexKind::Ordered { fields } => fields.iter().copied().any(derived),
@@ -295,100 +298,6 @@ pub(super) fn lower_indexes(
     Ok((builder, plans))
 }
 
-/// Physical slots already bind projections, extractors and units. They lose
-/// logical names, shared leading keys and distinctions like u32 versus u64
-/// that map to the same stored value kind.
-fn bind_definition(
-    hash: Derivation,
-    index: &Declared,
-    layout: &EntityLayout,
-) -> Result<Derivation, Error> {
-    // Declared names are nonempty. An empty frame identifies a shared
-    // unique probe whose identity is the entity and ordered fields below.
-    let hash = hash
-        .framed(index.declared_name().unwrap_or_default().as_bytes())
-        .framed(index.on().as_bytes());
-    let bind = |mut hash: Derivation, keys: &[u16]| {
-        hash = hash.u64(usize_to_u64(keys.len()));
-        for &key in keys {
-            let field = layout
-                .fields
-                .get(usize::from(key))
-                .ok_or(Error::Undeclared { name: index.name() })?;
-            hash = hash
-                .framed(field.name().as_bytes())
-                .u64(field.identity().identity_tag());
-        }
-        Ok(hash)
-    };
-    match index.kind() {
-        IndexKind::Ordered { fields } => bind(hash.fixed(&[0]), fields),
-        IndexKind::Spatial {
-            field,
-            partition: None,
-        } => bind(hash.fixed(&[1]), &[field]),
-        IndexKind::Spatial {
-            field,
-            partition: Some(key),
-        } => bind(hash.fixed(&[1]), &[field, key]),
-        IndexKind::Bm25 { fields, rank, .. } => {
-            let hash = bind(hash.fixed(&[2]), fields)?;
-            match rank {
-                RankOrder::Relevance => Ok(hash.fixed(&[0])),
-                RankOrder::RelevanceThen { field } => bind(hash.fixed(&[1]), &[field]),
-            }
-        }
-        IndexKind::Interval { start, end } => bind(hash.fixed(&[3]), &[start, end]),
-        IndexKind::Postings { field, .. } => bind(hash.fixed(&[4]), &[field]),
-        IndexKind::Each { field, .. } => bind(hash.fixed(&[5]), &[field]),
-    }
-}
-
-/// A derived aspect discloses no more than its strictest source field; a
-/// secret never feeds an index.
-fn derived_policy(
-    index: &Declared,
-    layout: &EntityLayout,
-    fields: &[usize],
-) -> Result<FieldPolicy, Error> {
-    let policies = (fields.iter())
-        .filter_map(|field| layout.fields.get(*field))
-        .map(|field| field.shape().policy());
-    FieldPolicy::fed(policies).ok_or_else(|| {
-        Error::unsupported(
-            index.name(),
-            "a secret field, or fields gated differently, never feed an index",
-        )
-    })
-}
-
-/// The relational extractor posting each element of a stored collection.
-fn elements(index: &'static str, keys: ElementKeys) -> Extractor {
-    Extractor::new(move |input| match input.fields().first() {
-        Some(value) => keys
-            .keys(value)
-            .map_err(|_| worth_relational::Error::IndexSource { index }),
-        None => Ok(Vec::new()),
-    })
-}
-
-/// The relational extractor running a declared one over the stored text,
-/// bytes or blob of the derived aspect.
-fn extracting(index: &'static str, extractor: ExtractorDecl) -> Extractor {
-    Extractor::new(move |input| {
-        let content = match input.fields().first() {
-            Some(Value::Text(text)) => text.as_bytes().to_vec(),
-            Some(Value::Bytes(bytes)) => bytes.as_bytes().to_vec(),
-            Some(Value::Blob(blob)) => input.blob(blob)?,
-            _ => return Ok(Vec::new()),
-        };
-        extractor
-            .extract(&content)
-            .map_err(|_| worth_relational::Error::IndexSource { index })
-    })
-    .with_binding(extractor.binding())
-}
-
 impl IndexPlan {
     /// Membership needs the box followed by the optional partition key.
     pub(crate) fn membership_columns(self) -> Option<Vec<usize>> {
@@ -403,3 +312,6 @@ impl IndexPlan {
         Some(fields)
     }
 }
+
+mod definition;
+use definition::{bind_definition, derived_policy, elements, extracting};

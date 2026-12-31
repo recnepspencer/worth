@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_query_decl::WitnessedProducer;
+use worth_query_decl::lowering::WitnessedProducer;
 use worth_relational::{PageRoutes, ReadView, WatchFootprint};
 use worth_value::{decode_admitted, DecodeBudget, Value};
 

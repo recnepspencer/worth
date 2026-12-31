@@ -8,7 +8,7 @@
       "allow": [
         {"dir": "crates/worth-exec/tests"},
         {"file": "crates/worth-home/tests/suite/lent_work.rs", "fn": "meter"},
-        {"file": "crates/worth-query-host/tests/suite/shared_inputs.rs", "fn": "metered"},
+        {"file": "crates/worth-query-host/tests/suite/shared_inputs/pricing.rs", "fn": "metered"},
         {"file": "crates/worth-query-host/tests/suite/ordered_demands/sibling_answers.rs", "fn": "a_shared_loan_declined_without_spending_still_needs_its_question_to_fit"}
       ],
       "why": "only the foreign meter adapter may read a loan balance or construct a reading. Phase 20 supplies that adapter"
@@ -337,9 +337,9 @@
       "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from", "edge_diff_from"]},
       "allow": [
         {"file": "crates/worth-query-host/src/disclose/revision.rs", "fn": "Pinned::revisions"},
-        {"file": "crates/worth-query-host/src/home/pinned.rs", "fn": "Pinned::field_merge"},
-        {"file": "crates/worth-query-host/src/home/pinned.rs", "fn": "Pinned::snapshot_diff"},
-        {"file": "crates/worth-query-host/src/home/pinned.rs", "fn": "Pinned::snapshot_edge_diff"}
+        {"file": "crates/worth-query-host/src/home/pinned/changes.rs", "fn": "Pinned::field_merge"},
+        {"file": "crates/worth-query-host/src/home/pinned/changes.rs", "fn": "Pinned::snapshot_diff"},
+        {"file": "crates/worth-query-host/src/home/pinned/changes.rs", "fn": "Pinned::snapshot_edge_diff"}
       ],
       "why": "reads field history or a snapshot diff outside Pinned, which fences each snapshot before reading"
     },

@@ -114,4 +114,4 @@ pub use wire::{
     EventId, ProviderId, Signature, SignatureVersion, Signatures, WebhookHeaders, DEFAULT_MAX_BODY,
     DEFAULT_REPLAY_WINDOW, MAX_WEBHOOK_BODY,
 };
-pub use worth_query_decl::JobAnswered;
+pub use worth_query_decl::lowering::JobAnswered;

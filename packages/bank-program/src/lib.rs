@@ -1,18 +1,18 @@
 //! Shared application declarations for the two transport suites.
 #![forbid(unsafe_code)]
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthQuery,
-    WorthRelation, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, SecretField, WorthAction, WorthEntity,
+    WorthQuery, WorthRelation,
 };
 pub use worth_query_decl::{BoundedString, EntityRef};
-#[derive(WorthSchema)]
-#[worth(entity = "bank.customer", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.customer", structural)]
 pub struct Customer {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
@@ -23,71 +23,68 @@ pub struct Account {
     pub tax: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "bank.backed_by", from = Account, to = Account)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "bank.backed_by", from = Account, to = Account)]
 pub struct BackedBy;
 
 #[derive(Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "bank.document", structural)]
+#[worth(name = "bank.document", structural)]
 pub struct Document {
     pub pages: u32,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "bank.attachment")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.attachment")]
 pub struct Attachment {
     pub file: Option<worth_query_decl::BlobField<Document>>,
 }
 
 #[derive(WorthAction)]
-#[worth(
-    action = "bank.update",
-    writes(Customer, Account, BackedBy, Attachment)
-)]
+#[worth(name = "bank.update", writes(Customer, Account, BackedBy, Attachment))]
 pub struct Update {}
 
 #[derive(WorthQuery)]
-#[worth(query="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
 #[derive(WorthQuery)]
-#[worth(query="bank.minimum",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth(name="bank.minimum",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Minimum {
     #[worth(on=balance,cmp=">=")]
     pub amount: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action="bank.notify",writes(Account),effect=external)]
+#[worth(name="bank.notify",writes(Account),effect=external)]
 pub struct Notify {}
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.statement")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.statement")]
 pub struct Statement {
     pub detail: BoundedString<16384>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query="bank.statements",from=Statement,public,limit=2)]
+#[worth(name="bank.statements",from=Statement,public,limit=2)]
 pub struct Statements;
 
 #[derive(WorthAction)]
-#[worth(action = "bank.print", writes(Statement))]
+#[worth(name = "bank.print", writes(Statement))]
 pub struct Print {}
 
 /// A safe deposit box: its combination is sealed, and revealed only to a
 /// caller who proves a fresh authentication.
-#[derive(WorthSchema)]
-#[worth(entity = "bank.safe")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.safe")]
 pub struct Safe {
     pub combination: Option<SecretField<BoundedString<64>>>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "bank.seal", writes(Safe))]
+#[worth(name = "bank.seal", writes(Safe))]
 pub struct Seal {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
-#[worth(abilities = "bank.operations")]
+#[worth(name = "bank.operations")]
 pub enum Operations {
     Replicate,
 }

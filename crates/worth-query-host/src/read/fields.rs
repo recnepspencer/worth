@@ -5,8 +5,8 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType, FormulaField,
-    WorthEntity, WorthProjection,
+    lowering::disclosed_slot, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType,
+    FormulaField, WorthEntity, WorthProjection,
 };
 use worth_relational::cluster_of;
 

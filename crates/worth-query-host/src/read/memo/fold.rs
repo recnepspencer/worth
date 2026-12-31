@@ -7,8 +7,9 @@ use std::sync::Arc;
 use worth_exec::{ChargedBytes, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Declares, EntityRef, Fold, FoldMode, FoldRegistry, FoldSubject,
-    ReaderFold, ReadsFold, ReleasedFold, WorthFold, WorthProducer,
+    lowering::decode_atomic, lowering::encode_atomic, lowering::FoldMode, lowering::FoldRegistry,
+    lowering::FoldSubject, lowering::ReaderFold, lowering::ReadsFold, lowering::ReleasedFold,
+    Declares, EntityRef, Fold, WorthFold, WorthProducer,
 };
 use worth_relational::{FieldSelection, FoldEvidence, RecordedRead, RelationFold};
 use worth_value::{RawBytes, Reduced, Value};

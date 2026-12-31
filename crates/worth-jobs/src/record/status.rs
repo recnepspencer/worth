@@ -1,5 +1,5 @@
 //! Where a job and any staged intake stand, and the identity of its asking row.
-use worth_query_decl::{Derivation, EntityId, Value, WorthBinaryValue};
+use worth_query_decl::{lowering::Value, Derivation, EntityId, WorthBinaryValue};
 use worth_query_host::{BranchId, CommitId, Domain};
 
 use crate::{Error, WorthJob};
@@ -7,7 +7,7 @@ use crate::{Error, WorthJob};
 /// A job's identity binds the origin, its kind and the answer row it was
 /// asked through, so asking again is always another job.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.job_id")]
+#[worth(name = "worth.jobs.job_id")]
 pub struct JobId([u8; 32]);
 
 impl JobId {

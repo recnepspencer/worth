@@ -8,8 +8,8 @@ use crate::home::Call;
 use crate::{Error, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
-    AnswerRef, ApprovalCase, Declares, Entity, EntityRef, FieldPolicy, FieldType, ProducerDecl,
-    WorthAnswer, WorthEntity,
+    lowering::ProducerDecl, AnswerRef, Declares, Entity, EntityRef, FieldPolicy, FieldType,
+    WorthAnswer, WorthApprovalCase, WorthEntity,
 };
 use worth_relational::{ActionPlan, CaseReview};
 use worth_value::Value;
@@ -27,17 +27,17 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///
     /// ```
     /// use worth_query_decl::{worth_program, Ability, BranchAuthorization, EntityRef,
-    ///     QuorumExpr, RebacPolicy, WorthAction, WorthProducer, WorthSchema};
+    ///     QuorumExpr, RebacPolicy, WorthAction, WorthProducer, WorthEntity};
     /// use worth_query_host::{Error, HomeBuilder};
     ///
-    /// #[derive(WorthSchema)]
-    /// #[worth(entity = "shop.item")]
+    /// #[derive(WorthEntity)]
+    /// #[worth(name = "shop.item")]
     /// pub struct Item { price: i64, note: u64 }
-    /// #[derive(WorthSchema)]
-    /// #[worth(entity = "shop.quote")]
+    /// #[derive(WorthEntity)]
+    /// #[worth(name = "shop.quote")]
     /// pub struct Quote { price: i64 }
-    /// #[derive(WorthProducer)]
-    /// #[worth(producer = "shop.quote_of", required, evaluation = fresh, reads(Item::PRICE), case = Quote)]
+    /// #[derive(worth_query_decl::WorthApprovalCase)]
+    /// #[worth(name = "shop.quote_of", reads(Item::PRICE), subject = Item, output = Quote)]
     /// pub struct QuoteOf;
     /// const ONE: QuorumExpr = QuorumExpr::AtLeast {
     ///     count: std::num::NonZeroU8::MIN,
@@ -45,7 +45,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     ///     distinct_from_authors: true,
     /// };
     /// #[derive(WorthAction)]
-    /// #[worth(action = "shop.sell", writes(Item), quorum = ONE, approves = QuoteOf)]
+    /// #[worth(name = "shop.sell", writes(Item), quorum = ONE, approves = QuoteOf)]
     /// pub struct Sell {}
     /// worth_program! {
     ///     pub struct Shop;
@@ -68,7 +68,7 @@ impl<'read, P, W> Confined<'read, P, W> {
     }
 }
 
-impl<P, W: ApprovalCase> Confined<'_, P, W> {
+impl<P, W: WorthApprovalCase> Confined<'_, P, W> {
     /// Cite a disclosed, supplied, current answer. Declare its subject
     /// field in the case producer's reads.
     pub fn answer_ref<A: WorthAnswer>(&self, row: EntityRef<A>) -> Result<AnswerRef<A>, Error>

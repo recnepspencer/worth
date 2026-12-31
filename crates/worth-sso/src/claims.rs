@@ -72,7 +72,7 @@ impl TokenClaims {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.access_token")]
+#[worth(name = "worth.sso.access_token")]
 struct Payload {
     principal_key: RawBytes,
     purpose: Option<u32>,
@@ -84,7 +84,7 @@ struct Payload {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.workload_claims")]
+#[worth(name = "worth.sso.workload_claims")]
 struct WorkloadPayload {
     workload_id: BoundedString<MAX_WORKLOAD_NAME>,
     jti: [u8; 16],
@@ -92,7 +92,7 @@ struct WorkloadPayload {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.on_behalf_of")]
+#[worth(name = "worth.sso.on_behalf_of")]
 struct DelegationPayload {
     subject: RawBytes,
     until: Timestamp,

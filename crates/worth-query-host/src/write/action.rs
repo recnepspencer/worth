@@ -12,7 +12,7 @@ use worth_authz::{
 };
 use worth_home::ReleaseFence;
 use worth_id::{derive, BranchId, Domain, EntityId};
-use worth_query_decl::{ActionDecl, ActionWrite, EffectPosture, WorthAction};
+use worth_query_decl::{lowering::ActionDecl, lowering::ActionWrite, EffectPosture, WorthAction};
 use worth_relational::{ReadView, Reader, StepUp, Tx};
 use worth_value::Timestamp;
 

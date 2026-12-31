@@ -18,7 +18,7 @@ pub const MAX_ASSERTION_LIFETIME: Duration = Duration::from_secs(300);
 const MAX_AUDIENCE: usize = 2048;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.client_assertion")]
+#[worth(name = "worth.sso.client_assertion")]
 struct Payload {
     iss: BoundedString<MAX_WORKLOAD_NAME>,
     sub: BoundedString<MAX_WORKLOAD_NAME>,

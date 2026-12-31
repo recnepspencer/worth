@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use worth_id::{SystemTable, TableId};
 
 use super::parts::ProgramParts;
-use crate::{Error, RecordPlacement};
+use crate::{decl::RecordPlacement, Error};
 
 /// Refuses the first declaration whose table another declaration, or a
 /// system table, already holds.

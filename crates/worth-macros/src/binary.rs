@@ -10,23 +10,28 @@ use crate::codec::{impls, Codec};
 use crate::evolution::Layouts;
 use crate::fields::{check_scalar, persisted};
 
-const KEYS: &str = "namespace, version, structural, opaque(namespace, layout, max_bytes)";
+const KEYS: &str = "name, version, structural, opaque(layout, max_bytes)";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
-    if let Some(opaque) = attrs.group("opaque")? {
+    if let Some(mut opaque) = attrs.group("opaque")? {
+        opaque.restore(attrs.required("name", "an opaque value")?);
         attrs.finish(KEYS)?;
         return crate::opaque::emit(input, opaque);
+    }
+    // A question shares its codec attributes with WorthBinaryValue.
+    if let Some(subject) = attrs.take("subject")? {
+        subject.path()?;
     }
     let part = if matches!(&input.data, Data::Enum(data) if data.variants.iter().all(|v| matches!(v.fields,Fields::Unit)))
     {
         let ident = &input.ident;
-        quote!(impl ::worth_query_decl::__KeyRecord for #ident {})
+        quote!(impl ::worth_query_decl::__macro::__KeyRecord for #ident {})
     } else {
         TokenStream::new()
     };
     let structural = attrs.flag("structural")? || !part.is_empty();
-    let namespace = attrs.name("namespace", "acme.point")?;
+    let namespace = attrs.name("acme.point")?;
     let version = attrs.version()?;
     let codec = emit_named(input, namespace, version, structural)?;
     attrs.finish(KEYS)?;
@@ -35,7 +40,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
 
 /// The codec impls, taking `namespace` and `version` from `attrs`.
 pub(crate) fn emit(input: DeriveInput, attrs: &mut Attrs) -> Result<TokenStream> {
-    let namespace = attrs.name("namespace", "acme.point")?;
+    let namespace = attrs.name("acme.point")?;
     let version = attrs.version()?;
     emit_named(input, namespace, version, false)
 }
@@ -164,7 +169,7 @@ fn enum_codec(
         _ => (quote!(write_tag_u16), quote!(read_tag_u16), 2usize),
     };
     let mut fingerprint =
-        quote!(::worth_query_decl::TypeFingerprint::__derived_new(#namespace, #version));
+        quote!(::worth_query_decl::lowering::TypeFingerprint::__derived_new(#namespace, #version));
     let mut widths = Vec::new();
     let mut encode_arms = Vec::new();
     let mut decode_arms = Vec::new();

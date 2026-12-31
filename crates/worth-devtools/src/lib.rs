@@ -20,16 +20,16 @@
 //! ```
 //! # use std::sync::Arc;
 //! use worth_devtools::{DevToolsDock, SchemaCatalog, TransactionTapConfig};
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 //! # use worth_query_decl::Ability;
 //! # use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
 //! # use worth_query_decl::{Rights, ScopeKey, Timestamp};
 //! # use worth_query_host::{RamDisk, RamMedia, Run, MAIN};
-//! #[derive(Clone, WorthSchema)]
-//! #[worth(entity = "notes.note")]
+//! #[derive(Clone, WorthEntity)]
+//! #[worth(name = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
 //! #[derive(WorthAction)]
-//! #[worth(action = "notes.write", writes(Note))]
+//! #[worth(name = "notes.write", writes(Note))]
 //! pub struct WriteNote {}
 //! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! # let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));

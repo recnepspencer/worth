@@ -7,8 +7,8 @@ use std::sync::Arc;
 use worth_exec::Work;
 use worth_id::EntityId;
 use worth_query_decl::{
-    Answer, Declares, NoRefusal, Producer, Uses, WorthBinaryValue, WorthProducer, WorthQuestion,
-    WorthRecipe,
+    lowering::Uses, Answer, Declares, NoRefusal, Producer, WorthBinaryValue, WorthProducer,
+    WorthQuestion, WorthRecipe,
 };
 use worth_relational::RecipeStamp;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};

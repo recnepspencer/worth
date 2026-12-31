@@ -3,7 +3,7 @@
 //! scanned in key order through `KeyedRecords`.
 
 use worth_home::{keyed_record_write, PublicationWrite, RecordKey, RecordPage};
-use worth_query_decl::{Permanent, RowScope, WorthRecord};
+use worth_query_decl::{lowering::Permanent, lowering::RowScope, WorthRecord};
 use worth_relational::{keyed_record_key, RowKey, Tx};
 use worth_value::{Timestamp, Value};
 

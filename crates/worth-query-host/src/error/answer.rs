@@ -1,7 +1,7 @@
 //! What a supplier and an asker are told of a value the check refused.
 use std::fmt;
 
-use worth_query_decl::{ProducerRefusal, RefusalOf, WorthAnswer};
+use worth_query_decl::{lowering::RefusalOf, ProducerRefusal, WorthAnswer};
 use worth_value::{decode_admitted, encode_column, DecodeBudget};
 
 /// A value its question's check refused, with the declared reason.

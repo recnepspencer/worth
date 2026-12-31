@@ -23,7 +23,7 @@ pub const DOWNLOAD_PATH: &str = "/jobs/input";
 /// A range in one declared input, authorized solely by the signed lease.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.download")]
+#[worth(name = "worth.jobs.download")]
 pub struct JobDownload {
     pub lease: RawBytes,
     pub input: crate::JobInput,
@@ -41,7 +41,7 @@ const MAX_LEASE_BYTES: usize = 8192;
 
 /// A heartbeat, or acknowledgement once the worker has stopped.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.heartbeat")]
+#[worth(name = "worth.jobs.heartbeat")]
 #[repr(u8)]
 pub enum JobHeartbeat {
     /// Renew the lease and optionally report monotone progress.
@@ -65,7 +65,7 @@ pub const MAX_COMPLETION_BODY_BYTES: usize = crate::MAX_COMPLETION_BYTES + COMPL
 /// A worker's result: the lease it was given and its encoded output.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.completion")]
+#[worth(name = "worth.jobs.completion")]
 pub struct JobCompletion {
     pub lease: RawBytes,
     pub output: RawBytes,
@@ -75,7 +75,7 @@ pub struct JobCompletion {
 /// the same attempt had already landed.
 // v2-guard: plain-data
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.completion_receipt")]
+#[worth(name = "worth.jobs.completion_receipt")]
 pub struct JobCompletionReceipt {
     pub job: [u8; 32],
     pub origin: u64,

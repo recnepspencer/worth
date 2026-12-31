@@ -9,7 +9,10 @@ use std::collections::BTreeMap;
 
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{EntityDecl, FieldDecl, RecordDecl, RecordPlacement, RowScope};
+use worth_query_decl::{
+    lowering::EntityDecl, lowering::FieldDecl, lowering::RecordDecl, lowering::RecordPlacement,
+    lowering::RowScope,
+};
 use worth_relational::{AspectDecl, SchemaBuilder};
 use worth_value::{encode_column, Value};
 
@@ -183,7 +186,7 @@ pub(super) fn lower_records(
             } => {
                 return Err(Error::unsupported(
                     name,
-                    "a keyed branch record is an entity; declare it with WorthSchema",
+                    "a keyed branch record is an entity; declare it with WorthEntity",
                 ));
             }
             RecordPlacement::Keyed { scope, key } => {

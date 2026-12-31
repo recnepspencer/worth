@@ -7,7 +7,7 @@ use super::{
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_exec::Work;
-use worth_query_decl::{SharedDecl, WorthShared};
+use worth_query_decl::{lowering::SharedDecl, WorthShared};
 use worth_relational::ProducerDefect;
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 

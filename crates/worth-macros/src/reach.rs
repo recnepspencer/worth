@@ -10,7 +10,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if !named_fields(&input, "reach")?.is_empty() {
         return Err(Error::new(ident.span(), "a reach is a unit struct"));
     }
-    let name = attrs.name("reach", "stock.pick_order")?;
+    let name = attrs.name("stock.pick_order")?;
     let over = attrs.required("over", "a reach")?.path()?.clone();
     let along = attrs.required("along", "a reach")?.names()?;
     let rows = attrs.required("rows", "a reach")?.int::<usize>()?;
@@ -20,7 +20,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         .map(|d| d.int::<usize>())
         .transpose()?
         .unwrap_or(rows);
-    attrs.finish("reach, over, along(..), rows, edges, depth")?;
+    attrs.finish("name, over, along(..), rows, edges, depth")?;
     if along.is_empty() || rows == 0 {
         return Err(Error::new(
             ident.span(),
@@ -30,11 +30,11 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         impl ::worth_query_decl::WorthReach for #ident {
             type Over = #over;
-            const REACH: ::worth_query_decl::ReachDecl = {
-                const fn edge<R: ::worth_query_decl::WorthRelation<From = #over, To = #over>>() -> ::worth_query_decl::RelationDecl {
+            const REACH: ::worth_query_decl::lowering::ReachDecl = {
+                const fn edge<R: ::worth_query_decl::WorthRelation<From = #over, To = #over>>() -> ::worth_query_decl::lowering::RelationDecl {
                     R::RELATION
                 }
-                ::worth_query_decl::ReachDecl::new::<Self>(#name, &[#(edge::<#along>()),*], #depth, #rows, #edges)
+                ::worth_query_decl::lowering::ReachDecl::new::<Self>(#name, &[#(edge::<#along>()),*], #depth, #rows, #edges)
             };
         }
     })

@@ -1,8 +1,8 @@
 use super::{Confined, Error};
 use worth_query_decl::{
-    disclosed_slot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef, FieldType,
-    Producer, SubjectRef, WorthCheck, WorthComponents, WorthEntity, WorthProducer, WorthRow,
-    WorthSubject,
+    lowering::disclosed_slot, CheckVerdict, Declares, Disclosed, Entity, EntityRef, FieldRef,
+    FieldType, Producer, SubjectRef, WorthCheck, WorthComponents, WorthEntity, WorthProducer,
+    WorthRow, WorthSubject,
 };
 
 impl<P, W> Confined<'_, P, W> {
@@ -120,28 +120,29 @@ impl super::ConfinedCore<'_> {
     /// incarnation without touching the old output. Membership inputs are
     /// open by construction and consist only of the via, keys and joins.
     fn membership<S: WorthSubject>(&self) -> Result<(), Error> {
-        use worth_query_decl::ComponentJoin;
+        use worth_query_decl::lowering::ComponentJoin;
         use worth_relational::{FieldSelection, RecordedRead};
         let pin = self.snapshot.pinned()?;
         let Some(group) = S::GROUP else { return Ok(()) };
         let observe = |read| self.call.evidence.borrow_mut().observe(pin, read);
-        let table = |row: worth_query_decl::EntityDecl, fields: &[u16]| -> Result<(), Error> {
-            let via = row
-                .disclosure_owner()
-                .ok_or(Error::Undeclared { name: row.name() })?
-                .via();
-            let layout = pin.core.lowered.layout(row.table())?;
-            let aspects = std::iter::once(via)
-                .chain(fields.iter().copied().map(usize::from))
-                .map(|i| layout.aspect_of(i))
-                .collect::<Result<_, _>>()?;
-            observe(RecordedRead::Table {
-                table: row.table(),
-                aspects: FieldSelection::Fields(aspects),
-                outputs: Default::default(),
-            });
-            Ok(())
-        };
+        let table =
+            |row: worth_query_decl::lowering::EntityDecl, fields: &[u16]| -> Result<(), Error> {
+                let via = row
+                    .disclosure_owner()
+                    .ok_or(Error::Undeclared { name: row.name() })?
+                    .via();
+                let layout = pin.core.lowered.layout(row.table())?;
+                let aspects = std::iter::once(via)
+                    .chain(fields.iter().copied().map(usize::from))
+                    .map(|i| layout.aspect_of(i))
+                    .collect::<Result<_, _>>()?;
+                observe(RecordedRead::Table {
+                    table: row.table(),
+                    aspects: FieldSelection::Fields(aspects),
+                    outputs: Default::default(),
+                });
+                Ok(())
+            };
         let mut fields = group.fields.to_vec();
         if let Some(components) = group.components {
             fields.extend(components.prescribed);
@@ -179,7 +180,7 @@ impl<P, W> Confined<'_, P, W> {
         use worth_relational::{FieldSelection, RecordedRead};
         let inner = &self.inner;
         inner.call.read(|| {
-            let decl = worth_query_decl::ReductionDecl::of::<R>();
+            let decl = worth_query_decl::lowering::ReductionDecl::of::<R>();
             let owner = at.owner().id();
             // A named reduction supplies its own columns without granting
             // direct reads of the owner or members. The pin checks disclosure.

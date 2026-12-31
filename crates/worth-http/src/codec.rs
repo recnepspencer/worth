@@ -6,8 +6,8 @@ use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeMap;
 use worth_query_decl::{
-    DisclosedField, EntityId, FieldDecl, FieldType, Value, ValueKind, WorthAction, WorthQuery,
-    WorthRow,
+    lowering::DisclosedField, lowering::FieldDecl, lowering::Value, lowering::ValueKind, EntityId,
+    FieldType, WorthAction, WorthQuery, WorthRow,
 };
 use worth_query_host::{
     Aggregate, DisclosedEntity, Frame, GroupDelta, GroupFrame, Grouped, Live, PageFrame, RowDelta,

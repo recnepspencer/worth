@@ -1,7 +1,7 @@
 use super::EntityLayout;
 use crate::{kernel::fold_installed, Error};
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{FoldDecl, FoldMode, ProgramDecl, WorthFold};
+use worth_query_decl::{lowering::FoldDecl, lowering::FoldMode, ProgramDecl, WorthFold};
 
 pub(crate) fn installed_fold<F: WorthFold>(
     program: &ProgramDecl,

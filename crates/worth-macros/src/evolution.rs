@@ -99,8 +99,7 @@ impl<'a> Layouts<'a> {
     /// The fingerprint of layout `version`: the struct as it was then.
     pub(crate) fn fingerprint(&self, version: u16) -> TokenStream {
         let namespace = &self.namespace;
-        let mut fold =
-            quote!(::worth_query_decl::TypeFingerprint::__derived_new(#namespace, #version));
+        let mut fold = quote!(::worth_query_decl::lowering::TypeFingerprint::__derived_new(#namespace, #version));
         let mut since = Vec::new();
         for (index, (field, added)) in self.fields.iter().zip(&self.added).enumerate() {
             if added.since > version {
@@ -133,7 +132,7 @@ impl<'a> Layouts<'a> {
                 quote!(<#ty as ::worth_query_decl::WorthBinaryValue>::MIN_WIRE_BYTES)
             });
         let frame = if self.evolved() {
-            quote!(::worth_query_decl::ColumnWriter::FRAME_BYTES)
+            quote!(::worth_query_decl::lowering::ColumnWriter::FRAME_BYTES)
         } else {
             quote!(0)
         };
@@ -187,9 +186,9 @@ impl<'a> Layouts<'a> {
             quote!(#tag => ::core::result::Result::Ok(Self #construct),)
         });
         quote! {
-            const ADMITTED_HISTORICAL: &'static [(u16, ::worth_query_decl::TypeFingerprint)] =
+            const ADMITTED_HISTORICAL: &'static [(u16, ::worth_query_decl::lowering::TypeFingerprint)] =
                 &[#((#earlier, #fingerprints)),*];
-            fn decode_layout(input: &mut ::worth_query_decl::ColumnReader<'_>, version: u16) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
+            fn decode_layout(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>, version: u16) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
                 match version {
                     #(#arms)*
                     version => ::core::result::Result::Err(::worth_query_decl::ValueError::UnsupportedVersion { version }),

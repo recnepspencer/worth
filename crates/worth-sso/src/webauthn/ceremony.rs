@@ -12,7 +12,7 @@ use worth_value::RawBytes as Bytes;
 /// A passkey's assertion, as `navigator.credentials.get` returns it.
 // v2-guard: plain-data
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "worth.sso.passkey_assertion")]
+#[worth(name = "worth.sso.passkey_assertion")]
 pub struct PasskeyAssertion {
     pub credential_id: Bytes,
     pub authenticator_data: Bytes,

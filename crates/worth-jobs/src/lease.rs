@@ -16,7 +16,7 @@ use crate::{Error, JobId};
 const LEASE_DOMAIN: &[u8] = b"worth.jobs.lease.v2\0";
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.lease_claims")]
+#[worth(name = "worth.jobs.lease_claims")]
 struct Claims {
     home: [u8; 16],
     epoch: u32,
@@ -33,7 +33,7 @@ struct Claims {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.signed_lease")]
+#[worth(name = "worth.jobs.signed_lease")]
 struct Signed {
     claims: RawBytes,
     signature: RawBytes,

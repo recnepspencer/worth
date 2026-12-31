@@ -13,15 +13,15 @@ use worth_query_host::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "fund.period_state")]
+#[worth(name = "fund.period_state")]
 #[repr(u8)]
 pub enum PeriodState {
     Open = 1,
     Closed = 2,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.period", frozen_when(STATE = PeriodState::Closed))]
+#[derive(WorthEntity)]
+#[worth(name = "fund.period", frozen_when(STATE = PeriodState::Closed))]
 pub struct AccountingPeriod {
     pub name: Label<64>,
     pub state: PeriodState,
@@ -30,9 +30,9 @@ pub struct AccountingPeriod {
     #[worth(link = PeriodQuote)]
     pub quote: EntityRef<DealerQuote>,
 }
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.period_quote",
+    name = "fund.period_quote",
     from = AccountingPeriod,
     to = DealerQuote,
     max_out = 1,
@@ -40,10 +40,10 @@ pub struct AccountingPeriod {
 )]
 pub struct PeriodQuote;
 #[derive(WorthAction)]
-#[worth(action = "fund.begin_period", writes(AccountingPeriod, PeriodQuote))]
+#[worth(name = "fund.begin_period", writes(AccountingPeriod, PeriodQuote))]
 pub struct BeginPeriod {}
 #[derive(WorthAction)]
-#[worth(action = "fund.rename", writes(AccountingPeriod::NAME))]
+#[worth(name = "fund.rename", writes(AccountingPeriod::NAME))]
 pub struct RenamePeriod {}
 
 pub fn begin_period(
@@ -67,7 +67,7 @@ pub fn begin_period(
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "fund.signoff_basis", structural)]
+#[worth(name = "fund.signoff_basis", structural)]
 pub struct SignoffBasis {
     pub net_cents: i64,
     pub limit_cents: i64,
@@ -75,10 +75,9 @@ pub struct SignoffBasis {
     pub expires_at: Timestamp,
 }
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthRecipe)]
 #[worth(
-    producer = "fund.signoff",
-    evaluation = fresh,
+    name = "fund.signoff",
     question = EntityRef<AccountingPeriod>,
     output = SignoffBasis,
     refusal = RiskRefusal,
@@ -86,8 +85,8 @@ pub struct SignoffBasis {
     memo(AccountingPeriod::RUN, AccountingPeriod::QUOTE, DealerQuote::FX_MICROS, DealerQuote::EXPIRES_AT, VarRun::SCENARIO, Scenario::BOOK, Book::LIMIT_CENTS)
 )]
 pub struct SignoffQuestion;
-#[derive(WorthSchema)]
-#[worth(entity = "fund.risk_signoff", answers = SignoffQuestion)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.risk_signoff", answers = SignoffQuestion)]
 pub struct RiskSignoff {
     pub period: EntityRef<AccountingPeriod>,
     #[worth(evidence)]
@@ -96,16 +95,16 @@ pub struct RiskSignoff {
     pub approved: Option<bool>,
 }
 #[derive(WorthAction)]
-#[worth(action = "fund.request_signoff", writes(RiskSignoff))]
+#[worth(name = "fund.request_signoff", writes(RiskSignoff))]
 pub struct RequestSignoff {}
 #[derive(WorthAction)]
-#[worth(action = "fund.record_signoff", basis = reviewed, writes(RiskSignoff))]
+#[worth(name = "fund.record_signoff", basis = reviewed, writes(RiskSignoff))]
 pub struct RecordRiskSignoff {
     pub signoff: EntityRef<RiskSignoff>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.close_case")]
+#[derive(WorthEntity)]
+#[worth(name = "fund.close_case")]
 pub struct CloseCase {
     pub state: PeriodState,
     #[worth(weak_ref = "immutable approval evidence names the supplied answer")]
@@ -114,12 +113,10 @@ pub struct CloseCase {
     #[worth(valid_until)]
     pub expiry: Timestamp,
 }
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthApprovalCase)]
 #[worth(
-    producer = "fund.close_case_of",
-    evaluation = fresh,
-    required,
-    case = CloseCase,
+    name = "fund.close_case_of",
+    subject = AccountingPeriod, output = CloseCase,
     reads(AccountingPeriod::{RUN, STATE, QUOTE}, DealerQuote::{FX_MICROS, EXPIRES_AT})
 )]
 pub struct CloseCaseOf;
@@ -130,7 +127,7 @@ pub const TWO_OFFICERS: QuorumExpr = QuorumExpr::AtLeast {
 };
 #[derive(WorthAction)]
 #[worth(
-    action = "fund.close",
+    name = "fund.close",
     writes(AccountingPeriod::STATE),
     quorum = TWO_OFFICERS,
     approves = CloseCaseOf

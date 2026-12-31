@@ -7,7 +7,7 @@ use std::sync::Arc;
 use worth_exec::Work;
 use worth_home::ReleaseFence;
 use worth_id::CommitId;
-use worth_query_decl::ProducerDecl;
+use worth_query_decl::lowering::ProducerDecl;
 use worth_relational::{DirectDisclosure, ReadView, ReadingKey};
 
 use super::{lock, Book, Descent, Ended, Engine, Frame, Identity, Mode, Request, Settled};
@@ -158,44 +158,6 @@ pub(super) struct Stage {
     /// None for the request's own answer once it exceeds the budget: its
     /// asker holds it until it is saved in any case.
     charge: Option<Reservation>,
-}
-
-impl Book {
-    /// Gives up the place the earliest staged answer would be kept in. One
-    /// that is to be saved still is.
-    fn keep_one_less(&mut self) -> bool {
-        let kept = (self.staged.range_mut((Excluded(self.unkept), Unbounded)))
-            .find(|(_, stage)| stage.record);
-        let Some((&order, stage)) = kept else {
-            return false;
-        };
-        self.unkept = order;
-        stage.record = false;
-        if let Some(charge) = &mut stage.charge {
-            charge.give_up_entry();
-        }
-        if stage.save.is_none() {
-            self.unstage(order);
-        }
-        true
-    }
-
-    /// Gives up the earliest staged answer.
-    fn stage_one_less(&mut self) -> bool {
-        let earliest = self.staged.first_key_value().map(|(&order, _)| order);
-        earliest.inspect(|&order| self.unstage(order)).is_some()
-    }
-
-    fn unstage(&mut self, order: u64) {
-        if let Some(stage) = self.staged.remove(&order)
-            && self
-                .done
-                .get(&stage.identity)
-                .is_some_and(Settled::recalled)
-        {
-            self.done.remove(&stage.identity);
-        }
-    }
 }
 
 impl Settled {
@@ -400,3 +362,5 @@ impl Engine<'_> {
         self.ran.store(true, Ordering::Release);
     }
 }
+
+mod staging;

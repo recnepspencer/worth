@@ -30,8 +30,8 @@ mod written;
 pub(crate) use ability::check_ability_sets;
 pub use ability::{AbilitySetDecl, WorthAbilities};
 pub use action::{
-    ActionDecl, ActionWrite, ApprovalCase, Approves, Composes, EffectPosture, Latest, Reads,
-    Reviewed, WorthAction, WritableField, Writes, WritesField,
+    ActionDecl, ActionWrite, Approves, Composes, EffectPosture, Latest, Reads, Reviewed,
+    WorthAction, WorthApprovalCase, WritableField, Writes, WritesField,
 };
 pub use approval::{ApprovalRule, ApprovalTrigger};
 pub(crate) use branch::{check_branch_rules, protection_for};

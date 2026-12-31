@@ -7,8 +7,8 @@ use crate::schema::ClassSide;
 use std::any::TypeId;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_atomic, FieldRef, FieldType, RankedFootprint, SettledProducer, WorthEntity,
-    WorthProducer,
+    lowering::decode_atomic, lowering::RankedFootprint, FieldRef, FieldType, SettledProducer,
+    WorthEntity, WorthProducer,
 };
 
 pub(super) type Binding =
@@ -225,8 +225,8 @@ impl Order {
         &self,
         registration: &super::Registration,
         layouts: &BTreeMap<TableId, EntityLayout>,
-        rank: worth_query_decl::FieldId,
-        via: worth_query_decl::FieldId,
+        rank: worth_query_decl::lowering::FieldId,
+        via: worth_query_decl::lowering::FieldId,
     ) -> Result<worth_id::SchemaAspectId, Error> {
         if via.row() == rank.row() {
             return Ok(self.owner);
