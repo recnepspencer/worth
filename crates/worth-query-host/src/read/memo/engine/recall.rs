@@ -50,19 +50,34 @@ fn uncrossed() -> ReadsToCompare {
 impl<'a> Engine<'a> {
     /// What this request already settled for `frame`, and whether a debt on
     /// it must be paid by running the recipe again.
-    fn earlier(&self, at: &Descent<'_>, frame: &mut Frame<'_>) -> (Option<Settled>, bool) {
+    fn earlier(
+        &self,
+        at: &Descent<'_>,
+        frame: &mut Frame<'_>,
+    ) -> Result<(Option<Settled>, bool), Ended> {
         let id = frame.request.identity();
         if frame.request.decl.requires_fresh_occurrence() {
-            return (None, false);
+            return Ok((None, false));
         }
         if frame.due.is_none() {
             frame.due = at.dues.collect(id);
         }
         let earlier = lock(&self.book).done.get(&id).cloned();
-        match (&frame.due, earlier) {
-            (Some(_), Some(settled)) => (None, settled.ran),
-            (_, earlier) => (earlier, false),
+        // The later run's meter is discarded when the serial prefix
+        // changes. Pay its leaf here, including loans and peak demand.
+        // A miss spends nothing. Nested debts need the normal descent.
+        if frame.due.is_some()
+            && let Some(settled) = &earlier
+        {
+            if let (Some(cost), Some(number)) = (&settled.cost, settled.publication)
+                && at.work.replay_cost(cost)?
+            {
+                at.dues.published((id, number), frame.due.take());
+            } else {
+                return Ok((None, settled.ran));
+            }
         }
+        Ok((earlier, false))
     }
 
     /// Finds how `frame` is answered, leading its flight unless it already
@@ -75,7 +90,7 @@ impl<'a> Engine<'a> {
     ) -> Result<Begun, Ended> {
         let recalls = self.recalls(frame.request.decl);
         let (found, owed) = loop {
-            let (earlier, owed) = self.earlier(at, frame);
+            let (earlier, owed) = self.earlier(at, frame)?;
             if let Some(settled) = earlier {
                 // One that landed since this frame took the lead leaves
                 // nothing for the lead to do.
@@ -97,7 +112,14 @@ impl<'a> Engine<'a> {
             match MemoStore::acquire(self.memo(), key, at.work.cancellation())? {
                 Lookup::Lead(lead) => frame.lead = Some(lead),
                 Lookup::Landed(Landed::Value(landed))
-                    if recalls && !owed && landed.from == self.disclosure.commit() =>
+                    if recalls
+                        && crate::kernel::accept_flight(
+                            lock(&self.book)
+                                .done
+                                .contains_key(&frame.request.identity()),
+                            owed,
+                            landed.from == self.disclosure.commit(),
+                        ) =>
                 {
                     break (Some(landed), owed);
                 }

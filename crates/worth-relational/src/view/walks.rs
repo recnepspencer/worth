@@ -5,7 +5,7 @@
 //! edge only when the audience may also see the row it follows: a hidden
 //! edge answers exactly as an absent one.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::RangeInclusive;
 
 use worth_authz::Disclosure;
@@ -40,6 +40,8 @@ pub struct EdgeDiff {
 pub(super) struct Disclosed<'a, 'd> {
     rows: &'a RowSpace,
     disclosure: &'a Disclosure<'d>,
+    // A comparison reuses visibility only inside one immutable disclosure.
+    visibility: Option<BTreeMap<EntityId, bool>>,
     remaining: Option<usize>,
     truncated: bool,
 }
@@ -49,6 +51,7 @@ impl<'a, 'd> Disclosed<'a, 'd> {
         Self {
             rows,
             disclosure,
+            visibility: None,
             remaining: None,
             truncated: false,
         }
@@ -56,6 +59,21 @@ impl<'a, 'd> Disclosed<'a, 'd> {
 }
 
 impl Disclosed<'_, '_> {
+    fn remembering(mut self) -> Self {
+        self.visibility = Some(BTreeMap::new());
+        self
+    }
+
+    fn related(&mut self, relation: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
+        if !self.admits(from)? || !self.admits(to)? {
+            return Ok(false);
+        }
+        match self.rows.get(&out_key(from, relation, to))? {
+            Some(half) => self.follows(half.cell()),
+            None => Ok(false),
+        }
+    }
+
     /// Whether the audience may follow an edge whose half holds `fields`:
     /// any plain edge, and an identified one whose row it may see.
     fn follows(&mut self, fields: &crate::rows::StoredCell) -> Result<bool, Error> {
@@ -102,13 +120,20 @@ impl Adjacency for Disclosed<'_, '_> {
     }
 
     fn admits(&mut self, entity: EntityId) -> Result<bool, Error> {
-        let Some(placement) = self.rows.placement(entity)? else {
-            return Ok(false);
+        if let Some(&visible) = self.visibility.as_ref().and_then(|seen| seen.get(&entity)) {
+            return Ok(visible);
+        }
+        let visible = match self.rows.placement(entity)? {
+            None => false,
+            Some(placement) => matches!(
+                ReadView::disclose_placement(entity, placement, self.disclosure)?,
+                DisclosedLookup::Visible(_)
+            ),
         };
-        Ok(matches!(
-            ReadView::disclose_placement(entity, placement, self.disclosure)?,
-            DisclosedLookup::Visible(_)
-        ))
+        if let Some(seen) = &mut self.visibility {
+            seen.insert(entity, visible);
+        }
+        Ok(visible)
     }
 }
 
@@ -124,10 +149,8 @@ impl ReadView {
         let mut changes = Vec::new();
         from.disclose(|before_d| {
             self.disclose(|after_d| {
-                let mut before_admit = std::collections::BTreeMap::new();
-                let mut after_admit = std::collections::BTreeMap::new();
-                let mut before_reader = Disclosed::over(old, before_d);
-                let mut after_reader = Disclosed::over(new, after_d);
+                let mut before_reader = Disclosed::over(old, before_d).remembering();
+                let mut after_reader = Disclosed::over(new, after_d).remembering();
                 for edge in candidates {
                     // References to home records share the index but are not relations.
                     if edge.references_record() {
@@ -139,10 +162,8 @@ impl ReadView {
                         to,
                     } = edge;
                     self.schema.relation(kind)?;
-                    let before =
-                        edge_visible(old, &mut before_reader, &mut before_admit, kind, source, to)?;
-                    let after =
-                        edge_visible(new, &mut after_reader, &mut after_admit, kind, source, to)?;
+                    let before = before_reader.related(kind, source, to)?;
+                    let after = after_reader.related(kind, source, to)?;
                     let change = match (before, after) {
                         (false, true) => EdgeChangeKind::Added,
                         (true, false) => EdgeChangeKind::Removed,
@@ -304,6 +325,37 @@ impl ReadView {
         })
     }
 
+    /// Compare the exact ordered prefixes observed by independent one-hop
+    /// reads. Each side retains its own head fence, witnesses and visibility
+    /// decisions for the duration of this comparison only.
+    pub fn same_neighbours(
+        &self,
+        from: &Self,
+        probes: &[((u32, EdgeDirection), EntityId, usize)],
+    ) -> Result<bool, Error> {
+        self.check_audience(from)?;
+        from.disclose(|before| {
+            self.disclose(|after| {
+                let mut old = Disclosed::over(from.rows(), before);
+                let mut new = Disclosed::over(self.rows(), after);
+                if probes.len() > 1 {
+                    old = old.remembering();
+                    new = new.remembering();
+                }
+                for &(route, owner, limit) in probes {
+                    from.schema.relation(route.0)?;
+                    self.schema.relation(route.0)?;
+                    if adjacent(&mut old, route, owner, limit)?.steps()
+                        != adjacent(&mut new, route, owner, limit)?.steps()
+                    {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            })
+        })
+    }
+
     /// Visible one-hop pairs in source then target order. Each distinct
     /// source uses the remaining entry limit, including a zero limit to
     /// determine whether another visible pair exists.
@@ -337,15 +389,7 @@ impl ReadView {
     /// edge, its row visible. A hidden end or edge answers `false` as an
     /// absent one does.
     pub fn related(&self, relation: u32, from: EntityId, to: EntityId) -> Result<bool, Error> {
-        self.over_relation(relation, |reader| {
-            if !reader.admits(from)? || !reader.admits(to)? {
-                return Ok(false);
-            }
-            match self.rows().get(&out_key(from, relation, to))? {
-                Some(half) => reader.follows(half.cell()),
-                None => Ok(false),
-            }
-        })
+        self.over_relation(relation, |reader| reader.related(relation, from, to))
     }
 
     /// One disclosure covers endpoints, owner membership, edge rows and
@@ -477,38 +521,5 @@ impl crate::walks::ReachSource for VisibleReach<'_, '_, '_> {
             (self.observe)(crate::ReachProbe::Rank(row, self.rule.field));
             Ok(frontier.visit(row, self.rank(row)?, each))
         })
-    }
-}
-
-fn admits_cached(
-    reader: &mut Disclosed<'_, '_>,
-    cache: &mut std::collections::BTreeMap<EntityId, bool>,
-    entity: EntityId,
-) -> Result<bool, Error> {
-    if let Some(&allowed) = cache.get(&entity) {
-        return Ok(allowed);
-    }
-    let allowed = reader.admits(entity)?;
-    cache.insert(entity, allowed);
-    Ok(allowed)
-}
-
-fn edge_visible(
-    rows: &RowSpace,
-    reader: &mut Disclosed<'_, '_>,
-    cache: &mut std::collections::BTreeMap<EntityId, bool>,
-    kind: u32,
-    from: EntityId,
-    to: EntityId,
-) -> Result<bool, Error> {
-    if !admits_cached(reader, cache, from)? || !admits_cached(reader, cache, to)? {
-        return Ok(false);
-    }
-    match rows.get(&out_key(from, kind, to))? {
-        Some(half) => match named(half.cell()) {
-            Some(row) => admits_cached(reader, cache, row),
-            None => Ok(true),
-        },
-        None => Ok(false),
     }
 }

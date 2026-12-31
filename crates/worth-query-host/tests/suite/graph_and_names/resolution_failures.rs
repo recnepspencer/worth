@@ -12,7 +12,7 @@ use worth_relational::{
     Resolutions, ResolvedName, Schema,
 };
 
-use crate::suite::fixture::{budget, clock, FailingReads, HOME};
+use crate::suite::fixture::{budget, clock, paired_key, FailingReads, HOME};
 
 const TABLE: TableId = TableId::new(1);
 const TARGET: SchemaAspectId = SchemaAspectId::new(1);
@@ -61,9 +61,9 @@ fn open(disk: &RamDisk, probe: &Arc<Mutex<Probe>>) -> (Home, FailingReads) {
         .policy(RebacPolicy::new())
         .build()
         .unwrap();
-    let home = Home::open(media, schema, HomeConfig::new(HOME, clock()))
-        .unwrap()
-        .0;
+    // Keep the target's page placement stable so the injected read is cold.
+    let config = HomeConfig::new(HOME, clock()).birth_key(paired_key());
+    let home = Home::open(media, schema, config).unwrap().0;
     (home, failing)
 }
 

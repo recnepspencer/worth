@@ -169,6 +169,8 @@ impl super::ConfinedCore<'_> {
 
 impl<P, W> Confined<'_, P, W> {
     /// Record only the owner until disclosure admits the entire group.
+    /// Under a field-only memo ceiling, declare `reductions(Total)` to
+    /// track membership, order and leaves separately from direct reads.
     pub fn reduced<R: worth_query_decl::WorthReduction>(
         &self,
         at: &worth_query_decl::GroupRef<R::Group>,
@@ -184,6 +186,13 @@ impl<P, W> Confined<'_, P, W> {
             // A named reduction supplies its own columns without granting
             // direct reads of the owner or members. The pin checks disclosure.
             if !inner.reads.reductions.contains(&decl) {
+                if inner.reads.fields.is_some() {
+                    return Err(Error::OutsideFootprint {
+                        reading: inner.reads.recipe,
+                        row: decl.owner.name(),
+                        reduction: Some(decl.name),
+                    });
+                }
                 inner.admit(decl.row.name())?;
             }
             let pin = inner.snapshot.pinned()?;

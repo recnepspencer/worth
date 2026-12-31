@@ -1,6 +1,6 @@
-//! Row handles derive from the branch clock and the home's transactions,
-//! which hidden commits move, and a peer is never shown them. So neither
-//! the place of a row nor its membership in a page may follow them.
+//! A peer sees no row handles. Independently keyed Homes can mint
+//! different handles for identical inputs. Page order and membership
+//! must agree across those Homes.
 use super::bank::*;
 use bank_program::{
     Account, BoundedString, Customer, EntityRef, Print, Statement, Statements, Update,

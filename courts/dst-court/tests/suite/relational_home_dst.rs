@@ -219,7 +219,9 @@ impl Sim {
 }
 
 fn config(clock: &Arc<ManualClock>, pool: &SharedCachePool) -> HomeConfig {
-    HomeConfig::new(HOME, clock.clone()).cache_pool(pool.clone())
+    HomeConfig::new(HOME, clock.clone())
+        .birth_key(crate::suite::birth_key())
+        .cache_pool(pool.clone())
 }
 
 /// Simulates one seed: what it exercised.

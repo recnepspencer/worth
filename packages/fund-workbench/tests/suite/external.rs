@@ -1,4 +1,12 @@
-use super::*;
+use super::fixtures::*;
+use fund_workbench::*;
+use std::{num::NonZeroU64, sync::Arc};
+use worth_query_decl::{EntityRef, Label, SecretEnvelope};
+use worth_query_host::{
+    Ability, CursorKey, EntityId, Error, ExecutionBudget, Grant, GrantTarget, Home, HomeConfig,
+    HomeId, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+};
+
 use std::{
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -13,7 +21,12 @@ use worth_sso::{
     FederatedRevocationCache, HybridSigningKey, MasterKey, SecretBinding, SsoAuthenticator,
 };
 
-fn scenario(s: &User, m: &Market) -> Result<EntityRef<Scenario>> {
+pub(super) fn scenario(
+    s: &User,
+    m: &Market,
+    paths: u32,
+    buckets: u32,
+) -> Result<EntityRef<Scenario>> {
     let mut writer = s.blobs().writer()?;
     writer.push(
         encode_column(&Calibration {
@@ -29,8 +42,8 @@ fn scenario(s: &User, m: &Market) -> Result<EntityRef<Scenario>> {
         let id = d.insert(Scenario {
             book: m.book,
             calibration: None,
-            paths: 5000,
-            buckets: 300,
+            paths,
+            buckets,
             horizon: 10,
             seed: 7,
         })?;
@@ -41,7 +54,10 @@ fn scenario(s: &User, m: &Market) -> Result<EntityRef<Scenario>> {
     .0)
 }
 
-fn host(h: &Home<FundProgram>) -> Result<(JobHost<FundProgram>, SsoAuthenticator)> {
+fn open_host(
+    h: &Home<FundProgram>,
+    key: &mut Option<SecretEnvelope>,
+) -> Result<(JobHost<FundProgram>, SsoAuthenticator)> {
     let kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([9; 32]));
     let scope = KmsScope::new("fund.jobs")?;
     let binding = SecretBinding {
@@ -51,28 +67,44 @@ fn host(h: &Home<FundProgram>) -> Result<(JobHost<FundProgram>, SsoAuthenticator
         field: "seeds",
         scope: &scope,
     };
-    let (signer, _sealed) = HybridSigningKey::create(&kms, binding)?;
+    let signer = if let Some(envelope) = key {
+        HybridSigningKey::open(&kms, binding, envelope)?
+    } else {
+        let (signer, sealed) = HybridSigningKey::create(&kms, binding)?;
+        *key = Some(sealed);
+        signer
+    };
     let cache =
         FederatedRevocationCache::new([signer.verifying_key().clone()], Default::default())?;
     let auth = SsoAuthenticator::federated_to_identity_home(cache, Default::default(), "fund");
     Ok((JobHost::open(h.clone(), signer)?, auth))
 }
 
-// Drive WORTH's HTTP reactor on a loopback socket. The worker sends one
-// request per connection. A final empty connection shuts down this fixture.
-fn listen(server: &WorthHttpServer<FundProgram>, listener: TcpListener) -> Result {
-    let mut reactor = server.reactor()?;
-    let timeout = Some(Duration::from_secs(10));
-    loop {
-        let (mut stream, _) = listener.accept()?;
-        stream.set_read_timeout(timeout)?;
-        stream.set_write_timeout(timeout)?;
-        let mut buf = Vec::new();
-        (&mut stream).take(128 * 1024).read_to_end(&mut buf)?;
+// Each POST has its own connection. Pause just before the real completion
+// reaches the reactor, after all heartbeats, downloads and uploads.
+pub(super) struct Completion {
+    stream: TcpStream,
+    request: Vec<u8>,
+}
+impl Completion {
+    pub(super) fn body(&self) -> Result<&[u8]> {
+        let offset = self
+            .request
+            .windows(4)
+            .position(|w| w == b"\r\n\r\n")
+            .ok_or("HTTP header")?
+            + 4;
+        self.request.get(offset..).ok_or_else(|| "HTTP body".into())
+    }
+    pub(super) fn deliver(self, server: &WorthHttpServer<FundProgram>) -> Result {
+        let mut reactor = server.reactor()?;
+        // Let a durable pack upload use the same response window as the worker.
+        let timeout = Some(HttpLimits::default().read_timeout);
+        let Self {
+            mut stream,
+            request: buf,
+        } = self;
         let end = buf.len();
-        if end == 0 {
-            return Ok(());
-        }
         let id = reactor.connect(None)?;
         let mut start = 0;
         loop {
@@ -94,9 +126,40 @@ fn listen(server: &WorthHttpServer<FundProgram>, listener: TcpListener) -> Resul
             }
         }
         reactor.disconnect(id);
+        Ok(())
+    }
+}
+pub(super) fn receive(
+    server: &WorthHttpServer<FundProgram>,
+    listener: TcpListener,
+) -> Result<Completion> {
+    let timeout = Some(Duration::from_secs(10));
+    loop {
+        let (mut stream, _) = listener.accept()?;
+        stream.set_read_timeout(timeout)?;
+        stream.set_write_timeout(timeout)?;
+        let mut request = Vec::new();
+        (&mut stream).take(128 * 1024).read_to_end(&mut request)?;
+        if request.is_empty() {
+            return Err("worker stopped before completion".into());
+        }
+        let post = Completion { stream, request };
+        if post
+            .request
+            .starts_with(format!("POST {} ", worth_jobs::COMPLETE_PATH).as_bytes())
+        {
+            return Ok(post);
+        }
+        post.deliver(server)?;
     }
 }
 fn external(server: &WorthHttpServer<FundProgram>, frame: Vec<u8>) -> Result<std::process::Output> {
+    Ok(drive(frame, |listener| receive(server, listener)?.deliver(server))?.1)
+}
+pub(super) fn drive<T>(
+    frame: Vec<u8>,
+    serve: impl FnOnce(TcpListener) -> Result<T>,
+) -> Result<(T, std::process::Output)> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     let address = listener.local_addr()?;
     let mut child = Command::new(env!("CARGO_BIN_EXE_var_worker"))
@@ -105,13 +168,15 @@ fn external(server: &WorthHttpServer<FundProgram>, frame: Vec<u8>) -> Result<std
         .stderr(Stdio::piped())
         .spawn()?;
     child.stdin.take().ok_or("worker pipe")?.write_all(&frame)?;
-    std::thread::scope(|scope| -> Result<std::process::Output> {
-        let handle = scope.spawn(|| listen(server, listener).map_err(|e| e.to_string()));
-        let output = child.wait_with_output()?;
-        let wake = TcpStream::connect(address);
-        drop(wake);
-        handle.join().map_err(|_| "reactor panicked")??;
-        Ok(output)
+    std::thread::scope(|scope| {
+        let waiter = scope.spawn(move || {
+            let result = child.wait_with_output();
+            drop(TcpStream::connect(address));
+            result
+        });
+        let value = serve(listener)?;
+        let output = waiter.join().map_err(|_| "worker wait panicked")??;
+        Ok((value, output))
     })
 }
 #[test]
@@ -123,15 +188,13 @@ fn real_worker_downloads_renews_packs_and_lands() -> Result {
     let agent = user(&h, "intraday", true)?.principal();
     let m = market(&s)?;
     order(&s, m.desk, 7, 9000)?;
-    let scenario = scenario(&s, &m)?;
-    let (jobs, auth) = host(&h)?;
-    let mut routes = WorthHttpRouter::new();
-    let (mut worker, frames) = serve_var(&jobs, &mut routes)?;
-    let limits = HttpLimits {
-        max_body_bytes: routes.required_body_bytes(),
-        ..Default::default()
-    };
-    let server = WorthHttpServer::new(h.clone(), routes, auth, limits)?;
+    let scenario = scenario(&s, &m, 5000, 300)?;
+    let Custody {
+        jobs,
+        mut worker,
+        frames,
+        server,
+    } = Custody::open(&h, &mut None)?;
     let options = |who| JobOptions {
         authority: JobAuthority::Workload(who),
         timeout: Duration::from_secs(60),
@@ -350,26 +413,9 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
     let agent = user(&h, "intraday", true)?.principal();
     let m = market(&s)?;
     order(&s, m.desk, 7, 9000)?;
-    let (jobs, auth) = host(&h)?;
-    let mut routes = WorthHttpRouter::new();
-    let (mut worker, frames) = serve_var(&jobs, &mut routes)?;
-    let limits = HttpLimits {
-        max_body_bytes: routes.required_body_bytes(),
-        ..Default::default()
-    };
-    let server = WorthHttpServer::new(h.clone(), routes, auth, limits)?;
-    let (run, _) = request_var(
-        &s,
-        scenario(&s, &m)?,
-        JobOptions {
-            authority: JobAuthority::Workload(agent),
-            timeout: Duration::from_secs(60),
-            max_attempts: 3,
-        },
-        VarMode::Intraday,
-    )?;
-    worker.drain_due()?;
-    let output = external(&server, frames.try_recv()?)?;
+    let mut c = Custody::open(&h, &mut None)?;
+    let (run, _, frame) = c.dispatch(&s, &h.session(agent)?, scenario(&s, &m, 5000, 300)?)?;
+    let output = external(&c.server, frame)?;
     let reason = String::from_utf8_lossy(&output.stderr);
     assert!(
         !output.status.success() && reason.contains(worth_jobs::COMPLETE_PATH),
@@ -380,4 +426,88 @@ fn admission_stops_before_publishing_an_over_budget_family() -> Result {
         Some(Standing::Open { .. })
     ));
     Ok(())
+}
+
+pub(super) struct Custody {
+    pub(super) jobs: JobHost<FundProgram>,
+    pub(super) server: WorthHttpServer<FundProgram>,
+    pub(super) worker: worth_query_host::HomeWorker<'static, FundProgram>,
+    pub(super) frames: std::sync::mpsc::Receiver<Vec<u8>>,
+}
+impl Custody {
+    pub(super) fn open(home: &Home<FundProgram>, key: &mut Option<SecretEnvelope>) -> Result<Self> {
+        let (jobs, auth) = open_host(home, key)?;
+        let mut routes = WorthHttpRouter::new();
+        let (worker, frames) = serve_var(&jobs, &mut routes)?;
+        let limits = HttpLimits {
+            max_body_bytes: routes.required_body_bytes(),
+            ..Default::default()
+        };
+        let server = WorthHttpServer::new(home.clone(), routes, auth, limits)?;
+        Ok(Self {
+            jobs,
+            server,
+            worker,
+            frames,
+        })
+    }
+
+    pub(super) fn dispatch(
+        &mut self,
+        s: &User,
+        agent: &User,
+        scenario: EntityRef<Scenario>,
+    ) -> Result<(EntityRef<VarRun>, worth_jobs::JobId, Vec<u8>)> {
+        let (row, id) = request_var(
+            s,
+            scenario,
+            JobOptions {
+                authority: JobAuthority::Workload(agent.principal()),
+                timeout: Duration::from_secs(60),
+                max_attempts: 3,
+            },
+            VarMode::Intraday,
+        )?;
+        self.worker.drain_due()?;
+        let frame = self.frames.try_recv()?;
+        Ok((row, id, frame))
+    }
+    pub(super) fn complete(&self, frame: Vec<u8>) -> Result {
+        let output = external(&self.server, frame)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        Ok(())
+    }
+}
+
+pub(super) fn stale_completion(
+    c: &Custody,
+    frame: Vec<u8>,
+    change: impl FnOnce() -> Result,
+) -> Result<Vec<u8>> {
+    let (body, output) = drive(frame, |listener| {
+        let post = receive(&c.server, listener)?;
+        let body = post.body()?.to_vec();
+        change()?;
+        post.deliver(&c.server)?;
+        Ok(body)
+    })?;
+    let reason = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && reason.contains("/jobs/complete returned 409"),
+        "{reason}"
+    );
+    let replay = c
+        .jobs
+        .completions()
+        .family::<ComputeIntradayVarJob>()?
+        .complete(&body);
+    let ended = replay.err().ok_or("accepted stale completion")?;
+    assert!(matches!(ended, worth_jobs::Error::JobEnded), "{ended:?}");
+    let mut bytes = output.stderr;
+    bytes.extend(ended.to_string().as_bytes());
+    Ok(bytes)
 }

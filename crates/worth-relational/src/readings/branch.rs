@@ -80,6 +80,10 @@ pub(super) struct Branch {
     owners: BTreeMap<NodeId, NodeId>,
     // Keyed by question, not lease: replacement cannot strand its parents.
     parents: BTreeMap<ReadingKey, BTreeMap<NodeId, Vec<usize>>>,
+    // Consecutive evictions can share the walk up a chain. Every incoming
+    // edge still crosses its parent, but forward that parent only once until
+    // a new edge, confirmation, comparison token or head needs a fresh walk.
+    propagated: BTreeSet<NodeId>,
     source: SourceId,
     pub areas: BTreeMap<worth_id::SchemaAspectId, usize>,
     pub used: u64,
@@ -161,6 +165,7 @@ impl Branch {
             graph,
             owners: BTreeMap::new(),
             parents: BTreeMap::new(),
+            propagated: BTreeSet::new(),
             head,
             areas: BTreeMap::new(),
             used: 0,
@@ -245,6 +250,7 @@ impl Branch {
         Ok(node)
     }
     pub fn subscribe(&mut self, id: NodeId, node: &mut Node, reads: &RecordedReads) {
+        self.propagated.clear();
         for (index, read) in reads.reads().iter().enumerate() {
             let RecordedRead::Asked {
                 recipe, question, ..
@@ -295,12 +301,22 @@ impl Branch {
         }
     }
 
+    pub fn invalidate_walk_for(&mut self, id: NodeId) {
+        // A later eviction must invalidate a token even if this node was
+        // already suspect before the caller started comparing it.
+        if self.propagated.contains(&id) {
+            self.propagated.clear();
+        }
+    }
+
     pub fn remove(&mut self, id: NodeId) -> Result<(), Error> {
         let Some(node) = self.nodes.remove(&id) else {
             return Ok(());
         };
         node.live.store(false, Ordering::Release);
-        self.propagate(vec![node.key], &mut BTreeSet::new());
+        let mut marked = std::mem::take(&mut self.propagated);
+        self.propagate(vec![node.key], &mut marked);
+        self.propagated = marked;
         for child in node.children {
             if let Some(parents) = self.parents.get_mut(&child) {
                 parents.remove(&id);
@@ -377,6 +393,7 @@ impl Branch {
         areas: Vec<crate::regions::RowCrossing>,
         max_positions: NonZeroUsize,
     ) -> Result<u64, Error> {
+        self.propagated.clear();
         self.position += 1;
         self.head = head;
         self.history.push_back((self.position, head));

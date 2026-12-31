@@ -35,6 +35,7 @@ enum PartKind {
     Page,
     Blob,
     Chunk,
+    BirthCommitment,
 }
 impl PartKind {
     fn byte(self) -> u8 {
@@ -42,6 +43,7 @@ impl PartKind {
             Self::Page => 1,
             Self::Blob => 2,
             Self::Chunk => 3,
+            Self::BirthCommitment => 4,
         }
     }
     fn decode(value: u8) -> Result<Self, Error> {
@@ -49,6 +51,7 @@ impl PartKind {
             1 => Ok(Self::Page),
             2 => Ok(Self::Blob),
             3 => Ok(Self::Chunk),
+            4 => Ok(Self::BirthCommitment),
             _ => Err(bad("unknown object kind")),
         }
     }
@@ -64,7 +67,7 @@ fn part_digest(kind: PartKind, bytes: &[u8]) -> Digest {
     match kind {
         PartKind::Page => Derivation::new(Domain::RecoveryPage).fixed(bytes).finish(),
         PartKind::Chunk => sha256(bytes),
-        PartKind::Blob => Derivation::new(Domain::RecoveryPart)
+        PartKind::Blob | PartKind::BirthCommitment => Derivation::new(Domain::RecoveryPart)
             .fixed(&[kind.byte()])
             .framed(bytes)
             .finish(),
@@ -76,6 +79,9 @@ fn name(namespace: &str, kind: PartKind, digest: Digest) -> String {
 }
 
 pub struct BackupArchive {
+    // Only a durable recovery archive carries private writer material.
+    // Packed audit intervals and replica transfers use scratch archives.
+    private: bool,
     _lock: WriterLease,
     media: Arc<dyn Media>,
 }
@@ -97,6 +103,7 @@ impl BackupArchive {
 
     pub fn on_media(media: Arc<dyn Media>, mode: DirectoryMode) -> Result<Self, Error> {
         let archive = Self {
+            private: true,
             _lock: media.lock()?,
             media,
         };
@@ -269,7 +276,7 @@ impl BackupParts<'_> {
     }
 
     pub fn finish(
-        self,
+        mut self,
         covered: &crate::CoveredRange<'_>,
         cut: BackupCut,
         top: Digest,
@@ -281,6 +288,15 @@ impl BackupParts<'_> {
             return Err(Error::OutsideCoverage);
         }
         let attempt = self.request.attempt;
+        // Sign only a commitment. The separate object is synced before
+        // the descriptor and is never enumerated by the export codec.
+        if self.archive.private
+            && let Some(key) = covered.store().birth_key()?
+        {
+            self.part(PartKind::BirthCommitment, &key.commitment(attempt))?;
+            self.archive
+                .write(&format!("{}-birth", hex(&attempt)), key.bytes())?;
+        }
         let parts = usize_to_u64(self.parts.len());
         let inventory = encode_inventory(&self.parts);
         let header = Header {

@@ -189,6 +189,7 @@ pub(crate) struct Shared {
     pub(crate) schema: Schema,
     declarations: declarations::Declarations,
     pub(crate) store: Store,
+    birth_key: Option<worth_store::BirthKey>,
     snapshot_authority: Option<Box<Mutex<Option<Home>>>>,
     /// The incarnation this process runs as, logged or deferred: claims of
     /// every earlier one are abandoned.

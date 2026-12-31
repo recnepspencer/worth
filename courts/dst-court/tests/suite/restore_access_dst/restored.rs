@@ -217,7 +217,7 @@ impl World {
         Home::restore(
             StoreSource::Shared(Arc::new(RamMedia::with_faults(disk, plan))),
             schema(&self.policy),
-            HomeConfig::new(CHILD, self.clock.clone()),
+            HomeConfig::new(CHILD, self.clock.clone()).birth_key(crate::suite::birth_key()),
             (self.base.cut.home, DEPLOYMENT, RELEASE),
             (
                 chain,
@@ -234,7 +234,7 @@ impl World {
         let child = Home::open_isolated(
             StoreSource::Shared(Arc::new(RamMedia::new(disk))),
             schema(&self.policy),
-            HomeConfig::new(CHILD, self.clock.clone()),
+            HomeConfig::new(CHILD, self.clock.clone()).birth_key(crate::suite::birth_key()),
             (self.base.cut.home, DEPLOYMENT, RELEASE),
         );
         match child {

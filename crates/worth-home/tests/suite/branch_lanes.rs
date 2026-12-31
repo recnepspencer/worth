@@ -256,3 +256,138 @@ fn adopting_a_gesture_releases_its_lane() {
         assert_eq!(home.branch_lanes(), lanes, "round {round}");
     }
 }
+
+#[test]
+fn reverse_publication_then_undo_and_recovery_never_reuses_a_birth() {
+    use super::fixture::{NODE, SCOPE};
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        let (first, second) = {
+            let home = open(&disk, schema(), &clock());
+            let mut a = home.begin(MAIN, None).unwrap();
+            let mut b = home.begin(MAIN, None).unwrap();
+            let first = a.create(NODE, 0, SCOPE).unwrap();
+            let second = b.create(NODE, 0, SCOPE).unwrap();
+            assert_ne!(first, second);
+            home.commit(b).into_result().unwrap();
+            home.commit(a).into_result().unwrap();
+            assert!(holds(&home, MAIN, &[first, second]));
+            home.undo(&home.branch_head(MAIN).unwrap(), None).unwrap();
+            assert!(!holds(&home, MAIN, &[first]));
+            if checkpoint {
+                home.checkpoint().unwrap();
+            }
+            (first, second)
+        };
+        let home = open(&disk, schema(), &clock());
+        let (next, _) = home.act(MAIN, |tx| tx.create(NODE, 0, SCOPE)).unwrap();
+        assert_ne!(next, first);
+        assert_ne!(next, second);
+        assert!(holds(&home, MAIN, &[second, next]));
+    }
+}
+
+#[test]
+fn merged_fork_and_adopted_births_stay_distinct_across_crash_recovery() {
+    use super::fixture::label;
+    let expected = commit_many(&open(&RamDisk::new(), schema(), &clock()), MAIN, "same", 3);
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        let (first, second) = {
+            let home = open(&disk, schema(), &clock());
+            let side = home
+                .fork(
+                    MAIN,
+                    DurabilityPolicy::PowerLossDurable,
+                    ForkNote::Name("side".into()),
+                )
+                .unwrap();
+            // Overlap the drafts and land in reverse reservation order.
+            let mut a = home.begin(MAIN, None).unwrap();
+            let mut b = home.begin(side, None).unwrap();
+            let first = label(&mut a, "same-0", 1);
+            let second = label(&mut b, "same-1", 1);
+            assert_ne!(first, second);
+            home.commit(b).into_result().unwrap();
+            home.commit(a).into_result().unwrap();
+            home.merge_branch(MAIN, side, &MergeOptions::default(), None)
+                .unwrap();
+            assert!(holds(&home, MAIN, &[first, second]));
+            if checkpoint {
+                home.checkpoint().unwrap();
+            }
+            (first, second)
+        };
+        disk.crash();
+        let third = {
+            let home = open(&disk, schema(), &clock());
+            let gesture = home.begin_gesture(MAIN, None).unwrap();
+            let third = on(&home, gesture, "same-2");
+            home.adopt_gesture(gesture, ReplayActor::System, None)
+                .unwrap();
+            assert!(holds(&home, MAIN, &[first, second, third]));
+            third
+        };
+        disk.crash();
+        let home = open(&disk, schema(), &clock());
+        let fourth = on(&home, MAIN, "same-3");
+        // The named side consumes no MAIN reservation. Adoption does.
+        assert_eq!([first, third, fourth].as_slice(), expected);
+        assert!(!expected.contains(&second));
+        assert!(holds(&home, MAIN, &[first, second, third, fourth]));
+    }
+}
+
+#[test]
+fn nested_gestures_inherit_the_named_root_even_after_unrelated_forks() {
+    let birth = |nested| {
+        let home = open(&RamDisk::new(), schema(), &clock());
+        if nested {
+            let _other = fork(&home, DurabilityPolicy::MemoryOnly);
+        }
+        let side = home
+            .fork(
+                MAIN,
+                DurabilityPolicy::PowerLossDurable,
+                ForkNote::Name("design".into()),
+            )
+            .unwrap();
+        if !nested {
+            return on(&home, side, "part");
+        }
+        let outer = home.begin_gesture(side, None).unwrap();
+        let inner = home.begin_gesture(outer, None).unwrap();
+        let row = on(&home, inner, "part");
+        home.adopt_gesture(inner, ReplayActor::System, None)
+            .unwrap();
+        home.adopt_gesture(outer, ReplayActor::System, None)
+            .unwrap();
+        assert!(holds(&home, side, &[row]));
+        row
+    };
+    assert_eq!(birth(false), birth(true));
+}
+
+#[test]
+fn replay_and_checkpoint_keep_the_original_writer_key() {
+    use worth_store::BirthKey;
+    let control = commit_many(&open(&RamDisk::new(), schema(), &clock()), MAIN, "same", 3);
+    for checkpoint in [false, true] {
+        let disk = RamDisk::new();
+        {
+            let home = open(&disk, schema(), &clock());
+            assert_eq!(on(&home, MAIN, "same-0"), control[0]);
+            if checkpoint {
+                home.checkpoint().unwrap();
+            }
+            assert_eq!(on(&home, MAIN, "same-1"), control[1]);
+        }
+        disk.crash();
+        let settings = config(&clock()).birth_key(BirthKey::new([82; 32]).unwrap());
+        let (reopened, report) = Home::open(RamMedia::new(&disk), schema(), settings).unwrap();
+        assert_eq!(report.from_checkpoint, checkpoint);
+        assert!(report.replayed > 0);
+        assert_eq!(on(&reopened, MAIN, "same-2"), control[2]);
+        assert!(holds(&reopened, MAIN, &control));
+    }
+}

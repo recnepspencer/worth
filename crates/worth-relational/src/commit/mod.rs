@@ -5,6 +5,7 @@
 
 mod apply;
 mod authorized;
+mod birth;
 mod blobs;
 mod catalog_reads;
 mod detach;
@@ -60,6 +61,7 @@ pub use witnessed::part_row;
 
 pub use apply::{apply, diff_rows, LogPosition};
 pub(crate) use authorized::committed_facts;
+pub use birth::TxNonce;
 pub use blobs::unavailable;
 pub use blobs::StagedBlobId;
 pub use expect::{expectation_digest, Expectation};

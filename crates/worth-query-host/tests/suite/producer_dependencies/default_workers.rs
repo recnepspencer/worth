@@ -41,6 +41,7 @@ impl Overlap {
 }
 
 fn settle(config: HomeConfig, expected: ExecutionRequestPolicy) -> (Vec<Vec<u8>>, Vec<u8>) {
+    let config = config.birth_key(crate::suite::fixture::paired_key());
     let target = match expected {
         ExecutionRequestPolicy::Serial => 1,
         ExecutionRequestPolicy::Automatic(n) => n.get().min(16),

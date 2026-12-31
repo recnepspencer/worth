@@ -67,6 +67,14 @@ pub(crate) struct Opening<T> {
 }
 
 impl Store {
+    /// An opaque capability for the writer. Snapshots cannot mint.
+    pub fn birth_key(&self) -> Result<Option<crate::BirthKey>, Error> {
+        if self.is_snapshot() {
+            return Ok(None);
+        }
+        Ok(self.manifest.lock()?.birth_key.clone())
+    }
+
     /// Locks `media`, recovers it and opens the store.
     pub fn open(
         media: impl Media + 'static,
@@ -201,7 +209,7 @@ impl Store {
     ) -> Result<(Self, Recovery, T), E> {
         let Opening {
             media,
-            pending,
+            mut pending,
             pages,
             blobs,
             repairs,
@@ -212,6 +220,7 @@ impl Store {
             Ok((pending, table, OpenEpoch::Standalone(epoch)))
         })?;
         let health = media.health();
+        pending.install_birth_key(&config)?;
         let reader = pending.reader(&pages, &blobs);
         let (recovered, value) =
             pending.admit(media.as_ref(), reader, (repairs, may_defer), admit)?;

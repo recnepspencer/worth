@@ -167,7 +167,7 @@ impl Inputs {
     /// What a home holding these inputs and nothing else derives.
     pub(super) fn recomputed(&self) -> Outputs {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1)));
-        let config = HomeConfig::new(HOME, clock);
+        let config = HomeConfig::new(HOME, clock).birth_key(crate::suite::birth_key());
         let (home, _) = Home::open(RamMedia::new(&RamDisk::new()), schema(), config)
             .expect("an empty disk opens");
         home.act(MAIN, |tx| {

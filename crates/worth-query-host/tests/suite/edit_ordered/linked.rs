@@ -77,6 +77,7 @@ fn open(disk: &RamDisk) -> Home<Records> {
 
 fn config() -> HomeConfig {
     HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+        .birth_key(crate::suite::fixture::paired_key())
         .workers(ExecutionRequestPolicy::Automatic(2.try_into().unwrap()))
 }
 

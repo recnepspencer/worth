@@ -145,6 +145,7 @@ pub fn bound(builder: HomeBuilder<Sheets>) -> HomeBuilder<Sheets> {
 
 pub fn config() -> HomeConfig {
     HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
+        .birth_key(crate::suite::fixture::paired_key())
 }
 
 /// The home in directory `path`, opened as `mode` asks.

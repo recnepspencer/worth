@@ -2,7 +2,7 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex};
 
-use worth_exec::{BatchRun, ChargedBytes, Work};
+use worth_exec::{ChargedBytes, Work};
 use worth_query_decl::{ProducerDecl, Reproducibility};
 use worth_relational::{DirectDisclosure, RecordedRead};
 use worth_value::Value;
@@ -37,6 +37,7 @@ pub(in crate::read::memo) struct Computed {
     evidence: Evidence,
     children: Children,
     dirty: bool,
+    nested: bool,
 }
 
 impl Computed {
@@ -52,6 +53,7 @@ struct Asked {
     children: Children,
     left: Left,
     dirty: bool,
+    nested: bool,
 }
 
 /// The first refusal in asking order. Without a position the batch stopped.
@@ -78,7 +80,6 @@ impl From<worth_exec::Error> for Refused {
 struct Piece<'q> {
     at: usize,
     question: &'q Question,
-    run: BatchRun,
     left: Mutex<Left>,
 }
 
@@ -101,9 +102,12 @@ impl Engine<'_> {
             let identity = request.identity();
             stats::ran(self.pinned, request.decl, &self.disclosure, identity)?;
         }
-        let computed = match body {
-            Some(body) => self.execute(at, request.kind(), body, left),
-            None => self.installed(at, request, left),
+        let (computed, cost) = match body {
+            Some(body) => (self.execute(at, request.kind(), body, left), None),
+            None if at.depth > 0 && at.work.policy().max_workers().get() > 1 => {
+                at.work.record_cost(|| self.installed(at, request, left))
+            }
+            None => (self.installed(at, request, left), None),
         };
         if counted && (computed.is_ok() || computed.as_ref().is_err_and(|e| e.stop().is_some())) {
             let declined = computed.as_ref().ok().map(|answer| {
@@ -126,6 +130,7 @@ impl Engine<'_> {
         let observes = request.decl.reproducibility_posture() == Reproducibility::Observational;
         let fresh = observes || (counted && request.decl.requires_fresh_occurrence());
         let covered = computed.complete() && !fresh;
+        let nested = computed.nested;
         let cached = Arc::new(self.cached(&frame.request, computed));
         let finding = Finding {
             view: self.observing(&cached)?,
@@ -136,7 +141,11 @@ impl Engine<'_> {
             save: self.mode == Mode::Persist,
             ran: true,
         };
-        self.finish(at, frame, finding, left)
+        let mut settled = self.finish(at, frame, finding, left)?;
+        if crate::kernel::replayable_leaf(settled.covered, nested) {
+            settled.cost = cost;
+        }
+        Ok(settled)
     }
 
     fn cached(&self, request: &Request, computed: Computed) -> Cached {
@@ -268,6 +277,7 @@ impl Engine<'_> {
             evidence,
             children: asked.children,
             dirty: asked.dirty,
+            nested: asked.nested,
         })
     }
 
@@ -288,6 +298,7 @@ impl Engine<'_> {
             if withheld {
                 return Err(Error::OutsideFootprint {
                     reading: decl.name(),
+                    reduction: None,
                     row,
                 });
             }
@@ -333,6 +344,7 @@ impl Engine<'_> {
         (asked, evidence): (&RefCell<Asked>, &RefCell<Evidence>),
     ) -> Result<Vec<Arc<Value>>, Ended> {
         let mut left = Left::default();
+        asked.borrow_mut().nested = true;
         let (questions, answers) = match asks {
             Asks::Node(node, evaluate) => {
                 let mut body = |_: &Call<'_>, _: &Arc<Pinned>| evaluate().map_err(Ended::from);
@@ -446,7 +458,6 @@ impl Engine<'_> {
             .map(|(at, question)| Piece {
                 at,
                 question,
-                run: BatchRun::default(),
                 left: Mutex::default(),
             })
             .collect();
@@ -454,7 +465,7 @@ impl Engine<'_> {
         // A worker's own stack may be smaller than the one asking.
         let caller = std::thread::current().id();
         let (dues, available, depth) = (&at.dues, at.room, at.depth);
-        let settle = |work: &Work, piece: &Piece<'_>| {
+        let settle = |work: &Work, piece: &Piece<'_>, dues| {
             let room = crate::kernel::stack_room(
                 std::thread::current().id() == caller,
                 available,
@@ -463,24 +474,20 @@ impl Engine<'_> {
             let _entered = forked.enter();
             let at = Descent {
                 work,
-                dues: dues.start(&piece.run),
+                dues,
                 room,
                 depth,
             };
             let mut left = Left::default();
             let answer = (self.request(piece.question).map_err(Ended::from))
                 .and_then(|request| self.one(&at, request, None, &mut left));
-            piece.run.spent(work);
             *lock(&piece.left) = left;
             answer.map_err(|ended| Refused {
                 at: Some(piece.at),
                 ended,
             })
         };
-        let runs = pieces.iter().map(|piece| piece.run.clone()).collect();
-        let mut settling = dues.settling(runs);
-        let answers = (at.work)
-            .map_ordered_checked(&pieces, settle, |piece: &Piece<'_>| settling(&piece.run));
+        let answers = dues.map_ordered(at.work, &pieces, settle);
         // A loop never reaches the questions after its refusal.
         let reached = match &answers {
             Err(Refused { at: Some(at), .. }) => at.saturating_add(1),

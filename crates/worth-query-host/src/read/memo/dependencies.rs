@@ -161,13 +161,15 @@ fn same_direct(
     let mut predicates = BTreeMap::<Probe<'_>, Vec<&[u8]>>::new();
     let new = &disclosure.view;
     let mut relations = BTreeSet::new();
+    let mut neighbours = Vec::new();
     let mut selected: Vec<_> = match selection {
         ReadsToCompare::All => reads.iter().collect(),
         ReadsToCompare::Crossed(indices) => indices.iter().filter_map(|&i| reads.get(i)).collect(),
     };
     selected.retain(|read| !matches!(read, Read::Asked { .. }));
     pinned.core.readings.lock()?.compared += worth_id::usize_to_u64(selected.len());
-    for read in selected {
+    let mut selected = selected.into_iter().peekable();
+    while let Some(read) = selected.next() {
         match read {
             // The direct selection above excludes child edges. Fail closed
             // if a future selector hands one to the direct comparator.
@@ -213,11 +215,12 @@ fn same_direct(
                 incoming,
                 limit,
             } => {
-                let route = route(*relation, *incoming);
-                if old.adjacent(route, *owner, *limit)?.steps()
-                    != new.adjacent(route, *owner, *limit)?.steps()
-                {
-                    return Ok(false);
+                neighbours.push((route(*relation, *incoming), *owner, *limit));
+                if !matches!(selected.peek(), Some(Read::Neighbours { .. })) {
+                    if !new.same_neighbours(old, &neighbours)? {
+                        return Ok(false);
+                    }
+                    neighbours.clear();
                 }
             }
             Read::NeighbourBatch {

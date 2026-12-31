@@ -356,3 +356,216 @@ fn redo_wire_rejects_conflicting_fences_and_unknown_versions() {
         assert!(invalid.parse::<RedoWire>().is_err());
     }
 }
+
+// Keep the writer and reader on MAIN. Only a third principal allocates
+// a line before the writer starts the gesture that will reach the reader.
+fn adopted_birth(activity: impl FnOnce(&Session<Cad>)) -> (BranchId, [u8; 16]) {
+    let (home, writer) = editor_home();
+    let other = home.session(principal(&home, "private", EDITOR)).unwrap();
+    let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
+    activity(&other);
+    let gesture = writer.begin_gesture().unwrap();
+    let branch = gesture.branch();
+    let (bolt, _) = gesture
+        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+            w.insert(part("bolt", 7, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    gesture.adopt().unwrap();
+    let pin = reader.durable_shown().unwrap();
+    assert_eq!(pin.pin().branch(), MAIN);
+    assert_eq!(pin.pin().view(bolt).unwrap().x, 7);
+    (branch, bolt.id().to_le_bytes())
+}
+
+#[test]
+fn a_cancelled_private_gesture_cannot_rename_an_adopted_birth() {
+    let control = adopted_birth(|_| {});
+    let twin = adopted_birth(|other| other.begin_gesture().unwrap().cancel().unwrap());
+    assert_ne!(control.0, twin.0);
+    assert_eq!(control.1, twin.1);
+}
+
+#[test]
+fn a_private_fork_cannot_rename_an_adopted_birth() {
+    let control = adopted_birth(|_| {});
+    let twin = adopted_birth(|other| {
+        other
+            .branches()
+            .fork(
+                "private",
+                DurabilityPolicy::PowerLossDurable,
+                ForkGrantCeiling::at_most(Rights::of(&[Ability::Enter])),
+            )
+            .unwrap();
+    });
+    assert_ne!(control.0, twin.0);
+    assert_eq!(control.1, twin.1);
+}
+
+fn public_births(activity: impl FnOnce(&Session<Cad>, &Session<Cad>)) -> [[u8; 16]; 2] {
+    let (home, writer) = editor_home();
+    let other = home.session(principal(&home, "other", EDITOR)).unwrap();
+    let reader = home.session(principal(&home, "external", VIEWER)).unwrap();
+    activity(&writer, &other);
+    let (direct, _) = writer
+        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+            w.insert(part("direct", 1, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    let gesture = writer.begin_gesture().unwrap();
+    let (adopted, _) = gesture
+        .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {
+            w.insert(part("adopted", 2, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    gesture.adopt().unwrap();
+    let pin = reader.durable_shown().unwrap();
+    assert_eq!(pin.pin().branch(), MAIN);
+    assert_eq!(pin.pin().view(direct).unwrap().x, 1);
+    assert_eq!(pin.pin().view(adopted).unwrap().x, 2);
+    assert_ne!(direct, adopted);
+    [direct, adopted].map(|row| row.id().to_le_bytes())
+}
+
+fn cancelled_insert(actor: &Session<Cad>) {
+    let gesture = actor.begin_gesture().unwrap();
+    let (draft, _) = gesture
+        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+            w.insert(part("draft", 3, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    assert!(gesture.pin().unwrap().exists(draft).unwrap());
+    gesture.cancel().unwrap();
+    assert!(!actor.pin().unwrap().exists(draft).unwrap());
+}
+
+fn work_on_private_fork(actor: &Session<Cad>) {
+    let fork = actor.branches().create("private").unwrap();
+    actor.branches().switch(fork).unwrap();
+    let (local, _) = actor
+        .act::<Edit, _>(Run::Fresh, actor.principal(), None, |w| {
+            w.insert(part("local", 4, 1))
+        })
+        .and_then(Acted::executed)
+        .unwrap();
+    cancelled_insert(actor);
+    actor.branches().switch(MAIN).unwrap();
+    assert!(!actor.pin().unwrap().exists(local).unwrap());
+}
+
+#[test]
+fn private_fork_inserts_cannot_rename_public_births() {
+    let control = public_births(|_, _| {});
+    assert_eq!(
+        control,
+        public_births(|_, other| work_on_private_fork(other))
+    );
+    // Even for the same principal, the branch alone separates the runs.
+    assert_eq!(
+        control,
+        public_births(|writer, _| work_on_private_fork(writer))
+    );
+}
+
+#[test]
+fn another_writers_cancelled_insert_cannot_rename_public_births() {
+    assert_eq!(
+        public_births(|_, _| {}),
+        public_births(|_, other| cancelled_insert(other))
+    );
+}
+
+#[test]
+fn contending_gesture_writers_keep_distinct_adopted_rows_after_a_crash() {
+    use super::fixture::config;
+    let disk = RamDisk::new();
+    let (reader, ids) = {
+        let home = open_on(RamMedia::new(&disk), config());
+        let reader = principal(&home, "external", VIEWER);
+        let a = home.session(principal(&home, "a", EDITOR)).unwrap();
+        let b = home.session(principal(&home, "b", EDITOR)).unwrap();
+        // There can be only one open gesture on MAIN. Hold the winner
+        // through the competing begin, then retry the refused writer.
+        let barrier = Barrier::new(2);
+        let begin = |s: &Session<Cad>| {
+            barrier.wait();
+            s.begin_gesture()
+        };
+        let both = std::thread::scope(|scope| {
+            let first = scope.spawn(|| begin(&a));
+            let second = begin(&b);
+            (first.join().unwrap(), second)
+        });
+        let (winner, next) = match both {
+            (Ok(g), Err(Error::Relational(e)))
+                if matches!(*e, worth_relational::Error::GestureActive(_)) =>
+            {
+                (g, &b)
+            }
+            (Err(Error::Relational(e)), Ok(g))
+                if matches!(*e, worth_relational::Error::GestureActive(_)) =>
+            {
+                (g, &a)
+            }
+            _ => panic!("exactly one writer must acquire the parent"),
+        };
+        let adopt = |gesture: worth_query_host::WorkspaceGesture<Cad>, name, x| {
+            let (row, _) = gesture
+                .act::<Edit, _>(Run::Fresh, gesture.principal(), None, |w| {
+                    w.insert(part(name, x, 1))
+                })
+                .and_then(Acted::executed)
+                .unwrap();
+            gesture.adopt().unwrap();
+            row
+        };
+        let first = adopt(winner, "first", 1);
+        let second = adopt(next.begin_gesture().unwrap(), "second", 2);
+        assert_ne!(first, second);
+        (reader, [first, second])
+    };
+    disk.crash();
+    let home = open_on(RamMedia::new(&disk), config());
+    let reader = home.session(reader).unwrap();
+    let shown = reader.durable_shown().unwrap();
+    for (id, x) in ids.into_iter().zip([1, 2]) {
+        assert_eq!(shown.pin().view(id).unwrap().x, x);
+    }
+}
+
+#[test]
+fn recreating_a_branch_name_resumes_its_own_sequence_after_a_crash() {
+    use super::fixture::{config, OWNER};
+    let disk = RamDisk::new();
+    let (owner, old) = {
+        let home = open_on(RamMedia::new(&disk), config());
+        let owner = principal(&home, "owner", OWNER);
+        let session = home.session(owner).unwrap();
+        let fork = session.branches().create("private").unwrap();
+        session.branches().switch(fork).unwrap();
+        let (old, _) = session
+            .act::<Edit, _>(Run::Fresh, owner, None, |w| w.insert(part("row", 1, 1)))
+            .and_then(Acted::executed)
+            .unwrap();
+        session.branches().switch(MAIN).unwrap();
+        session.branches().delete("private").unwrap();
+        home.checkpoint().unwrap();
+        (owner, old)
+    };
+    disk.crash();
+    let home = open_on(RamMedia::new(&disk), config());
+    let session = home.session(owner).unwrap();
+    let fork = session.branches().create("private").unwrap();
+    session.branches().switch(fork).unwrap();
+    let (new, _) = session
+        .act::<Edit, _>(Run::Fresh, owner, None, |w| w.insert(part("row", 1, 1)))
+        .and_then(Acted::executed)
+        .unwrap();
+    assert_ne!(old, new);
+    assert!(!session.pin().unwrap().exists(old).unwrap());
+}

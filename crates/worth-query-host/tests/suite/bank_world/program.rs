@@ -354,7 +354,8 @@ pub const TELLER: &[Ability] = &[
 pub const CLERK: &[Ability] = &[Ability::Read];
 
 pub fn home() -> Home<Bank> {
-    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
+    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]))
+        .birth_key(crate::suite::fixture::paired_key());
     pricing(Home::<Bank>::builder(
         RamMedia::new(&RamDisk::new()),
         config,

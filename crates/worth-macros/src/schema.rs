@@ -79,7 +79,7 @@ fn admission(ident: &Ident, attrs: &Attrs, fields: &[Field]) -> Result<TokenStre
     if child && attrs.has("structural") {
         return Err(Error::new(
             attrs.get("structural")?.span(),
-            "declare structural only on the disclosure root; children inherit its profile",
+            "declare structural only on the disclosure root. Children inherit its profile. See docs/build-an-application.md#structural-admission for transitive checks at Home open",
         ));
     }
     let profile = quote!(<#ident as ::worth_query_decl::WorthEntity>::Profile);

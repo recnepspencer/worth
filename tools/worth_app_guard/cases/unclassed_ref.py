@@ -27,4 +27,17 @@ CASES = [
         "#[derive(Debug)]\npub struct View { pub po: EntityRef<PurchaseOrder> }\n"
         "#[derive(WorthSchema)]\npub struct Plain {\n    // pub po: EntityRef<PurchaseOrder>,\n    pub n: u64,\n}\n"
         "#[derive(WorthSchemaLike)]\npub struct Other { pub po: EntityRef<PurchaseOrder> }\n")}),
+    Case("answer subject and packed owner are managed", {"src/lib.rs": (
+        '#[derive(WorthSchema)] #[worth(entity="a.run", answers = Price)] struct Run {'
+        '#[worth(evidence)] asked: EvidenceRef<Price>, subject: EntityRef<Order>,'
+        '#[worth(answer = job)] result: Option<u64> }'
+        '#[derive(WorthSchema)] #[worth(entity="a.part", part_of = jobs::Run, key(k))]'
+        'struct Part { k: u64, run: worth_query_decl::EntityRef<jobs::Run> }')}),
+    Case("other fields on managed rows still need a posture", {"src/lib.rs": (
+        '#[derive(WorthSchema)] #[worth(entity="a.run", answers = Price)] struct Run {'
+        'subject: EntityRef<Order>, #[worth(answer)] result: Option<EntityRef<User>>,'
+        '#[worth(evidence)] asked: EvidenceRef<Price>, extra: EntityRef<Other> }'
+        '#[derive(WorthSchema)] #[worth(entity="a.part", part_of = Run, key(k))]'
+        'struct Part { owner: EntityRef<Run>, other: EntityRef<User>, prior: Option<EntityRef<Run>> }'
+    )}, advisories=4),
 ]

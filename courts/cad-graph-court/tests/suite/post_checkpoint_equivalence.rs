@@ -116,7 +116,8 @@ fn open_equiv(
         HomeId::from_bytes([0xE1; 16]),
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(100_000))),
         CursorKey::new([0xE2; 32]),
-    );
+    )
+    .birth_key(super::paired_key());
     Home::<EquivProgram>::builder(RamMedia::new(disk), config)
         .footprint(EquivStep::POSITION, |at| Footprint::Keys(vec![at]))
         .produce::<StepOrder>(|reads, id| Ok(reads.field(id, EquivStep::POSITION)?))

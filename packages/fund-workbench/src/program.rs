@@ -9,7 +9,7 @@ use worth_query_host::HomeBuilder;
 #[derive(WorthAction)]
 #[worth(
     action = "fund.open",
-    writes(Fund, Desk, DeskAccount, AccountDesk, Book)
+    writes(Fund, LimitedPartner, Desk, DeskAccount, AccountDesk, Book)
 )]
 pub struct OpenFund {}
 
@@ -17,9 +17,9 @@ worth_program! {
     pub struct FundProgram;
     name: "fund.workbench",
     entities: [
-        Fund, Desk, DeskAccount, Book, Trade, PositionLot, CashLedger, Hedge,
+        Fund, LimitedPartner, Desk, DeskAccount, Book, Trade, PositionLot, CashLedger, Hedge,
         Clearinghouse, CollateralLink, FxSwap, SwapLeg, ReceiveLeg, DealerQuote,
-        Portfolio, Scenario, VarRun, VarScenarioSliceRow, AccountingPeriod, RiskSignoff
+        Portfolio, Scenario, VarRun, VarScenarioSliceRow, AccountingPeriod, PeriodNote, RiskSignoff
     ],
     relations: [
         AccountDesk, Membership, Precedes, HedgesAt, Owns, PostingParty, ReceivingParty,
@@ -39,7 +39,7 @@ worth_program! {
     ],
     actions: [
         OpenFund, TradeOrder, BookHedge, Net, Allocate, Swap, Calibrate, RequestVar,
-        BeginPeriod, RenamePeriod, RequestSignoff, RecordRiskSignoff, CloseAccountingPeriod
+        BeginPeriod, AnnotatePeriod, RenamePeriod, RequestSignoff, RecordRiskSignoff, CloseAccountingPeriod
     ],
     records: [JobRun],
     effects: [JobDispatch<ComputeVarJob>, JobDispatch<ComputeIntradayVarJob>],

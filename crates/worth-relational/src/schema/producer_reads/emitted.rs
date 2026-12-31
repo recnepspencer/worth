@@ -3,7 +3,9 @@ use super::{frozen::Frozen, EmittedEndpoint, Local, PlannedName};
 use crate::rows::StoredCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use worth_value::{ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint};
+use worth_value::{
+    ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, WorthBinaryValue,
+};
 
 pub(super) type Alternatives = (u32, (worth_id::EntityId, worth_id::EntityId));
 pub(super) type Link = (u32, (EmittedEndpoint, EmittedEndpoint));
@@ -25,6 +27,11 @@ pub(crate) struct Emissions {
 }
 
 impl Emissions {
+    // Settlements without emissions retain their signed wire identity.
+    // The produced-value tag and the frame's own fingerprint identify
+    // the layout of a nonempty set, including shared answers.
+    pub(crate) const BASE: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 7);
+
     /// Takes the rows `later` accepts and their names out of the set, which
     /// keeps its links. They bind only once the taken rows are back.
     pub(crate) fn split_off(&self, later: impl Fn(&Local) -> bool) -> (Self, Self) {
@@ -54,26 +61,22 @@ impl Emissions {
     }
 }
 
-impl Emissions {
-    // The produced-value tag selects the extension. Ordinary writers keep
-    // the same layout and journal bytes, including in signed archives.
-    pub(crate) const BASE: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 7);
+impl WorthBinaryValue for Emissions {
+    const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.emissions", 8);
+    const MIN_WIRE_BYTES: usize = 28;
 
-    pub(crate) fn write(&self, out: &mut ColumnWriter) -> Result<(), Error> {
+    fn encode(&self, out: &mut ColumnWriter) -> Result<(), Error> {
         out.write(&self.children)?;
         out.write(&self.rows)?;
         out.write(self.links.as_deref().unwrap_or(&BTreeSet::new()))?;
         out.write(self.disputes.as_deref().unwrap_or(&BTreeSet::new()))?;
         out.write(&self.names)?;
         out.write(&self.bound)?;
-        if !self.shared.is_empty() {
-            out.write(&self.shared)?;
-        }
-        Ok(())
+        out.write(&self.shared)
     }
 
-    pub(crate) fn read(input: &mut ColumnReader<'_>, shared: bool) -> Result<Self, Error> {
-        let rows = Self {
+    fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
+        Ok(Self {
             children: input.read()?,
             rows: input.read()?,
             links: {
@@ -86,17 +89,7 @@ impl Emissions {
             },
             names: input.read()?,
             bound: input.read()?,
-            shared: if shared {
-                input.read()?
-            } else {
-                Frozen::default()
-            },
-        };
-        if rows.is_empty() || (shared && rows.shared.is_empty()) {
-            return Err(Error::NonCanonical {
-                reason: "empty emissions or shared answers must use the compact derived output tag",
-            });
-        }
-        Ok(rows)
+            shared: input.read()?,
+        })
     }
 }

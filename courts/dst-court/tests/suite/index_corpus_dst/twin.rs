@@ -29,7 +29,7 @@ pub(super) struct Twin {
 }
 
 fn open(disk: &RamDisk, clock: &Arc<ManualClock>, plan: FaultPlan) -> Result<Home, Error> {
-    let config = HomeConfig::new(HOME, clock.clone());
+    let config = HomeConfig::new(HOME, clock.clone()).birth_key(crate::suite::birth_key());
     Home::open(RamMedia::with_faults(disk, plan), schema(), config).map(|(home, _)| home)
 }
 

@@ -213,10 +213,10 @@ fn publish(tx: &mut Tx, g: &GroupInputs, names: &mut Pending, edit: Edit) -> Res
             let at = require(&mut tx.rows, owner)?;
             let writer = ownership(owner, g.output);
             let local = (g.table().get(), key.clone());
-            let id = tx
-                .imported
-                .slot(writer, &local)
-                .unwrap_or_else(|| tx.mint(g.table(), at.scope));
+            let id = match tx.imported.slot(writer, &local) {
+                Some(id) => id,
+                None => tx.mint(g.table(), at.scope, Some(owner))?,
+            };
             tx.rows.place(id, None, at)?;
             names.hold(tx, writer, &local, id)?;
             links::disclose(tx, id, owner)?;

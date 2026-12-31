@@ -350,6 +350,9 @@ impl Readings {
                 };
             }
         }
+        if let Standing::Compare { id, .. } = &compare {
+            b.invalidate_walk_for(id.node);
+        }
         compare
     }
     pub fn confirm(&mut self, id: ReadingId, at: CommitId, token: Compared) -> bool {
@@ -370,6 +373,7 @@ impl Readings {
         if let Some(position) = pos {
             let attach = at == b.head && n.tracked.is_none() && n.signal != id.node;
             n.confirmed(position, (at == b.head).then_some(at));
+            b.invalidate_walk_for(id.node);
             if attach && b.relink(id.node, true).is_err() {
                 self.discard(&id.branch);
                 return false;

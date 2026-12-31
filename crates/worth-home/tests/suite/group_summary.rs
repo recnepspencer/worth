@@ -377,3 +377,20 @@ fn page_shape_and_insertion_order_do_not_change_signed_cancellation() {
         assert_eq!(total(&home, owner, i64::MIN), (511, 1_i128 << 63));
     }
 }
+
+#[test]
+fn a_group_cannot_use_another_home_or_a_detached_basis_as_its_head() {
+    let (home, owner) = setup(&RamDisk::new());
+    let (other, twin) = setup(&RamDisk::new());
+    assert_eq!(owner, twin);
+    let pin = view(&home);
+    let detached = pin.basis();
+    assert!(matches!(
+        read(&pin, &view(&other), owner, 7),
+        Err(Error::ForeignView)
+    ));
+    assert!(matches!(
+        read(&detached, &detached, owner, 7),
+        Err(Error::ForeignView)
+    ));
+}

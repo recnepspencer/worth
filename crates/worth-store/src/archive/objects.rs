@@ -42,6 +42,7 @@ impl BackupArchive {
             return Err(Error::DirectoryOccupied);
         }
         Ok(Self {
+            private: false,
             _lock: media.lock()?,
             media,
         })

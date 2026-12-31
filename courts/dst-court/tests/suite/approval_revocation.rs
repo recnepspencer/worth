@@ -249,7 +249,8 @@ fn reviewed(clock: &Arc<Interleave>, reviewers: &[u64]) -> Arc<Home> {
         .policy(RebacPolicy::new())
         .build()
         .expect("the reviewed schema is valid");
-    let config = HomeConfig::new(HomeId::from_bytes([0xD6; 16]), clock.clone());
+    let config = HomeConfig::new(HomeId::from_bytes([0xD6; 16]), clock.clone())
+        .birth_key(crate::suite::birth_key());
     let home = Home::open(RamMedia::new(&RamDisk::new()), schema, config)
         .expect("opens")
         .0;

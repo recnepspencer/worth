@@ -10,7 +10,7 @@ impl Tx {
         base: Arc<DbRoot>,
         branch: BranchId,
         actor: Option<Audience>,
-        (transition, nonce): (Transition, u64),
+        (transition, nonce): (Transition, super::super::TxNonce),
         (session, pins): (Holder, &Arc<super::super::SnapshotPins>),
     ) -> Result<Self, Error> {
         let reference = *base.reference(branch)?;
@@ -80,7 +80,6 @@ impl Tx {
             blobs: Default::default(),
             rehearsing,
             created: Default::default(),
-            ranked_births: Default::default(),
             base,
         })
     }
@@ -99,7 +98,6 @@ impl Tx {
             home: self.home.fork(),
             indexes: self.indexes.clone(),
             created: self.created.clone(),
-            ranked_births: self.ranked_births.clone(),
             advancing: self.advancing,
             previewer: self.previewer.clone(),
             imported: self.imported.clone(),
@@ -121,8 +119,7 @@ pub(in crate::commit) struct Materializer {
     rows: Draft,
     home: Draft,
     indexes: IndexSet,
-    created: std::collections::BTreeMap<(TableId, ScopeKey), u64>,
-    ranked_births: std::collections::BTreeMap<(EntityId, SchemaAspectId), u64>,
+    created: super::super::birth::Births,
     advancing: Advancing,
     previewer: Option<Observes>,
     imported: super::super::emissions::Remap,
@@ -144,7 +141,6 @@ impl Materializer {
         tx.home = self.home.fork();
         tx.indexes = self.indexes.clone();
         tx.created = self.created.clone();
-        tx.ranked_births = self.ranked_births.clone();
         tx.advancing = self.advancing;
         tx.previewer = self.previewer.clone();
         tx.imported = self.imported.clone();
@@ -211,7 +207,6 @@ impl Tx {
         self.required = old.required.clone();
         self.blobs.pending = old.blobs.pending.clone();
         self.created = old.created.clone();
-        self.ranked_births = old.ranked_births.clone();
         Ok(())
     }
 }

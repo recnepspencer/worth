@@ -39,6 +39,17 @@ pub struct AccountingPeriod {
     on_delete = block
 )]
 pub struct PeriodQuote;
+/// Closing notes are part of the period's frozen disclosure class.
+#[derive(WorthSchema)]
+#[worth(entity = "fund.period_note", disclosed_with = AccountingPeriod)]
+pub struct PeriodNote {
+    pub period: EntityRef<AccountingPeriod>,
+    pub text: Label<64>,
+}
+#[derive(WorthAction)]
+#[worth(action = "fund.annotate", writes(PeriodNote))]
+pub struct AnnotatePeriod {}
+
 #[derive(WorthAction)]
 #[worth(action = "fund.begin_period", writes(AccountingPeriod, PeriodQuote))]
 pub struct BeginPeriod {}
@@ -86,6 +97,11 @@ pub struct SignoffBasis {
     memo(AccountingPeriod::RUN, AccountingPeriod::QUOTE, DealerQuote::FX_MICROS, DealerQuote::EXPIRES_AT, VarRun::SCENARIO, Scenario::BOOK, Book::LIMIT_CENTS)
 )]
 pub struct SignoffQuestion;
+impl worth_query_host::DisplayProducer for SignoffQuestion {
+    type Program = FundProgram;
+    type Subject = AccountingPeriod;
+    type Answer = SignoffBasis;
+}
 #[derive(WorthSchema)]
 #[worth(entity = "fund.risk_signoff", answers = SignoffQuestion)]
 pub struct RiskSignoff {

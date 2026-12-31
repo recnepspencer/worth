@@ -16,7 +16,9 @@ use worth_query_host::{
 fn home_keeping(lines: usize) -> (Home<Vault>, Arc<Interleave>) {
     let clock = Interleave::starting(Timestamp::from_unix_micros(1_000_000));
     let key = CursorKey::new([9; 32]);
-    let config = HomeConfig::new(HOME, clock.clone(), key).recent_steps(lines);
+    let config = HomeConfig::new(HOME, clock.clone(), key)
+        .birth_key(crate::suite::birth_key())
+        .recent_steps(lines);
     let opened = configured(RamMedia::new(&RamDisk::new()), config).open();
     (opened.expect("open").0, clock)
 }

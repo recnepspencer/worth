@@ -63,6 +63,7 @@ impl RunKey {
     }
 
     /// Attach the canonical digest of all inputs to a reviewed action.
+    /// See [the non-empty request example](crate::Session::act_reviewed).
     /// A bare key denotes an empty payload and is only valid for an
     /// action with no declared fields. Closure captures are caller inputs.
     #[must_use]

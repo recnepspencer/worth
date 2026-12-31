@@ -167,7 +167,8 @@ pub fn walked(home: HomeBuilder<Graph>) -> HomeBuilder<Graph> {
 /// A home on which an editor holds every scope and a reader the shared
 /// one alone, with each one's session.
 pub fn graph_home() -> (Home<Graph>, Session<Graph>, Session<Graph>) {
-    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]));
+    let config = HomeConfig::new(HOME, clock(), worth_query_host::CursorKey::new([7; 32]))
+        .birth_key(crate::suite::fixture::paired_key());
     let home = Home::<Graph>::builder(RamMedia::new(&RamDisk::new()), config);
     let home = walked(home).open().unwrap().0;
     let editor = principal(&home, "editor", EDITOR);

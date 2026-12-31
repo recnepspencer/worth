@@ -15,7 +15,8 @@ fn audit_retains_deleted_branch_retired_keys_and_unattributed_history() {
         crate::suite::fixture::HOME,
         clock.clone(),
         CursorKey::new([7; 32]),
-    );
+    )
+    .birth_key(worth_query_host::BirthKey::new([19; 32]).expect("paired key"));
     let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)
         .expect("home")
         .0;

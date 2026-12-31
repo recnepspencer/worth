@@ -147,9 +147,13 @@ impl ReadView {
             .child(table)
             .filter(|c| c.owner == owner.table())
             .ok_or(Error::Schema("wrong group owner"))?;
-        if !matches!((&self.access,&origin.access),(Some(a),Some(b)) if Arc::ptr_eq(a,b))
-            || self.branch != origin.branch
-            || self.commit() != self.head.id
+        let common = matches!((&self.access,&origin.access),(Some(a),Some(b)) if Arc::ptr_eq(a,b));
+        if !crate::kernel::reduction_source(
+            self.at_head(),
+            common,
+            std::ptr::eq(self, origin),
+            self.held.is_some(),
+        ) || self.branch != origin.branch
             || self.audience.as_of(origin.audience.at()) != origin.audience
         {
             return Err(Error::ForeignView);

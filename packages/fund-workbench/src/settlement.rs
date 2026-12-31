@@ -11,6 +11,14 @@ pub struct Fund {
     pub name: Label<64>,
 }
 
+#[derive(WorthSchema)]
+#[worth(entity = "fund.limited_partner", disclosed_with = Fund)]
+pub struct LimitedPartner {
+    pub fund: EntityRef<Fund>,
+    #[worth(sensitive)]
+    pub management_fee_bps: u32,
+}
+
 /// Owns is homogeneous. The directory records the tier of each node.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
 #[worth(namespace = "fund.tier", structural)]

@@ -491,3 +491,56 @@ fn asked_keeps_duplicates_in_order_through_widening_and_storage() {
     ));
     assert_eq!(decoded.reads.reads(), reads.reads());
 }
+
+#[test]
+fn a_second_eviction_invalidates_an_in_flight_comparison_of_a_shared_ancestor() {
+    use std::{num::NonZeroUsize, sync::Arc};
+    use worth_authz::Audience;
+    use worth_id::HomeId;
+    use worth_relational::{
+        DbRoot, Pages, ReadView, ReadingKey, Readings, RecipeStamp, Schema, Standing, MAIN,
+    };
+    use worth_store::{RamDisk, RamMedia, Store, StoreConfig};
+    use worth_value::{InlineBytes, Timestamp};
+
+    let home = HomeId::from_bytes([19; 16]);
+    let (store, _) = Store::open(RamMedia::new(&RamDisk::new()), StoreConfig::new(home)).unwrap();
+    let schema = Schema::builder().build().unwrap();
+    let pages = Pages::recovering(store.checkpoint_reader().unwrap());
+    let root = Arc::new(DbRoot::genesis(&schema, home, &pages).unwrap());
+    let who = Audience::new(EntityId::new(TABLE, 1, 0), MAIN, Timestamp::UNIX_EPOCH);
+    let view = ReadView::at(schema, root.clone(), who, None).unwrap();
+    let mut graph = Readings::new(NonZeroUsize::MIN, NonZeroUsize::MIN);
+    graph.track(&root, MAIN).unwrap();
+    let recipe = RecipeStamp {
+        name: "sum",
+        version: 1,
+        output: ("total", 1),
+        schema: 7,
+    };
+    let question = |n| InlineBytes::try_new(vec![n]).unwrap();
+    let key = |n| ReadingKey::new(recipe.question_key(&question(n)), [0; 32], &view);
+    let reads = |children: &[u8]| {
+        record(children.len() as u32, |i| Read::Asked {
+            recipe,
+            question: question(children[i as usize]),
+            answer_digest: [0; 32],
+        })
+    };
+    let at = view.commit();
+    let first = graph.admit(key(1), at, &reads(&[])).unwrap();
+    let second = graph.admit(key(2), at, &reads(&[])).unwrap();
+    let _middle = graph.admit(key(3), at, &reads(&[1, 2])).unwrap();
+    let root = graph.admit(key(4), at, &reads(&[3])).unwrap();
+    assert!(matches!(
+        graph.standing(&key(4), at, &[]),
+        Standing::Current(_)
+    ));
+    drop(first);
+    let Standing::Compare { token, .. } = graph.standing(&key(4), at, &[]) else {
+        panic!("removing the first leaf must reach the root");
+    };
+    drop(second);
+    graph.counts();
+    assert!(!graph.confirm(root.id(), at, token));
+}

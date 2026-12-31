@@ -206,6 +206,7 @@ pub fn sized(builder: HomeBuilder<Parts>, sweep: usize, cut: usize) -> HomeBuild
 pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xCB; 32]))
+        .birth_key(crate::suite::paired_key())
         .with_max_commit_bytes(64 << 20)
         .recent_steps(1)
 }

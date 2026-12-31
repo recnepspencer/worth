@@ -90,7 +90,8 @@ impl World {
     pub fn create() -> Self {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let id = HomeId::from_bytes([9; 16]);
-        let config = HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32]));
+        let config = HomeConfig::new(id, clock.clone(), CursorKey::new([3; 32]))
+            .birth_key(crate::suite::birth_key());
         let (home, _) = Home::<Identity>::open(RamMedia::new(&RamDisk::new()), config)
             .expect("the identity home opens");
         let custody = KeyCustody {

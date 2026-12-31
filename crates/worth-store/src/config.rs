@@ -38,6 +38,8 @@ enum CacheBacking {
 /// [`SharedCachePool`] share its frames and its budget envelope.
 #[derive(Clone)]
 pub struct StoreConfig {
+    pub(crate) birth_source:
+        Option<std::sync::Arc<dyn Fn() -> Result<crate::BirthKey, Error> + Send + Sync>>,
     pub(crate) home: HomeId,
     cache: CacheBacking,
     pub(crate) segment_bytes: u64,
@@ -58,6 +60,7 @@ impl StoreConfig {
     pub fn new(home: HomeId) -> Self {
         Self {
             home,
+            birth_source: None,
             cache: CacheBacking::Private(StorageBudgetEnvelope::default()),
             segment_bytes: DEFAULT_SEGMENT_BYTES,
             batching: BatchingPolicy::default(),
@@ -71,6 +74,17 @@ impl StoreConfig {
             tail_fence: TailFence::ManifestPinned,
             replica: ReplicaConfig::default(),
         }
+    }
+
+    /// Supply a key only when admitting a writer without one. Existing
+    /// manifest keys always take precedence, including on clean reopen.
+    #[must_use]
+    pub fn with_birth_source(
+        mut self,
+        source: impl Fn() -> Result<crate::BirthKey, Error> + Send + Sync + 'static,
+    ) -> Self {
+        self.birth_source = Some(std::sync::Arc::new(source));
+        self
     }
 
     /// Select a private pool and WAL budget, replacing any shared pool.

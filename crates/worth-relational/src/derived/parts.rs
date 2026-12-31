@@ -5,7 +5,8 @@
 use worth_id::{SchemaAspectId, Stamp};
 use worth_ptree::PTree;
 use worth_value::{
-    ColumnReader, ColumnWriter, Error as ValueError, TypeFingerprint, WorthBinaryValue,
+    decode_admitted, encode_column, ColumnReader, ColumnWriter, DecodeBudget, Error as ValueError,
+    InlineBytes, TypeFingerprint, WorthBinaryValue,
 };
 
 use super::fault::signal;
@@ -89,14 +90,30 @@ impl DerivedState {
     }
 }
 
+// Only the two variants carrying emissions change wire layout. Give them
+// new discriminants so an unframed map can never be read as a column.
+const INLINE_WITH_EMISSIONS: u8 = 9;
+const ABSENT_WITH_EMISSIONS: u8 = 10;
+
+// Each producer owns one stored emission set. Frame it separately in both
+// the journal and the checkpoint history, which can hold many settlements.
+// The enclosing column pays for the targets and all frame bytes. Each
+// disjoint frame pays STORED for all its maps and nested cells together.
+fn put_emissions(
+    out: &mut ColumnWriter,
+    rows: &crate::schema::Emissions,
+) -> Result<(), ValueError> {
+    out.write(&InlineBytes::try_new(encode_column(rows)?.into_vec())?)
+}
+
 fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), ValueError> {
     match produced {
         Ok((StoredDerivedOutput::Inline(fields), rows)) => {
             if rows.is_empty() {
                 out.write_tag_u8(0);
             } else {
-                out.write_tag_u8(if rows.shared.is_empty() { 4 } else { 7 });
-                rows.write(out)?;
+                out.write_tag_u8(INLINE_WITH_EMISSIONS);
+                put_emissions(out, rows)?;
             }
             out.write(fields)
         }
@@ -116,16 +133,26 @@ fn put_produced(out: &mut ColumnWriter, produced: &Produced) -> Result<(), Value
                 out.write_tag_u8(3);
                 Ok(())
             } else {
-                out.write_tag_u8(if rows.shared.is_empty() { 6 } else { 8 });
-                rows.write(out)
+                out.write_tag_u8(ABSENT_WITH_EMISSIONS);
+                put_emissions(out, rows)
             }
         }
     }
 }
 
 fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
-    let tag = input.read_tag_u8()?;
-    Ok(match tag {
+    let read_rows = |input: &mut ColumnReader<'_>| -> Result<crate::schema::Emissions, ValueError> {
+        let frame: InlineBytes = input.read()?;
+        let rows: crate::schema::Emissions =
+            decode_admitted(frame.as_bytes(), DecodeBudget::STORED)?;
+        if rows.is_empty() {
+            return Err(ValueError::NonCanonical {
+                reason: "empty emissions must use the compact derived output tag",
+            });
+        }
+        Ok(rows)
+    };
+    Ok(match input.read_tag_u8()? {
         0 => Ok((
             StoredDerivedOutput::Inline(input.read()?),
             Default::default(),
@@ -142,14 +169,11 @@ fn get_produced(input: &mut ColumnReader<'_>) -> Result<Produced, ValueError> {
             })
         }
         3 => Ok((StoredDerivedOutput::Absent, Default::default())),
-        4 | 7 => {
-            let rows = crate::schema::Emissions::read(input, tag == 7)?;
+        INLINE_WITH_EMISSIONS => {
+            let rows = read_rows(input)?;
             Ok((StoredDerivedOutput::Inline(input.read()?), rows))
         }
-        6 | 8 => Ok((
-            StoredDerivedOutput::Absent,
-            crate::schema::Emissions::read(input, tag == 8)?,
-        )),
+        ABSENT_WITH_EMISSIONS => Ok((StoredDerivedOutput::Absent, read_rows(input)?)),
         _ => {
             return Err(ValueError::OutOfRange {
                 what: "derived output tag",

@@ -366,7 +366,8 @@ mod managed_outputs {
             s.pin()?.once::<OnlyLot>(b),
             Err(Error::OutsideFootprint {
                 reading: "stock.only_lot",
-                row: "stock.bundle"
+                row: "stock.bundle",
+                reduction: None
             })
         ));
         read(2, false)?;

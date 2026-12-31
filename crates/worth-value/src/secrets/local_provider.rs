@@ -27,6 +27,11 @@ struct Versions {
 }
 
 impl LocalKmsProvider {
+    /// OS entropy for a new local key before a provider has a master key.
+    pub fn random_bytes(out: &mut [u8]) -> Result<(), Error> {
+        getrandom::fill(out).map_err(|_| Error::RandomnessUnavailable)
+    }
+
     /// A provider whose version 1 is `master`.
     pub fn from_master_key(master: impl Into<MasterKey>) -> Self {
         let active = KeyVersion::new(1);
@@ -128,6 +133,6 @@ impl KeyProvider for LocalKmsProvider {
     }
 
     fn fill_random(&self, out: &mut [u8]) -> Result<(), Error> {
-        getrandom::fill(out).map_err(|_| Error::RandomnessUnavailable)
+        Self::random_bytes(out)
     }
 }

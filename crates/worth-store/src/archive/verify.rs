@@ -35,6 +35,8 @@ pub struct VerifiedCheckpoint {
 
 #[derive(Default)]
 pub(super) struct Contents {
+    birth: Option<crate::BirthKey>,
+    bound: bool,
     pages: BTreeMap<Digest, Page>,
     order: Vec<Digest>,
     depth: u64,
@@ -46,6 +48,19 @@ impl VerifiedCheckpoint {
     pub(super) fn from_parts(receipt: BackupReceipt, contents: Contents) -> Self {
         Self { receipt, contents }
     }
+    /// An audit package can prove a binding but cannot provision a writer.
+    /// Legacy bases without a commitment acquire a key on their first open.
+    pub fn restore_config(&self, config: crate::StoreConfig) -> Result<crate::StoreConfig, Error> {
+        match &self.contents.birth {
+            Some(key) => {
+                let key = key.clone();
+                Ok(config.with_birth_source(move || Ok(key.clone())))
+            }
+            None if self.contents.bound => Err(bad("missing private birth key")),
+            None => Ok(config),
+        }
+    }
+
     pub fn receipt(&self) -> BackupReceipt {
         self.receipt
     }
@@ -269,7 +284,27 @@ impl BackupArchive {
                     result.pages.insert(digest, Page::decode(&part)?);
                 }
                 PartKind::Blob => descriptors.push(part),
-                PartKind::Page | PartKind::Chunk => return Err(bad("unknown object kind")),
+                PartKind::BirthCommitment if top.is_some() && !result.bound && len == 32 => {
+                    result.bound = true;
+                    if self.private {
+                        let bytes =
+                            zeroize::Zeroizing::new(self.read(&format!("{namespace}-birth"), 32)?);
+                        let key = crate::BirthKey::new(
+                            bytes
+                                .as_slice()
+                                .try_into()
+                                .map_err(|_| bad("birth key size"))?,
+                        )
+                        .ok_or_else(|| bad("invalid birth key"))?;
+                        if key.commitment(attempt).as_slice() != part {
+                            return Err(bad("birth key commitment"));
+                        }
+                        result.birth = Some(key);
+                    }
+                }
+                PartKind::Page | PartKind::Chunk | PartKind::BirthCommitment => {
+                    return Err(bad("unknown object kind"))
+                }
             }
         }
         if total != bytes {

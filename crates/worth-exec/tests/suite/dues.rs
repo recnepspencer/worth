@@ -63,3 +63,30 @@ fn unpaid_dependencies_propagate_backwards_through_free_runs() {
     assert!(settle(&runs[4999]));
     assert!(dues.collect([0; 32]).is_none());
 }
+
+#[test]
+fn inline_demands_still_report_publications_to_the_enclosing_run() {
+    let dues = Dues::default();
+    let earlier = BatchRun::default();
+    let later = BatchRun::default();
+    let work = issue_root_work(
+        ExecutionRequestPolicy::Automatic(2.try_into().unwrap()),
+        unbounded_budget(),
+        uncancellable_token(),
+    );
+    dues.start(&earlier).found(reading(1), Some(1));
+    earlier.spent(&work);
+    dues.start(&later)
+        .map_ordered(&work, &[1, 2], |child, &n, nested| {
+            child.charge(1, ChargedBytes::ZERO)?;
+            nested.published((reading(n), n), None);
+            Ok::<_, worth_exec::Error>(())
+        })
+        .unwrap();
+    later.spent(&work);
+    let mut settle = dues.settling(vec![earlier.clone(), later.clone()]);
+    assert!(!settle(&earlier));
+    assert!(settle(&later));
+    assert_eq!(work.ledger().work_units(), 2);
+    assert_eq!(work.ledger().span_units(), 1);
+}

@@ -46,8 +46,8 @@ domains! {
     Name => "worth.name.v1",
     /// A row aspect id from its row name, role and position.
     Aspect => "worth.aspect.v1",
-    /// A fresh entity slot from a branch, clock, action and allocation
-    /// counter.
+    /// A fresh entity slot from a private, Home-keyed run seed and
+    /// local row or writer coordinates.
     Slot => "worth.relational.slot",
     /// A declared unique key's value digest over its parent and key fields.
     Unique => "worth.unique.v1",

@@ -29,6 +29,14 @@ pub struct HomeConfig {
 }
 
 impl HomeConfig {
+    /// Provision a new image with a specific secret for paired simulations.
+    /// Normal writers use independent OS entropy. Reopening never rotates it.
+    #[must_use]
+    pub fn birth_key(mut self, key: worth_store::BirthKey) -> Self {
+        self.storage = self.storage.with_birth_source(move || Ok(key.clone()));
+        self
+    }
+
     pub fn id(&self) -> HomeId {
         self.storage.home()
     }
@@ -99,7 +107,17 @@ impl HomeConfig {
     /// Use the store's identity and complete storage policy for every open.
     pub fn from_store(storage: StoreConfig, clock: Arc<dyn Clock>) -> Self {
         Self {
-            storage,
+            storage: storage.with_birth_source(|| {
+                let mut bytes = [0; 32];
+                worth_value::LocalKmsProvider::random_bytes(&mut bytes).map_err(|_| {
+                    worth_store::Error::InvalidConfig {
+                        reason: "birth key entropy unavailable",
+                    }
+                })?;
+                worth_store::BirthKey::new(bytes).ok_or(worth_store::Error::InvalidConfig {
+                    reason: "empty birth key",
+                })
+            }),
             fresh_auth: None,
             memo: crate::MemoBudget::default(),
             limits: Default::default(),

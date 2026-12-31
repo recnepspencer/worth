@@ -25,6 +25,14 @@ impl<P> Session<P> {
     /// still covers every row and edge it was disclosed, as the settled head
     /// would stand on the home's head now ([`Error::ReleaseUnavailable`]
     /// otherwise).
+    ///
+    /// Ask nested recipes on the lent job, for example
+    /// `seen.with_job(|job| job.ask::<Shipment>(&parcel))`. Here `Shipment`
+    /// asks `FreightBand` for a `folded::<Mass>` result and `Stock` for
+    /// `reduced::<OnHand>`. Both see the settled draft and contribute to
+    /// the same release check. Under a memo field ceiling, declare
+    /// `reductions(OnHand)` on `Stock`. The complete example is in the host suite
+    /// under `stockroom/costing.rs`.
     #[inline]
     pub fn preview_act<A: WorthAction<Basis = worth_query_decl::Latest>, W, R>(
         &self,

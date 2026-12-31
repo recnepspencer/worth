@@ -324,3 +324,19 @@ fn two_denials_of_one_grant_wider_than_any_one_row_are_inapplicable() {
     };
     assert_eq!(*refused, found);
 }
+
+#[test]
+fn isolated_restore_preserves_the_private_writer_key() {
+    let source = home();
+    let mut archived = Archived::start(&source);
+    let chain = archived.through_now(&source);
+    let disk = RamDisk::new();
+    let Restored::Child(child, _) = archived.restore(&chain, &disk, LaterAuthority::Refuse) else {
+        panic!("the base has no later withdrawals");
+    };
+    let expected = fixture::on(&source, MAIN, "next");
+    // Restores are inert. Compare the freshly allocated draft handle
+    // without trying to publish an action on the isolated child.
+    let mut draft = child.begin(MAIN, None).unwrap();
+    assert_eq!(fixture::label(&mut draft, "next", 1), expected);
+}

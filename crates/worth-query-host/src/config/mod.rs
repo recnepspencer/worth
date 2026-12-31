@@ -153,6 +153,14 @@ impl Default for ReplicaRoutingPolicy {
 }
 
 impl HomeConfig {
+    /// Use the same private key for paired simulations of a single Home.
+    /// Leave unset for production. Existing images retain their stored key.
+    #[must_use]
+    pub fn birth_key(mut self, key: crate::BirthKey) -> Self {
+        self.engine = self.engine.birth_key(key);
+        self
+    }
+
     /// A home reading time only from `clock`, authenticating every
     /// pagination cursor it issues with `cursor`. Requests use the host's
     /// available parallelism unless overridden with [`Self::workers`].

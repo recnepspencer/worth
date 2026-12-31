@@ -18,7 +18,9 @@ use vstd::prelude::*;
 mod verus_macros;
 
 mod child_cutoff;
-pub(crate) use child_cutoff::{child_cutoff, covers_answer, retain_answer, Cut, Retention};
+pub(crate) use child_cutoff::{
+    accept_flight, child_cutoff, covers_answer, replayable_leaf, retain_answer, Cut, Retention,
+};
 mod display;
 pub(crate) use display::{can_carry, can_serve, same_question};
 mod fold;

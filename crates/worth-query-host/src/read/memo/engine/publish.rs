@@ -68,6 +68,16 @@ impl Left {
     }
 
     pub(super) fn append(&mut self, mut other: Self) {
+        // The first child hands its whole subtree up the stack. Move its
+        // buffers instead of copying every descendant at each level.
+        if self.observed.is_empty()
+            && self.relied.is_empty()
+            && self.hits.is_empty()
+            && self.pending.is_empty()
+        {
+            *self = other;
+            return;
+        }
         self.observed.append(&mut other.observed);
         self.relied.append(&mut other.relied);
         self.hits.append(&mut other.hits);
@@ -277,6 +287,7 @@ impl Engine<'_> {
             covered,
             publication,
             ran: finding.ran,
+            cost: None,
             passing: stages && !staged,
         })
     }

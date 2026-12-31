@@ -49,7 +49,9 @@ fn edit(
 
 pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
     let clock = clock();
-    let config = config(&clock).workers(policy);
+    let config = config(&clock)
+        .birth_key(super::paired_key())
+        .workers(policy);
     let home = Home::open(
         RamMedia::new(&RamDisk::new()),
         schema(Arc::new(AtomicUsize::new(0))),
@@ -65,15 +67,21 @@ pub(super) fn run(policy: ExecutionRequestPolicy) -> Run {
         .unwrap()
         .0;
     let mut branches = vec![MAIN];
-    for _ in 0..FORKS {
+    // Unnamed forks share a counter. Give each concurrent writer the
+    // same allocation partition in every run, regardless of scheduling.
+    for at in 1..=FORKS {
         branches.push(
-            home.fork(MAIN, DurabilityPolicy::PowerLossDurable, ForkNote::None)
-                .unwrap(),
+            home.fork(
+                MAIN,
+                DurabilityPolicy::PowerLossDurable,
+                ForkNote::Name(format!("branch-{at}")),
+            )
+            .unwrap(),
         );
     }
     let mut refused = 0;
     for round in 0..ROUNDS {
-        // Begun in a fixed order, so every run allocates the same entities.
+        // Begin in a fixed order before racing the edits and commits.
         let prepared: Vec<_> = branches
             .iter()
             .map(|branch| home.begin(*branch, None).unwrap())

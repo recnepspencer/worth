@@ -68,6 +68,41 @@ impl BatchRun {
 }
 
 impl Dues {
+    /// Settle demands sharing this memo in asking order. A short sibling
+    /// can return its helper while a long one is still descending, so the
+    /// lease alone does not bound the number of enclosing runs. Allow one
+    /// level per helper. Deeper maps run inline and report to the enclosing
+    /// runs without copying each publication into another unused record.
+    pub fn map_ordered<T, R, E>(
+        &self,
+        work: &Work,
+        items: &[T],
+        map: impl Fn(&Work, &T, Self) -> Result<R, E> + Sync,
+    ) -> Result<Vec<R>, E>
+    where
+        T: Sync,
+        R: Send,
+        E: From<crate::Error> + Send,
+    {
+        if items.len() < 2 || self.runs.len() >= work.policy().max_workers().get() - 1 {
+            return work.inline(items, |child, item| map(child, item, self.clone()));
+        }
+        let pieces: Vec<_> = items
+            .iter()
+            .map(|item| (item, BatchRun::default()))
+            .collect();
+        let mut stands = self.settling(pieces.iter().map(|(_, run)| run.clone()).collect());
+        work.map_ordered_checked(
+            &pieces,
+            |child, (item, run)| {
+                let answer = map(child, item, self.start(run));
+                run.spent(child);
+                answer
+            },
+            |(_, run)| stands(run),
+        )
+    }
+
     /// What the demands of `run` inherit as it starts, or starts over.
     pub fn start(&self, run: &BatchRun) -> Self {
         *lock(&run.0) = Record::default();

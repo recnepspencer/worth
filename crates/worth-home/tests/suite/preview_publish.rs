@@ -311,3 +311,65 @@ fn memo_put_batch_avoids_fsyncs_misses_on_crash_and_survives_close() {
         Some(vec![text("saved-on-close")])
     );
 }
+
+#[test]
+fn preview_and_recovery_admit_many_individually_bounded_emissions() {
+    const CHILD: TableId = TableId::new(31);
+    const DATA: SchemaAspectId = SchemaAspectId::new(3);
+    // 16 producers x 8 rows x 4096 fields, once in the writes and once
+    // in the settlements. The two copies alone spend 2^20 items, before
+    // counting the ordered targets and the nested row and aspect maps.
+    const WIDTH: usize = 4096;
+    let schema = || {
+        let emit = DerivedDecl::tracked(MESH, |reads, _| {
+            for key in 0..8 {
+                reads.emit(
+                    CHILD,
+                    InlineBytes::try_new(vec![key]).unwrap(),
+                    vec![(DATA, vec![Value::Bool(key == 7); WIDTH])],
+                )?;
+            }
+            Ok(DerivedOutput::Absent)
+        });
+        Schema::builder()
+            .table(ITEM)
+            .table(CHILD)
+            .aspect(AspectDecl::field(INPUT, ITEM, FieldPolicy::Open))
+            .aspect(AspectDecl::field(MESH, ITEM, FieldPolicy::Open))
+            .aspect(AspectDecl::fields(
+                DATA,
+                CHILD,
+                &vec![FieldPolicy::Open; WIDTH],
+            ))
+            .derived(emit.emits(CHILD))
+            .build()
+            .unwrap()
+    };
+    let disk = RamDisk::new();
+    let reader = principal(1);
+    let home = open(&disk, schema(), &clock());
+    seed_reader(&home, reader);
+    let mut tx = home.begin(MAIN, None).unwrap();
+    for n in 0..16 {
+        let item = tx.create(ITEM, 0, SCOPE).unwrap();
+        tx.put(item, INPUT, vec![Value::Int(n)]).unwrap();
+    }
+    let preview = home.preview_commit(tx).unwrap();
+    let rows = preview.view(reader).unwrap().entities(CHILD, None).unwrap();
+    assert_eq!(rows.len(), 128);
+    preview.publish().into_result().unwrap();
+    drop(home);
+    disk.crash();
+    let reopened = open(&disk, schema(), &clock());
+    let after = reopened.view(MAIN, reader, None).unwrap();
+    assert_eq!(after.entities(CHILD, None).unwrap(), rows);
+    assert_eq!(
+        rows.iter()
+            .filter(|&&id| {
+                let data = after.get(id, DATA).unwrap().unwrap();
+                data.field(WIDTH - 1).unwrap().value() == Some(&Value::Bool(true))
+            })
+            .count(),
+        16
+    );
+}
