@@ -122,8 +122,12 @@ fn a_folded_question_matches_the_cold_diamond() {
     );
 }
 
-use super::on_hand::{ByBin, Movement, OnHand, Post, Warehouse};
+use super::on_hand::{ByBin, Movement, OnHand, StockRights, Warehouse};
 use worth_query_host::Error;
+
+#[derive(worth_query_decl::WorthAction)]
+#[worth(action = "cost.post", writes(Warehouse, Movement))]
+pub struct Post {}
 
 #[derive(WorthProducer)]
 #[worth(producer="cost.stock",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(OnHand),output=i64)]
@@ -145,7 +149,7 @@ pub struct Shipment;
 worth_program! {
     pub struct Shipping;
     name:"kits.shipments", entities:[Item,Warehouse,Movement], relations:[Line],
-    actions:[Edit,Post], folds:[Mass], reductions:[OnHand],
+    actions:[Edit,Post], abilities:[StockRights], folds:[Mass], reductions:[OnHand],
     producers:[Shipment,FreightBand,Stock,Limited],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -205,6 +209,7 @@ fn a_preview_job_combines_a_nested_fold_with_the_drafted_reduction() -> Result<(
                 delta: 3,
                 until: None,
                 unit_cost_cents: 10,
+                adjustment: 0,
             })
         },
         |_, seen| seen.with_job(|job| Ok(answered(job.ask::<Shipment>(&query)?))),
