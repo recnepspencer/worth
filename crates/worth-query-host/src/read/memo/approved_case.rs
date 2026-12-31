@@ -162,6 +162,7 @@ impl<P> PinnedSnapshot<P> {
                 return Err(Error::OutsideFootprint {
                     reading: reads.recipe,
                     row: layout.name,
+                    reduction: None,
                 });
             }
             // A decoded or previously issued citation grants no standing.
