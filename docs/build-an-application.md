@@ -567,7 +567,7 @@ output. WORTH infers settlement order, so the app can bind assembly first.
 The callback reads `reads.output::<Diameter>(body)?` and subtracts
 the diameter from the seat's bore. Both producers return scalars. For
 keyed output rows, use [typed keys and pending rows](#give-produced-rows-stable-keys)
-with `PartBuilder::produce_rows`. The same builder can register host-bound
+with `PartBuilder::bind_row_producer`. The same builder can register host-bound
 rules, footprint projections and schedule handlers. `Quote` runs on demand
 through the pin.
 
@@ -622,8 +622,8 @@ worth_program! {
 }
 
 let (home, _) = HomeBuilder::<ComposedCadApp>::new(media, config)
-    .part::<AssemblyPart>(install_assembly)
-    .part::<ModelPart>(install_model)
+    .bind_part::<AssemblyPart>(install_assembly)
+    .bind_part::<ModelPart>(install_model)
     .open()?;
 let session = home.session(actor)?;
 let assembly = AssemblyRead::new(session.pin()?.program_part::<AssemblyPart>());
@@ -799,7 +799,7 @@ rule declares, not the closure or function that decides it.
   Only a whole-row declaration allows insertion, replacement or deletion.
 - A rule's `Violation::new(..).witness(Account::CREDIT_LIMIT)` names the
   fields that witness it, and the refusal reports them.
-- `effect = external` allows `draft.send_effect`.
+- `effect = external` allows `draft.send_effect` (via `worth_query_ops::OpsDraftExt`).
 - `fresh_auth(max_age_secs = 60, single_use)` requires a step-up proof.
 - `requires = Shop::ApprovePo` (any built-in or `WorthAbilities` ability)
   runs the action only for a holder of that ability on its subject row,
@@ -1442,7 +1442,7 @@ add `bypassable_by = Role::Override` to the declaration. Every execution
 of a quorum action goes through `session.act(Run::approved(&plan), ...)`.
 
 **Approving a typed case.** The action declares its case producer directly.
-Register its implementation with `approval_case::<ReleaseEco>` at every
+Register its implementation with `bind_case::<ReleaseEco>` at every
 open. Derive `WorthApprovalCase` with an explicit `subject`, an `output`
 row derived with `WorthEntity` and a nonempty `reads(...)` declaration.
 Use the callback's confined reader to read and return the projection.
@@ -1484,7 +1484,7 @@ quorum cannot authorize publication of a branch.
 - preconditions: `expect_stamp`, `expect_field` (the whole field: every
   member of a set);
 - secrets: `seal`, `rotate`;
-- effects and time: `send_effect`, `schedule`, `unschedule`;
+- effects and time: `send_effect`, `schedule`, `unschedule` (via `worth_query_ops::OpsDraftExt`);
 - commit metadata: `summary(..)`, `in_scope(..)`.
 
 **Rows shared by several owners.** Declare a branch entity with
@@ -1936,8 +1936,8 @@ The checkpoint shares paged postings across forks. When changing the
 projection field, WORTH rebuilds missing or
 incompatible postings from the branch's committed rows on first use.
 If the closure changes for the same field, call
-`builder.footprint_versioned(Feature::BOUNDS, 2, project)` and increment
-the version with each change. The default version is 1.
+`builder.bind_footprint(Feature::BOUNDS, 2, project)` and increment
+the explicit version with each change (starting at `1`).
 
 **Projecting a settled prerequisite.** When a local field cannot predict
 overlap, compute an open, inline producer output on the same authored
@@ -2066,7 +2066,7 @@ impl WorthShared for Closed {
     const VERSION: u16 = 1;
 }
 
-let builder = builder.shared_eval::<Closed>(|input, work| {
+let builder = builder.bind_shared::<Closed>(|input, work| {
     let mut total = 0u64;
     for (_, amount) in &input.entries {
         work.charge(1, ChargedBytes::ZERO)?;
@@ -2128,7 +2128,7 @@ let units = pin.output::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, 
 ```
 
 Declare `Units` among the program's producers and register it with the
-ordinary `produce` or `produce_rows` on a home or part.
+ordinary `bind_producer` or `bind_row_producer` on a home or part.
 `GroupRef<Wave>` has an `owner()` and a typed tuple `key()`. A single
 field uses a one-element tuple such as `(carrier,)`. The callback can
 read the members of its own group in ascending entity ID order. The
@@ -2177,7 +2177,7 @@ A `ComponentRef<Zone>` carries the disclosure `owner()` and the least
 mobile member as its `label()`. The callback gets members in ascending
 entity ID order. An isolated mobile bin forms a singleton. A missing,
 undisclosed or prescribed bin has no component. Use the ordinary
-`produce_rows` registration to emit rows, and key a bin's persistent
+`bind_row_producer` registration to emit rows, and key a bin's persistent
 name by that bin if it should survive a change of label.
 
 For two-ended authored rows, list the row and its endpoint fields in
@@ -2553,7 +2553,7 @@ merge also compares each side with its common ancestor using the recorded
 history. If only the source restored a retired name and retired it again,
 the merge carries that later retirement.
 
-A `produce_rows` producer names its rows with a `NamePlan`. Its split and
+A `bind_row_producer` producer names its rows with a `NamePlan`. Its split and
 merge inputs are keys of rows that leave the producer's output in the same
 commit. `NamePlan::merge` gives the joined row a new name, and
 `NamePlan::merge_keeping` keeps the name of one input.
@@ -2570,7 +2570,7 @@ leave too. That slot must not hold another name. Every input must share
 one naming scheme, disclosure owner and producer, and one commit uses each
 input once.
 
-Declare `departing(Parcel::AREA)` on the writer. Inside `produce_rows`, call `reads.departing::<Parcel>()?` to
+Declare `departing(Parcel::AREA)` on the writer. Inside `bind_row_producer`, call `reads.departing::<Parcel>()?` to
 read the slots this writer owned for this subject on the opening head.
 A revert or cherry-pick reads the target head. Each `Departing<Parcel>`
 returns `&ParcelKey` from `key()` and has a typed `entity`, writer fields such as
@@ -3281,7 +3281,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `pin.open_blob(face, Face::RASTER)?` to open the attachment selected by
   the frame under current read authority. `session.open_blob` takes
   a fresh pin. An open reader keeps its object.
-- **Inspect a field.** Pass a `CausalBudget { max_depth, max_nodes }` to
+- **Inspect a field.** With `worth_query_ops::PinnedSnapshotOpsExt` in scope,
+  pass a `CausalBudget { max_depth, max_nodes }` to
   `pin.why_derived(row, field, budget)` for the visible inputs of a
   derived value, or `pin.impact(row, field, budget)` for downstream
   fields and invariant names. Check `truncated` before treating either
@@ -3359,13 +3360,14 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
       pin.project_many::<PartSummary>(&parts)?.into_iter().collect();
   ```
 
-  A withheld field refuses the batch. Use `pin.rows_projected()`
+  A withheld field refuses the batch. With `worth_query_ops::PinnedSnapshotOpsExt`,
+  use `pin.rows_projected()`
   to count disclosed projections across reads. A memoized producer may
   project its declared rows through `Confined`. Batched adjacency needs
   the relation and both endpoint tables in `reads(..)`. The recipe records each owner
   it visits and admits only declared fields in neighbor projections.
 - **Field-grain reads.** `pin.project::<M>(id)` reads only projection
-  `M`'s fields' aspects; `pin.aspects_read()` counts the aspects read so
+  `M`'s fields' aspects; `pin.aspects_read()` (via `PinnedSnapshotOpsExt`) counts the aspects read so
   far. `pin.partition::<E>(scope)` returns one disclosure scope's rows from
   one contiguous scan: rows are placed in a cluster derived from their
   scope. A row's `stamp` moves only with fields the reader may observe.
@@ -3409,7 +3411,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   `EdgeChangeKind` of `Added` or `Removed`. Both pins apply current rights
   on their respective branches. A visible rewire removes the old pair
   and adds the new one. A payload edit alone leaves adjacency unchanged.
-- **Field revisions.** `pin.why_changed(task, Task::COST, 10)?` returns up
+- **Field revisions.** With `worth_query_ops::PinnedSnapshotOpsExt`,
+  `pin.why_changed(task, Task::COST, 10)?` returns up
   to ten disclosed revisions, newest first. Each includes the commit,
   kind, typed `after` value (`None` for a clear), timestamp, summary, replay
   origin and any merge decision. The actor requires branch `ReadSensitive`.
@@ -3508,7 +3511,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   question still stands on the head the commit reaches. An edit that was made
   and restored in later commits closes the question with
   `HOST_ANSWER_CLOSED` (`err.code() == "HOST_ANSWER_CLOSED"`). Ask again for a new row.
-  `admit_answer` is the one check a supplied value passes, whether a person
+  `bind_answer_check` registers the one check a supplied value passes, whether a person
   or a job supplies it. It sees the question's output, the value and the
   uploads in custody, never a row or a clock. Return
   `AnswerRejection::refused(reason)` with the refusal the producer declares
@@ -3523,7 +3526,8 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   A scope move retires a whole-relation reading when the relation epoch
   changes. A field-only reading still compares the selected observations.
   Use `draft.rely_on` for a dependency outside an approval case.
-- **Merge decisions.** On a pin at a merge, `pin.why_merged(task, Task::COST)?`
+- **Merge decisions.** On a pin at a merge, with
+  `worth_query_ops::PinnedSnapshotOpsExt`, `pin.why_merged(task, Task::COST)?`
   returns a `FieldMerge` with a decision and an optional `source_branch`.
   The branch that wrote the source parent is shown only while readable.
   Untouched, absent and withheld fields return `None`, as does an ordinary
@@ -3638,7 +3642,7 @@ Declare the co-disclosed child in `entities` and the reduction in
 `reductions`. Keys and ordering fields must be open. Leaves can include
 protected local scalar fields. When a reader lacks the owner or any
 required field, the reduction withholds the entire answer before checking
-for members. A required producer can emit the child using `produce_rows`
+for members. A required producer can emit the child using `bind_row_producer`
 with the same disclosure owner and an emission key. Replacements and
 retractions update the same tree.
 
@@ -3781,7 +3785,7 @@ for a later transaction.
 
 ### Optional read replicas
 
-For a single typed row, use `session.replicated_row(account)?` on the
+For a single typed row, use `session.replicated_row(account)?` (via `worth_query_ops::OpsSessionExt`) on the
 source. Its result is the same governed view as `session.pin()?.view(account)?`.
 A missing or lagging replica leaves the source serving the read locally.
 Keep the transport reactor running independently of the calling thread.
@@ -4017,12 +4021,12 @@ let (home, _) = HomeBuilder::<Floor>::new(media, config)
 - **Restricted values.** Only the second callback reads the `detail` set, and its
   answer is one `Detailed` field under the policy of those reads. If it
   refuses, `Detailed::Failed(reason)` is stored in that field, so a reader
-  without the right cannot tell. Use `produce_pairs` for a row without one.
+  without the right cannot tell. Use `bind_pair_producer` for a row without one.
 - **Two ways to meet.** Spatial indexes join boxes in one partition, no further
   apart than `pad`. Ordered indexes join equal keys. An index on a settled row
   can be joined too: placed paths against each other, or drawing views against
   the paths of their product.
-- **Placing shared assemblies.** `produce_paths` settles one row for each way
+- **Placing shared assemblies.** `bind_path_producer` settles one row for each way
   down from a root, so a part in an assembly used twice has two rows, each
   with its own witnesses. Its callback receives the same `ProducerReads`.
   Declare `probes(Overrides)` to probe a class under a row on the path.
@@ -4567,7 +4571,7 @@ List `JobRun` among the program's records and `JobDispatch<Render>` among
 its effects. Opening the job host binds its platform record grant to that open
 Home and the installed `JobRun` table. Dispatch through this job host in
 actions on the same Home. Declare `question = EntityRef<Quote>` on `Brief` and register
-both `recipe::<Brief>` and `admit_answer::<Rendering>` on the builder. No admission
+both `bind_recipe::<Brief>` and `bind_answer_check::<Rendering>` on the builder. No admission
 action is declared. `Draft::answer` does not compile for a job's answer,
 and no job can answer for a person.
 
@@ -4670,7 +4674,7 @@ output, in ascending key order. A completion with a missing, extra or
 repeated part is refused whole. A scalar key can be a `u32` or `u64`. A pair
 uses two `u32` fields in declaration order within `key(...)`. The parts are
 written with the answer, by the platform. No action declares them.
-The `admit_answer` check can inspect them while they are still in custody
+The `bind_answer_check` callback can inspect them while they are still in custody
 through `parts.entries()` and `parts.open(key, work)?`.
 
 Workers call `Parts::<Field>::pack(&[((step, region), payload)])?` for
@@ -4766,7 +4770,7 @@ jobs.intakes().reject(AI_QUOTES, &lead, other_intake)?;
   two commits. The first runs on the intake, as the agent or integration
   principal, only at the intake's fork head. It requires every fence a
   direct admission does: the lease, the live attempt, the original
-  dispatch (`Draft::require_current_effect`), a named delegation, and the
+  dispatch (`OpsDraftExt::require_current_effect`), a named delegation, and the
   agent's grant on the intake. It then writes the answer there. The
   second records job state through home governance. Webhooks use the
   ingress action on `MAIN`. Each requires those fences again with
@@ -5356,7 +5360,8 @@ locally admitted deployment. The CLI executes no application code.
   the wake that prompted the poll. Work describes the last evaluation and
   is omitted if there was none, even after a rebuild. Only a page reset
   reports a plan. A fold-only delta can have zero row changes.
-- **Inspect causes.** On one pin, obtain `forward` from `pin.impact` and
+- **Inspect causes.** On one pin (with `worth_query_ops::PinnedSnapshotOpsExt`),
+  obtain `forward` from `pin.impact` and
   `backward` from `pin.why_derived` with explicit budgets (see **Inspect a
   field**). Get `readers` from `session.live_impact(field)` in that same
   session and purpose. Pass `DevToolsDock::<Planner>::render_causes(&forward,
