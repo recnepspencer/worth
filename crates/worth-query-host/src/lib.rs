@@ -91,7 +91,9 @@ pub use worth_authz::{
 pub use worth_exec::{
     CancellationToken, ChargedBytes, ExecutionBudget, ExecutionStop, Work, WorkLedger,
 };
-pub use worth_home::{try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt};
+pub use worth_home::{
+    timestamp_of, try_tick_of, BranchIntent, CommitNotice, Divergence, ExtraClauses, Receipt,
+};
 pub use worth_id::{BranchId, CommitId, ErrorSpec as RefusalSpec, HomeId, RefusalKind, Stamp};
 pub use worth_merge::ApprovalDigest;
 pub use worth_query_decl::lowering::{ComponentRef, GroupRef, OrderedProbe, Reduced, SetProbe};
