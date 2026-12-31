@@ -16,16 +16,16 @@ use super::fixture::{config, grant, principal, EDITED_ELSEWHERE, OWNER, SCOPE};
 
 type Note = BoundedString<65536>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "quarry.beam")]
+#[derive(WorthEntity)]
+#[worth(name = "quarry.beam")]
 pub struct Beam {
     pub bay: u64,
     /// The length of the note a survey of a knotted beam refuses with.
     pub knots: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "quarry.wall")]
+#[derive(WorthEntity)]
+#[worth(name = "quarry.wall")]
 pub struct Wall {
     pub bay: u64,
     /// The length of the note a cracked wall refuses a beam with.
@@ -40,36 +40,36 @@ pub struct Wall {
 const UNQUOTABLE: i64 = i64::MIN;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "quarry.beams", on = Beam, ordered(bay))]
+#[worth(name = "quarry.beams", on = Beam, ordered(bay))]
 pub struct Beams;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "quarry.walls", on = Wall, ordered(bay))]
+#[worth(name = "quarry.walls", on = Wall, ordered(bay))]
 pub struct Walls;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "quarry.unborne")]
+#[worth(name = "quarry.unborne")]
 pub enum Unborne {
     #[worth(say = "the wall is cracked: {note}")]
     Cracked { note: Note },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "quarry.unpriced")]
+#[worth(name = "quarry.unpriced")]
 pub enum Unpriced {
     #[worth(say = "the quote is disputed: {note}")]
     Disputed { note: Note },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "quarry.unsurveyed")]
+#[worth(name = "quarry.unsurveyed")]
 pub enum Unsurveyed {
     #[worth(say = "the beam is knotted: {note}")]
     Knotted { note: Note },
 }
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "quarry.bearing", key(beam, wall), witnessed_by(beam, wall))]
+#[worth(name = "quarry.bearing", key(beam, wall), witnessed_by(beam, wall))]
 pub struct Bearing {
     pub beam: EntityRef<Beam>,
     pub wall: EntityRef<Wall>,
@@ -84,20 +84,20 @@ pub struct BearingPrice;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "quarry.bear", refusal = Unborne, left = Beams, right = Walls, row = Bearing,
+    name = "quarry.bear", refusal = Unborne, left = Beams, right = Walls, row = Bearing,
     reads(Wall::{BAY, CRACKS, REPORT}), detail = BearingPrice
 )]
 pub struct Bear;
 
 #[derive(WorthProducer)]
 #[worth(
-    producer = "quarry.survey", subject = Beam, output = u64, refusal = Unsurveyed,
+    name = "quarry.survey", subject = Beam, output = u64, refusal = Unsurveyed,
     reads(Beam::KNOTS)
 )]
 pub struct Survey;
 
 #[derive(WorthAction)]
-#[worth(action = "quarry.build", writes(Beam, Wall))]
+#[worth(name = "quarry.build", writes(Beam, Wall))]
 pub struct Build {}
 
 worth_program! {

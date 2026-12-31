@@ -36,11 +36,11 @@ impl WorthBranchPolicy for Approved {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Ungated)]
+#[worth(name = "main", policy = Ungated)]
 pub struct OpenMain;
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Approved, forbid_direct_writes)]
+#[worth(name = "main", policy = Approved, forbid_direct_writes)]
 pub struct ClosedMain;
 
 worth_program! {

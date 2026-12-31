@@ -36,7 +36,8 @@ pub(crate) struct Permissions {
 
 impl Permissions {
     pub(crate) fn push(&mut self, slot: TokenStream, read: TokenStream) {
-        self.slots.push(quote!(::worth_query_decl::ReadSlot<#slot>));
+        self.slots
+            .push(quote!(::worth_query_decl::__macro::ReadSlot<#slot>));
         self.reads.push(read);
     }
     pub(crate) fn emit(self, ident: &Ident) -> Result<TokenStream> {
@@ -46,7 +47,7 @@ impl Permissions {
             .enumerate()
             .map(|(i, slot)| {
                 let position = program::position(i);
-                quote! {impl ::worth_query_decl::ReadAt<#slot> for #ident { type At = #position; }}
+                quote! {impl ::worth_query_decl::__macro::ReadAt<#slot> for #ident { type At = #position; }}
             })
             .collect::<TokenStream>();
         let table = program::table(self.slots, ident.span())?;
@@ -59,7 +60,7 @@ impl Permissions {
             #positions
             impl ::worth_query_decl::WorthReadSet for #ident {
                 type Permissions = #table;
-                const FIELDS: &'static [::worth_query_decl::FieldId] = &[#(#fields),*];
+                const FIELDS: &'static [::worth_query_decl::lowering::FieldId] = &[#(#fields),*];
                 const READS: &'static [::worth_query_decl::Read] = &[#(#reads),*];
             }
         })
@@ -68,7 +69,8 @@ impl Permissions {
 
 impl Permissions {
     pub(crate) fn permission(&mut self, slot: TokenStream) {
-        self.slots.push(quote!(::worth_query_decl::ReadSlot<#slot>));
+        self.slots
+            .push(quote!(::worth_query_decl::__macro::ReadSlot<#slot>));
     }
     pub(crate) fn witnessed() -> Self {
         Self {
@@ -122,8 +124,7 @@ impl Permissions {
                     "write linked(Relation, Target::FIELD)",
                 ));
             };
-            let link =
-                quote!(::worth_query_decl::ProducerDecl::linked_field::<#relation, _, _>(#field));
+            let link = quote!(::worth_query_decl::lowering::ProducerDecl::linked_field::<#relation, _, _>(#field));
             self.push(
                 quote!((#relation,),7,{#field.position()}),
                 quote!(::worth_query_decl::Read::Linked(&#link)),
@@ -174,7 +175,7 @@ impl Permissions {
                 let d = quote!(::worth_query_decl);
                 let r = quote!(<#t as #d::WorthRelation>::RELATION);
                 let i = quote!(<#t as #d::WorthIndex>::INDEX);
-                let output = quote!(#d::ProducerRef::of::<#t>(), <<<#t as #d::SettledProducer>::Subject as #d::WorthSubject>::Input as #d::WorthRow>::ROW_NAME);
+                let output = quote!(#d::lowering::ProducerRef::of::<#t>(), <<<#t as #d::SettledProducer>::Subject as #d::WorthSubject>::Input as #d::WorthRow>::ROW_NAME);
                 let read = match kind {
                     2 => quote!(Outgoing(&#r)),
                     3 => quote!(Incoming(&#r)),
@@ -182,8 +183,8 @@ impl Permissions {
                         self.push(
                             quote!(#t,#kind),
                             quote!({
-                                use #d::__UsedQuestion as _;
-                                #d::__Used::<#t>::READ
+                                use #d::__macro::__UsedQuestion as _;
+                                #d::__macro::__Used::<#t>::READ
                             }),
                         );
                         continue;
@@ -195,7 +196,7 @@ impl Permissions {
                     12 => quote!(Predecessor(&#r)),
                     13 => quote!(Disputes(&#r)),
                     14 => quote!(Reaches(&<#t as #d::WorthReach>::REACH)),
-                    21 => quote!(Reduces(&#d::ReductionDecl::of::<#t>())),
+                    21 => quote!(Reduces(&#d::lowering::ReductionDecl::of::<#t>())),
                     22 => quote!(Folds(<#t as #d::WorthFold>::FOLD.name())),
                     _ => quote!(Includes(<#t as #d::WorthReadSet>::READS)),
                 };
@@ -205,10 +206,6 @@ impl Permissions {
         for key in ["linked", "linked_keyed"] {
             for entry in attrs.take_all(key) {
                 let args = entry.names()?;
-                if let ("linked", [link]) = (key, args.as_slice()) {
-                    self.push(quote!(#link,7),quote!(::worth_query_decl::Read::Linked(&<#link as ::worth_query_decl::WorthLink>::LINK)));
-                    continue;
-                }
                 let (slot,link) = match (key,args.as_slice()) {
                     ("linked",[r,f]) => (quote!((#r,), 7,{#f.position()}),quote!(linked_field::<#r,_,_>(#f))),
                     ("linked",[r,b,f]) => (quote!((#r,#b),7,{#f.position()}),quote!(linked_through::<#r,#b,_,_>(#f))),
@@ -218,7 +215,7 @@ impl Permissions {
                     },
                     _=>return Err(syn::Error::new(entry.span(),"declare linked(Relation, Target::FIELD) or linked(Relation, Back, Source::FIELD)")),
                 };
-                self.push(slot,quote!(::worth_query_decl::Read::Linked(&::worth_query_decl::ProducerDecl::#link)));
+                self.push(slot,quote!(::worth_query_decl::Read::Linked(&::worth_query_decl::lowering::ProducerDecl::#link)));
             }
         }
         Ok(())

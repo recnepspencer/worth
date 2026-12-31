@@ -10,16 +10,16 @@ help: the trait `ReadAt<ReadSlot<Next, 2>>` is not implemented for `Callers`
    |
  7 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
-   = note: required for `Callers` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Next, 2>>`
+   = note: required for `Callers` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Next, 2>>`
    = note: required for `Callers` to implement `ReadsOutgoing<declared::Next>`
-note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::outgoing`
-  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::outgoing`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn outgoing<R: WorthRelation>(
    |            -------- required by a bound in this associated function
 ...
-   |         C: d::ReadsOutgoing<R>,
-   |            ^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::outgoing`
+   |         C: d::lowering::ReadsOutgoing<R>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::outgoing`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare reaches(declared::Chain) on Callers
@@ -35,16 +35,16 @@ help: the trait `ReadAt<ReadSlot<declared::Chain, 14>>` is not implemented for `
  7 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    = help: for that trait implementation, expected `declared::Next`, found `declared::Chain`
-   = note: required for `Callers` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Chain, 14>>`
-   = note: required for `Callers` to implement `worth_query_decl::Reaches<declared::Chain>`
-note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::reaches`
-  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
+   = note: required for `Callers` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Chain, 14>>`
+   = note: required for `Callers` to implement `worth_query_decl::lowering::Reaches<declared::Chain>`
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::reaches`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn reaches<R: d::WorthReach>(
    |            ------- required by a bound in this associated function
 ...
-   |         C: d::Reaches<R>,
-   |            ^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::reaches`
+   |         C: d::lowering::Reaches<R>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::reaches`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare disputes(declared::Next) on Callers
@@ -59,14 +59,14 @@ help: the trait `ReadAt<ReadSlot<Next, 13>>` is not implemented for `Callers`
    |
  7 | #[derive(WorthReads)]
    |          ^^^^^^^^^^
-   = note: required for `Callers` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Next, 13>>`
-   = note: required for `Callers` to implement `worth_query_decl::Disputes<declared::Next>`
-note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::dispute_precedence`
-  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
+   = note: required for `Callers` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Next, 13>>`
+   = note: required for `Callers` to implement `worth_query_decl::lowering::Disputes<declared::Next>`
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::dispute_precedence`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn dispute_precedence<R: WorthRelation>(
    |            ------------------ required by a bound in this associated function
 ...
-   |         C: d::Disputes<R>,
-   |            ^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::dispute_precedence`
+   |         C: d::lowering::Disputes<R>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::dispute_precedence`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)

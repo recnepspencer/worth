@@ -11,10 +11,10 @@ error: expected EvidenceRef<T>
    |                               ^^^^^^^^
 
 error: an answer is a branch entity
-  --> tests/suite/ui/answer_fields.rs:19:33
+  --> tests/suite/ui/answer_fields.rs:19:31
    |
-19 | #[worth(entity = "bank.global", scope = home, answers = Price)]
-   |                                 ^^^^^
+19 | #[worth(name = "bank.global", scope = home, answers = Price)]
+   |                               ^^^^^
 
 error: duplicate answer row field role
   --> tests/suite/ui/answer_fields.rs:32:5

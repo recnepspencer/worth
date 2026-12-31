@@ -1,12 +1,12 @@
-use worth_query_decl::{BlobField, WorthBinaryValue, WorthSchema};
+use worth_query_decl::{BlobField, WorthBinaryValue, WorthEntity};
 trait Storage { type Column; }
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "stock.note")]
+#[worth(name = "stock.note")]
 pub struct Note(pub u32);
 impl Storage for Note { type Column = BlobField<Note>; }
 type Stored<T> = <T as Storage>::Column;
-#[derive(WorthSchema)]
-#[worth(entity = "stock.list", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.list", structural)]
 pub struct List {
     pub note: Option<Stored<Note>>,
 }

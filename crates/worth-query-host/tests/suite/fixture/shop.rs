@@ -3,8 +3,9 @@
 //! approved only by holders of a domain ability (`requires`).
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy,
-    Relation, ScopeKey, UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
+    lowering::UnboundRelation, worth_program, Ability, BoundedString, BranchAuthorization,
+    Declares, EntityRef, RebacPolicy, Relation, ScopeKey, WorthAbilities, WorthAction, WorthEntity,
+    Writes,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, MAIN,
@@ -13,20 +14,20 @@ use worth_query_host::{
 use super::{clock, grant, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "shop.abilities")]
+#[worth(name = "shop.abilities")]
 pub enum ShopAbility {
     Link,
     ApprovePo,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.work_order")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.work_order")]
 pub struct WorkOrder {
     pub title: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.catalog_part")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.catalog_part")]
 pub struct CatalogPart {
     pub name: BoundedString<32>,
     #[worth(sensitive)]
@@ -35,9 +36,9 @@ pub struct CatalogPart {
 
 /// A work order uses catalog parts, across partitions: linking one needs
 /// `Link` on the part, and deleting the part detaches it.
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "shop.uses",
+    name = "shop.uses",
     from = WorkOrder,
     to = CatalogPart,
     on_delete = detach,
@@ -48,9 +49,9 @@ pub struct Uses;
 
 /// A work order cites catalog parts: linking needs `Link`, and a cited
 /// part may not be deleted.
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "shop.cites",
+    name = "shop.cites",
     from = WorkOrder,
     to = CatalogPart,
     cross_context,
@@ -58,29 +59,26 @@ pub struct Uses;
 )]
 pub struct Cites;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.purchase_order")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.purchase_order")]
 pub struct PurchaseOrder {
     pub approved: bool,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shop.plan", writes(WorkOrder, Uses, Cites))]
+#[worth(name = "shop.plan", writes(WorkOrder, Uses, Cites))]
 pub struct Plan {}
 
 #[derive(WorthAction)]
-#[worth(
-    action = "shop.curate",
-    writes(CatalogPart, PurchaseOrder, Uses, Cites)
-)]
+#[worth(name = "shop.curate", writes(CatalogPart, PurchaseOrder, Uses, Cites))]
 pub struct Curate {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.approve_po", writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
+#[worth(name = "shop.approve_po", writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
 pub struct ApprovePo {}
 
 #[derive(WorthAction)]
-#[worth(action = "shop.review_po", basis = reviewed, writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
+#[worth(name = "shop.review_po", basis = reviewed, writes(PurchaseOrder), requires = ShopAbility::ApprovePo)]
 pub struct ReviewPo {}
 
 worth_program! {

@@ -1,4 +1,4 @@
-use worth_query_decl::{ColumnReader, ColumnWriter, TypeFingerprint, ValueError, WorthBinaryValue};
+use worth_query_decl::{lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, ValueError, WorthBinaryValue};
 pub struct Manual(u32);
 impl WorthBinaryValue for Manual {
     const FINGERPRINT: TypeFingerprint = u32::FINGERPRINT;
@@ -7,7 +7,7 @@ impl WorthBinaryValue for Manual {
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, ValueError> { input.read().map(Self) }
 }
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "stock.note", structural)]
+#[worth(name = "stock.note", structural)]
 pub struct Note {
     pub quantity: Manual,
 }

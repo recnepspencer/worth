@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, BranchProtection, EntityId,
-    EntityRef, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthSchema,
+    EntityRef, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ConflictKind, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
@@ -16,8 +16,8 @@ use worth_query_host::{
 };
 use worth_review_pkg::{Error, ReviewCandidate};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.part")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.part")]
 pub struct Part {
     pub name: BoundedString<64>,
     pub x: i64,
@@ -26,7 +26,7 @@ pub struct Part {
 
 /// Edits parts.
 #[derive(WorthAction)]
-#[worth(action = "cad.edit", writes(Part))]
+#[worth(name = "cad.edit", writes(Part))]
 pub struct Edit {}
 
 worth_program! {

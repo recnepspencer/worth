@@ -5,7 +5,7 @@ use worth_query_decl::RefOrigin::LandedCommit;
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, AuthChallengePolicy,
     BranchAuthorization, BranchPolicyDecl, BranchProtection, EntityId, EntityRef, QuorumExpr,
-    RebacPolicy, RuleId, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+    RebacPolicy, RuleId, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, ApprovalProposal, BranchId, BranchIntent, CursorKey,
@@ -13,19 +13,19 @@ use worth_query_host::{
     RamDisk, RamMedia, Receipt, RefTransaction, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "release.entry")]
+#[derive(WorthEntity)]
+#[worth(name = "release.entry")]
 pub struct Entry {
     pub amount: i64,
 }
-#[derive(WorthSchema)]
-#[worth(relation = "release.cites", from = Entry, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "release.cites", from = Entry, to = Entry)]
 pub struct Cites;
 #[derive(WorthAction)]
-#[worth(action = "release.edit", writes(Entry))]
+#[worth(name = "release.edit", writes(Entry))]
 pub struct Edit {}
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action="release.sign",writes(Entry,Cites),branch_quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
+#[worth(name="release.sign",writes(Entry,Cites),branch_quorum=TEAM,fresh_auth(max_age_secs=60,single_use))]
 pub struct Sign {
     pub value: i64,
 }
@@ -53,10 +53,10 @@ impl WorthBranchPolicy for Secure {
         BranchPolicyDecl::new("release.secure", &[], &[]).require_fresh_auth();
 }
 #[derive(WorthBranch)]
-#[worth(branch="main",policy=Review,forbid_direct_writes)]
+#[worth(name="main",policy=Review,forbid_direct_writes)]
 pub struct Main;
 #[derive(WorthBranch)]
-#[worth(branch="secure",policy=Secure)]
+#[worth(name="secure",policy=Secure)]
 pub struct Protected;
 worth_program! {
     pub struct Program;

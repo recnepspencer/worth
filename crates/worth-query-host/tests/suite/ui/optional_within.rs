@@ -1,8 +1,8 @@
 use pick_parts::*;
 use worth_query_decl::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.datum")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.datum")]
 pub struct Datum {
     #[worth(link = Uses)]
     pub part: Option<EntityRef<Part>>,
@@ -10,8 +10,8 @@ pub struct Datum {
     pub pick: NamedRef<Names>,
     pub state: NameStanding,
 }
-#[derive(WorthSchema)]
-#[worth(relation = "pick.uses", from = Datum, to = Part, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "pick.uses", from = Datum, to = Part, max_out = 1)]
 pub struct Uses;
 
 fn main() {}

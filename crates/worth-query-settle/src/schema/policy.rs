@@ -13,8 +13,8 @@ use std::sync::Arc;
 use worth_authz::Bypass;
 use worth_id::TableId;
 use worth_query_decl::{
-    ApprovalRule, ApprovalTrigger, BranchGateDecl, BranchPolicyDecl as DeclaredPolicy, EntityDecl,
-    Landing, LoweredGate, Principal,
+    lowering::LoweredGate, ApprovalRule, ApprovalTrigger, BranchGateDecl,
+    BranchPolicyDecl as DeclaredPolicy, EntityDecl, Landing, Principal,
 };
 use worth_relational::{
     ApprovalDecl, ApprovalTouch, BranchPolicyDecl, GateDecl, GateLanding, GateRefusal,
@@ -62,7 +62,7 @@ pub(super) fn lower_policy(
                         Some(super::ClassSide::Child { owner, .. }) => Some(owner),
                         _ => None,
                     },
-                    clear: policy == worth_query_decl::OnBroken::Clear,
+                    clear: policy == worth_query_decl::lowering::OnBroken::Clear,
                 });
             }
             lowered = lowered.reference_gate(gate.id(), obligations);

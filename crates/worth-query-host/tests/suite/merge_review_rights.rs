@@ -10,7 +10,7 @@ use std::num::NonZeroU8;
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
     BranchPolicyDecl, EntityRef, QuorumExpr, RebacPolicy, ScopeKey, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthSchema,
+    WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalDigest, ApprovalDiscard, BranchId, CursorKey, Error, GrantTarget, Home,
@@ -19,14 +19,14 @@ use worth_query_host::{
 
 use super::fixture::{clock, grant, seeded, text, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.ticket")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.ticket")]
 pub struct Ticket {
     pub title: BoundedString<32>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "desk.file", writes(Ticket))]
+#[worth(name = "desk.file", writes(Ticket))]
 pub struct File {}
 
 const REVIEWED: ApprovalRule = ApprovalRule::new(
@@ -46,7 +46,7 @@ impl WorthBranchPolicy for Triage {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Triage, forbid_direct_writes)]
+#[worth(name = "main", policy = Triage, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {

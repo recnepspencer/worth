@@ -14,7 +14,7 @@ use worth_devtools::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
@@ -23,14 +23,14 @@ use worth_query_host::{
 
 use world::{Plugin, Shopfront};
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.parcel")]
+#[derive(WorthEntity)]
+#[worth(name = "relay.parcel")]
 pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "relay.ship", writes(Parcel), effect = external)]
+#[worth(name = "relay.ship", writes(Parcel), effect = external)]
 pub struct Ship {}
 
 worth_program! {

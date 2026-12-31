@@ -10,8 +10,7 @@ use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program,
     Answer::{Answered, Declined},
-    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer,
-    WorthQuestion, WorthSchema,
+    BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
@@ -22,8 +21,8 @@ use worth_query_host::{
 mod conformance;
 mod retention;
 
-#[derive(WorthSchema)]
-#[worth(entity = "tariff.good")]
+#[derive(WorthEntity)]
+#[worth(name = "tariff.good")]
 pub struct Good {
     pub weight: i64,
     pub note: i64,
@@ -32,8 +31,8 @@ pub struct Good {
 type Id = EntityRef<Good>;
 type Reply = worth_query_decl::Answer<u64, TurnedDown>;
 
-#[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "tariff.quoting")]
+#[derive(Clone, Debug, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "tariff.quoting")]
 #[repr(u8)]
 pub enum Quoting {
     /// The weight in tens. A negative weight is declined. The number tells
@@ -58,19 +57,18 @@ pub enum Quoting {
     /// The [`packed`] question, asked twice.
     Twice(RawBytes) = 10,
 }
-impl WorthQuestion for Quoting {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "tariff.quote", evaluation = fresh, question = Quoting, output = u64, refusal = TurnedDown, reads(Good::WEIGHT), uses(Quote))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "tariff.quote", question = Quoting, output = u64, refusal = TurnedDown, reads(Good::WEIGHT), uses(Quote))]
 pub struct Quote;
 
 #[derive(WorthAction)]
-#[worth(action = "tariff.edit", writes(Good))]
+#[worth(name = "tariff.edit", writes(Good))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Tariff;
-    name: "tariff", entities: [Good], actions: [Edit], producers: [Quote],
+    name: "tariff", entities: [Good], actions: [Edit], recipes: [Quote],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

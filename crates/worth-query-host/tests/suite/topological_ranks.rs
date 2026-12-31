@@ -6,57 +6,57 @@ use std::sync::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, TopologicalRank, WorthAction,
-    WorthProducer, WorthReach, WorthRelation, WorthSchema,
+    WorthEntity, WorthProducer, WorthReach, WorthRelation,
 };
 use worth_query_host::{
     Acted, BranchId, ConflictKind, Draft, Error, Home, RamDisk, RamMedia, Run, Session,
     SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "schedule.plan")]
+#[derive(WorthEntity)]
+#[worth(name = "schedule.plan")]
 pub struct Plan {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "schedule.task", disclosed_with = Plan)]
+#[derive(WorthEntity)]
+#[worth(name = "schedule.task", disclosed_with = Plan)]
 pub struct Task {
     pub plan: EntityRef<Plan>,
     pub position: u64,
     pub effort: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "schedule.member", from = Task, to = Plan)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "schedule.member", from = Task, to = Plan)]
 pub struct Member;
 
-#[derive(WorthSchema)]
-#[worth(relation = "schedule.before", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "schedule.before", from = Task, to = Task)]
 pub struct Before;
 
-#[derive(WorthSchema)]
-#[worth(relation = "schedule.private_before", from = Task, to = Task, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "schedule.private_before", from = Task, to = Task, identifiable)]
 pub struct PrivateBefore {}
 
-#[derive(WorthSchema)]
-#[worth(relation = "schedule.private_member", from = Task, to = Plan, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "schedule.private_member", from = Task, to = Plan, identifiable)]
 pub struct PrivateMember {}
 
-#[derive(WorthSchema)]
-#[worth(relation = "schedule.precedes", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "schedule.precedes", from = Task, to = Task)]
 pub struct Precedes;
 
 #[derive(WorthReach)]
-#[worth(reach = "schedule.order", over = Task, along(Before, Precedes), rows = 16, edges = 32)]
+#[worth(name = "schedule.order", over = Task, along(Before, Precedes), rows = 16, edges = 32)]
 pub struct ScheduleOrder;
 
 #[derive(WorthAction)]
-#[worth(action = "schedule.edit", writes(Plan, Task, Member, Before, Precedes))]
+#[worth(name = "schedule.edit", writes(Plan, Task, Member, Before, Precedes))]
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::POSITION), reaches(ScheduleOrder))]
+#[worth(name = "schedule.slot", subject = Task, output = u64, rank = Task::POSITION, owner = Task::PLAN, footprint = global("any task may precede another"), reads(Task::POSITION), reaches(ScheduleOrder))]
 pub struct Slot;
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -66,7 +66,7 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "schedule.sign", writes(Plan), branch_quorum = REVIEW)]
+#[worth(name = "schedule.sign", writes(Plan), branch_quorum = REVIEW)]
 pub struct Sign {}
 
 worth_program! {

@@ -7,8 +7,8 @@
 
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    Declares, EntityRef, FieldRef, FieldType, IdentifiableRelation, Relation, RelationId,
-    WorthRelation, WritableField, Writes, WritesField,
+    lowering::IdentifiableRelation, lowering::WritableField, lowering::WritesField, Declares,
+    EntityRef, FieldRef, FieldType, Relation, RelationId, WorthRelation, Writes,
 };
 use worth_value::Value;
 

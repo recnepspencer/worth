@@ -6,7 +6,7 @@
 //! split, merged or retired, and for no naming write elsewhere.
 
 use worth_id::{EntityId, TableId};
-use worth_query_decl::{SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole};
+use worth_query_decl::{lowering::SplitsWith, WorthEntity, WorthNameDiscriminator, WorthNameRole};
 use worth_relational::{EntityName, NameSelection, ProducerDefect, ProducerStop, ResolvedName};
 
 use super::reads::Evaluation;

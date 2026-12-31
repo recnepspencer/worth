@@ -5,7 +5,7 @@
 //! the exact public surface directly against the external `worth_sso` crate.
 
 use worth_net::WorthNetClient;
-use worth_query_decl::{Entity, Listing, Query, Timestamp, WorthProgram};
+use worth_query_decl::{__macro::Listing, Entity, Query, Timestamp, WorthProgram};
 use worth_query_host::{Home, HomeConfig, KeyProvider, RamDisk, RamMedia};
 use worth_sso::{
     watermark_stream, Error, HybridSigningKey, HybridVerifyingKey, Identity, IdentityHome,

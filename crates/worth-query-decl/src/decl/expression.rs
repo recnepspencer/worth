@@ -12,7 +12,7 @@ use worth_expr::{ExpressionDraft, ExpressionProfile, ExpressionSchema, Expressio
 use worth_value::{Value, ValueKind};
 
 use crate::filter::{BoundExpression, ExpressionFilter};
-use crate::{Error, FieldDecl};
+use crate::{row::FieldDecl, Error};
 
 /// The three operands every manual condition reads.
 const SIDES: [&str; 3] = ["base", "ours", "theirs"];

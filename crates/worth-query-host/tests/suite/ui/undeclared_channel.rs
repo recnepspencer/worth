@@ -1,18 +1,18 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthObservedChannel, WorthEntity,
 };
 use worth_query_host::{Draft, Session};
 
 #[derive(WorthObservedChannel)]
-#[worth(observed = "cell.health", max_entries = 1, max_bytes = 64, stale_after_micros = 1)]
+#[worth(name = "cell.health", max_entries = 1, max_bytes = 64, stale_after_micros = 1)]
 struct Health(bool);
 
-#[derive(WorthSchema)]
-#[worth(entity = "cell.job")]
+#[derive(WorthEntity)]
+#[worth(name = "cell.job")]
 struct Job { ready: bool }
 
 #[derive(WorthAction)]
-#[worth(action = "cell.schedule", writes(Job))]
+#[worth(name = "cell.schedule", writes(Job))]
 struct Schedule {}
 
 worth_program! {

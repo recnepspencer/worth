@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -23,8 +23,8 @@ const ROWS_ALONE: u64 = 12 << 10;
 
 type Member = BoundedString<{ 32 << 10 }>;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "setmembers.drawing")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "setmembers.drawing")]
 pub struct Drawing {
     pub name: BoundedString<64>,
     #[worth(merge = "additive_set")]
@@ -32,7 +32,7 @@ pub struct Drawing {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "setmembers.edit", writes(Drawing))]
+#[worth(name = "setmembers.edit", writes(Drawing))]
 pub struct Edit {}
 
 worth_program! {

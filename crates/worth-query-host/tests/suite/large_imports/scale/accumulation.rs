@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuestion, WorthSchema,
+    WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session};
 
@@ -13,8 +13,8 @@ use crate::suite::one_job::{runs, AskOnce};
 /// A table of rows wide enough to change many cells each.
 macro_rules! panel {
     ($row:ident, $name:literal) => {
-        #[derive(Clone, Copy, Default, WorthSchema)]
-        #[worth(entity = $name)]
+        #[derive(Clone, Copy, Default, WorthEntity)]
+        #[worth(name = $name)]
         pub struct $row {
             pub a: i64,
             pub b: i64,
@@ -39,8 +39,8 @@ panel!(Door, "ledger.door");
 panel!(Roof, "ledger.roof");
 
 /// One row, whose first cell is wanted.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "ledger.cell")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "ledger.cell")]
 #[repr(u8)]
 pub enum First {
     Wall(EntityRef<Wall>) = 1,
@@ -48,14 +48,12 @@ pub enum First {
     Roof(EntityRef<Roof>) = 3,
 }
 
-impl WorthQuestion for First {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "ledger.sum", evaluation = fresh, question = First, output = u64, reads(Wall::A, Door::A, Roof::A))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "ledger.sum", question = First, output = u64, reads(Wall::A, Door::A, Roof::A))]
 pub struct Sum;
 
 #[derive(WorthAction)]
-#[worth(action = "ledger.edit", writes(Wall, Door, Roof))]
+#[worth(name = "ledger.edit", writes(Wall, Door, Roof))]
 pub struct Edit {}
 
 worth_program! {
@@ -63,7 +61,7 @@ worth_program! {
     name: "ledger",
     entities: [Wall, Door, Roof],
     actions: [Edit],
-    producers: [Sum],
+    recipes: [Sum],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

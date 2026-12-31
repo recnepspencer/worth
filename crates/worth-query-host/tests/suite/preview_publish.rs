@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProducer, WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Home, HomeConfig, ManualClock, PreparedPreview,
@@ -17,18 +17,18 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, EDITOR, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.preview.part")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.preview.part")]
 pub struct PreviewPart {
     pub tag: i64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.preview.mesh", subject = PreviewPart, output = Vec<u8>, reads(PreviewPart::TAG))]
+#[worth(name = "cad.preview.mesh", subject = PreviewPart, output = Vec<u8>, reads(PreviewPart::TAG))]
 pub struct PreviewMesh;
 
 #[derive(WorthAction)]
-#[worth(action = "cad.preview.edit", writes(PreviewPart))]
+#[worth(name = "cad.preview.edit", writes(PreviewPart))]
 pub struct PreviewEdit {}
 
 worth_program! {

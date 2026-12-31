@@ -18,7 +18,8 @@ use super::access::{IndexListing, ListedOrder, Narrowing, QueryAccess, QueryBoun
 use super::bounds::{on_field, FieldRanges, Ranges};
 use crate::filter::ExpressionFilter;
 use crate::{
-    Comparison, EntityDecl, Error, FieldDecl, IndexDecl, IndexKind, ParamOp, QueryDecl, QueryParam,
+    decl::EntityDecl, decl::IndexDecl, decl::IndexKind, decl::ParamOp, decl::QueryDecl,
+    decl::QueryParam, row::FieldDecl, Comparison, Error,
 };
 
 /// One ordered tree: the leading field of an index alone, or its whole key.

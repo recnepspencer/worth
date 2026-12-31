@@ -7,7 +7,7 @@ use crate::{Error, WorthJob};
 /// A job's identity binds the origin, its kind and the answer row it was
 /// asked through, so asking again is always another job.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.job_id")]
+#[worth(name = "worth.jobs.job_id")]
 pub struct JobId([u8; 32]);
 
 impl JobId {

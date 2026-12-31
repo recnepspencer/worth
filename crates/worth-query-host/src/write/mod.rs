@@ -34,7 +34,7 @@ mod transition;
 
 use std::{collections::BTreeSet, sync::Arc};
 use worth_id::EntityId;
-use worth_query_decl::ActionDecl;
+use worth_query_decl::lowering::ActionDecl;
 use worth_relational::Tx;
 
 pub(crate) use account::note;

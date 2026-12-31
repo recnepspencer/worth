@@ -31,10 +31,10 @@ note: inside `FieldRef::<Allocation, Option<i64>, 2>::group_position`
    |             ----------------------------------------------------------------- in this macro invocation
 
 error[E0277]: the trait bound `ExactSum<i64>: ReductionLeaf<u64>` is not satisfied
-  --> tests/suite/ui/group_index.rs:29:80
+  --> tests/suite/ui/group_index.rs:29:75
    |
-29 | #[worth(reduction="bank.amount",group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
-   |                                                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
+29 | #[worth(name="bank.amount",group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+   |                                                                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
    |
 help: the trait `ReductionLeaf<u64>` is not implemented for `ExactSum<i64>`
       but trait `ReductionLeaf<i64>` is implemented for it

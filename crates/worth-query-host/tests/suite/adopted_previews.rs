@@ -8,10 +8,11 @@ use std::num::NonZeroU8;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::{
-    worth_program, Ability, Answer, ApprovalRule, ApprovalTrigger, BranchAuthorization,
-    BranchPolicyDecl, Declares, Entity, EntityId, EntityRef, FieldId, NoRefusal, Producer, Query,
-    QuorumExpr, RebacPolicy, Uses, WorthAction, WorthBinaryValue, WorthBranch, WorthBranchPolicy,
-    WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
+    lowering::FieldId, lowering::Uses, worth_program, Ability, Answer, ApprovalRule,
+    ApprovalTrigger, BranchAuthorization, BranchPolicyDecl, Declares, Entity, EntityId, EntityRef,
+    NoRefusal, Producer, Query, QuorumExpr, RebacPolicy, WorthAction, WorthBinaryValue,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthProducer, WorthProgram, WorthQuery,
+    WorthQuestion, WorthRecipe,
 };
 use worth_query_host::{
     Acted, BranchId, CausalBudget, Confined, Demanded, DerivedCauseTree, Error, Home, HomeBuilder,
@@ -28,8 +29,8 @@ mod mismatches;
 mod nested;
 mod revisions;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "mill.blank")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "mill.blank")]
 pub struct Blank {
     pub side: i64,
     pub area: i64,
@@ -37,35 +38,35 @@ pub struct Blank {
 }
 
 /// Shown to whoever may see its blank.
-#[derive(WorthSchema)]
-#[worth(entity = "mill.chip", disclosed_with = Blank)]
+#[derive(WorthEntity)]
+#[worth(name = "mill.chip", disclosed_with = Blank)]
 pub struct Chip {
     pub blank: EntityRef<Blank>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "mill.cut", writes(Blank, Chip))]
+#[worth(name = "mill.cut", writes(Blank, Chip))]
 pub struct Cut {}
 
 #[derive(WorthQuery)]
-#[worth(query = "mill.sided", from = Blank, public, select(side))]
+#[worth(name = "mill.sided", from = Blank, public, select(side))]
 pub struct Sided {
     #[worth(on = side)]
     pub side: i64,
 }
 
 /// The area of one blank.
-#[derive(WorthProducer)]
-#[worth(producer = "mill.area", evaluation = fresh, question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.area", question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
 pub struct Area;
 
-#[derive(WorthProducer)]
-#[worth(producer = "mill.area", version = 2, evaluation = fresh, question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.area", version = 2, question = EntityRef<Blank>, output = i64, reads(Blank::SIDE), publishes = Blank::AREA)]
 pub struct RevisedArea;
 
 /// A sum published to the first blank, so its causes can be asked for.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "mill.totalled")]
+#[worth(name = "mill.totalled")]
 #[repr(u8)]
 pub enum Totalled {
     /// The areas of these, each asked for on its own.
@@ -81,17 +82,17 @@ impl WorthQuestion for Totalled {
     }
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "mill.total", evaluation = fresh, question = Totalled, output = i64, reads(Blank::SIDE), uses(Area, Passes), publishes = Blank::TOTAL)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.total", question = Totalled, output = i64, reads(Blank::SIDE), uses(Area, Passes), publishes = Blank::TOTAL)]
 pub struct Total;
 
-#[derive(WorthProducer)]
-#[worth(producer = "mill.total", evaluation = fresh, question = Totalled, output = i64, reads(Blank::SIDE), uses(RevisedArea), publishes = Blank::TOTAL)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.total", question = Totalled, output = i64, reads(Blank::SIDE), uses(RevisedArea), publishes = Blank::TOTAL)]
 pub struct RevisedTotal;
 
 /// The total of some areas, `declined` once it was worked out.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "mill.appraising")]
+#[worth(name = "mill.appraising")]
 pub struct Appraising {
     blanks: Vec<Id>,
     declined: bool,
@@ -104,12 +105,12 @@ impl WorthQuestion for Appraising {
 }
 
 /// A total that may be declined.
-#[derive(WorthProducer)]
-#[worth(producer = "mill.appraise", evaluation = fresh, question = Appraising, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Area), publishes = Blank::TOTAL)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.appraise", question = Appraising, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Area), publishes = Blank::TOTAL)]
 pub struct Appraise;
 
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "mill.passing")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "mill.passing")]
 #[repr(u8)]
 pub enum Passing {
     /// This total as it is.
@@ -117,16 +118,15 @@ pub enum Passing {
     /// Declines, once it knows the area of this one.
     Declining(Id) = 2,
 }
-impl WorthQuestion for Passing {}
 
 /// Answers what others publish, and publishes nothing.
-#[derive(WorthProducer)]
-#[worth(producer = "mill.pass", evaluation = fresh, question = Passing, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Total, Area))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.pass", question = Passing, output = i64, refusal = TurnedDown, reads(Blank::SIDE), uses(Total, Area))]
 pub struct Passes;
 
 /// What nobody publishes.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "mill.plain")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "mill.plain")]
 #[repr(u8)]
 pub enum Plainly {
     /// The area of a blank. The number tells apart questions of one blank.
@@ -136,15 +136,14 @@ pub enum Plainly {
     /// How many blanks have this side.
     Sided(i64) = 3,
 }
-impl WorthQuestion for Plainly {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "mill.plain", evaluation = fresh, question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.plain", question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
 pub struct Plain;
 
 /// The same from a producer that asks another.
-#[derive(WorthProducer)]
-#[worth(producer = "mill.apart", evaluation = fresh, question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mill.apart", question = Plainly, output = i64, reads(Blank::SIDE), uses(Plain))]
 pub struct Apart;
 
 pub struct Reviewed;
@@ -166,7 +165,7 @@ impl WorthBranchPolicy for Reviewed {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Reviewed, forbid_direct_writes)]
+#[worth(name = "main", policy = Reviewed, forbid_direct_writes)]
 pub struct ReviewedMain;
 
 /// A program of the mill, with the recipes it declares.
@@ -182,7 +181,7 @@ macro_rules! mill {
             pub struct $program;
             name: "mill.floor", version: $version,
             entities: [Blank, Chip], actions: [Cut], queries: [Sided],
-            producers: [Area, Total, Appraise, Passes, Plain, Apart],
+            recipes: [Area, Total, Appraise, Passes, Plain, Apart],
             $(branches: [$branch], policies: [$policy],)?
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
@@ -242,7 +241,7 @@ worth_program! {
     pub struct RevisedMill;
     name: "mill.floor", version: 1,
     entities: [Blank, Chip], actions: [Cut], queries: [Sided],
-    producers: [RevisedArea, RevisedTotal],
+    recipes: [RevisedArea, RevisedTotal],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

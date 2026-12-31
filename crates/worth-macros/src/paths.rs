@@ -12,7 +12,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if !named_fields(&input, "path producer")?.is_empty() {
         return Err(Error::new(ident.span(), "a path producer is a unit struct"));
     }
-    let name = attrs.name("paths", "assembly.place")?;
+    let name = attrs.name("assembly.place")?;
     let version = attrs.version()?;
     let mut required = |key| attrs.required(key, "a path producer");
     let root = required("root")?.path()?.clone();
@@ -35,16 +35,16 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     }
     let grants = access.emit(ident)?;
     attrs.finish(
-        "paths, version, root, start, steps, inward, row, refusal, max_depth, reads(..), probes(..), labels(..), linked(..)",
+        "name, version, root, start, steps, inward, row, refusal, max_depth, reads(..), probes(..), labels(..), linked(..)",
     )?;
     Ok(quote! {
         #grants
-        impl ::worth_query_decl::WitnessedProducer for #ident {
+        impl ::worth_query_decl::lowering::WitnessedProducer for #ident {
             const NAME: &'static str = #name;
             type Refusal = #refusal;
         }
         impl ::worth_query_decl::WorthPathProducer for #ident {
-            const PATHS: ::worth_query_decl::PathDecl = ::worth_query_decl::PathDecl::new::<Self,#inward,_>(#start,#depth)
+            const PATHS: ::worth_query_decl::lowering::PathDecl = ::worth_query_decl::lowering::PathDecl::new::<Self,#inward,_>(#start,#depth)
                 .with_version(#version).reads(&[#(#reads.id()),*])
                 .probes(&[#(<#probes as ::worth_query_decl::WorthIndex>::INDEX),*]).labels(&[#(#labels.id()),*]).linked(&[#(#linked),*]);
             type Root = #root;

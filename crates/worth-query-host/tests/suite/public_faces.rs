@@ -3,15 +3,15 @@
 //! what the home does not install.
 
 use worth_query_decl::{
-    worth_program, Behind, BranchAuthorization, FaceOf, RebacPolicy, Value, WorthRecord,
-    WorthSchema,
+    lowering::Behind, lowering::FaceOf, worth_program, BranchAuthorization, RebacPolicy, Value,
+    WorthEntity, WorthRecord,
 };
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
 
 use super::fixture::config;
 
-#[derive(WorthSchema)]
-#[worth(entity = "store.notice")]
+#[derive(WorthEntity)]
+#[worth(name = "store.notice")]
 pub struct Notice {
     pub count: i64,
 }
@@ -19,7 +19,7 @@ pub struct Notice {
 macro_rules! records {
     ($($record:ident as $name:literal;)*) => {$(
         #[derive(WorthRecord)]
-        #[worth(record = $name, key(slot))]
+        #[worth(name = $name, key(slot))]
         pub(crate) struct $record {
             pub(crate) slot: u64,
             pub(crate) value: u64,

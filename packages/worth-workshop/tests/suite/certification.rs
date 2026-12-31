@@ -15,7 +15,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef,
-    RebacPolicy, Rights, WorthAction, WorthProducer, WorthQuery, WorthSchema,
+    RebacPolicy, Rights, WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia,
@@ -27,26 +27,26 @@ use worth_workshop::{
 
 use super::certification_world::{Behaviour, Certified};
 
-#[derive(WorthSchema)]
-#[worth(entity = "relay.parcel")]
+#[derive(WorthEntity)]
+#[worth(name = "relay.parcel")]
 pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
 /// Every parcel the reader may see.
 #[derive(WorthQuery)]
-#[worth(query = "relay.parcels", from = Parcel, ability = Read, order_by(label))]
+#[worth(name = "relay.parcels", from = Parcel, ability = Read, order_by(label))]
 pub struct Parcels;
 
 /// An order the relay hands on.
-#[derive(WorthSchema)]
-#[worth(entity = "relay.handoff")]
+#[derive(WorthEntity)]
+#[worth(name = "relay.handoff")]
 pub struct Handoff {
     pub number: u64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "relay.handing", question = EntityRef<Handoff>, evaluation = fresh, reads(Handoff::NUMBER),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "relay.handing", question = EntityRef<Handoff>, reads(Handoff::NUMBER),
         memo(Handoff::NUMBER), output = PoRef)]
 pub struct Handing;
 
@@ -64,8 +64,8 @@ impl Handing {
 }
 
 /// The sync of one handoff, answered by the plugin under certification.
-#[derive(WorthSchema)]
-#[worth(entity = "relay.synced", answers = Handing)]
+#[derive(WorthEntity)]
+#[worth(name = "relay.synced", answers = Handing)]
 pub struct Synced {
     pub handoff: EntityRef<Handoff>,
     #[worth(evidence)]
@@ -75,11 +75,11 @@ pub struct Synced {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "relay.syncs", from = Synced, ability = Read, order_by(handoff))]
+#[worth(name = "relay.syncs", from = Synced, ability = Read, order_by(handoff))]
 pub struct Syncs;
 
 #[derive(WorthAction)]
-#[worth(action = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
+#[worth(name = "relay.ship", writes(Handoff, Synced, JobRun), effect = external)]
 pub struct Ship {}
 
 worth_program! {
@@ -90,7 +90,7 @@ worth_program! {
     records: [JobRun, PluginRecord],
     queries: [Parcels, Syncs],
     actions: [Ship, Receive],
-    producers: [Handing],
+    recipes: [Handing],
     effects: [JobDispatch<ReviewedSync>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -178,7 +178,7 @@ fn a_zombie_sync_plugin_fails_the_zombie_check_alone() -> Result<(), Unchecked> 
 }
 
 #[derive(WorthAction)]
-#[worth(action = "relay.receive", basis = reviewed, writes(Parcel))]
+#[worth(name = "relay.receive", basis = reviewed, writes(Parcel))]
 pub struct Receive {}
 
 pub struct ReviewedSync;

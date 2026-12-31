@@ -1,8 +1,8 @@
 use super::*;
 
 // All persisted coordinates match. Only the variant differs.
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Draft))]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Draft))]
 pub struct Changed {
     pub state: ItemState,
     pub revision: u32,

@@ -7,8 +7,8 @@ use worth_query_host::{Draft, PinnedSnapshot, SnapshotRead};
 
 mod every_case;
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.bay", disclosed_with = Warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.bay", disclosed_with = Warehouse)]
 pub struct Bay {
     pub warehouse: EntityRef<Warehouse>,
     pub height: u64,
@@ -16,51 +16,51 @@ pub struct Bay {
     pub crates: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.stands", from = Bay, to = Crate)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.stands", from = Bay, to = Crate)]
 pub struct Stands;
 
 /// Unlike a tag, it forbids its parcel to leave.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.pins_parcel", from = Warehouse, to = Parcel)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.pins_parcel", from = Warehouse, to = Parcel)]
 pub struct PinsParcel;
 
 /// Forbids the parcel below to leave from under this one.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.rests_on", from = Parcel, to = Parcel)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.rests_on", from = Parcel, to = Parcel)]
 pub struct RestsOn;
 
 /// A bond is a row of its own, which no producer may erase.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.bonded", from = Parcel, to = Parcel, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.bonded", from = Parcel, to = Parcel, identifiable)]
 pub struct Bonded {
     pub strength: u64,
 }
 
 /// A bond whose parcels may leave it.
-#[derive(WorthSchema)]
-#[worth(relation = "storage.paired", from = Parcel, to = Parcel, on_delete = detach, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.paired", from = Parcel, to = Parcel, on_delete = detach, identifiable)]
 pub struct Paired {
     pub strength: u64,
 }
 
 /// A bay holds its crate a wave after it asks for one.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.lift", subject = Bay, output = u64, emits(Crate, Stands), reads(Bay::CRATES))]
+#[worth(name = "storage.lift", subject = Bay, output = u64, emits(Crate, Stands), reads(Bay::CRATES))]
 pub struct Lift;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.shelve", subject = Bay, output = u64, emits(Parcel), reads(Bay::{HEIGHT, PARCELS}, Crate::KEY), outgoing(Stands))]
+#[worth(name = "storage.shelve", subject = Bay, output = u64, emits(Parcel), reads(Bay::{HEIGHT, PARCELS}, Crate::KEY), outgoing(Stands))]
 pub struct Shelve;
 
 /// [`Shelve`], one height after another.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.climb", subject = Bay, output = u64, emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, reads(Bay::{HEIGHT, PARCELS}))]
+#[worth(name = "storage.climb", subject = Bay, output = u64, emits(Parcel), rank = Bay::HEIGHT, owner = Bay::WAREHOUSE, reads(Bay::{HEIGHT, PARCELS}))]
 pub struct Climb;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "storage.stock",
+    name = "storage.stock",
     writes(Warehouse, Bay, TagsParcel, PinsParcel, RestsOn, Bonded, Paired)
 )]
 pub struct Stock {}

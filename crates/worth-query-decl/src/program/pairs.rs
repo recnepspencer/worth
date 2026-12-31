@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 
 use super::assemble::Catalog;
 use crate::{
-    Error, FieldDecl, FieldId, FieldPolicy, IndexDecl, IndexKind, PairDecl, RowScope, SettledDecl,
-    SettledKey,
+    decl::IndexDecl, decl::IndexKind, decl::RowScope, program::PairDecl, program::SettledDecl,
+    program::SettledKey, row::FieldDecl, row::FieldId, Error, FieldPolicy,
 };
 
 pub(super) fn check(catalog: &Catalog<'_>) -> Result<(), Error> {

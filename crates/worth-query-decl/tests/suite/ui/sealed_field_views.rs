@@ -1,9 +1,9 @@
-use worth_query_decl::{BoundedString, SecretEnvelope, SecretField, WorthSchema};
+use worth_query_decl::{BoundedString, lowering::SecretEnvelope, SecretField, WorthEntity};
 
 // A secret is sealed already: marking it sensitive would view it as
 // `Disclosed<T>` and lose its seal.
-#[derive(WorthSchema)]
-#[worth(entity = "acme.vault")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.vault")]
 pub struct Vault {
     #[worth(sensitive)]
     pub pin: SecretField<BoundedString<16>>,
@@ -11,8 +11,8 @@ pub struct Vault {
 
 // An entity's secret field is read as `SecretField<T>`, so its view can
 // say what the plaintext is; the write-side envelope has no view.
-#[derive(WorthSchema)]
-#[worth(entity = "acme.safe")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.safe")]
 pub struct Safe {
     pub pin: SecretEnvelope,
 }

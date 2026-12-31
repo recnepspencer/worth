@@ -4,8 +4,8 @@ use worth_query_host::SnapshotRead;
 mod earlier;
 mod standing;
 
-#[derive(WorthSchema)]
-#[worth(entity="formula.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="formula.piece",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Piece {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -13,10 +13,10 @@ pub struct Piece {
     pub end: i64,
 }
 #[derive(WorthManagedIndex)]
-#[worth(index="formula.windows",on=Piece,ordered(end))]
+#[worth(name="formula.windows",on=Piece,ordered(end))]
 pub struct Ends;
 #[derive(WorthProducer)]
-#[worth(producer="formula.place", subject = Booking, output=u64, emits(Piece), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::START))]
+#[worth(name="formula.place", subject = Booking, output=u64, emits(Piece), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::START))]
 pub struct Place;
 worth_program! {
     pub struct Layout;

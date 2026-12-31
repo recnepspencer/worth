@@ -3,8 +3,8 @@
 use super::{Confined, Error};
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, NameField, Naming, SplitsWith, WorthEntity,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRow,
+    lowering::NameField, lowering::SplitsWith, Declares, Entity, EntityRef, FieldRef, Naming,
+    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRow,
 };
 use worth_relational::RecordedRead;
 use worth_relational::{EntityName, NameSelection, ResolvedName};

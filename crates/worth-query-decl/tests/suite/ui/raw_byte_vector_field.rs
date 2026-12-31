@@ -1,13 +1,13 @@
-use worth_query_decl::{WorthAction, WorthSchema};
+use worth_query_decl::{WorthAction, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.reading")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.reading")]
 pub struct Reading {
     pub sensor: u32,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "acme.upload", writes(Reading))]
+#[worth(name = "acme.upload", writes(Reading))]
 pub struct Upload {
     pub payload: Vec<u8>,
 }

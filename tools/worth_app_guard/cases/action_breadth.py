@@ -2,7 +2,7 @@ from worth_app_guard.cases import Case
 
 
 def action(writes, count):
-    return Case(writes, {"src/lib.rs": f'#[derive(WorthAction)] #[worth(action = "shop.act", writes({writes}))] struct Act {{}}'},
+    return Case(writes, {"src/lib.rs": f'#[derive(WorthAction)] #[worth(name = "shop.act", writes({writes}))] struct Act {{}}'},
                 advisories=count)
 
 

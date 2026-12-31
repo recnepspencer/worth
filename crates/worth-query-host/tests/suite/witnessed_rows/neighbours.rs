@@ -1,6 +1,7 @@
 //! Placed members of one assembly that stand close settle a row, joined on
 //! rows that are settled themselves. A member with no pose can be in no
 //! pair, so each page tells of it beside its hits.
+use worth_query_decl::lowering::WitnessedProducer;
 mod preview;
 mod selection;
 use std::collections::BTreeSet;
@@ -20,24 +21,24 @@ use super::{APART, DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
 
 /// Someone waiting on everything placed under one root.
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.review")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.review")]
 pub struct Review {
     #[worth(weak_ref = "reviewed assembly")]
     pub root: EntityRef<Root>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.reviews", on = Review, ordered(root))]
+#[worth(name = "assembly.reviews", on = Review, ordered(root))]
 pub struct Reviews;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.placed", on = PlacedPath, ordered(root))]
+#[worth(name = "assembly.placed", on = PlacedPath, ordered(root))]
 pub struct Placed;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.neighbour",
+    name = "assembly.neighbour",
     key(left, right),
     witnessed_by(left, right)
 )]
@@ -49,14 +50,14 @@ pub struct Neighbour {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.find_neighbours", left = ProjectedAreas, right = ProjectedAreas,
+    name = "assembly.find_neighbours", left = ProjectedAreas, right = ProjectedAreas,
     row = Neighbour, pad = 1.0, reads(PlacedPath::POSE)
 )]
 pub struct FindNeighbours;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.reviewed",
+    name = "assembly.reviewed",
     key(path, review),
     witnessed_by(path, review)
 )]
@@ -68,14 +69,14 @@ pub struct Reviewed {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.review_paths", left = Placed, right = Reviews, row = Reviewed,
+    name = "assembly.review_paths", left = Placed, right = Reviews, row = Reviewed,
     reads(PlacedPath::POSE)
 )]
 pub struct ReviewPaths;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "assembly.assemble",
+    name = "assembly.assemble",
     writes(Container, Root, Step, Inner, Review)
 )]
 pub struct Assemble {}

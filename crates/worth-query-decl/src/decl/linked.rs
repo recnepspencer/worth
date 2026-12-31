@@ -2,7 +2,8 @@
 //! subject reaches along declared single links.
 
 use crate::{
-    ClassChild, EntityDecl, FieldId, FieldRef, FieldType, ProducerDecl, RelationDecl, WorthRelation,
+    decl::ClassChild, decl::EntityDecl, decl::ProducerDecl, decl::RelationDecl, row::FieldId,
+    FieldRef, FieldType, WorthRelation,
 };
 
 /// One declared cross-class input: a public projection of the row the
@@ -103,10 +104,4 @@ impl ProducerDecl {
             field: field.id(),
         }
     }
-}
-
-/// A named public projection reusable across producer declarations.
-// v2-guard: law-trait
-pub trait WorthLink: 'static {
-    const LINK: LinkedInput;
 }

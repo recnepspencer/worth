@@ -3,44 +3,44 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "ordered.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "ordered.customer")]
 pub struct Customer {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ordered.order", disclosed_with = Customer)]
+#[derive(WorthEntity)]
+#[worth(name = "ordered.order", disclosed_with = Customer)]
 pub struct Order {
     pub customer: EntityRef<Customer>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="ordered.line", disclosed_with=Customer, via=customer, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="ordered.line", disclosed_with=Customer, via=customer, local_key=Ordinal)]
 pub struct Line {
     pub number: u64,
     pub code: u64,
     pub price: u64,
     pub customer: worth_query_decl::EntityRef<Customer>,
 }
-#[derive(WorthSchema)]
-#[worth(entity="ordered.charge", disclosed_with=Customer, via=customer, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="ordered.charge", disclosed_with=Customer, via=customer, local_key=Ordinal)]
 pub struct Charge {
     pub total: u64,
     pub customer: worth_query_decl::EntityRef<Customer>,
 }
 #[derive(WorthProducer)]
-#[worth(producer="ordered.bill", subject = Line, output=u64, emits(Charge), rank=Order::POSITION, owner=Order::CUSTOMER, reads(Line::PRICE))]
+#[worth(name="ordered.bill", subject = Line, output=u64, emits(Charge), rank=Order::POSITION, owner=Order::CUSTOMER, reads(Line::PRICE))]
 pub struct Bill;
 #[derive(WorthProducer)]
-#[worth(producer="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
+#[worth(name="ordered.tax", subject = Charge, rank=Order::POSITION,owner=Order::CUSTOMER,output=u64, reads(Charge::TOTAL))]
 pub struct Tax;
 #[derive(WorthQuery)]
-#[worth(query="ordered.charges",from=Charge,public,order_by(total))]
+#[worth(name="ordered.charges",from=Charge,public,order_by(total))]
 pub struct Charges;
 #[derive(WorthProducer)]
-#[worth(producer = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
+#[worth(name = "ordered.itemize", subject = Order, output = u64, emits(Line), rank = Order::POSITION, owner = Order::CUSTOMER)]
 pub struct Ranked;
 
 worth_program! {
@@ -54,7 +54,7 @@ worth_program! {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ordered.place", writes(Customer, Order))]
+#[worth(name = "ordered.place", writes(Customer, Order))]
 pub struct Place {}
 
 #[test]

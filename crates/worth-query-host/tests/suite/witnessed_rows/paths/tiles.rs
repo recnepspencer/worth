@@ -9,26 +9,22 @@ use worth_query_decl::{Ability, EntityId};
 use worth_query_host::{GrantTarget, Session};
 
 /// One tile of a root.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "assembly.tile")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "assembly.tile")]
 pub struct Tile {
     root: EntityRef<Root>,
     at: i64,
 }
 
-impl WorthQuestion for Tile {}
-
 /// The paths of a root that were not resolved, with those of so many roots
 /// that are not there. The tag tells equal questions apart.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "assembly.unresolved")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "assembly.unresolved")]
 pub struct Unresolved {
     root: EntityRef<Root>,
     absent: u32,
     tag: u8,
 }
-
-impl WorthQuestion for Unresolved {}
 
 impl Unresolved {
     pub(super) fn of(root: EntityRef<Root>) -> Self {
@@ -40,12 +36,12 @@ impl Unresolved {
     }
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.missing", evaluation = fresh, question = Unresolved, output = u64, reads(PlacedPath::ROOT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.missing", question = Unresolved, output = u64, reads(PlacedPath::ROOT))]
 pub struct Missing;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.hidden_lines", evaluation = fresh, question = Tile, output = Option<bool>, reads(PlacedPath::ROOT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.hidden_lines", question = Tile, output = Option<bool>, reads(PlacedPath::ROOT))]
 pub struct HiddenLines;
 
 /// The tiles drawn, in order.

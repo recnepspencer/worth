@@ -11,7 +11,9 @@ use super::lookups::Lookups;
 use std::collections::BTreeMap;
 
 use worth_id::TableId;
-use worth_query_decl::{EntityDecl, LinkChange, ProgramDecl, RuleCheck, StoredRow, Watch};
+use worth_query_decl::{
+    lowering::RuleCheck, lowering::StoredRow, EntityDecl, LinkChange, ProgramDecl, Watch,
+};
 use worth_relational::{
     ChangeInputs, ChangedRow, InvariantChanges, InvariantDecl, InvariantRefusal, InvariantScope,
     OwnerEdge, ScopedRow,
@@ -38,13 +40,13 @@ pub(super) fn lower_rule(
         "an invariant is declared over a branch entity's rows",
     ))?;
     match decl.input() {
-        worth_query_decl::RuleInput::Rows { .. }
-        | worth_query_decl::RuleInput::BoundRows { .. } => {}
-        worth_query_decl::RuleInput::Changes { watch, reads, .. }
-        | worth_query_decl::RuleInput::BoundChanges { watch, reads } => {
+        worth_query_decl::lowering::RuleInput::Rows { .. }
+        | worth_query_decl::lowering::RuleInput::BoundRows { .. } => {}
+        worth_query_decl::lowering::RuleInput::Changes { watch, reads, .. }
+        | worth_query_decl::lowering::RuleInput::BoundChanges { watch, reads } => {
             return lower_changes(rule, program, layouts, watch, reads);
         }
-        worth_query_decl::RuleInput::Nonnegative { index, owner } => {
+        worth_query_decl::lowering::RuleInput::Nonnegative { index, owner } => {
             let Some(super::LoweredIndex {
                 table,
                 plan:
@@ -163,7 +165,8 @@ fn lower_changes(
         layouts
             .get(&entity.table())
             .filter(|_| {
-                declared == entity && declared.scope() == worth_query_decl::RowScope::Branch
+                declared == entity
+                    && declared.scope() == worth_query_decl::lowering::RowScope::Branch
             })
             .ok_or(Error::unsupported(
                 name,

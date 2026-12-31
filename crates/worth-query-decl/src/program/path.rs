@@ -1,8 +1,8 @@
 //! The declaration of a producer that follows containment from a root.
 
 use crate::{
-    EntityRef, FieldId, FieldRef, IndexDecl, LinkedInput, RelationDecl, SettledDecl, WorthEntity,
-    WorthIndex, WorthRelation, WorthSettledRow,
+    decl::IndexDecl, decl::LinkedInput, decl::RelationDecl, program::SettledDecl, row::FieldId,
+    EntityRef, FieldRef, WorthEntity, WorthIndex, WorthRelation, WorthSettledRow,
 };
 
 /// The root field starts the walk. The index finds members and the relation

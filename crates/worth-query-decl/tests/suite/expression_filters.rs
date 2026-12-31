@@ -10,8 +10,8 @@ use worth_authz::{
 use worth_expr::ExpressionProfile;
 use worth_id::{BranchId, EntityId, HomeId, ScopeKey, TableId};
 use worth_query_decl::{
-    FieldPolicy, ProgramDecl, ProgramParts, QueryDecl, RebacPolicy, Rights, Timestamp, Value,
-    ValueKind, WorthEntity, WorthSchema,
+    lowering::ProgramParts, lowering::QueryDecl, FieldPolicy, ProgramDecl, RebacPolicy, Rights,
+    Timestamp, Value, ValueKind, WorthEntity,
 };
 use worth_value::{seal_secret, KmsScope, LocalKmsProvider, SecretBinding, SecretInput};
 
@@ -100,8 +100,8 @@ fn sealed(plaintext: i64) -> worth_value::SecretEnvelope {
     seal_secret(&provider, binding, &input).expect("sealed")
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "filter.pay")]
+#[derive(WorthEntity)]
+#[worth(name = "filter.pay")]
 struct Pay {
     amount: i64,
     note: i64,
@@ -230,8 +230,8 @@ fn an_operand_bound_to_a_kind_expressions_cannot_read_refuses_at_evaluation() {
 
 #[test]
 fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "filter.invoice")]
+    #[derive(WorthEntity)]
+    #[worth(name = "filter.invoice")]
     struct Invoice {
         amount: i64,
     }
@@ -262,4 +262,34 @@ fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
     const ENGINEERING: &[QueryDecl] = &[QUERY.filter_profile(&BATCH)];
     assert_eq!(run(ENGINEERING, 48), Ok(true));
     assert_eq!(run(ENGINEERING, 1), Ok(false));
+
+    #[derive(worth_query_decl::WorthQuery)]
+    #[worth(
+        name = "filter.large",
+        from = Invoice,
+        public,
+        filter = "[1,2,3,4,5,6,7,8,9,10,11,12].all(a, [1,2,3,4,5,6,7,8,9,10,11,12].all(b, [1,2,3,4,5,6,7,8,9,10,11,12].all(c, [1,2,3,4,5,6,7,8,9,10,11,12].all(d, amount >= a+b+c+d))))",
+        filter_profile = BATCH
+    )]
+    struct DerivedEngineering {}
+
+    #[derive(worth_query_decl::WorthQuery)]
+    #[worth(
+        name = "filter.large",
+        from = Invoice,
+        public,
+        filter = "[1,2,3,4,5,6,7,8,9,10,11,12].all(a, [1,2,3,4,5,6,7,8,9,10,11,12].all(b, [1,2,3,4,5,6,7,8,9,10,11,12].all(c, [1,2,3,4,5,6,7,8,9,10,11,12].all(d, amount >= a+b+c+d))))"
+    )]
+    struct DerivedInteractive {}
+
+    const DERIVED_INTERACTIVE: &[QueryDecl] =
+        &[<DerivedInteractive as worth_query_decl::WorthQuery>::QUERY];
+    const DERIVED_ENGINEERING: &[QueryDecl] =
+        &[<DerivedEngineering as worth_query_decl::WorthQuery>::QUERY];
+    assert!(matches!(
+        run(DERIVED_INTERACTIVE, 48),
+        Err(Error::Expression(_))
+    ));
+    assert_eq!(run(DERIVED_ENGINEERING, 48), Ok(true));
+    assert_eq!(run(DERIVED_ENGINEERING, 1), Ok(false));
 }

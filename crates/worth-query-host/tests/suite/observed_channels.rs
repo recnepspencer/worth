@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
-    WorthAction, WorthObservedChannel, WorthSchema,
+    WorthAction, WorthEntity, WorthObservedChannel,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
@@ -20,7 +20,7 @@ use super::fixture::{clock, entrant, principal, text, HOME, OWNER};
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(
-    observed = "cell.health",
+    name = "cell.health",
     max_entries = 2,
     max_bytes = 64,
     stale_after_micros = 15_000_000
@@ -39,21 +39,21 @@ fn health(free_millis: u32) -> Health {
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(
-    observed = "cell.label",
+    name = "cell.label",
     max_entries = 1,
     max_bytes = 16,
     stale_after_micros = 10
 )]
 struct Label(BoundedString<32>);
 
-#[derive(WorthSchema)]
-#[worth(entity = "cell.worker", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "cell.worker", principal)]
 struct Worker {
     allocated: u32,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "cell.assign", writes(Worker))]
+#[worth(name = "cell.assign", writes(Worker))]
 struct Assign {}
 
 worth_program! {

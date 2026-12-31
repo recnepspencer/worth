@@ -12,8 +12,8 @@ use cad_graph_court::allocations_during;
 use index_stats::page_index_stats;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthManagedIndex,
-    WorthProducer, WorthQuery, WorthSchema,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthManagedIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
@@ -24,22 +24,22 @@ const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
 const ROOTS: usize = 25;
 const PARTS_PER_ROOT: usize = 120;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "comp.plugin")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "comp.plugin")]
 pub struct Plugin {
     pub name: BoundedString<64>,
     pub version: BoundedString<32>,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "comp.root")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "comp.root")]
 pub struct AssemblyRoot {
     pub slug: BoundedString<64>,
     pub revision: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "comp.part", disclosed_with = AssemblyRoot)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "comp.part", disclosed_with = AssemblyRoot)]
 pub struct CompositePart {
     pub root: EntityRef<AssemblyRoot>,
     pub name: BoundedString<64>,
@@ -47,35 +47,35 @@ pub struct CompositePart {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "comp.metrics")]
+#[worth(name = "comp.metrics")]
 pub struct PartMetrics {
     pub checksum: u64,
     pub summary: BoundedString<128>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "comp.mates", from = CompositePart, to = CompositePart)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "comp.mates", from = CompositePart, to = CompositePart)]
 pub struct Mates;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "comp.plugins_by_name", on = Plugin, ordered(name))]
+#[worth(name = "comp.plugins_by_name", on = Plugin, ordered(name))]
 pub struct PluginsByName;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "comp.parts_by_name", on = CompositePart, ordered(name))]
+#[worth(name = "comp.parts_by_name", on = CompositePart, ordered(name))]
 pub struct PartsByName;
 
 #[derive(WorthQuery)]
-#[worth(query = "comp.list_plugins", from = Plugin, public, order_by(name))]
+#[worth(name = "comp.list_plugins", from = Plugin, public, order_by(name))]
 pub struct ListPlugins;
 
 #[derive(WorthProducer)]
-#[worth(producer = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
+#[worth(name = "comp.part_metrics", subject = CompositePart, output = PartMetrics, reads(CompositePart::{GEOM, NAME}, AssemblyRoot::SLUG))]
 pub struct PartMetricsProducer;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "comp.place",
+    name = "comp.place",
     writes(Plugin, AssemblyRoot, CompositePart, Mates)
 )]
 pub struct Place {}

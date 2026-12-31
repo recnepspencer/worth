@@ -4,8 +4,8 @@
 //! names, before it touches the media.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, RebacPolicy, RuleBinding, RuleDecl, Scope,
-    Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule, WorthSchema,
+    lowering::RuleBinding, worth_program, BranchAuthorization, ChangedKey, RebacPolicy, RuleDecl,
+    Scope, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthRule,
 };
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{Error, Home, RamDisk, RamMedia};
@@ -155,8 +155,8 @@ fn a_closure_made_for_a_same_named_twin_never_decides_the_rule() {
 
 /// `lot.item` with its kind and weight in each other's slots: the same
 /// name, owner, key, table and slot types, laid out otherwise.
-#[derive(WorthSchema)]
-#[worth(entity = "lot.item", owned_by = Lot, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "lot.item", owned_by = Lot, key = slot)]
 pub struct SwappedItem {
     pub slot: u16,
     pub weight: i64,

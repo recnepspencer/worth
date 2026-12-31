@@ -6,13 +6,13 @@ use std::collections::BTreeSet;
 use worth_query_decl::{BoundedVec, WorthGroup, WorthKey};
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "route.book")]
+#[derive(WorthEntity)]
+#[worth(name = "route.book")]
 pub struct Book {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="route.generator",disclosed_with=Book)]
+#[derive(WorthEntity)]
+#[worth(name="route.generator",disclosed_with=Book)]
 pub struct Generator {
     pub book: EntityRef<Book>,
     pub path: u64,
@@ -21,28 +21,28 @@ pub struct Generator {
     pub substitute: Option<EntityRef<Generator>>,
 }
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "route.hop", version = 1)]
+#[worth(name = "route.hop", version = 1)]
 pub struct Hop(EntityRef<Generator>, u32);
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "route.chain", version = 1)]
+#[worth(name = "route.chain", version = 1)]
 pub struct Chain(Hop, BoundedVec<Hop, 2>, Option<Hop>);
-#[derive(WorthSchema)]
-#[worth(entity="route.item",disclosed_with=Book,via=book,emitted_key=Chain)]
+#[derive(WorthEntity)]
+#[worth(name="route.item",disclosed_with=Book,via=book,emitted_key=Chain)]
 pub struct Item {
     pub book: EntityRef<Book>,
     pub number: u64,
 }
 #[derive(WorthGroup)]
-#[worth(group="route.path",groups(Generator by (Generator::PATH)))]
+#[worth(name="route.path",groups(Generator by (Generator::PATH)))]
 pub struct Path;
 #[derive(WorthProducer)]
-#[worth(producer="route.build",subject=Path,output=u64,emits(Item),reads(Generator::{SLOT,SUBSTITUTE}))]
+#[worth(name="route.build",subject=Path,output=u64,emits(Item),reads(Generator::{SLOT,SUBSTITUTE}))]
 pub struct Build;
 #[derive(WorthAction)]
-#[worth(action = "route.edit", writes(Book, Generator))]
+#[worth(name = "route.edit", writes(Book, Generator))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="route.items",from=Item,public,order_by(number))]
+#[worth(name="route.items",from=Item,public,order_by(number))]
 pub struct Items;
 worth_program! {
     pub struct Routes;

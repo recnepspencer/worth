@@ -5,22 +5,22 @@ use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox, Value,
-    WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery, WorthSchema,
+    WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Error, ExecutionRequestPolicy, Home, ProducerDefect, RamDisk, RamMedia, Run, Session,
     SnapshotRead, Stop, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "timetable.track", unique(calendar, support))]
+#[derive(WorthEntity)]
+#[worth(name = "timetable.track", unique(calendar, support))]
 pub struct Track {
     pub calendar: u64,
     pub support: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.booking",disclosed_with=Track)]
+#[derive(WorthEntity)]
+#[worth(name="timetable.booking",disclosed_with=Track)]
 pub struct Booking {
     pub track: EntityRef<Track>,
     pub position: u64,
@@ -30,8 +30,8 @@ pub struct Booking {
     pub marker: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.span",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="timetable.span",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Span {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -40,24 +40,24 @@ pub struct Span {
     pub area: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="timetable.marker",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="timetable.marker",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Marker {
     pub track: EntityRef<Track>,
     pub time: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="timetable.windows",on=Span,interval(start,end))]
+#[worth(name="timetable.windows",on=Span,interval(start,end))]
 pub struct Windows;
 #[derive(WorthManagedIndex)]
-#[worth(index="timetable.starts",on=Span,ordered(start,label))]
+#[worth(name="timetable.starts",on=Span,ordered(start,label))]
 pub struct Starts;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="timetable.areas",on=Span,spatial(area))]
+#[worth(name="timetable.areas",on=Span,spatial(area))]
 pub struct Areas;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
+#[worth(name="timetable.assign", subject = Booking, output=u64, emits(Span,Marker), rank=Booking::POSITION, owner=Booking::TRACK, uses(Early), reads(Booking::{AREA, END, MARKER, POSITION, START}, Span::LABEL))]
 pub struct Assign;
 #[derive(worth_query_decl::WorthReads)]
 #[worth(probes(Starts, Windows))]
@@ -65,22 +65,22 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
+#[worth(includes(Attempt), name="timetable.early", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Early;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, MARKER, TRACK}, Span::LABEL), probes(Areas))]
+#[worth(name="timetable.check", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, MARKER, TRACK}, Span::LABEL), probes(Areas))]
 pub struct Check;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.resolve", subject = Marker, output=Vec<u64>, reads(Marker::{TIME, TRACK}, Span::LABEL), probes(Starts, Windows))]
+#[worth(name="timetable.resolve", subject = Marker, output=Vec<u64>, reads(Marker::{TIME, TRACK}, Span::LABEL), probes(Starts, Windows))]
 pub struct Resolve;
 #[derive(WorthProducer)]
-#[worth(producer="timetable.total", subject = Marker, output=u64, uses(Resolve), reads(Marker::{TIME, TRACK}))]
+#[worth(name="timetable.total", subject = Marker, output=u64, uses(Resolve), reads(Marker::{TIME, TRACK}))]
 pub struct Total;
 #[derive(WorthAction)]
-#[worth(action = "timetable.edit", writes(Booking, Track))]
+#[worth(name = "timetable.edit", writes(Booking, Track))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="timetable.markers",from=Marker,public,order_by(time))]
+#[worth(name="timetable.markers",from=Marker,public,order_by(time))]
 pub struct Markers;
 worth_program! {
     pub struct Timetable;

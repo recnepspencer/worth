@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, Answer, BranchAuthorization, EntityRef, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthProducer, WorthSchema,
+    Timestamp, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, CancellationSource, CursorKey, ExecutionBudget, ExecutionRequestPolicy, Grant,
@@ -16,8 +16,8 @@ use worth_query_host::{
 };
 use worth_value::{Clock, SystemClock};
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.part")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.part")]
 pub struct Part {
     pub number: u64,
     pub width: u64,
@@ -26,22 +26,22 @@ pub struct Part {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.mesh", subject = Part, output = Vec<u8>,
+#[worth(name = "assembly.mesh", subject = Part, output = Vec<u8>,
     reads(Part::NUMBER, Part::WIDTH, Part::HEIGHT, Part::DEPTH))]
 pub struct Mesh;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.size", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.size", question = EntityRef<Part>, output = u64, reads(Part::WIDTH))]
 pub struct Size;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.add", writes(Part))]
+#[worth(name = "assembly.add", writes(Part))]
 pub struct Add {}
 
 worth_program! {
     pub struct Assembly;
     name: "assembly.program",
-    entities: [Part], actions: [Add], producers: [Mesh, Size],
+    entities: [Part], actions: [Add], producers: [Mesh], recipes: [Size],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

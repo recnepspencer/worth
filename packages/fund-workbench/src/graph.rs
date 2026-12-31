@@ -11,12 +11,12 @@ use worth_query_host::{
     JobStanding, LiveDisplay, Run, Session, WorkspaceGesture,
 };
 
-#[derive(WorthSchema)]
-#[worth(relation = "fund.owns", from = Desk, to = Desk, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fund.owns", from = Desk, to = Desk, acyclic)]
 pub struct Owns;
 #[derive(WorthFold)]
 #[worth(
-    fold = "fund.look_through",
+    name = "fund.look_through",
     along = Owns,
     node(Desk::ALPHA_CENTS),
     summary = ExactSum<i64>,
@@ -29,15 +29,15 @@ impl FoldLaw for LookThroughExposure {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.clearinghouse", disclosed_with = Fund)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.clearinghouse", disclosed_with = Fund)]
 pub struct Clearinghouse {
     pub fund: EntityRef<Fund>,
     pub name: Label<64>,
     pub grounded: bool,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "fund.collateral_link", disclosed_with = Fund)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.collateral_link", disclosed_with = Fund)]
 pub struct CollateralLink {
     pub fund: EntityRef<Fund>,
     #[worth(link = PostingParty)]
@@ -46,18 +46,18 @@ pub struct CollateralLink {
     pub received: EntityRef<Clearinghouse>,
     pub active: bool,
 }
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.posting",
+    name = "fund.posting",
     from = CollateralLink,
     to = Clearinghouse,
     max_out = 1,
     on_delete = block
 )]
 pub struct PostingParty;
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.receiving",
+    name = "fund.receiving",
     from = CollateralLink,
     to = Clearinghouse,
     max_out = 1,
@@ -66,7 +66,7 @@ pub struct PostingParty;
 pub struct ReceivingParty;
 #[derive(WorthComponents)]
 #[worth(
-    components = "fund.netting",
+    name = "fund.netting",
     of = Clearinghouse,
     prescribed = Clearinghouse::GROUNDED,
     joined_by(CollateralLink(CollateralLink::POSTED, CollateralLink::RECEIVED, CollateralLink::ACTIVE))
@@ -74,7 +74,7 @@ pub struct ReceivingParty;
 pub struct NettingCluster;
 #[derive(WorthProducer)]
 #[worth(
-    producer = "fund.counterparties",
+    name = "fund.counterparties",
     subject = NettingCluster,
     output = u64,
     refusal = RiskRefusal
@@ -82,22 +82,22 @@ pub struct NettingCluster;
 pub struct Counterparties;
 #[derive(WorthAction)]
 #[worth(
-    action = "fund.net",
+    name = "fund.net",
     writes(Clearinghouse, CollateralLink, PostingParty, ReceivingParty)
 )]
 pub struct Net {}
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.fx_swap", disclosed_with = DeskAccount)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.fx_swap", disclosed_with = DeskAccount)]
 pub struct FxSwap {
     pub desk: EntityRef<DeskAccount>,
     pub number: u64,
     pub pay_cents: i64,
     pub receive_cents: i64,
 }
-#[derive(WorthSchema)]
+#[derive(WorthEntity)]
 #[worth(
-    entity = "fund.swap_leg",
+    name = "fund.swap_leg",
     disclosed_with = DeskAccount,
     via = desk,
     emitted_key = LotKey
@@ -108,9 +108,9 @@ pub struct SwapLeg {
     #[worth(link = Receivable)]
     pub counter: EntityRef<ReceiveLeg>,
 }
-#[derive(WorthSchema)]
+#[derive(WorthEntity)]
 #[worth(
-    entity = "fund.receive_leg",
+    name = "fund.receive_leg",
     disclosed_with = DeskAccount,
     via = desk,
     emitted_key = LotKey
@@ -121,18 +121,18 @@ pub struct ReceiveLeg {
     #[worth(link = Payable)]
     pub counter: EntityRef<SwapLeg>,
 }
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.payable",
+    name = "fund.payable",
     from = ReceiveLeg,
     to = SwapLeg,
     max_out = 1,
     on_delete = block
 )]
 pub struct Payable;
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.receivable",
+    name = "fund.receivable",
     from = SwapLeg,
     to = ReceiveLeg,
     max_out = 1,
@@ -141,7 +141,7 @@ pub struct Payable;
 pub struct Receivable;
 #[derive(WorthProducer)]
 #[worth(
-    producer = "fund.pay",
+    name = "fund.pay",
     subject = FxSwap,
     output = i64,
     reads(FxSwap::{NUMBER, PAY_CENTS}),
@@ -151,7 +151,7 @@ pub struct Receivable;
 pub struct PayLeg;
 #[derive(WorthProducer)]
 #[worth(
-    producer = "fund.receive",
+    name = "fund.receive",
     subject = FxSwap,
     output = i64,
     reads(FxSwap::{NUMBER, RECEIVE_CENTS}),
@@ -160,14 +160,14 @@ pub struct PayLeg;
 )]
 pub struct Receive;
 #[derive(WorthAction)]
-#[worth(action = "fund.swap", writes(FxSwap))]
+#[worth(name = "fund.swap", writes(FxSwap))]
 pub struct Swap {}
 #[derive(WorthQuery)]
-#[worth(query = "fund.payments", from = SwapLeg, public, order_by(cents))]
+#[worth(name = "fund.payments", from = SwapLeg, public, order_by(cents))]
 pub struct Payments;
 
-#[derive(WorthSchema)]
-#[worth(entity = "fund.dealer_quote", disclosed_with = DeskAccount)]
+#[derive(WorthEntity)]
+#[worth(name = "fund.dealer_quote", disclosed_with = DeskAccount)]
 pub struct DealerQuote {
     pub desk: EntityRef<DeskAccount>,
     /// Base currency of the desk (EUR, GBP, CHF, JPY or USD).
@@ -179,27 +179,27 @@ pub struct DealerQuote {
     #[worth(valid_until)]
     pub expires_at: Timestamp,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "fund.portfolio")]
+#[derive(WorthEntity)]
+#[worth(name = "fund.portfolio")]
 pub struct Portfolio {
     #[worth(link = RootAllocation)]
     pub root: EntityRef<Desk>,
 }
-#[derive(WorthSchema)]
+#[derive(worth_query_decl::WorthRelation)]
 #[worth(
-    relation = "fund.root_allocation",
+    name = "fund.root_allocation",
     from = Portfolio,
     to = Desk,
     max_out = 1,
     on_delete = block
 )]
 pub struct RootAllocation;
-#[derive(WorthSchema)]
-#[worth(relation = "fund.prices", from = Portfolio, to = DealerQuote, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fund.prices", from = Portfolio, to = DealerQuote, cross_context)]
 pub struct Prices;
 #[derive(WorthAction)]
 #[worth(
-    action = "fund.allocate",
+    name = "fund.allocate",
     writes(Owns, DealerQuote, Prices, Portfolio, RootAllocation)
 )]
 pub struct Allocate {}
@@ -207,16 +207,15 @@ pub struct Allocate {}
 /// A mark can only be displayed while all contributing quotes are live.
 /// WORTH schedules the wake from the recipe reads, even on a memo hit.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "fund.marked_nav", structural)]
+#[worth(name = "fund.marked_nav", structural)]
 pub struct MarkedNav {
     pub cents: i64,
     pub expires_at: Timestamp,
 }
 
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthRecipe)]
 #[worth(
-    producer = "fund.fx_band",
-    evaluation = fresh,
+    name = "fund.fx_band",
     question = EntityRef<DealerQuote>,
     output = i64,
     reads(DealerQuote::{DESK, CURRENCY, FX_MICROS}),
@@ -225,10 +224,9 @@ pub struct MarkedNav {
     refusal = RiskRefusal
 )]
 pub struct FxBandQuestion;
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthRecipe)]
 #[worth(
-    producer = "fund.mark",
-    evaluation = fresh,
+    name = "fund.mark",
     question = EntityRef<DealerQuote>,
     output = MarkedNav,
     reads(DealerQuote::EXPIRES_AT),
@@ -237,10 +235,9 @@ pub struct FxBandQuestion;
     refusal = RiskRefusal
 )]
 pub struct DeskMarkToMarketQuestion;
-#[derive(WorthProducer)]
+#[derive(worth_query_decl::WorthRecipe)]
 #[worth(
-    producer = "fund.readiness",
-    evaluation = fresh,
+    name = "fund.readiness",
     question = EntityRef<Portfolio>,
     output = MarkedNav,
     reads(Portfolio::ROOT, DealerQuote::DESK),
@@ -369,92 +366,5 @@ pub(crate) fn install(builder: HomeBuilder<FundProgram>) -> HomeBuilder<FundProg
         })
 }
 
-#[derive(WorthProducer)]
-#[worth(
-    producer = "fund.blotter",
-    evaluation = fresh,
-    question = EntityRef<Trade>,
-    output = i64,
-    reads(Trade::VALUE_CENTS),
-    memo(Trade::VALUE_CENTS),
-    refusal = RiskRefusal
-)]
-pub struct Blotter;
-pub fn preview_trade(
-    s: &Session<FundProgram>,
-    trade: EntityRef<Trade>,
-    value: i64,
-) -> Result<Answer<i64, RiskRefusal>, Error> {
-    s.preview_act::<TradeOrder, _, _>(
-        trade.id(),
-        None,
-        |d| d.set(trade, Trade::VALUE_CENTS, value),
-        |(), preview| preview.with_job(|job| job.ask::<Blotter>(&trade)),
-    )
-}
-
-pub fn stage_trade(
-    s: &Session<FundProgram>,
-    trade: EntityRef<Trade>,
-    value: i64,
-) -> Result<WorkspaceGesture<FundProgram>, Error> {
-    let gesture = s.begin_gesture()?;
-    gesture
-        .act::<TradeOrder, _>(Run::Fresh, trade.id(), None, |d| {
-            d.set(trade, Trade::VALUE_CENTS, value)
-        })?
-        .executed()?;
-    Ok(gesture)
-}
-
-/// One portfolio per screen. Only a result bound to the accepted offer
-/// can leave this object. Poll again after a superseded offer.
-pub struct ReadinessDisplay {
-    display: LiveDisplay<FundProgram>,
-    question: DisplayQuestion<FundReadinessQuestion>,
-    portfolio: EntityRef<Portfolio>,
-}
-impl ReadinessDisplay {
-    pub fn new(s: &Session<FundProgram>, portfolio: EntityRef<Portfolio>) -> Result<Self, Error> {
-        Ok(Self {
-            display: s.live_display()?,
-            question: DisplayQuestion::new(),
-            portfolio,
-        })
-    }
-    pub fn next_wake(&self) -> Result<Option<Timestamp>, Error> {
-        self.display.next_wake()
-    }
-    pub fn poll(&mut self) -> Result<Option<i64>, Error> {
-        match self.display.poll()? {
-            DisplayFrame::Quiet | DisplayFrame::Pending { .. } => {}
-            DisplayFrame::Withdrawn => self.question.withdraw(),
-            DisplayFrame::Offered(offer) => {
-                let mut prepared = None;
-                self.question
-                    .want(offer.shown(), self.portfolio, |ticket, value, _| {
-                        prepared = Some((ticket, value));
-                        Ok(())
-                    })?;
-                if let Some((ticket, value)) = prepared {
-                    self.question.finish(ticket, JobEnd::Answered(value))?;
-                }
-                match self.display.accept(offer)? {
-                    Accepted::Superseded => return Ok(None),
-                    Accepted::Shown => {}
-                    Accepted::Withdrawn => self.question.withdraw(),
-                }
-            }
-        }
-        let Some(shown) = self.display.shown() else {
-            return Ok(None);
-        };
-        Ok(
-            if let Some(JobStanding::Answered(value)) = self.question.standing(shown)? {
-                (shown.as_of() < value.expires_at).then_some(value.cents)
-            } else {
-                None
-            },
-        )
-    }
-}
+mod trades;
+pub use trades::{preview_trade, stage_trade, Blotter, ReadinessDisplay};

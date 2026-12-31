@@ -5,8 +5,7 @@ use std::io::Read;
 use std::path::Path;
 use worth_query_decl::{
     encode_column, worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuestion,
-    WorthSchema,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
     BranchHead, BranchId, CommitId, EntityName, Error, FsMedia, HistoryStep, Home, Media,
@@ -16,8 +15,8 @@ use worth_query_host::{
 
 use super::fixture::{config, directory, principal, OWNER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.face")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.face")]
 pub struct Face {
     pub width: u32,
     pub height: u32,
@@ -25,51 +24,49 @@ pub struct Face {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "sheet.raster")]
+#[worth(name = "sheet.raster")]
 pub struct Raster {
     pixels: Vec<u32>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "sheet.roles")]
+#[worth(name = "sheet.roles")]
 #[repr(u16)]
 pub enum Role {
     Panel = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "sheet.names", entity = Face, role = Role)]
+#[worth(name = "sheet.names", entity = Face, role = Role)]
 pub struct Names;
 
 #[derive(WorthAction)]
-#[worth(action = "sheet.edit", writes(Face))]
+#[worth(name = "sheet.edit", writes(Face))]
 pub struct Edit {}
 
 #[derive(Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sheet.bounds")]
+#[worth(name = "sheet.bounds")]
 pub struct Bounds {
     right: u32,
     top: u32,
 }
 
 /// A face, drawn so many times as large.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "sheet.scaled")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "sheet.scaled")]
 pub struct Scaled {
     face: EntityRef<Face>,
     by: u32,
 }
 
-impl WorthQuestion for Scaled {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "sheet.outline", evaluation = fresh, question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "sheet.outline", question = Scaled, output = Bounds, memo(Face::WIDTH, Face::HEIGHT), reads(Face::{WIDTH, HEIGHT}))]
 pub struct Outline;
 
 worth_program! {
     pub struct Sheet;
     name: "sheet.display", entities: [Face], actions: [Edit], naming: [Names],
-    producers: [Outline], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    recipes: [Outline], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 type Selection = (EntityRef<Face>, EntityName);

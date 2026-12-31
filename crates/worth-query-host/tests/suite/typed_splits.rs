@@ -2,7 +2,7 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy, ScopeKey, WorthAction,
-    WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthSchema,
+    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
     Acted, Draft, EntityName, Error, GrantTarget, Home, NameInput, NameSelection, NamingBatch,
@@ -18,7 +18,7 @@ use confined::{Locate, Shown, Unread};
 use super::fixture::{config, grant, principal, EDITOR, OWNER, VIEWER};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "lot.roles")]
+#[worth(name = "lot.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 7,
@@ -28,39 +28,39 @@ pub enum Role {
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "lot.ordinal", version = 3, role = Role)]
+#[worth(name = "lot.ordinal", version = 3, role = Role)]
 pub struct Ordinal {
     index: u128,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "lot.text", role = Role)]
+#[worth(name = "lot.text", role = Role)]
 pub struct Label {
     bytes: InlineBytes<4096>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "lot.parcel")]
+#[derive(WorthEntity)]
+#[worth(name = "lot.parcel")]
 pub struct Parcel {
     pub area: i64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "lot.names", version = 2, entity = Parcel, role = Role,
+#[worth(name = "lot.names", version = 2, entity = Parcel, role = Role,
         split(Side = Ordinal, End = Ordinal, Label = Label))]
 pub struct Names;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "lot.other", entity = Parcel, role = Role, split(Side = Ordinal))]
+#[worth(name = "lot.other", entity = Parcel, role = Role, split(Side = Ordinal))]
 pub struct Other;
 
 #[derive(WorthAction)]
-#[worth(action = "lot.edit", writes(Parcel))]
+#[worth(name = "lot.edit", writes(Parcel))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Lots;
-    name: "lot.plan", entities: [Parcel], actions: [Edit], producers: [Locate, Shown, Unread], naming: [Names, Other],
+    name: "lot.plan", entities: [Parcel], actions: [Edit], recipes: [Locate, Shown, Unread], naming: [Names, Other],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

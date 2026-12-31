@@ -4,9 +4,10 @@ use std::any::TypeId;
 
 use worth_value::{TypeFingerprint, WorthBinaryValue};
 
-mod inputs;
 use crate::Read;
-use crate::{FieldDecl, FieldId, FieldRef, FieldType, WorthEntity};
+use crate::{row::FieldDecl, row::FieldId, FieldRef, FieldType, WorthEntity};
+
+mod inputs;
 pub use inputs::ClassifiedInputs;
 
 /// How far a fresh producer's output is a function of what it read, which
@@ -62,16 +63,16 @@ pub struct ProducerDecl {
     shared: &'static [SharedDecl],
     labels: &'static [FieldId],
     reads: &'static [Read],
-    subject: Option<crate::EntityDecl>,
-    pub(crate) group: Option<&'static crate::GroupDecl>,
+    subject: Option<crate::decl::EntityDecl>,
+    pub(crate) group: Option<&'static crate::decl::GroupDecl>,
     // Const builders share their previous declaration, allowing any number
     // of targets without a fixed-size array on every scalar declaration.
-    targets: &'static [crate::EntityDecl],
+    targets: &'static [crate::decl::EntityDecl],
     emission: Option<Emission>,
     memo: Option<MemoFootprint>,
     rank: Option<(FieldId, FieldId)>,
     global: Option<&'static str>,
-    footprint: Option<crate::ProducerRef>,
+    footprint: Option<crate::decl::ProducerRef>,
     reproducibility: Reproducibility,
     fresh_occurrence: bool,
     question: Option<TypeId>,
@@ -109,7 +110,7 @@ impl ProducerDecl {
     pub const fn question<Q: WorthQuestion>(self) -> Self {
         assert!(
             self.subject.is_none(),
-            "a question needs `evaluation = fresh` and no subject: a settled producer is read, never asked"
+            "a settled producer cannot answer a question"
         );
         Self {
             question: Some(TypeId::of::<Q>()),
@@ -199,7 +200,7 @@ impl ProducerDecl {
     }
 
     /// Adds one entity or relation whose complete set this producer owns.
-    pub const fn emits<E: crate::__Emission<Allowed = crate::Openness<true>>>(
+    pub const fn emits<E: crate::decl::__Emission<Allowed = crate::decl::Openness<true>>>(
         &'static self,
     ) -> Self {
         Self {
@@ -213,11 +214,11 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn targets(self, targets: &'static [crate::EntityDecl]) -> Self {
+    pub const fn targets(self, targets: &'static [crate::decl::EntityDecl]) -> Self {
         Self { targets, ..self }
     }
 
-    pub const fn target_set(&self) -> &'static [crate::EntityDecl] {
+    pub const fn target_set(&self) -> &'static [crate::decl::EntityDecl] {
         self.targets
     }
 
@@ -249,7 +250,7 @@ impl ProducerDecl {
         }
     }
 
-    pub const fn subject_entity(&self) -> Option<crate::EntityDecl> {
+    pub const fn subject_entity(&self) -> Option<crate::decl::EntityDecl> {
         self.subject
     }
 
@@ -288,57 +289,22 @@ impl ProducerDecl {
         }
     }
 
-    /// Explicitly serialize this stage across ranks in its partition.
-    pub const fn global_barrier(self, reason: &'static str) -> Self {
-        assert!(
-            self.rank.is_some() && self.footprint.is_none() && self.global.is_none(),
-            "declare one ranked footprint"
-        );
-        assert!(
-            !reason.trim_ascii().is_empty(),
-            "global footprint requires a non-empty reason"
-        );
-        Self {
-            global: Some(reason),
-            ..self
-        }
+    pub const fn memo_footprint(&self) -> Option<MemoFootprint> {
+        self.memo
     }
 
-    pub const fn global_reason(&self) -> Option<&'static str> {
-        self.global
+    pub const fn is_required(&self) -> bool {
+        self.subject.is_some()
     }
 
-    /// Project this root's stage from a strictly earlier required output.
-    pub const fn footprint_from<S: WorthProducer>(self) -> Self {
-        assert!(
-            self.rank.is_some() && self.global.is_none() && self.footprint.is_none(),
-            "declare one ranked footprint"
-        );
-        Self {
-            footprint: Some(crate::ProducerRef::of::<S>()),
-            ..self
-        }
+    pub const fn reproducibility_posture(&self) -> Reproducibility {
+        self.reproducibility
     }
 
-    pub fn footprint_source(&self) -> Option<&'static str> {
-        self.footprint.map(crate::ProducerRef::name)
-    }
-
-    /// The authored rank field and owner reference.
-    pub const fn rank(&self) -> Option<(FieldId, FieldId)> {
-        self.rank
-    }
-
-    pub const fn name(&self) -> &'static str {
-        self.name
-    }
-
-    pub const fn version(&self) -> u16 {
-        self.version
-    }
-
-    pub const fn output(&self) -> TypeFingerprint {
-        self.output
+    /// Whether every call must run the producer rather than reuse a cached
+    /// output.
+    pub const fn requires_fresh_occurrence(&self) -> bool {
+        self.fresh_occurrence
     }
 }
 
@@ -375,12 +341,46 @@ pub enum Answer<T, R> {
 }
 
 /// A fresh producer answered by one recipe installed on a home. Derived by
-/// `#[worth(question = MyQuestion)]` beside `evaluation = fresh`.
+/// `WorthRecipe` with `question = MyQuestion`.
+#[diagnostic::on_unimplemented(
+    note = "move settled WorthProducer declarations to producers:; list only recipes in recipes:"
+)]
 // v2-guard: law-trait
 pub trait WorthRecipe: WorthProducer {
     type Question: WorthQuestion;
 }
 
-mod shared;
-pub use shared::{SharedDecl, WorthShared};
+/// The complete input of a pure calculation shared by settled writers.
+/// Its binary namespace identifies the calculation. Bump VERSION when
+/// its meaning changes. An output can include a deterministic refusal.
+// v2-guard: law-trait
+pub trait WorthShared: WorthBinaryValue + 'static {
+    type Output: WorthBinaryValue + 'static;
+    const VERSION: u16;
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+// v2-guard: plain-data
+pub struct SharedDecl {
+    pub input: TypeFingerprint,
+    pub output: TypeFingerprint,
+    pub version: u16,
+    implementation: TypeId,
+}
+
+impl SharedDecl {
+    pub const fn of<Q: WorthShared>() -> Self {
+        assert!(
+            Q::VERSION != 0,
+            "a shared evaluation needs a positive version"
+        );
+        Self {
+            input: Q::FINGERPRINT,
+            output: Q::Output::FINGERPRINT,
+            version: Q::VERSION,
+            implementation: TypeId::of::<Q>(),
+        }
+    }
+}
+
 mod dependencies;

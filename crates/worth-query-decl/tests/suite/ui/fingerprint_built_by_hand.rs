@@ -1,4 +1,4 @@
-use worth_query_decl::TypeFingerprint;
+use worth_query_decl::lowering::TypeFingerprint;
 
 const POINT: TypeFingerprint = TypeFingerprint::new("acme.point", 1);
 

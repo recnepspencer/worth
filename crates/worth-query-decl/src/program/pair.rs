@@ -1,7 +1,8 @@
 //! The declaration of a producer that joins two indexes.
 
 use crate::{
-    EndRef, FieldId, IndexDecl, JoinEnd, LinkedInput, SettledDecl, WorthIndex, WorthSettledRow,
+    decl::IndexDecl, decl::LinkedInput, program::EndRef, program::JoinEnd, program::SettledDecl,
+    row::FieldId, WorthIndex, WorthSettledRow,
 };
 
 /// Two entries meet when their boxes overlap inside one equal partition, or

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use worth_authz::FieldPolicy;
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
-    IndexDecl, IndexKind, ProgramParts, SettledDecl, SettledKey, WorthBinaryValue,
+    lowering::IndexDecl, lowering::IndexKind, lowering::ProgramParts, lowering::SettledDecl,
+    lowering::SettledKey, WorthBinaryValue,
 };
 use worth_relational::{AspectDecl, IndexDecl as IndexRow, Refusal, SchemaBuilder};
 
@@ -14,7 +15,7 @@ use crate::Error;
 
 /// Why a settled row has no value.
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.settled.status", version = 2)]
+#[worth(name = "worth.settled.status", version = 2)]
 #[repr(u8)]
 pub enum UndecidedReason {
     /// A step above this one on its path is undecided.

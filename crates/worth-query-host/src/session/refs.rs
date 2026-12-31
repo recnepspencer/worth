@@ -4,7 +4,7 @@ use crate::{ApprovalDigest, BranchId, CommitId, Error, MergeReview, Receipt, Sha
 use worth_exec::Work;
 use worth_id::BranchMergePair;
 use worth_query_decl::{
-    Ability, BranchProtection, Declares, Entity, EntityRef, Permanent, Record, RefOrigin,
+    lowering::Permanent, Ability, BranchProtection, Declares, Entity, EntityRef, Record, RefOrigin,
     WorthEntity, WorthRecord,
 };
 

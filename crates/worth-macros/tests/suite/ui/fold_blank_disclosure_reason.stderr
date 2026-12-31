@@ -1,5 +1,5 @@
 error: fold disclosure needs a nonempty reason
  --> tests/suite/ui/fold_blank_disclosure_reason.rs:2:80
   |
-2 | #[worth(fold = "stock.mass", along = Line, node(Item::GRAMS), summary = Grams, releases = "  ")]
+2 | #[worth(name = "stock.mass", along = Line, node(Item::GRAMS), summary = Grams, releases = "  ")]
   |                                                                                ^^^^^^^^

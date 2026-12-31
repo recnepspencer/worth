@@ -6,13 +6,13 @@ error[E0277]: `Program` does not declare `Extra` as `worth_query_decl::Action`
    |               |
    |               required by a bound introduced by this call
    |
-help: the trait `worth_query_decl::ListedIn<Program, worth_query_decl::Action>` is not implemented for `Extra`
+help: the trait `worth_query_decl::__macro::ListedIn<Program, worth_query_decl::Action>` is not implemented for `Extra`
   --> tests/suite/ui/signed_handles.rs:15:1
    |
 15 | pub struct Extra {}
    | ^^^^^^^^^^^^^^^^
    = note: list `Extra` as `worth_query_decl::Action` directly or include its part
-help: the trait `worth_query_decl::ListedIn<Program, worth_query_decl::Action>` is implemented for `Sign`
+help: the trait `worth_query_decl::__macro::ListedIn<Program, worth_query_decl::Action>` is implemented for `Sign`
   --> tests/suite/ui/signed_handles.rs:16:1
    |
 16 | / worth_program! {
@@ -49,7 +49,7 @@ help: the return type of this call is `Other` due to the type of the argument pa
 note: method defined here
   --> src/write/rows.rs
    |
-   |     pub fn insert<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+   |     pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
    |            ^^^^^^
 
 error[E0308]: mismatched types

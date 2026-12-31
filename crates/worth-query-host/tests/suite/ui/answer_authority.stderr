@@ -75,15 +75,15 @@ error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOri
 37 |     d.ask::<Lot>(lot)?;
    |       ^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
    |
-note: expected this to be `worth_query_decl::AnswerOrigin<_, _, _, _>`
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:7:10
    |
- 7 | #[derive(WorthSchema)]
+ 7 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::Authored`
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
    = note: required for `Lot` to implement `WorthAnswer`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:37:5
@@ -91,15 +91,15 @@ error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOri
 37 |     d.ask::<Lot>(lot)?;
    |     ^^^^^^^^^^^^^^^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
    |
-note: expected this to be `worth_query_decl::AnswerOrigin<_, _, _, _>`
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:7:10
    |
- 7 | #[derive(WorthSchema)]
+ 7 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::Authored`
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
    = note: required for `Lot` to implement `WorthAnswer`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:37:13
@@ -109,20 +109,20 @@ error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOri
    |       |
    |       required by a bound introduced by this call
    |
-note: expected this to be `worth_query_decl::AnswerOrigin<_, _, _, _>`
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:7:10
    |
- 7 | #[derive(WorthSchema)]
+ 7 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::Authored`
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
    = note: required for `Lot` to implement `WorthAnswer`
 note: required by a bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::ask`
   --> src/write/answer.rs
    |
    |     pub fn ask<A: WorthAnswer>(&mut self, subject: EntityRef<A::Subject>) -> Result<Asked<A>, Error>
    |                   ^^^^^^^^^^^ required by this bound in `worth_query_host::write::answer::<impl Draft<'_, P, W>>::ask`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:37:5
@@ -130,20 +130,20 @@ error[E0271]: type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOri
 37 |     d.ask::<Lot>(lot)?;
    |     ^^^^^^^^^^^^^^^^^^ type mismatch resolving `<Lot as WorthEntity>::Origin == AnswerOrigin<_, _, _, _>`
    |
-note: expected this to be `worth_query_decl::AnswerOrigin<_, _, _, _>`
+note: expected this to be `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
   --> tests/suite/ui/answer_authority.rs:7:10
    |
- 7 | #[derive(WorthSchema)]
+ 7 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^
-   = note: expected struct `worth_query_decl::AnswerOrigin<_, _, _, _>`
-                found enum `worth_query_decl::Authored`
+   = note: expected struct `worth_query_decl::lowering::AnswerOrigin<_, _, _, _>`
+                found enum `worth_query_decl::lowering::Authored`
    = note: required for `Lot` to implement `WorthAnswer`
 note: required by a bound in `Asked`
   --> src/write/answer.rs
    |
    | pub struct Asked<A: WorthAnswer> {
    |                     ^^^^^^^^^^^ required by this bound in `Asked`
-   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0004]: non-exhaustive patterns: `Standing::Open`, `Standing::Retired(_)` and `Standing::Expired { .. }` not covered
   --> tests/suite/ui/answer_authority.rs:42:11

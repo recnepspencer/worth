@@ -10,7 +10,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, Principal, PurposeId,
-    RebacPolicy, ScopeKey, WorthAction, WorthQuery, WorthSchema,
+    RebacPolicy, ScopeKey, WorthAction, WorthEntity, WorthQuery,
 };
 
 use crate::erp::{ErpHandoff, ErpPrices, ErpShipments, ErpSync, SyncPurchaseOrderToErp};
@@ -46,8 +46,8 @@ pub const SHIPMENT_DELIVERED: u64 = 3;
 
 /// A purchase order. Its budget and internal note are sensitive: neither
 /// plugin, nor anyone without `ReadSensitive` on the orders, reads them.
-#[derive(WorthSchema)]
-#[worth(entity = "workshop.purchase_order")]
+#[derive(WorthEntity)]
+#[worth(name = "workshop.purchase_order")]
 pub struct PurchaseOrder {
     pub number: u64,
     pub buyer: Principal,
@@ -64,8 +64,8 @@ pub struct PurchaseOrder {
 /// One line of an order. `approved_unit_price_cents` is the price its
 /// buyer last stood behind: set when the buyer drafts the line, and from
 /// then on only by [`AcceptPrice`]. `MAIN`'s gate lands no other price.
-#[derive(WorthSchema)]
-#[worth(entity = "workshop.po_line")]
+#[derive(WorthEntity)]
+#[worth(name = "workshop.po_line")]
 pub struct PoLine {
     #[worth(link = LineOf)]
     pub po: EntityRef<PurchaseOrder>,
@@ -79,33 +79,33 @@ pub struct PoLine {
     pub line_total_cents: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "workshop.line_of", from = PoLine, to = PurchaseOrder, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "workshop.line_of", from = PoLine, to = PurchaseOrder, max_out = 1, cross_context)]
 pub struct LineOf;
 
 #[derive(WorthQuery)]
-#[worth(query = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
+#[worth(name = "workshop.purchase_orders", from = PurchaseOrder, ability = Read, order_by(number))]
 pub struct PurchaseOrders;
 
 #[derive(WorthQuery)]
-#[worth(query = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
+#[worth(name = "workshop.po_lines", from = PoLine, ability = Read, order_by(line))]
 pub struct PoLines;
 
 /// The buyer drafts an order with its lines, each approved at the price
 /// it is drafted at. Only a writer of [`line_scope`] inserts a line.
 #[derive(WorthAction)]
-#[worth(action = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
+#[worth(name = "workshop.draft_order", writes(PurchaseOrder, PoLine))]
 pub struct DraftOrder {}
 
 /// The [`ErpSync`]s a reader may see, each for the order it is about.
 #[derive(WorthQuery)]
-#[worth(query = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
+#[worth(name = "workshop.erp_syncs", from = ErpSync, ability = Read, order_by(po))]
 pub struct ErpSyncs;
 
 /// The buyer submits an order: its status and its ERP sync, one commit.
 #[derive(WorthAction)]
 #[worth(
-    action = "workshop.submit_order",
+    name = "workshop.submit_order",
     writes(PurchaseOrder::ERP_STATUS, ErpSync, JobRun),
     effect = external
 )]
@@ -114,7 +114,7 @@ pub struct SubmitOrder {}
 /// A shipment event lands its state and sequence.
 #[derive(WorthAction)]
 #[worth(
-    action = "workshop.shipment",
+    name = "workshop.shipment",
     writes(
         PurchaseOrder::SHIPMENT,
         PurchaseOrder::SHIPMENT_SEQ,
@@ -128,7 +128,7 @@ pub struct ShipmentUpdate {}
 /// A supplier's new unit price, admitted on an intake branch only.
 #[derive(WorthAction)]
 #[worth(
-    action = "workshop.supplier_price", basis = reviewed,
+    name = "workshop.supplier_price", basis = reviewed,
     writes(PoLine::UNIT_PRICE_CENTS, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct SupplierPrice {}
@@ -136,7 +136,7 @@ pub struct SupplierPrice {}
 /// The buyer stands behind a line's price: a WebAuthn step-up, spent once.
 #[derive(WorthAction)]
 #[worth(
-    action = "workshop.accept_price", basis = reviewed,
+    name = "workshop.accept_price", basis = reviewed,
     writes(PoLine::APPROVED_UNIT_PRICE_CENTS),
     fresh_auth(max_age_secs = 300, single_use)
 )]
@@ -158,7 +158,7 @@ impl AcceptPrice {
 /// The buyer renegotiates a line's price directly on `MAIN`. It moves the
 /// price only: `MAIN`'s gate lands it once [`AcceptPrice`] approved it.
 #[derive(WorthAction)]
-#[worth(action = "workshop.revise_price", writes(PoLine::UNIT_PRICE_CENTS))]
+#[worth(name = "workshop.revise_price", writes(PoLine::UNIT_PRICE_CENTS))]
 pub struct RevisePrice {}
 
 worth_program! {
@@ -173,7 +173,7 @@ worth_program! {
         DraftOrder, SubmitOrder, ShipmentUpdate, SupplierPrice, AcceptPrice, RevisePrice,
         AppendWebhook
     ],
-    producers: [ErpHandoff],
+    recipes: [ErpHandoff],
     branches: [Main],
     policies: [PriceReview],
     effects: [

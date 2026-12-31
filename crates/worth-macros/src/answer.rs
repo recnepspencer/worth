@@ -25,7 +25,9 @@ fn supplier(entry: &Entry) -> Result<(TokenStream, TokenStream)> {
     }
     let marker = match entry.word()?.as_str() {
         "person" => quote!(::worth_query_decl::Person),
-        "job" => quote!(::worth_query_decl::ByJob<::worth_query_decl::JobAnswered>),
+        "job" => {
+            quote!(::worth_query_decl::lowering::ByJob<::worth_query_decl::lowering::JobAnswered>)
+        }
         _ => {
             return Err(Error::new(
                 entry.span(),
@@ -49,7 +51,7 @@ pub(crate) fn derive(
     {
         return Err(Error::new(scope.span(), "an answer is a branch entity"));
     }
-    attrs.finish("entity, version, scope = branch, answers = Question")?;
+    attrs.finish("name, version, scope = branch, answers = Question")?;
     let mut subject = None;
     let mut evidence = None;
     let mut answer = None;
@@ -109,9 +111,9 @@ pub(crate) fn derive(
             type Kind = ();
             const ROW_NAME: &'static str = #name;
             const VERSION: u16 = #version;
-            const FIELDS: &'static [::worth_query_decl::FieldDecl] = &[
-                ::worth_query_decl::FieldDecl::of::<#reference>(#subject_name).weak_ref("historical subject of a witnessed question"),
-                ::worth_query_decl::FieldDecl::of::<[u8; 32]>(#evidence_name),
+            const FIELDS: &'static [::worth_query_decl::lowering::FieldDecl] = &[
+                ::worth_query_decl::lowering::FieldDecl::of::<#reference>(#subject_name).weak_ref("historical subject of a witnessed question"),
+                ::worth_query_decl::lowering::FieldDecl::of::<[u8; 32]>(#evidence_name),
             ];
             fn into_slots(self) -> ::core::result::Result<::std::vec::Vec<::core::option::Option<::worth_query_decl::Value>>, ::worth_query_decl::Error> {
                 ::core::result::Result::Err(::worth_query_decl::Error::Withheld { field: #evidence_name })
@@ -121,15 +123,15 @@ pub(crate) fn derive(
             }
         }
         impl ::worth_query_decl::WorthEntity for #ident {
-            type Origin = ::worth_query_decl::AnswerOrigin<#question, #owner, #output, #supplier>;
-            type Profile = ::worth_query_decl::Ordinary;
-            type Openness = ::worth_query_decl::Openness<false>;
+            type Origin = ::worth_query_decl::lowering::AnswerOrigin<#question, #owner, #output, #supplier>;
+            type Profile = ::worth_query_decl::lowering::Ordinary;
+            type Openness = ::worth_query_decl::lowering::Openness<false>;
             type View = #reference;
             const ENTITY: ::worth_query_decl::EntityDecl = ::worth_query_decl::EntityDecl::new(
-                #name, ::worth_query_decl::TableId::new(#table), #version, ::worth_query_decl::RowScope::Branch
+                #name, ::worth_query_decl::TableId::new(#table), #version, ::worth_query_decl::lowering::RowScope::Branch
             ).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS).__answers::<#question, #owner>() #awaited;
-            fn view(slots: &[::core::option::Option<::worth_query_decl::DisclosedField>]) -> ::core::result::Result<Self::View, ::worth_query_decl::Error> {
-                ::worth_query_decl::disclosed_slot(slots.first().and_then(::core::option::Option::as_ref), #subject_name)?
+            fn view(slots: &[::core::option::Option<::worth_query_decl::lowering::DisclosedField>]) -> ::core::result::Result<Self::View, ::worth_query_decl::Error> {
+                ::worth_query_decl::lowering::disclosed_slot(slots.first().and_then(::core::option::Option::as_ref), #subject_name)?
                     .present().ok_or(::worth_query_decl::Error::Withheld { field: #subject_name })
             }
         }

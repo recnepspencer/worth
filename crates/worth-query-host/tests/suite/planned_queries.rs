@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthManagedIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, Draft, Error, Frame, Home, Pace, QueryPlan, RamDisk, RamMedia, SnapshotRead,
@@ -15,42 +15,42 @@ use worth_query_host::{RowDelta, Run, Session};
 
 use super::fixture::{config, principal, EDITOR};
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "queue.task")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "queue.task")]
 pub struct Task {
     pub status: i64,
     pub rank: i64,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "queue.by_status", on = Task, ordered(status))]
+#[worth(name = "queue.by_status", on = Task, ordered(status))]
 pub struct ByStatus;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "queue.by_rank", on = Task, ordered(rank))]
+#[worth(name = "queue.by_rank", on = Task, ordered(rank))]
 pub struct ByRank;
 
 /// The waiting tasks: the status is a constant of the filter alone.
 #[derive(WorthQuery)]
-#[worth(query = "queue.waiting", from = Task, public, filter = "status == 1", select(status))]
+#[worth(name = "queue.waiting", from = Task, public, filter = "status == 1", select(status))]
 pub struct Waiting;
 
 #[derive(WorthQuery)]
-#[worth(query = "queue.in_status", from = Task, public, select(rank))]
+#[worth(name = "queue.in_status", from = Task, public, select(rank))]
 pub struct InStatus {
     pub status: i64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "queue.ranked", from = Task, public, order_by(rank), select(rank), limit = 20)]
+#[worth(name = "queue.ranked", from = Task, public, order_by(rank), select(rank), limit = 20)]
 pub struct Ranked;
 
 #[derive(WorthQuery)]
-#[worth(query = "queue.positive", from = Task, public, order_by(rank), select(rank), filter = "status + rank > 0")]
+#[worth(name = "queue.positive", from = Task, public, order_by(rank), select(rank), filter = "status + rank > 0")]
 pub struct Positive;
 
 #[derive(WorthAction)]
-#[worth(action = "queue.edit", writes(Task))]
+#[worth(name = "queue.edit", writes(Task))]
 pub struct Edit {}
 
 worth_program! {

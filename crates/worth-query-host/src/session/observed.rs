@@ -1,6 +1,6 @@
 //! Session admission and disclosure for volatile reports.
 use worth_query_decl::{
-    Declares, Observed, ObservedChannelDecl, WorthObservedChannel, WorthProgram,
+    lowering::ObservedChannelDecl, Declares, Observed, WorthObservedChannel, WorthProgram,
 };
 
 use super::Session;

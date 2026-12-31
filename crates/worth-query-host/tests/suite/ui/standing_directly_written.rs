@@ -1,24 +1,24 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, NameStanding, NamedRef, RebacPolicy,
-    WorthAction, WorthSchema,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{Draft, Error};
 #[derive(Clone, Copy, Eq, PartialEq, worth_query_decl::WorthNameRole)]
-#[worth(namespace = "plan.roles")]
+#[worth(name = "plan.roles")]
 pub enum Role { Main = 1 }
 #[derive(worth_query_decl::WorthNamingScheme)]
-#[worth(scheme = "plan.names", entity = Model, role = Role)]
+#[worth(name = "plan.names", entity = Model, role = Role)]
 pub struct Names;
 
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.model")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.model")]
 pub struct Model {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.datum", disclosed_with = Model)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.datum", disclosed_with = Model)]
 pub struct Datum {
     pub model: EntityRef<Model>,
     #[worth(on_broken = ask, standing = state)]
@@ -27,7 +27,7 @@ pub struct Datum {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "pick.edit", writes(Datum))]
+#[worth(name = "pick.edit", writes(Datum))]
 pub struct Edit {}
 
 worth_program! {

@@ -13,29 +13,29 @@ use worth_query_decl::{
 };
 use worth_query_host::{Acted, HomeBuilder, ProducerStop, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.note", from = Frame, to = Stud, on_delete = detach)]
 pub struct Note;
 
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.anchor", from = Frame, to = Stud, on_delete = block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.anchor", from = Frame, to = Stud, on_delete = block)]
 pub struct Anchor;
 
 /// An authored link whose two ends are both emitted, by any two layouts.
-#[derive(WorthSchema)]
-#[worth(relation = "rigging.tie", from = Stud, to = Stud, on_delete = detach, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "rigging.tie", from = Stud, to = Stud, on_delete = detach, cross_context)]
 pub struct Tie;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "rigging.lengths", on = Peg, ordered(length))]
+#[worth(name = "rigging.lengths", on = Peg, ordered(length))]
 pub struct Lengths;
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
+#[worth(name = "rigging.annotate", writes(Frame, Member, Note, Anchor))]
 pub struct Annotate {}
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.fasten", writes(Member, Tie))]
+#[worth(name = "rigging.fasten", writes(Member, Tie))]
 pub struct Fasten {}
 
 const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLeast {
@@ -45,15 +45,15 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
 };
 
 #[derive(WorthAction)]
-#[worth(action = "rigging.sign", writes(Frame), branch_quorum = REVIEW)]
+#[worth(name = "rigging.sign", writes(Frame), branch_quorum = REVIEW)]
 pub struct Sign {}
 
 #[derive(WorthProducer)]
-#[worth(names(PegNames), producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
+#[worth(names(PegNames), name = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
+#[worth(name = "rigging.lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct Lift;
 
 worth_program! {
@@ -83,23 +83,23 @@ worth_program! {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "rigging.sizes", on = Tag, ordered(length))]
+#[worth(name = "rigging.sizes", on = Tag, ordered(length))]
 pub struct Sizes;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.scout", subject = Member, output = u64, emits(Tag), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Peg::FRAME), probes_earlier(Lengths))]
+#[worth(name = "rigging.scout", subject = Member, output = u64, emits(Tag), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Peg::FRAME), probes_earlier(Lengths))]
 pub struct Scout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.scouted_layout", subject = Member, output = u64, uses(Scout), emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH, Tag::FRAME), probes(Sizes))]
+#[worth(name = "rigging.scouted_layout", subject = Member, output = u64, uses(Scout), emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PLAN, POSITION}, Stud::LENGTH, Tag::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.late_raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
+#[worth(name = "rigging.late_raise", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct LateRaise;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.late_lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = ScoutedLayout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
+#[worth(name = "rigging.late_lift", subject = Member, output = u64, emits(Peg), rank = Member::POSITION, owner = Member::FRAME, footprint = ScoutedLayout, reads(Member::{BIAS, FRAME, PEGS, PLAN, POSITION}, Stud::LENGTH, Peg::FRAME))]
 pub struct LateLift;
 
 worth_program! {
@@ -220,7 +220,9 @@ fn at_length(at: u64) -> IndexProbe {
     }
 }
 
-fn has_peg<C: worth_query_decl::Ranked + worth_query_decl::ProbesEarlier<Lengths>>(
+fn has_peg<
+    C: worth_query_decl::lowering::Ranked + worth_query_decl::lowering::ProbesEarlier<Lengths>,
+>(
     r: &mut ProducerReads<'_, C>,
     frame: EntityRef<Frame>,
     at: u64,

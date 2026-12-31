@@ -13,16 +13,16 @@
 //!
 //! ```
 //! use std::sync::Arc;
-//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
+//! use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 //! use worth_query_decl::Ability;
 //! use worth_query_host::{Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock};
 //! use worth_query_decl::{Rights, ScopeKey, Timestamp};
 //! use worth_query_host::{RamDisk, RamMedia, Run, SnapshotRead, MAIN};
-//! #[derive(WorthSchema)]
-//! #[worth(entity = "notes.note")]
+//! #[derive(WorthEntity)]
+//! #[worth(name = "notes.note")]
 //! pub struct Note { pub title: BoundedString<64> }
 //! #[derive(WorthAction)]
-//! #[worth(action = "notes.write", writes(Note))]
+//! #[worth(name = "notes.write", writes(Note))]
 //! pub struct WriteNote {}
 //! worth_program! { pub struct Notes; name: "notes", entities: [Note], actions: [WriteNote], authorization: BranchAuthorization::all_from(RebacPolicy::new()) }
 //! let config = HomeConfig::new(HomeId::from_bytes([7; 16]), Arc::new(ManualClock::new(Timestamp::from_unix_micros(1))), worth_query_host::CursorKey::new([7; 32]));
@@ -40,26 +40,26 @@
 //! A pending row may point forward to another row in the same callback.
 //!
 //! ```
-//! use worth_query_decl::{EntityRef, WorthKey, WorthProducer, WorthSchema};
+//! use worth_query_decl::{EntityRef, WorthKey, WorthProducer, WorthEntity};
 //! use worth_query_host::{ProducerStop, RowSet};
-//! #[derive(WorthSchema)]
-//! #[worth(entity = "ledger.loan")]
+//! #[derive(WorthEntity)]
+//! #[worth(name = "ledger.loan")]
 //! pub struct Loan { pub months: u64 }
 //! #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-//! #[worth(key = "ledger.month", version = 1)]
+//! #[worth(name = "ledger.month", version = 1)]
 //! pub struct Month(EntityRef<Loan>, u64);
-//! #[derive(WorthSchema)]
-//! #[worth(entity = "ledger.payment", disclosed_with = Loan, via = loan, emitted_key = Month)]
+//! #[derive(WorthEntity)]
+//! #[worth(name = "ledger.payment", disclosed_with = Loan, via = loan, emitted_key = Month)]
 //! pub struct Payment {
 //!     pub loan: EntityRef<Loan>,
 //!     #[worth(link = Next)]
 //!     pub next: Option<EntityRef<Payment>>,
 //! }
-//! #[derive(WorthSchema)]
-//! #[worth(relation = "ledger.next", from = Payment, to = Payment, max_out = 1, on_delete = block)]
+//! #[derive(worth_query_decl::WorthRelation)]
+//! #[worth(name = "ledger.next", from = Payment, to = Payment, max_out = 1, on_delete = block)]
 //! pub struct Next;
 //! #[derive(WorthProducer)]
-//! #[worth(producer = "ledger.schedule", subject = Loan, output = u64, emits(Payment))]
+//! #[worth(name = "ledger.schedule", subject = Loan, output = u64, emits(Payment))]
 //! pub struct Schedule;
 //! fn schedule(rows: &mut RowSet<Schedule>, loan: EntityRef<Loan>) -> Result<(), ProducerStop> {
 //!     let last = rows.target::<Payment>(Month(loan, 2))?;

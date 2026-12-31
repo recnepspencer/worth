@@ -3,16 +3,16 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="schedule.check",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="schedule.check",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Inspection {
     pub track: EntityRef<Track>,
     pub position: u64,
     pub time: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="schedule.segment",disclosed_with=Track, via=track, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="schedule.segment",disclosed_with=Track, via=track, local_key=Ordinal)]
 pub struct Segment {
     pub track: EntityRef<Track>,
     pub start: i64,
@@ -20,26 +20,26 @@ pub struct Segment {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="schedule.cover",on=Segment,interval(start,end))]
+#[worth(name="schedule.cover",on=Segment,interval(start,end))]
 pub struct Cover;
 #[derive(WorthManagedIndex)]
-#[worth(index="schedule.times",on=Segment,ordered(start))]
+#[worth(name="schedule.times",on=Segment,ordered(start))]
 pub struct Times;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.split", subject = Booking, output=u64, emits(Inspection,Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, POSITION, START}))]
+#[worth(name="schedule.split", subject = Booking, output=u64, emits(Inspection,Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, MARKER, POSITION, START}))]
 pub struct Split;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.inspect", subject = Inspection, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Inspection::{TIME, TRACK}, Span::TRACK, Segment::{START, TRACK}), probes(Cover, Windows))]
+#[worth(name="schedule.inspect", subject = Inspection, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Inspection::{TIME, TRACK}, Span::TRACK, Segment::{START, TRACK}), probes(Cover, Windows))]
 pub struct Inspect;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.resolve", subject = Segment, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes(Times, Cover))]
+#[worth(name="schedule.resolve", subject = Segment, output=Vec<u64>, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes(Times, Cover))]
 pub struct Event;
 #[derive(WorthQuery)]
-#[worth(query="schedule.checks",from=Inspection,public,order_by(time))]
+#[worth(name="schedule.checks",from=Inspection,public,order_by(time))]
 pub struct Checks;
 #[derive(WorthQuery)]
-#[worth(query="schedule.segments",from=Segment,public,order_by(start))]
+#[worth(name="schedule.segments",from=Segment,public,order_by(start))]
 pub struct Segments;
 
 worth_program! {

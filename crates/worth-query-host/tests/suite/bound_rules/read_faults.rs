@@ -9,7 +9,6 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, EntityDecl, EntityRef, IndexProbe, RebacPolicy,
     RuleChanges, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch, WorthAction,
     WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthManagedIndex, WorthRule,
-    WorthSchema,
 };
 use worth_query_host::{Acted, CommitId, Error, Home, RamDisk, Run, Session, StoreError};
 
@@ -17,22 +16,22 @@ use super::{config, OWNER};
 use crate::suite::fixture::{principal, refused_by, FailingReads};
 use crate::suite::lean_vectors::{definition, numbers};
 
-#[derive(WorthSchema)]
-#[worth(entity = "depot.site")]
+#[derive(WorthEntity)]
+#[worth(name = "depot.site")]
 pub struct Site {
     pub code: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "depot.route", from = Site, to = Site)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "depot.route", from = Site, to = Site)]
 pub struct Route;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "depot.code", on = Site, ordered(code))]
+#[worth(name = "depot.code", on = Site, ordered(code))]
 pub struct ByCode;
 
 #[derive(WorthAction)]
-#[worth(action = "depot.plan", writes(Site, Route))]
+#[worth(name = "depot.plan", writes(Site, Route))]
 pub struct Plan {}
 
 /// Reads the candidate through every accessor of a changed-row rule.

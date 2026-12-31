@@ -1,23 +1,23 @@
-use worth_query_decl::{FollowPath, WorthSchema};
+use worth_query_decl::{FollowPath, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct Task {
     pub done: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.milestone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.milestone")]
 pub struct Milestone {
     pub reached: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.part_of", from = Task, to = Milestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.part_of", from = Task, to = Milestone)]
 pub struct PartOf;
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.blocked_by", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
 /// The second hop leaves tasks, but the path stands on milestones.

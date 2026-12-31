@@ -1,7 +1,7 @@
 use worth_query_decl::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.datum")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.datum")]
 pub struct Datum {
     pub pick: PersistentNameId,
 }

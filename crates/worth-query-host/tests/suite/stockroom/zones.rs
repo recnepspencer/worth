@@ -2,34 +2,34 @@
 use super::{config, principal, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, ComponentRef, EntityRef, RebacPolicy, WorthAction,
-    WorthComponents, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
-    WorthSchema,
+    WorthComponents, WorthEntity, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, NamePlan, NameSelection, RamDisk, RamMedia, ResolvedName, Run,
     Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.depot")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.depot")]
 pub struct Depot {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.bin",disclosed_with=Depot)]
+#[derive(WorthEntity)]
+#[worth(name="stock.bin",disclosed_with=Depot)]
 pub struct Bin {
     pub depot: EntityRef<Depot>,
     pub grounded: bool,
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.lane",from=Bin,to=Bin,same_partition,on_delete=detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.lane",from=Bin,to=Bin,same_partition,on_delete=detach)]
 pub struct TransferLane;
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.mount",disclosed_with=Depot)]
+#[derive(WorthEntity)]
+#[worth(name="stock.mount",disclosed_with=Depot)]
 pub struct Mount {
     pub depot: EntityRef<Depot>,
     #[worth(weak_ref = "a bin may be removed before the mount")]
@@ -40,28 +40,28 @@ pub struct Mount {
 }
 
 #[derive(WorthComponents)]
-#[worth(components="stock.zone",of=Bin,joined_by(TransferLane))]
+#[worth(name="stock.zone",of=Bin,joined_by(TransferLane))]
 pub struct Zone;
 
 #[derive(WorthComponents)]
-#[worth(components="stock.island",of=Bin,prescribed=Bin::GROUNDED,
+#[worth(name="stock.island",of=Bin,prescribed=Bin::GROUNDED,
         joined_by(TransferLane,Mount(Mount::A,Mount::B,Mount::ACTIVE)))]
 pub struct Island;
 
 #[derive(WorthComponents)]
-#[worth(components="stock.zone",of=Bin,prescribed=Bin::GROUNDED,joined_by(TransferLane))]
+#[worth(name="stock.zone",of=Bin,prescribed=Bin::GROUNDED,joined_by(TransferLane))]
 struct Unregistered;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.arrange", writes(Depot, Bin, TransferLane, Mount))]
+#[worth(name = "stock.arrange", writes(Depot, Bin, TransferLane, Mount))]
 pub struct Arrange {}
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "stock.bin_key", version = 1)]
+#[worth(name = "stock.bin_key", version = 1)]
 pub struct BinKey(pub EntityRef<Bin>, pub bool);
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.tag",disclosed_with=Depot,via=depot,local_key=BinKey)]
+#[derive(WorthEntity)]
+#[worth(name="stock.tag",disclosed_with=Depot,via=depot,local_key=BinKey)]
 pub struct Tag {
     pub depot: EntityRef<Depot>,
     pub number: u64,
@@ -70,26 +70,26 @@ pub struct Tag {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "stock.tag_role")]
+#[worth(name = "stock.tag_role")]
 #[repr(u16)]
 pub enum Role {
     Copy = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme="stock.tag_names",entity=Tag,role=Role)]
+#[worth(name="stock.tag_names",entity=Tag,role=Role)]
 pub struct TagNames;
 
 #[derive(WorthQuery)]
-#[worth(query="stock.tags",from=Tag,public,order_by(number))]
+#[worth(name="stock.tags",from=Tag,public,order_by(number))]
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.cover",subject=Zone,reads(Bin::NUMBER),emits(Tag),output=u64)]
+#[worth(name="stock.cover",subject=Zone,reads(Bin::NUMBER),emits(Tag),output=u64)]
 pub struct ZoneCover;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.size",subject=Island,output=u64)]
+#[worth(name="stock.size",subject=Island,output=u64)]
 pub struct Size;
 
 worth_program! {

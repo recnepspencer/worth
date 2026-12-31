@@ -4,8 +4,8 @@ use super::*;
 use worth_query_decl::{ProgramDecl, WorthEntity, WorthProgram};
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shipping.invoice", disclosed_with=Account, via=account, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "shipping.invoice", disclosed_with=Account, via=account, local_key=PlanKey)]
 pub struct InvoiceCopy {
     #[worth(weak_ref = "invoice supplier at issue")]
     pub supplier: EntityRef<Supplier>,
@@ -14,7 +14,7 @@ pub struct InvoiceCopy {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "shipping.copy", subject = Account, output = u64, emits(InvoiceCopy))]
+#[worth(name = "shipping.copy", subject = Account, output = u64, emits(InvoiceCopy))]
 pub struct CopyInvoice;
 
 #[test]
@@ -39,7 +39,7 @@ fn home_references_are_rejected_before_registering_the_writer() {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shipping.overwrite", writes(Next))]
+#[worth(name = "shipping.overwrite", writes(Next))]
 pub struct Overwrite {}
 
 #[test]

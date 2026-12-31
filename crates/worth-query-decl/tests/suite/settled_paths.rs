@@ -1,20 +1,22 @@
+use worth_query_decl::lowering::WitnessedProducer;
+use worth_query_decl::lowering::{IndexDecl, JoinEnd, PathDecl, SettledDecl, SettledKey};
 use worth_query_decl::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.container")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.container")]
 pub struct Container {
     pub size: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.root")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.root")]
 pub struct Root {
     #[worth(weak_ref = "expansion root")]
     pub container: EntityRef<Container>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.step")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.step")]
 pub struct Step {
     #[worth(weak_ref = "membership")]
     pub container: EntityRef<Container>,
@@ -23,16 +25,16 @@ pub struct Step {
     pub cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "assembly.inner", from = Step, to = Container, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "assembly.inner", from = Step, to = Container, max_out = 1)]
 pub struct Inner {}
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.members", on = Step, ordered(container))]
+#[worth(name = "assembly.members", on = Step, ordered(container))]
 pub struct Members;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "assembly.placed_path", key(root, owner), witnessed_by(path))]
+#[worth(name = "assembly.placed_path", key(root, owner), witnessed_by(path))]
 pub struct PlacedPath {
     pub root: EntityRef<Root>,
     pub owner: EntityRef<Container>,
@@ -41,12 +43,12 @@ pub struct PlacedPath {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
+#[worth(name = "assembly.placed_areas", on = PlacedPath, spatial(root; area))]
 pub struct PlacedAreas;
 
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "assembly.place", root = Root, start = Root::CONTAINER,
+    name = "assembly.place", root = Root, start = Root::CONTAINER,
     inward = Inner, steps = Members, row = PlacedPath, max_depth = 64, reads(Step::OFFSET)
 )]
 pub struct PlacePaths;
@@ -108,8 +110,8 @@ fn the_terminal_must_reference_the_inward_target() {
     assert!(error.to_string().contains("inward container"), "{error}");
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.placed_path")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.placed_path")]
 pub struct Impostor {
     pub pose: i64,
 }

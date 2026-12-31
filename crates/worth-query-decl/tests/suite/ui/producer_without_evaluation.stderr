@@ -1,5 +1,0 @@
-error: a demand producer requires evaluation = fresh
-  --> tests/suite/ui/producer_without_evaluation.rs:11:12
-   |
-11 | pub struct OrderCount;
-   |            ^^^^^^^^^^

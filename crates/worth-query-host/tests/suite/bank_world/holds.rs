@@ -3,13 +3,13 @@ use super::program::{account, Account, ClearingHub, Customer, CLERK, TELLER};
 use crate::suite::fixture::{config, principal, text};
 use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Disclosed, FieldPolicy, ProducerDecl, ProgramDecl,
-    ProgramScope, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
+    lowering::ProducerDecl, lowering::ProgramScope, worth_program, BranchAuthorization, Disclosed,
+    FieldPolicy, ProgramDecl, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthAction)]
-#[worth(action = "bank.hold", writes(Account, Customer, ClearingHub))]
+#[worth(name = "bank.hold", writes(Account, Customer, ClearingHub))]
 pub struct Hold {}
 
 #[derive(WorthReads)]
@@ -17,7 +17,7 @@ pub struct Hold {}
 pub struct Credit;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.remaining", subject = Account, output = i64, includes(Credit))]
+#[worth(name = "bank.remaining", subject = Account, output = i64, includes(Credit))]
 pub struct Remaining;
 
 worth_program! {
@@ -69,7 +69,7 @@ fn a_hold_settles_available_credit_beside_a_sealed_pin() {
 struct Tax;
 
 #[derive(WorthProducer)]
-#[worth(producer="bank.reporting", subject=Account, reads(Account::AVAILABLE_CREDIT), includes(Tax))]
+#[worth(name="bank.reporting", subject=Account, reads(Account::AVAILABLE_CREDIT), includes(Tax), output = u64)]
 struct Reporting;
 
 #[test]

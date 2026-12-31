@@ -28,9 +28,9 @@ use worth_authz::{GrantTarget, Rights};
 use worth_home::Occurrence;
 use worth_home::{LaterAuthority, OpenReport};
 use worth_query_decl::{
-    Action, ApprovalCase, Approves, Declares, DetailOf, DetailRefusalOf, EndRef, Entity, NoDetail,
-    OpenOf, PairProducer, Producer, Settled, WorthAction, WorthPairProducer, WorthProgram,
-    WorthSettledRow, WorthSubject,
+    lowering::DetailOf, lowering::DetailRefusalOf, lowering::EndRef, lowering::OpenOf, Action,
+    Approves, Declares, Entity, NoDetail, PairProducer, Producer, Settled, WorthAction,
+    WorthApprovalCase, WorthPairProducer, WorthProgram, WorthSettledRow, WorthSubject,
 };
 use worth_relational::InitialOwner;
 use worth_store::{DirectoryMode, Media, StoreSource};
@@ -263,3 +263,5 @@ registrations! {
         self
     }
 }
+
+mod producers;

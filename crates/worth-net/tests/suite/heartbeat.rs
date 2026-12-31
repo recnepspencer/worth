@@ -10,7 +10,7 @@ use worth_net::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, RebacPolicy, Rights, ScopeKey,
-    Timestamp, WorthAction, WorthObservedChannel, WorthRelation, WorthSchema,
+    Timestamp, WorthAction, WorthEntity, WorthObservedChannel, WorthRelation,
 };
 use worth_query_host::{
     CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
@@ -19,7 +19,7 @@ use worth_query_host::{
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(
-    observed = "cell.health",
+    name = "cell.health",
     max_entries = 1,
     max_bytes = 16,
     stale_after_micros = 1_000_000
@@ -28,25 +28,25 @@ struct Health(u32);
 
 #[derive(WorthObservedChannel)]
 #[worth(
-    observed = "cell.load",
+    name = "cell.load",
     max_entries = 1024,
     max_bytes = 16,
     stale_after_micros = 1_000_000
 )]
 struct Load(u32);
 
-#[derive(WorthSchema)]
-#[worth(entity = "cell.worker", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "cell.worker", principal)]
 struct Worker {
     assigned: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "cell.link", from = Worker, to = Worker)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "cell.link", from = Worker, to = Worker)]
 struct Link;
 
 #[derive(WorthAction)]
-#[worth(action = "cell.place", writes(Worker, Link))]
+#[worth(name = "cell.place", writes(Worker, Link))]
 struct Place {}
 
 worth_program! {

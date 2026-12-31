@@ -1,19 +1,19 @@
-use worth_query_decl::{ChangedKey, Follow, Scope, ScopeRows, Violation, WorthInvariant, WorthSchema};
+use worth_query_decl::{ChangedKey, Follow, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct Task {
     pub done: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.milestone")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.milestone")]
 pub struct Milestone {
     pub reached: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "plan.part_of", from = Task, to = Milestone)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.part_of", from = Task, to = Milestone)]
 pub struct PartOf;
 
 /// Reads the tasks pointing at a task along `PartOf`, which points at

@@ -89,4 +89,4 @@ pub use workload::{
 };
 /// The custody vocabulary [`HybridSigningKey::create`] and
 /// [`HybridSigningKey::open`] name: what a key's seeds are sealed to.
-pub use worth_value::{MasterKey, SecretBinding};
+pub use worth_value::{MasterKey, SecretBinding, SecretEnvelope};

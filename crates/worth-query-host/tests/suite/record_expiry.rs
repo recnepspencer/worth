@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, Principal, RebacPolicy,
-    RecordExpiry, Rights, ScopeKey, Timestamp, Value, WorthAction, WorthRecord, WorthSchema,
+    lowering::RecordExpiry, worth_program, Ability, BoundedString, BranchAuthorization, Principal,
+    RebacPolicy, Rights, ScopeKey, Timestamp, Value, WorthAction, WorthEntity, WorthRecord,
 };
 use worth_query_host::{
     Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, ManualClock, RamDisk, RamMedia,
@@ -17,28 +17,28 @@ use worth_query_host::{
 
 use super::fixture::{principal, text, EDITOR, HOME};
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "auth.item")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "auth.item")]
 pub struct Item {
     pub title: BoundedString<32>,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthRecord)]
-#[worth(record = "auth.item_note", key(item))]
+#[worth(name = "auth.item_note", key(item))]
 pub struct ItemNote {
     pub item: Principal,
     pub note: BoundedString<32>,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthRecord)]
-#[worth(record = "auth.ceremony", key(challenge), expiring, ttl_secs = 300)]
+#[worth(name = "auth.ceremony", key(challenge), expiring, ttl_secs = 300)]
 pub struct Ceremony {
     pub challenge: BoundedString<32>,
     pub kind: u8,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "auth.begin", writes(Ceremony, Item, ItemNote))]
+#[worth(name = "auth.begin", writes(Ceremony, Item, ItemNote))]
 pub struct Begin {}
 
 worth_program! {

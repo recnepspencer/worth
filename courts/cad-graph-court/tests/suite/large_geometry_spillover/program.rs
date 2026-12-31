@@ -10,7 +10,7 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
     RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
-    WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    WorthEntity, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
@@ -28,22 +28,22 @@ pub const WRAP_CUT: usize = 27_052_033;
 pub const FACES_PER_SLOT: u32 = 42;
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "cad.solid_payload")]
+#[worth(name = "cad.solid_payload")]
 pub struct SolidPayload {
     pub shell_bytes: InlineBytes<{ 32 << 20 }>,
     pub face_count: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.sweep_feature")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.sweep_feature")]
 pub struct SweepFeature {
     pub name: BoundedString<64>,
     pub lumens: u32,
     pub revision: u32,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.wrap_cut_feature")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.wrap_cut_feature")]
 pub struct WrapCutFeature {
     pub name: BoundedString<64>,
     pub slot_count: u32,
@@ -51,16 +51,16 @@ pub struct WrapCutFeature {
 }
 
 /// A note disclosed exactly with the wrap cut it annotates.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.part_note", disclosed_with = WrapCutFeature)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.part_note", disclosed_with = WrapCutFeature)]
 pub struct PartNote {
     pub feature: EntityRef<WrapCutFeature>,
     pub text: BoundedString<256>,
 }
 
 /// A supplier quote whose cost only a sensitive reader is disclosed.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.quote")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.quote")]
 pub struct Quote {
     pub name: BoundedString<64>,
     #[worth(sensitive, merge = "lww")]
@@ -68,8 +68,8 @@ pub struct Quote {
 }
 
 /// One part of an assembly; past 16 KiB its mesh is kept outside its row.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.assembly_part")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.assembly_part")]
 pub struct AssemblyPart {
     pub name: BoundedString<64>,
     pub mesh: InlineBytes<{ 32 << 20 }>,
@@ -77,49 +77,49 @@ pub struct AssemblyPart {
 
 /// A part's specification sheet, disclosed with its part and short enough
 /// to be kept in its row.
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "cad.part_sheet", disclosed_with = AssemblyPart)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "cad.part_sheet", disclosed_with = AssemblyPart)]
 pub struct PartSheet {
     pub part: EntityRef<AssemblyPart>,
     pub sheet: InlineBytes<{ 16 << 10 }>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
+#[worth(name = "cad.cuts_by_name", on = WrapCutFeature, ordered(name))]
 pub struct CutsByName;
 
 #[derive(WorthQuery)]
-#[worth(query = "cad.quotes", from = Quote, public, order_by(name))]
+#[worth(name = "cad.quotes", from = Quote, public, order_by(name))]
 pub struct Quotes;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "cad.roles")]
+#[worth(name = "cad.roles")]
 #[repr(u16)]
 pub enum Role {
     Cut = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "cad.cut_names", entity = WrapCutFeature, role = Role)]
+#[worth(name = "cad.cut_names", entity = WrapCutFeature, role = Role)]
 pub struct CutNames;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.sweep_solver", subject = SweepFeature, output = SolidPayload, reads(SweepFeature::{LUMENS, REVISION}))]
+#[worth(name = "cad.sweep_solver", subject = SweepFeature, output = SolidPayload, reads(SweepFeature::{LUMENS, REVISION}))]
 pub struct SweepSolver;
 
 #[derive(WorthProducer)]
-#[worth(producer = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
+#[worth(name = "cad.wrap_cut_solver", subject = WrapCutFeature, output = SolidPayload, reads(WrapCutFeature::{REVISION, SLOT_COUNT}))]
 pub struct WrapCutSolver;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "cad.edit",
+    name = "cad.edit",
     writes(SweepFeature, WrapCutFeature, PartNote, Quote, AssemblyPart, PartSheet)
 )]
 pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "cad.operations")]
+#[worth(name = "cad.operations")]
 pub enum Operations {
     Replicate,
 }

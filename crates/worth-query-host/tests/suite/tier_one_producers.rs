@@ -7,7 +7,7 @@
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, Disclosed, EntityId, EntityRef,
     Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuestion, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerDefect, ProducerReads,
@@ -16,8 +16,8 @@ use worth_query_host::{
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.panel")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.panel")]
 pub struct Panel {
     pub width: i64,
     pub height: i64,
@@ -27,29 +27,23 @@ pub struct Panel {
 
 /// A panel's area, settled with its perimeter.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.area", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
+#[worth(name = "sheet.area", subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Area;
 
 /// A panel's area, shown as the cost of another panel.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "sheet.measured")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "sheet.measured")]
 pub struct Measured {
     panel: EntityRef<Panel>,
     shown_on: EntityRef<Panel>,
 }
 
-impl WorthQuestion for Measured {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "sheet.measure", evaluation = fresh, question = Measured, publishes = Panel::COST, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "sheet.measure", question = Measured, publishes = Panel::COST, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct Measure;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "sheet.unbounded")]
+#[worth(name = "sheet.unbounded")]
 pub enum Unbounded {
     #[worth(say = "a negative perimeter")]
     NegativePerimeter,
@@ -57,11 +51,11 @@ pub enum Unbounded {
 
 /// A panel's perimeter; a negative one refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.perimeter", refusal = Unbounded, subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
+#[worth(name = "sheet.perimeter", refusal = Unbounded, subject = Panel, output = i64, reads(Panel::{WIDTH, HEIGHT}))]
 pub struct Perimeter;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "sheet.unpriced")]
+#[worth(name = "sheet.unpriced")]
 pub enum Unpriced {
     #[worth(say = "an empty panel has no unit price")]
     EmptyPanel,
@@ -69,12 +63,12 @@ pub enum Unpriced {
 
 /// A panel's cost per unit of area; an empty panel refuses its commit.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.unit_price", refusal = Unpriced, subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
+#[worth(name = "sheet.unit_price", refusal = Unpriced, subject = Panel, output = i64, reads(Panel::{COST, HEIGHT, WIDTH}))]
 pub struct UnitPrice;
 
 /// Edits panels.
 #[derive(WorthAction)]
-#[worth(action = "sheet.edit", writes(Panel))]
+#[worth(name = "sheet.edit", writes(Panel))]
 pub struct Edit {}
 
 worth_program! {
@@ -83,13 +77,13 @@ worth_program! {
     version: 1,
     entities: [Panel],
     actions: [Edit],
-    producers: [Area, Perimeter, UnitPrice, Measure],
+    producers: [Area, Perimeter, UnitPrice], recipes: [Measure],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 /// A rate card, which may sit in a scope a panel's viewer cannot read.
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.rate_card")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.rate_card")]
 pub struct RateCard {
     pub rate: i64,
 }
@@ -97,7 +91,7 @@ pub struct RateCard {
 /// A panel's price from a rate card: it reads another entity's rows, whose
 /// scope its output, disclosed with the panel, would not carry.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH, RateCard::RATE))]
+#[worth(name = "sheet.list_price", subject = Panel, output = i64, reads(Panel::WIDTH, RateCard::RATE))]
 pub struct ListPrice;
 
 worth_program! {
@@ -110,8 +104,8 @@ worth_program! {
 }
 
 /// A locker whose code is secret.
-#[derive(WorthSchema)]
-#[worth(entity = "sheet.locker")]
+#[derive(WorthEntity)]
+#[worth(name = "sheet.locker")]
 pub struct Locker {
     pub size: i64,
     pub code: Option<SecretField<BoundedString<16>>>,
@@ -123,7 +117,7 @@ pub struct LockerCode;
 
 /// Whether a locker is locked: it reads the secret code.
 #[derive(WorthProducer)]
-#[worth(producer = "sheet.locked", subject = Locker, output = i64, includes(LockerCode))]
+#[worth(name = "sheet.locked", subject = Locker, output = i64, includes(LockerCode))]
 pub struct Locked;
 
 worth_program! {
@@ -138,8 +132,8 @@ worth_program! {
 /// A panel's width and height: two tracked field reads, so an edit of its
 /// cost alone never re-evaluates what reads only these.
 fn extent<
-    C: worth_query_decl::ReadsField<Panel, { Panel::WIDTH.position() }>
-        + worth_query_decl::ReadsField<Panel, { Panel::HEIGHT.position() }>,
+    C: worth_query_decl::lowering::ReadsField<Panel, { Panel::WIDTH.position() }>
+        + worth_query_decl::lowering::ReadsField<Panel, { Panel::HEIGHT.position() }>,
 >(
     reads: &mut ProducerReads<'_, C>,
     id: EntityRef<Panel>,

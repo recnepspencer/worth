@@ -7,16 +7,16 @@ use worth_query_host::SnapshotRead;
 // Changing Layout would also mark its footprint consumer. A separate
 // stage-zero scalar can release rank two without a pending Raise at zero.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.measure", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::PEGS))]
+#[worth(name = "rigging.measure", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, reads(Member::PEGS))]
 pub struct Measure;
 
 // This program publishes only studs. Its layout has no earlier peg input.
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, HOST, PLAN, POSITION}))]
+#[worth(name = "rigging.layout", subject = Member, output = u64, emits(Stud), rank = Member::POSITION, owner = Member::FRAME, reads(Member::{AFTER, BIAS, HOST, PLAN, POSITION}))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer = "rigging.raise", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH), names(StudNames))]
+#[worth(name = "rigging.raise", subject = Member, output = u64, rank = Member::POSITION, owner = Member::FRAME, footprint = Layout, reads(Member::{BIAS, PEGS, POSITION}, Stud::LENGTH), names(StudNames))]
 pub struct Raise;
 
 worth_program! {

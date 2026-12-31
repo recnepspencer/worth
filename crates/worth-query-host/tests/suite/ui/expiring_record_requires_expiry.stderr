@@ -6,7 +6,7 @@ error[E0271]: type mismatch resolving `<Ceremony as WorthRecord>::Expiry == Perm
    |                   |
    |                   required by a bound introduced by this call
    |
-note: expected this to be `worth_query_decl::Permanent`
+note: expected this to be `worth_query_decl::lowering::Permanent`
   --> tests/suite/ui/expiring_record_requires_expiry.rs:6:10
    |
  6 | #[derive(WorthRecord)]

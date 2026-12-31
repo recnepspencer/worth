@@ -2,16 +2,16 @@ use super::super::ranked_targets::{Edit, Member};
 use super::*;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.mount", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, POSITION}))]
+#[worth(name="assembly.mount", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, POSITION}))]
 pub struct Mount;
 
 /// An authored tie to a derived stud. It outlives edits only with it.
-#[derive(WorthSchema)]
-#[worth(relation = "assembly.stay", from = Frame, to = Stud, on_delete = detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "assembly.stay", from = Frame, to = Stud, on_delete = detach)]
 pub struct Stay;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.brace", writes(Stay))]
+#[worth(name = "assembly.brace", writes(Stay))]
 pub struct Brace {}
 
 worth_program! {

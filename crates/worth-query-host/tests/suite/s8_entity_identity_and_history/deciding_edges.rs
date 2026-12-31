@@ -1,9 +1,8 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
-use worth_query_decl::WorthProducer;
 
-#[derive(WorthProducer)]
-#[worth(producer="s8hist.visible", evaluation=fresh, question=EntityRef<Node>, output=u64, reads(Node::LABEL))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="s8hist.visible", question=EntityRef<Node>, output=u64, reads(Node::LABEL))]
 pub struct Visible;
 
 worth_program! {
@@ -12,7 +11,7 @@ worth_program! {
     entities: [Node],
     relations: [Parent, Conflict],
     actions: [Mutate],
-    producers: [Visible],
+    recipes: [Visible],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()
             .path(PathRule::allow(Rights::of(&[Ability::Read]))

@@ -242,7 +242,7 @@ impl super::SessionCore {
     fn prepare_signed(
         &self,
         plan: &SignedCandidate,
-        decl: worth_query_decl::ActionDecl,
+        decl: worth_query_decl::lowering::ActionDecl,
         proof: Option<&FreshAuthProof>,
     ) -> Result<Result<CommitPreview, SignedMergeStatus>, Error> {
         let target = self.branch()?;

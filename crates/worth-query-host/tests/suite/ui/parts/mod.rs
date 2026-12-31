@@ -1,18 +1,18 @@
 use worth_query_decl::{
-    worth_part, worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_part, worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.body")]
+#[derive(WorthEntity)]
+#[worth(name = "model.body")]
 pub struct Body {
     pub length: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "model.edit", writes(Body))]
+#[worth(name = "model.edit", writes(Body))]
 pub struct Edit {}
 #[derive(WorthAction)]
-#[worth(action = "model.apply", writes(Body), basis = reviewed)]
+#[worth(name = "model.apply", writes(Body), basis = reviewed)]
 pub struct Apply {}
 
 worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }

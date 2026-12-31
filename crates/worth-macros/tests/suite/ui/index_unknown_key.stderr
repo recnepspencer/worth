@@ -1,0 +1,11 @@
+error: unknown key `extra`; this derive accepts: name, on, ordered(..), interval(start, end)
+ --> tests/suite/ui/index_unknown_key.rs:2:61
+  |
+2 | #[worth(name = "acme.by_code", on = Account, ordered(code), extra = 1)]
+  |                                                             ^^^^^
+
+error: unknown key `extra`; this derive accepts: name, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract
+ --> tests/suite/ui/index_unknown_key.rs:6:57
+  |
+6 | #[worth(name = "acme.terms", on = Account, bm25(title), extra = 1)]
+  |                                                         ^^^^^

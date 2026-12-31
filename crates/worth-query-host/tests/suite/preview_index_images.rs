@@ -3,26 +3,26 @@ use super::fixture::{config, principal, Ordinal, OWNER};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchProtection, EntityRef, IndexProbe, RebacPolicy,
-    SpatialBox, Value, WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
-    WorthReads, WorthSchema,
+    SpatialBox, Value, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
+    WorthProducer, WorthReads,
 };
 use worth_query_host::{Acted, Home, ProducerReads, RamDisk, RamMedia, Run, MAIN};
 
-#[derive(WorthSchema)]
-#[worth(entity = "example.definition")]
+#[derive(WorthEntity)]
+#[worth(name = "example.definition")]
 pub struct Definition {
     pub active: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="example.contribution", disclosed_with=Definition)]
+#[derive(WorthEntity)]
+#[worth(name="example.contribution", disclosed_with=Definition)]
 pub struct Contribution {
     pub definition: EntityRef<Definition>,
     pub left: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="example.proposal", disclosed_with=Definition, via=definition, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="example.proposal", disclosed_with=Definition, via=definition, local_key=Ordinal)]
 pub struct Proposal {
     pub definition: EntityRef<Definition>,
     pub posting: i64,
@@ -32,23 +32,23 @@ pub struct Proposal {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="example.intervals", on=Proposal, interval(posting,posting))]
+#[worth(name="example.intervals", on=Proposal, interval(posting,posting))]
 pub struct Intervals;
 #[derive(WorthManagedIndex)]
-#[worth(index="example.starts", on=Proposal, ordered(posting,group))]
+#[worth(name="example.starts", on=Proposal, ordered(posting,group))]
 pub struct Starts;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="example.areas", on=Proposal, spatial(group; area))]
+#[worth(name="example.areas", on=Proposal, spatial(group; area))]
 pub struct Areas;
 #[derive(WorthManagedIndex)]
-#[worth(index="example.positions", on=Proposal, ordered(posting))]
+#[worth(name="example.positions", on=Proposal, ordered(posting))]
 pub struct Positions;
 #[derive(WorthMultikeyIndex)]
-#[worth(index="example.tags", on=Proposal, each(tags))]
+#[worth(name="example.tags", on=Proposal, each(tags))]
 pub struct Tags;
 
 #[derive(WorthProducer)]
-#[worth(producer="example.scatter", subject=Contribution, output=bool,
+#[worth(name="example.scatter", subject=Contribution, output=bool,
         reads(Contribution::{DEFINITION, LEFT}, Definition::ACTIVE), emits(Proposal))]
 pub struct Scatter;
 /// How a proposal finds the proposals that share its bucket.
@@ -57,24 +57,24 @@ pub struct Scatter;
         probes(Intervals, Starts, Areas, Positions, Tags))]
 pub struct Peers;
 #[derive(WorthProducer)]
-#[worth(producer="example.shared", subject=Proposal, output=bool, reads(Proposal::POSTING), includes(Peers))]
+#[worth(name="example.shared", subject=Proposal, output=bool, reads(Proposal::POSTING), includes(Peers))]
 pub struct Shared;
 #[derive(WorthProducer)]
-#[worth(producer="example.agreement", subject=Proposal, output=bool, includes(Peers), uses(Shared))]
+#[worth(name="example.agreement", subject=Proposal, output=bool, includes(Peers), uses(Shared))]
 pub struct Agreement;
 #[derive(WorthAction)]
-#[worth(action = "example.edit", writes(Contribution, Definition))]
+#[worth(name = "example.edit", writes(Contribution, Definition))]
 pub struct Edit {}
 
 // Its footprint enables preview filtering even though this table is empty.
-#[derive(WorthSchema)]
-#[worth(entity="example.other", disclosed_with=Definition)]
+#[derive(WorthEntity)]
+#[worth(name="example.other", disclosed_with=Definition)]
 pub struct Other {
     pub definition: EntityRef<Definition>,
     pub rank: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer="example.extra", subject=Other, output=u64, reads(Other::RANK),
+#[worth(name="example.extra", subject=Other, output=u64, reads(Other::RANK),
         rank=Other::RANK, owner=Other::DEFINITION)]
 pub struct Extra;
 

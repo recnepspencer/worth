@@ -6,7 +6,7 @@ use std::time::Duration;
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, ExactSum,
     FoldLaw, IndexProbe, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction,
-    WorthAnswer, WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    WorthAnswer, WorthEntity, WorthFold, WorthMultikeyIndex,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
@@ -15,8 +15,8 @@ use worth_query_host::{
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.part")]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.part")]
 pub struct Part {
     length: u64,
     color: u64,
@@ -26,11 +26,11 @@ pub struct Part {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "inspection.nearby", on = Part, spatial(area))]
+#[worth(name = "inspection.nearby", on = Part, spatial(area))]
 pub struct Nearby;
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.measurement", answers = Measure)]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.measurement", answers = Measure)]
 pub struct Measurement {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -39,8 +39,8 @@ pub struct Measurement {
     pub result: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.connections", answers = Links)]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.connections", answers = Links)]
 pub struct Connections {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -49,18 +49,18 @@ pub struct Connections {
     pub result: Option<u64>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "inspection.measure", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.measure", question = EntityRef<Part>, output = u64, reads(Part::{LENGTH, AREA}), memo(Part::LENGTH, Part::AREA), probes(Nearby))]
 pub struct Measure;
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.batch")]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.batch")]
 pub struct Batch {
     count: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.batch_measurement", answers = BatchLength)]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.batch_measurement", answers = BatchLength)]
 pub struct BatchMeasurement {
     pub batch: EntityRef<Batch>,
     #[worth(evidence)]
@@ -69,24 +69,24 @@ pub struct BatchMeasurement {
     pub result: Option<u64>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "inspection.batch_length", evaluation = fresh, question = EntityRef<Batch>, output = u64, reads(Batch::COUNT), memo(Batch::COUNT), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.batch_length", question = EntityRef<Batch>, output = u64, reads(Batch::COUNT), memo(Batch::COUNT), uses(Measure))]
 pub struct BatchLength;
 
 /// Reading a relation also observes its ends, so they live apart from the
 /// part that stores the evidence.
-#[derive(WorthSchema)]
-#[worth(entity = "inspection.station")]
+#[derive(WorthEntity)]
+#[worth(name = "inspection.station")]
 pub struct Station {
     number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "inspection.link", from = Station, to = Station, acyclic)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "inspection.link", from = Station, to = Station, acyclic)]
 pub struct Link;
 
 #[derive(WorthFold)]
-#[worth(fold = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>)]
+#[worth(name = "inspection.joined", along = Link, node(Station::NUMBER), summary = ExactSum<u8>)]
 pub struct Joined;
 impl FoldLaw for Joined {
     fn node(_: JoinedNode) -> ExactSum<u8> {
@@ -95,20 +95,20 @@ impl FoldLaw for Joined {
 }
 
 /// Reads every link, none of which joins a part.
-#[derive(WorthProducer)]
-#[worth(producer = "inspection.links", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "inspection.links", question = EntityRef<Part>, output = u64, reads(Part::LENGTH), folds(Joined))]
 pub struct Links;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "inspection.edit",
+    name = "inspection.edit",
     writes(Part, Measurement, Connections, Batch, BatchMeasurement)
 )]
 pub struct Edit {}
 
 worth_program! {
     pub struct Inspection;
-    name: "inspection", entities: [Part, Station, Measurement, Connections, Batch, BatchMeasurement], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], producers: [Measure, Links, BatchLength],
+    name: "inspection", entities: [Part, Station, Measurement, Connections, Batch, BatchMeasurement], relations: [Link], indexes: [Nearby], folds: [Joined], actions: [Edit], recipes: [Measure, Links, BatchLength],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -8,7 +8,7 @@ use worth_query_host::HomeBuilder;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "fund.open",
+    name = "fund.open",
     writes(Fund, LimitedPartner, Desk, DeskAccount, AccountDesk, Book)
 )]
 pub struct OpenFund {}
@@ -32,11 +32,7 @@ worth_program! {
     indexes: [RiskBuckets],
     folds: [LookThroughExposure],
     reductions: [DeskNav],
-    producers: [
-        TradeSettle, BookExposure, RiskLimitCheck, MarginCallActive, CollateralRequired,
-        Counterparties, PayLeg, Receive, FxBandQuestion, DeskMarkToMarketQuestion,
-        FundReadinessQuestion, Blotter, VarQuestion, SignoffQuestion
-    ],
+    producers: [TradeSettle, BookExposure, RiskLimitCheck, MarginCallActive, CollateralRequired, Counterparties, PayLeg, Receive], recipes: [FxBandQuestion, DeskMarkToMarketQuestion, FundReadinessQuestion, Blotter, VarQuestion, SignoffQuestion],
     actions: [
         OpenFund, TradeOrder, BookHedge, Net, Allocate, Swap, Calibrate, RequestVar,
         BeginPeriod, AnnotatePeriod, RenamePeriod, RequestSignoff, RecordRiskSignoff, CloseAccountingPeriod

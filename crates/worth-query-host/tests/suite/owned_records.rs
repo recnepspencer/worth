@@ -5,7 +5,7 @@
 //! neither does not compile is the `undeclared_owned_record` fence.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, RecordAccess, Value,
+    lowering::RecordAccess, worth_program, BoundedString, BranchAuthorization, RebacPolicy, Value,
     WorthAction, WorthRecord,
 };
 use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session};
@@ -13,26 +13,26 @@ use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, Session};
 use super::fixture::{config, principal, text, EDITOR};
 
 #[derive(Debug, PartialEq, WorthRecord)]
-#[worth(record = "depot.custody", key(code), access = "owned")]
+#[worth(name = "depot.custody", key(code), access = "owned")]
 pub struct Custody {
     pub code: BoundedString<8>,
     pub holder: u64,
 }
 
 #[derive(Debug, PartialEq, WorthRecord)]
-#[worth(record = "depot.tariff", key(code), access = "branch_read")]
+#[worth(name = "depot.tariff", key(code), access = "branch_read")]
 pub struct Tariff {
     pub code: BoundedString<8>,
     pub cents: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "depot.hand_over", writes(Custody, Tariff))]
+#[worth(name = "depot.hand_over", writes(Custody, Tariff))]
 pub struct HandOver {}
 
 /// Reads who holds a parcel and changes nothing of it.
 #[derive(WorthAction)]
-#[worth(action = "depot.price", reads(Custody), writes(Tariff))]
+#[worth(name = "depot.price", reads(Custody), writes(Tariff))]
 pub struct Price {}
 
 worth_program! {

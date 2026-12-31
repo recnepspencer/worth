@@ -23,7 +23,7 @@ mod suite {
     };
 
     #[derive(WorthAction)]
-    #[worth(action = "cad.edit", writes(Body, Seat))]
+    #[worth(name = "cad.edit", writes(Body, Seat))]
     pub struct Edit {}
 
     worth_program! {
@@ -40,7 +40,7 @@ mod suite {
         entities: [Body, Seat],
         indexes: [ByRadius],
         rules: [PositiveRadius],
-        producers: [Diameter, Clearance, Quote],
+        producers: [Diameter, Clearance], recipes: [Quote],
         actions: [Edit],
         authorization: BranchAuthorization::all_from(RebacPolicy::new()),
     }

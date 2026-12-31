@@ -1,29 +1,29 @@
 //! Parameter matching and expression filters see the same numeric zero.
 use super::fixture::{config, principal, EDITOR};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, CanonicalF64, RebacPolicy, WorthAction, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, CanonicalF64, RebacPolicy, WorthAction, WorthEntity,
+    WorthQuery,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "measure.sample")]
+#[derive(WorthEntity)]
+#[worth(name = "measure.sample")]
 pub struct Sample {
     pub reading: CanonicalF64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "measure.record", writes(Sample))]
+#[worth(name = "measure.record", writes(Sample))]
 pub struct Record {}
 
 #[derive(WorthQuery)]
-#[worth(query = "measure.matching", from = Sample, public, order_by(reading))]
+#[worth(name = "measure.matching", from = Sample, public, order_by(reading))]
 pub struct Matching {
     pub reading: CanonicalF64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "measure.zero", from = Sample, public, order_by(reading), filter = "reading == 0.0")]
+#[worth(name = "measure.zero", from = Sample, public, order_by(reading), filter = "reading == 0.0")]
 pub struct Zero;
 
 worth_program! {

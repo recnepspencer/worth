@@ -6,7 +6,7 @@
 use worth_value::MergeLaw;
 
 use super::storage::kept_aside;
-use crate::{EntityDecl, Error, FieldDecl, RecordPlacement, RowScope};
+use crate::{decl::EntityDecl, decl::RecordPlacement, decl::RowScope, row::FieldDecl, Error};
 
 /// A home entity is stored whole and declares no uniqueness,
 /// owner, exclusive group or index.

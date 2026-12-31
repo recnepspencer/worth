@@ -80,10 +80,10 @@ fn incoming_links_cannot_cross_a_forward_rank() {
 
 // Same persisted names and field layouts, opposite stage order.
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts), reads(Entry::{AMOUNT, CARRY}))]
+#[worth(name = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Amounts), reads(Entry::{AMOUNT, CARRY}))]
 pub struct Balance;
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, reads(Entry::AMOUNT))]
+#[worth(name = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, reads(Entry::AMOUNT))]
 pub struct Amounts;
 
 worth_program! {

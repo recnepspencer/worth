@@ -8,8 +8,8 @@ use std::sync::Arc;
 use worth_authz::Rights;
 use worth_id::{BranchId, CommitId, EntityId, ScopeKey};
 use worth_query_decl::{
-    decode_atomic, encode_atomic, Answer, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart,
-    Producer, WorthAnswer, WorthBinaryValue,
+    lowering::decode_atomic, lowering::encode_atomic, Answer, Declares, Entity, EntityRef,
+    FamilyAnswer, FamilyPart, Producer, WorthAnswer, WorthBinaryValue,
 };
 use worth_query_settle::answer_aspect;
 use worth_relational::{AnswerLine, MemoWitness, ReadView, RecordedReads};

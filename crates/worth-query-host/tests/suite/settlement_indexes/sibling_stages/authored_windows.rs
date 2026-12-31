@@ -3,8 +3,8 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="schedule.task", disclosed_with=Track)]
+#[derive(WorthEntity)]
+#[worth(name="schedule.task", disclosed_with=Track)]
 pub struct Task {
     pub track: EntityRef<Track>,
     #[worth(weak_ref = "the rank binding checks parent presence and placement")]
@@ -14,26 +14,26 @@ pub struct Task {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="schedule.task_windows", on=Task, interval(start,end))]
+#[worth(name="schedule.task_windows", on=Task, interval(start,end))]
 pub struct TaskWindows;
 
 #[derive(WorthAction)]
-#[worth(action = "schedule.plan", writes(Track, Booking, Task))]
+#[worth(name = "schedule.plan", writes(Track, Booking, Task))]
 pub struct Plan {}
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.units", subject=Task, output=u64,
+#[worth(name="schedule.units", subject=Task, output=u64,
     rank=Booking::POSITION, owner=Task::BOOKING, footprint=global("all tasks share the track"))]
 pub struct Units;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.hits", subject=Booking, output=u64,
+#[worth(name="schedule.hits", subject=Booking, output=u64,
     rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK),
     probes_earlier(TaskWindows), footprint=global("all earlier windows can match"))]
 pub struct Hits;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.total", subject=Booking, output=u64,
+#[worth(name="schedule.total", subject=Booking, output=u64,
     rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK),
     probes_earlier(TaskWindows), uses_earlier(Units), footprint=global("all earlier windows can match"))]
 pub struct TotalUnits;

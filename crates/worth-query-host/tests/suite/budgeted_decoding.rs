@@ -8,9 +8,9 @@
 //! is written, read and reopened like any other.
 
 use worth_query_decl::{
-    worth_program, BigInt, BranchAuthorization, ChangedKey, ColumnReader, ColumnWriter, EntityRef,
-    RebacPolicy, Scope, ScopeRows, TypeFingerprint, ValueError, Violation, WorthAction,
-    WorthBinaryValue, WorthInvariant, WorthSchema,
+    lowering::ColumnReader, lowering::ColumnWriter, lowering::TypeFingerprint, worth_program,
+    BigInt, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows, ValueError,
+    Violation, WorthAction, WorthBinaryValue, WorthEntity, WorthInvariant,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -71,18 +71,18 @@ impl WorthBinaryValue for Scrawl {
 
 /// Derived containers expose the manual foreign encodings as Unknown.
 #[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sketch.drawing")]
+#[worth(name = "sketch.drawing")]
 pub struct Drawing(Outline);
 #[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sketch.import")]
+#[worth(name = "sketch.import")]
 pub struct Import(Scrawl);
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "sketch.digests")]
+#[worth(name = "sketch.digests")]
 pub struct Digests(Vec<[u8; 32]>);
 
-#[derive(WorthSchema)]
-#[worth(entity = "sketch.sketch")]
+#[derive(WorthEntity)]
+#[worth(name = "sketch.sketch")]
 pub struct Sketch {
     #[worth(weak_ref = "archival drawing, targets may disappear")]
     pub outline: Drawing,
@@ -91,8 +91,8 @@ pub struct Sketch {
 }
 
 /// A release: its files' digests and their total size in bytes.
-#[derive(WorthSchema)]
-#[worth(entity = "sketch.release")]
+#[derive(WorthEntity)]
+#[worth(name = "sketch.release")]
 pub struct Release {
     pub digests: Digests,
     pub total: BigInt,
@@ -120,7 +120,7 @@ impl WorthInvariant for OutlineDepth {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sketch.draw", writes(Sketch, Release))]
+#[worth(name = "sketch.draw", writes(Sketch, Release))]
 pub struct Draw {}
 
 worth_program! {

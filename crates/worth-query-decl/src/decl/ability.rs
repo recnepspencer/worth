@@ -98,7 +98,7 @@ impl AbilitySetDecl {
 /// `const fn id(self)` and `From<Self> for Ability`.
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not a set of domain abilities",
-    note = "declare it with #[derive(WorthAbilities)] #[worth(abilities = \"acme.abilities\")] on a fieldless enum; each variant's identity is its namespace and name"
+    note = "declare it with #[derive(WorthAbilities)] #[worth(name = \"acme.abilities\")] on a fieldless enum; each variant's identity is its namespace and name"
 )]
 // v2-guard: law-trait
 pub trait WorthAbilities: Copy + Eq + 'static {

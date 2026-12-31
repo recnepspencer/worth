@@ -7,8 +7,8 @@ use worth_http::*;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId,
     EntityRef, Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthQuery, WorthRelation,
-    WorthSchema,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate, WorthQuery,
+    WorthRelation,
 };
 use worth_query_host::{
     CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock, Pace,
@@ -17,14 +17,14 @@ use worth_query_host::{
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.customer")]
 pub struct Customer {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     #[worth(weak_ref = "customer of record when the account was opened")]
     pub owner: EntityRef<Customer>,
@@ -39,24 +39,24 @@ pub struct Account {
     pub file: Option<worth_query_decl::BlobField<i64>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "bank.backed_by", from = Account, to = Account)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "bank.backed_by", from = Account, to = Account)]
 pub struct BackedBy;
 
 #[derive(WorthAction)]
-#[worth(action = "bank.update", writes(Customer, Account, BackedBy))]
+#[worth(name = "bank.update", writes(Customer, Account, BackedBy))]
 pub struct Update {}
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
+#[worth(name="bank.board",from=Account,public,order_by(region),select(region,balance,tax),limit=20)]
 pub struct Board;
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
+#[worth(name="bank.owners",from=Account,public,order_by(region),select(owner),limit=20)]
 pub struct Owners;
 
 #[derive(Default, WorthQuery)]
-#[worth(query="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
+#[worth(name="bank.flags",from=Account,public,order_by(region),select(r#type,r#class),limit=20)]
 pub struct Flags;
 
 pub struct BalanceLimit;
@@ -98,7 +98,7 @@ impl WorthBranchPolicy for BankPolicy {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = BankPolicy)]
+#[worth(name = "main", policy = BankPolicy)]
 pub struct Main;
 
 worth_program! {
@@ -247,7 +247,7 @@ pub fn world(
         Err(worth_query_host::Error::DerivedField {
             row: "hidden",
             field: "hidden",
-            cause: worth_query_decl::FormulaCause::Overflow,
+            cause: worth_query_decl::lowering::FormulaCause::Overflow,
         }
         .into())
     })?;

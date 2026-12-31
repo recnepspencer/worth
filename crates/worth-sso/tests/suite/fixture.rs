@@ -210,7 +210,7 @@ impl Idp {
 
 /// The header a token carries, declared here from the documented layout.
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.sso.token_header")]
+#[worth(name = "worth.sso.token_header")]
 struct Header {
     alg: BoundedString<32>,
     kid: [u8; 32],

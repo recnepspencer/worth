@@ -1,20 +1,20 @@
-use worth_query_decl::{ProducerRefusal, WorthProducer, WorthSchema};
+use worth_query_decl::{ProducerRefusal, WorthProducer, WorthEntity};
 
 #[derive(Clone, Debug, ProducerRefusal)]
-#[worth(namespace = "bank.hold_refusal")]
+#[worth(name = "bank.hold_refusal")]
 pub enum HoldRefusal {
     #[worth(say = "the account is missing")]
     AccountMissing,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     pub total: i64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.hold", subject = Account, check(pass = i64, fail = HoldRefusal))]
+#[worth(name = "bank.hold", subject = Account, check(pass = i64, fail = HoldRefusal))]
 pub struct Hold;
 
 fn main() {}

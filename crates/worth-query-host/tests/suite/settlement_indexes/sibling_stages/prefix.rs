@@ -2,10 +2,10 @@ use super::*;
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
+#[worth(name="schedule.prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK)]
 pub struct Prefix;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.read_prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Prefix))]
+#[worth(name="schedule.read_prefix", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, uses(Prefix))]
 pub struct ReadPrefix;
 
 worth_program! {

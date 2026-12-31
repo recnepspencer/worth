@@ -1,4 +1,4 @@
-error: add #[worth(namespace = "acme.refusal")]: the name is persisted, so it is explicit and survives Rust renames
+error: add #[worth(name = "acme.refusal")]: the name is persisted, so it is explicit and survives Rust renames
  --> tests/suite/ui/refusal_missing_namespace.rs:4:10
   |
 4 | pub enum Refusal {

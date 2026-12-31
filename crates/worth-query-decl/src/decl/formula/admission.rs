@@ -1,8 +1,4 @@
-use super::{
-    AdmittedExpression, BoundExpression, ExpressionDraft, ExpressionSchema, ExpressionType,
-    ExpressionTypeName, ExpressionValue, FieldDecl, FormulaRefusal, OwnerScope, Value, ValueKind,
-    OWNER,
-};
+use super::*;
 
 pub(super) fn uses(admitted: &AdmittedExpression, name: &str) -> bool {
     admitted.slots().any(|(slot, _)| slot == name)
@@ -37,7 +33,7 @@ pub(super) fn admit_in(
 
 /// Every readable field of the row as an operand, and the owner as one
 /// record operand of the owner fields `owner` declares.
-pub(super) fn admitted_schema(
+fn admitted_schema(
     fields: &[FieldDecl],
     owner: Option<OwnerScope<'_>>,
 ) -> Result<ExpressionSchema, String> {

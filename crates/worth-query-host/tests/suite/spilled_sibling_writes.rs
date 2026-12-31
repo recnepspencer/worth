@@ -5,7 +5,7 @@
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
-    RebacPolicy, WorthAction, WorthSchema,
+    RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead,
@@ -21,8 +21,8 @@ const SKETCH: usize = 64 << 10;
 /// sketch, let alone a solid.
 const ROWS_ALONE: u64 = 32 << 10;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "sibling.part")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "sibling.part")]
 pub struct Part {
     pub name: BoundedString<128>,
     pub shell: InlineBytes<{ 32 << 20 }>,
@@ -32,7 +32,7 @@ pub struct Part {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sibling.edit", writes(Part))]
+#[worth(name = "sibling.edit", writes(Part))]
 pub struct Edit {}
 
 worth_program! {

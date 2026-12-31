@@ -7,14 +7,15 @@
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::time::Duration;
+use worth_query_decl::lowering::ProgramParts;
 use worth_query_host::SnapshotRead;
 
 use worth_id::HomeId;
 use worth_query_decl::{
-    worth_program, Ability, BoundedString, BranchAuthorization, Declares, Detailed, EntityId,
-    EntityRef, FieldRef, InlineBytes, NoRefusal, OpenOf, PairProducer, RebacPolicy, Rights,
-    ScopeKey, Settled, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthPairProducer,
-    WorthProgram, WorthSchema, WorthSettledRow,
+    lowering::OpenOf, worth_program, Ability, BoundedString, BranchAuthorization, Declares,
+    Detailed, EntityId, EntityRef, FieldRef, InlineBytes, NoRefusal, PairProducer, RebacPolicy,
+    Rights, ScopeKey, Settled, Timestamp, Violation, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthPairProducer, WorthProgram, WorthSettledRow,
 };
 use worth_query_host::{
     AnchorRequest, AuditInterval, ChargedBytes, Committed, Coverage, CursorKey, Dispatch, Draft,
@@ -135,8 +136,8 @@ fn positive_controls_compile_for_publication_schedule_and_effect_doors() {
 
 #[test]
 fn positive_control_named_scope_and_subject_construct_cleanly() {
-    #[derive(WorthSchema)]
-    #[worth(entity = "catalog.part")]
+    #[derive(WorthEntity)]
+    #[worth(name = "catalog.part")]
     pub struct Part {
         pub complete: bool,
     }
@@ -168,21 +169,21 @@ fn positive_control_chunked_commit_frames_wide_records_through_admission() {
 #[test]
 fn positive_control_spilled_field_round_trips_across_checkpoint_and_reopen() {
     #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-    #[worth(namespace = "cad.solid_payload")]
+    #[worth(name = "cad.solid_payload")]
     pub struct SolidPayload {
         pub shell_bytes: InlineBytes<{ 32 << 20 }>,
         pub face_count: u32,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "cad.solid_body")]
+    #[derive(WorthEntity)]
+    #[worth(name = "cad.solid_body")]
     pub struct SolidBody {
         pub name: BoundedString<128>,
         pub solid: SolidPayload,
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "cad.create_body", writes(SolidBody))]
+    #[worth(name = "cad.create_body", writes(SolidBody))]
     pub struct CreateBody {}
 
     worth_program! {
@@ -279,14 +280,14 @@ mod draft_group_read;
 mod move_scope_door {
     use super::*;
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "scope.row")]
+    #[derive(WorthEntity)]
+    #[worth(name = "scope.row")]
     pub struct Row {
         pub rank: i64,
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "scope.change", writes(Row))]
+    #[worth(name = "scope.change", writes(Row))]
     pub struct Change {}
 
     worth_program! {

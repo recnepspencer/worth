@@ -1,7 +1,6 @@
-use super::{
-    bracketed, parenthesized, Entry, Error, LitFloat, LitInt, LitStr, ParseNestedMeta, Path,
-    Result, Token, Value,
-};
+use super::{Entry, Value};
+use syn::meta::ParseNestedMeta;
+use syn::{bracketed, parenthesized, Error, LitFloat, LitInt, LitStr, Path, Result, Token};
 
 pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
     let path = meta.path.clone();
@@ -48,6 +47,15 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
                     ));
                 }
                 Value::GlobalBarrier(text)
+            } else if path.is_ident("filter_profile") && input.peek(syn::token::Paren) {
+                let args;
+                parenthesized!(args in input);
+                if !args.is_empty() {
+                    return Err(args.error(
+                        "expected `filter_profile = PROFILE` or `filter_profile = ExpressionProfile::engineering()`",
+                    ));
+                }
+                Value::Call(value)
             } else {
                 Value::Path(value)
             }

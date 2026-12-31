@@ -4,20 +4,20 @@
 
 use super::no_lookups;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, ChangedRow, CheckReads, EntityId, Error,
-    InvariantScope, ProgramDecl, RebacPolicy, RuleBinding, RuleDecl, Scope, ScopeKey, ScopeRows,
-    StoredRow, Value, Violation, Watch, WorthBoundChangeRule, WorthBoundInvariant, WorthEntity,
-    WorthInvariant, WorthRule, WorthSchema,
+    lowering::ChangedRow, lowering::CheckReads, lowering::RuleBinding, lowering::StoredRow,
+    worth_program, BranchAuthorization, ChangedKey, EntityId, Error, InvariantScope, ProgramDecl,
+    RebacPolicy, RuleDecl, Scope, ScopeKey, ScopeRows, Value, Violation, Watch,
+    WorthBoundChangeRule, WorthBoundInvariant, WorthEntity, WorthInvariant, WorthRule,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "dock.bay")]
+#[derive(WorthEntity)]
+#[worth(name = "dock.bay")]
 pub struct Bay {
     pub code: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "dock.slot", owned_by = Bay, key = position)]
+#[derive(WorthEntity)]
+#[worth(name = "dock.slot", owned_by = Bay, key = position)]
 pub struct Slot {
     pub position: u32,
     pub load: u32,
@@ -25,15 +25,15 @@ pub struct Slot {
 
 /// `dock.slot` with its two fields in the other order: the same name,
 /// owner, key, table and slot types, laid out otherwise.
-#[derive(WorthSchema)]
-#[worth(entity = "dock.slot", owned_by = Bay, key = position)]
+#[derive(WorthEntity)]
+#[worth(name = "dock.slot", owned_by = Bay, key = position)]
 pub struct SwappedSlot {
     pub load: u32,
     pub position: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "dock.loose")]
+#[derive(WorthEntity)]
+#[worth(name = "dock.loose")]
 pub struct Loose {
     pub load: u32,
 }
@@ -356,4 +356,4 @@ fn hiding(violates: bool, charge: impl Fn(u64) -> Result<(), Violation>) -> Resu
     }
 }
 
-mod admission;
+mod rule_admission;

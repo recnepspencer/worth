@@ -1,16 +1,16 @@
 #![forbid(unsafe_code)]
 //! Imported declarations for host compile fences and program assembly.
 
-use worth_query_decl::{EntityRef, WorthNameRole, WorthNamingScheme, WorthSchema};
+use worth_query_decl::{EntityRef, WorthEntity, WorthNameRole, WorthNamingScheme};
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.part")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.part")]
 pub struct Part {
     pub value: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.face", disclosed_with = Part)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.face", disclosed_with = Part)]
 pub struct Face {
     pub part: EntityRef<Part>,
     #[worth(public_projection)]
@@ -18,17 +18,17 @@ pub struct Face {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "pick.role")]
+#[worth(name = "pick.role")]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "pick.names", entity = Face, role = Role)]
+#[worth(name = "pick.names", entity = Face, role = Role)]
 pub struct Names;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.imported", disclosed_with = Part)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.imported", disclosed_with = Part)]
 pub struct Imported {
     pub part: EntityRef<Part>,
     #[worth(on_broken = ask, standing = state)]

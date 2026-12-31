@@ -12,10 +12,10 @@ use std::collections::BTreeSet;
 use std::num::NonZeroU8;
 
 use worth_query_decl::{
-    worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, DisclosedField, EntityId, EntityRef, InvariantScope, Landing,
-    QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthSchema,
+    lowering::DisclosedField, worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString,
+    BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId, EntityRef, InvariantScope,
+    Landing, QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthEntity,
 };
 use worth_query_host::{
     Acted, ApprovalProgress, BranchId, CursorKey, Error, GateReadiness, GrantTarget, Home,
@@ -26,14 +26,14 @@ use worth_query_host::{
 use super::fixture::{clock, grant, seeded, text, HOME};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "shop.abilities")]
+#[worth(name = "shop.abilities")]
 pub enum ShopAbility {
     Pricing,
     Override,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.item")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.item")]
 pub struct Item {
     pub name: BoundedString<32>,
     #[worth(manual_when = "theirs < ours", resolved_by = ShopAbility::Pricing)]
@@ -43,7 +43,7 @@ pub struct Item {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shop.edit", writes(Item))]
+#[worth(name = "shop.edit", writes(Item))]
 pub struct Stock {}
 
 fn whole(_: &Landing) -> InvariantScope {
@@ -81,7 +81,7 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release, forbid_direct_writes)]
+#[worth(name = "main", policy = Release, forbid_direct_writes)]
 pub struct Main;
 
 /// The release policy's gate alone: a branch that asks for no approval
@@ -93,7 +93,7 @@ impl WorthBranchPolicy for Pricing {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "draft", policy = Pricing)]
+#[worth(name = "draft", policy = Pricing)]
 pub struct Draft;
 
 worth_program! {

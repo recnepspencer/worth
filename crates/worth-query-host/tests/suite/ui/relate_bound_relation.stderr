@@ -9,8 +9,8 @@ error[E0271]: type mismatch resolving `<Next as __Emission>::Allowed == Openness
 note: expected this to be `Openness<true>`
  --> tests/suite/ui/../compile_fences/addresses.rs
   |
-  | #[derive(WorthSchema)]
-  |          ^^^^^^^^^^^
+  | #[derive(worth_query_decl::WorthRelation)]
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = note: expected struct `Openness<true>`
              found struct `Openness<false>`
   = note: required for `addresses::Next` to implement `UnboundRelation`
@@ -19,4 +19,4 @@ note: required by a bound in `worth_query_host::write::rows::<impl Draft<'_, P, 
   |
   |     pub fn relate<R: UnboundRelation>(
   |                      ^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::write::rows::<impl Draft<'_, P, A>>::relate`
-  = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this error originates in the derive macro `worth_query_decl::WorthRelation` (in Nightly builds, run with -Z macro-backtrace for more info)

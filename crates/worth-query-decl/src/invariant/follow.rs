@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 use worth_id::TableId;
 
 use super::rows::{Row, ScopeRows};
-use crate::{EntityDecl, Error, WorthEntity, WorthRelation};
+use crate::{decl::EntityDecl, Error, WorthEntity, WorthRelation};
 
 pub use worth_value::{EdgeDirection, MAX_FOLLOW_HOPS};
 /// One hop of a followed path as a program lists it: the relation's

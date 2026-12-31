@@ -11,7 +11,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         return Err(Error::new(ty.span(), "a fold is a unit struct"));
     }
     let mut attrs = Attrs::parse(&input.attrs, ty.span())?;
-    let name = attrs.name("fold", "stock.kit_mass")?;
+    let name = attrs.name("stock.kit_mass")?;
     let version = attrs.version()?;
     let along = attrs.required("along", "a fold")?.path()?.clone();
     let summary = attrs.required("summary", "a fold")?.path()?.clone();
@@ -24,7 +24,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let releases = attrs.take("releases")?;
     let withheld = attrs.take("withheld_targets")?;
     attrs
-        .finish("fold, version, along, node(..), edge(..), summary, withheld_targets, releases")?;
+        .finish("name, version, along, node(..), edge(..), summary, withheld_targets, releases")?;
     if releases.is_some() && withheld.is_some() {
         return Err(Error::new(
             ty.span(),
@@ -61,23 +61,23 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #nodes
         #edges
-        impl ::worth_query_decl::FoldTypes for #ty {
+        impl ::worth_query_decl::lowering::FoldTypes for #ty {
             type Node = #node_ty;
             type Edge = #edge_ty;
             type Summary = #summary;
         }
-        impl ::worth_query_decl::FoldDisclosure for #ty {
-            const MODE: ::worth_query_decl::FoldMode = ::worth_query_decl::FoldMode::#mode;
+        impl ::worth_query_decl::lowering::FoldDisclosure for #ty {
+            const MODE: ::worth_query_decl::lowering::FoldMode = ::worth_query_decl::lowering::FoldMode::#mode;
         }
         impl ::worth_query_decl::WorthFold for #ty {
             type Along = #along;
-            type Audience = ::worth_query_decl::#audience;
-            const FOLD: ::worth_query_decl::FoldDecl = ::worth_query_decl::FoldDecl::new::<Self>(
+            type Audience = ::worth_query_decl::lowering::#audience;
+            const FOLD: ::worth_query_decl::lowering::FoldDecl = ::worth_query_decl::lowering::FoldDecl::new::<Self>(
                 #name, #version, &[#(#node_inputs),*], &[#(#edge_inputs),*]);
             fn project_node(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Node, ::worth_query_decl::Error> { #read_node }
             fn project_edge(values: &[::worth_query_decl::Value]) -> ::core::result::Result<Self::Edge, ::worth_query_decl::Error> { #read_edge }
         }
-        const _: ::worth_query_decl::FoldDecl = <#ty as ::worth_query_decl::WorthFold>::FOLD;
+        const _: ::worth_query_decl::lowering::FoldDecl = <#ty as ::worth_query_decl::WorthFold>::FOLD;
     })
 }
 
@@ -105,7 +105,9 @@ fn projection(
             .ok_or_else(|| Error::new(ty.span(), "missing field"))?
             .ident;
         names.push(format_ident!("{}", field.to_string().to_lowercase()));
-        types.push(quote!(<#row as ::worth_query_decl::GroupField<{#path.position()}>>::Value));
+        types.push(
+            quote!(<#row as ::worth_query_decl::lowering::GroupField<{#path.position()}>>::Value),
+        );
     }
     Ok((
         quote! {

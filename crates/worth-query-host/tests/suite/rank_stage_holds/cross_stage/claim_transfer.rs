@@ -5,41 +5,41 @@ use super::*;
 use worth_query_decl::EntityId;
 use worth_query_host::{Error, ProducerDefect, Session, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity="assembly.stud",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name="assembly.stud",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
 pub struct Stud {
     pub frame: EntityRef<Frame>,
     pub position: u64,
 }
 
 #[derive(WorthQuery)]
-#[worth(query="assembly.studs",from=Stud,public,order_by(position))]
+#[worth(name="assembly.studs",from=Stud,public,order_by(position))]
 pub struct Studs;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.layout", subject = Member, output=u64, names(AssemblyNames), emits(Stud,Bears), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{AFTER, BIAS, FRAME, HOST, PLAN, POSITION}, Stud::FRAME), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
+#[worth(name="assembly.layout", subject = Member, output=u64, names(AssemblyNames), emits(Stud,Bears), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{AFTER, BIAS, FRAME, HOST, PLAN, POSITION}, Stud::FRAME), reads_earlier(Peg::LENGTH), probes_earlier(Lengths))]
 pub struct Layout;
 
 /// The studs a member's layout currently emits.
-#[derive(WorthSchema)]
-#[worth(relation = "assembly.bears", from = Member, to = Stud)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "assembly.bears", from = Member, to = Stud)]
 pub struct Bears;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.raise", subject = Member, output=u64, emits(Peg), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, PEGS, POSITION}, Stud::POSITION, Peg::FRAME))]
+#[worth(name="assembly.raise", subject = Member, output=u64, emits(Peg), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, PEGS, POSITION}, Stud::POSITION, Peg::FRAME))]
 pub struct Raise;
 
 /// An authored tie to a derived peg. It outlives edits only with the peg.
-#[derive(WorthSchema)]
-#[worth(relation = "assembly.tether", from = Frame, to = Peg, on_delete = detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "assembly.tether", from = Frame, to = Peg, on_delete = detach)]
 pub struct Tether;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.edit", writes(Frame, Member, Tether))]
+#[worth(name = "assembly.edit", writes(Frame, Member, Tether))]
 pub struct Edit {}
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme="assembly.stud_names", entity=Stud, role=Role, split(Side=Side))]
+#[worth(name="assembly.stud_names", entity=Stud, role=Role, split(Side=Side))]
 pub struct AssemblyNames;
 
 worth_program! {

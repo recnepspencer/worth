@@ -288,7 +288,7 @@ pub trait WorthRelation: WorthRow {
 #[diagnostic::on_unimplemented(
     message = "relation `{Self}` is not identifiable: its edges have no id to rewire or edit",
     label = "this relation's edges are keyed by their endpoints alone",
-    note = "declare `#[worth(relation = .., identifiable)]` to mint a RelationId for each edge"
+    note = "add `identifiable` to the `#[worth(name = ..., from = ..., to = ...)]` attribute to mint a RelationId for each edge"
 )]
 // v2-guard: law-trait
 pub trait IdentifiableRelation: WorthRelation {}
@@ -297,7 +297,7 @@ pub trait IdentifiableRelation: WorthRelation {}
 /// directed edge in any of the listed relations runs from earlier to later.
 #[derive(Clone, Copy, Debug)]
 pub struct TopologicalRank {
-    field: crate::FieldId,
+    field: crate::row::FieldId,
     owner: &'static RelationDecl,
     edges: &'static [RelationDecl],
 }
@@ -316,7 +316,7 @@ impl TopologicalRank {
         }
     }
 
-    pub const fn rank_field(&self) -> crate::FieldId {
+    pub const fn rank_field(&self) -> crate::row::FieldId {
         self.field
     }
 

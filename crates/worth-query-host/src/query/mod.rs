@@ -13,7 +13,7 @@ mod search;
 use worth_authz::{DisclosedField, PageCursor, RowOrder, SortDirection, SortKey};
 use worth_exec::CancellationSource;
 use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::{QueryDecl, QueryParam, WorthQuery};
+use worth_query_decl::{lowering::QueryDecl, lowering::QueryParam, WorthQuery};
 use worth_value::encode_column;
 
 pub(crate) use access::PageRead;

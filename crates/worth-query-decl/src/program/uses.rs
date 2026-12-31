@@ -10,8 +10,8 @@ use super::assemble::Catalog;
 use super::plan::{install_unique_probes, QueryAccessPlan};
 use crate::filter::ExpressionFilter;
 use crate::{
-    ActionWrite, Comparison, EntityDecl, Error, FieldDecl, FieldId, IndexDecl, IndexKind, ParamOp,
-    ProducerDecl, QueryDecl,
+    decl::ActionWrite, decl::EntityDecl, decl::IndexDecl, decl::IndexKind, decl::ParamOp,
+    decl::ProducerDecl, decl::QueryDecl, row::FieldDecl, row::FieldId, Comparison, Error,
 };
 
 /// What assembly resolved of one query: its admitted filter, and how its
@@ -75,7 +75,7 @@ pub(super) fn check_uses(
                 || entity.emission_key().is_none()
                 || entity.disclosure_owner().is_none()
                 || entity.version() != version
-                || entity.scope() != crate::RowScope::Branch
+                || entity.scope() != crate::decl::RowScope::Branch
                 || entity.is_principal()
             {
                 return Err(Error::invalid(
@@ -96,7 +96,7 @@ pub(super) fn check_uses(
                     ));
                 }
                 if let Some(target) = field.shape().target()
-                    && catalog.entity(name, target)?.scope() != crate::RowScope::Branch
+                    && catalog.entity(name, target)?.scope() != crate::decl::RowScope::Branch
                 {
                     return Err(Error::invalid(
                         name,
@@ -129,7 +129,7 @@ pub(super) fn check_uses(
     }
     // An aspect record writes its owning entity's bundle.
     for record in parts.records {
-        if let crate::RecordPlacement::Aspect { of } = record.placement()
+        if let crate::decl::RecordPlacement::Aspect { of } = record.placement()
             && emitted.contains(of)
         {
             emitted.insert(record.name());
@@ -187,8 +187,11 @@ pub(super) fn check_uses(
         (index.declared_name(), index.on(), keys)
     });
     for producer in parts.producers {
-        let inputs = producer.inputs();
-        for name in inputs.upstream.iter().chain(&inputs.earlier) {
+        for name in producer
+            .upstream()
+            .iter()
+            .chain(&producer.earlier_outputs())
+        {
             if !parts
                 .producers
                 .iter()
@@ -200,14 +203,14 @@ pub(super) fn check_uses(
                 ));
             }
         }
-        if inputs
-            .reductions
+        if producer
+            .reduction_inputs()
             .iter()
             .any(|d| !parts.reductions.contains(d))
         {
             return Err(Error::invalid(producer.name(), "undeclared reduction"));
         }
-        check_producer(catalog, producer, inputs)?;
+        check_producer(catalog, producer)?;
     }
     for index in indexes.iter() {
         index.validate(catalog.indexed(index)?)?;
@@ -236,7 +239,7 @@ pub(super) fn check_uses(
     let mut floors = std::collections::BTreeSet::new();
     for rule in parts.rules {
         let entity = catalog.entity(rule.name(), rule.entity())?;
-        if let crate::RuleInput::Nonnegative { index, owner } = rule.input()
+        if let crate::invariant::RuleInput::Nonnegative { index, owner } = rule.input()
             && (entity != index.row
                 || index.owner != &owner
                 || !index.signed
@@ -265,19 +268,12 @@ pub(super) fn check_uses(
         .collect())
 }
 
-mod queries;
-use queries::check_query;
-
-fn check_producer(
-    catalog: &Catalog<'_>,
-    producer: &ProducerDecl,
-    inputs: crate::ClassifiedInputs,
-) -> Result<(), Error> {
+fn check_producer(catalog: &Catalog<'_>, producer: &ProducerDecl) -> Result<(), Error> {
     if let (Some(group), Some(member)) = (producer.group, producer.subject_entity()) {
         group.check_fields(&member, catalog.parts.entities)?;
     }
-    let asked = inputs.asked;
-    let folds = inputs.folds;
+    let asked = producer.asked_inputs();
+    let folds = producer.fold_inputs();
     let asks = !(asked.is_empty() && folds.is_empty());
     if asks && !producer.is_asked() {
         return Err(Error::invalid(
@@ -298,13 +294,13 @@ fn check_producer(
             "it uses a question or fold the program does not list",
         ));
     }
-    if inputs.rows.is_empty() && !asks {
+    if producer.read_set().is_empty() && !asks {
         return Err(Error::invalid(
             producer.name(),
             "declare a field in `reads(Entity::FIELD)`",
         ));
     }
-    for row in inputs.rows {
+    for row in producer.read_set() {
         if !producer.is_required() && catalog.parts.settled.iter().any(|d| d.name() == row) {
             continue;
         }
@@ -321,3 +317,6 @@ fn check_producer(
     }
     Ok(())
 }
+
+mod queries;
+use queries::check_query;

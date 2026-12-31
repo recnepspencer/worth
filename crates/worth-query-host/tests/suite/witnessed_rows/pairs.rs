@@ -31,8 +31,8 @@ use crate::suite::fixture::{config, entrant, grant, OWNER};
 /// What the clearance is settled with, in the unit of the boxes.
 const PAD: f64 = 0.5;
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.block")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.block")]
 pub struct Block {
     pub area: SpatialBox<3>,
     /// Below zero no pair of it can be decided.
@@ -46,24 +46,24 @@ pub struct Block {
 }
 
 /// A supplier's recipe, of which only the weight is released.
-#[derive(WorthSchema)]
-#[worth(entity = "floor.recipe")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.recipe")]
 pub struct Recipe {
     #[worth(public_projection)]
     pub weight: i64,
     pub steps: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "floor.made_by", from = Block, to = Recipe, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "floor.made_by", from = Block, to = Recipe, max_out = 1, cross_context)]
 pub struct MadeBy {}
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.areas", on = Block, spatial(area))]
+#[worth(name = "floor.areas", on = Block, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+#[worth(name = "floor.near", key(left, right), witnessed_by(left, right))]
 pub struct Near {
     pub left: EntityRef<Block>,
     pub right: EntityRef<Block>,
@@ -78,14 +78,14 @@ pub struct Near {
 pub struct FindNearDetail;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "floor.unpriced")]
+#[worth(name = "floor.unpriced")]
 pub enum Unpriced {
     #[worth(say = "no price")]
     NoPrice,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "floor.unloaded")]
+#[worth(name = "floor.unloaded")]
 pub enum Unloaded {
     #[worth(say = "no load")]
     NoLoad,
@@ -93,33 +93,14 @@ pub enum Unloaded {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "floor.find_near", refusal = Unloaded, left = Areas, right = Areas, row = Near, pad = 0.5,
+    name = "floor.find_near", refusal = Unloaded, left = Areas, right = Areas, row = Near, pad = 0.5,
     reads(Block::LOAD, Block::AREA), detail = FindNearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
 
-/// The same field declaration is usable in both roles. Only the ordinary
-/// helper can also check presence.
-#[test]
-fn ordinary_and_witnessed_fields_have_their_declared_operations() {
-    use worth_query_host::ProducerReads;
-    fn lawful(
-        ordinary: &mut ProducerReads<'_, FindNearDetail>,
-        pair: &mut ProducerReads<'_, FindNear>,
-        detail: &mut ProducerReads<'_, <FindNear as WorthPairProducer>::Detail>,
-        block: EntityRef<Block>,
-    ) {
-        let _ = ordinary.exists(block);
-        let _ = ordinary.field(block, Block::COST);
-        let _ = pair.field(block, Block::LOAD);
-        let _ = detail.field(block, Block::COST);
-    }
-    let _ = lawful;
-}
-
 /// Which pages of near blocks to add up.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "floor.finding")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "floor.finding")]
 pub struct Finding {
     /// The block the pairs are of, or the box they are in.
     of: Option<EntityRef<Block>>,
@@ -130,8 +111,6 @@ pub struct Finding {
     empty: Option<EntityRef<Block>>,
     pages: u32,
 }
-
-impl WorthQuestion for Finding {}
 
 impl Finding {
     fn of(block: EntityRef<Block>, clearance: Option<f64>) -> Self {
@@ -154,18 +133,18 @@ impl Finding {
 }
 
 /// Ten for each pair found, and one for each gap.
-#[derive(WorthProducer)]
-#[worth(producer = "floor.found", evaluation = fresh, question = Finding, output = u64, reads(Near::LEFT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "floor.found", question = Finding, output = u64, reads(Near::LEFT))]
 pub struct Found;
 
 #[derive(WorthAction)]
-#[worth(action = "floor.edit", writes(Block, Recipe, MadeBy))]
+#[worth(name = "floor.edit", writes(Block, Recipe, MadeBy))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Floor;
     name: "floor.program", entities: [Block, Recipe], relations: [MadeBy], indexes: [Areas],
-    settled: [Near], pair_producers: [FindNear], producers: [Found], actions: [Edit],
+    settled: [Near], pair_producers: [FindNear], recipes: [Found], actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -42,10 +42,10 @@ impl Roles {
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let ident = &input.ident;
     let mut attrs = Attrs::parse(&input.attrs, ident.span())?;
-    let name = attrs.name("settled", "assembly.placed_path")?;
+    let name = attrs.name("assembly.placed_path")?;
     let version = attrs.version()?;
     let roles = Roles::parse(&mut attrs)?;
-    attrs.finish("settled, version, key(..), witnessed_by(..)")?;
+    attrs.finish("name, version, key(..), witnessed_by(..)")?;
     let mut fields = named_fields(&input, "settled row")?;
     let row = emit_row(ident, &name, version, &mut fields, true)?;
     let type_of = |at: u16| fields.get(usize::from(at)).map(|field| &field.ty);
@@ -107,12 +107,12 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     Ok(quote! {
         #row
         #[derive(Eq, PartialEq, ::worth_query_decl::WorthBinaryValue)]
-        #[worth(namespace = #namespace, version = #version)]
+        #[worth(name = #namespace, version = #version)]
         #vis struct #open { #(#members),* }
         impl ::worth_query_decl::WorthSettledRow for #ident {
-            const SETTLED: ::worth_query_decl::SettledDecl = ::worth_query_decl::SettledDecl::#shape(
+            const SETTLED: ::worth_query_decl::lowering::SettledDecl = ::worth_query_decl::lowering::SettledDecl::#shape(
                 ::worth_query_decl::EntityDecl::new(#name, ::worth_query_decl::TableId::new(#table), #version,
-                    ::worth_query_decl::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #args) #with_detail;
+                    ::worth_query_decl::lowering::RowScope::Branch).fields(<Self as ::worth_query_decl::WorthRow>::FIELDS), #args) #with_detail;
             type Key = #key;
             type Open = #open;
             type Detail = #payload;

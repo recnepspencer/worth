@@ -1,7 +1,96 @@
-use super::{
-    check_fields, check_key, may_reference, BTreeSet, Catalog, EntityDecl, Error, FieldDecl,
-    GraphLaw, RelationDecl, HOME_TO_BRANCH,
-};
+use super::*;
+
+pub(super) fn check_fields(
+    catalog: &Catalog<'_>,
+    row: &'static str,
+    scope: RowScope,
+    fields: &[FieldDecl],
+) -> Result<(), Error> {
+    for field in fields {
+        let Some(target) = field.shape().target() else {
+            continue;
+        };
+        let target = catalog.entity(row, target)?;
+        if !may_reference(scope, target.scope()) {
+            return Err(Error::invalid(
+                row,
+                format!(
+                    "field `{}` points from {scope:?} rows into {:?} rows, which outlive or fork differently; keep references within a scope, or from branch rows to home rows",
+                    field.name(),
+                    target.scope()
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// A key: at least one field, each an orderable key that is neither a
+/// merged total nor a secret.
+pub(super) fn check_key(
+    row: &'static str,
+    fields: &[FieldDecl],
+    key: impl ExactSizeIterator<Item = usize>,
+    what: &str,
+) -> Result<(), Error> {
+    if key.len() == 0 {
+        return Err(Error::invalid(
+            row,
+            format!("{what} names at least one field"),
+        ));
+    }
+    for index in key {
+        let field = fields
+            .get(index)
+            .ok_or_else(|| Error::invalid(row, format!("{what} names an undeclared field")))?;
+        let shape = field.shape();
+        if !shape.is_key()
+            || shape.merge() == MergeLaw::DeltaSum
+            || shape.policy() == FieldPolicy::Secret
+        {
+            return Err(Error::invalid(
+                row,
+                format!("field `{}` cannot be in {what}: keys are orderable, not merged totals and not secret", field.name()),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Each unique key is a valid key declared once, either scoped or global:
+/// a field set both scoped and global would make the global constraint's
+/// existence signal look optional.
+pub(super) fn check_unique(entity: &EntityDecl) -> Result<(), Error> {
+    let mut keys: BTreeMap<Vec<usize>, bool> = BTreeMap::new();
+    for unique in entity.unique_decls() {
+        check_key(
+            entity.name(),
+            entity.field_decls(),
+            unique.fields(),
+            "a unique constraint",
+        )?;
+        let mut key: Vec<usize> = unique.fields().collect();
+        key.sort_unstable();
+        if key
+            .windows(2)
+            .any(|pair| matches!(pair, [left, right] if left == right))
+        {
+            return Err(Error::invalid(
+                entity.name(),
+                "a unique constraint names one field twice",
+            ));
+        }
+        if let Some(global) = keys.insert(key, unique.is_global()) {
+            let reason = if global == unique.is_global() {
+                "a unique constraint is declared twice"
+            } else {
+                "one key is declared both `unique` (within each disclosure scope) and `unique_global` (across scopes); keep exactly one: global uniqueness is an explicit opt-in that reveals existence across scopes"
+            };
+            return Err(Error::invalid(entity.name(), reason));
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn check_owner(catalog: &Catalog<'_>, entity: &EntityDecl) -> Result<(), Error> {
     let Some(owner) = entity.owner() else {
@@ -100,74 +189,6 @@ pub(super) fn check_relation(catalog: &Catalog<'_>, relation: &RelationDecl) -> 
             relation.name(),
             "min_reachability exceeds max_in, so no graph satisfies both",
         ));
-    }
-    Ok(())
-}
-
-pub(in crate::program) fn check_topological_ranks(catalog: &Catalog<'_>) -> Result<(), Error> {
-    let parts = catalog.parts;
-    let mut seen = BTreeSet::new();
-    for reach in parts.reaches {
-        let over = reach.over();
-        if !parts.entities.contains(&over)
-            || reach.along().is_empty()
-            || !parts.topological_ranks.iter().any(|rule| {
-                rule.rank_field().row() == over.name()
-                    && reach.along().iter().all(|edge| rule.edges().contains(edge))
-            })
-        {
-            return Err(Error::invalid(
-                reach.name(),
-                "reach requires edges of one installed topological rank on its table",
-            ));
-        }
-    }
-    for rule in parts.topological_ranks {
-        let field = rule.rank_field();
-        let name = field.row();
-        let entity = catalog.entity(name, name)?;
-        if !seen.insert(name) {
-            return Err(Error::invalid(name, "only one topological rank per table"));
-        }
-        if !entity.field_decls().get(field.index()).is_some_and(|f| {
-            f.identity() == <u64 as crate::FieldType>::IDENTITY && !f.is_computed()
-        }) || !parts
-            .producers
-            .iter()
-            .any(|p| p.rank().is_some_and(|(rank, _)| rank == field))
-        {
-            return Err(Error::invalid(
-                name,
-                "topological order requires the ranked producer's authored u64 field",
-            ));
-        }
-        let owner = rule.owner();
-        if owner.is_identifiable()
-            || !parts.relations.contains(owner)
-            || owner.from() != name
-            || entity
-                .disclosure_owner()
-                .is_none_or(|o| o.owner() != owner.to())
-        {
-            return Err(Error::invalid(
-                name,
-                "an anonymous topological owner must link the ranked table to its disclosure owner",
-            ));
-        }
-        if rule.edges().is_empty()
-            || rule.edges().iter().any(|edge| {
-                edge.is_identifiable()
-                    || !parts.relations.contains(edge)
-                    || edge.from() != name
-                    || edge.to() != name
-                    || edge.has(GraphLaw::Symmetric)
-            })
-        {
-            return Err(Error::invalid(
-                name,
-                "topological edges must be declared anonymous directed relations on the ranked table",
-            ));
-        }
     }
     Ok(())
 }

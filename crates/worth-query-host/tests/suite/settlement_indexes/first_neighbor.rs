@@ -3,10 +3,10 @@ use super::*;
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
-#[worth(index="booking.starts",on=Booking,ordered(start))]
+#[worth(name="booking.starts",on=Booking,ordered(start))]
 pub struct ByStart;
 #[derive(WorthProducer)]
-#[worth(producer="booking.elect", subject = Track, output=u64, reads(Booking::TRACK), probes(ByStart))]
+#[worth(name="booking.elect", subject = Track, output=u64, reads(Booking::TRACK), probes(ByStart))]
 pub struct Elect;
 
 worth_program! {

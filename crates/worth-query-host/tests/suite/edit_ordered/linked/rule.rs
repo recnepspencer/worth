@@ -6,7 +6,7 @@ use worth_query_decl::{
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.end", on = Entry, ordered(end))]
+#[worth(name = "records.end", on = Entry, ordered(end))]
 pub struct ByEnd;
 
 /// A deletion of a linked record must leave a replacement in the old box.
@@ -69,7 +69,7 @@ impl WorthBranchPolicy for Protected {
     );
 }
 #[derive(WorthBranch)]
-#[worth(branch="main",policy=Protected)]
+#[worth(name="main",policy=Protected)]
 pub struct Main;
 
 worth_program! {

@@ -4,26 +4,26 @@ use super::super::fixture::{grant, text, Folder, Vault, HOME};
 use super::*;
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, Seal,
-    SecretField, WorthAction, WorthRelation, WorthSchema,
+    SecretField, WorthAction, WorthEntity, WorthRelation,
 };
 use worth_query_host::{
     CursorKey, Home, HomeConfig, KmsScope, LandingOutcome, LocalKmsProvider, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "vault.locker", disclosed_with = Vault)]
+#[derive(WorthEntity)]
+#[worth(name = "vault.locker", disclosed_with = Vault)]
 pub struct Locker {
     pub parent: EntityRef<Vault>,
     pub label: BoundedString<32>,
     pub pin: Option<SecretField<BoundedString<32>>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "vault.owner", from = Vault, to = Folder, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "vault.owner", from = Vault, to = Folder, cross_context)]
 pub struct Owner;
 
 #[derive(WorthAction)]
-#[worth(action = "vault.edit", writes(Vault, Locker, Folder, Owner))]
+#[worth(name = "vault.edit", writes(Vault, Locker, Folder, Owner))]
 pub struct EditVault {}
 
 worth_program! {

@@ -1,11 +1,11 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::WorthProducer;
+
 use worth_query_host::HomeBuilder;
 
-#[derive(WorthProducer)]
-#[worth(producer = "tasks.demand", evaluation = fresh, output = i64, reads(Task::COST))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "tasks.demand", question = worth_query_decl::EntityRef<Task>, output = i64, reads(Task::COST))]
 pub struct Demand;
 
 fn scalar_door(builder: HomeBuilder<Jobs>) {

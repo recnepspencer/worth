@@ -1,6 +1,6 @@
 //! A declared naming scheme, lowered to the relational scheme it names.
 
-use worth_query_decl::{NamingSchemeDecl, ProgramDecl};
+use worth_query_decl::{lowering::NamingSchemeDecl, ProgramDecl};
 use worth_relational::NamingScheme;
 
 use crate::Error;
@@ -85,9 +85,9 @@ pub(super) fn lower_standings(
             };
             let optional = target.shape().is_optional();
             let policy_key = match policy {
-                worth_query_decl::OnBroken::Ask => "ask",
-                worth_query_decl::OnBroken::Clear => "clear",
-                worth_query_decl::OnBroken::Block(gate) => gate,
+                worth_query_decl::lowering::OnBroken::Ask => "ask",
+                worth_query_decl::lowering::OnBroken::Clear => "clear",
+                worth_query_decl::lowering::OnBroken::Block(gate) => gate,
             };
             let binding = worth_id::derive(
                 worth_id::Domain::Declarations,

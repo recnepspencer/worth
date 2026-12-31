@@ -4,8 +4,8 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="document.revision",disclosed_with=Track)]
+#[derive(WorthEntity)]
+#[worth(name="document.revision",disclosed_with=Track)]
 pub struct Revision {
     pub document: EntityRef<Track>,
     pub rank: u64,
@@ -18,16 +18,16 @@ pub struct Revision {
     pub scoped: bool,
 }
 #[derive(WorthAction)]
-#[worth(action = "document.edit", writes(Track, Revision))]
+#[worth(name = "document.edit", writes(Track, Revision))]
 pub struct Revise {}
 #[derive(WorthProducer)]
-#[worth(producer="document.transform", subject = Revision, output=u64, rank=Revision::RANK, owner=Revision::DOCUMENT, reads(Revision::{CURSOR, DOCUMENT, MERGE, PARENT, SCOPED}), reads_earlier(Span::LABEL), probes_earlier(Windows))]
+#[worth(name="document.transform", subject = Revision, output=u64, rank=Revision::RANK, owner=Revision::DOCUMENT, reads(Revision::{CURSOR, DOCUMENT, MERGE, PARENT, SCOPED}), reads_earlier(Span::LABEL), probes_earlier(Windows))]
 pub struct Transform;
 #[derive(WorthProducer)]
-#[worth(producer="document.project", subject = Revision, output=u64, emits(Span), rank=Revision::RANK, owner=Revision::DOCUMENT, uses(Transform), reads(Revision::START))]
+#[worth(name="document.project", subject = Revision, output=u64, emits(Span), rank=Revision::RANK, owner=Revision::DOCUMENT, uses(Transform), reads(Revision::START))]
 pub struct Project;
 #[derive(WorthProducer)]
-#[worth(producer="document.annotate", subject = Span, output=i64, emits(Marker), reads(Span::{LABEL, START}))]
+#[worth(name="document.annotate", subject = Span, output=i64, emits(Marker), reads(Span::{LABEL, START}))]
 pub struct Annotate;
 worth_program! {
     pub struct Revisions;

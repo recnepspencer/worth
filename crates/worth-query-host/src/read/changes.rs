@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
 use worth_id::{EntityId, SchemaAspectId};
-use worth_query_decl::FieldId;
+use worth_query_decl::lowering::FieldId;
 use worth_relational::{
     AspectChange, ClassOwner, EdgeChangeKind, LandedOwner, ReadView, RowDiff, PRESENCE,
 };

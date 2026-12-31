@@ -1,8 +1,8 @@
 error[E0277]: the trait bound `String: ProducerRefusal` is not satisfied
-  --> tests/suite/ui/producer_refusing_text.rs:11:76
+  --> tests/suite/ui/producer_refusing_text.rs:11:72
    |
-11 | #[worth(producer = "bank.hold", subject = Account, output = i64, refusal = String)]
-   |                                                                            ^^^^^^ the trait `ProducerRefusal` is not implemented for `String`
+11 | #[worth(name = "bank.hold", subject = Account, output = i64, refusal = String)]
+   |                                                                        ^^^^^^ the trait `ProducerRefusal` is not implemented for `String`
    |
 help: the trait `ProducerRefusal` is implemented for `NoRefusal`
   --> src/refusal.rs

@@ -4,15 +4,15 @@ use super::*;
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
-#[worth(index="calendar.times",on=Marker,ordered(time))]
+#[worth(name="calendar.times",on=Marker,ordered(time))]
 pub struct Moments;
 
-#[derive(WorthSchema)]
-#[worth(relation="calendar.gap",from=Marker,to=Segment)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="calendar.gap",from=Marker,to=Segment)]
 pub struct Gap;
 
-#[derive(WorthSchema)]
-#[worth(relation="calendar.source",from=Marker,to=Span)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="calendar.source",from=Marker,to=Span)]
 pub struct Source;
 
 #[derive(worth_query_decl::WorthReads)]
@@ -21,19 +21,19 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="calendar.label", subject = Marker, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::{TIME, TRACK}), probes(Moments))]
+#[worth(includes(Attempt), name="calendar.label", subject = Marker, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::{TIME, TRACK}), probes(Moments))]
 pub struct Label;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.boundaries", subject = Booking, output=u64, emits(Span,Marker,Source), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, POSITION, START}))]
+#[worth(name="calendar.boundaries", subject = Booking, output=u64, emits(Span,Marker,Source), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{END, POSITION, START}))]
 pub struct Boundaries;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="calendar.partition", subject = Marker, output=u64, uses(Label), emits(Segment,Gap), reads(Marker::{TIME, TRACK}, Span::END, Segment::{END, START}), outgoing(Source), probes(Moments, Windows))]
+#[worth(includes(Attempt), name="calendar.partition", subject = Marker, output=u64, uses(Label), emits(Segment,Gap), reads(Marker::{TIME, TRACK}, Span::END, Segment::{END, START}), outgoing(Source), probes(Moments, Windows))]
 pub struct Partition;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.coverage", subject = Marker, output=Vec<i64>, reads(Segment::{END, START}), outgoing(Gap))]
+#[worth(name="calendar.coverage", subject = Marker, output=Vec<i64>, reads(Segment::{END, START}), outgoing(Gap))]
 pub struct Coverage;
 
 worth_program! {

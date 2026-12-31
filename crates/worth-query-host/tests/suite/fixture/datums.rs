@@ -4,22 +4,22 @@ use super::{config, principal, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Contains, Declares,
     EntityRef, NameStanding, NamedRef, Producer, RebacPolicy, WorthAction, WorthBranch,
-    WorthBranchPolicy, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProgram,
-    WorthSchema,
+    WorthBranchPolicy, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
+    WorthProgram,
 };
 use worth_query_host::{
     Acted, BranchId, Draft, EntityName, Error, Home, HomeBuilder, Picked, RamDisk, RamMedia, Run,
     Session, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.model")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.model")]
 pub struct Model {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.face", disclosed_with = Model)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.face", disclosed_with = Model)]
 pub struct Face {
     pub model: EntityRef<Model>,
     #[worth(public_projection)]
@@ -27,28 +27,28 @@ pub struct Face {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "pick.roles")]
+#[worth(name = "pick.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "pick.side", role = Role)]
+#[worth(name = "pick.side", role = Role)]
 pub struct Side {
     pub index: u64,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "pick.faces", entity = Face, role = Role, split(Side = Side))]
+#[worth(name = "pick.faces", entity = Face, role = Role, split(Side = Side))]
 pub struct Faces;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "pick.edges", entity = Face, role = Role, split(Side = Side))]
+#[worth(name = "pick.edges", entity = Face, role = Role, split(Side = Side))]
 pub struct Edges;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.datum", disclosed_with = Model)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.datum", disclosed_with = Model)]
 pub struct Datum {
     pub model: EntityRef<Model>,
     #[worth(on_broken = ask, standing = state)]
@@ -56,8 +56,8 @@ pub struct Datum {
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.anchor", disclosed_with = Model)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.anchor", disclosed_with = Model)]
 pub struct Anchor {
     pub model: EntityRef<Model>,
     #[worth(on_broken = clear, standing = state)]
@@ -65,8 +65,8 @@ pub struct Anchor {
     pub state: Option<NameStanding>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.usage", disclosed_with = Model, via = assembly)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.usage", disclosed_with = Model, via = assembly)]
 pub struct Usage {
     pub assembly: EntityRef<Model>,
     #[worth(link = Uses)]
@@ -76,20 +76,20 @@ pub struct Usage {
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "pick.uses", from = Usage, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "pick.uses", from = Usage, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct Uses;
 
 #[derive(worth_query_decl::WorthQuery)]
-#[worth(query = "pick.usages", from = Usage, public, select(state))]
+#[worth(name = "pick.usages", from = Usage, public, select(state))]
 pub struct Usages;
 
-#[derive(WorthSchema)]
-#[worth(relation = "pick.studies_part", from = Study, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "pick.studies_part", from = Study, to = Model, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct StudiesPart;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.study", disclosed_with = Model, via = model)]
+#[derive(WorthEntity)]
+#[worth(name = "pick.study", disclosed_with = Model, via = model)]
 pub struct Study {
     pub model: EntityRef<Model>,
     #[worth(link = StudiesPart)]
@@ -100,7 +100,7 @@ pub struct Study {
 }
 
 #[derive(worth_query_decl::WorthReferenceGate)]
-#[worth(gate = "pick.study_references")]
+#[worth(name = "pick.study_references")]
 pub struct StudyReferences;
 
 pub struct StudyRelease;
@@ -112,19 +112,19 @@ impl WorthBranchPolicy for StudyRelease {
     );
 }
 
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "pick.inspect", evaluation = fresh, question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "pick.inspect", question = EntityRef<Usage>, output = u64, reads(Usage::{ASSEMBLY, PART, TARGET, STATE}, Face::MODEL, Model::REVISION), names(Faces))]
 pub struct Inspect;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "pick.edit",
+    name = "pick.edit",
     writes(Model, Face, Datum, Anchor, Usage, Uses, Study, StudiesPart)
 )]
 pub struct Edit {}
 
 #[derive(worth_query_decl::WorthReferenceGate)]
-#[worth(gate = "pick.resolve")]
+#[worth(name = "pick.resolve")]
 pub struct Resolve;
 
 pub struct Release;
@@ -137,13 +137,13 @@ impl WorthBranchPolicy for Release {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Release)]
+#[worth(name = "main", policy = Release)]
 pub struct Main;
 
 worth_query_decl::worth_part! {
     pub struct Geometry;
     entities: [Model, Face, Datum, Anchor, Usage], relations: [Uses],
-    producers: [Inspect], queries: [Usages], naming: [Faces, Edges],
+    recipes: [Inspect], queries: [Usages], naming: [Faces, Edges],
 }
 
 worth_program! {

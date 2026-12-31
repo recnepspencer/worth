@@ -4,7 +4,8 @@ use crate::home::Core;
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::{
-    Declares, Entity, EntityRef, Relation, UnboundRelation, WorthEntity, WorthOwned, Writes,
+    lowering::UnboundRelation, Declares, Entity, EntityRef, Relation, WorthEntity, WorthOwned,
+    Writes,
 };
 use worth_query_settle::EntityLayout;
 
@@ -30,7 +31,7 @@ fn free_standing<E: WorthEntity>(core: &Core) -> Result<&EntityLayout, Error> {
 impl<P, A> EditStage<'_, P, A> {
     /// Inserts `row` as a new entity.
     #[inline]
-    pub fn insert<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         row: E,
     ) -> Result<EntityRef<E>, Error>
@@ -50,7 +51,7 @@ impl<P, A> EditStage<'_, P, A> {
     /// scope is refused before the key is looked up. Rows disclosed with
     /// an owner are created under it, never by a key.
     #[inline]
-    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         key: &[u8],
         row: E,
@@ -79,7 +80,7 @@ impl<P, A> EditStage<'_, P, A> {
 
     /// Deletes row `id`, applying every relation's delete rule.
     #[inline]
-    pub fn delete<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn delete<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         id: EntityRef<E>,
     ) -> Result<(), Error>

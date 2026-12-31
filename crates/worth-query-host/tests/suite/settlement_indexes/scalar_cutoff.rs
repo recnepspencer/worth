@@ -3,15 +3,15 @@ use super::*;
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.available", subject = Booking, output=bool, emits(Span), reads(Booking::{END, MARKER, POSITION, START, TRACK}, Track::CALENDAR))]
+#[worth(name="calendar.available", subject = Booking, output=bool, emits(Span), reads(Booking::{END, MARKER, POSITION, START, TRACK}, Track::CALENDAR))]
 pub struct Available;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.warning", subject = Booking, output=bool, reads(Booking::{END, MARKER, POSITION, START, TRACK}), uses(Available))]
+#[worth(name="calendar.warning", subject = Booking, output=bool, reads(Booking::{END, MARKER, POSITION, START, TRACK}), uses(Available))]
 pub struct Warning;
 
 #[derive(WorthProducer)]
-#[worth(producer="calendar.labels", subject = Track, output=Vec<u64>, reads(Span::LABEL), probes(Windows))]
+#[worth(name="calendar.labels", subject = Track, output=Vec<u64>, reads(Span::LABEL), probes(Windows))]
 pub struct Labels;
 
 worth_program! {

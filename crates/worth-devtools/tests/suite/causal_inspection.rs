@@ -1,7 +1,7 @@
 //! The drill-down shows only the pin's answers and this session's readers.
 
 use worth_devtools::DevToolsDock;
-use worth_query_decl::{EntityId, EntityRef, FieldId, PurposeId};
+use worth_query_decl::{lowering::FieldId, EntityId, EntityRef, PurposeId};
 use worth_query_host::{Acted, CausalBudget, Error, GrantTarget, Pace, Run, Session, MAIN};
 
 use super::fixture::{contractor, PUBLIC};

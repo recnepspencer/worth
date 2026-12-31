@@ -214,7 +214,7 @@ impl PlatformRecord for crate::JobRun {}
 /// A record that is an aspect of [`WorthAspect::Of`].
 #[diagnostic::on_unimplemented(
     message = "`{Self}` is not an aspect of this entity",
-    note = "declare it with #[derive(WorthRecord)] #[worth(record = \"...\", aspect_of = TheEntity)]"
+    note = "declare it with #[derive(WorthRecord)] #[worth(name = \"...\", aspect_of = TheEntity)]"
 )]
 // v2-guard: law-trait
 pub trait WorthAspect: WorthRecord {

@@ -5,22 +5,22 @@ mod scale;
 
 use super::{config, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthGroup, WorthKey,
-    WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthGroup, WorthKey, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, NamePlan, NameSelection, RamDisk, RamMedia, ResolvedName, Run,
     Session, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.order")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.order")]
 pub struct Order {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.line",disclosed_with=Order)]
+#[derive(WorthEntity)]
+#[worth(name="stock.line",disclosed_with=Order)]
 pub struct PickLine {
     pub order: EntityRef<Order>,
     pub carrier: u64,
@@ -30,23 +30,23 @@ pub struct PickLine {
 }
 
 #[derive(WorthGroup)]
-#[worth(group="stock.pick_wave",groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
+#[worth(name="stock.pick_wave",groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
 pub struct Wave;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.dispatch", writes(Order, PickLine))]
+#[worth(name = "stock.dispatch", writes(Order, PickLine))]
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.units",subject=Wave,reads(PickLine::UNITS),output=u64)]
+#[worth(name="stock.units",subject=Wave,reads(PickLine::UNITS),output=u64)]
 pub struct Units;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key="stock.ticket_slot",version=1,life=owner)]
+#[worth(name="stock.ticket_slot",version=1,life=owner)]
 pub struct Slot(pub u64);
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.ticket",disclosed_with=Order,via=order,local_key=Slot)]
+#[derive(WorthEntity)]
+#[worth(name="stock.ticket",disclosed_with=Order,via=order,local_key=Slot)]
 pub struct Ticket {
     pub order: EntityRef<Order>,
     pub carrier: u64,
@@ -55,19 +55,19 @@ pub struct Ticket {
     pub zone: EntityRef<Zone>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.zone",disclosed_with=Order,via=order,local_key=Slot)]
+#[derive(WorthEntity)]
+#[worth(name="stock.zone",disclosed_with=Order,via=order,local_key=Slot)]
 pub struct Zone {
     pub order: EntityRef<Order>,
     pub carrier: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.assigned",from=Ticket,to=Zone,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.assigned",from=Ticket,to=Zone,max_out=1,on_delete=block)]
 pub struct Assigned;
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.badge",disclosed_with=Order,via=order,local_key=Slot)]
+#[derive(WorthEntity)]
+#[worth(name="stock.badge",disclosed_with=Order,via=order,local_key=Slot)]
 pub struct Badge {
     pub order: EntityRef<Order>,
     pub count: u64,
@@ -75,60 +75,60 @@ pub struct Badge {
 }
 
 #[derive(WorthQuery)]
-#[worth(query="stock.badges",from=Badge,public,order_by(count))]
+#[worth(name="stock.badges",from=Badge,public,order_by(count))]
 pub struct Badges;
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.receipt")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.receipt")]
 pub struct Receipt {
     #[worth(link=Printed)]
     pub badge: EntityRef<Badge>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.printed",from=Receipt,to=Badge,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.printed",from=Receipt,to=Badge,max_out=1,on_delete=block)]
 pub struct Printed;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.print", writes(Receipt, Printed))]
+#[worth(name = "stock.print", writes(Receipt, Printed))]
 pub struct Print {}
 
 #[derive(WorthGroup)]
-#[worth(group="stock.by_zone",groups(Ticket by (Ticket::ZONE)))]
+#[worth(name="stock.by_zone",groups(Ticket by (Ticket::ZONE)))]
 pub struct ByZone;
 #[derive(WorthProducer)]
-#[worth(producer="stock.in_zone",subject=ByZone,reads(Ticket::COUNT),departing(Badge::COUNT),emits(Badge),output=u64)]
+#[worth(name="stock.in_zone",subject=ByZone,reads(Ticket::COUNT),departing(Badge::COUNT),emits(Badge),output=u64)]
 pub struct InZone;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "stock.role")]
+#[worth(name = "stock.role")]
 #[repr(u16)]
 pub enum Role {
     Copy = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme="stock.ticket_names",entity=Ticket,role=Role)]
+#[worth(name="stock.ticket_names",entity=Ticket,role=Role)]
 pub struct Names;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.issue",subject=Wave,emits(Ticket,Zone),output=u64)]
+#[worth(name="stock.issue",subject=Wave,emits(Ticket,Zone),output=u64)]
 pub struct Issue;
 
 #[derive(WorthQuery)]
-#[worth(query="stock.tickets",from=Ticket,public,order_by(carrier))]
+#[worth(name="stock.tickets",from=Ticket,public,order_by(carrier))]
 pub struct Tickets;
 
 #[derive(WorthGroup)]
-#[worth(group="stock.ticket_wave",groups(Ticket by (Ticket::COUNT)))]
+#[worth(name="stock.ticket_wave",groups(Ticket by (Ticket::COUNT)))]
 pub struct Loads;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.loads",subject=Loads,output=u64)]
+#[worth(name="stock.loads",subject=Loads,output=u64)]
 pub struct Count;
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.manifest",disclosed_with=Order,via=order,emitted_key=Slot)]
+#[derive(WorthEntity)]
+#[worth(name="stock.manifest",disclosed_with=Order,via=order,emitted_key=Slot)]
 pub struct Manifest {
     pub order: EntityRef<Order>,
     pub size: u64,
@@ -138,17 +138,17 @@ pub struct Manifest {
     pub paired: EntityRef<Manifest>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.paired",from=Manifest,to=Manifest,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.paired",from=Manifest,to=Manifest,max_out=1,on_delete=block)]
 pub struct Paired;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.publish",subject=Loads,output=u64,emits(Manifest),
+#[worth(name="stock.publish",subject=Loads,output=u64,emits(Manifest),
     reads(Order::NUMBER,Ticket::CARRIER),departing(Manifest::TOTAL))]
 pub struct Publish;
 
 #[derive(WorthQuery)]
-#[worth(query="stock.manifests",from=Manifest,public,order_by(size))]
+#[worth(name="stock.manifests",from=Manifest,public,order_by(size))]
 pub struct Manifests;
 
 worth_program! {

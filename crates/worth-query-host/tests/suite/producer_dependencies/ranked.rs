@@ -3,22 +3,22 @@ mod boundaries;
 mod footprint;
 use super::{config, principal, EDITOR, VIEWER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
 use worth_query_host::{
     Acted, DerivedReport, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run,
     SnapshotRead, Stamp,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.account")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.account")]
 pub struct Account {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.entry", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.entry", disclosed_with = Account)]
 pub struct Entry {
     pub account: EntityRef<Account>,
     pub position: u64,
@@ -29,18 +29,18 @@ pub struct Entry {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement, Posted), reads(Entry::{AMOUNT, CARRY}), outgoing(Link), incoming(Link))]
+#[worth(name = "ledger.posted", subject = Entry, output = u64, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses_earlier(Statement, Posted), reads(Entry::{AMOUNT, CARRY}), outgoing(Link), incoming(Link))]
 pub struct Posted;
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted), uses_earlier(Statement), reads(Entry::CARRY))]
+#[worth(name = "ledger.statement", subject = Entry, output = Vec<u64>, rank = Entry::POSITION, owner = Entry::ACCOUNT, uses(Posted), uses_earlier(Statement), reads(Entry::CARRY))]
 pub struct Statement;
 
-#[derive(WorthSchema)]
-#[worth(relation = "ledger.link", from = Entry, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "ledger.link", from = Entry, to = Entry)]
 pub struct Link;
 #[derive(WorthAction)]
-#[worth(action = "ledger.write", writes(Account, Entry, Link))]
+#[worth(name = "ledger.write", writes(Account, Entry, Link))]
 pub struct Write {}
 
 worth_program! {

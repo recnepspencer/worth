@@ -4,8 +4,8 @@ use super::*;
 use worth_query_host::PinnedSnapshot;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.rack", disclosed_with = Warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.rack", disclosed_with = Warehouse)]
 pub struct Rack {
     pub warehouse: EntityRef<Warehouse>,
     pub height: u64,
@@ -13,11 +13,11 @@ pub struct Rack {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.load", subject = Rack, output = u64, emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE, reads(Rack::{HEIGHT, PARCELS}))]
+#[worth(name = "storage.load", subject = Rack, output = u64, emits(Parcel), rank = Rack::HEIGHT, owner = Rack::WAREHOUSE, reads(Rack::{HEIGHT, PARCELS}))]
 pub struct Load;
 
 #[derive(WorthAction)]
-#[worth(action = "storage.hoist", writes(Warehouse, Rack))]
+#[worth(name = "storage.hoist", writes(Warehouse, Rack))]
 pub struct Hoist {}
 
 worth_program! {
@@ -134,7 +134,7 @@ fn a_lineage_crosses_ranks_in_both_directions() {
 }
 
 #[derive(WorthProducer)]
-#[worth(names(ParcelNames), producer="storage.resolve", subject = Rack, output=u64, reads(Rack::{HEIGHT, PARCELS}, Parcel::SHELF))]
+#[worth(names(ParcelNames), name="storage.resolve", subject = Rack, output=u64, reads(Rack::{HEIGHT, PARCELS}, Parcel::SHELF))]
 pub struct LocateDonor;
 worth_program! {
     pub struct Donors;

@@ -40,8 +40,9 @@ use std::collections::BTreeMap;
 use worth_authz::{Ability, RebacPolicy, RelationKind};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
-    NamingSchemeDecl, ProgramDecl, ProgramParts, QueryDecl, RelationDecl as DeclRelation, RowScope,
-    WorthEntity, WorthNamingScheme,
+    lowering::NamingSchemeDecl, lowering::ProgramParts, lowering::QueryDecl,
+    lowering::RelationDecl as DeclRelation, lowering::RowScope, ProgramDecl, WorthEntity,
+    WorthNamingScheme,
 };
 use worth_relational::{AspectDecl, DerivedDecl, RelationDecl, Schema};
 
@@ -399,7 +400,7 @@ impl Lowered {
 
 /// Resolve the exact typed declaration, including on a program face.
 pub fn reach<R: worth_query_decl::WorthReach>(
-    installed: &[worth_query_decl::ReachDecl],
+    installed: &[worth_query_decl::lowering::ReachDecl],
 ) -> Result<worth_relational::ReachPlan, Error> {
     let decl = R::REACH;
     if !crate::kernel::graph_admitted(installed.contains(&decl), decl.matches::<R>()) {

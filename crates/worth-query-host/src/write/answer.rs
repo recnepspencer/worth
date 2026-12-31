@@ -10,8 +10,8 @@ use crate::read::{column_of, inspect_answer, Asking, PinnedCore};
 use crate::{Error, PinnedSnapshot, Standing, Work};
 use worth_id::EntityId;
 use worth_query_decl::{
-    encode_atomic, Declares, Entity, EntityRef, FamilyAnswer, FamilyPart, JobAnswered, PartKey,
-    Person, Producer, PurposeId, QuestionOf, WorthAnswer, Writes,
+    lowering::encode_atomic, lowering::JobAnswered, Declares, Entity, EntityRef, FamilyAnswer,
+    FamilyPart, PartKey, Person, Producer, PurposeId, QuestionOf, WorthAnswer, Writes,
 };
 use worth_query_settle::answer_aspect;
 use worth_relational::{MemoWitness, SupplyRight};

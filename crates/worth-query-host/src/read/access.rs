@@ -4,9 +4,9 @@
 use worth_authz::DisclosedField;
 use worth_id::{EntityId, Stamp};
 use worth_query_decl::{
-    decode_atomic, AllOpen, CheckVerdict, Declares, Entity, EntityRef, IndexProbe, Query,
-    SplitsWith, WorthAspect, WorthCheck, WorthEntity, WorthIndex, WorthNameDiscriminator,
-    WorthNameRole, WorthProducer, WorthQuery,
+    lowering::decode_atomic, lowering::AllOpen, lowering::SplitsWith, CheckVerdict, Declares,
+    Entity, EntityRef, IndexProbe, Query, WorthAspect, WorthCheck, WorthEntity, WorthIndex,
+    WorthNameDiscriminator, WorthNameRole, WorthProducer, WorthQuery,
 };
 use worth_relational::{EntityName, NameSelection, ResolvedName};
 
@@ -53,7 +53,6 @@ impl<P> PinnedSnapshot<P> {
         )
     }
 }
-
 impl crate::read::PinnedCore {
     fn read_across_main<T>(
         &self,
@@ -273,5 +272,17 @@ pub(super) fn read_output(
         Some(DisclosedField::Value(value)) => Ok(Some(value.clone())),
         Some(_) => Err(Error::Withheld { field: name }),
         None => Ok(None),
+    }
+}
+
+mod snapshot;
+
+impl<P> PinnedSnapshot<P> {
+    /// The current Home lease of a subject visible at MAIN's head.
+    /// The reader must still be able to enter both the pinned branch
+    /// and MAIN. A branch pin never rewinds Home state.
+    #[inline]
+    pub fn lease(&self, subject: EntityId) -> Result<Option<LeaseState>, Error> {
+        self.inner.read_across_main(|view| Ok(view.lease(subject)?))
     }
 }

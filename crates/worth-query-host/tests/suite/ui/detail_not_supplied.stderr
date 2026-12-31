@@ -4,11 +4,11 @@ error[E0271]: type mismatch resolving `<<W as WorthPairProducer>::Row as WorthSe
 12 |     builder.produce_pairs::<W>(|_, _, _| Ok::<Option<OpenOf<W::Row>>, Unproduced<W::Refusal>>(None))
    |                             ^ expected `NoDetail`, found `i64`
    |
-note: required by a bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce_pairs`
-  --> src/builder/registrations.rs
+note: required by a bound in `worth_query_host::builder::producers::<impl HomeBuilder<P>>::produce_pairs`
+  --> src/builder/producers.rs
    |
    |     pub fn produce_pairs<W>(
    |            ------------- required by a bound in this associated function
 ...
    |         W: WorthPairProducer<Row: WorthSettledRow<Detail = NoDetail>>,
-   |                                                   ^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl HomeBuilder<P>>::produce_pairs`
+   |                                                   ^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::producers::<impl HomeBuilder<P>>::produce_pairs`

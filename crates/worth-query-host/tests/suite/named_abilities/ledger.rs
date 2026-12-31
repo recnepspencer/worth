@@ -6,7 +6,7 @@
 use worth_query_decl::WorthAbilities;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "payroll.abilities")]
+#[worth(name = "payroll.abilities")]
 pub enum Payroll {
     Audit,
 }
@@ -14,33 +14,33 @@ pub enum Payroll {
 pub mod before {
     use super::Payroll;
     use worth_query_decl::{
-        worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction, WorthSchema,
+        worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction, WorthEntity,
     };
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-    #[worth(abilities = "ledger.abilities")]
+    #[worth(name = "ledger.abilities")]
     pub enum Ledger {
         Audit,
         Publish,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "ledger.slip")]
+    #[derive(WorthEntity)]
+    #[worth(name = "ledger.slip")]
     pub struct Slip {
         pub amount: i64,
         #[worth(capability = Ledger::Audit)]
         pub note: i64,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "ledger.payslip")]
+    #[derive(WorthEntity)]
+    #[worth(name = "ledger.payslip")]
     pub struct Payslip {
         #[worth(capability = Payroll::Audit)]
         pub salary: i64,
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "ledger.keep", writes(Slip, Payslip))]
+    #[worth(name = "ledger.keep", writes(Slip, Payslip))]
     pub struct Keep {}
 
     worth_program! {
@@ -56,34 +56,34 @@ pub mod before {
 pub mod after {
     use super::Payroll;
     use worth_query_decl::{
-        worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction, WorthSchema,
+        worth_program, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction, WorthEntity,
     };
 
     #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-    #[worth(abilities = "ledger.abilities")]
+    #[worth(name = "ledger.abilities")]
     pub enum Ledger {
         Export,
         Publish,
         Audit,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "ledger.slip")]
+    #[derive(WorthEntity)]
+    #[worth(name = "ledger.slip")]
     pub struct Slip {
         pub amount: i64,
         #[worth(capability = Ledger::Audit)]
         pub note: i64,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "ledger.payslip")]
+    #[derive(WorthEntity)]
+    #[worth(name = "ledger.payslip")]
     pub struct Payslip {
         #[worth(capability = Payroll::Audit)]
         pub salary: i64,
     }
 
     #[derive(WorthAction)]
-    #[worth(action = "ledger.keep", writes(Slip, Payslip))]
+    #[worth(name = "ledger.keep", writes(Slip, Payslip))]
     pub struct Keep {}
 
     worth_program! {

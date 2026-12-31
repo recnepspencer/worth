@@ -10,7 +10,7 @@ use std::time::Duration;
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
     BranchPolicyDecl, Counter, EntityRef, QuorumExpr, RebacPolicy, Rights, ScopeKey, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthQuery, WorthSchema,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, BranchId, BreakGlassReason, BreakGlassRequest, CursorKey, Error, GrantTarget, Home,
@@ -20,19 +20,19 @@ use worth_query_host::{
 
 use super::fixture::{clock, grant, seeded, text, Held, Seen, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "depot.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "depot.bin")]
 pub struct Bin {
     pub name: BoundedString<32>,
     pub stock: Counter,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "depot.restock", writes(Bin))]
+#[worth(name = "depot.restock", writes(Bin))]
 pub struct Restock {}
 
 #[derive(WorthQuery)]
-#[worth(query = "depot.bins", from = Bin, public, order_by(name))]
+#[worth(name = "depot.bins", from = Bin, public, order_by(name))]
 pub struct Bins;
 
 const COUNTED: ApprovalRule = ApprovalRule::new(
@@ -52,7 +52,7 @@ impl WorthBranchPolicy for Stocktake {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Stocktake, forbid_direct_writes)]
+#[worth(name = "main", policy = Stocktake, forbid_direct_writes)]
 pub struct Main;
 
 worth_program! {

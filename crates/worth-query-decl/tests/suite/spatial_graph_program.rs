@@ -3,22 +3,23 @@
 //! spans, counters, import labels and a per-region capacity rule.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, CanonicalF64, ChangedKey, Counter, DeleteRule, GraphLaw,
-    IndexKind, MergeLaw, ProgramDecl, RebacPolicy, RowOrder, Scope, ScopeRows, SortDirection,
-    SpatialBox, Violation, WorthEntity, WorthIndex, WorthInvariant, WorthManagedIndex,
-    WorthMultikeyIndex, WorthQuery, WorthRelation, WorthRow, WorthSchema,
+    lowering::DeleteRule, lowering::GraphLaw, lowering::IndexKind, lowering::MergeLaw,
+    worth_program, BranchAuthorization, CanonicalF64, ChangedKey, Counter, ProgramDecl,
+    RebacPolicy, RowOrder, Scope, ScopeRows, SortDirection, SpatialBox, Violation, WorthEntity,
+    WorthIndex, WorthInvariant, WorthManagedIndex, WorthMultikeyIndex, WorthQuery, WorthRelation,
+    WorthRow,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "graph.region")]
+#[derive(WorthEntity)]
+#[worth(name = "graph.region")]
 pub struct Region {
     pub name: u64,
     pub bounds: SpatialBox<3>,
     pub visits: Counter,
 }
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "graph.node", owned_by = Region, key = slot)]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "graph.node", owned_by = Region, key = slot)]
 pub struct Node {
     pub slot: u32,
     pub position: SpatialBox<3>,
@@ -26,33 +27,33 @@ pub struct Node {
     pub label: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "graph.next", from = Node, to = Node, same_partition, on_delete = cascade)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "graph.next", from = Node, to = Node, same_partition, on_delete = cascade)]
 pub struct Next;
 
-#[derive(WorthSchema)]
-#[worth(relation = "graph.adjacent", from = Node, to = Node, symmetric, no_self_edge, unique_edge, min_reachability = 1, max_in = 6)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "graph.adjacent", from = Node, to = Node, symmetric, no_self_edge, unique_edge, min_reachability = 1, max_in = 6)]
 pub struct Adjacent {
     pub cost: CanonicalF64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "graph.span")]
+#[derive(WorthEntity)]
+#[worth(name = "graph.span")]
 pub struct Span {
     pub start: i64,
     pub end: i64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "graph.node_grid", on = Node, spatial(position))]
+#[worth(name = "graph.node_grid", on = Node, spatial(position))]
 pub struct NodeGrid;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "graph.spans", on = Span, interval(start, end))]
+#[worth(name = "graph.spans", on = Span, interval(start, end))]
 pub struct Spans;
 
 #[derive(WorthQuery)]
-#[worth(query = "graph.wide_spans", from = Span, public, filter = "end - start > 10", order_by(start = desc, end))]
+#[worth(name = "graph.wide_spans", from = Span, public, filter = "end - start > 10", order_by(start = desc, end))]
 pub struct WideSpans {
     #[worth(on = start, cmp = ">")]
     pub after: i64,

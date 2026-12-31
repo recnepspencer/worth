@@ -1,5 +1,5 @@
-#[derive(worth_macros::WorthSchema)]
-#[worth(entity = "acme.quote")]
+#[derive(worth_macros::WorthEntity)]
+#[worth(name = "acme.quote")]
 struct Quote {
     #[worth(valid_until)]
     end: i64,

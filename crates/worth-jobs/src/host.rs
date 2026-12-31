@@ -5,7 +5,7 @@ use crate::record::{RunControl, RunState};
 use crate::{Error, Intakes, JobId, JobLeaseToken, JobRun, JobStatus, SignedJobLease, WorthJob};
 use std::sync::Arc;
 use worth_query_decl::{
-    Declares, EntityId, EntityRef, PurposeId, Record, RefusalOf, Timestamp, WorthProgram,
+    lowering::RefusalOf, Declares, EntityId, EntityRef, PurposeId, Record, Timestamp, WorthProgram,
 };
 use worth_query_host::{BranchId, EffectStanding, GovernanceTx, Home, RecordWatch, Session};
 use worth_sso::HybridSigningKey;

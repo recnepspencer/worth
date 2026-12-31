@@ -3,38 +3,38 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.box", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.box", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Box {
     pub plan: BoundedString<16>,
 
     pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.seal", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.seal", disclosed_with=Warehouse, via=warehouse, local_key=PlanKey)]
 pub struct Seal {
     pub number: u64,
 
     pub warehouse: worth_query_decl::EntityRef<Warehouse>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.sealed_by", from = Crate, to = Seal)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.sealed_by", from = Crate, to = Seal)]
 pub struct SealedBy;
 
 /// Puts each entry of a shelf's plan into a box of its own.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.stack", subject = Shelf, output = u64, emits(Box), reads(Shelf::PARCELS, Crate::KEY, Seal::NUMBER), outgoing(Holds, SealedBy))]
+#[worth(name = "storage.stack", subject = Shelf, output = u64, emits(Box), reads(Shelf::PARCELS, Crate::KEY, Seal::NUMBER), outgoing(Holds, SealedBy))]
 pub struct Stack;
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.unpack", subject = Box, output = u64, emits(Parcel), reads(Box::PLAN))]
+#[worth(name = "storage.unpack", subject = Box, output = u64, emits(Parcel), reads(Box::PLAN))]
 pub struct Unpack;
 
 /// Seals a crate, one wave after the crate lands.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.press", subject = Crate, output = u64, emits(Seal, SealedBy))]
+#[worth(name = "storage.press", subject = Crate, output = u64, emits(Seal, SealedBy))]
 pub struct Press;
 
 worth_program! {

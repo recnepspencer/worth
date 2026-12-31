@@ -7,7 +7,7 @@
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, FormulaField,
-    RebacPolicy, WorthAction, WorthSchema,
+    RebacPolicy, WorthAction, WorthEntity,
 };
 use worth_query_host::{Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session};
 
@@ -19,8 +19,8 @@ pub(super) const BLANKS: usize = 16 << 10;
 /// More than any read of rows alone moves, and less than one long source.
 pub(super) const ROWS_ALONE: u64 = 12 << 10;
 
-#[derive(Clone, Debug, WorthSchema)]
-#[worth(entity = "cold_formula.quote")]
+#[derive(Clone, Debug, WorthEntity)]
+#[worth(name = "cold_formula.quote")]
 pub struct Quote {
     pub name: BoundedString<128>,
     pub base: i64,
@@ -31,7 +31,7 @@ pub struct Quote {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "cold_formula.edit", writes(Quote))]
+#[worth(name = "cold_formula.edit", writes(Quote))]
 pub struct Edit {}
 
 worth_program! {

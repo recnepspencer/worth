@@ -4,7 +4,7 @@ use super::{
     Evaluation, ProducerStop,
 };
 use crate::schema::EntityLayout;
-use worth_query_decl::{EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
+use worth_query_decl::{lowering::EmittedEntity, EntityRef, FieldRef, FieldType, WorthKey};
 use worth_relational::{DepartingRow, EntityLineage, ProducerDefect};
 use worth_value::Value;
 
@@ -16,7 +16,7 @@ pub struct Departing<E: EmittedEntity, C> {
     key: E::Key,
     pub entity: EntityRef<E>,
     pub lineage: Option<EntityLineage<EntityRef<E>>>,
-    labels: &'static [worth_query_decl::FieldId],
+    labels: &'static [worth_query_decl::lowering::FieldId],
     /// None for a field that another node derives.
     fields: Vec<Option<Option<Value>>>,
 }
@@ -33,7 +33,7 @@ impl<E: EmittedEntity, C> Departing<E, C> {
         field: FieldRef<E, T, I>,
     ) -> Result<T, ProducerStop>
     where
-        C: worth_query_decl::ReadsDeparting<E, I>,
+        C: worth_query_decl::lowering::ReadsDeparting<E, I>,
     {
         self.access.admit(field.id())?;
         if T::CONTENT.labels && !self.labels.contains(&field.id()) {
@@ -80,7 +80,7 @@ impl Evaluation<'_, '_, '_> {
 fn decode<E: EmittedEntity, C>(
     layout: &EntityLayout,
     row: DepartingRow,
-    labels: &'static [worth_query_decl::FieldId],
+    labels: &'static [worth_query_decl::lowering::FieldId],
     access: super::dispatch::Departure<C>,
 ) -> Engine<Departing<E, C>> {
     let entity = EntityRef::new(row.entity).map_err(codec)?;

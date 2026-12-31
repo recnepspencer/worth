@@ -4,29 +4,29 @@ error[E0277]: declare names(declared::Names) on declared::Position
 9 |     let _ = reads.name_of::<Names>(task.id());
   |                   ^^^^^^^ unsatisfied trait bound
   |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Names, 6>>` is not implemented for `declared::Position`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Names, 6>>` is not implemented for `declared::Position`
  --> tests/suite/ui/../compile_fences/declared.rs
   |
   | pub struct Position;
   | ^^^^^^^^^^^^^^^^^^^
-help: `declared::Position` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
  --> tests/suite/ui/../compile_fences/declared.rs
   |
   | #[derive(WorthReads)]
   |          ^^^^^^^^^^
   |          |
-  |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 1>>`
-  |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
-  = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Names, 6>>`
+  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+  |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+  = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Names, 6>>`
   = note: required for `declared::Position` to implement `ReadsNames<declared::Names>`
-note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::name_of`
- --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::name_of`
+ --> src/produce/dispatch/queries.rs
   |
   |     pub fn name_of<S: WorthNamingScheme>(
   |            ------- required by a bound in this associated function
 ...
-  |         C: d::ReadsNames<S>,
-  |            ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::name_of`
+  |         C: d::lowering::ReadsNames<S>,
+  |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::name_of`
   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0277]: declare names(declared::Names) on declared::Position
@@ -35,27 +35,27 @@ error[E0277]: declare names(declared::Names) on declared::Position
 10 |     let _ = reads.resolve_name::<Names>(name, NameSelection::Exact);
    |                   ^^^^^^^^^^^^ unsatisfied trait bound
    |
-help: the trait `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Names, 6>>` is not implemented for `declared::Position`
+help: the trait `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Names, 6>>` is not implemented for `declared::Position`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | pub struct Position;
    | ^^^^^^^^^^^^^^^^^^^
-help: `declared::Position` implements trait `worth_query_decl::ReadAt<Slot>`
+help: `declared::Position` implements trait `worth_query_decl::__macro::ReadAt<Slot>`
   --> tests/suite/ui/../compile_fences/declared.rs
    |
    | #[derive(WorthReads)]
    |          ^^^^^^^^^^
    |          |
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 0, 1>>`
-   |          `worth_query_decl::ReadAt<worth_query_decl::ReadSlot<declared::Task, 19>>`
-   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<declared::Names, 6>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 0, 1>>`
+   |          `worth_query_decl::__macro::ReadAt<worth_query_decl::__macro::ReadSlot<declared::Task, 19>>`
+   = note: required for `declared::Position` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::__macro::ReadSlot<declared::Names, 6>>`
    = note: required for `declared::Position` to implement `ReadsNames<declared::Names>`
-note: required by a bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::resolve_name`
-  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/reads.rs
+note: required by a bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::resolve_name`
+  --> src/produce/dispatch/queries.rs
    |
    |     pub fn resolve_name<S: WorthNamingScheme>(
    |            ------------ required by a bound in this associated function
 ...
-   |         C: d::ReadsNames<S>,
-   |            ^^^^^^^^^^^^^^^^ required by this bound in `worth_query_settle::produce::dispatch::reads::<impl ProducerReads<'_, C>>::resolve_name`
+   |         C: d::lowering::ReadsNames<S>,
+   |            ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::produce::dispatch::queries::<impl ProducerReads<'_, C>>::resolve_name`
    = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)

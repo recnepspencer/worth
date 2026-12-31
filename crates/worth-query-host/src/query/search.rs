@@ -48,11 +48,11 @@ pub(crate) fn search<E>(
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
     // Equal scores break by the declared field, then by entity.
     let (order, resort) = match rank {
-        worth_query_decl::RankOrder::RelevanceThen { field } => (
+        worth_query_decl::lowering::RankOrder::RelevanceThen { field } => (
             RowOrder::new().then_by(usize::from(field), SortDirection::Ascending),
             true,
         ),
-        worth_query_decl::RankOrder::Relevance => (RowOrder::new(), false),
+        worth_query_decl::lowering::RankOrder::Relevance => (RowOrder::new(), false),
     };
     // A tie-break decides which of the rows tied at the cut make it, so
     // every row tied with the last one kept is ranked before it decides;

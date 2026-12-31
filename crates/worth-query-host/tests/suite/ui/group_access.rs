@@ -1,19 +1,19 @@
-use worth_query_decl::{EntityRef, WorthManagedIndex, WorthSchema};
+use worth_query_decl::{EntityRef, WorthManagedIndex, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.other")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.other")]
 pub struct Other {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.allocation", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.allocation", disclosed_with = Account)]
 pub struct Allocation {
     pub account: EntityRef<Account>,
     #[worth(weak_ref = "original allocation provenance")] pub other: EntityRef<Other>,
@@ -22,18 +22,18 @@ pub struct Allocation {
 }
 
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+#[worth(name="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
 pub struct Pockets;
 
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
 use worth_query_host::PinnedSnapshot;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "bank.ordinary", on = Allocation, ordered(pocket))]
+#[worth(name = "bank.ordinary", on = Allocation, ordered(pocket))]
 pub struct Ordinary;
 
 worth_program! {

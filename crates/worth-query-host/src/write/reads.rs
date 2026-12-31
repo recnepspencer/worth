@@ -10,8 +10,8 @@
 use worth_authz::{Ability, DisclosedOptional, GrantTarget};
 use worth_id::{EntityId, SchemaAspectId, TableId};
 use worth_query_decl::{
-    Declares, Entity, EntityRef, FieldRef, FieldType, FormulaRead, GroupKey, GroupRef, Query,
-    Reduction, WorthEntity, WorthQuery, WorthReduction,
+    lowering::FormulaRead, Declares, Entity, EntityRef, FieldRef, FieldType, GroupKey, GroupRef,
+    Query, Reduction, WorthEntity, WorthQuery, WorthReduction,
 };
 use worth_relational::{FieldReader, Reader};
 use worth_value::Value;
@@ -25,7 +25,7 @@ use worth_query_settle::{evaluate, EntityLayout};
 
 impl<P, A> Draft<'_, P, A> {
     /// Look up a class child in this transaction, tracking the selected row.
-    pub fn class_child_keyed<E: worth_query_decl::ClassChild>(
+    pub fn class_child_keyed<E: worth_query_decl::lowering::ClassChild>(
         &mut self,
         owner: EntityRef<E::Owner>,
         key: &[u8],

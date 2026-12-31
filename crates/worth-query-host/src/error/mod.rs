@@ -195,7 +195,7 @@ pub enum Error {
     DerivedField {
         row: &'static str,
         field: &'static str,
-        cause: worth_query_decl::FormulaCause,
+        cause: worth_query_decl::lowering::FormulaCause,
     },
     /// No receipt answers a keyed run's key, and the key was issued before
     /// the retention watermark: a retired receipt may have, so the run is

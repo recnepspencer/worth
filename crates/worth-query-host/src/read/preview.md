@@ -16,14 +16,14 @@ Its reads are those of a pinned snapshot:
 # use worth_query_decl::*;
 # use worth_query_decl::EntityId;
 # use worth_query_host::{Error, Home, JobContext, LeaseState, Session, SnapshotRead};
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthProducer)]
-# #[worth(producer = "tag.count", evaluation = fresh, question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthRecipe)]
+# #[worth(name = "tag.count", question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
 # pub struct Count;
-# #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
 #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-#     producers: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+#     recipes: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn code(session: &Session<Tags>, tag: EntityRef<Tag>) -> Result<i64, Error> {
     session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
@@ -47,8 +47,8 @@ But it never outlives `inspect`:
 ```compile_fail
 # use worth_query_decl::*;
 # use worth_query_host::Session;
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
 #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -63,8 +63,8 @@ is never cloned out of it:
 ```compile_fail
 # use worth_query_decl::*;
 # use worth_query_host::{PreviewSnapshot, Session};
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
 #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -81,14 +81,14 @@ and never persists a reading:
 ```compile_fail
 # use worth_query_decl::*;
 # use worth_query_host::{Error, Home, Session};
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthProducer)]
-# #[worth(producer = "tag.count", evaluation = fresh, question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthRecipe)]
+# #[worth(name = "tag.count", question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
 # pub struct Count;
-# #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
 #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
-#     producers: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+#     recipes: [Count], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
 fn persisted(home: &Home<Tags>, session: &Session<Tags>, tag: EntityRef<Tag>) {
     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
@@ -105,8 +105,8 @@ nor reads the live Home lease state a pinned snapshot can:
 # use worth_query_decl::*;
 # use worth_query_decl::EntityId;
 # use worth_query_host::Session;
-# #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
-# #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
+# #[derive(WorthEntity)] #[worth(name = "tag.tag")] pub struct Tag { pub code: i64 }
+# #[derive(WorthAction)] #[worth(name = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
 #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

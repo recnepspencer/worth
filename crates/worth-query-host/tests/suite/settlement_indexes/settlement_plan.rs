@@ -3,29 +3,29 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.source")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.source")]
 pub struct Source {
     pub calendar: u64,
     pub support: u64,
 }
 #[derive(WorthAction)]
-#[worth(action = "plan.write", writes(Source))]
+#[worth(name = "plan.write", writes(Source))]
 pub struct Write {}
 #[derive(WorthProducer)]
-#[worth(producer="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
+#[worth(name="plan.a", subject = Source, output=u64, reads(Source::SUPPORT))]
 pub struct A;
 #[derive(WorthProducer)]
-#[worth(producer="plan.b", subject = Source, output=u64, uses(A), reads(Source::{CALENDAR, SUPPORT}))]
+#[worth(name="plan.b", subject = Source, output=u64, uses(A), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct B;
 #[derive(WorthProducer)]
-#[worth(producer="plan.c", subject = Source, output=u64, uses(B), reads(Source::SUPPORT))]
+#[worth(name="plan.c", subject = Source, output=u64, uses(B), reads(Source::SUPPORT))]
 pub struct C;
 #[derive(WorthProducer)]
-#[worth(producer="plan.x", subject = Source, output=u64, reads(Source::CALENDAR))]
+#[worth(name="plan.x", subject = Source, output=u64, reads(Source::CALENDAR))]
 pub struct X;
 #[derive(WorthProducer)]
-#[worth(producer="plan.y", subject = Source, output=u64, uses(X), reads(Source::{CALENDAR, SUPPORT}))]
+#[worth(name="plan.y", subject = Source, output=u64, uses(X), reads(Source::{CALENDAR, SUPPORT}))]
 pub struct Y;
 
 worth_program! {
@@ -157,10 +157,10 @@ fn a_clean_bridge_still_waits() {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.hold", subject = Booking, output=u64, emits(Span), reads(Booking::POSITION))]
+#[worth(name="plan.hold", subject = Booking, output=u64, emits(Span), reads(Booking::POSITION))]
 pub struct Hold;
 #[derive(WorthProducer)]
-#[worth(producer="plan.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
+#[worth(name="plan.count", subject = Track, output=u64, reads(Track::SUPPORT, Span::LABEL), probes(Windows))]
 pub struct Count;
 worth_program! {
     pub struct Ranges;
@@ -200,10 +200,10 @@ fn ranges(calls: Arc<[AtomicUsize; 3]>) -> (Home<Ranges>, Session<Ranges>) {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
+#[worth(name="plan.label", subject = Span, output=u64, reads(Span::LABEL))]
 pub struct Label;
 #[derive(WorthAction)]
-#[worth(action = "plan.both", writes(Track, Booking, Source))]
+#[worth(name = "plan.both", writes(Track, Booking, Source))]
 pub struct Both {}
 worth_program! {
     pub struct Parallel;
@@ -280,14 +280,14 @@ fn emitting_cone(workers: usize) -> String {
     format!("{:?}", pin.commit())
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="plan.assignment",from=Booking,to=Track)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="plan.assignment",from=Booking,to=Track)]
 pub struct Assignment;
 #[derive(WorthProducer)]
-#[worth(producer="plan.place", subject = Booking, output=u64, emits(Assignment), reads(Booking::TRACK, Track::SUPPORT))]
+#[worth(name="plan.place", subject = Booking, output=u64, emits(Assignment), reads(Booking::TRACK, Track::SUPPORT))]
 pub struct Place;
 #[derive(WorthProducer)]
-#[worth(producer="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
+#[worth(name="plan.assigned", subject = Booking, output=u64, reads(Booking::{POSITION, TRACK}, Track::SUPPORT), outgoing(Assignment))]
 pub struct Assigned;
 #[derive(worth_query_decl::WorthReads)]
 #[worth(outgoing(Assignment))]
@@ -295,7 +295,7 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="plan.undeclared", subject = Booking, output=u64, reads(Booking::POSITION, Track::SUPPORT))]
+#[worth(includes(Attempt), name="plan.undeclared", subject = Booking, output=u64, reads(Booking::POSITION, Track::SUPPORT))]
 pub struct Undeclared;
 worth_program! {
     pub struct Links;

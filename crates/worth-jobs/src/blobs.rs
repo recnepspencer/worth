@@ -139,7 +139,7 @@ pub const MAX_DOWNLOAD_BYTES: u64 = 1 << 20;
 /// One blob of a job's question, by its place there. Possession confers no rights.
 // v2-guard: plain-data
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.input_blob")]
+#[worth(name = "worth.jobs.input_blob")]
 pub struct JobInput {
     pub job: [u8; 32],
     pub index: u64,

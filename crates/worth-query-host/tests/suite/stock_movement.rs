@@ -3,43 +3,43 @@ mod settlement;
 use super::fixture::{config, grant, principal, EDITOR, OWNER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, Disclosed, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, LandingOutcome, RamDisk, RamMedia, Run, Session, Side,
     SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bin")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bin")]
 pub struct Bin {
     pub aisle: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.movement")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.movement")]
 pub struct Movement {
     #[worth(link=Destination)]
     pub bin: Option<EntityRef<Bin>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.destination",from=Movement,to=Bin,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.destination",from=Movement,to=Bin,max_out=1,on_delete=block)]
 pub struct Destination;
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.private_movement")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.private_movement")]
 pub struct PrivateMovement {
     #[worth(link = PrivateDestination, sensitive)]
     pub bin: Option<EntityRef<Bin>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.private_destination",from=PrivateMovement,to=Bin,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.private_destination",from=PrivateMovement,to=Bin,max_out=1,on_delete=block)]
 pub struct PrivateDestination;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.move", writes(Movement, PrivateMovement, Bin))]
+#[worth(name = "stock.move", writes(Movement, PrivateMovement, Bin))]
 pub struct Move {}
 
 worth_program! {

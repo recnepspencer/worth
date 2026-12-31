@@ -3,20 +3,20 @@ use crate::suite::fixture::entrant;
 use worth_query_host::SnapshotRead;
 
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="timetable.totals.group",groups(Span by (Span::START)))]
+#[worth(name="timetable.totals.group",groups(Span by (Span::START)))]
 pub struct Starts;
 
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="timetable.totals", group=Starts,leaf(Span::END),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="timetable.totals", group=Starts,leaf(Span::END),summary=worth_query_decl::ExactSum<i64>)]
 pub struct Totals;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.count_earlier", subject = Booking, output=u64,
+#[worth(name="timetable.count_earlier", subject = Booking, output=u64,
     rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), probes_earlier(Windows))]
 pub struct CountEarlier;
 
 #[derive(WorthProducer)]
-#[worth(producer="timetable.assign_count", subject = Booking, output=u64, emits(Span),
+#[worth(name="timetable.assign_count", subject = Booking, output=u64, emits(Span),
     rank=Booking::POSITION, owner=Booking::TRACK, uses(CountEarlier), reads(Booking::{AREA, END}))]
 pub struct AssignCount;
 

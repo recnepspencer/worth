@@ -1,43 +1,43 @@
 //! A repayment schedule's next instalment may be emitted later, even in a cycle.
 use crate::suite::fixture::{config, principal, OWNER};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
+    WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, ApprovalDigest, Home, RamDisk, RamMedia, Run, SnapshotRead, MAIN};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.loan")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.loan")]
 pub struct Loan {
     pub months: u64,
 }
 
 #[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "bank.payment", version = 1)]
+#[worth(name = "bank.payment", version = 1)]
 pub struct InstalmentKey {
     loan: EntityRef<Loan>,
     month: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="bank.instalment",emitted_key=InstalmentKey,disclosed_with=Loan,via=loan)]
+#[derive(WorthEntity)]
+#[worth(name="bank.instalment",emitted_key=InstalmentKey,disclosed_with=Loan,via=loan)]
 pub struct Instalment {
     pub loan: EntityRef<Loan>,
     pub month: u64,
     #[worth(link=Next)]
     pub next: EntityRef<Instalment>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="bank.next",from=Instalment,to=Instalment,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="bank.next",from=Instalment,to=Instalment,max_out=1,on_delete=block)]
 pub struct Next;
 #[derive(WorthProducer)]
-#[worth(producer="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
+#[worth(name="bank.schedule", subject = Loan, output=u64, emits(Instalment), reads(Loan::MONTHS))]
 pub struct Schedule;
 #[derive(WorthAction)]
-#[worth(action = "bank.issue", writes(Loan))]
+#[worth(name = "bank.issue", writes(Loan))]
 pub struct Issue {}
 #[derive(WorthQuery)]
-#[worth(query="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
+#[worth(name="bank.payments",from=Instalment,public,order_by(month), limit = 1000)]
 pub struct Payments;
 worth_program! {
     pub struct Lending;

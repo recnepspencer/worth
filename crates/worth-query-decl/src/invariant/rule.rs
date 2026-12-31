@@ -9,7 +9,7 @@ use super::follow::{Follow, FollowDecl};
 use super::rows::{ScopeRows, StoredRow};
 use super::scope::{ChangedKey, ChangedRow, InvariantScope, Scope};
 use super::{RuleChanges, Watch, WorthRule};
-use crate::{EntityDecl, Error, FieldRef, FieldType, WorthEntity, WorthRow};
+use crate::{decl::EntityDecl, Error, FieldRef, FieldType, WorthEntity, WorthRow};
 
 /// Why a rule refused a candidate, and the declared fields that witness it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -128,7 +128,7 @@ pub trait WorthInvariant: 'static {
 
 /// A declared rule with its typed steps behind plain function pointers, as
 /// a program lists it. A host-bound rule's decision is no part of it: each
-/// home binds one ([`crate::RuleBinding`]).
+/// home binds one ([`crate::invariant::RuleBinding`]).
 #[derive(Clone, Copy, Debug)]
 pub struct RuleDecl {
     name: &'static str,
@@ -149,12 +149,12 @@ pub struct RuleDecl {
 pub enum RuleInput {
     Changes {
         watch: &'static [Watch],
-        reads: &'static [crate::EntityDecl],
+        reads: &'static [crate::decl::EntityDecl],
         check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
     },
     BoundChanges {
         watch: &'static [Watch],
-        reads: &'static [crate::EntityDecl],
+        reads: &'static [crate::decl::EntityDecl],
     },
     Rows {
         follows: fn() -> Vec<FollowDecl>,
@@ -166,7 +166,7 @@ pub enum RuleInput {
         prepare: fn(&ChangedRow) -> Result<InvariantScope, Error>,
     },
     Nonnegative {
-        index: crate::ReductionDecl,
+        index: crate::decl::ReductionDecl,
         /// The exact declaration of the group's owner entity.
         owner: EntityDecl,
     },
@@ -205,7 +205,7 @@ impl RuleDecl {
     pub const fn changes<const N: usize>(
         name: &'static str,
         watch: &'static [Watch; N],
-        reads: &'static [crate::EntityDecl],
+        reads: &'static [crate::decl::EntityDecl],
         check: fn(&RuleChanges<'_>) -> Result<(), Violation>,
     ) -> Self {
         const { assert!(N > 0, "a changed-row rule needs at least one watch") }
@@ -268,7 +268,7 @@ impl RuleDecl {
     where
         I::Group: crate::WorthGroup<Key = (i64,)>,
     {
-        let index = crate::ReductionDecl::of::<I>();
+        let index = crate::decl::ReductionDecl::of::<I>();
         Self {
             name,
             subject: *index.row,
@@ -286,7 +286,7 @@ impl RuleDecl {
     }
 
     /// Declared dependency for rule inspection.
-    pub fn measure(&self) -> Option<crate::ReductionDecl> {
+    pub fn measure(&self) -> Option<crate::decl::ReductionDecl> {
         match self.input {
             RuleInput::Rows { .. }
             | RuleInput::BoundRows { .. }
@@ -349,7 +349,7 @@ impl RuleDecl {
     }
 
     /// Checks the rows of one scope by the rule's declared check; a
-    /// host-bound rule is checked by its home's binding ([`crate::RuleCheck`]).
+    /// host-bound rule is checked by its home's binding ([`crate::invariant::RuleCheck`]).
     pub fn check(
         &self,
         scope: InvariantScope,

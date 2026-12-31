@@ -14,7 +14,7 @@ use crate::record::{decode_target, encode_target};
 use crate::Error;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.plugin_grant")]
+#[worth(name = "worth.jobs.plugin_grant")]
 struct WireGrant {
     builtin: u16,
     domain: Vec<u64>,
@@ -22,7 +22,7 @@ struct WireGrant {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.plugin_webhook")]
+#[worth(name = "worth.jobs.plugin_webhook")]
 struct WireWebhook {
     provider: BoundedString<MAX_PROVIDER>,
     destination: u64,
@@ -30,7 +30,7 @@ struct WireWebhook {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.plugin_staging")]
+#[worth(name = "worth.jobs.plugin_staging")]
 struct WireStaging {
     branch_prefix: BoundedString<MAX_ID>,
     max_open_branches: u16,
@@ -38,7 +38,7 @@ struct WireStaging {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.plugin_manifest")]
+#[worth(name = "worth.jobs.plugin_manifest")]
 pub(super) struct Wire {
     version: u64,
     sections: Vec<super::section::PluginSection>,
@@ -53,7 +53,7 @@ pub(super) struct Wire {
 }
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.signed_plugin_manifest")]
+#[worth(name = "worth.jobs.signed_plugin_manifest")]
 pub(super) struct Signed {
     pub(super) manifest: RawBytes,
     pub(super) signature: RawBytes,

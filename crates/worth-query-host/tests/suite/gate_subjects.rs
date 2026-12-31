@@ -5,20 +5,20 @@ use super::fixture::{config, grant, principal, seeded, OWNER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
     Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
     Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "parts.part")]
+#[derive(WorthEntity)]
+#[worth(name = "parts.part")]
 pub struct Part {
     pub state: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "parts.edit", writes(Part))]
+#[worth(name = "parts.edit", writes(Part))]
 pub struct Edit {}
 
 struct Check<const EARLY: bool>;
@@ -67,7 +67,7 @@ impl WorthBranchPolicy for Ready {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Ready)]
+#[worth(name = "main", policy = Ready)]
 pub struct Main;
 
 worth_program! {

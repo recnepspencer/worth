@@ -1,12 +1,12 @@
 //! The channel identity binds its shape, name and capacity to one program.
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Error, ObservedChannelDecl, ProgramDecl,
-    RebacPolicy, WorthBinaryValue, WorthObservedChannel,
+    lowering::ObservedChannelDecl, worth_program, BoundedString, BranchAuthorization, Error,
+    ProgramDecl, RebacPolicy, WorthBinaryValue, WorthObservedChannel,
 };
 
 #[derive(Debug, PartialEq, WorthObservedChannel)]
 #[worth(
-    observed = "cell.health",
+    name = "cell.health",
     max_entries = 16384,
     max_bytes = 64,
     stale_after_micros = 15000000
@@ -18,7 +18,7 @@ struct Health {
 
 #[derive(WorthObservedChannel)]
 #[worth(
-    observed = "cell.health",
+    name = "cell.health",
     max_entries = 1,
     max_bytes = 16,
     stale_after_micros = 10
@@ -62,7 +62,7 @@ fn reports_are_canonical_bounded_columns_and_names_are_unique() {
 fn assembly_rejects_an_impossible_width_or_interval() {
     #[derive(WorthObservedChannel)]
     #[worth(
-        observed = "cell.narrow",
+        name = "cell.narrow",
         max_entries = 1,
         max_bytes = 8,
         stale_after_micros = 1
@@ -70,7 +70,7 @@ fn assembly_rejects_an_impossible_width_or_interval() {
     struct Narrow(bool);
     #[derive(WorthObservedChannel)]
     #[worth(
-        observed = "cell.long",
+        name = "cell.long",
         max_entries = 1,
         max_bytes = 9,
         stale_after_micros = 9223372036854775808
@@ -79,10 +79,7 @@ fn assembly_rejects_an_impossible_width_or_interval() {
     const NARROW: &[ObservedChannelDecl] = &[ObservedChannelDecl::of::<Narrow>()];
     const LONG: &[ObservedChannelDecl] = &[ObservedChannelDecl::of::<Long>()];
     for entries in [NARROW, LONG] {
-        let parts = worth_query_decl::ProgramParts {
-            observed: entries,
-            ..worth_query_decl::ProgramParts::EMPTY
-        };
+        let parts = worth_query_decl::lowering::ProgramParts::new().observed(entries);
         let result = worth_query_decl::ProgramDecl::assemble("cell.program", 1, &parts);
         assert!(matches!(result, Err(Error::InvalidDeclaration { .. })));
     }

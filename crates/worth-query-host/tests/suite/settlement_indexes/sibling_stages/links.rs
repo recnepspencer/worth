@@ -1,16 +1,16 @@
 use super::*;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(relation="schedule.assigned_to",from=Inspection,to=Track)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="schedule.assigned_to",from=Inspection,to=Track)]
 pub struct AssignedTo;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.count", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Inspection::TIME, Track::CALENDAR), outgoing(AssignedTo))]
+#[worth(name="schedule.count", subject = Inspection, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Inspection::TIME, Track::CALENDAR), outgoing(AssignedTo))]
 pub struct Count;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.allocate", subject = Inspection, output=u64, emits(AssignedTo), rank=Booking::POSITION, owner=Booking::TRACK, uses(Count), reads(Inspection::{TIME, TRACK}, Track::CALENDAR), incoming(AssignedTo))]
+#[worth(name="schedule.allocate", subject = Inspection, output=u64, emits(AssignedTo), rank=Booking::POSITION, owner=Booking::TRACK, uses(Count), reads(Inspection::{TIME, TRACK}, Track::CALENDAR), incoming(AssignedTo))]
 pub struct Allocate;
 
 worth_program! {

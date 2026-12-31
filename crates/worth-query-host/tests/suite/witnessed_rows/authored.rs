@@ -8,15 +8,15 @@ use std::io::Read;
 use worth_query_decl::{BlobField, WorthQuery};
 use worth_query_host::{Pace, RowChange, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.chunk", witnessed)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.chunk", witnessed)]
 pub struct Chunk {
     pub gap: u64,
     pub data: Option<BlobField<Drawing>>,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "yard.chunks", from = Chunk, public, order_by(gap))]
+#[worth(name = "yard.chunks", from = Chunk, public, order_by(gap))]
 pub struct Chunks;
 
 fn user(w: &World, name: &str, case: &[Ability], supplier: &[Ability]) -> Session<Yard> {
@@ -289,8 +289,8 @@ fn picking_and_reverting_keep_the_witness_set_attached() {
     assert!(!w.pin().exists(id).unwrap());
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "yard.output", disclosed_with=Part, via=part, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "yard.output", disclosed_with=Part, via=part, local_key=Ordinal)]
 pub struct Output {
     pub gap: u64,
 
@@ -298,11 +298,11 @@ pub struct Output {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "yard.emit", subject = Part, output = u64, emits(Output))]
+#[worth(name = "yard.emit", subject = Part, output = u64, emits(Output))]
 pub struct Emit;
 
 #[derive(WorthAction)]
-#[worth(action = "yard.overwrite", writes(Output))]
+#[worth(name = "yard.overwrite", writes(Output))]
 pub struct Overwrite {}
 
 worth_program! {

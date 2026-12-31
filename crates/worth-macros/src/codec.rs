@@ -49,19 +49,19 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
         for field in fields.iter().filter(|_| !params.is_empty()) {
             let ty = &field.ty;
             field_where.predicates.push(
-                syn::parse_quote_spanned!(ty.span()=> #ty: ::worth_query_decl::__DerivedValue),
+                syn::parse_quote_spanned!(ty.span()=> #ty: ::worth_query_decl::__macro::__DerivedValue),
             );
         }
-        quote!(::worth_query_decl::Structural)
+        quote!(::worth_query_decl::lowering::Structural)
     } else {
-        quote!(::worth_query_decl::Ordinary)
+        quote!(::worth_query_decl::lowering::Ordinary)
     };
     let checks = if structural && params.is_empty() {
         let checks = fields.iter().map(|field| {
             let ty = &field.ty;
             quote_spanned!(ty.span()=> check::<#ty>();)
         });
-        quote!(const _: fn() = || { fn check<T: ::worth_query_decl::__DerivedValue>() {} #(#checks)* };)
+        quote!(const _: fn() = || { fn check<T: ::worth_query_decl::__macro::__DerivedValue>() {} #(#checks)* };)
     } else {
         TokenStream::new()
     };
@@ -77,7 +77,7 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
     quote! {
         #bounded
         impl #impl_generics ::worth_query_decl::WorthBinaryValue for #ident #ty_generics #where_clause {
-            const FINGERPRINT: ::worth_query_decl::TypeFingerprint = #fingerprint;
+            const FINGERPRINT: ::worth_query_decl::lowering::TypeFingerprint = #fingerprint;
             const MIN_WIRE_BYTES: usize = {
                 let width: usize = #min_wire_bytes;
                 ::core::assert!(width >= 1, "a WorthBinaryValue must encode to at least one byte");
@@ -87,30 +87,30 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
                 );
                 width
             };
-            fn encode(&self, out: &mut ::worth_query_decl::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::ValueError> {
+            fn encode(&self, out: &mut ::worth_query_decl::lowering::ColumnWriter) -> ::core::result::Result<(), ::worth_query_decl::ValueError> {
                 #encode
                 ::core::result::Result::Ok(())
             }
-            fn decode(input: &mut ::worth_query_decl::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
+            fn decode(input: &mut ::worth_query_decl::lowering::ColumnReader<'_>) -> ::core::result::Result<Self, ::worth_query_decl::ValueError> {
                 #decode
             }
             #historical
         }
         #checks
-        impl #field_impl_generics ::worth_query_decl::__DerivedFieldMarker for #ident #ty_generics #field_where_clause {
+        impl #field_impl_generics ::worth_query_decl::__macro::__DerivedFieldMarker for #ident #ty_generics #field_where_clause {
             type Storage = #storage;
             const REFUSAL_EVIDENCE: bool = {
-                use ::worth_query_decl::__DerivedFallback as _;
+                use ::worth_query_decl::__macro::__DerivedFallback as _;
                 <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT.opaque_max_bytes().is_none()
-                    #(&& ::worth_query_decl::__DerivedProbe::<#types>::REFUSAL_EVIDENCE)*
+                    #(&& ::worth_query_decl::__macro::__DerivedProbe::<#types>::REFUSAL_EVIDENCE)*
             };
-            const CONTENT: ::worth_query_decl::__DerivedLayout = {
-                use ::worth_query_decl::__DerivedFallback as _;
+            const CONTENT: ::worth_query_decl::__macro::__DerivedLayout = {
+                use ::worth_query_decl::__macro::__DerivedFallback as _;
                 if <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT.opaque_max_bytes().is_some() {
-                    ::worth_query_decl::__DerivedLayout::new(::worth_query_decl::References::Unknown)
+                    ::worth_query_decl::__macro::__DerivedLayout::new(::worth_query_decl::lowering::References::Unknown)
                 } else {
-                    ::worth_query_decl::__DerivedLayout::new(::worth_query_decl::References::None)
-                      #(.combine(::worth_query_decl::__DerivedProbe::<#types>::LAYOUT))*
+                    ::worth_query_decl::__macro::__DerivedLayout::new(::worth_query_decl::lowering::References::None)
+                      #(.combine(::worth_query_decl::__macro::__DerivedProbe::<#types>::LAYOUT))*
                 }
             };
         }
@@ -118,12 +118,12 @@ pub(crate) fn impls(mut input: DeriveInput, codec: Codec, structural: bool) -> T
             const IS_ENUM: bool = #is_enum;
             const SHAPE: ::worth_query_decl::FieldShape = ::worth_query_decl::FieldShape::atomic()
                 .holding(<Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT);
-            const IDENTITY: ::worth_query_decl::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
+            const IDENTITY: ::worth_query_decl::lowering::TypeFingerprint = <Self as ::worth_query_decl::WorthBinaryValue>::FINGERPRINT;
             fn to_value(self) -> ::core::result::Result<::worth_query_decl::Value, ::worth_query_decl::Error> {
-                ::worth_query_decl::encode_atomic(&self)
+                ::worth_query_decl::lowering::encode_atomic(&self)
             }
             fn from_value(value: &::worth_query_decl::Value) -> ::core::result::Result<Self, ::worth_query_decl::Error> {
-                ::worth_query_decl::decode_atomic(value)
+                ::worth_query_decl::lowering::decode_atomic(value)
             }
         }
     }

@@ -20,7 +20,7 @@ note: erroneous constant encountered
 note: erroneous constant encountered
  --> tests/suite/ui/answer_reference_nested_option.rs:6:10
   |
-6 | #[derive(WorthSchema)]
+6 | #[derive(WorthEntity)]
   |          ^^^^^^^^^^^
   |
-  = note: this note originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+  = note: this note originates in the derive macro `WorthEntity` (in Nightly builds, run with -Z macro-backtrace for more info)

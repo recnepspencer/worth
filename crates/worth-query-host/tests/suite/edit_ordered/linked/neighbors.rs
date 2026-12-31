@@ -3,11 +3,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.position", on = Entry, ordered(active, end, number))]
+#[worth(name = "records.position", on = Entry, ordered(active, end, number))]
 pub struct Position;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.note", on = Entry, ordered(note))]
+#[worth(name = "records.note", on = Entry, ordered(note))]
 pub struct ByNote;
 
 worth_program! {

@@ -23,8 +23,8 @@ const OWNER: &[Ability] = &[
     Ability::Delete,
 ];
 
-#[derive(WorthSchema)]
-#[worth(entity = "equiv.part")]
+#[derive(WorthEntity)]
+#[worth(name = "equiv.part")]
 pub struct EquivPart {
     pub area: SpatialBox<3>,
     pub load: i64,
@@ -35,15 +35,15 @@ pub struct EquivPart {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
+#[worth(name = "equiv.quad", subject = EquivPart, output = i64, reads(EquivPart::LOAD))]
 pub struct QuadLoad;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "equiv.areas", on = EquivPart, spatial(area))]
+#[worth(name = "equiv.areas", on = EquivPart, spatial(area))]
 pub struct EquivAreas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "equiv.clash", key(left, right), witnessed_by(left, right))]
+#[worth(name = "equiv.clash", key(left, right), witnessed_by(left, right))]
 pub struct EquivClash {
     pub left: EntityRef<EquivPart>,
     pub right: EntityRef<EquivPart>,
@@ -58,7 +58,7 @@ pub struct CheckClashDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "equiv.check_clash",
+    name = "equiv.check_clash",
     left = EquivAreas,
     right = EquivAreas,
     row = EquivClash,
@@ -68,27 +68,27 @@ pub struct CheckClashDetail;
 )]
 pub struct CheckClash;
 
-#[derive(WorthSchema)]
-#[worth(entity = "equiv.route")]
+#[derive(WorthEntity)]
+#[worth(name = "equiv.route")]
 pub struct EquivRoute {
     pub label: u64,
 }
 
 /// A ranked step of a route. No test here inserts one, so the footprint its
 /// producer declares is bound while it holds no layer.
-#[derive(WorthSchema)]
-#[worth(entity = "equiv.step", disclosed_with = EquivRoute)]
+#[derive(WorthEntity)]
+#[worth(name = "equiv.step", disclosed_with = EquivRoute)]
 pub struct EquivStep {
     pub route: EntityRef<EquivRoute>,
     pub position: u64,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
+#[worth(name = "equiv.order", subject = EquivStep, output = u64, rank = EquivStep::POSITION, owner = EquivStep::ROUTE, reads(EquivStep::POSITION))]
 pub struct StepOrder;
 
 #[derive(WorthAction)]
-#[worth(action = "equiv.edit", writes(EquivPart))]
+#[worth(name = "equiv.edit", writes(EquivPart))]
 pub struct EquivEdit {}
 
 worth_program! {

@@ -6,14 +6,14 @@ use std::sync::OnceLock;
 use worth_query_host::{PreparedPreview, ProducerDefect, SnapshotRead};
 
 #[derive(Clone, Debug, Eq, PartialEq, worth_query_decl::ProducerRefusal)]
-#[worth(namespace = "document.unsummarized")]
+#[worth(name = "document.unsummarized")]
 pub enum Unsummarized {
     #[worth(say = "no predecessor spans")]
     NoPredecessorSpans,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="document.summarize", refusal = Unsummarized, subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
+#[worth(name="document.summarize", refusal = Unsummarized, subject = Booking, output=u64, emits(Span), uses_earlier(Summarize), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{MARKER, START, TRACK}, Span::LABEL), probes_earlier(Windows))]
 pub struct Summarize;
 
 worth_program! {

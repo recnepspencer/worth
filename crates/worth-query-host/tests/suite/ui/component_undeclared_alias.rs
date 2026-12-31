@@ -1,14 +1,14 @@
-use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthSchema};
+use worth_query_decl::{worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthEntity};
 use worth_query_host::PinnedSnapshot;
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.part")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.part")]
 pub struct Part {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.part")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.part")]
 pub struct Alias {
     pub number: i64,
 }

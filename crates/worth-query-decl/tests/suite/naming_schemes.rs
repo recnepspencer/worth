@@ -1,14 +1,14 @@
 //! Persistent entity names and typed split discriminators.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityDecl, Error, NamingSchemeDecl,
-    ProgramDecl, ProgramParts, RebacPolicy, RelationDecl, SplitRule, TypeFingerprint,
-    WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
-    WorthRelation, WorthSchema,
+    lowering::NamingSchemeDecl, lowering::ProgramParts, lowering::RelationDecl,
+    lowering::SplitRule, lowering::TypeFingerprint, worth_program, BoundedString,
+    BranchAuthorization, EntityDecl, Error, ProgramDecl, RebacPolicy, WorthBinaryValue,
+    WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthRelation,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "solid.roles")]
+#[worth(name = "solid.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
@@ -17,31 +17,31 @@ pub enum Role {
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "solid.ordinal", role = Role)]
+#[worth(name = "solid.ordinal", role = Role)]
 pub struct Ordinal {
     pub index: u32,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "solid.side_of", role = Role)]
+#[worth(name = "solid.side_of", role = Role)]
 pub struct SideOf {
     pub outward: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "solid.face")]
+#[derive(WorthEntity)]
+#[worth(name = "solid.face")]
 pub struct Face {
     pub label: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "solid.adjacent", from = Face, to = Face, symmetric, no_self_edge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "solid.adjacent", from = Face, to = Face, symmetric, no_self_edge)]
 pub struct Adjacent {
     pub seam: u32,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme="solid.faces",entity=Face,role=Role,split(Side=Ordinal, Cap=SideOf))]
+#[worth(name="solid.faces",entity=Face,role=Role,split(Side=Ordinal, Cap=SideOf))]
 pub struct FaceNames;
 
 worth_program! {

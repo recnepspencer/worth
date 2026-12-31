@@ -10,7 +10,7 @@ use worth_query_host::{
 };
 
 #[derive(WorthRecord)]
-#[worth(record = "workspace.creator", key(slot))]
+#[worth(name = "workspace.creator", key(slot))]
 pub struct Creator {
     pub slot: i64,
     pub principal: worth_query_decl::InlineBytes<16>,

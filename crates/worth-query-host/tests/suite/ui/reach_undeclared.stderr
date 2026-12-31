@@ -4,13 +4,13 @@ error[E0277]: `Picks` does not declare `Other` as `Reach`
 5 |     let _ = p.reaches::<Other>(a, b);
   |                         ^^^^^ not declared as `Reach` by this scope
   |
-help: the trait `worth_query_decl::ListedIn<Picks, Reach>` is not implemented for `Other`
+help: the trait `worth_query_decl::__macro::ListedIn<Picks, Reach>` is not implemented for `Other`
  --> tests/suite/ui/../compile_fences/reach.rs
   |
   | pub struct Other;
   | ^^^^^^^^^^^^^^^^
   = note: list `Other` as `Reach` directly or include its part
-help: the trait `worth_query_decl::ListedIn<Picks, Reach>` is implemented for `Path`
+help: the trait `worth_query_decl::__macro::ListedIn<Picks, Reach>` is implemented for `Path`
  --> tests/suite/ui/../compile_fences/reach.rs
   |
   | / worth_program! {

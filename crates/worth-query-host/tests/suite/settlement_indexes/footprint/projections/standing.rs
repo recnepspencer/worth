@@ -7,8 +7,8 @@ use crate::suite::fixture::{
 use worth_query_decl::{NameStanding, NamedRef};
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="drawing.request", disclosed_with=Model)]
+#[derive(WorthEntity)]
+#[worth(name="drawing.request", disclosed_with=Model)]
 pub struct Request {
     pub model: EntityRef<Model>,
     pub position: u64,
@@ -17,8 +17,8 @@ pub struct Request {
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="drawing.pick", disclosed_with=Model, via=model, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="drawing.pick", disclosed_with=Model, via=model, local_key=Ordinal)]
 pub struct Pick {
     pub model: EntityRef<Model>,
     pub position: u64,
@@ -28,21 +28,21 @@ pub struct Pick {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "drawing.plan", writes(Model, Face, Request))]
+#[worth(name = "drawing.plan", writes(Model, Face, Request))]
 pub struct Plan {}
 
 #[derive(WorthProducer)]
-#[worth(producer="drawing.pick_face", subject=Request, emits(Pick),
+#[worth(name="drawing.pick_face", subject=Request, emits(Pick),
     rank=Request::POSITION, owner=Request::MODEL, reads(Request::{POSITION,TARGET}))]
 pub struct PickFace;
 
 #[derive(WorthProducer)]
-#[worth(producer="drawing.prior", subject=Pick, output=Vec<u64>,
+#[worth(name="drawing.prior", subject=Pick, output=Vec<u64>,
     rank=Request::POSITION, owner=Request::MODEL, reads_earlier(Pick::STATE))]
 pub struct Prior;
 
 #[derive(WorthQuery)]
-#[worth(query="drawing.picks", from=Pick, public, order_by(position))]
+#[worth(name="drawing.picks", from=Pick, public, order_by(position))]
 pub struct Picks;
 
 worth_program! {

@@ -10,21 +10,21 @@ use worth_devtools::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
     Run, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "post.parcel")]
+#[derive(WorthEntity)]
+#[worth(name = "post.parcel")]
 pub struct Parcel {
     pub label: BoundedString<16>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "post.ship", writes(Parcel), effect = external)]
+#[worth(name = "post.ship", writes(Parcel), effect = external)]
 pub struct Ship {}
 
 worth_program! {

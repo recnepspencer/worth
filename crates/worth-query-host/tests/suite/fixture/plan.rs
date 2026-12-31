@@ -6,43 +6,43 @@
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, ChangedKey, EntityId, Follow,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthInvariant, WorthSchema,
+    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthEntity, WorthInvariant,
 };
 use worth_query_host::{Acted, Error, GrantTarget, Home, Run, Session, MAIN};
 
 use super::{config, grant, text, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.task")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.task")]
 pub struct Task {
     pub title: BoundedString<32>,
     pub done: bool,
 }
 
 /// A task waits on the tasks it is blocked by.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.blocked_by", from = Task, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.note")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.note")]
 pub struct Note {
     pub text: BoundedString<32>,
 }
 
 /// A note mentions tasks; no rule reads along it.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.mentions", from = Note, to = Task)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.mentions", from = Note, to = Task)]
 pub struct Mentions;
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.part")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.part")]
 pub struct Part {
     pub released: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.change_order")]
+#[derive(WorthEntity)]
+#[worth(name = "plan.change_order")]
 pub struct ChangeOrder {
     pub open: bool,
     #[worth(sensitive)]
@@ -50,8 +50,8 @@ pub struct ChangeOrder {
 }
 
 /// A change order affects the parts it would change.
-#[derive(WorthSchema)]
-#[worth(relation = "plan.affects", from = ChangeOrder, to = Part)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plan.affects", from = ChangeOrder, to = Part)]
 pub struct Affects;
 
 /// No done task has a blocker that is not done.
@@ -109,7 +109,7 @@ impl WorthInvariant for ReleaseGate {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "plan.edit",
+    name = "plan.edit",
     writes(Task, BlockedBy, Note, Mentions, Part, ChangeOrder, Affects)
 )]
 pub struct PlanEdit {}

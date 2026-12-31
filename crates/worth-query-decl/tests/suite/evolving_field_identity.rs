@@ -6,10 +6,12 @@
 
 use std::panic::{catch_unwind, UnwindSafe};
 
-use worth_query_decl::{FieldRef, FieldType, TypeFingerprint, WorthBinaryValue, WorthSchema};
+use worth_query_decl::{
+    lowering::TypeFingerprint, FieldRef, FieldType, WorthBinaryValue, WorthEntity,
+};
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.gauge", version = 2)]
+#[worth(name = "acme.gauge", version = 2)]
 pub struct Gauge<T> {
     pub reading: T,
     #[worth(since = 2)]
@@ -18,20 +20,20 @@ pub struct Gauge<T> {
 
 /// `Gauge`'s namespace, version and fields, without its evolution.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.gauge", version = 2)]
+#[worth(name = "acme.gauge", version = 2)]
 pub struct Twin<T> {
     pub reading: T,
     pub serial: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.holder")]
+#[worth(name = "acme.holder")]
 pub struct Holder<T> {
     pub gauge: Gauge<T>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.panel")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.panel")]
 pub struct Panel {
     pub reading: Option<Gauge<u16>>,
     pub holder: Holder<u16>,

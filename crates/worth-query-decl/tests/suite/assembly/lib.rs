@@ -2,22 +2,22 @@
 #![forbid(unsafe_code)]
 use part_model::{Body, Model};
 use worth_query_decl::{
-    worth_part, ChangedKey, Declares, Entity, Scope, ScopeRows, Violation, WorthInvariant,
-    WorthProducer, WorthSchema,
+    worth_part, ChangedKey, Declares, Entity, Scope, ScopeRows, Violation, WorthEntity,
+    WorthInvariant,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "cad.seat")]
+#[derive(WorthEntity)]
+#[worth(name = "cad.seat")]
 pub struct Seat {
     pub depth: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "cad.fits", from = Seat, to = Body)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "cad.fits", from = Seat, to = Body)]
 pub struct Fits {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", evaluation = fresh, output = i64, reads(Seat::DEPTH, Body::VOLUME))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "cad.clearance", question = worth_query_decl::EntityRef<Seat>, output = i64, reads(Seat::DEPTH, Body::VOLUME))]
 pub struct Clearance;
 
 pub struct Positive;
@@ -37,7 +37,7 @@ worth_part! {
     uses: [Model],
     entities: [Seat],
     relations: [Fits],
-    producers: [Clearance],
+    recipes: [Clearance],
     rules: [Positive],
 }
 

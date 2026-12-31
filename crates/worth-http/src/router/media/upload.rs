@@ -10,8 +10,9 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::StatusCode;
 use std::sync::Arc;
 use worth_query_decl::{
-    decode_admitted, encode_column, Action, BlobSlot, Declares, DecodeBudget, Derivation, Entity,
-    EntityRef, FieldRef, WorthAction, WorthEntity, WorthProgram, WritableField, WritesField,
+    decode_admitted, encode_column, lowering::BlobSlot, lowering::WritableField,
+    lowering::WritesField, Action, Declares, DecodeBudget, Derivation, Entity, EntityRef, FieldRef,
+    WorthAction, WorthEntity, WorthProgram,
 };
 use worth_query_host::{BlobUpload, BranchId, Domain, Run, Session, StagedBlobId};
 use zeroize::Zeroizing;

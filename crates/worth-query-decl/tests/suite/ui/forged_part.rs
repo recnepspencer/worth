@@ -1,5 +1,5 @@
 use part_model::Model;
-use worth_query_decl::{worth_program, BranchAuthorization, Contains, PartAt, Place, RebacPolicy};
+use worth_query_decl::{worth_program, BranchAuthorization, Contains, __macro::PartAt, __macro::Place, RebacPolicy};
 
 worth_program! {
     pub struct Empty;

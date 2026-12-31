@@ -7,7 +7,7 @@ use worth_query_host::{
 };
 
 #[derive(WorthProducer)]
-#[worth(producer = "ledger.priority", subject = Entry, output = u64, rank = Entry::AMOUNT, owner = Entry::ACCOUNT)]
+#[worth(name = "ledger.priority", subject = Entry, output = u64, rank = Entry::AMOUNT, owner = Entry::ACCOUNT)]
 pub struct Priority;
 
 worth_program! {

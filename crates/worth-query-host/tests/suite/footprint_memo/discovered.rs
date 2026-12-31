@@ -6,7 +6,7 @@ use crate::suite::lean_vectors::{definition, items, numbers, vector};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuestion, WorthSchema,
+    WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
@@ -14,28 +14,28 @@ use worth_query_host::{
     RamMedia, Run, Session, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "parts.node")]
+#[derive(WorthEntity)]
+#[worth(name = "parts.node")]
 pub struct Node {
     value: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="parts.child",disclosed_with=Node)]
+#[derive(WorthEntity)]
+#[worth(name="parts.child",disclosed_with=Node)]
 pub struct Child {
     parent: EntityRef<Node>,
     value: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="parts.link",from=Node,to=Node)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="parts.link",from=Node,to=Node)]
 pub struct Link;
 
 type Id = EntityRef<Node>;
 
 /// What is added up.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "parts.tally")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "parts.tally")]
 #[repr(u8)]
 pub enum Tally {
     /// This node's value.
@@ -54,48 +54,44 @@ pub enum Tally {
     Audited(Id) = 7,
 }
 
-impl WorthQuestion for Tally {}
-
-#[derive(WorthProducer)]
-#[worth(producer="parts.total", evaluation=fresh, question=Tally, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link), uses(Audit))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="parts.total", question=Tally, output=u64, reads(Node::VALUE, Child::PARENT, Vault::LABEL), outgoing(Link), uses(Audit))]
 pub struct Total;
 
 /// A total that may be declined. It names no relation.
-#[derive(WorthProducer)]
-#[worth(producer="parts.audit", evaluation=fresh, question=Handling, output=u64, refusal=TurnedDown, reads(Node::VALUE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="parts.audit", question=Handling, output=u64, refusal=TurnedDown, reads(Node::VALUE))]
 pub struct Audit;
 
 /// Links to count, and whether a refusal to is declined or taken for none.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "parts.handling")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "parts.handling")]
 pub struct Handling {
     pub id: Id,
     pub incoming: bool,
     pub declines: bool,
 }
 
-impl WorthQuestion for Handling {}
-
-#[derive(WorthProducer)]
-#[worth(producer="parts.single", evaluation=fresh, question=Tally, output=u64, reads(Node::VALUE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="parts.single", question=Tally, output=u64, reads(Node::VALUE))]
 pub struct Single;
 
 #[derive(WorthAction)]
-#[worth(action = "parts.edit", writes(Node, Child, Vault))]
+#[worth(name = "parts.edit", writes(Node, Child, Vault))]
 pub struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "parts.connect", writes(Link))]
+#[worth(name = "parts.connect", writes(Link))]
 pub struct Connect {}
 
 #[derive(WorthAction)]
-#[worth(action = "parts.batch", writes_from(Edit, Connect))]
+#[worth(name = "parts.batch", writes_from(Edit, Connect))]
 pub struct Batch {}
 
 worth_program! {
     pub struct Parts;
     name:"parts",entities:[Node,Child,Vault],relations:[Link],actions:[Batch],
-    producers:[Total,Audit,Single],authorization:BranchAuthorization::all_from(RebacPolicy::new()),
+    recipes: [Total, Audit, Single],authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Parts> {

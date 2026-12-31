@@ -5,8 +5,8 @@ use worth_query_decl::{EntityRef, WorthProducer, IndexProbe};
 use worth_query_host::ProducerReads;
 
 #[derive(WorthProducer)]
-#[worth(producer = "tasks.settled", subject = Task, rank = Task::POSITION, owner = Task::BOARD,
-    reads(Task::COST), uses(Cost), probes(ByCost))]
+#[worth(name = "tasks.settled", subject = Task, rank = Task::POSITION, owner = Task::BOARD,
+    reads(Task::COST), uses(Cost), probes(ByCost), output = u64)]
 pub struct Current;
 
 fn wrong(

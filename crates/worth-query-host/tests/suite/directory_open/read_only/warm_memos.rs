@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef, NoRefusal, Producer,
-    RebacPolicy, WorthProducer, WorthProgram, WorthRecipe, WorthRelation,
+    RebacPolicy, WorthProgram, WorthRecipe, WorthRelation,
 };
 use worth_query_host::{
     Acted, Error, GrantTarget, Home, HomeBuilder, IsolatedHome, PinnedSnapshot, Run, MAIN,
@@ -22,8 +22,8 @@ use super::super::{config, in_directory, ExistingOnly};
 use super::{create, unchanged};
 
 /// The drive's own producer, revised.
-#[derive(WorthProducer)]
-#[worth(producer = "drive.seen_size", version = 2, evaluation = fresh, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "drive.seen_size", version = 2, question = EntityRef<Doc>, output = i64, reads(Doc::SIZE))]
 struct RevisedSize;
 
 worth_program! {
@@ -35,7 +35,7 @@ worth_program! {
     relations: [FiledIn],
     queries: [Docs],
     actions: [DriveEdit],
-    producers: [SeenSize],
+    recipes: [SeenSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),
@@ -50,7 +50,7 @@ worth_program! {
     relations: [FiledIn],
     queries: [Docs],
     actions: [DriveEdit],
-    producers: [RevisedSize],
+    recipes: [RevisedSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),

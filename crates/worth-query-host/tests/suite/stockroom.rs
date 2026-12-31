@@ -14,22 +14,22 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{
-    decode_admitted, encode_column, worth_program, BoundedVec, BranchAuthorization, CanonicalF64,
-    DecodeBudget, EntityRef, FieldDecl, Label, ProgramDecl, ProgramParts, RebacPolicy, References,
-    Timestamp, ValueError, WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthSchema,
+    decode_admitted, encode_column, lowering::FieldDecl, lowering::ProgramParts,
+    lowering::References, worth_program, BoundedVec, BranchAuthorization, CanonicalF64,
+    DecodeBudget, EntityRef, Label, ProgramDecl, RebacPolicy, Timestamp, ValueError, WorthAction,
+    WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthQuery,
 };
 use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.pick_list", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.pick_list", structural)]
 pub struct PickList {
     pub title: Label<80>,
     pub due: Timestamp,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.bin", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.bin", structural)]
 pub struct Bin {
     #[worth(public_projection)]
     pub capacity: u32,
@@ -37,17 +37,17 @@ pub struct Bin {
 }
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.weights", structural)]
+#[worth(name = "stock.weights", structural)]
 pub struct Weights {
     samples: BoundedVec<Option<[CanonicalF64; 2]>, 3>,
 }
 
 mod lines {
     use super::{Bin, PickList, Weights};
-    use worth_query_decl::{EntityRef, Label, WorthSchema};
+    use worth_query_decl::{EntityRef, Label, WorthEntity};
 
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.pick_line", disclosed_with = PickList, via = list, unique(list, title))]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.pick_line", disclosed_with = PickList, via = list, unique(list, title))]
     pub struct PickLine {
         pub list: EntityRef<PickList>,
         #[worth(link = PicksFrom)]
@@ -59,30 +59,30 @@ mod lines {
         pub weights: Weights,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(relation = "stock.picks_from", from = PickLine, to = Bin, max_out = 1, on_delete = block)]
+    #[derive(worth_query_decl::WorthRelation)]
+    #[worth(name = "stock.picks_from", from = PickLine, to = Bin, max_out = 1, on_delete = block)]
     pub struct PicksFrom;
 }
 use lines::{PickLine, PicksFrom};
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "stock.titles", on = PickLine, bm25(title))]
+#[worth(name = "stock.titles", on = PickLine, bm25(title))]
 pub struct Titles;
 
 #[derive(WorthQuery)]
-#[worth(query = "stock.lines", from = PickLine, public, order_by(title), select(title), limit = 20)]
+#[worth(name = "stock.lines", from = PickLine, public, order_by(title), select(title), limit = 20)]
 pub struct Lines;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.fits", subject = PickLine, output = bool, uses(Display), labels(PickLine::TITLE), linked(PicksFrom, Bin::CAPACITY), reads(PickLine::{QUANTITY, TITLE}))]
+#[worth(name = "stock.fits", subject = PickLine, output = bool, uses(Display), labels(PickLine::TITLE), linked(PicksFrom, Bin::CAPACITY), reads(PickLine::{QUANTITY, TITLE}))]
 pub struct Fits;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.display", subject = PickLine, output = bool, labels(PickLine::TITLE), reads(PickLine::TITLE))]
+#[worth(name = "stock.display", subject = PickLine, output = bool, labels(PickLine::TITLE), reads(PickLine::TITLE))]
 pub struct Display;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.pack", writes(PickList, PickLine, Bin))]
+#[worth(name = "stock.pack", writes(PickList, PickLine, Bin))]
 pub struct Pack {}
 
 worth_program! {
@@ -144,7 +144,7 @@ fn line(list: EntityRef<PickList>, bin: EntityRef<Bin>, title: &str) -> PickLine
 #[test]
 fn forwarding_a_display_output_requires_its_labels_at_assembly() {
     #[derive(WorthProducer)]
-    #[worth(producer = "stock.forward", subject = PickLine, output = bool, uses(Display))]
+    #[worth(name = "stock.forward", subject = PickLine, output = bool, uses(Display))]
     pub struct Forward;
     worth_program! {
         pub struct MissingLabels;
@@ -165,26 +165,26 @@ mod payloads {
 
     // The target is deliberately ordinary. Only the outgoing payload
     // inherits the line's disclosure profile.
-    #[derive(WorthSchema)]
-    #[worth(entity = "stock.vendor")]
+    #[derive(WorthEntity)]
+    #[worth(name = "stock.vendor")]
     pub struct Vendor {
         pub name: BoundedString<32>,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(relation = "stock.text", from = PickLine, to = Vendor, identifiable)]
+    #[derive(worth_query_decl::WorthRelation)]
+    #[worth(name = "stock.text", from = PickLine, to = Vendor, identifiable)]
     pub struct TextNote {
         pub note: BoundedString<32>,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(relation = "stock.bytes", from = PickLine, to = Vendor, identifiable)]
+    #[derive(worth_query_decl::WorthRelation)]
+    #[worth(name = "stock.bytes", from = PickLine, to = Vendor, identifiable)]
     pub struct ByteNote {
         pub note: InlineBytes<32>,
     }
 
-    #[derive(WorthSchema)]
-    #[worth(relation = "stock.history", from = PickLine, to = Vendor, identifiable)]
+    #[derive(worth_query_decl::WorthRelation)]
+    #[worth(name = "stock.history", from = PickLine, to = Vendor, identifiable)]
     pub struct History {
         #[worth(weak_ref = "retired vendor")]
         pub previous: EntityRef<Vendor>,
@@ -233,13 +233,13 @@ mod payloads {
         ($module:ident, $bound:literal) => {
             mod $module {
                 use super::*;
-                #[derive(WorthSchema)]
-                #[worth(relation = "stock.order", from = PickList, to = Vendor, identifiable)]
+                #[derive(worth_query_decl::WorthRelation)]
+                #[worth(name = "stock.order", from = PickList, to = Vendor, identifiable)]
                 pub struct Order {
                     pub title: Label<$bound>,
                 }
                 #[derive(WorthAction)]
-                #[worth(action = "stock.order_from", writes(PickList, Vendor, Order))]
+                #[worth(name = "stock.order_from", writes(PickList, Vendor, Order))]
                 pub struct OrderFrom {}
                 worth_program! {
                     pub struct Orders;

@@ -11,7 +11,7 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, PurposeId,
-    RebacPolicy, Rights, Timestamp, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
+    RebacPolicy, Rights, Timestamp, WorthAction, WorthBinaryValue, WorthEntity,
 };
 use worth_query_host::{
     Confined, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
@@ -28,14 +28,14 @@ const SHARED_POLICY: StagingPolicy = StagingPolicy {
     require_quorum: false,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "mixed.entry")]
+#[derive(WorthEntity)]
+#[worth(name = "mixed.entry")]
 struct Entry {
     tag: BoundedString<32>,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "mixed.reading", question = EntityRef<Entry>, evaluation = fresh, output = Payload, reads(Entry::TAG),
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "mixed.reading", question = EntityRef<Entry>, output = Payload, reads(Entry::TAG),
         memo(Entry::TAG))]
 struct Reading;
 
@@ -55,8 +55,8 @@ impl Reading {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "mixed.verdict", answers = Reading)]
+#[derive(WorthEntity)]
+#[worth(name = "mixed.verdict", answers = Reading)]
 struct Verdict {
     entry: EntityRef<Entry>,
     #[worth(evidence)]
@@ -66,22 +66,22 @@ struct Verdict {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "mixed.file", writes(Entry))]
+#[worth(name = "mixed.file", writes(Entry))]
 struct File {}
 
 #[derive(WorthAction)]
-#[worth(action = "mixed.request", writes(Verdict, JobRun), effect = external)]
+#[worth(name = "mixed.request", writes(Verdict, JobRun), effect = external)]
 struct RequestJob {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "mixed.admit_hook", basis = reviewed,
+    name = "mixed.admit_hook", basis = reviewed,
     writes(Entry, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 struct AdmitHook {}
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "mixed.payload")]
+#[worth(name = "mixed.payload")]
 struct Payload {
     seq: u64,
 }
@@ -121,7 +121,7 @@ worth_program! {
     entities: [Entry, Verdict],
     records: [JobRun, WebhookInbox, ExternalCursor, WebhookReply],
     actions: [File, RequestJob, AdmitHook, AppendWebhook],
-    producers: [Reading],
+    recipes: [Reading],
     effects: [JobDispatch<StagedJob>, InboxDelivery<StagedHook>],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

@@ -32,7 +32,7 @@ pub(super) fn edit<const F: u16>(
     field: worth_query_decl::FieldRef<Part, i64, F>,
     value: i64,
 ) where
-    Part: worth_query_decl::WritableField<F>,
+    Part: worth_query_decl::lowering::WritableField<F>,
 {
     session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |w| {

@@ -3,7 +3,7 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::time::Duration;
 use worth_query_decl::{
     worth_part, worth_program, BranchAuthorization, Disclosed, EntityRef, PurposeId, RebacPolicy,
-    WorthAction, WorthProducer, WorthSchema,
+    WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, Error, Home, PartBuilder, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -11,8 +11,8 @@ use worth_query_host::{
 
 use super::fixture::{answered, config, principal, EDITOR, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.body")]
+#[derive(WorthEntity)]
+#[worth(name = "model.body")]
 pub struct Body {
     pub length: i64,
     pub height: i64,
@@ -21,20 +21,20 @@ pub struct Body {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "model.edit", writes(Body))]
+#[worth(name = "model.edit", writes(Body))]
 pub struct Edit {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
+#[worth(name = "model.width", subject = Body, output = i64, reads(Body::LENGTH))]
 pub struct Width;
 
-#[derive(WorthProducer)]
-#[worth(producer = "model.measure", evaluation = fresh, question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "model.measure", question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Measure;
 
 worth_part! {
     pub struct Model;
-    entities: [Body], actions: [Edit], producers: [Width, Measure],
+    entities: [Body], actions: [Edit], producers: [Width], recipes: [Measure],
 }
 
 fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
@@ -44,20 +44,20 @@ fn model(builder: PartBuilder<Model>) -> PartBuilder<Model> {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "assembly.height", subject = Body, output = i64, reads(Body::HEIGHT))]
+#[worth(name = "assembly.height", subject = Body, output = i64, reads(Body::HEIGHT))]
 pub struct Height;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.total", evaluation = fresh, question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.total", question = EntityRef<Body>, output = i64, reads(Body::{COST, HEIGHT, LENGTH}), uses(Measure))]
 pub struct Total;
 
-#[derive(WorthProducer)]
-#[worth(producer = "assembly.offer", evaluation = fresh, question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "assembly.offer", question = EntityRef<Body>, output = Vec<u8>, reads(Body::{COST, HEIGHT, LENGTH}))]
 pub struct Offer;
 
 worth_part! {
     pub struct Assembly;
-    uses: [Model], producers: [Height, Total, Offer],
+    uses: [Model], producers: [Height], recipes: [Total, Offer],
 }
 
 fn assembly(builder: PartBuilder<Assembly>) -> PartBuilder<Assembly> {

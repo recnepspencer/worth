@@ -4,11 +4,11 @@ use worth_query_decl::WorthKey;
 use worth_value::RawBytes;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key="x.y",version=258,life=owner)]
+#[worth(name="x.y",version=258,life=owner)]
 struct Digit(u8);
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key="x.compound",version=1,life=owner)]
+#[worth(name="x.compound",version=1,life=owner)]
 struct Compound(Option<Digit>, [Option<u8>; 2], bool);
 
 #[test]

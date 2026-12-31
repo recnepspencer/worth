@@ -69,7 +69,7 @@ def cli(*args: str) -> tuple[int, str]:
 SCOPED = {"Cargo.toml": APP_CARGO, "src/lib.rs": "mod program;\n",
           "src/program.rs": "const A: ScopeKey = ScopeKey::__from_raw_storage(1);\nconst B: ScopeKey = ScopeKey::__from_raw_storage(2);\n"}
 UNCLASSED = {"Cargo.toml": APP_CARGO,
-             "src/lib.rs": "#[derive(WorthSchema)]\npub struct L { pub po: EntityRef<Po> }\n"}
+             "src/lib.rs": "#[derive(WorthEntity)]\npub struct L { pub po: EntityRef<Po> }\n"}
 
 
 def ratchet(count: object, rule: object = "raw-scope", path: str = "src/program.rs") -> dict:

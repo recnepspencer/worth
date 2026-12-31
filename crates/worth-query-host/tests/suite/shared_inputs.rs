@@ -3,27 +3,27 @@
 use super::fixture::{config, principal, Ordinal, OWNER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthGroup, WorthProducer, WorthSchema, WorthShared,
+    WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer, WorthShared,
 };
 use worth_query_host::{
     Acted, ChargedBytes, Error, Home, ProducerStop, RamDisk, RamMedia, Run, SnapshotRead, Work,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "balance.book")]
+#[derive(WorthEntity)]
+#[worth(name = "balance.book")]
 pub struct Book {
     pub basis: u64,
     pub refresh: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="balance.step", disclosed_with=Book)]
+#[derive(WorthEntity)]
+#[worth(name="balance.step", disclosed_with=Book)]
 pub struct Step {
     pub book: EntityRef<Book>,
     pub position: u64,
     pub amount: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="balance.entry", disclosed_with=Book, via=book, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name="balance.entry", disclosed_with=Book, via=book, local_key=Ordinal)]
 pub struct Entry {
     pub book: EntityRef<Book>,
     pub bucket: u64,
@@ -31,11 +31,11 @@ pub struct Entry {
     pub amount: u64,
 }
 #[derive(WorthGroup)]
-#[worth(group="balance.bucket", groups(Entry by (Entry::BUCKET)))]
+#[worth(name="balance.bucket", groups(Entry by (Entry::BUCKET)))]
 pub struct Bucket;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "balance.closed")]
+#[worth(name = "balance.closed")]
 pub struct Closed {
     basis: u64,
     entries: Vec<(u64, u64)>,
@@ -63,22 +63,22 @@ fn total(input: &Closed, work: &Work) -> Result<Option<u64>, ProducerStop> {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="balance.claim", subject=Step, output=u64, emits(Entry),
+#[worth(name="balance.claim", subject=Step, output=u64, emits(Entry),
     reads(Step::{POSITION, AMOUNT}), rank=Step::POSITION, owner=Step::BOOK)]
 pub struct Claim;
 
 #[derive(WorthProducer)]
-#[worth(producer="balance.review", subject=Step, output=u64, shares(Closed),
+#[worth(name="balance.review", subject=Step, output=u64, shares(Closed),
     reads(Step::{POSITION,BOOK}, Book::{BASIS,REFRESH}), uses_earlier(Claim),
     rank=Step::POSITION, owner=Step::BOOK)]
 pub struct Review;
 
 #[derive(WorthProducer)]
-#[worth(producer="balance.publish", subject=Bucket, output=u64, shares(Closed),
+#[worth(name="balance.publish", subject=Bucket, output=u64, shares(Closed),
     reads(Entry::{POSITION, AMOUNT}, Book::{BASIS,REFRESH}))]
 pub struct Publish;
 #[derive(WorthAction)]
-#[worth(action = "balance.edit", writes(Book, Step))]
+#[worth(name = "balance.edit", writes(Book, Step))]
 pub struct Edit {}
 worth_program! {
     pub struct Ledger;
@@ -154,7 +154,7 @@ fn open(disk: &RamDisk) -> Home<Ledger> {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="balance.feedback", subject=Step, output=u64, shares(Closed),
+#[worth(name="balance.feedback", subject=Step, output=u64, shares(Closed),
     reads(Step::POSITION), uses_earlier(Publish),rank=Step::POSITION,owner=Step::BOOK)]
 pub struct Feedback;
 worth_program! {

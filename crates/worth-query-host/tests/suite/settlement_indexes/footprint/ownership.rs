@@ -4,28 +4,28 @@ use super::*;
 use std::sync::OnceLock;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(relation="links.track",from=Span,to=Track)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="links.track",from=Span,to=Track)]
 pub struct Located;
-#[derive(WorthSchema)]
-#[worth(relation="links.booking",from=Span,to=Booking)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="links.booking",from=Span,to=Booking)]
 pub struct Targets;
-#[derive(WorthSchema)]
-#[worth(relation="links.predecessor",from=Booking,to=Booking)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="links.predecessor",from=Booking,to=Booking)]
 pub struct Predecessor;
 
 #[derive(WorthProducer)]
-#[worth(producer="links.build", subject = Booking, output=u64, emits(Span,Located,Targets,Predecessor), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Track::CALENDAR))]
+#[worth(name="links.build", subject = Booking, output=u64, emits(Span,Located,Targets,Predecessor), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Track::CALENDAR))]
 pub struct Build;
 #[derive(WorthProducer)]
-#[worth(producer="links.count", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Span::LABEL, Track::CALENDAR), incoming(Located, Predecessor, Targets), uses(Build))]
+#[worth(name="links.count", subject = Booking, output=u64, rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{START, TRACK}, Span::LABEL, Track::CALENDAR), incoming(Located, Predecessor, Targets), uses(Build))]
 pub struct Count;
 #[derive(WorthProducer)]
-#[worth(producer="links.prefix", subject = Span, output=u64, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL))]
+#[worth(name="links.prefix", subject = Span, output=u64, emits(Marker), rank=Booking::POSITION, owner=Booking::TRACK, reads(Span::LABEL))]
 pub struct Prefix;
 
 #[derive(WorthQuery)]
-#[worth(query="links.spans",from=Span,public,order_by(label))]
+#[worth(name="links.spans",from=Span,public,order_by(label))]
 pub struct Spans;
 
 worth_program! {

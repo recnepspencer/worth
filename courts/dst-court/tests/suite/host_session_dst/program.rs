@@ -11,22 +11,22 @@ use std::sync::Arc;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, SecretField, WorthAction, WorthBranch, WorthProducer, WorthQuery, WorthRelation,
-    WorthSchema,
+    ScopeKey, SecretField, WorthAction, WorthBranch, WorthEntity, WorthProducer, WorthQuery,
+    WorthRelation,
 };
 use worth_query_host::{
     EffectIntent, EffectPayload, Home, HomeBuilder, HomeConfig, HomeId, ManualClock, RawBytes,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "dst.folder")]
+#[derive(WorthEntity)]
+#[worth(name = "dst.folder")]
 pub struct Folder {
     pub label: BoundedString<16>,
     pub pin: Option<SecretField<BoundedString<16>>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "dst.doc")]
+#[derive(WorthEntity)]
+#[worth(name = "dst.doc")]
 pub struct Doc {
     pub size: i64,
     #[worth(sensitive)]
@@ -34,54 +34,54 @@ pub struct Doc {
 }
 
 /// A table only the twin's hidden writes touch.
-#[derive(WorthSchema)]
-#[worth(entity = "dst.ledger")]
+#[derive(WorthEntity)]
+#[worth(name = "dst.ledger")]
 pub struct Ledger {
     pub amount: i64,
 }
 
 /// A doc filed in a folder: a grant on the folder covers what it files.
-#[derive(WorthSchema)]
-#[worth(relation = "dst.filed_in", from = Doc, to = Folder)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "dst.filed_in", from = Doc, to = Folder)]
 pub struct FiledIn;
 
 /// A doc flagged against a folder: the conflict rule's relation, whose
 /// target is never a principal, so the rule is consulted but never denies.
-#[derive(WorthSchema)]
-#[worth(relation = "dst.flagged", from = Doc, to = Folder)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "dst.flagged", from = Doc, to = Folder)]
 pub struct Flagged;
 
 /// A doc's weight, settled in the commit that edits it.
 #[derive(WorthProducer)]
-#[worth(producer = "dst.weight", subject = Doc, output = i64, reads(Doc::{COST, SIZE}))]
+#[worth(name = "dst.weight", subject = Doc, output = i64, reads(Doc::{COST, SIZE}))]
 pub struct Weight;
 
 /// A doc's size as its reader sees it, memoized.
-#[derive(WorthProducer)]
-#[worth(producer = "dst.seen", question=worth_query_decl::EntityRef<Doc>, evaluation = fresh, output = i64, reads(Doc::{COST, SIZE}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "dst.seen", question=worth_query_decl::EntityRef<Doc>, output = i64, reads(Doc::{COST, SIZE}))]
 pub struct Seen;
 
 #[derive(WorthQuery)]
-#[worth(query = "dst.docs", from = Doc, public, order_by(size))]
+#[worth(name = "dst.docs", from = Doc, public, order_by(size))]
 pub struct Docs;
 
 /// Notifies a doc's owner: an external effect.
 #[derive(WorthAction)]
-#[worth(action = "dst.notify", writes(Doc), effect = external)]
+#[worth(name = "dst.notify", writes(Doc), effect = external)]
 pub struct Notify {
     pub doc: EntityRef<Doc>,
 }
 
 /// Books a ledger line: a pure action a schedule fires.
 #[derive(WorthAction)]
-#[worth(action = "dst.book", writes(Ledger))]
+#[worth(name = "dst.book", writes(Ledger))]
 pub struct Book {
     pub ledger: EntityRef<Ledger>,
 }
 
 /// Edits any row of the vault.
 #[derive(WorthAction)]
-#[worth(action = "dst.edit", writes(Folder, Doc, Ledger, FiledIn, Flagged))]
+#[worth(name = "dst.edit", writes(Folder, Doc, Ledger, FiledIn, Flagged))]
 pub struct Edit {}
 
 /// Release branches take no fork.
@@ -97,7 +97,7 @@ worth_program! {
     relations: [FiledIn, Flagged],
     queries: [Docs],
     actions: [Edit, Notify, Book],
-    producers: [Weight, Seen],
+    producers: [Weight], recipes: [Seen],
     branches: [Release],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new()

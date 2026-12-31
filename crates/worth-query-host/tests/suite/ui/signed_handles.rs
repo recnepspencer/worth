@@ -1,17 +1,17 @@
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProgram, WorthSchema, EntityId};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthProgram, WorthEntity, EntityId};
 use worth_query_host::{ActionPlan, ApprovalDigest, MergeReview, RefTransaction, Session, SignedMergePlan, StagedPreview, StagedSignedMerge};
 
-#[derive(WorthSchema)]
-#[worth(entity="sign.entry")]
+#[derive(WorthEntity)]
+#[worth(name="sign.entry")]
 pub struct Entry { pub amount:i64 }
-#[derive(WorthSchema)]
-#[worth(entity="sign.other")]
+#[derive(WorthEntity)]
+#[worth(name="sign.other")]
 pub struct Other { pub amount:i64 }
 #[derive(WorthAction)]
-#[worth(action="sign.sign", writes(Entry))]
+#[worth(name="sign.sign", writes(Entry))]
 pub struct Sign {}
 #[derive(WorthAction)]
-#[worth(action="sign.extra", writes(Other))]
+#[worth(name="sign.extra", writes(Other))]
 pub struct Extra {}
 worth_program! {
     pub struct Program;

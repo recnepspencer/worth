@@ -12,27 +12,27 @@ use worth_http::{
 };
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, Rights, Timestamp,
-    WorthAction, WorthQuery, WorthSchema,
+    WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Pace, RamDisk,
     RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "shelf.book")]
+#[derive(WorthEntity)]
+#[worth(name = "shelf.book")]
 pub struct Book {
     pub rank: i64,
     pub copies: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "shelf.edit", writes(Book))]
+#[worth(name = "shelf.edit", writes(Book))]
 pub struct Edit {}
 
 /// Four of the books; every one ties on its rank.
 #[derive(Default, WorthQuery)]
-#[worth(query = "shelf.top", from = Book, public, order_by(rank), select(rank, copies), limit = 4)]
+#[worth(name = "shelf.top", from = Book, public, order_by(rank), select(rank, copies), limit = 4)]
 pub struct Top;
 
 // No right is inherited through a relation here, so a move between readable

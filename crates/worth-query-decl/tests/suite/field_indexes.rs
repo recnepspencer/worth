@@ -6,10 +6,11 @@
 use std::collections::BTreeSet;
 
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, ElementKeys, EntityDecl, Error,
-    ExtractorDecl, IndexDecl, IndexKind, InlineBytes, ProgramDecl, ProgramParts, RankOrder,
-    RebacPolicy, RowScope, SpatialBox, UniqueDecl, Value, WorthBinaryValue, WorthEntity,
-    WorthExtractor, WorthRow, WorthSchema,
+    lowering::ElementKeys, lowering::ExtractorDecl, lowering::IndexDecl, lowering::IndexKind,
+    lowering::ProgramParts, lowering::RankOrder, lowering::RowScope, lowering::UniqueDecl,
+    worth_program, BlobField, BoundedString, BranchAuthorization, EntityDecl, Error, InlineBytes,
+    ProgramDecl, RebacPolicy, SpatialBox, Value, WorthBinaryValue, WorthEntity, WorthExtractor,
+    WorthRow,
 };
 
 /// Every distinct three-byte window, for `grep`.
@@ -44,13 +45,13 @@ impl WorthExtractor for Words {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "grep.source")]
+#[worth(name = "grep.source")]
 pub struct Source {
     pub lines: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "grep.file")]
+#[derive(WorthEntity)]
+#[worth(name = "grep.file")]
 pub struct File {
     #[worth(index(ordered, unique))]
     pub path: BoundedString<256>,
@@ -69,8 +70,8 @@ pub struct File {
     pub region: SpatialBox<2>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "grep.snippet")]
+#[derive(WorthEntity)]
+#[worth(name = "grep.snippet")]
 pub struct Snippet {
     pub id: u64,
     #[worth(index(multikey = Trigrams))]
@@ -187,11 +188,7 @@ const FIELDS: EntityDecl =
 
 fn refused(entity: EntityDecl, indexes: &'static [IndexDecl]) -> String {
     let entities: &'static [EntityDecl] = Box::leak(Box::new([entity]));
-    let parts = ProgramParts {
-        entities,
-        indexes,
-        ..ProgramParts::EMPTY
-    };
+    let parts = ProgramParts::new().entities(entities).indexes(indexes);
     ProgramDecl::assemble("grep.refused", 1, &parts)
         .expect_err("assembly refuses")
         .to_string()
@@ -270,10 +267,7 @@ fn computed_indexes_read_only_inline_bytes_among_byte_encoded_fields() {
     assert!(refused(FIELDS, BOX).contains("field `region` cannot feed an extractor"));
     const SET: &[IndexDecl] = &[postings::<Trigrams>("grep.by_tags", 4)];
     assert!(refused(FIELDS, SET).contains("field `tags` cannot feed an extractor"));
-    let digests = ProgramParts {
-        entities: &[Digest::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    let digests = ProgramParts::new().entities(&[Digest::ENTITY]);
     assert!(ProgramDecl::assemble("grep.digests", 1, &digests).is_ok());
 }
 
@@ -288,25 +282,69 @@ impl WorthExtractor for Unnamed {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "grep.digest")]
+#[test]
+fn computed_indexes_refuse_extractors_without_a_persisted_name() {
+    const POSTINGS: &[IndexDecl] = &[postings::<Unnamed>("grep.unnamed", 2)];
+    let expected = Error::InvalidName {
+        name: "Grep Words".into(),
+    };
+    let entities = ProgramParts::new().entities(&[FIELDS]);
+    let refusal =
+        |parts: &ProgramParts| ProgramDecl::assemble("grep.refused", 1, parts).unwrap_err();
+    assert_eq!(refusal(&entities.indexes(POSTINGS)), expected);
+    const RANKED: &[IndexDecl] = &[IndexDecl::new(
+        "grep.ranked",
+        "grep.file",
+        IndexKind::Bm25 {
+            fields: &[3],
+            extractor: Some(ExtractorDecl::of::<Unnamed>()),
+            rank: RankOrder::Relevance,
+        },
+    )];
+    assert_eq!(refusal(&entities.indexes(RANKED)), expected);
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "grep.digest")]
 pub struct Digest {
     #[worth(index(multikey = Trigrams))]
     pub raw: InlineBytes<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.first")]
+#[test]
+fn postings_refuse_extractor_output_outside_the_declared_key_type() {
+    struct Counts;
+    impl WorthExtractor for Counts {
+        const NAME: &'static str = "counts";
+        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
+        fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
+            Ok(vec![if content.is_empty() {
+                Value::Int(0)
+            } else {
+                Value::UInt(1)
+            }])
+        }
+    }
+    let counts = ExtractorDecl::of::<Counts>();
+    assert_eq!(counts.extract(b"").unwrap(), [Value::Int(0)]);
+    assert!(matches!(
+        counts.extract(b"x"),
+        Err(Error::InvalidDeclaration { .. })
+    ));
+}
+
+#[derive(WorthEntity)]
+#[worth(name = "bounds.first")]
 pub struct First {
     pub n: i64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.last")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.last")]
 pub struct Last {
     pub n: i64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.span")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.span")]
 pub struct Span {
     #[worth(index(interval = end))]
     #[worth(weak_ref = "recorded start of the interval")]
@@ -321,8 +359,8 @@ worth_program! {
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bounds.window")]
+#[derive(WorthEntity)]
+#[worth(name = "bounds.window")]
 pub struct Window {
     #[worth(index(interval = end))]
     pub start: i64,
@@ -330,4 +368,14 @@ pub struct Window {
     pub end: i64,
 }
 
-mod extractors;
+#[test]
+fn interval_endpoints_can_have_different_disclosure_policies() {
+    let parts = ProgramParts::new().entities(&[Window::ENTITY]);
+    ProgramDecl::assemble("bounds.windows", 1, &parts).unwrap();
+}
+
+#[test]
+fn interval_endpoints_must_reference_the_same_table() {
+    let error = ProgramDecl::of::<Bounds>().expect_err("different target tables");
+    assert!(error.to_string().contains("same type"), "{error}");
+}

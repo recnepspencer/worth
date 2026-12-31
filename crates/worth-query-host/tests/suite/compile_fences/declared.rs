@@ -1,18 +1,18 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, FormulaField, IndexProbe, RebacPolicy,
-    WorthAction, WorthKey, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
-    WorthReach, WorthReads, WorthSchema,
+    WorthAction, WorthEntity, WorthKey, WorthManagedIndex, WorthNameRole, WorthNamingScheme,
+    WorthProducer, WorthReach, WorthReads,
 };
 use worth_query_host::{EntityName, HomeBuilder, NameSelection, ProducerReads, ProducerStop};
 
-#[derive(WorthSchema)]
-#[worth(entity = "tasks.board")]
+#[derive(WorthEntity)]
+#[worth(name = "tasks.board")]
 pub struct Board {
     pub version: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="tasks.task", disclosed_with=Board)]
+#[derive(WorthEntity)]
+#[worth(name="tasks.task", disclosed_with=Board)]
 pub struct Task {
     pub board: EntityRef<Board>,
     pub position: u64,
@@ -22,37 +22,37 @@ pub struct Task {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key="tasks.line",version=1,life=owner)]
+#[worth(name="tasks.line",version=1,life=owner)]
 pub struct Line(pub i64);
 
-#[derive(WorthSchema)]
-#[worth(entity="tasks.item",disclosed_with=Board,via=board,local_key=Line)]
+#[derive(WorthEntity)]
+#[worth(name="tasks.item",disclosed_with=Board,via=board,local_key=Line)]
 pub struct Item {
     pub board: EntityRef<Board>,
     pub cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="tasks.next",from=Task,to=Task,max_out=1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="tasks.next",from=Task,to=Task,max_out=1)]
 pub struct Next;
 
 #[derive(WorthManagedIndex)]
-#[worth(index="tasks.by_cost",on=Task,ordered(cost))]
+#[worth(name="tasks.by_cost",on=Task,ordered(cost))]
 pub struct ByCost;
 
 #[derive(WorthReach)]
-#[worth(reach="tasks.chain",over=Task,along(Next),rows=8,edges=8)]
+#[worth(name="tasks.chain",over=Task,along(Next),rows=8,edges=8)]
 pub struct Chain;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "tasks.role")]
+#[worth(name = "tasks.role")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme="tasks.names",entity=Task,role=Role)]
+#[worth(name="tasks.names",entity=Task,role=Role)]
 pub struct Names;
 
 #[derive(WorthReads)]
@@ -60,38 +60,38 @@ pub struct Names;
 pub struct Position;
 
 #[derive(WorthProducer)]
-#[worth(producer="tasks.cost",subject=Task,output=i64,reads(Task::COST))]
+#[worth(name="tasks.cost",subject=Task,output=i64,reads(Task::COST))]
 pub struct Cost;
 
 #[derive(WorthProducer)]
-#[worth(producer="tasks.lines",subject=Task,emits(Item))]
+#[worth(name="tasks.lines",subject=Task,emits(Item))]
 pub struct Lines;
 
 #[derive(WorthProducer)]
-#[worth(producer="tasks.claims",subject=Task,rank=Task::POSITION,owner=Task::BOARD,
+#[worth(name="tasks.claims",subject=Task,rank=Task::POSITION,owner=Task::BOARD,
     reads(Task::COST), evaluates(Task::RULE), outgoing(Next), incoming(Next),
     uses(Cost),probes(ByCost),names(Names),linked(Next,Task::COST),
     reads_earlier(Task::COST), uses_earlier(Cost),probes_earlier(ByCost),
-    departing(Item::COST),predecessor(Next),disputes(Next),reaches(Chain),includes(Position))]
+    departing(Item::COST),predecessor(Next),disputes(Next),reaches(Chain),includes(Position), output = u64)]
 pub struct Claims;
 
 /// What a task costs, asked when it is wanted.
-#[derive(WorthProducer)]
-#[worth(producer="tasks.price",evaluation=fresh,question=EntityRef<Task>,output=i64,reads(Task::COST))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="tasks.price",question=EntityRef<Task>,output=i64,reads(Task::COST))]
 pub struct Price;
 
 /// What a board costs, from the prices of its tasks.
-#[derive(WorthProducer)]
-#[worth(producer="tasks.bill",evaluation=fresh,question=EntityRef<Board>,output=i64,reads(Board::VERSION),uses(Price))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="tasks.bill",question=EntityRef<Board>,output=i64,reads(Board::VERSION),uses(Price))]
 pub struct Bill;
 
 #[derive(WorthAction)]
-#[worth(action = "tasks.edit", writes(Board, Task))]
+#[worth(name = "tasks.edit", writes(Board, Task))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Jobs;
-    name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers:[Cost,Lines,Price,Bill],
+    name:"tasks.jobs",entities:[Board,Task,Item],actions:[Edit],producers: [Cost, Lines], recipes: [Price, Bill],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

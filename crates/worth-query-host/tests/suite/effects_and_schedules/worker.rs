@@ -14,7 +14,7 @@ use worth_query_host::{
 };
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "ops.notice")]
+#[worth(name = "ops.notice")]
 pub struct Notice {
     ticket: u64,
 }

@@ -42,7 +42,7 @@ where
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index="formula.starts",on=Piece,ordered(start))]
+#[worth(name="formula.starts",on=Piece,ordered(start))]
 pub struct PieceStarts;
 
 macro_rules! earlier_probe {
@@ -50,7 +50,7 @@ macro_rules! earlier_probe {
         #[test]
         fn $test() -> Result<(), Error> {
             #[derive(WorthProducer)]
-            #[worth(producer="formula.count", subject=Booking, output=u64,
+            #[worth(name="formula.count", subject=Booking, output=u64,
                 rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::TRACK), probes_earlier($index))]
             struct Count;
             worth_program! {
@@ -86,11 +86,11 @@ earlier_probe!(
 );
 
 #[derive(WorthProducer)]
-#[worth(producer="formula.unit", subject=Piece, output=u64,
+#[worth(name="formula.unit", subject=Piece, output=u64,
     rank=Booking::POSITION, owner=Booking::TRACK)]
 pub struct Unit;
 #[derive(WorthProducer)]
-#[worth(producer="formula.total", subject=Piece, output=Vec<u64>,
+#[worth(name="formula.total", subject=Piece, output=Vec<u64>,
     rank=Booking::POSITION, owner=Booking::TRACK, uses_earlier(Unit))]
 pub struct Total;
 worth_program! {

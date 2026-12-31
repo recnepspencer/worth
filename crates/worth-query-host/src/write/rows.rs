@@ -3,8 +3,9 @@
 
 use worth_id::{EntityId, ScopeKey};
 use worth_query_decl::{
-    Counter, Declares, Entity, EntityRef, FieldRef, FieldType, Relation, UnboundRelation,
-    WorthEntity, WorthOwned, WorthPrincipal, WritableField, Writes, WritesField,
+    lowering::UnboundRelation, lowering::WritableField, lowering::WritesField, Counter, Declares,
+    Entity, EntityRef, FieldRef, FieldType, Relation, WorthEntity, WorthOwned, WorthPrincipal,
+    Writes,
 };
 use worth_value::Value;
 
@@ -20,7 +21,7 @@ pub struct EffectField {
 }
 
 impl EffectField {
-    pub fn new<E: WorthEntity, F: worth_query_decl::BlobSlot, const I: u16>(
+    pub fn new<E: WorthEntity, F: worth_query_decl::lowering::BlobSlot, const I: u16>(
         id: EntityRef<E>,
         field: FieldRef<E, F, I>,
     ) -> Self {
@@ -47,7 +48,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
 impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as a new entity.
     #[inline]
-    pub fn insert<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn insert<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         row: E,
     ) -> Result<EntityRef<E>, Error>
@@ -61,7 +62,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts `row` as the entity `key` names in the draft's scope
     /// ([`EditStage::insert_keyed`](super::EditStage::insert_keyed)).
     #[inline]
-    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn insert_keyed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         key: &[u8],
         row: E,
@@ -76,7 +77,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts a keyed row disclosed through the action subject and every
     /// additional witness. The subject, key and canonical set name the row.
     #[inline]
-    pub fn insert_witnessed<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn insert_witnessed<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         key: &[u8],
         row: E,
@@ -92,7 +93,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Inserts a child under a semantic key local to this owner occurrence.
     #[inline]
     pub fn insert_class_child_keyed<
-        E: worth_query_decl::ClassChild<Origin: worth_query_decl::Unpacked>,
+        E: worth_query_decl::lowering::ClassChild<Origin: worth_query_decl::__macro::Unpacked>,
     >(
         &mut self,
         owner: EntityRef<E::Owner>,
@@ -118,7 +119,7 @@ impl<P, A> Draft<'_, P, A> {
     ) -> Result<(), Error>
     where
         C: worth_query_decl::FamilyPart<
-            Permit = worth_query_decl::JobAnswered,
+            Permit = worth_query_decl::lowering::JobAnswered,
             Slot = Option<worth_query_decl::BlobField<T>>,
             Payload = T,
         >,
@@ -193,7 +194,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Replaces every field of row `id` with `row`'s.
     #[inline]
-    pub fn put<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn put<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         id: EntityRef<E>,
         row: E,
@@ -210,7 +211,7 @@ impl<P, A> Draft<'_, P, A> {
     #[inline]
     pub fn attach_blob<
         E: WorthEntity + WritableField<I>,
-        F: worth_query_decl::BlobSlot,
+        F: worth_query_decl::lowering::BlobSlot,
         const I: u16,
     >(
         &mut self,
@@ -277,7 +278,7 @@ impl<P, A> Draft<'_, P, A> {
     /// Moves a row and its co-disclosed children under the same identities.
     /// The writer must see the row and hold Write in both scopes.
     #[inline]
-    pub fn move_scope<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn move_scope<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         entity: EntityRef<E>,
         scope: ScopeKey,
@@ -291,7 +292,7 @@ impl<P, A> Draft<'_, P, A> {
 
     /// Deletes row `id`, applying every relation's delete rule.
     #[inline]
-    pub fn delete<E: WorthEntity<Origin: worth_query_decl::Unpacked>>(
+    pub fn delete<E: WorthEntity<Origin: worth_query_decl::__macro::Unpacked>>(
         &mut self,
         id: EntityRef<E>,
     ) -> Result<(), Error>

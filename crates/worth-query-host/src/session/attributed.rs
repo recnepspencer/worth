@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use worth_authz::{DisclosedField, DisclosedRow};
 use worth_id::EntityId;
-use worth_query_decl::{EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
+use worth_query_decl::{lowering::FieldId, EntityRef, FieldRef, FieldType, WorthEntity};
 use worth_relational::{ConflictKind, LandedEdge as Edge, LandedRow as Row, MergeConflict};
 
 use crate::home::Core;

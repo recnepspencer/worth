@@ -2,21 +2,22 @@
 //! the declaration at fault and the fix.
 
 use worth_query_decl::{
-    ActionDecl, ActionWrite, BoundedString, CanonicalF64, Comparison, EntityDecl, EntityRef, Error,
-    FieldDecl, IndexDecl, IndexKind, MemoFootprint, OneOfDecl, OrderDecl, ParamDecl, ProducerDecl,
-    ProgramDecl, ProgramParts, QueryDecl, RelationDecl, RowScope, SecretField, SortDirection,
-    WorthEntity, WorthIndex, WorthManagedIndex, WorthQuery, WorthRecord, WorthRelation, WorthRow,
-    WorthSchema,
+    lowering::ActionDecl, lowering::ActionWrite, lowering::FieldDecl, lowering::IndexDecl,
+    lowering::IndexKind, lowering::MemoFootprint, lowering::OneOfDecl, lowering::OrderDecl,
+    lowering::ParamDecl, lowering::ProducerDecl, lowering::ProgramParts, lowering::QueryDecl,
+    lowering::RelationDecl, lowering::RowScope, BoundedString, CanonicalF64, Comparison,
+    EntityDecl, EntityRef, Error, ProgramDecl, SecretField, SortDirection, WorthEntity, WorthIndex,
+    WorthManagedIndex, WorthQuery, WorthRecord, WorthRelation, WorthRow,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.site", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.site", scope = home)]
 pub struct Site {
     pub code: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.task")]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.task")]
 pub struct Task {
     #[worth(weak_ref = "site of origin")]
     pub site: EntityRef<Site>,
@@ -24,54 +25,54 @@ pub struct Task {
     pub rank: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.pin", scope = home)]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.pin", scope = home)]
 pub struct Pin {
     #[worth(weak_ref = "pinned task history")]
     pub task: EntityRef<Task>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.lane")]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.lane")]
 pub struct Lane {
     pub rank: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "refuse.active", aspect_of = Lane)]
+#[worth(name = "refuse.active", aspect_of = Lane)]
 pub struct Active {
     pub since: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "refuse.idle", aspect_of = Lane)]
+#[worth(name = "refuse.idle", aspect_of = Lane)]
 pub struct Idle {
     pub since: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "refuse.badge")]
+#[derive(WorthEntity)]
+#[worth(name = "refuse.badge")]
 pub struct Badge {
     pub pin: SecretField<u32>,
     pub rank: u32,
 }
 
 #[derive(WorthRecord)]
-#[worth(record = "refuse.loose", scope = branch, key(rank))]
+#[worth(name = "refuse.loose", scope = branch, key(rank))]
 pub struct Loose {
     pub rank: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "refuse.watches", from = Task, to = Site)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "refuse.watches", from = Task, to = Site)]
 pub struct Watches;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "refuse.by_score", on = Task, ordered(score))]
+#[worth(name = "refuse.by_score", on = Task, ordered(score))]
 pub struct ByScore;
 
 #[derive(WorthQuery)]
-#[worth(query = "refuse.counted", from = Task, public, filter = "rank + 1")]
+#[worth(name = "refuse.counted", from = Task, public, filter = "rank + 1")]
 pub struct Counted;
 
 const TASKS: &[EntityDecl] = &[Site::ENTITY, Task::ENTITY];
@@ -98,55 +99,35 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 
 #[test]
 fn assembly_refuses_undeclared_and_duplicate_names() {
-    const MISSING: ProgramParts = ProgramParts {
-        entities: &[Task::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    const MISSING: ProgramParts = ProgramParts::new().entities(&[Task::ENTITY]);
     assert!(
         matches!(refusal(&MISSING), Error::Undeclared { by, missing, .. } if by == "refuse.task" && missing == "refuse.site")
     );
-    const TWICE: ProgramParts = ProgramParts {
-        entities: &[Site::ENTITY, Site::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    const TWICE: ProgramParts = ProgramParts::new().entities(&[Site::ENTITY, Site::ENTITY]);
     assert!(matches!(refusal(&TWICE), Error::DuplicateName { name } if name == "refuse.site"));
-    const UNNAMED: ProgramParts = ProgramParts::EMPTY;
+    const UNNAMED: ProgramParts = ProgramParts::new();
     assert!(matches!(
         ProgramDecl::assemble("Refuse Program", 1, &UNNAMED),
         Err(Error::InvalidName { .. })
     ));
-    assert!(ProgramDecl::assemble(
-        "refuse.program",
-        1,
-        &ProgramParts {
-            entities: TASKS,
-            ..ProgramParts::EMPTY
-        }
-    )
-    .is_ok());
+    assert!(
+        ProgramDecl::assemble("refuse.program", 1, &ProgramParts::new().entities(TASKS)).is_ok()
+    );
 }
 
 #[test]
 fn assembly_refuses_references_that_cross_scopes_the_wrong_way() {
-    const PIN: ProgramParts = ProgramParts {
-        entities: &[Site::ENTITY, Task::ENTITY, Pin::ENTITY],
-        ..ProgramParts::EMPTY
-    };
+    const PIN: ProgramParts =
+        ProgramParts::new().entities(&[Site::ENTITY, Task::ENTITY, Pin::ENTITY]);
     refused_as(&PIN, "refuse.pin", "points from Home rows into Branch rows");
-    const EDGE: ProgramParts = ProgramParts {
-        entities: TASKS,
-        relations: &[Watches::RELATION],
-        ..ProgramParts::EMPTY
-    };
+    const EDGE: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .relations(&[Watches::RELATION]);
     refused_as(&EDGE, "refuse.watches", "cross_context");
     const CROSSING: RelationDecl =
         RelationDecl::new("refuse.crossing", 1, "refuse.site", "refuse.task")
-            .laws(&[worth_query_decl::GraphLaw::CrossContext]);
-    const BACKWARDS: ProgramParts = ProgramParts {
-        entities: TASKS,
-        relations: &[CROSSING],
-        ..ProgramParts::EMPTY
-    };
+            .laws(&[worth_query_decl::lowering::GraphLaw::CrossContext]);
+    const BACKWARDS: ProgramParts = ProgramParts::new().entities(TASKS).relations(&[CROSSING]);
     refused_as(
         &BACKWARDS,
         "refuse.crossing",
@@ -162,10 +143,7 @@ fn assembly_refuses_a_table_id_not_derived_from_the_entity_name() {
     const STRAY: EntityDecl =
         EntityDecl::new("refuse.lane", Task::ENTITY.table(), 1, RowScope::Branch)
             .fields(Lane::FIELDS);
-    const STRAYS: ProgramParts = ProgramParts {
-        entities: &[STRAY],
-        ..ProgramParts::EMPTY
-    };
+    const STRAYS: ProgramParts = ProgramParts::new().entities(&[STRAY]);
     refused_as(&STRAYS, "refuse.lane", "derive from the persisted names");
 }
 
@@ -178,11 +156,9 @@ fn assembly_refuses_one_of_members_that_are_not_aspects() {
         EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
             .fields(Lane::FIELDS)
             .one_of(&[OneOfDecl::new("state", &["refuse.active", "refuse.loose"])]);
-    const LANES: ProgramParts = ProgramParts {
-        entities: &[LANE],
-        records: &[Active::RECORD, Loose::RECORD],
-        ..ProgramParts::EMPTY
-    };
+    const LANES: ProgramParts = ProgramParts::new()
+        .entities(&[LANE])
+        .records(&[Active::RECORD, Loose::RECORD]);
     refused_as(&LANES, "refuse.loose", "must be an aspect of `refuse.lane`");
 }
 
@@ -191,21 +167,15 @@ fn assembly_refuses_a_memo_field_outside_the_manifest() {
     const STRAY_MEMO: ProducerDecl = ProducerDecl::new::<u32>("refuse.stray", 1)
         .reads(&[worth_query_decl::Read::Field(Task::RANK.id())])
         .memo(MemoFootprint::new(&[Site::CODE.id()]));
-    const MEMO: ProgramParts = ProgramParts {
-        entities: TASKS,
-        producers: &[STRAY_MEMO],
-        ..ProgramParts::EMPTY
-    };
+    const MEMO: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[STRAY_MEMO]);
     refused_as(&MEMO, "refuse.stray", "does not read");
 }
 
 #[test]
 fn assembly_refuses_indexes_and_filters_that_cannot_be_evaluated() {
-    const FLOAT_KEY: ProgramParts = ProgramParts {
-        entities: TASKS,
-        indexes: &[ByScore::INDEX],
-        ..ProgramParts::EMPTY
-    };
+    const FLOAT_KEY: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .indexes(&[ByScore::INDEX]);
     refused_as(
         &FLOAT_KEY,
         "refuse.by_score",
@@ -216,26 +186,18 @@ fn assembly_refuses_indexes_and_filters_that_cannot_be_evaluated() {
         "refuse.task",
         IndexKind::Ordered { fields: &[9] },
     );
-    const UNKNOWN: ProgramParts = ProgramParts {
-        entities: TASKS,
-        indexes: &[PAST_END],
-        ..ProgramParts::EMPTY
-    };
+    const UNKNOWN: ProgramParts = ProgramParts::new().entities(TASKS).indexes(&[PAST_END]);
     refused_as(&UNKNOWN, "refuse.past_end", "does not declare");
-    const NUMERIC: ProgramParts = ProgramParts {
-        entities: TASKS,
-        queries: &[Counted::QUERY],
-        ..ProgramParts::EMPTY
-    };
+    const NUMERIC: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .queries(&[Counted::QUERY]);
     assert!(matches!(refusal(&NUMERIC), Error::Filter { query, .. } if query == "refuse.counted"));
     const UNKNOWN_FIELD: QueryDecl = QueryDecl::new("refuse.unknown", "refuse.task")
         .public()
         .filter("missing > 1");
-    const UNKNOWN_FILTER: ProgramParts = ProgramParts {
-        entities: TASKS,
-        queries: &[UNKNOWN_FIELD],
-        ..ProgramParts::EMPTY
-    };
+    const UNKNOWN_FILTER: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .queries(&[UNKNOWN_FIELD]);
     assert!(
         matches!(refusal(&UNKNOWN_FILTER), Error::Filter { query, .. } if query == "refuse.unknown")
     );
@@ -243,21 +205,13 @@ fn assembly_refuses_indexes_and_filters_that_cannot_be_evaluated() {
 
 #[test]
 fn assembly_refuses_actions_and_producers_without_their_row_sets() {
-    const SILENT: worth_query_decl::ActionDecl =
-        worth_query_decl::ActionDecl::new("refuse.silent", 1)
+    const SILENT: worth_query_decl::lowering::ActionDecl =
+        worth_query_decl::lowering::ActionDecl::new("refuse.silent", 1)
             .fields(&[FieldDecl::of::<u32>("rank")]);
-    const ACTION: ProgramParts = ProgramParts {
-        entities: TASKS,
-        actions: &[SILENT],
-        ..ProgramParts::EMPTY
-    };
+    const ACTION: ProgramParts = ProgramParts::new().entities(TASKS).actions(&[SILENT]);
     refused_as(&ACTION, "refuse.silent", "declares the rows it writes");
     const BLIND: ProducerDecl = ProducerDecl::new::<u32>("refuse.blind", 1);
-    const PRODUCER: ProgramParts = ProgramParts {
-        entities: TASKS,
-        producers: &[BLIND],
-        ..ProgramParts::EMPTY
-    };
+    const PRODUCER: ProgramParts = ProgramParts::new().entities(TASKS).producers(&[BLIND]);
     refused_as(&PRODUCER, "refuse.blind", "reads(Entity::FIELD)");
 }
 
@@ -266,11 +220,9 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     const FOREIGN_PARAM: QueryDecl = QueryDecl::new("refuse.foreign_param", "refuse.task")
         .public()
         .params(&[ParamDecl::new("code", Site::CODE, Comparison::Eq)]);
-    const PARAM: ProgramParts = ProgramParts {
-        entities: TASKS,
-        queries: &[FOREIGN_PARAM],
-        ..ProgramParts::EMPTY
-    };
+    const PARAM: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .queries(&[FOREIGN_PARAM]);
     refused_as(
         &PARAM,
         "refuse.foreign_param",
@@ -279,11 +231,9 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     const FOREIGN_ORDER: QueryDecl = QueryDecl::new("refuse.foreign_order", "refuse.task")
         .public()
         .order(&[OrderDecl::new(Site::CODE, SortDirection::Ascending)]);
-    const ORDER: ProgramParts = ProgramParts {
-        entities: TASKS,
-        queries: &[FOREIGN_ORDER],
-        ..ProgramParts::EMPTY
-    };
+    const ORDER: ProgramParts = ProgramParts::new()
+        .entities(TASKS)
+        .queries(&[FOREIGN_ORDER]);
     refused_as(
         &ORDER,
         "refuse.foreign_order",
@@ -292,11 +242,9 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     const SECRET_ORDER: QueryDecl = QueryDecl::new("refuse.by_pin", "refuse.badge")
         .public()
         .order(&[OrderDecl::new(Badge::PIN, SortDirection::Descending)]);
-    const SECRET: ProgramParts = ProgramParts {
-        entities: &[Badge::ENTITY],
-        queries: &[SECRET_ORDER],
-        ..ProgramParts::EMPTY
-    };
+    const SECRET: ProgramParts = ProgramParts::new()
+        .entities(&[Badge::ENTITY])
+        .queries(&[SECRET_ORDER]);
     refused_as(&SECRET, "refuse.by_pin", "orders by a secret field");
     const BY_RANK: QueryDecl = QueryDecl::new("refuse.by_rank", "refuse.badge")
         .public()
@@ -304,11 +252,9 @@ fn assembly_refuses_query_bindings_to_another_entity_or_a_secret_order() {
     assert!(ProgramDecl::assemble(
         "refuse.program",
         1,
-        &ProgramParts {
-            entities: &[Badge::ENTITY],
-            queries: &[BY_RANK],
-            ..ProgramParts::EMPTY
-        }
+        &ProgramParts::new()
+            .entities(&[Badge::ENTITY])
+            .queries(&[BY_RANK])
     )
     .is_ok());
 }
@@ -322,19 +268,15 @@ fn assembly_refuses_a_prefix_of_anything_but_text() {
         .public()
         .params(&[ParamDecl::new("code", Site::CODE, Comparison::StartsWith)]);
     refused_as(
-        &ProgramParts {
-            entities: &[Badge::ENTITY],
-            queries: &[RANK_PREFIX],
-            ..ProgramParts::EMPTY
-        },
+        &ProgramParts::new()
+            .entities(&[Badge::ENTITY])
+            .queries(&[RANK_PREFIX]),
         "refuse.rank_prefix",
         "takes a prefix of a field that is not text",
     );
-    const SITES: ProgramParts = ProgramParts {
-        entities: &[Site::ENTITY],
-        queries: &[CODE_PREFIX],
-        ..ProgramParts::EMPTY
-    };
+    const SITES: ProgramParts = ProgramParts::new()
+        .entities(&[Site::ENTITY])
+        .queries(&[CODE_PREFIX]);
     assert!(ProgramDecl::assemble("refuse.program", 1, &SITES).is_ok());
 }
 
@@ -343,11 +285,7 @@ fn an_action_field_must_exist_in_the_assembled_row() {
     const SHORT: EntityDecl = Task::ENTITY.fields(&[FieldDecl::of::<u32>("only")]);
     const EDIT: ActionDecl =
         ActionDecl::new("refuse.edit", 1).writes(&[ActionWrite::Field(Task::RANK.id())]);
-    const PARTS: ProgramParts = ProgramParts {
-        entities: &[SHORT],
-        actions: &[EDIT],
-        ..ProgramParts::EMPTY
-    };
+    const PARTS: ProgramParts = ProgramParts::new().entities(&[SHORT]).actions(&[EDIT]);
     refused_as(
         &PARTS,
         "refuse.edit",
@@ -355,4 +293,44 @@ fn an_action_field_must_exist_in_the_assembled_row() {
     );
 }
 
-mod action_diagnostics;
+#[test]
+fn assembly_refuses_action_references_and_one_of_group_names_it_cannot_resolve() {
+    const DANGLING: ActionDecl = ActionDecl::new("refuse.dangling", 1)
+        .fields(&[FieldDecl::of::<EntityRef<Pin>>("pin")])
+        .writes(&[ActionWrite::Row("refuse.task")]);
+    const ACTION: ProgramParts = ProgramParts::new().entities(TASKS).actions(&[DANGLING]);
+    assert!(
+        matches!(refusal(&ACTION), Error::Undeclared { by, missing, .. } if by == "refuse.dangling" && missing == "refuse.pin")
+    );
+    const STATES: &[OneOfDecl] = &[
+        OneOfDecl::new("state", &["refuse.active", "refuse.idle"]),
+        OneOfDecl::new("state", &["refuse.loose", "refuse.active"]),
+    ];
+    const TWICE: EntityDecl =
+        EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
+            .fields(Lane::FIELDS)
+            .one_of(STATES);
+    const RECORDS: &[worth_query_decl::lowering::RecordDecl] =
+        &[Active::RECORD, Idle::RECORD, Loose::RECORD];
+    const DUPLICATE: ProgramParts = ProgramParts::new().entities(&[TWICE]).records(RECORDS);
+    refused_as(
+        &DUPLICATE,
+        "refuse.lane",
+        "the one_of group `state` is declared twice",
+    );
+    const UNNAMED: EntityDecl =
+        EntityDecl::new("refuse.lane", Lane::ENTITY.table(), 1, RowScope::Branch)
+            .fields(Lane::FIELDS)
+            .one_of(&[OneOfDecl::new("", &["refuse.active", "refuse.idle"])]);
+    const NAMELESS: ProgramParts = ProgramParts::new().entities(&[UNNAMED]).records(RECORDS);
+    assert!(matches!(refusal(&NAMELESS), Error::InvalidName { name } if name.is_empty()));
+}
+
+#[test]
+fn declaration_refusals_stay_small_enough_to_return_by_value() {
+    let size = std::mem::size_of::<worth_query_decl::Error>();
+    assert!(
+        size <= 64,
+        "worth_query_decl::Error is {size} bytes; box large payloads"
+    );
+}

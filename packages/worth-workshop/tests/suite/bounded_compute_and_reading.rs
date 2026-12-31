@@ -11,7 +11,7 @@ use worth_query_host::Stop;
 
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthProducer, WorthSchema,
+    ScopeKey, Timestamp, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ChargedBytes, CursorKey, Error, ExecutionBudget, ExecutionStop, Grant, GrantTarget,
@@ -21,32 +21,33 @@ use worth_query_host::{
 
 use super::desk_world::Test;
 
-#[derive(WorthSchema)]
-#[worth(entity = "bench.crate")]
+#[derive(WorthEntity)]
+#[worth(name = "bench.crate")]
 pub struct Crate {
     pub label: BoundedString<16>,
     pub weight: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "bench.pack", writes(Crate))]
+#[worth(name = "bench.pack", writes(Crate))]
 pub struct Pack {}
 
-#[derive(Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "bench.selection")]
+#[derive(
+    Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthQuestion,
+)]
+#[worth(name = "bench.selection")]
 pub struct Selection {
     named: EntityRef<Crate>,
     all: bool,
 }
-impl worth_query_decl::WorthQuestion for Selection {}
 
 #[derive(worth_query_decl::WorthQuery)]
-#[worth(query = "bench.all", from = Crate, public, order_by(label))]
+#[worth(name = "bench.all", from = Crate, public, order_by(label))]
 pub struct Packed;
 
 /// The weight a reader sees.
-#[derive(WorthProducer)]
-#[worth(producer = "bench.weight", evaluation = fresh, question = Selection, output = u64, reads(Crate::LABEL))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "bench.weight", question = Selection, output = u64, reads(Crate::LABEL))]
 pub struct Weight;
 
 worth_program! {
@@ -56,7 +57,7 @@ worth_program! {
     entities: [Crate],
     actions: [Pack],
     queries: [Packed],
-    producers: [Weight],
+    recipes: [Weight],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

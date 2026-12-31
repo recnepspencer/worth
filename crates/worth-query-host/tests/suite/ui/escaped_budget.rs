@@ -1,14 +1,14 @@
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthEntity};
 use worth_query_host::{Draft, Error, ExecutionBudget, HomeConfig, Session};
 
-#[derive(WorthSchema)]
-#[worth(entity = "escape.row")]
+#[derive(WorthEntity)]
+#[worth(name = "escape.row")]
 pub struct Row {
     pub rank: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "escape.change", writes(Row::RANK))]
+#[worth(name = "escape.change", writes(Row::RANK))]
 pub struct Change {}
 
 worth_program! {

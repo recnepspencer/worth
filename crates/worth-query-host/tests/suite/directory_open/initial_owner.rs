@@ -4,7 +4,7 @@
 use crate::suite::fixture::sized;
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    Rights, WorthEntity, WorthRelation, WorthSchema,
+    Rights, WorthEntity, WorthRelation,
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, HomeId, RamDisk, RamMedia, RefusalKind, RolloutPosture, Run,
@@ -240,8 +240,8 @@ fn reopen_and_environment_fork_preserve_revocation_and_suspension() {
     in_directory("owner-suspend", |path| no_repair(path, true));
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "drive.member", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "drive.member", principal)]
 struct Member {
     pub badge: BoundedString<16>,
 }
@@ -254,27 +254,27 @@ worth_program! {
     relations: [FiledIn],
     queries: [Docs],
     actions: [DriveEdit],
-    producers: [SeenSize],
+    recipes: [SeenSize],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rollout.cabinet")]
+#[derive(WorthEntity)]
+#[worth(name = "rollout.cabinet")]
 struct Cabinet {
     pub label: BoundedString<16>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rollout.note")]
+#[derive(WorthEntity)]
+#[worth(name = "rollout.note")]
 struct NoteBeforeClass {
     #[worth(weak_ref = "cabinet of origin before class adoption")]
     pub cabinet: EntityRef<Cabinet>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "rollout.note", disclosed_with = Cabinet)]
+#[derive(WorthEntity)]
+#[worth(name = "rollout.note", disclosed_with = Cabinet)]
 struct NoteAfterClass {
     pub cabinet: EntityRef<Cabinet>,
 }

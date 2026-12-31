@@ -1,6 +1,6 @@
 use part_model::{Body, Model};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, ListedIn, Place, RebacPolicy,
+    worth_program, BranchAuthorization, Declares, Entity, __macro::ListedIn, __macro::Place, RebacPolicy,
 };
 
 worth_program! {

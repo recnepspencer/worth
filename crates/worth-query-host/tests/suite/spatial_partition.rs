@@ -9,47 +9,47 @@ use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
-    WorthAction, WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer,
 };
 use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.building")]
+#[derive(WorthEntity)]
+#[worth(name = "map.building")]
 pub struct Building {
     address: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.room", disclosed_with = Building)]
+#[derive(WorthEntity)]
+#[worth(name = "map.room", disclosed_with = Building)]
 pub struct Room {
     building: EntityRef<Building>,
     floor: u64,
     area: SpatialBox<3>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.display", disclosed_with = Building)]
+#[derive(WorthEntity)]
+#[worth(name = "map.display", disclosed_with = Building)]
 pub struct Display {
     building: EntityRef<Building>,
     floor: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.rooms", on = Room, spatial(floor; area))]
+#[worth(name = "map.rooms", on = Room, spatial(floor; area))]
 pub struct Rooms;
 #[derive(WorthProducer)]
-#[worth(producer = "map.count", subject = Display, output = u64, reads(Display::{BUILDING, FLOOR}, Room::BUILDING), probes(Rooms))]
+#[worth(name = "map.count", subject = Display, output = u64, reads(Display::{BUILDING, FLOOR}, Room::BUILDING), probes(Rooms))]
 pub struct Count;
 /// The rooms of one floor that meet the origin.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "map.floor")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "map.floor")]
 pub struct Floor(u64);
-impl WorthQuestion for Floor {}
-#[derive(WorthProducer)]
-#[worth(producer = "map.report", evaluation = fresh, question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "map.report", question = Floor, probes(Rooms), output = u64, reads(Room::BUILDING))]
 pub struct Report;
-#[derive(WorthSchema)]
-#[worth(entity = "map.zone")]
+#[derive(WorthEntity)]
+#[worth(name = "map.zone")]
 pub struct Zone {
     floor: u64,
     #[worth(sensitive)]
@@ -58,25 +58,25 @@ pub struct Zone {
     area: SpatialBox<2>,
 }
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.floor_zones", on = Zone, spatial(floor; span))]
+#[worth(name = "map.floor_zones", on = Zone, spatial(floor; span))]
 pub struct FloorZones;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.wing_zones", on = Zone, spatial(wing; area))]
+#[worth(name = "map.wing_zones", on = Zone, spatial(wing; area))]
 pub struct WingZones;
 /// Where to count the zones that meet the origin.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "map.zoned")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "map.zoned")]
 #[repr(u8)]
 pub enum Zoned {
     Floor(u64) = 1,
     Wing(u64) = 2,
 }
-impl WorthQuestion for Zoned {}
-#[derive(WorthProducer)]
-#[worth(producer = "map.zones", evaluation = fresh, question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "map.zones", question = Zoned, probes(FloorZones, WingZones), output = u64, reads(Zone::FLOOR))]
 pub struct Zones;
 #[derive(WorthAction)]
-#[worth(action = "map.edit", writes(Building, Room, Display, Zone))]
+#[worth(name = "map.edit", writes(Building, Room, Display, Zone))]
 pub struct Edit {}
 worth_program! {
     pub struct Map;
@@ -84,7 +84,7 @@ worth_program! {
     entities: [Building, Room, Display, Zone],
     indexes: [Rooms, FloorZones, WingZones],
     queries: [RoomsInView],
-    producers: [Count, Report, Zones],
+    producers: [Count], recipes: [Report, Zones],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

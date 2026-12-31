@@ -1,7 +1,7 @@
 //! What the suite asks of the shop's solids, and the recipes that answer.
 use std::sync::{Arc, OnceLock};
 
-use worth_query_decl::{Answer, WorthBinaryValue, WorthQuestion};
+use worth_query_decl::{Answer, WorthBinaryValue};
 use worth_query_host::{Cursor, Diagnostics, HomeConfig, RawBytes};
 
 use super::*;
@@ -9,7 +9,7 @@ use crate::suite::fixture::{answered, unpacked, Interlude};
 
 /// The number a measure wants.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.look")]
+#[worth(name = "shop.look")]
 #[repr(u8)]
 pub enum Look {
     /// The heights of the solids in the region, added up.
@@ -41,14 +41,12 @@ pub enum Look {
 }
 
 /// The tag tells equal questions apart.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.measuring")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "shop.measuring")]
 pub struct Measuring {
     pub look: Look,
     pub tag: u8,
 }
-
-impl WorthQuestion for Measuring {}
 
 impl Look {
     pub(super) fn tagged(self, tag: u8) -> Measuring {
@@ -63,8 +61,8 @@ impl From<Look> for Measuring {
 }
 
 /// How an appraisal goes.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "shop.appraising")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "shop.appraising")]
 #[repr(u8)]
 pub enum Appraising {
     /// These packed measurings, added up.
@@ -80,8 +78,6 @@ pub enum Appraising {
     /// Declined where this packed measuring ends in any refusal.
     Unless(RawBytes) = 6,
 }
-
-impl WorthQuestion for Appraising {}
 
 /// Installed into a home for the test that opens it.
 #[derive(Clone, Default)]

@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthAction)]
-#[worth(action = "acme.place")]
+#[worth(name = "acme.place")]
 pub struct Place {
     pub quantity: u32,
 }

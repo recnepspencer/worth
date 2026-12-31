@@ -14,7 +14,7 @@ use worth_value::RawBytes;
 use worth_value::Value;
 
 #[derive(Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.settled.path_step")]
+#[worth(name = "worth.settled.path_step")]
 struct StepPayload {
     containers: Vec<EntityId>,
     trail: Vec<EntityId>,

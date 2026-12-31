@@ -6,7 +6,7 @@ use super::fixture::{config, grant, principal, text, EDITED_ELSEWHERE, OWNER, SC
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, ProducerRefusal,
-    RebacPolicy, WorthAction, WorthProducer, WorthSchema,
+    RebacPolicy, WorthAction, WorthEntity, WorthProducer,
 };
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
@@ -14,14 +14,14 @@ use worth_query_host::{
 
 type Name = BoundedString<24>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.workspace")]
+#[derive(WorthEntity)]
+#[worth(name = "model.workspace")]
 pub struct Workspace {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.parameter", disclosed_with = Workspace)]
+#[derive(WorthEntity)]
+#[worth(name = "model.parameter", disclosed_with = Workspace)]
 pub struct Parameter {
     pub workspace: EntityRef<Workspace>,
     #[worth(public_projection)]
@@ -29,21 +29,21 @@ pub struct Parameter {
     pub note: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.definition")]
+#[derive(WorthEntity)]
+#[worth(name = "model.definition")]
 pub struct Definition {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "model.feature", disclosed_with = Definition)]
+#[derive(WorthEntity)]
+#[worth(name = "model.feature", disclosed_with = Definition)]
 pub struct Feature {
     pub definition: EntityRef<Definition>,
     pub binding: Name,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "model.source", from = Feature, to = Workspace, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "model.source", from = Feature, to = Workspace, max_out = 1, cross_context)]
 pub struct Source;
 
 #[derive(worth_query_decl::WorthReads)]
@@ -52,19 +52,19 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "model.unevaluated")]
+#[worth(name = "model.unevaluated")]
 pub enum Unevaluated {
     #[worth(say = "expression too deep")]
     TooDeep,
 }
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer = "model.evaluate", refusal = Unevaluated, subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
+#[worth(includes(Attempt), name = "model.evaluate", refusal = Unevaluated, subject = Feature, output = u64, linked_keyed(Source, Parameter::EXPRESSION), reads(Feature::BINDING))]
 pub struct Evaluate;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "model.edit",
+    name = "model.edit",
     writes(Workspace, Parameter, Definition, Feature, Source)
 )]
 pub struct Edit {}

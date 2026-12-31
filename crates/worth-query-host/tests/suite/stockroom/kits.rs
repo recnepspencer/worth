@@ -6,7 +6,7 @@ use std::sync::{
 };
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, FoldLaw, RebacPolicy, Reduced, ScopeKey,
-    WorthAction, WorthBinaryValue, WorthFold, WorthSchema, WorthSummary,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthFold, WorthSummary,
 };
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, CancellationSource, ConflictKind, CursorKey,
@@ -15,8 +15,8 @@ use worth_query_host::{
 };
 use worth_value::GraphBreach;
 
-#[derive(WorthSchema)]
-#[worth(entity = "kits.item")]
+#[derive(WorthEntity)]
+#[worth(name = "kits.item")]
 pub struct Item {
     pub tare: u64,
     pub note: u64,
@@ -24,18 +24,18 @@ pub struct Item {
     pub tags: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="kits.line",from=Item,to=Item,acyclic,identifiable,cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="kits.line",from=Item,to=Item,acyclic,identifiable,cross_context)]
 pub struct Line {
     pub quantity: u64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "kits.edit", writes(Item, Line))]
+#[worth(name = "kits.edit", writes(Item, Line))]
 pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "kits.grams")]
+#[worth(name = "kits.grams")]
 pub struct Grams(pub(super) u64);
 impl WorthSummary for Grams {
     const MAX_WIRE_BYTES: usize = 8;
@@ -51,7 +51,7 @@ impl WorthSummary for Grams {
 }
 
 #[derive(WorthFold)]
-#[worth(fold="kits.mass",along=Line,node(Item::TARE),edge(Line::QUANTITY),summary=Grams)]
+#[worth(name="kits.mass",along=Line,node(Item::TARE),edge(Line::QUANTITY),summary=Grams)]
 pub struct Mass;
 impl FoldLaw for Mass {
     fn node(n: MassNode) -> Grams {
@@ -62,7 +62,7 @@ impl FoldLaw for Mass {
     }
 }
 #[derive(WorthFold)]
-#[worth(fold="kits.shipping",along=Line,node(Item::TARE),edge(Line::QUANTITY),summary=Grams,withheld_targets="incomplete weights cannot be booked")]
+#[worth(name="kits.shipping",along=Line,node(Item::TARE),edge(Line::QUANTITY),summary=Grams,withheld_targets="incomplete weights cannot be booked")]
 pub struct Shipping;
 impl FoldLaw for Shipping {
     fn node(n: ShippingNode) -> Grams {
@@ -74,7 +74,7 @@ impl FoldLaw for Shipping {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "kits.word")]
+#[worth(name = "kits.word")]
 pub struct Word {
     own: u32,
     inherited: u32,
@@ -109,7 +109,7 @@ impl WorthSummary for Word {
 }
 
 #[derive(WorthFold)]
-#[worth(fold="kits.policy",along=Line,node(Item::TAGS),summary=Word,releases="carriers need the hazard flags of sealed components")]
+#[worth(name="kits.policy",along=Line,node(Item::TAGS),summary=Word,releases="carriers need the hazard flags of sealed components")]
 pub struct Policy;
 impl FoldLaw for Policy {
     fn node(n: PolicyNode) -> Word {
@@ -128,7 +128,7 @@ impl FoldLaw for Policy {
 
 /// Reads a sensitive field on the reader's own rights.
 #[derive(WorthFold)]
-#[worth(fold="kits.flags",along=Line,node(Item::TAGS),summary=Word)]
+#[worth(name="kits.flags",along=Line,node(Item::TAGS),summary=Word)]
 pub struct Flags;
 impl FoldLaw for Flags {
     fn node(n: FlagsNode) -> Word {
@@ -278,84 +278,6 @@ fn deep_diamond_defers_publication_until_all_work_succeeds_and_reuses_cold_answe
     );
 }
 
-#[test]
-fn hidden_targets_only_change_declared_answers_and_public_wakes() {
-    let home = builder(&RamDisk::new()).open().unwrap().0;
-    let editor = home.session(principal(&home, "editor", OWNER)).unwrap();
-    let reader = home.session(principal(&home, "customer", VIEWER)).unwrap();
-    let private = ScopeKey::named("private");
-    grant(
-        &home,
-        ("supplier", editor.principal()),
-        OWNER,
-        GrantTarget::Scope(private),
-    );
-    let root = edit(&editor, |d| d.insert(item(7, 0)));
-    let mut watch = reader.live_released::<Policy>(root).unwrap();
-    let wakes = Arc::new(AtomicUsize::new(0));
-    let counter = wakes.clone();
-    watch
-        .notifications()
-        .on_dirty(move || {
-            counter.fetch_add(1, Ordering::Relaxed);
-        })
-        .unwrap();
-    let mut shipping = reader.live_fold::<Shipping>(root).unwrap();
-    let p = reader.pin().unwrap();
-    assert_eq!(
-        run(&p, |w| watch.poll(w)),
-        Frame::Reset(Some(Word::empty()))
-    );
-    assert_eq!(
-        run(&p, |w| shipping.poll(w)),
-        Frame::Reset(Reduced::Complete(Grams(7)))
-    );
-    for count in [1, 2] {
-        let hidden = edit(&editor, |d| {
-            let mut last = root;
-            for _ in 0..count {
-                last = d.in_scope(private).insert(item(91, 8))?;
-                d.in_scope(ScopeKey::DEFAULT).relate_identified(
-                    root,
-                    last,
-                    Line { quantity: 1 },
-                )?;
-            }
-            Ok(last)
-        });
-        let pin = reader.pin().unwrap();
-        assert_eq!(pin.released::<Policy>(hidden).unwrap(), None);
-        assert_eq!(
-            run(&pin, |w| pin.folded::<Mass>(w, root)),
-            Reduced::Complete(Grams(7))
-        );
-        assert_eq!(
-            run(&pin, |w| pin.folded::<Shipping>(w, root)),
-            Reduced::Undisclosed
-        );
-        let expected = Word {
-            own: 0,
-            inherited: 8,
-        };
-        assert_eq!(pin.released::<Policy>(root).unwrap(), Some(expected));
-        assert_eq!(
-            run(&pin, |w| watch.poll(w)),
-            if count == 1 {
-                Frame::Delta(Some(expected))
-            } else {
-                Frame::Quiet
-            }
-        );
-        assert_eq!(
-            run(&pin, |w| shipping.poll(w)),
-            if count == 1 {
-                Frame::Delta(Reduced::Undisclosed)
-            } else {
-                Frame::Quiet
-            }
-        );
-        assert_eq!(wakes.load(Ordering::Relaxed), 1);
-    }
-}
+mod folded_evidence;
 
 mod disclosure;

@@ -19,15 +19,15 @@ use super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, Committed, Error, Home, ProducerDefect, RamDisk, RamMedia, Run, Session, SnapshotRead,
     MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.invoice")]
+#[derive(WorthEntity)]
+#[worth(name = "billing.invoice")]
 pub struct Invoice {
     pub quantity: u64,
     pub price: u64,
@@ -35,8 +35,8 @@ pub struct Invoice {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.line", unique(code), disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.line", unique(code), disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Line {
     pub number: u64,
     pub code: u64,
@@ -45,8 +45,8 @@ pub struct Line {
     pub invoice: worth_query_decl::EntityRef<Invoice>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "billing.charge", disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "billing.charge", disclosed_with=Invoice, via=invoice, local_key=Ordinal)]
 pub struct Charge {
     pub total: u64,
 
@@ -54,52 +54,46 @@ pub struct Charge {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "billing.lines", from = Line, public, order_by(number))]
+#[worth(name = "billing.lines", from = Line, public, order_by(number))]
 pub struct Lines;
 
 #[derive(WorthQuery)]
-#[worth(query = "billing.charges", from = Charge, public, order_by(total))]
+#[worth(name = "billing.charges", from = Charge, public, order_by(total))]
 pub struct Charges;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.itemize", subject = Invoice, output = u64, emits(Line), reads(Invoice::{OFFSET, PRICE, QUANTITY, REVISION}))]
+#[worth(name = "billing.itemize", subject = Invoice, output = u64, emits(Line), reads(Invoice::{OFFSET, PRICE, QUANTITY, REVISION}))]
 pub struct Itemize;
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
+#[worth(name = "billing.bill", subject = Line, output = u64, emits(Charge), reads(Line::PRICE))]
 pub struct Bill;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "billing.untaxed")]
+#[worth(name = "billing.untaxed")]
 pub enum Untaxed {
     #[worth(say = "zero charge")]
     ZeroCharge,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "billing.tax", refusal = Untaxed, subject = Charge, output = u64, reads(Charge::TOTAL))]
+#[worth(name = "billing.tax", refusal = Untaxed, subject = Charge, output = u64, reads(Charge::TOTAL))]
 pub struct Tax;
 
 /// The tax of a charge, shown on its invoice.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "billing.taxed")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "billing.taxed")]
 pub struct Taxed {
     charge: EntityRef<Charge>,
     shown_on: EntityRef<Invoice>,
 }
 
-impl WorthQuestion for Taxed {
-    fn about(&self) -> Option<worth_query_decl::EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "billing.summary", evaluation = fresh, question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "billing.summary", question = Taxed, publishes = Invoice::REVISION, output = u64, reads(Charge::TOTAL))]
 pub struct Summary;
 
 #[derive(WorthAction)]
-#[worth(action = "billing.edit", writes(Invoice))]
+#[worth(name = "billing.edit", writes(Invoice))]
 pub struct Edit {}
 
 worth_program! {
@@ -107,7 +101,7 @@ worth_program! {
     name: "billing.core",
     entities: [Invoice, Line, Charge],
     actions: [Edit],
-    producers: [Itemize, Bill, Tax, Summary],
+    producers: [Itemize, Bill, Tax], recipes: [Summary],
     queries: [Lines, Charges],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -218,8 +212,8 @@ fn change<const I: u16>(
     value: u64,
 ) -> Result<Committed, Error>
 where
-    Invoice: worth_query_decl::WritableField<I>,
-    Edit: worth_query_decl::WritesField<Invoice, I>,
+    Invoice: worth_query_decl::lowering::WritableField<I>,
+    Edit: worth_query_decl::lowering::WritesField<Invoice, I>,
 {
     session
         .act::<Edit, _>(Run::Fresh, session.principal(), None, |d| {

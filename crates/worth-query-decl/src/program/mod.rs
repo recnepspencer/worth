@@ -63,9 +63,9 @@ pub trait ProgramScope: 'static {
     type Kind;
     const OWN: ProgramParts;
     #[doc(hidden)]
-    fn register_reductions<V: crate::ReductionRegistry>(_registry: &mut V) {}
+    fn register_reductions<V: crate::reduction::ReductionRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
-    fn register_folds<V: crate::FoldRegistry>(_registry: &mut V) {}
+    fn register_folds<V: crate::fold::FoldRegistry>(_registry: &mut V) {}
     #[doc(hidden)]
     type Declared: listed::sealed::Entries;
     #[doc(hidden)]

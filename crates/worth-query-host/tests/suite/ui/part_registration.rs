@@ -2,16 +2,16 @@ mod parts;
 use parts::{Body, Model};
 use worth_query_decl::{
     worth_part, Footprint, RuleDecl, Watch, WorthBoundChangeRule, WorthProducer, WorthRule,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::PartBuilder;
 
 #[derive(WorthProducer)]
-#[worth(producer = "shop.cost", subject = Body, output = i64)]
+#[worth(name = "shop.cost", subject = Body, output = i64)]
 pub struct Cost;
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.order")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.order")]
 pub struct Order {
     pub number: u64,
 }

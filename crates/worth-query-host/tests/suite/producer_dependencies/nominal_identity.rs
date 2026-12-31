@@ -9,30 +9,30 @@
 use super::super::fixture::{config, principal, EDITOR};
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Emits, EntityRef, IndexDecl, IndexKind, IndexProbe,
-    NoRefusal, RebacPolicy, Value, WorthAction, WorthEntity, WorthIndex, WorthManagedIndex,
-    WorthProducer, WorthRow, WorthSchema,
+    lowering::Emits, lowering::IndexDecl, lowering::IndexKind, worth_program, BranchAuthorization,
+    EntityRef, IndexProbe, NoRefusal, RebacPolicy, Value, WorthAction, WorthEntity, WorthIndex,
+    WorthManagedIndex, WorthProducer, WorthRow,
 };
 use worth_query_host::{
     Acted, Error, Home, ProducerDefect, ProducerReads, RamDisk, RamMedia, Run, SnapshotRead,
     Unproduced,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.drawer")]
+#[derive(WorthEntity)]
+#[worth(name = "desk.drawer")]
 pub struct Drawer {
     pub label: i64,
 }
 
 /// `desk.drawer` with its label declared unique.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.drawer", unique(label))]
+#[derive(WorthEntity)]
+#[worth(name = "desk.drawer", unique(label))]
 pub struct TwinDrawer {
     pub label: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.card", disclosed_with = Drawer)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.card", disclosed_with = Drawer)]
 pub struct Card {
     pub drawer: EntityRef<Drawer>,
     pub position: u64,
@@ -41,8 +41,8 @@ pub struct Card {
 }
 
 /// `desk.card` with its position declared unique.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.card", disclosed_with = Drawer, unique(position))]
+#[derive(WorthEntity)]
+#[worth(name = "desk.card", disclosed_with = Drawer, unique(position))]
 pub struct TwinCard {
     pub drawer: EntityRef<Drawer>,
     pub position: u64,
@@ -50,8 +50,8 @@ pub struct TwinCard {
     pub weight: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "desk.tag", disclosed_with=Drawer, via=drawer, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.tag", disclosed_with=Drawer, via=drawer, local_key=Ordinal)]
 pub struct Tag {
     pub weight: i64,
 
@@ -59,8 +59,8 @@ pub struct Tag {
 }
 
 /// `desk.tag` with its weight declared unique.
-#[derive(WorthSchema)]
-#[worth(entity = "desk.tag", unique(weight), disclosed_with=Drawer, via=drawer, local_key=Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.tag", unique(weight), disclosed_with=Drawer, via=drawer, local_key=Ordinal)]
 pub struct TwinTag {
     pub weight: i64,
 
@@ -68,7 +68,7 @@ pub struct TwinTag {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "desk.by_weight", on = Card, ordered(weight))]
+#[worth(name = "desk.by_weight", on = Card, ordered(weight))]
 pub struct ByWeight;
 
 /// `desk.by_weight` declared over the twin card.
@@ -92,15 +92,15 @@ impl WorthIndex for ProxyByWeight {
 }
 
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="desk.weight_sum.group",groups(Card by (Card::BUCKET)))]
+#[worth(name="desk.weight_sum.group",groups(Card by (Card::BUCKET)))]
 pub struct Buckets;
 
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="desk.weight_sum", group=Buckets,leaf(Card::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="desk.weight_sum", group=Buckets,leaf(Card::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct WeightSum;
 
-#[derive(WorthSchema)]
-#[worth(entity="desk.card",disclosed_with=TwinDrawer)]
+#[derive(WorthEntity)]
+#[worth(name="desk.card",disclosed_with=TwinDrawer)]
 pub struct ForeignCard {
     pub drawer: EntityRef<TwinDrawer>,
     pub position: u64,
@@ -108,10 +108,10 @@ pub struct ForeignCard {
     pub weight: i64,
 }
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="desk.foreign",groups(ForeignCard by (ForeignCard::BUCKET)))]
+#[worth(name="desk.foreign",groups(ForeignCard by (ForeignCard::BUCKET)))]
 pub struct ForeignBuckets;
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="desk.weight_sum",group=ForeignBuckets,leaf(ForeignCard::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="desk.weight_sum",group=ForeignBuckets,leaf(ForeignCard::WEIGHT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct TwinWeightSum;
 
 #[derive(worth_query_decl::WorthReads)]
@@ -120,17 +120,17 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer = "desk.heaviest", subject = Drawer, output = i64, reads(Drawer::LABEL, Card::WEIGHT), probes(ByWeight))]
+#[worth(includes(Attempt), name = "desk.heaviest", subject = Drawer, output = i64, reads(Drawer::LABEL, Card::WEIGHT), probes(ByWeight))]
 pub struct Heaviest;
 
 #[derive(WorthProducer)]
-#[worth(producer = "desk.tags", subject = Drawer, output = u64, emits(Tag), reads(Drawer::LABEL))]
+#[worth(name = "desk.tags", subject = Drawer, output = u64, emits(Tag), reads(Drawer::LABEL))]
 pub struct Tags;
 
 impl Emits<TwinTag> for Tags {}
 
 #[derive(WorthAction)]
-#[worth(action = "desk.edit", writes(Drawer, Card))]
+#[worth(name = "desk.edit", writes(Drawer, Card))]
 pub struct Edit {}
 
 worth_program! {

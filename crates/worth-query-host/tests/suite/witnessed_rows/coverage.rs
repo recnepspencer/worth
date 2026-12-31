@@ -1,6 +1,7 @@
 //! A join over settled pairs, keyed by both of their ends. Its pages tell of
 //! the pairs that could have met and of no others, and of what each of those
 //! was itself waiting for.
+use worth_query_decl::lowering::WitnessedProducer;
 mod receipts;
 
 use worth_query_decl::*;
@@ -18,8 +19,8 @@ use super::{DENIED, OWNERS};
 use crate::suite::fixture::{config, entrant, grant, OWNER};
 
 /// Someone who may inspect what is placed under one root.
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.inspector")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.inspector")]
 pub struct Inspector {
     #[worth(weak_ref = "inspected assembly")]
     pub root: EntityRef<Root>,
@@ -28,8 +29,8 @@ pub struct Inspector {
 }
 
 /// A sign-off by one inspector in one review.
-#[derive(WorthSchema)]
-#[worth(entity = "assembly.approval")]
+#[derive(WorthEntity)]
+#[worth(name = "assembly.approval")]
 pub struct Approval {
     #[worth(weak_ref = "approved in")]
     pub review: EntityRef<Review>,
@@ -38,28 +39,28 @@ pub struct Approval {
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.inspectors", on = Inspector, ordered(root))]
+#[worth(name = "assembly.inspectors", on = Inspector, ordered(root))]
 pub struct Inspectors;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.reviewed_in", on = Reviewed, ordered(review))]
+#[worth(name = "assembly.reviewed_in", on = Reviewed, ordered(review))]
 pub struct ReviewedIn;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.approved_in", on = Approval, ordered(review))]
+#[worth(name = "assembly.approved_in", on = Approval, ordered(review))]
 pub struct ApprovedIn;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.assigned", on = Assigned, ordered(review, inspector))]
+#[worth(name = "assembly.assigned", on = Assigned, ordered(review, inspector))]
 pub struct Assignments;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "assembly.approvals", on = Approval, ordered(review, inspector))]
+#[worth(name = "assembly.approvals", on = Approval, ordered(review, inspector))]
 pub struct Approvals;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.approved",
+    name = "assembly.approved",
     key(reviewed, approval),
     witnessed_by(reviewed, approval)
 )]
@@ -71,14 +72,14 @@ pub struct Approved {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.approve_paths", left = ReviewedIn, right = ApprovedIn, row = Approved,
+    name = "assembly.approve_paths", left = ReviewedIn, right = ApprovedIn, row = Approved,
     reads(Reviewed::POSE)
 )]
 pub struct ApprovePaths;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.assignment",
+    name = "assembly.assignment",
     key(inspector, review),
     witnessed_by(inspector, review)
 )]
@@ -89,7 +90,7 @@ pub struct Assigned {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "assembly.unassigned")]
+#[worth(name = "assembly.unassigned")]
 pub enum Unassigned {
     #[worth(say = "no grade")]
     NoGrade,
@@ -97,14 +98,14 @@ pub enum Unassigned {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.assign", refusal = Unassigned, left = Inspectors, right = Reviews, row = Assigned,
+    name = "assembly.assign", refusal = Unassigned, left = Inspectors, right = Reviews, row = Assigned,
     reads(Inspector::GRADE)
 )]
 pub struct Assign;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "assembly.countersigned",
+    name = "assembly.countersigned",
     key(assigned, approval),
     witnessed_by(assigned, approval)
 )]
@@ -116,14 +117,14 @@ pub struct Countersigned {
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "assembly.countersign", left = Assignments, right = Approvals, row = Countersigned,
+    name = "assembly.countersign", left = Assignments, right = Approvals, row = Countersigned,
     reads(Assigned::GRADE)
 )]
 pub struct Countersign;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "assembly.approve",
+    name = "assembly.approve",
     writes(Container, Root, Step, Inner, Review, Inspector, Approval)
 )]
 pub struct Approve {}

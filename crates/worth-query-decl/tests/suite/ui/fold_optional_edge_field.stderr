@@ -1,7 +1,7 @@
 error[E0080]: evaluation panicked: a fold input must be non-optional
   --> tests/suite/ui/fold_optional_edge_field.rs:18:88
    |
-18 | #[worth(fold = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY, Line::SCRAP), summary = ExactSum<u8>)]
+18 | #[worth(name = "stock.kit_mass", along = Line, node(Item::GRAMS), edge(Line::QUANTITY, Line::SCRAP), summary = ExactSum<u8>)]
    |                                                                                        ^^^^^^^^^^^ evaluation of `<Mass as worth_query_decl::WorthFold>::FOLD` failed inside this call
    |
 note: inside `FieldRef::<Line, Option<i64>, 1>::fold_input`

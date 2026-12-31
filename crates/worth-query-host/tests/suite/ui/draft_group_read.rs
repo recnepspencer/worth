@@ -1,23 +1,23 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthManagedIndex,
 };
 use worth_query_host::{Draft, Error};
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.account")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.account")]
 pub struct Account {
     pub credit_limit: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.customer")]
 pub struct Customer {
     pub number: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.allocation", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.allocation", disclosed_with = Account)]
 pub struct Allocation {
     pub account: EntityRef<Account>,
     pub pocket: i64,
@@ -25,22 +25,22 @@ pub struct Allocation {
 }
 
 #[derive(worth_query_decl::WorthGroup)]
-#[worth(group="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
+#[worth(name="bank.by_pocket.group",groups(Allocation by (Allocation::POCKET)))]
 pub struct Pockets;
 
 #[derive(worth_query_decl::WorthReduction)]
-#[worth(reduction="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
+#[worth(name="bank.by_pocket", group=Pockets,leaf(Allocation::AMOUNT),summary=worth_query_decl::ExactSum<i64>)]
 pub struct ByPocket;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "bank.credit", on = Account, ordered(credit_limit))]
+#[worth(name = "bank.credit", on = Account, ordered(credit_limit))]
 pub struct ByCreditLimit;
 
 pub struct Inspect;
 impl WorthAction for Inspect {
     type Basis = worth_query_decl::Latest;
-    const ACTION: worth_query_decl::ActionDecl =
-        worth_query_decl::ActionDecl::new("bank.inspect", 1);
+    const ACTION: worth_query_decl::lowering::ActionDecl =
+        worth_query_decl::lowering::ActionDecl::new("bank.inspect", 1);
 }
 
 worth_program! {

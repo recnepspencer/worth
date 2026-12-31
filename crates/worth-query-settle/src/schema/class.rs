@@ -76,7 +76,9 @@ pub(super) fn lower_classes(
 /// A label and ordinary text share the same physical cell. Reopening must
 /// still distinguish their bounds, inherited profiles and reader authority.
 /// Frame in declaration-name order so module registration order is immaterial.
-pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<[u8; 32]> {
+pub(super) fn profile_binding(
+    parts: &worth_query_decl::lowering::ProgramParts,
+) -> Option<[u8; 32]> {
     use worth_id::{usize_to_u64, Derivation, Domain};
 
     let entities = parts
@@ -155,7 +157,7 @@ pub(super) fn profile_binding(parts: &worth_query_decl::ProgramParts) -> Option<
     }
     let folds: BTreeMap<_, _> = parts.folds.iter().map(|f| (f.name(), f)).collect();
     for (name, fold) in folds {
-        use worth_query_decl::FoldMode;
+        use worth_query_decl::lowering::FoldMode;
         let (mode, reason) = match fold.mode() {
             FoldMode::Default => (0, ""),
             FoldMode::WithheldTargets { reason } => (1, reason),

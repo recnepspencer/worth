@@ -1,4 +1,4 @@
-//! A row as one reader observes it: the typed view `#[derive(WorthSchema)]`
+//! A row as one reader observes it: the typed view `#[derive(WorthEntity)]`
 //! generates for every entity. An open field shows as its value, a
 //! sensitive or capability-gated field as [`Disclosed<T>`], and a secret as
 //! [`Sealed<T>`], so the type says what a reader may be refused.

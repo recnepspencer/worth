@@ -1,4 +1,32 @@
-use super::{BTreeMap, Catalog, Error, FieldPolicy, IndexKind, ProducerDecl};
+use super::*;
+
+/// A query compares, filters or orders only by fields its entity's row
+/// holds.
+pub(super) fn check_query_reads(
+    catalog: &Catalog<'_>,
+    query: &QueryDecl,
+    filter: Option<&RowFilter>,
+) -> Result<(), Error> {
+    let fields = catalog.entity(query.name(), query.from())?.field_decls();
+    let read = (query.param_decls().iter().map(|p| p.field().index()))
+        .chain(query.order_decls().iter().map(|o| o.field().index()))
+        .chain(
+            filter
+                .map(RowFilter::reads)
+                .unwrap_or_default()
+                .iter()
+                .copied(),
+        );
+    for index in read {
+        if fields.get(index).is_some_and(kept_aside) {
+            return Err(Error::invalid(
+                query.name(),
+                "a query reads a Counter or secret field, kept in its own aspect; read it per row instead",
+            ));
+        }
+    }
+    Ok(())
+}
 
 /// The strictest common policy of the branch fields a producer can read.
 pub(super) fn fed(
@@ -6,9 +34,9 @@ pub(super) fn fed(
     producer: &ProducerDecl,
     outputs: &BTreeMap<&str, FieldPolicy>,
 ) -> Result<FieldPolicy, Error> {
-    use crate::{FieldId, Read};
+    use crate::{row::FieldId, Read};
     let invalid = || Error::invalid(producer.name(), "undeclared or mismatched producer input");
-    let relation_policy = |relation: &crate::RelationDecl| {
+    let relation_policy = |relation: &crate::decl::RelationDecl| {
         if !catalog.parts.relations.contains(relation) {
             return Err(invalid());
         }

@@ -18,7 +18,7 @@ use worth_query_host::{Acted, Error, Home, ProducerDefect, RamDisk, RamMedia, Ru
 type Missing = Unlisted<Claims>;
 
 #[derive(WorthProducer)]
-#[worth(producer="tasks.audit",subject=Task,output=u64,includes(Missing,Position),reads(Task::BOARD))]
+#[worth(name="tasks.audit",subject=Task,output=u64,includes(Missing,Position),reads(Task::BOARD))]
 pub struct Audit;
 
 worth_program! {

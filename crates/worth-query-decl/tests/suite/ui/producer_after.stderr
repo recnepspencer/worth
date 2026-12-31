@@ -1,5 +1,5 @@
-error: remove `after`. Declare subject = Entity for commit settlement and name dependencies in the read manifest
-  --> tests/suite/ui/producer_after.rs:11:57
+error: unknown key `after`; this derive accepts: name, version, subject, output, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence
+  --> tests/suite/ui/producer_after.rs:11:53
    |
-11 | #[worth(producer = "ledger.balance", subject = Account, after(Balance))]
-   |                                                         ^^^^^
+11 | #[worth(name = "ledger.balance", subject = Account, after(Balance), output = u64)]
+   |                                                     ^^^^^

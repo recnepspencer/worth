@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, ProducerRefusal, RebacPolicy, WorthAction,
-    WorthProducer, WorthQuery, WorthSchema,
+    WorthEntity, WorthProducer, WorthQuery,
 };
 use worth_query_host::{
     Acted, AttemptStats, Attempts, BranchId, CancellationSource, ChargedBytes, CursorKey,
@@ -18,8 +18,8 @@ use worth_query_host::{
 
 use super::fixture::{budget, clock, config, principal, OWNER, VIEWER};
 
-#[derive(WorthSchema)]
-#[worth(entity = "depot.bay")]
+#[derive(WorthEntity)]
+#[worth(name = "depot.bay")]
 pub struct Bay {
     pub pallets: u64,
     #[worth(sensitive)]
@@ -27,7 +27,7 @@ pub struct Bay {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "depot.unloadable")]
+#[worth(name = "depot.unloadable")]
 pub enum Unloadable {
     #[worth(say = "nobody loads thirteen")]
     Thirteen,
@@ -35,20 +35,20 @@ pub enum Unloadable {
 
 /// Whether a bay is over half full: seldom changes when its pallets do.
 #[derive(WorthProducer)]
-#[worth(producer = "depot.busy", subject = Bay, output = bool, refusal = Unloadable, reads(Bay::PALLETS))]
+#[worth(name = "depot.busy", subject = Bay, output = bool, refusal = Unloadable, reads(Bay::PALLETS))]
 pub struct Busy;
 
 /// Reads a field that only an editor may see.
 #[derive(WorthProducer)]
-#[worth(producer = "depot.insured", subject = Bay, output = u64, reads(Bay::VALUE))]
+#[worth(name = "depot.insured", subject = Bay, output = u64, reads(Bay::VALUE))]
 pub struct Insured;
 
 #[derive(WorthQuery)]
-#[worth(query = "depot.bays", from = Bay, public, order_by(pallets))]
+#[worth(name = "depot.bays", from = Bay, public, order_by(pallets))]
 pub struct Bays;
 
 #[derive(WorthAction)]
-#[worth(action = "depot.move", writes(Bay))]
+#[worth(name = "depot.move", writes(Bay))]
 pub struct Move {}
 
 worth_program! {

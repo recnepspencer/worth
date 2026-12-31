@@ -2,44 +2,44 @@ use super::*;
 use worth_query_decl::WorthProducer;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]
-#[worth(namespace = "bank.state")]
+#[worth(name = "bank.state")]
 #[repr(u8)]
 pub enum State {
     Open = 1,
     Closed = 2,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.statement", frozen_when(STATE = State::Closed))]
+#[derive(WorthEntity)]
+#[worth(name = "bank.statement", frozen_when(STATE = State::Closed))]
 pub struct Statement {
     pub state: State,
     pub units: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.line", disclosed_with = Statement)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.line", disclosed_with = Statement)]
 pub struct Line {
     pub statement: EntityRef<Statement>,
     pub amount: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "bank.rate")]
+#[derive(WorthEntity)]
+#[worth(name = "bank.rate")]
 pub struct Rate {
     #[worth(public_projection)]
     pub price: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "bank.quote", from = Statement, to = Rate, max_out = 1)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "bank.quote", from = Statement, to = Rate, max_out = 1)]
 pub struct Quote;
 
 #[derive(WorthProducer)]
-#[worth(producer = "bank.convert", subject = Statement, output = i64, linked(Quote, Rate::PRICE), reads(Statement::UNITS))]
+#[worth(name = "bank.convert", subject = Statement, output = i64, linked(Quote, Rate::PRICE), reads(Statement::UNITS))]
 pub struct Converted;
 
 #[derive(WorthAction)]
-#[worth(action = "bank.post", writes(Statement, Line, Rate, Quote))]
+#[worth(name = "bank.post", writes(Statement, Line, Rate, Quote))]
 pub struct Post {}
 
 worth_program! {

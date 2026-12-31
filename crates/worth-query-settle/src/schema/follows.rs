@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{FieldDecl, FollowDecl, StoredRow};
+use worth_query_decl::{lowering::FieldDecl, lowering::FollowDecl, lowering::StoredRow};
 use worth_relational::{FollowHop, InvariantFollow, ScopedRow};
 
 use super::{EntityLayout, FieldSlot};

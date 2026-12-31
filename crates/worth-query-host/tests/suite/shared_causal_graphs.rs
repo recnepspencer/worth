@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthProducer, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity,
+    WorthProducer,
 };
 use worth_query_host::{
     Acted, CausalBudget, GrantTarget, Home, PinnedSnapshot, RamDisk, RamMedia, Run, Session,
@@ -17,8 +17,8 @@ use worth_query_host::{
 use super::fixture::{config, grant, principal, OWNER, SCOPE, VIEWER};
 
 /// A plate whose folded width is open and whose price is sensitive.
-#[derive(WorthSchema)]
-#[worth(entity = "press.plate")]
+#[derive(WorthEntity)]
+#[worth(name = "press.plate")]
 pub struct Plate {
     pub width: i64,
     #[worth(derived = "width + 2")]
@@ -29,18 +29,18 @@ pub struct Plate {
 
 /// Disclosed through its plate, so relation edges decide what is read and
 /// every read of a pin collects its own evidence.
-#[derive(WorthSchema)]
-#[worth(entity = "press.hole", disclosed_with = Plate)]
+#[derive(WorthEntity)]
+#[worth(name = "press.hole", disclosed_with = Plate)]
 pub struct Hole {
     pub plate: EntityRef<Plate>,
 }
 
 #[derive(WorthProducer)]
-#[worth(producer = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
+#[worth(name = "press.weigh", subject = Plate, output = u64, reads(Plate::WIDTH))]
 pub struct Weigh;
 
 #[derive(WorthAction)]
-#[worth(action = "press.edit", writes(Plate, Hole))]
+#[worth(name = "press.edit", writes(Plate, Hole))]
 pub struct Edit {}
 
 worth_program! {
@@ -58,7 +58,10 @@ const BUDGET: CausalBudget = CausalBudget {
     max_nodes: 8,
 };
 
-type Cells = Vec<(worth_query_decl::EntityId, worth_query_decl::FieldId)>;
+type Cells = Vec<(
+    worth_query_decl::EntityId,
+    worth_query_decl::lowering::FieldId,
+)>;
 
 struct World {
     home: Home<Press>,

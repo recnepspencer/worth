@@ -10,7 +10,7 @@ pub(crate) use pack::{content, encode_pack, Pack};
 /// The canonical directory on an answer. Pack ordering and ticket ids
 /// never enter its commitment.
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "worth.jobs.family_manifest")]
+#[worth(name = "worth.jobs.family_manifest")]
 pub struct FamilyManifest {
     entries: Vec<PartIdentity>,
     digest: [u8; 32],

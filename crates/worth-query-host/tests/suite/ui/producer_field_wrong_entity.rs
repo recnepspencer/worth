@@ -1,14 +1,14 @@
-use worth_query_decl::{EntityRef, WorthSchema};
+use worth_query_decl::{EntityRef, WorthEntity};
 use worth_query_host::{ProducerReads, ProducerStop};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.panel")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.panel")]
 pub struct Panel {
     pub width: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.rate_card")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.rate_card")]
 pub struct RateCard {
     pub rate: i64,
 }

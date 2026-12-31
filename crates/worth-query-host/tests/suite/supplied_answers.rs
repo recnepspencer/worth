@@ -6,16 +6,16 @@ use std::cell::Cell;
 use super::fixture::{clock, config_at, grant, principal, OWNER, SCOPE, VIEWER};
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, EvidenceRef, IndexProbe,
-    ProducerRefusal, RebacPolicy, SpatialBox, Timestamp, WorthAction, WorthMultikeyIndex,
-    WorthProducer, WorthQuery, WorthSchema,
+    ProducerRefusal, RebacPolicy, SpatialBox, Timestamp, WorthAction, WorthEntity,
+    WorthMultikeyIndex, WorthQuery,
 };
 use worth_query_host::{
     Acted, AnswerRejection, ChargedBytes, Confined, Draft, Error, GrantTarget, Home, HomeBuilder,
     RamDisk, RamMedia, Run, Session, Standing, UploadedParts, Work,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.part")]
+#[derive(WorthEntity)]
+#[worth(name = "floor.part")]
 pub struct Part {
     #[worth(sensitive)]
     size: u64,
@@ -26,42 +26,42 @@ pub struct Part {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.areas", on = Part, spatial(area))]
+#[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthQuery)]
-#[worth(query = "floor.parts", from = Part, public, order_by(note), select(note))]
+#[worth(name = "floor.parts", from = Part, public, order_by(note), select(note))]
 pub struct Parts;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "floor.finding_refusal")]
+#[worth(name = "floor.finding_refusal")]
 pub enum Refused {
     #[worth(say = "{measured} is over the size {asked} that was asked about")]
     TooLarge { measured: u64, asked: u64 },
 }
 
 /// What an inspector is told: the part's nominal size.
-#[derive(WorthProducer)]
-#[worth(producer = "floor.size", evaluation = fresh, question = EntityRef<Part>, output = u64, reads(Part::SIZE), memo(Part::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "floor.size", question = EntityRef<Part>, output = u64, reads(Part::SIZE), memo(Part::SIZE))]
 pub struct Size;
 
-#[derive(WorthProducer)]
-#[worth(producer = "floor.inspect", uses(Size), question = EntityRef<Part>, evaluation = fresh, output = u64, refusal = Refused,
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "floor.inspect", uses(Size), question = EntityRef<Part>, output = u64, refusal = Refused,
         reads(Part::SIZE), memo(Part::SIZE))]
 pub struct Inspect;
 
 /// How many parts stand near the origin.
-#[derive(WorthProducer)]
-#[worth(producer = "floor.crowd", question = EntityRef<Part>, evaluation = fresh, output = u64, reads(Part::AREA), probes(Areas), memo(Part::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "floor.crowd", question = EntityRef<Part>, output = u64, reads(Part::AREA), probes(Areas), memo(Part::AREA))]
 pub struct Crowd;
 
 /// How many parts the inspector can see across the entire floor.
-#[derive(WorthProducer)]
-#[worth(producer = "floor.inventory", question = EntityRef<Part>, evaluation = fresh, output = u64, reads(Part::NOTE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "floor.inventory", question = EntityRef<Part>, output = u64, reads(Part::NOTE))]
 pub struct Inventory;
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.inspection", answers = Inspect)]
+#[derive(WorthEntity)]
+#[worth(name = "floor.inspection", answers = Inspect)]
 pub struct Inspection {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -70,8 +70,8 @@ pub struct Inspection {
     pub measured: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.clearance", answers = Crowd)]
+#[derive(WorthEntity)]
+#[worth(name = "floor.clearance", answers = Crowd)]
 pub struct Clearance {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -80,8 +80,8 @@ pub struct Clearance {
     pub clear: Option<u64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "floor.fixing", answers = Inventory)]
+#[derive(WorthEntity)]
+#[worth(name = "floor.fixing", answers = Inventory)]
 pub struct Fixing {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -91,8 +91,8 @@ pub struct Fixing {
 }
 
 /// Computed by its question, so nobody supplies it.
-#[derive(WorthSchema)]
-#[worth(entity = "floor.nominal", answers = Inspect)]
+#[derive(WorthEntity)]
+#[worth(name = "floor.nominal", answers = Inspect)]
 pub struct Nominal {
     pub part: EntityRef<Part>,
     #[worth(evidence)]
@@ -103,7 +103,7 @@ pub struct Nominal {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "floor.work",
+    name = "floor.work",
     writes(Part, Inspection, Clearance, Fixing, Nominal)
 )]
 pub struct Shift {}
@@ -111,7 +111,7 @@ pub struct Shift {}
 worth_program! {
     pub struct Floor;
     name: "floor", entities: [Part, Inspection, Clearance, Fixing, Nominal],
-    queries: [Parts], indexes: [Areas], actions: [Shift], producers: [Size, Inspect, Crowd, Inventory],
+    queries: [Parts], indexes: [Areas], actions: [Shift], recipes: [Size, Inspect, Crowd, Inventory],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

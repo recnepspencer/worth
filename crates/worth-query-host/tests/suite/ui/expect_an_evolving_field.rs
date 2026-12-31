@@ -1,26 +1,26 @@
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{Draft, Error};
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "expect.reading", version = 2)]
+#[worth(name = "expect.reading", version = 2)]
 pub struct Reading {
     pub celsius: i32,
     #[worth(since = 2)]
     pub humidity: u8,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "expect.row")]
+#[derive(WorthEntity)]
+#[worth(name = "expect.row")]
 pub struct Row {
     pub rank: i64,
     pub reading: Option<Reading>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "expect.change", writes(Row::RANK))]
+#[worth(name = "expect.change", writes(Row::RANK))]
 pub struct Change {}
 
 worth_program! {

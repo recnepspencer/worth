@@ -9,8 +9,8 @@ use syn::{DeriveInput, Error, Ident, Path, Result};
 use crate::attr::{Attrs, Entry};
 use crate::fields::{constant, named_fields};
 
-const MANAGED: &str = "index, on, ordered(..), interval(start, end)";
-const MULTIKEY: &str = "index, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract";
+const MANAGED: &str = "name, on, ordered(..), interval(start, end)";
+const MULTIKEY: &str = "name, on, spatial(field), spatial(partition; field), bm25(..), each(field), postings(field), extract";
 
 pub(crate) fn managed(input: DeriveInput) -> Result<TokenStream> {
     derive(input, false)
@@ -28,7 +28,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
             "an index is a unit struct; its keys come from the indexed entity",
         ));
     }
-    let name = attrs.name("index", "acme.accounts_by_owner")?;
+    let name = attrs.name("acme.accounts_by_owner")?;
     let on = match attrs.take("on")? {
         Some(entry) => entry.path()?.clone(),
         None => {
@@ -58,7 +58,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         Some(entry) => {
             let extractor = entry.path()?;
             Some((
-                quote!(::worth_query_decl::ExtractorDecl::of::<#extractor>()),
+                quote!(::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>()),
                 entry.span(),
             ))
         }
@@ -71,7 +71,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         if key == "spatial" {
             let ident = &input.ident;
             // Force the field checks even when no program consumes this index.
-            companion = quote!(const _: ::worth_query_decl::IndexDecl = <#ident as ::worth_query_decl::WorthIndex>::INDEX;);
+            companion = quote!(const _: ::worth_query_decl::lowering::IndexDecl = <#ident as ::worth_query_decl::WorthIndex>::INDEX;);
             kinds.push((spatial(&on, &entry)?, entry.span(), key));
             continue;
         }
@@ -83,7 +83,7 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
                     Some((extractor, _)) => quote!(::core::option::Option::Some(#extractor)),
                     None => quote!(::core::option::Option::None),
                 };
-                quote!(Bm25 { fields: &[#(#keys),*], extractor: #extractor, rank: ::worth_query_decl::RankOrder::Relevance })
+                quote!(Bm25 { fields: &[#(#keys),*], extractor: #extractor, rank: ::worth_query_decl::lowering::RankOrder::Relevance })
             }
             ("postings", [field]) => {
                 let Some((extractor, _)) = &extract else {
@@ -151,10 +151,10 @@ fn derive(input: DeriveInput, multikey: bool) -> Result<TokenStream> {
         #companion
         impl ::worth_query_decl::WorthIndex for #ident {
             type On = #on;
-            const INDEX: ::worth_query_decl::IndexDecl = ::worth_query_decl::IndexDecl::new(
+            const INDEX: ::worth_query_decl::lowering::IndexDecl = ::worth_query_decl::lowering::IndexDecl::new(
                 #name,
                 <#on as ::worth_query_decl::WorthRow>::ROW_NAME,
-                ::worth_query_decl::IndexKind::#kind,
+                ::worth_query_decl::lowering::IndexKind::#kind,
             );
         }
     })

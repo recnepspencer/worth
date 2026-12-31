@@ -6,7 +6,7 @@
 use super::*;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use worth_query_decl::{NamingSchemeDecl, SplitsWith};
+use worth_query_decl::{lowering::NamingSchemeDecl, lowering::SplitsWith};
 use worth_query_host::ProducerReads;
 use worth_query_host::SnapshotRead;
 
@@ -42,7 +42,10 @@ struct Probe {
 pub struct NameClaims;
 
 impl Probe {
-    fn ask<C: worth_query_decl::ReadsNames<ParcelNames> + worth_query_decl::ReadsNames<Forged>>(
+    fn ask<
+        C: worth_query_decl::lowering::ReadsNames<ParcelNames>
+            + worth_query_decl::lowering::ReadsNames<Forged>,
+    >(
         &self,
         r: &mut ProducerReads<'_, C>,
         by: &'static str,
@@ -76,7 +79,7 @@ impl Probe {
 // The reader depends on the final parcel names. A writer cannot read its
 // own current population to decide which rows to emit.
 #[derive(WorthProducer)]
-#[worth(producer = "storage.inspector", subject = Shelf, output = u64, reads(Shelf::{NUMBER, PARCELS}, Parcel::SHELF), names(ParcelNames, Forged))]
+#[worth(name = "storage.inspector", subject = Shelf, output = u64, reads(Shelf::{NUMBER, PARCELS}, Parcel::SHELF), names(ParcelNames, Forged))]
 pub struct Inspector;
 
 worth_program! {

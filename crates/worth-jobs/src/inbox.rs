@@ -23,7 +23,7 @@ const REPLY_BYTES: usize = 40;
 /// One delivery, as the inbox keeps it. List it among the program's
 /// records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_inbox", key(inbox), access = "owned")]
+#[worth(name = "worth.jobs.webhook_inbox", key(inbox), access = "owned")]
 pub struct WebhookInbox {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,
@@ -61,7 +61,7 @@ pub struct Correlation {
 /// The highest sequence admitted for one external subject of one
 /// provider. List it among the program's records.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.external_cursor", key(cursor), access = "owned")]
+#[worth(name = "worth.jobs.external_cursor", key(cursor), access = "owned")]
 pub struct ExternalCursor {
     cursor: InlineBytes<32>,
     last_seq: u64,
@@ -73,7 +73,7 @@ pub struct ExternalCursor {
 /// among the program's records, and among the writes of every provider's
 /// admit action.
 #[derive(Clone, Debug, Eq, PartialEq, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_reply", key(event), access = "owned")]
+#[worth(name = "worth.jobs.webhook_reply", key(event), access = "owned")]
 pub struct WebhookReply {
     event: InlineBytes<32>,
     inbox: InlineBytes<32>,
@@ -85,7 +85,7 @@ pub struct WebhookReply {
 /// the inbox, its cursors and replies.
 #[derive(WorthAction)]
 #[worth(
-    action = "worth.jobs.webhook_append",
+    name = "worth.jobs.webhook_append",
     writes(WebhookInbox, ExternalCursor, WebhookReply),
     effect = external
 )]

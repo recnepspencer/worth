@@ -1,10 +1,10 @@
 error[E0308]: mismatched types
-  --> tests/suite/ui/leaf_field_of_another_row.rs:15:53
+  --> tests/suite/ui/leaf_field_of_another_row.rs:15:48
    |
 14 | #[derive(WorthReduction)]
    |          -------------- expected because of the type of the constant
-15 | #[worth(reduction="bank.foreign",group=Pockets,leaf(Transfer::AMOUNT),summary=ExactSum<i64>)]
-   |                                                     ^^^^^^^^^^^^^^^^ expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Transfer, i64, 2>`
+15 | #[worth(name="bank.foreign",group=Pockets,leaf(Transfer::AMOUNT),summary=ExactSum<i64>)]
+   |                                                ^^^^^^^^^^^^^^^^ expected `FieldRef<Allocation, i64, 2>`, found `FieldRef<Transfer, i64, 2>`
    |
    = note: expected struct `FieldRef<Allocation, i64, 2>`
               found struct `FieldRef<Transfer, i64, 2>`

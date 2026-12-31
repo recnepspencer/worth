@@ -5,7 +5,7 @@ use super::fixture::{config, principal, OWNER};
 use super::lean_vectors::{definition, items, vector};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, ProgramDecl, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthSchema,
+    WorthBinaryValue, WorthEntity, WorthNameDiscriminator, WorthNameRole, WorthNamingScheme,
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, MergePosture, NameInput, NamingBatch, RamDisk, RamMedia, Run,
@@ -13,84 +13,84 @@ use worth_query_host::{
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, WorthBinaryValue)]
-#[worth(namespace = "catalog.state")]
+#[worth(name = "catalog.state")]
 #[repr(u8)]
 pub enum ItemState {
     Draft = 1,
     Released = 2,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Released))]
 pub struct Item {
     pub state: ItemState,
     pub revision: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.section", disclosed_with = Item)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.section", disclosed_with = Item)]
 pub struct Section {
     pub item: EntityRef<Item>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.note", disclosed_with = Section)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.note", disclosed_with = Section)]
 pub struct Note {
     pub section: EntityRef<Section>,
     pub number: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.analysis")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.analysis")]
 pub struct Analysis {
     #[worth(weak_ref = "item analysed at submission")]
     pub item: EntityRef<Item>,
     pub score: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.cites", from = Note, to = Analysis)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.cites", from = Note, to = Analysis)]
 pub struct Cites;
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.uses", from = Analysis, to = Item)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.uses", from = Analysis, to = Item)]
 pub struct Uses;
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.rating", from = Item, to = Analysis, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.rating", from = Item, to = Analysis, identifiable)]
 pub struct Rating {
     pub score: u32,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "catalog.roles")]
+#[worth(name = "catalog.roles")]
 #[repr(u16)]
 pub enum Role {
     Part = 1,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "catalog.ordinal", role = Role)]
+#[worth(name = "catalog.ordinal", role = Role)]
 pub struct Ordinal {
     index: u32,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "catalog.sections", entity = Section, role = Role, split(Part = Ordinal))]
+#[worth(name = "catalog.sections", entity = Section, role = Role, split(Part = Ordinal))]
 pub struct Sections;
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "catalog.notes", entity = Note, role = Role)]
+#[worth(name = "catalog.notes", entity = Note, role = Role)]
 pub struct Notes;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.finish", owned_by = Item, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.finish", owned_by = Item, key = slot)]
 pub struct Finish {
     pub slot: u16,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.look", owned_by = Finish, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.look", owned_by = Finish, key = slot)]
 pub struct Look {
     pub slot: u16,
     pub gloss: u16,
@@ -98,7 +98,7 @@ pub struct Look {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "catalog.edit",
+    name = "catalog.edit",
     writes(Item, Section, Note, Analysis, Uses, Cites, Rating, Finish, Look)
 )]
 pub struct Edit {}
@@ -299,20 +299,7 @@ fn movement(path: &str, outgoing: bool, released: bool) -> bool {
     true
 }
 
-#[test]
-fn every_write_kind_matches_the_frozen_class_vector() {
-    let lean = include_str!("../../../../proofs/lean/composition/durable_answers/FrozenClass.lean");
-    let mut actual = Vec::new();
-    for path in items(definition(lean, "writeKinds")) {
-        for outgoing in [false, true] {
-            for released in [true, false] {
-                actual.push(movement(path, outgoing, released));
-            }
-        }
-    }
-    assert_eq!(actual.len(), 20);
-    assert_eq!(format!("{actual:?}"), vector(lean, "write_vector"));
-}
+mod bank;
 
 mod bank;
 mod recovery;

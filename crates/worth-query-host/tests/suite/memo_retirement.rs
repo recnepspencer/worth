@@ -6,9 +6,9 @@
 use std::sync::{Arc, Mutex};
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef, NoRefusal, Producer,
-    Query, RebacPolicy, Uses, WorthAction, WorthBinaryValue, WorthProducer, WorthProgram,
-    WorthProjection, WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
+    lowering::Uses, worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef,
+    NoRefusal, Producer, Query, RebacPolicy, WorthAction, WorthBinaryValue, WorthEntity,
+    WorthProgram, WorthProjection, WorthQuery, WorthRecipe,
 };
 use worth_query_host::{
     Acted, BranchId, Confined, Demanded, Error, Home, HomeBuilder, HomeConfig, Media, MemoBudget,
@@ -27,18 +27,18 @@ mod open_readers;
 mod overlapping_steps;
 mod stopped_children;
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "press.plate")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "press.plate")]
 pub struct Plate {
     pub size: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "press.cut", writes(Plate))]
+#[worth(name = "press.cut", writes(Plate))]
 pub struct Cut {}
 
 #[derive(WorthQuery)]
-#[worth(query = "press.sized", from = Plate, public, select(size))]
+#[worth(name = "press.sized", from = Plate, public, select(size))]
 pub struct Sized {
     #[worth(on = size, cmp = "in")]
     pub sizes: Vec<i64>,
@@ -48,31 +48,29 @@ pub struct Sized {
 type Sheet = RawBytes;
 
 /// The sheet of a plate, or one of a given size that reads no plate.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.rendering")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "press.rendering")]
 #[repr(u8)]
 pub enum Rendering {
     Of(EntityRef<Plate>) = 1,
     Blank(i64) = 2,
 }
 
-impl WorthQuestion for Rendering {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "press.render", evaluation = fresh, question = Rendering, output = Sheet, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.render", question = Rendering, output = Sheet, reads(Plate::SIZE))]
 pub struct Render;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.render", version = 2, evaluation = fresh, question = Rendering, output = Sheet, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.render", version = 2, question = Rendering, output = Sheet, reads(Plate::SIZE))]
 pub struct RevisedRender;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.weigh", evaluation = fresh, question = EntityRef<Plate>, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.weigh", question = EntityRef<Plate>, output = i64, reads(Plate::SIZE))]
 pub struct Weigh;
 
 /// What a quote adds up.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.quoting")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "press.quoting")]
 #[repr(u8)]
 pub enum Quoting {
     /// The measure of a sheet, and how many plates have a size below this.
@@ -85,20 +83,18 @@ pub enum Quoting {
     Through(RawBytes) = 4,
 }
 
-impl WorthQuestion for Quoting {}
-
 /// Measures the rendered sheet, so its memo depends on the render's.
-#[derive(WorthProducer)]
-#[worth(producer = "press.quote", evaluation = fresh, question = Quoting, output = i64, reads(Plate::SIZE), uses(Quote, Render))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(Quote, Render))]
 pub struct Quote;
 
-#[derive(WorthProducer)]
-#[worth(producer = "press.quote", evaluation = fresh, question = Quoting, output = i64, reads(Plate::SIZE), uses(RevisedQuote, RevisedRender))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.quote", question = Quoting, output = i64, reads(Plate::SIZE), uses(RevisedQuote, RevisedRender))]
 pub struct RevisedQuote;
 
 /// The plates to total.
 #[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.plates")]
+#[worth(name = "press.plates")]
 #[repr(u8)]
 pub enum Plates {
     /// Every one from this size up to that, each read by itself.
@@ -108,40 +104,28 @@ pub enum Plates {
 }
 
 /// The sizes of some plates, added up and shown as the size of another.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.totalling")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "press.totalling")]
 pub struct Totalling {
     shown_on: EntityRef<Plate>,
     of: Plates,
 }
 
-impl WorthQuestion for Totalling {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "press.total", evaluation = fresh, question = Totalling, publishes = Plate::SIZE, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.total", question = Totalling, publishes = Plate::SIZE, output = i64, reads(Plate::SIZE))]
 pub struct Total;
 
 /// A sheet engraved from one plate and shown as the size of another.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "press.engraving")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = shown_on, name = "press.engraving")]
 pub struct Engraving {
     shown_on: EntityRef<Plate>,
     from: EntityRef<Plate>,
     nth: u8,
 }
 
-impl WorthQuestion for Engraving {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.shown_on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "press.engrave", evaluation = fresh, question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "press.engrave", question = Engraving, publishes = Plate::SIZE, output = Sheet, reads(Plate::SIZE))]
 pub struct Engrave;
 
 /// What a quote makes of a rendered sheet.
@@ -166,7 +150,7 @@ macro_rules! press {
             pub struct $program;
             name: "press.floor", version: $version,
             entities: [Plate], actions: [Cut], queries: [Sized],
-            producers: [$render, Weigh, $quote, Total, Engrave],
+            recipes: [$render, $quote, Weigh, Total, Engrave],
             authorization: BranchAuthorization::all_from(RebacPolicy::new()),
         }
 

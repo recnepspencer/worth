@@ -3,8 +3,8 @@
 
 use worth_exec::Work;
 use worth_query_decl::{
-    AllOpen, ClassChild, Declares, Entity, EntityRef, FieldId, ReductionDecl, WorthEntity,
-    WorthProjection, WorthRow,
+    lowering::AllOpen, lowering::ClassChild, lowering::FieldId, lowering::ReductionDecl, Declares,
+    Entity, EntityRef, WorthEntity, WorthProjection, WorthRow,
 };
 use worth_relational::FieldSelection;
 
@@ -39,13 +39,12 @@ pub(super) struct Footprint {
 }
 
 impl Footprint {
-    pub(super) fn of(decl: worth_query_decl::ProducerDecl) -> Self {
-        let inputs = decl.inputs();
+    pub(super) fn of(decl: worth_query_decl::lowering::ProducerDecl) -> Self {
         Self {
             recipe: decl.name(),
-            rows: inputs.rows,
-            outputs: inputs.upstream,
-            reductions: inputs.reductions,
+            rows: decl.read_set(),
+            outputs: decl.upstream(),
+            reductions: decl.reduction_inputs(),
             fields: decl.memo_footprint().map(|ceiling| ceiling.fields()),
         }
     }
@@ -83,7 +82,7 @@ impl<'a, P, W> Confined<'a, P, W> {
         call.ended(answer)
     }
 
-    /// Optional full row, as in [`crate::SnapshotRead::get`].
+    /// Optional full row, as in [`crate::PinnedSnapshot::get`].
     #[inline]
     pub fn get<E: AllOpen>(&self, id: EntityRef<E>) -> Result<Option<E>, Error>
     where
@@ -92,7 +91,7 @@ impl<'a, P, W> Confined<'a, P, W> {
         self.inner.get::<E>(id)
     }
 
-    /// Required full row, as in [`crate::SnapshotRead::row`].
+    /// Required full row, as in [`crate::PinnedSnapshot::row`].
     #[inline]
     pub fn row<E: AllOpen>(&self, id: EntityRef<E>) -> Result<E, Error>
     where
@@ -101,7 +100,7 @@ impl<'a, P, W> Confined<'a, P, W> {
         self.inner.row::<E>(id)
     }
 
-    /// Disclosed view, as in [`crate::SnapshotRead::view`].
+    /// Disclosed view, as in [`crate::PinnedSnapshot::view`].
     #[inline]
     pub fn view<E: WorthEntity>(&self, id: EntityRef<E>) -> Result<E::View, Error>
     where
@@ -188,7 +187,6 @@ impl ConfinedCore<'_> {
     pub(super) fn outside(&self, row: &'static str) -> Error {
         Error::OutsideFootprint {
             reading: self.reads.recipe,
-            reduction: None,
             row,
         }
     }

@@ -18,8 +18,8 @@ use crate::suite::lean_vectors::{definition, numbers};
 const CHILD: i64 = 3;
 
 /// What the innermost child meets on its way to its answer.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "desk.meets")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "desk.meets")]
 #[repr(u8)]
 pub enum Meets {
     /// A charge of six.
@@ -36,35 +36,31 @@ pub enum Meets {
     CancelOutsideScope = 7,
 }
 
-impl WorthQuestion for Meets {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "desk.child", evaluation = fresh, question = Meets, output = i64, reads(Plate::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.child", question = Meets, output = i64, reads(Plate::SIZE))]
 pub struct Child;
 
 /// A demand of the child, asked for by one parent or by its own parent too.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "desk.around")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "desk.around")]
 pub struct Around {
     meets: Meets,
     twice: bool,
 }
 
-impl WorthQuestion for Around {}
-
 /// Answers 0 where the demand below it refuses.
-#[derive(WorthProducer)]
-#[worth(producer = "desk.untyped", evaluation = fresh, question = Around, output = i64, uses(Untyped, Child))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.untyped", question = Around, output = i64, uses(Untyped, Child))]
 pub struct Untyped;
 
 /// The same by a recipe that declares a refusal.
-#[derive(WorthProducer)]
-#[worth(producer = "desk.typed", evaluation = fresh, question = Around, output = i64, refusal = TurnedDown, uses(Typed, Child))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.typed", question = Around, output = i64, refusal = TurnedDown, uses(Typed, Child))]
 pub struct Typed;
 
 /// Three demands whose runs overlap once.
-#[derive(Clone, Copy, WorthBinaryValue)]
-#[worth(namespace = "desk.overlap")]
+#[derive(Clone, Copy, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "desk.overlap")]
 #[repr(u8)]
 pub enum Overlap {
     /// Asks for the next two together.
@@ -77,16 +73,14 @@ pub enum Overlap {
     Charges = 4,
 }
 
-impl WorthQuestion for Overlap {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "desk.overlapping", evaluation = fresh, question = Overlap, output = i64, uses(Overlapping))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "desk.overlapping", question = Overlap, output = i64, uses(Overlapping))]
 pub struct Overlapping;
 
 worth_program! {
     pub struct Desk;
     name: "press.desk", entities: [Plate], actions: [Cut],
-    producers: [Child, Untyped, Typed, Overlapping],
+    recipes: [Child, Untyped, Typed, Overlapping],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

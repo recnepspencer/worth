@@ -6,12 +6,12 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, ChangedKey, RebacPolicy, Scope, ScopeRows, Violation,
-    WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
-    WorthRelation, WorthSchema,
+    WorthAction, WorthEntity, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthQuery,
+    WorthRelation,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "gov.item")]
+#[derive(WorthEntity)]
+#[worth(name = "gov.item")]
 pub struct Item {
     pub amount: i64,
     #[worth(sensitive)]
@@ -19,8 +19,8 @@ pub struct Item {
 }
 
 /// A separate two-hop chain so the causal lens always has live data.
-#[derive(WorthSchema)]
-#[worth(entity = "gov.chain")]
+#[derive(WorthEntity)]
+#[worth(name = "gov.chain")]
 pub struct Chain {
     pub input: i64,
     #[worth(derived = "input + 1")]
@@ -30,72 +30,73 @@ pub struct Chain {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "gov.chains", from = Chain, public, order_by(input))]
+#[worth(name = "gov.chains", from = Chain, public, order_by(input))]
 pub struct Chains;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "gov.role")]
+#[worth(name = "gov.role")]
 #[repr(u16)]
 pub enum Role {
     Root = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "gov.names", entity = Chain, role = Role)]
+#[worth(name = "gov.names", entity = Chain, role = Role)]
 pub struct Names;
 
 /// A folder: a grant on it covers every item filed in it.
-#[derive(WorthSchema)]
-#[worth(entity = "gov.folder")]
+#[derive(WorthEntity)]
+#[worth(name = "gov.folder")]
 pub struct Folder {
     pub label: i64,
 }
 
 /// An account whose debits share one ceiling.
-#[derive(WorthSchema)]
-#[worth(entity = "gov.account")]
+#[derive(WorthEntity)]
+#[worth(name = "gov.account")]
 pub struct Account {
     pub label: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "gov.debit", owned_by = Account, key = slot)]
+#[derive(WorthEntity)]
+#[worth(name = "gov.debit", owned_by = Account, key = slot)]
 pub struct Debit {
     pub slot: u16,
     pub amount: i64,
 }
 
 /// A plain edge between items: it carries no right.
-#[derive(WorthSchema)]
-#[worth(relation = "gov.linked", from = Item, to = Item)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "gov.linked", from = Item, to = Item)]
 pub struct Linked;
 
 /// An item filed in a folder: the folder's grants cover the item.
-#[derive(WorthSchema)]
-#[worth(relation = "gov.filed_in", from = Item, to = Folder)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "gov.filed_in", from = Item, to = Folder)]
 pub struct FiledIn;
 
 #[derive(WorthQuery)]
-#[worth(query = "gov.items", from = Item, public, order_by(amount))]
+#[worth(name = "gov.items", from = Item, public, order_by(amount))]
 pub struct Items;
 
 /// The items three at a time.
 #[derive(WorthQuery)]
-#[worth(query = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
+#[worth(name = "gov.item_pages", from = Item, public, order_by(amount), limit = 3)]
 pub struct ItemPages;
 
-#[derive(Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue)]
-#[worth(namespace = "gov.tally")]
+#[derive(
+    Clone, Debug, PartialEq, worth_query_decl::WorthBinaryValue, worth_query_decl::WorthQuestion,
+)]
+#[worth(name = "gov.tally")]
 #[repr(u8)]
 pub enum Tally {
     Costs(Vec<worth_query_decl::EntityRef<Item>>) = 1,
     Amounts(Vec<worth_query_decl::EntityRef<Item>>) = 2,
 }
-impl worth_query_decl::WorthQuestion for Tally {}
 
 /// What a reader memoizes over items.
-#[derive(WorthProducer)]
-#[worth(producer = "gov.seen", question = Tally, evaluation = fresh, output = i64, reads(Item::{AMOUNT,COST}))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "gov.seen", question = Tally, output = i64, reads(Item::{AMOUNT,COST}))]
 pub struct Seen;
 
 /// The most one account may be debited in total.
@@ -127,7 +128,7 @@ impl WorthInvariant for DebitCeiling {
 /// Edits any row of the court's program.
 #[derive(WorthAction)]
 #[worth(
-    action = "gov.edit",
+    name = "gov.edit",
     writes(Chain, Item, Folder, Account, Debit, Linked, FiledIn)
 )]
 pub struct Edit {}
@@ -138,19 +139,19 @@ const REVIEW: worth_query_decl::QuorumExpr = worth_query_decl::QuorumExpr::AtLea
     distinct_from_authors: false,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "gov.revision")]
+#[derive(WorthEntity)]
+#[worth(name = "gov.revision")]
 pub struct Revision {
     #[worth(sensitive)]
     pub value: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "gov.revision_of", case = Revision, required, evaluation = fresh, reads(Folder::LABEL, Item::COST))]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "gov.revision_of", subject = Folder, output = Revision, reads(Folder::LABEL, Item::COST))]
 pub struct RevisionOf;
 
 #[derive(WorthAction)]
-#[worth(action = "gov.revise", writes(Folder), quorum = REVIEW, approves = RevisionOf)]
+#[worth(name = "gov.revise", writes(Folder), quorum = REVIEW, approves = RevisionOf)]
 pub struct Revise {
     pub label: i64,
 }
@@ -165,7 +166,7 @@ worth_program! {
     naming: [Names],
     rules: [DebitCeiling],
     actions: [Edit, Revise],
-    producers: [Seen],
+    recipes: [Seen],
     authorization: BranchAuthorization::all_from(
         RebacPolicy::new().inherit_through(FiledIn::RELATION.kind())
     ),

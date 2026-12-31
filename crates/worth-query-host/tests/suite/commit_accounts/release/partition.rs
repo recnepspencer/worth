@@ -5,26 +5,26 @@ use super::super::super::{
 };
 use worth_query_decl::{
     worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
-    WorthAction, WorthMultikeyIndex, WorthRelation, WorthSchema,
+    WorthAction, WorthEntity, WorthMultikeyIndex, WorthRelation,
 };
 use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "search.doc")]
+#[derive(WorthEntity)]
+#[worth(name = "search.doc")]
 pub struct Doc {
     pub body: BoundedString<32>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "search.filed", from = Doc, to = Folder, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "search.filed", from = Doc, to = Folder, cross_context)]
 pub struct Filed;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "search.body", on = Doc, bm25(body))]
+#[worth(name = "search.body", on = Doc, bm25(body))]
 pub struct Body;
 
 #[derive(WorthAction)]
-#[worth(action = "search.edit", writes(Doc, Folder, Filed))]
+#[worth(name = "search.edit", writes(Doc, Folder, Filed))]
 pub struct Edit {}
 
 worth_program! {

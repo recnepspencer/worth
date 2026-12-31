@@ -2,8 +2,8 @@
 //! share a region and only one path denies access to sensitive fields.
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, ChangedKey, Disclosed, EntityRef, Follow,
-    FollowPath, RebacPolicy, Rights, Scope, ScopeRows, Violation, WorthAction, WorthInvariant,
-    WorthQuery, WorthRelation, WorthSchema,
+    FollowPath, RebacPolicy, Rights, Scope, ScopeRows, Violation, WorthAction, WorthEntity,
+    WorthInvariant, WorthQuery, WorthRelation,
 };
 use worth_query_host::{
     Acted, Error, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead,
@@ -13,8 +13,8 @@ use super::fixture::{config, entrant, grant, principal, EDITOR};
 
 mod withheld_owner;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.entry")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.entry")]
 pub struct Entry {
     pub sku: i64,
     pub active: bool,
@@ -23,26 +23,26 @@ pub struct Entry {
     pub cost: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.parent", from = Entry, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.parent", from = Entry, to = Entry)]
 pub struct Parent;
 
 #[derive(WorthQuery)]
-#[worth(query = "catalog.entries", from = Entry, public, order_by(sku))]
+#[worth(name = "catalog.entries", from = Entry, public, order_by(sku))]
 pub struct Entries;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.order")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.order")]
 pub struct Order {
     pub pending: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.orders", from = Order, to = Entry)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.orders", from = Order, to = Entry)]
 pub struct Orders;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.lot", disclosed_with = Entry)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.lot", disclosed_with = Entry)]
 pub struct Lot {
     pub parent: EntityRef<Entry>,
     pub units: i64,
@@ -80,7 +80,7 @@ impl WorthInvariant for Active {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "catalog.edit", writes(Entry, Parent, Order, Orders, Lot))]
+#[worth(name = "catalog.edit", writes(Entry, Parent, Order, Orders, Lot))]
 pub struct Edit {}
 
 worth_program! {

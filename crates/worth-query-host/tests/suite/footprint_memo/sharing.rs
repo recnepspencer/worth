@@ -5,8 +5,7 @@ use std::thread;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthBinaryValue, WorthProducer,
-    WorthQuestion,
+    worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthBinaryValue,
 };
 use worth_query_host::{Error, Home, HomeConfig, PinnedSnapshot, RamDisk, RamMedia, SnapshotRead};
 
@@ -257,37 +256,33 @@ fn revoked_during_a_run_neither_publishes_nor_shares_the_old_answer() {
 }
 
 /// A throw of dice. The seed is part of the question.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "doc.throw")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "doc.throw")]
 pub struct Throw {
     seed: u64,
 }
 
-impl WorthQuestion for Throw {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "doc.sample", evaluation = fresh, question = Throw, output = u64, require_fresh_occurrence, reads(Doc::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "doc.sample", question = Throw, output = u64, require_fresh_occurrence, reads(Doc::SIZE))]
 pub struct Sample;
 
 type Payload = InlineBytes<65536>;
 
 /// So many bytes, told apart by a tag.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "doc.page")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "doc.page")]
 pub struct Page {
     bytes: u32,
     tag: u8,
 }
 
-impl WorthQuestion for Page {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "doc.render", evaluation = fresh, question = Page, output = Payload, reads(Doc::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "doc.render", question = Page, output = Payload, reads(Doc::SIZE))]
 pub struct Render;
 
 worth_program! {
     pub struct Reports;
-    name: "doc.reports", entities: [Doc], producers: [Sample, Render],
+    name: "doc.reports", entities: [Doc], recipes: [Sample, Render],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

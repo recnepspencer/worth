@@ -11,8 +11,9 @@ use super::{
     whole_rows::{check_home_entity, check_record_fields},
 };
 use crate::{
-    EntityDecl, Error, FieldDecl, IndexDecl, IndexKind, NamingSchemeDecl, ProducerDecl, QueryDecl,
-    RecordPlacement, RowScope, RuleDecl, RuleInput,
+    decl::EntityDecl, decl::IndexDecl, decl::IndexKind, decl::ProducerDecl, decl::QueryDecl,
+    decl::RecordPlacement, decl::RowScope, invariant::RuleDecl, invariant::RuleInput,
+    naming::NamingSchemeDecl, row::FieldDecl, Error,
 };
 
 /// Checks the storage laws and returns the disclosure policy of each
@@ -48,7 +49,7 @@ pub(super) fn check_storage(
             } => {
                 return Err(Error::invalid(
                     record.name(),
-                    "a keyed branch record is an entity; declare it with WorthSchema",
+                    "a keyed branch record is an entity; declare it with WorthEntity",
                 ))
             }
             RecordPlacement::Keyed { .. } => {}
@@ -216,37 +217,6 @@ fn check_naming(catalog: &Catalog<'_>, scheme: &NamingSchemeDecl) -> Result<(), 
     Ok(())
 }
 
-/// A query compares, filters or orders only by fields its entity's row
-/// holds.
-fn check_query_reads(
-    catalog: &Catalog<'_>,
-    query: &QueryDecl,
-    filter: Option<&RowFilter>,
-) -> Result<(), Error> {
-    let fields = catalog.entity(query.name(), query.from())?.field_decls();
-    let read = (query.param_decls().iter().map(|p| p.field().index()))
-        .chain(query.order_decls().iter().map(|o| o.field().index()))
-        .chain(
-            filter
-                .map(RowFilter::reads)
-                .unwrap_or_default()
-                .iter()
-                .copied(),
-        );
-    for index in read {
-        if fields.get(index).is_some_and(kept_aside) {
-            return Err(Error::invalid(
-                query.name(),
-                "a query reads a Counter or secret field, kept in its own aspect; read it per row instead",
-            ));
-        }
-    }
-    Ok(())
-}
-
-mod feeds;
-use feeds::fed;
-
 impl Catalog<'_> {
     /// The physical row an index can address.
     pub(super) fn indexed(&self, index: &IndexDecl) -> Result<&EntityDecl, Error> {
@@ -270,3 +240,6 @@ impl Catalog<'_> {
         })
     }
 }
+
+mod dependencies;
+use dependencies::{check_query_reads, fed};

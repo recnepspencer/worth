@@ -3,28 +3,27 @@ use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::lean_vectors::{definition, items, numbers};
 const MODEL: &str = include_str!("../../../../../proofs/lean/relational/ReferenceCohort.lean");
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
     WorthNameDiscriminator, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery,
-    WorthSchema,
 };
 use worth_query_host::{
     Acted, Error, Home, NamePlan, RamDisk, RamMedia, ReferenceBreach, Run, SnapshotRead,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.book")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.book")]
 pub struct Book {
     pub year: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="ledger.invoice",disclosed_with=Book,via=book)]
+#[derive(WorthEntity)]
+#[worth(name="ledger.invoice",disclosed_with=Book,via=book)]
 pub struct Invoice {
     pub book: EntityRef<Book>,
     pub number: u64,
     pub cents: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="ledger.payment",disclosed_with=Book,via=book)]
+#[derive(WorthEntity)]
+#[worth(name="ledger.payment",disclosed_with=Book,via=book)]
 pub struct Payment {
     pub book: EntityRef<Book>,
     pub number: u64,
@@ -32,57 +31,54 @@ pub struct Payment {
 }
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key="ledger.number",version=1,life=owner)]
+#[worth(name="ledger.number",version=1,life=owner)]
 pub struct Number(u64);
 
-#[derive(WorthSchema)]
-#[worth(entity="ledger.entry",disclosed_with=Book,via=book,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="ledger.entry",disclosed_with=Book,via=book,emitted_key=Number)]
 pub struct Entry {
     pub book: EntityRef<Book>,
     pub cents: u64,
     #[worth(link=SettledBy)]
     pub payment: EntityRef<Settlement>,
 }
-#[derive(WorthSchema)]
-#[worth(entity="ledger.settlement",disclosed_with=Book,via=book,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="ledger.settlement",disclosed_with=Book,via=book,emitted_key=Number)]
 pub struct Settlement {
     pub book: EntityRef<Book>,
     #[worth(link=Settles)]
     pub entry: EntityRef<Entry>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="ledger.settled_by",from=Entry,to=Settlement,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="ledger.settled_by",from=Entry,to=Settlement,max_out=1,on_delete=block)]
 pub struct SettledBy;
-#[derive(WorthSchema)]
-#[worth(relation="verification.posted",from=Entry,to=Settlement,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="verification.posted",from=Entry,to=Settlement,max_out=1,on_delete=block)]
 pub struct Posted;
-#[derive(WorthSchema)]
-#[worth(relation="ledger.settles",from=Settlement,to=Entry,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="ledger.settles",from=Settlement,to=Entry,max_out=1,on_delete=block)]
 pub struct Settles;
-#[derive(WorthSchema)]
-#[worth(entity = "ledger.period")]
+#[derive(WorthEntity)]
+#[worth(name = "ledger.period")]
 pub struct Period {
     #[worth(public_projection)]
     pub closed: bool,
 }
-#[derive(WorthSchema)]
-#[worth(relation="ledger.in_period",from=Invoice,to=Period,max_out=1,cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="ledger.in_period",from=Invoice,to=Period,max_out=1,cross_context)]
 pub struct InPeriod;
 #[derive(WorthProducer)]
-#[worth(producer="ledger.invoice_writer", subject = Invoice, linked(InPeriod, Period::CLOSED), emits(Entry,Posted), targets(Settlement), output=u64, reads(Invoice::{CENTS, NUMBER}))]
+#[worth(name="ledger.invoice_writer", subject = Invoice, linked(InPeriod, Period::CLOSED), emits(Entry,Posted), targets(Settlement), output=u64, reads(Invoice::{CENTS, NUMBER}))]
 pub struct PostInvoice;
 #[derive(WorthProducer)]
-#[worth(producer="ledger.payment_writer", subject = Payment, emits(Settlement), targets(Entry), output=u64, reads(Payment::{ACTIVE, NUMBER}))]
+#[worth(name="ledger.payment_writer", subject = Payment, emits(Settlement), targets(Entry), output=u64, reads(Payment::{ACTIVE, NUMBER}))]
 pub struct PostPayment;
 #[derive(WorthAction)]
-#[worth(
-    action = "ledger.edit",
-    writes(Book, Invoice, Payment, Period, InPeriod)
-)]
+#[worth(name = "ledger.edit", writes(Book, Invoice, Payment, Period, InPeriod))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="ledger.entries",from=Entry,public,order_by(cents),limit=100)]
+#[worth(name="ledger.entries",from=Entry,public,order_by(cents),limit=100)]
 pub struct Entries;
 worth_program! {
     pub struct Ledger;
@@ -127,98 +123,7 @@ fn with_workers(disk: &RamDisk, workers: usize) -> Home<Ledger> {
         .0
 }
 
-#[test]
-fn linked_ledger_survives_a_subject_transfer_and_refuses_cold_competition() {
-    let disk = RamDisk::new();
-    let home = open(&disk);
-    let who = principal(&home, "clerk", OWNER);
-    let s = home.session(who).unwrap();
-    let ((book, first, invoice), _) = s
-        .act::<Edit, _>(Run::Fresh, who, None, |d| {
-            let book = d.insert(Book { year: 2026 })?;
-            let invoice = d.insert(Invoice {
-                book,
-                number: 1,
-                cents: 54,
-            })?;
-            let first = d.insert(Payment {
-                book,
-                number: 1,
-                active: true,
-            })?;
-            Ok((book, first, invoice))
-        })
-        .and_then(Acted::executed)
-        .unwrap();
-    let pin = s.pin().unwrap();
-    let id = pin.query(Entries).unwrap().rows()[0].id().unwrap();
-    let payment = pin.get(id).unwrap().unwrap().payment;
-    let back = pin.get(payment).unwrap().unwrap().entry;
-    assert_eq!(back, id);
-    let vertices = [id.id(), payment.id()];
-    let edges = [pin.get(id).unwrap().unwrap().payment.id(), back.id()]
-        .map(|to| vertices.iter().position(|&v| v == to).unwrap() as u64);
-    assert_eq!(edges.as_slice(), numbers(definition(MODEL, "bindVector")));
-    assert!(pin.edge::<Settles>(payment, id).unwrap());
-    assert!(pin.edge::<SettledBy>(id, payment).unwrap());
-    assert!(pin.edge::<Posted>(id, payment).unwrap());
-    let head = pin.commit();
-    drop(pin);
-    drop(s);
-    drop(home);
-    let home = open(&disk);
-    let s = home.session(who).unwrap();
-    let dispute = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-        d.set(first, Payment::ACTIVE, false)
-    });
-    assert!(
-        matches!(dispute.as_ref().err(), Some(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Withdrawn && b.row=="ledger.entry" && b.field=="payment" && b.subject==invoice.id()),
-        "{:?}",
-        dispute.err()
-    );
-    assert_eq!(s.pin().unwrap().commit(), head);
-    let duplicate = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-        d.insert(Payment {
-            book,
-            number: 1,
-            active: true,
-        })
-    });
-    assert!(matches!(
-        duplicate,
-        Err(Error::ContestedKey {
-            row: "ledger.settlement",
-            ..
-        })
-    ));
-    assert_eq!(s.pin().unwrap().commit(), head);
-    let broken = s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(invoice, Invoice::CENTS, 0));
-    assert!(
-        matches!(broken,Err(Error::BrokenReference(b)) if b.subject==invoice.id() && b.field=="verification.posted" && b.breach==ReferenceBreach::Missing)
-    );
-    assert_eq!(s.pin().unwrap().commit(), head);
-    let missing = s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-        d.set(invoice, Invoice::NUMBER, 2)
-    });
-    assert!(
-        matches!(missing,Err(Error::BrokenReference(b)) if b.breach==ReferenceBreach::Missing && b.subject==invoice.id() && b.field=="payment")
-    );
-    assert_eq!(s.pin().unwrap().commit(), head);
-    s.act::<Edit, _>(Run::Fresh, who, None, |d| {
-        d.set(first, Payment::ACTIVE, false)?;
-        d.insert(Payment {
-            book,
-            number: 1,
-            active: true,
-        })
-    })
-    .unwrap();
-    let pin = s.pin().unwrap();
-    assert_eq!(pin.get(id).unwrap().unwrap().payment, payment);
-    assert!(pin.edge::<SettledBy>(id, payment).unwrap());
-    assert!(pin.edge::<Posted>(id, payment).unwrap());
-    assert!(pin.edge::<Settles>(payment, id).unwrap());
-}
+mod transfers;
 
 #[test]
 fn two_dirty_subjects_have_no_race_winner() {
@@ -315,14 +220,14 @@ fn reference_cohort_trace() {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "ledger.roles")]
+#[worth(name = "ledger.roles")]
 #[repr(u16)]
 pub enum Role {
     Entry = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "ledger.names", entity = Entry, role = Role, split(Entry=Side))]
+#[worth(name = "ledger.names", entity = Entry, role = Role, split(Entry=Side))]
 pub struct Names;
 
 worth_program! {
@@ -385,7 +290,7 @@ fn named_ledger(mutual: bool) -> Home<NamedLedger> {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace="ledger.side", role=Role)]
+#[worth(name="ledger.side", role=Role)]
 pub struct Side {
     key: u64,
 }

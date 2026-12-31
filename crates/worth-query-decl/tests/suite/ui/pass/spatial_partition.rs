@@ -1,14 +1,14 @@
-use worth_query_decl::{IndexKind, SpatialBox, WorthIndex, WorthMultikeyIndex, WorthSchema};
+use worth_query_decl::{lowering::IndexKind, SpatialBox, WorthIndex, WorthMultikeyIndex, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "map.room")]
+#[derive(WorthEntity)]
+#[worth(name = "map.room")]
 pub struct Room {
     area: SpatialBox<3>,
     floor: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "map.rooms", on = Room, spatial(floor; area))]
+#[worth(name = "map.rooms", on = Room, spatial(floor; area))]
 pub struct Rooms;
 
 // The roles come from the declaration even when storage order is reversed.

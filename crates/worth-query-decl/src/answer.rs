@@ -86,20 +86,20 @@ mod sealed {
 }
 
 /// An independent witnessed branch entity declared with
-/// `#[worth(entity = "...", answers = Question)]`. The question is the
+/// `#[worth(name = "...", answers = Question)]`. The question is the
 /// installed recipe asked about the one subject row.
 ///
 /// ```
-/// use worth_query_decl::{EntityRef, EvidenceRef, WorthAnswer, WorthProducer, WorthSchema};
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "bank.property")]
+/// use worth_query_decl::{EntityRef, EvidenceRef, WorthAnswer, WorthProducer, WorthEntity};
+/// #[derive(WorthEntity)]
+/// #[worth(name = "bank.property")]
 /// pub struct Property { pub size: u64 }
-/// #[derive(WorthProducer)]
-/// #[worth(producer = "bank.price", evaluation = fresh, reads(Property::SIZE),
+/// #[derive(worth_query_decl::WorthRecipe)]
+/// #[worth(name = "bank.price", reads(Property::SIZE),
 ///         memo(Property::SIZE), question = EntityRef<Property>, output = u64)]
 /// pub struct Price;
-/// #[derive(WorthSchema)]
-/// #[worth(entity = "bank.appraisal", answers = Price)]
+/// #[derive(WorthEntity)]
+/// #[worth(name = "bank.appraisal", answers = Price)]
 /// pub struct Appraisal {
 ///     pub property: EntityRef<Property>,
 ///     #[worth(evidence)] pub asked: EvidenceRef<Price>,
@@ -154,8 +154,8 @@ impl<A: WorthAnswer> Clone for AnswerRef<A> {
 }
 
 impl<A: WorthAnswer> __DerivedFieldMarker for AnswerRef<A> {
-    type Storage = crate::__DerivedSlot;
-    const CONTENT: crate::__DerivedLayout = EntityRef::<A>::CONTENT;
+    type Storage = crate::field::__DerivedSlot;
+    const CONTENT: crate::field::__DerivedLayout = EntityRef::<A>::CONTENT;
 }
 
 impl<A: WorthAnswer> FieldType for AnswerRef<A> {

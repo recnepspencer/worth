@@ -1,8 +1,8 @@
 //! Catching a missing home reference must not leave a branch row behind.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, Reads, RebacPolicy, WorthAction, WorthSchema,
-    Writes,
+    lowering::Reads, worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
+    WorthEntity, Writes,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeConfig, RamDisk, RamMedia, Run, Session, SnapshotRead,
@@ -10,15 +10,15 @@ use worth_query_host::{
 
 use super::fixture::{clock, principal, text, Order, Supplier, EDITOR, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.buyer", principal)]
+#[derive(WorthEntity)]
+#[worth(name = "orders.buyer", principal)]
 struct Buyer {
     #[worth(weak_ref = "issuing supplier")]
     supplier: EntityRef<Supplier>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "orders.delivery", from = Buyer, to = Order, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "orders.delivery", from = Buyer, to = Order, identifiable)]
 struct Delivery {
     #[worth(weak_ref = "original dispatch supplier")]
     source: EntityRef<Supplier>,
@@ -27,11 +27,11 @@ struct Delivery {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "orders.edit", writes(Order, Buyer, Delivery, Supplier))]
+#[worth(name = "orders.edit", writes(Order, Buyer, Delivery, Supplier))]
 struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "orders.redirect", writes(Order::SUPPLIER))]
+#[worth(name = "orders.redirect", writes(Order::SUPPLIER))]
 struct Redirect {}
 
 // Exercise runtime confinement even with a handwritten permission.

@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAction, WorthQuery, WorthSchema,
+    WorthAction, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Acted, EffectIntent, EffectPayload, EffectState, Error, Grant, GrantTarget, Home, HomeBuilder,
@@ -22,41 +22,41 @@ use worth_query_host::{
 
 use super::fixture::{clock, rights_on, text, EDITOR, HOME, SCOPE};
 
-#[derive(WorthSchema)]
-#[worth(entity = "ops.ticket")]
+#[derive(WorthEntity)]
+#[worth(name = "ops.ticket")]
 pub struct Ticket {
     pub title: BoundedString<32>,
     pub sent: u32,
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "ops.all", from = Ticket, ability = Read, order_by(title))]
+#[worth(name = "ops.all", from = Ticket, ability = Read, order_by(title))]
 pub struct AllTickets;
 
 /// Edits a ticket as no other action declares.
 #[derive(WorthAction)]
-#[worth(action = "ops.edit", writes(Ticket))]
+#[worth(name = "ops.edit", writes(Ticket))]
 pub struct Edit {}
 
 #[derive(WorthAction)]
-#[worth(action = "ops.notify", writes(Ticket), effect = external)]
+#[worth(name = "ops.notify", writes(Ticket), effect = external)]
 pub struct Notify {
     pub ticket: EntityRef<Ticket>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ops.review_notify", basis = reviewed, writes(Ticket), effect = external)]
+#[worth(name = "ops.review_notify", basis = reviewed, writes(Ticket), effect = external)]
 pub struct ReviewNotify {
     pub ticket: EntityRef<Ticket>,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "ops.review_edit", basis = reviewed, writes(Ticket))]
+#[worth(name = "ops.review_edit", basis = reviewed, writes(Ticket))]
 pub struct ReviewEdit {}
 
 /// Files a ticket: a pure action.
 #[derive(WorthAction)]
-#[worth(action = "ops.file", writes(Ticket))]
+#[worth(name = "ops.file", writes(Ticket))]
 pub struct File {
     pub ticket: EntityRef<Ticket>,
 }

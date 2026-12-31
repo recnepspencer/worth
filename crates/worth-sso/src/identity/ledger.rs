@@ -10,8 +10,8 @@ use super::{
 };
 use crate::claims::MAX_ACCESS_TTL;
 use worth_query_decl::{
-    BranchRead, Declares, EntityId, Expiring, Permanent, Record as Kept, Timestamp, Value,
-    WorthRecord, Writes,
+    lowering::BranchRead, lowering::Expiring, lowering::Permanent, Declares, EntityId,
+    Record as Kept, Timestamp, Value, WorthRecord, Writes,
 };
 use worth_query_host::{Draft, Error, GovernanceTx, IsolatedHome, Session, Temporal, Tick};
 

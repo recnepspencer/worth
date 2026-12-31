@@ -13,11 +13,11 @@ use worth_query_decl::Rights;
 use worth_query_host::{Confined, Demanded, Grant, GrantTarget, RawBytes, SnapshotRead};
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "storage.shelves", entity = Shelf, role = Role, split(Side = Side))]
+#[worth(name = "storage.shelves", entity = Shelf, role = Role, split(Side = Side))]
 pub struct ShelfNames;
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.ticket", disclosed_with = Warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.ticket", disclosed_with = Warehouse)]
 pub struct Ticket {
     pub warehouse: EntityRef<Warehouse>,
     #[worth(on_broken = ask, standing = state)]
@@ -28,8 +28,8 @@ pub struct Ticket {
     pub shelf_state: Option<NameStanding>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "storage.order", disclosed_with = Warehouse, via = buyer)]
+#[derive(WorthEntity)]
+#[worth(name = "storage.order", disclosed_with = Warehouse, via = buyer)]
 pub struct Order {
     pub buyer: EntityRef<Warehouse>,
     #[worth(link = Supplies)]
@@ -39,41 +39,39 @@ pub struct Order {
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "storage.supplies", from = Order, to = Warehouse, max_out = 1, on_delete = block, target_ability = Read)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "storage.supplies", from = Order, to = Warehouse, max_out = 1, on_delete = block, target_ability = Read)]
 pub struct Supplies;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "storage.stock",
+    name = "storage.stock",
     writes(Warehouse, Shelf, Ticket, Order, Supplies)
 )]
 pub struct Stock {}
 
 #[derive(WorthProducer)]
-#[worth(producer = "storage.place", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}))]
+#[worth(name = "storage.place", subject = Shelf, output = u64, emits(Parcel), reads(Shelf::{NUMBER, PARCELS}))]
 pub struct Place;
 
 #[derive(WorthProducer)]
-#[worth(names(ParcelNames, ShelfNames), producer = "storage.follow", subject = Ticket, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
+#[worth(names(ParcelNames, ShelfNames), name = "storage.follow", subject = Ticket, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}))]
 pub struct Follow;
 
 /// The holders a ticket's name leads to, or what another such lookup found.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "storage.following")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "storage.following")]
 pub struct Following {
     ticket: EntityRef<Ticket>,
     through_another: bool,
 }
 
-impl WorthQuestion for Following {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "storage.lookup", evaluation = fresh, question = Following, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "storage.lookup", question = Following, output = RawBytes, reads(Ticket::{SHELF, TARGET}, Parcel::SHELF, Shelf::{NUMBER, PARCELS}), uses(Lookup))]
 pub struct Lookup;
 
 #[derive(worth_query_decl::WorthReferenceGate)]
-#[worth(gate = "plan.references")]
+#[worth(name = "plan.references")]
 pub struct ReferencesGate;
 pub struct Release;
 impl worth_query_decl::WorthBranchPolicy for Release {
@@ -89,7 +87,7 @@ worth_program! {
     name: "storage.inventory",
     entities: [Warehouse, Shelf, Ticket, Parcel, Order], relations: [Supplies],
     actions: [Stock],
-    producers: [Place, Follow, Lookup],
+    producers: [Place, Follow], recipes: [Lookup],
     queries: [Parcels],
     naming: [ParcelNames, ShelfNames], policies: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),

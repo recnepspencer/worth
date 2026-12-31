@@ -3,28 +3,28 @@ use crate::suite::fixture::{budget, config, grant, principal, OWNER, VIEWER};
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, FoldLaw,
     NameStanding, NamedRef, RebacPolicy, Reduced, ScopeKey, WorthAction, WorthBinaryValue,
-    WorthBranchPolicy, WorthFold, WorthNameRole, WorthNamingScheme, WorthReferenceGate,
-    WorthSchema, WorthSummary,
+    WorthBranchPolicy, WorthEntity, WorthFold, WorthNameRole, WorthNamingScheme,
+    WorthReferenceGate, WorthSummary,
 };
 use worth_query_host::{
     Acted, CancellationSource, Draft, Error, Frame, GrantTarget, Home, RamDisk, RamMedia, Run,
     Session,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "picks.supplier")]
+#[derive(WorthEntity)]
+#[worth(name = "picks.supplier")]
 pub struct Supplier {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "picks.buyer")]
+#[derive(WorthEntity)]
+#[worth(name = "picks.buyer")]
 pub struct Buyer {
     pub revision: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "picks.component", disclosed_with = Supplier)]
+#[derive(WorthEntity)]
+#[worth(name = "picks.component", disclosed_with = Supplier)]
 pub struct Component {
     pub supplier: EntityRef<Supplier>,
     #[worth(public_projection)]
@@ -32,17 +32,17 @@ pub struct Component {
 }
 
 #[derive(Clone, Copy, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "picks.role")]
+#[worth(name = "picks.role")]
 pub enum Role {
     Side = 1,
 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "picks.names", entity = Component, role = Role)]
+#[worth(name = "picks.names", entity = Component, role = Role)]
 pub struct Names;
 
-#[derive(WorthSchema)]
-#[worth(entity = "picks.order", disclosed_with = Buyer, via = buyer)]
+#[derive(WorthEntity)]
+#[worth(name = "picks.order", disclosed_with = Buyer, via = buyer)]
 pub struct Order {
     pub buyer: EntityRef<Buyer>,
     #[worth(link = Supplies)]
@@ -52,17 +52,17 @@ pub struct Order {
     pub state: NameStanding,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "picks.supplies", from = Order, to = Supplier, max_out = 1, on_delete = block, target_ability = Read, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "picks.supplies", from = Order, to = Supplier, max_out = 1, on_delete = block, target_ability = Read, cross_context)]
 pub struct Supplies;
 
-#[derive(WorthSchema)]
-#[worth(relation = "picks.bundles", from = Order, to = Order, acyclic, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "picks.bundles", from = Order, to = Order, acyclic, cross_context)]
 pub struct Bundles;
 
 /// A pick that asks when broken needs a gate to ask at.
 #[derive(WorthReferenceGate)]
-#[worth(gate = "picks.references")]
+#[worth(name = "picks.references")]
 pub struct References;
 pub struct Release;
 impl WorthBranchPolicy for Release {
@@ -75,13 +75,13 @@ impl WorthBranchPolicy for Release {
 
 #[derive(WorthAction)]
 #[worth(
-    action = "picks.edit",
+    name = "picks.edit",
     writes(Supplier, Buyer, Component, Order, Supplies, Bundles)
 )]
 pub struct Edit {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "picks.count")]
+#[worth(name = "picks.count")]
 pub struct Count(u64);
 impl WorthSummary for Count {
     const MAX_WIRE_BYTES: usize = 8;
@@ -97,7 +97,7 @@ impl WorthSummary for Count {
 }
 
 #[derive(WorthFold)]
-#[worth(fold = "picks.picked", along = Bundles, node(Order::ITEM), summary = Count)]
+#[worth(name = "picks.picked", along = Bundles, node(Order::ITEM), summary = Count)]
 pub struct Picked;
 impl FoldLaw for Picked {
     fn node(_: PickedNode) -> Count {
@@ -106,7 +106,7 @@ impl FoldLaw for Picked {
 }
 
 #[derive(WorthFold)]
-#[worth(fold = "picks.booked", along = Bundles, node(Order::ITEM), summary = Count, releases = "carriers book by the number of picks")]
+#[worth(name = "picks.booked", along = Bundles, node(Order::ITEM), summary = Count, releases = "carriers book by the number of picks")]
 pub struct Booked;
 impl FoldLaw for Booked {
     fn node(_: BookedNode) -> Count {

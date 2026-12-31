@@ -101,8 +101,18 @@ def check_source(guard: Findings, name: str, local: str, rel: str, raw: str) -> 
         each(r"serde_json", "serde_json is banned outside worth-http's listed JSON edges (SERDE_JSON_ALLOW)")
     each(r"\btoml(?:_edit)?\b", "toml is banned in the core; configuration is typed Rust")
     each(r"\w*_for_test(?:s|ing)?\b", "`*_for_test` items are banned in non-test code")
-    each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface")
+
+    def declaration_facade(offset: int) -> bool:
+        if rel != "crates/worth-query-decl/src/lib.rs":
+            return False
+        return bool(re.match(r"pub mod lowering;", code[offset:]) or (
+            re.match(r"pub mod __macro;", code[offset:])
+            and code[:offset].rstrip().endswith("#[doc(hidden)]")))
+
+    each(r"\bpub\s+mod\b", "`pub mod` is banned; re-export a curated surface", declaration_facade)
     each(r"\bpub\s+use\b[^;]*\*", "glob `pub use` is banned")
+    if rel == "crates/worth-query-decl/src/lib.rs":
+        each(r"\bpub\s+use\b[^;]*\b__\w+", "macro plumbing belongs in the hidden __macro module")
     each(r"#\s*\[\s*test\s*\]", "tests live in tests/suite, not src")
     for m in re.finditer(r"\bcfg(?:_attr)?\s*\(", code):
         inner = code[m.end():matching(code, m.end() - 1, "(", ")")]

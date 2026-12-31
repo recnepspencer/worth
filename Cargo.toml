@@ -69,7 +69,7 @@ lz4_flex = { version = "0.13", default-features = false, features = ["std", "saf
 zeroize = "1.8"
 proc-macro2 = { version = "1.0.107", default-features = false, features = ["proc-macro"] }
 quote = { version = "1.0.47", default-features = false, features = ["proc-macro"] }
-syn = { version = "3.0.10", default-features = false, features = ["derive", "parsing", "printing", "proc-macro", "clone-impls"] }
+syn = { version = "3.0.10", default-features = false, features = ["derive", "parsing", "printing", "proc-macro", "clone-impls", "full"] }
 trybuild = "1.0.125"
 proptest = { version = "1", default-features = false, features = ["std", "bit-set"] }
 

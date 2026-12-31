@@ -18,8 +18,8 @@ const CAPACITY: usize = 256;
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let mut attrs = Attrs::parse(&input.attrs, input.ident.span())?;
-    let namespace = attrs.name("abilities", "acme.abilities")?;
-    attrs.finish("abilities")?;
+    let namespace = attrs.name("acme.abilities")?;
+    attrs.finish("name")?;
     if !is_persisted_name(&namespace) {
         return Err(Error::new(
             input.ident.span(),
@@ -116,8 +116,8 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             }
         }
         impl ::worth_query_decl::WorthAbilities for #ident {
-            const ABILITIES: ::worth_query_decl::AbilitySetDecl =
-                ::worth_query_decl::AbilitySetDecl::new(#namespace, &[#(#names),*]);
+            const ABILITIES: ::worth_query_decl::lowering::AbilitySetDecl =
+                ::worth_query_decl::lowering::AbilitySetDecl::new(#namespace, &[#(#names),*]);
             const ALL: &'static [Self] = &[#(Self::#variants),*];
             fn id(self) -> ::worth_query_decl::AbilityId {
                 #ident::id(self)

@@ -2,27 +2,27 @@
 use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, RebacPolicy, Rights, ScopeKey, Timestamp,
-    WorthAction, WorthProducer, WorthSchema,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, CancellationSource, CursorKey, ExecutionBudget, Grant, GrantTarget, Home, HomeConfig,
     HomeId, ManualClock, RamDisk, RamMedia, Run, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "meter.item")]
+#[derive(WorthEntity)]
+#[worth(name = "meter.item")]
 pub struct Item {
     pub size: i64,
 }
 #[derive(WorthAction)]
-#[worth(action = "meter.resize", writes(Item))]
+#[worth(name = "meter.resize", writes(Item))]
 pub struct Resize {}
-#[derive(WorthProducer)]
-#[worth(producer="meter.measure", evaluation=fresh, question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="meter.measure", question=worth_query_decl::EntityRef<Item>, output=i64, reads(Item::SIZE))]
 pub struct Measure;
 worth_program! {
  pub struct Meter;
- name:"meter",entities:[Item],actions:[Resize],producers:[Measure],
+ name:"meter",entities:[Item],actions:[Resize],recipes: [Measure],
  authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

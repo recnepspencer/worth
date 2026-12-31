@@ -1,4 +1,4 @@
-use worth_query_decl::{decode_admitted, decode_evolved, DecodeBudget};
+use worth_query_decl::{decode_admitted, lowering::decode_evolved, DecodeBudget};
 
 // A value that could decode from no bytes would let a length prefix claim
 // unbounded work.

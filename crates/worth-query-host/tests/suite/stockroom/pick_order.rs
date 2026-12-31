@@ -3,22 +3,22 @@ use crate::suite::fixture::{config, grant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, SaveOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, Footprint, RebacPolicy, ScopeKey,
-    TopologicalRank, WorthAction, WorthBinaryValue, WorthProducer, WorthQuestion, WorthReach,
-    WorthRelation, WorthSchema,
+    TopologicalRank, WorthAction, WorthBinaryValue, WorthEntity, WorthProducer, WorthReach,
+    WorthRelation,
 };
 use worth_query_host::{
     Acted, Draft, Error, GrantTarget, Home, HomeBuilder, ProducerDefect, RamDisk, RamMedia, Run,
     Session, SnapshotRead, TraversalLimit,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.wave")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.wave")]
 pub struct Wave {
     pub number: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.task",disclosed_with=Wave)]
+#[derive(WorthEntity)]
+#[worth(name="stock.task",disclosed_with=Wave)]
 pub struct PickTask {
     pub wave: EntityRef<Wave>,
     pub rank: u64,
@@ -26,42 +26,42 @@ pub struct PickTask {
     pub start: Option<EntityRef<PickTask>>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="stock.member",from=PickTask,to=Wave)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.member",from=PickTask,to=Wave)]
 pub struct Member;
-#[derive(WorthSchema)]
-#[worth(relation="stock.authored",from=PickTask,to=PickTask,cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.authored",from=PickTask,to=PickTask,cross_context)]
 pub struct AuthoredBefore;
-#[derive(WorthSchema)]
-#[worth(relation="stock.aisle",from=PickTask,to=PickTask)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.aisle",from=PickTask,to=PickTask)]
 pub struct AisleBefore;
 
 #[derive(WorthReach)]
-#[worth(reach="stock.pick_order",over=PickTask,along(AuthoredBefore,AisleBefore),rows=4096,edges=16384)]
+#[worth(name="stock.pick_order",over=PickTask,along(AuthoredBefore,AisleBefore),rows=4096,edges=16384)]
 pub struct PickOrder;
 #[derive(WorthReach)]
-#[worth(reach="stock.short",over=PickTask,along(AuthoredBefore,AisleBefore),rows=39,edges=40)]
+#[worth(name="stock.short",over=PickTask,along(AuthoredBefore,AisleBefore),rows=39,edges=40)]
 pub struct Short;
 #[derive(WorthReach)]
-#[worth(reach="stock.exact",over=PickTask,along(AuthoredBefore,AisleBefore),rows=40,edges=39)]
+#[worth(name="stock.exact",over=PickTask,along(AuthoredBefore,AisleBefore),rows=40,edges=39)]
 pub struct Exact;
 #[derive(WorthReach)]
-#[worth(reach="stock.shallow",over=PickTask,along(AuthoredBefore,AisleBefore),depth=1,rows=40,edges=40)]
+#[worth(name="stock.shallow",over=PickTask,along(AuthoredBefore,AisleBefore),depth=1,rows=40,edges=40)]
 pub struct Shallow;
 #[derive(WorthReach)]
-#[worth(reach="stock.one",over=PickTask,along(AuthoredBefore,AisleBefore),rows=2,edges=1)]
+#[worth(name="stock.one",over=PickTask,along(AuthoredBefore,AisleBefore),rows=2,edges=1)]
 pub struct One;
 #[derive(WorthReach)]
-#[worth(reach="stock.authored_only",over=PickTask,along(AuthoredBefore),rows=40,edges=40)]
+#[worth(name="stock.authored_only",over=PickTask,along(AuthoredBefore),rows=40,edges=40)]
 pub struct Authored;
 
 #[derive(WorthReach)]
-#[worth(reach = "stock.unlisted", over = PickTask, along(AuthoredBefore), rows = 2, edges = 1)]
+#[worth(name = "stock.unlisted", over = PickTask, along(AuthoredBefore), rows = 2, edges = 1)]
 pub struct Unlisted;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "stock.edit",
+    name = "stock.edit",
     writes(Wave, PickTask, Member, AuthoredBefore, AisleBefore)
 )]
 pub struct Edit {}
@@ -71,15 +71,15 @@ pub struct AttemptClaims;
 type Attempt = crate::suite::Unlisted<AttemptClaims>;
 
 #[derive(WorthProducer)]
-#[worth(includes(Attempt), producer="stock.ready", subject = PickTask, output=bool, rank=PickTask::RANK, owner=PickTask::WAVE, reads(PickTask::START), reaches(PickOrder, One))]
+#[worth(includes(Attempt), name="stock.ready", subject = PickTask, output=bool, rank=PickTask::RANK, owner=PickTask::WAVE, reads(PickTask::START), reaches(PickOrder, One))]
 pub struct Ready;
 /// Whether the first task comes before the second.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "stock.precedes")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "stock.precedes")]
 pub struct Precedes(Task, Task);
-impl WorthQuestion for Precedes {}
-#[derive(WorthProducer)]
-#[worth(producer="stock.order_answer", evaluation=fresh, question=Precedes, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder))]
+
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="stock.order_answer", question=Precedes, output=bool, reads(PickTask::START), outgoing(AuthoredBefore, AisleBefore), reaches(PickOrder))]
 pub struct Answer;
 
 worth_program! {
@@ -87,7 +87,7 @@ worth_program! {
     name:"stock.world", entities:[Wave,PickTask], relations:[Member,AuthoredBefore,AisleBefore],
     topological_ranks:[TopologicalRank::new(PickTask::RANK,&Member::RELATION,&[AuthoredBefore::RELATION,AisleBefore::RELATION])],
     reaches:[PickOrder,Short,Exact,Shallow,One,Authored],
-    producers:[Ready,Answer], actions:[Edit],
+    producers: [Ready], recipes: [Answer], actions:[Edit],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 type Task = EntityRef<PickTask>;

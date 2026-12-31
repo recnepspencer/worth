@@ -4,7 +4,7 @@
 //! sensitive fields, and nothing to a principal who may not read the
 //! branch.
 
-use worth_query_decl::{DisclosedField, Value};
+use worth_query_decl::{lowering::DisclosedField, Value};
 use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead, TransactionKind, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR, VIEWER};

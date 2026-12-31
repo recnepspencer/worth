@@ -8,7 +8,8 @@ use worth_authz::FieldPolicy;
 use worth_id::{Derivation, Domain};
 use worth_value::{MergeLaw, Value};
 
-use crate::{Error, FieldShape, ValueKind};
+use crate::{field::FieldShape, Error};
+use worth_value::ValueKind;
 
 /// The pure extraction function of a [`WorthExtractor`].
 pub type ExtractFn = fn(&[u8]) -> Result<Vec<Value>, Error>;
@@ -69,7 +70,7 @@ impl ExtractorDecl {
     }
 }
 
-impl crate::ElementKeys {
+impl crate::field::ElementKeys {
     /// Collection decoding and the ordered type of each extracted key.
     pub fn binding(self) -> [u8; 32] {
         let hash = Derivation::new(Domain::Declarations)

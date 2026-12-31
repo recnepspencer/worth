@@ -22,7 +22,7 @@ use worth_value::{
 
 use super::EntityDecl;
 use crate::filter::BoundExpression;
-use crate::FieldDecl;
+use crate::row::FieldDecl;
 
 /// The record type the owner a row is disclosed with is read through.
 const OWNER: &str = "Owner";
@@ -359,5 +359,5 @@ impl From<worth_expr::Error> for FormulaRefusal {
     }
 }
 
-mod expression;
-use expression::{admit_in, output, readable, result_type, uses};
+mod admission;
+use admission::{admit_in, output, readable, result_type, uses};

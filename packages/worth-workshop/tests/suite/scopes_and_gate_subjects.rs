@@ -3,21 +3,21 @@ use std::sync::Arc;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
     Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    WorthBranch, WorthBranchPolicy, WorthEntity, WorthGate,
 };
 use worth_query_host::{
     CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
     Run, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.part")]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.part")]
 pub struct Part {
     pub complete: bool,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "catalog.file", writes(Part))]
+#[worth(name = "catalog.file", writes(Part))]
 pub struct File {}
 
 pub struct Complete;
@@ -47,7 +47,7 @@ impl WorthBranchPolicy for Ready {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Ready)]
+#[worth(name = "main", policy = Ready)]
 pub struct Main;
 
 worth_program! {

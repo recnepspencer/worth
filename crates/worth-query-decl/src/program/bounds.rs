@@ -6,7 +6,7 @@ use std::ops::Bound;
 use worth_value::Value;
 
 use super::access::{Narrowing, ValueRange};
-use crate::{Comparison, QueryParam};
+use crate::{decl::QueryParam, Comparison};
 
 /// What bounds each field, by its declared index.
 pub(super) type FieldRanges = BTreeMap<usize, Ranges>;

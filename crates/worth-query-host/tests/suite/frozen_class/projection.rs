@@ -2,19 +2,19 @@ use super::*;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::WorthProducer;
 
-#[derive(WorthSchema)]
-#[worth(entity = "catalog.label", disclosed_with = Item, via = item, local_key = Ordinal)]
+#[derive(WorthEntity)]
+#[worth(name = "catalog.label", disclosed_with = Item, via = item, local_key = Ordinal)]
 pub struct Label {
     pub item: EntityRef<Item>,
     pub text: u32,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "catalog.shows", from = Item, to = Label)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "catalog.shows", from = Item, to = Label)]
 pub struct Shows;
 
 #[derive(WorthProducer)]
-#[worth(producer = "catalog.render", subject = Item, output = u32, emits(Label, Shows))]
+#[worth(name = "catalog.render", subject = Item, output = u32, emits(Label, Shows))]
 pub struct Render;
 
 worth_program! {

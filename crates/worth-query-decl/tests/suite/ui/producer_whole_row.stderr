@@ -7,5 +7,5 @@ error[E0080]: evaluation panicked: whole-row reads(Account) is unavailable. Decl
 note: inside `Account::__require_field`
   --> tests/suite/ui/producer_whole_row.rs:3:10
    |
- 3 | #[derive(WorthSchema)]
+ 3 | #[derive(WorthEntity)]
    |          ^^^^^^^^^^^ the failure occurred here

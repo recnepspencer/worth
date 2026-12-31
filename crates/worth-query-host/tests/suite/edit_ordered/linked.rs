@@ -3,20 +3,20 @@ use super::super::fixture::{clock, principal, EDITOR, HOME};
 use std::collections::BTreeSet;
 use worth_query_decl::{
     worth_program, BranchAuthorization, IndexProbe, RebacPolicy, SpatialBox, Value, WorthAction,
-    WorthManagedIndex, WorthMultikeyIndex, WorthSchema,
+    WorthEntity, WorthManagedIndex, WorthMultikeyIndex,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, RamDisk, RamMedia, Run,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "records.book")]
+#[derive(WorthEntity)]
+#[worth(name = "records.book")]
 pub struct Book {
     pub label: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "records.entry",owned_by=Book,key=number)]
+#[derive(WorthEntity)]
+#[worth(name = "records.entry",owned_by=Book,key=number)]
 pub struct Entry {
     pub number: i64,
     pub end: i64,
@@ -38,12 +38,12 @@ fn entry(number: i64) -> Entry {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "records.link", from = Entry, to = Entry, on_delete = detach, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "records.link", from = Entry, to = Entry, on_delete = detach, cross_context)]
 pub struct Link;
 
 #[derive(WorthAction)]
-#[worth(action = "records.change", writes(Book, Entry, Link))]
+#[worth(name = "records.change", writes(Book, Entry, Link))]
 pub struct Change {}
 
 fn area(at: i32) -> SpatialBox<2> {
@@ -51,13 +51,13 @@ fn area(at: i32) -> SpatialBox<2> {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "records.area", on = Entry, spatial(area))]
+#[worth(name = "records.area", on = Entry, spatial(area))]
 pub struct ByArea;
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "records.tags", on = Entry, each(tags))]
+#[worth(name = "records.tags", on = Entry, each(tags))]
 pub struct ByTag;
 #[derive(WorthManagedIndex)]
-#[worth(index = "records.span", on = Entry, interval(number,end))]
+#[worth(name = "records.span", on = Entry, interval(number,end))]
 pub struct BySpan;
 
 worth_program! {

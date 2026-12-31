@@ -4,34 +4,35 @@
 //! fingerprint and by the schema descriptor of a field holding it.
 
 use worth_query_decl::{
-    decode_admitted, decode_atomic, encode_atomic, encode_column, ColumnWriter, DecodeBudget,
-    Error, OpaqueLayout, ValueError, WorthBinaryValue, WorthEntity, WorthSchema, MAX_COLUMN_BYTES,
+    decode_admitted, encode_column, lowering::decode_atomic, lowering::encode_atomic,
+    lowering::ColumnWriter, lowering::OpaqueLayout, DecodeBudget, Error, ValueError,
+    WorthBinaryValue, WorthEntity, MAX_COLUMN_BYTES,
 };
 
 /// A calendar invitation exactly as the remote calendar sent it.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(opaque(namespace = "acme.ics", layout = 1, max_bytes = 16))]
+#[worth(name = "acme.ics", opaque(layout = 1, max_bytes = 16))]
 pub struct RawIcs(pub Vec<u8>);
 
 /// The same namespace with a larger bound: another payload type.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(opaque(namespace = "acme.ics", layout = 1, max_bytes = 32))]
+#[worth(name = "acme.ics", opaque(layout = 1, max_bytes = 32))]
 pub struct WideIcs(pub Vec<u8>);
 
 /// The same bound at a later layout: another payload type.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(opaque(namespace = "acme.ics", layout = 2, max_bytes = 16))]
+#[worth(name = "acme.ics", opaque(layout = 2, max_bytes = 16))]
 pub struct RawIcsV2(pub Vec<u8>);
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.attachment")]
+#[worth(name = "acme.attachment")]
 pub struct Attachment {
     pub payload: RawIcs,
     pub sequence: u32,
 }
 
-#[derive(Debug, WorthSchema)]
-#[worth(entity = "acme.invite")]
+#[derive(Debug, WorthEntity)]
+#[worth(name = "acme.invite")]
 pub struct Invite {
     #[worth(weak_ref = "imported calendar references have no live targets")]
     pub ics: RawIcs,
@@ -43,11 +44,11 @@ pub struct Invite {
 /// The largest payload a column holds: its bound less a wire tag and a
 /// length.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(opaque(namespace = "acme.archive", layout = 1, max_bytes = 4294967278))]
+#[worth(name = "acme.archive", opaque(layout = 1, max_bytes = 4294967278))]
 pub struct Archive(pub Vec<u8>);
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.bundle")]
+#[worth(name = "acme.bundle")]
 pub struct Bundle {
     pub invite: RawIcs,
     pub archive: Archive,

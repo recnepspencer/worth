@@ -1,0 +1,11 @@
+error: unknown key `extra`; this derive accepts: name, from, ability, public, filter, filter_profile, order_by(..), select(..), limit, require_index
+ --> tests/suite/ui/query_unknown_key.rs:2:50
+  |
+2 | #[worth(name = "acme.q", from = Account, public, extra = 1)]
+  |                                                  ^^^^^
+
+error: write `filter_profile = PROFILE` (a const ExpressionProfile) or `filter_profile = ExpressionProfile::engineering()`
+ --> tests/suite/ui/query_unknown_key.rs:6:51
+  |
+6 | #[worth(name = "acme.q2", from = Account, public, filter_profile = "bad")]
+  |                                                   ^^^^^^^^^^^^^^

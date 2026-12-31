@@ -7,12 +7,12 @@
 //! The same declarations over a field holding no evolving type assemble.
 
 use worth_query_decl::{
-    Comparison, EntityDecl, Error, OrderDecl, ParamDecl, ProgramDecl, ProgramParts, QueryDecl,
-    SortDirection, WorthBinaryValue, WorthEntity, WorthSchema,
+    lowering::OrderDecl, lowering::ParamDecl, lowering::ProgramParts, lowering::QueryDecl,
+    Comparison, EntityDecl, Error, ProgramDecl, SortDirection, WorthBinaryValue, WorthEntity,
 };
 
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct Reading {
     pub celsius: i32,
     #[worth(since = 2)]
@@ -21,21 +21,21 @@ pub struct Reading {
 
 /// Holds an evolving type without evolving itself.
 #[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "acme.station")]
+#[worth(name = "acme.station")]
 pub struct Station {
     pub reading: Reading,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.sensor")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.sensor")]
 pub struct Sensor {
     pub rank: i64,
     pub reading: Reading,
     pub station: Option<Station>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.twin")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.twin")]
 pub struct Twin {
     pub reading: Reading,
     pub baseline: Reading,
@@ -43,8 +43,8 @@ pub struct Twin {
     pub steady: bool,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "acme.merged")]
+#[derive(WorthEntity)]
+#[worth(name = "acme.merged")]
 pub struct Merged {
     #[worth(manual_when = "theirs != ours")]
     pub reading: Reading,

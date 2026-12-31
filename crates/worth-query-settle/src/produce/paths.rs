@@ -17,8 +17,9 @@ use std::{
 };
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    EntityRef, IndexDecl, OpenOf, PathDecl, ProgramDecl, SettledKey, WitnessedProducer,
-    WorthEntity, WorthIndex, WorthPathProducer, WorthSettledRow,
+    lowering::IndexDecl, lowering::OpenOf, lowering::PathDecl, lowering::SettledKey,
+    lowering::WitnessedProducer, EntityRef, ProgramDecl, WorthEntity, WorthIndex,
+    WorthPathProducer, WorthSettledRow,
 };
 use worth_relational::{DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerStop};
 

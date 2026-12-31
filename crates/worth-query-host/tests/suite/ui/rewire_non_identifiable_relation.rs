@@ -1,33 +1,33 @@
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, RelationId,
-    WorthAction, WorthSchema,
+    WorthAction, WorthEntity,
 };
 use worth_query_host::{Draft, Error};
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.customer")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.customer")]
 pub struct Customer {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "fence.account")]
+#[derive(WorthEntity)]
+#[worth(name = "fence.account")]
 pub struct Account {
     pub name: BoundedString<8>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fence.guarantees", from = Customer, to = Account, identifiable)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fence.guarantees", from = Customer, to = Account, identifiable)]
 pub struct Guarantees {
     pub cap: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "fence.owns", from = Customer, to = Account)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "fence.owns", from = Customer, to = Account)]
 pub struct Owns;
 
 #[derive(WorthAction)]
-#[worth(action = "fence.teller", writes(Customer, Account, Guarantees, Owns))]
+#[worth(name = "fence.teller", writes(Customer, Account, Guarantees, Owns))]
 pub struct Teller {}
 
 worth_program! {

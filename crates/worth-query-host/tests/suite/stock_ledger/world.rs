@@ -4,45 +4,45 @@ use std::sync::{
     Arc,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthKey,
-    WorthProducer, WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthKey,
+    WorthProducer, WorthQuery,
 };
 use worth_query_decl::{WorthNameRole, WorthNamingScheme};
 use worth_query_host::{Home, HomeConfig, NamePlan, RamDisk, RamMedia};
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "stock.roles")]
+#[worth(name = "stock.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 #[derive(WorthNamingScheme)]
-#[worth(scheme="stock.lot_names",entity=Lot,role=Role)]
+#[worth(name="stock.lot_names",entity=Lot,role=Role)]
 pub struct LotNames;
-#[derive(WorthSchema)]
-#[worth(entity="stock.allocation",disclosed_with=Book,via=book)]
+#[derive(WorthEntity)]
+#[worth(name="stock.allocation",disclosed_with=Book,via=book)]
 pub struct Allocation {
     pub book: EntityRef<Book>,
     #[worth(link=Assigned)]
     pub lot: EntityRef<Lot>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="stock.assigned",from=Allocation,to=Lot,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.assigned",from=Allocation,to=Lot,max_out=1,on_delete=block)]
 pub struct Assigned;
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.book")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.book")]
 pub struct Book {
     pub year: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="stock.receipt",disclosed_with=Book,via=book)]
+#[derive(WorthEntity)]
+#[worth(name="stock.receipt",disclosed_with=Book,via=book)]
 pub struct ReceiptRow {
     pub book: EntityRef<Book>,
     pub number: u64,
     pub active: bool,
 }
-#[derive(WorthSchema)]
-#[worth(entity="stock.issue",disclosed_with=Book,via=book)]
+#[derive(WorthEntity)]
+#[worth(name="stock.issue",disclosed_with=Book,via=book)]
 pub struct Issue {
     pub book: EntityRef<Book>,
     pub number: u64,
@@ -50,42 +50,42 @@ pub struct Issue {
     pub bound: bool,
 }
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key="stock.number",version=1,life=owner)]
+#[worth(name="stock.number",version=1,life=owner)]
 pub struct Number(pub u64);
-#[derive(WorthSchema)]
-#[worth(entity="stock.lot",disclosed_with=Book,via=book,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="stock.lot",disclosed_with=Book,via=book,emitted_key=Number)]
 pub struct Lot {
     pub book: EntityRef<Book>,
     pub units: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="stock.posting",disclosed_with=Book,via=book,local_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="stock.posting",disclosed_with=Book,via=book,local_key=Number)]
 pub struct Posting {
     pub book: EntityRef<Book>,
     #[worth(link=Debit)]
     pub lot: Option<EntityRef<Lot>>,
     pub units: u64,
 }
-#[derive(WorthSchema)]
-#[worth(relation="stock.debit",from=Posting,to=Lot,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.debit",from=Posting,to=Lot,max_out=1,on_delete=block)]
 pub struct Debit;
-#[derive(WorthSchema)]
-#[worth(relation="stock.reserved",from=Posting,to=Lot,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="stock.reserved",from=Posting,to=Lot,max_out=1,on_delete=block)]
 pub struct Reserved;
 #[derive(WorthProducer)]
-#[worth(producer="stock.receive", subject = ReceiptRow, output=u64, emits(Lot), reads(ReceiptRow::{ACTIVE, NUMBER}))]
+#[worth(name="stock.receive", subject = ReceiptRow, output=u64, emits(Lot), reads(ReceiptRow::{ACTIVE, NUMBER}))]
 pub struct Receive;
 #[derive(WorthProducer)]
-#[worth(producer="stock.post", subject = Issue, output=u64, emits(Posting,Reserved), targets(Lot), reads(Issue::{BOUND, COUNT, NUMBER}))]
+#[worth(name="stock.post", subject = Issue, output=u64, emits(Posting,Reserved), targets(Lot), reads(Issue::{BOUND, COUNT, NUMBER}))]
 pub struct Post;
 #[derive(WorthAction)]
-#[worth(action = "stock.edit", writes(Book, ReceiptRow, Issue, Allocation))]
+#[worth(name = "stock.edit", writes(Book, ReceiptRow, Issue, Allocation))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="stock.postings",from=Posting,public,order_by(units),limit=500)]
+#[worth(name="stock.postings",from=Posting,public,order_by(units),limit=500)]
 pub struct Postings;
 #[derive(WorthQuery)]
-#[worth(query="stock.lots",from=Lot,public,order_by(units),limit=100)]
+#[worth(name="stock.lots",from=Lot,public,order_by(units),limit=100)]
 pub struct Lots;
 worth_program! {
     pub struct Ledger;

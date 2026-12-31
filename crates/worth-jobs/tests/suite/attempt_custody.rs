@@ -143,8 +143,8 @@ fn racing_uploads_cannot_both_spend_the_last_byte() -> Test {
     Ok(())
 }
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(entity = "desk.worker", principal)]
+#[derive(worth_query_decl::WorthEntity)]
+#[worth(name = "desk.worker", principal)]
 pub struct Worker {
     pub active: bool,
 }

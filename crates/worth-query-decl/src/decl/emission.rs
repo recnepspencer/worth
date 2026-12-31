@@ -1,5 +1,6 @@
 //! Emission metadata is part of the schema, independent of pending values.
-use crate::{TypeFingerprint, WorthRow};
+use crate::WorthRow;
+use worth_value::TypeFingerprint;
 
 pub enum Authored {}
 pub enum Emitted {}

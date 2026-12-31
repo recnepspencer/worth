@@ -1,8 +1,8 @@
 //! Wide fields retain their own coordinates in diffs, history and live changes.
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthQuery,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthEntity,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, ChangeKind, CursorKey, Frame, GrantTarget, Home, HomeConfig, Pace, RamDisk, RamMedia,
@@ -11,8 +11,8 @@ use worth_query_host::{
 
 use super::fixture::{clock, grant, HOME};
 
-#[derive(WorthSchema)]
-#[worth(entity = "wide.row")]
+#[derive(WorthEntity)]
+#[worth(name = "wide.row")]
 pub struct Wide {
     pub f00: i64,
     pub f01: i64,
@@ -88,11 +88,11 @@ pub struct Wide {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "wide.edit", writes(Wide))]
+#[worth(name = "wide.edit", writes(Wide))]
 pub struct Edit {}
 
 #[derive(WorthQuery)]
-#[worth(query = "wide.all", from = Wide, ability = Read, order_by(f00))]
+#[worth(name = "wide.all", from = Wide, ability = Read, order_by(f00))]
 pub struct AllWide;
 
 worth_program! {

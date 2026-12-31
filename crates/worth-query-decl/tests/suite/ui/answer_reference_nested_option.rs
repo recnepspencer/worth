@@ -1,10 +1,10 @@
 #[path = "pass/answer_reference.rs"]
 mod shop;
 use shop::Price;
-use worth_query_decl::{AnswerRef, WorthSchema};
+use worth_query_decl::{AnswerRef, WorthEntity};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.offer")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.offer")]
 pub struct Offer {
     pub quote: Option<Option<AnswerRef<Price>>>,
 }

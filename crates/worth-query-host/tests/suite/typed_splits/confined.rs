@@ -1,9 +1,7 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 
-use worth_query_decl::{
-    EntityId, NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer, WorthQuestion,
-};
+use worth_query_decl::{NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer};
 use worth_query_host::{CausalBudget, Confined, HomeBuilder, PinnedSnapshot};
 
 const BUDGET: CausalBudget = CausalBudget {
@@ -12,8 +10,8 @@ const BUDGET: CausalBudget = CausalBudget {
 };
 
 /// What a recipe looks up about a name or its holder.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "lot.lookup")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "lot.lookup")]
 #[repr(u8)]
 pub enum Lookup {
     /// How many live descendants the name has, or why it has none:
@@ -33,33 +31,25 @@ pub enum Lookup {
 const UNKNOWN: u64 = 1_000;
 const RETIRED: u64 = 1_001;
 
-impl WorthQuestion for Lookup {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "lot.locate", evaluation = fresh, question = Lookup, output = u64, reads(Parcel::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "lot.locate", question = Lookup, output = u64, reads(Parcel::AREA))]
 pub struct Locate;
 
 /// The same lookup, whose answer is shown as the area of a parcel.
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "lot.shown_on")]
+#[derive(Clone, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(subject = on, name = "lot.shown_on")]
 pub struct ShownOn {
     on: EntityRef<Parcel>,
     lookup: Lookup,
 }
 
-impl WorthQuestion for ShownOn {
-    fn about(&self) -> Option<EntityId> {
-        Some(self.on.id())
-    }
-}
-
-#[derive(WorthProducer)]
-#[worth(producer = "lot.shown", evaluation = fresh, question = ShownOn, publishes = Parcel::AREA, output = u64, reads(Parcel::AREA))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "lot.shown", question = ShownOn, publishes = Parcel::AREA, output = u64, reads(Parcel::AREA))]
 pub struct Shown;
 
 /// One that declares no row to find holders among.
-#[derive(WorthProducer)]
-#[worth(producer = "lot.unread", evaluation = fresh, question = Lookup, output = u64, uses(Locate))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "lot.unread", question = Lookup, output = u64, uses(Locate))]
 pub struct Unread;
 
 fn look<W: WorthProducer<Refusal = NoRefusal>>(

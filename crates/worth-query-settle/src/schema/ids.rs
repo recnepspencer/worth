@@ -3,7 +3,7 @@
 //! aspect stores for an absent optional field.
 
 use worth_id::{derive, usize_to_u64, Domain, SchemaAspectId};
-use worth_query_decl::FieldDecl;
+use worth_query_decl::lowering::FieldDecl;
 use worth_value::{Value, ValueKind};
 
 /// The aspect `role` of row `name`: derived from names only, so renaming a

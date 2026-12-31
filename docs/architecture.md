@@ -781,7 +781,7 @@ session.act_reviewed::<ApplyBatch, _>(shown.head(), key, subject, proof, |draft|
   built-in bit or an unsorted or repeated domain list makes an allow or
   deny corrupt. Dropping even one deny right could otherwise grant access.
 - **Placed principals.** A program's one principal entity
-  (`#[worth(entity = "..", principal)]`) is the table principals are
+  (`#[worth(name = "..", principal)]`) is the table principals are
   minted in: `Draft::place_principal` places a registered principal on a
   branch under that id, so relations and path rules reach it; one already
   placed where the writer cannot see it refuses as absent, exactly as one
@@ -1227,8 +1227,8 @@ on any table its hop reaches, refuses.
 Compile-fail fences in `crates/worth-query-decl/tests/suite/ui` and
 `crates/worth-query-host/tests/suite/ui` refuse even earlier, at compile
 time. They cover raw floats, raw byte vectors, unbounded text, forged
-`FieldRef`s, undeclared writes, ownership cycles, producers without
-`evaluation`, programs without `authorization`, and whole reads of gated
+`FieldRef`s, undeclared writes, ownership cycles, settled producers without
+`subject`, programs without `authorization`, and whole reads of gated
 rows.
 
 ### Blob custody, publication and collection
@@ -1502,7 +1502,7 @@ base on fresh media and never delays a writer.
 
 ### Structural disclosure classes
 
-`WorthSchema` fixes the storage profile on a disclosure root. Each child
+`WorthEntity` fixes the storage profile on a disclosure root. Each child
 uses its owner's associated profile, including across crate boundaries.
 The field check uses the resolved Rust type, so a type alias carries the
 same restrictions as its expansion. A derived binary record combines
@@ -1859,9 +1859,11 @@ branch lands through the same governed fence as a human change:
 ## 7. Outside the core, by design
 
 - **`packages/`** holds userland. A package may import only the consumer
-  facades (`worth-query-decl`, `worth-query-host`, `worth-macros`) and the
+  facades (`worth-query-decl` and `worth-query-host`) and the
   public edge facades (`worth-http`, `worth-net`, `worth-sso`, `worth-jobs`,
-  `worth-devtools`). It never imports a core crate beneath them, and it
+  `worth-devtools`). The declaration root exports the derives. The platform uses
+  `worth_query_decl::lowering` and expansions use the hidden `__macro` module.
+  An application never imports either module or a core crate beneath the facades, and it
   holds no unit lock. `worth-review-pkg` shows that a real feature (change
   review with approvals) needs only the consumer facades.
   `worth-workshop` is a whole purchase desk on the edge facades: passkey

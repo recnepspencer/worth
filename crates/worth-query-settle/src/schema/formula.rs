@@ -15,7 +15,8 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, TableId};
 use worth_query_decl::{
-    admit_written, EntityDecl, Formula, FormulaCause, FormulaRead, ProgramDecl, RowScope,
+    lowering::admit_written, lowering::Formula, lowering::FormulaCause, lowering::FormulaRead,
+    lowering::RowScope, EntityDecl, ProgramDecl,
 };
 use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, DerivedReads, ProducerDefect, ProducerLabel,

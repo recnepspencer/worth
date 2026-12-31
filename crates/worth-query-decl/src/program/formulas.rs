@@ -1,15 +1,16 @@
 //! Derived and formula fields. Assembly admits each derived field's
 //! expression against its row's co-disclosure scope (see
-//! [`crate::Formula`]) and refuses a chain of derived fields that reads
+//! [`crate::lowering::Formula`]) and refuses a chain of derived fields that reads
 //! itself; a formula field's source is admitted when it is written, so
 //! here only its shape is checked. A derived field reads no formula
 //! field, so every cycle a written formula could close passes through
 //! formula fields alone, and the write that would close one is refused.
 
 use crate::{
-    reads_itself, EntityDecl, Error, Formula, FormulaRead, IndexKind, MergeLaw, RowScope,
-    UniqueDecl,
+    decl::reads_itself, decl::EntityDecl, decl::Formula, decl::FormulaRead, decl::IndexKind,
+    decl::RowScope, decl::UniqueDecl, Error,
 };
+use worth_value::MergeLaw;
 
 use super::assemble::Catalog;
 
@@ -22,7 +23,7 @@ pub(super) fn check_formulas(
         .chain(parts.records.iter().map(|r| (r.name(), r.field_decls())))
         .chain(parts.actions.iter().map(|a| (a.name(), a.field_decls())));
     for (name, fields) in others {
-        if fields.iter().any(crate::FieldDecl::is_computed) {
+        if fields.iter().any(crate::row::FieldDecl::is_computed) {
             return Err(Error::invalid(
                 name,
                 "derived and formula fields are an entity's",

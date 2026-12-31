@@ -110,13 +110,13 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                 ("unique", Value::Flag) => {
                     declared
                         .unique
-                        .push(quote!(::worth_query_decl::UniqueDecl::scoped(&[#at])));
+                        .push(quote!(::worth_query_decl::lowering::UniqueDecl::scoped(&[#at])));
                     continue;
                 }
                 ("unique_global", Value::Flag) => {
                     declared
                         .unique
-                        .push(quote!(::worth_query_decl::UniqueDecl::global(&[#at])));
+                        .push(quote!(::worth_query_decl::lowering::UniqueDecl::global(&[#at])));
                     continue;
                 }
                 ("ordered", Value::Flag) => quote!(Ordered { fields: &[#at] }),
@@ -132,15 +132,15 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                     }, partition: ::core::option::Option::None
                 }),
                 ("multikey", Value::Flag) => {
-                    quote!(Each { field: #at, keys: ::worth_query_decl::ElementKeys::of::<#ty>() })
+                    quote!(Each { field: #at, keys: ::worth_query_decl::lowering::ElementKeys::of::<#ty>() })
                 }
                 ("multikey", Value::Path(extractor)) => quote! {
-                    Postings { field: #at, extractor: ::worth_query_decl::ExtractorDecl::of::<#extractor>() }
+                    Postings { field: #at, extractor: ::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>() }
                 },
                 ("bm25", Value::Flag | Value::Path(_)) => {
                     let extractor = match &form.value {
                         Value::Path(extractor) => {
-                            quote!(::core::option::Option::Some(::worth_query_decl::ExtractorDecl::of::<#extractor>()))
+                            quote!(::core::option::Option::Some(::worth_query_decl::lowering::ExtractorDecl::of::<#extractor>()))
                         }
                         Value::Flag
                         | Value::Str(_)
@@ -149,6 +149,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                         | Value::GlobalBarrier(_)
                         | Value::Partitioned(..)
                         | Value::Float(_)
+                        | Value::Call(_)
                         | Value::List(_) => quote!(::core::option::Option::None),
                     };
                     let rank = match modifier("ties") {
@@ -158,7 +159,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                         }
                         None => quote!(Relevance),
                     };
-                    quote!(Bm25 { fields: &[#at], extractor: #extractor, rank: ::worth_query_decl::RankOrder::#rank })
+                    quote!(Bm25 { fields: &[#at], extractor: #extractor, rank: ::worth_query_decl::lowering::RankOrder::#rank })
                 }
                 _ => {
                     return Err(Error::new(
@@ -169,7 +170,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
             };
             let name = format!("{row}.{field}.{key}");
             declared.indexes.push(quote! {
-                ::worth_query_decl::IndexDecl::new(#name, #row, ::worth_query_decl::IndexKind::#kind)
+                ::worth_query_decl::lowering::IndexDecl::new(#name, #row, ::worth_query_decl::lowering::IndexKind::#kind)
             });
         }
         if let Some(slot) = fields.get_mut(index)
@@ -188,7 +189,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
             let key = format!("{row}.{field}.ordered");
             if modifier("ordered").is_none() {
                 declared.indexes.push(quote! {
-                    ::worth_query_decl::IndexDecl::new(#key, #row, ::worth_query_decl::IndexKind::Ordered { fields: &[#at] })
+                    ::worth_query_decl::lowering::IndexDecl::new(#key, #row, ::worth_query_decl::lowering::IndexKind::Ordered { fields: &[#at] })
                 });
             }
             declared.deadline = Some(quote!(.valid_until(#at, #key)));

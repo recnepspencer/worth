@@ -8,83 +8,83 @@ use worth_query_host::{
     EntityName, GrantTarget, NamePlan, NameSelection, ReferenceBreach, ResolvedName, SnapshotRead,
 };
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "labels.roles")]
+#[worth(name = "labels.roles")]
 #[repr(u16)]
 pub enum Role {
     Side = 1,
 }
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "labels.names", entity = Label, role = Role)]
+#[worth(name = "labels.names", entity = Label, role = Role)]
 pub struct LabelNames;
 
-#[derive(WorthSchema)]
-#[worth(entity = "labels.account")]
+#[derive(WorthEntity)]
+#[worth(name = "labels.account")]
 pub struct Account {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="labels.order",disclosed_with=Account,via=account)]
+#[derive(WorthEntity)]
+#[worth(name="labels.order",disclosed_with=Account,via=account)]
 pub struct Order {
     pub account: EntityRef<Account>,
     pub position: u64,
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "labels.policy")]
+#[derive(WorthEntity)]
+#[worth(name = "labels.policy")]
 pub struct Policy {
     #[worth(public_projection)]
     pub combine: bool,
 }
-#[derive(WorthSchema)]
-#[worth(relation="labels.uses",from=Order,to=Policy,max_out=1,cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="labels.uses",from=Order,to=Policy,max_out=1,cross_context)]
 pub struct Uses;
 
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-#[worth(key="labels.number",version=1,life=owner)]
+#[worth(name="labels.number",version=1,life=owner)]
 pub struct Number(u64);
-#[derive(WorthSchema)]
-#[worth(entity="labels.label",disclosed_with=Account,via=account,emitted_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="labels.label",disclosed_with=Account,via=account,emitted_key=Number)]
 pub struct Label {
     pub account: EntityRef<Account>,
     pub position: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="labels.request", disclosed_with=Account, via=account)]
+#[derive(WorthEntity)]
+#[worth(name="labels.request", disclosed_with=Account, via=account)]
 pub struct Request {
     pub account: EntityRef<Account>,
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="labels.tag",disclosed_with=Account,via=account,local_key=Number)]
+#[derive(WorthEntity)]
+#[worth(name="labels.tag",disclosed_with=Account,via=account,local_key=Number)]
 pub struct Tag {
     pub account: EntityRef<Account>,
     #[worth(link=NamesLabel)]
     pub label: EntityRef<Label>,
 }
-#[derive(WorthSchema)]
-#[worth(relation="labels.names_label",from=Tag,to=Label,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="labels.names_label",from=Tag,to=Label,max_out=1,on_delete=block)]
 pub struct NamesLabel;
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "labels.unprinted")]
+#[worth(name = "labels.unprinted")]
 pub enum Unprinted {
     #[worth(say = "combined orders are not printed")]
     Combined,
 }
 #[derive(WorthProducer)]
-#[worth(producer="labels.bind", subject = Request, emits(Tag), targets(Label), output=u64, reads(Request::NUMBER))]
+#[worth(name="labels.bind", subject = Request, emits(Tag), targets(Label), output=u64, reads(Request::NUMBER))]
 pub struct Bind;
 #[derive(WorthQuery)]
-#[worth(query="labels.tags",from=Tag,public,order_by(label))]
+#[worth(name="labels.tags",from=Tag,public,order_by(label))]
 pub struct Tags;
 #[derive(WorthProducer)]
-#[worth(producer="labels.print", subject = Order, output=u64, refusal=Unprinted, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
+#[worth(name="labels.print", subject = Order, output=u64, refusal=Unprinted, emits(Label), rank=Order::POSITION, owner=Order::ACCOUNT, linked(Uses,Policy::COMBINE), reads(Order::{NUMBER, POSITION}), names(LabelNames))]
 pub struct Print;
 #[derive(WorthAction)]
-#[worth(action = "labels.edit", writes(Account, Order, Policy, Uses, Request))]
+#[worth(name = "labels.edit", writes(Account, Order, Policy, Uses, Request))]
 pub struct Edit {}
 #[derive(WorthQuery)]
-#[worth(query="labels.all",from=Label,public,order_by(position))]
+#[worth(name="labels.all",from=Label,public,order_by(position))]
 pub struct Labels;
 worth_program! {
     pub struct Shop;

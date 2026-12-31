@@ -5,8 +5,8 @@ use crate::suite::lean_vectors::{definition, items, numbers, vector};
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, IndexProbe, NoRefusal, RebacPolicy, ScopeKey,
-    SpatialBox, WorthAction, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthQuery,
-    WorthSchema,
+    SpatialBox, WorthAction, WorthEntity, WorthManagedIndex, WorthMultikeyIndex, WorthProducer,
+    WorthQuery,
 };
 use worth_query_host::{
     Acted, Confined, Demanded, Draft, Error, GrantTarget, Home, PinnedSnapshot, QueryPlan, RamDisk,
@@ -20,50 +20,50 @@ mod shop;
 mod typed;
 use shop::{open, watched, Look, Measuring};
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.solid")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.solid")]
 pub struct Solid {
     #[worth(sensitive)]
     area: SpatialBox<3>,
     height: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.note")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.note")]
 pub struct Note {
     number: u64,
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "shop.area", on = Solid, spatial(area))]
+#[worth(name = "shop.area", on = Solid, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "shop.height", on = Solid, ordered(height))]
+#[worth(name = "shop.height", on = Solid, ordered(height))]
 pub struct Heights;
 
 #[derive(WorthQuery)]
-#[worth(query = "shop.low", from = Solid, public, order_by(height), select(height), limit = 2)]
+#[worth(name = "shop.low", from = Solid, public, order_by(height), select(height), limit = 2)]
 pub struct Low {
     #[worth(on = height, cmp = "<=")]
     ceiling: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "shop.measure", evaluation = fresh, question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.measure", question = shop::Measuring, output = u64, reads(Solid::AREA, Solid::HEIGHT), uses(Measure))]
 pub struct Measure;
 
 /// A measure that may be declined.
-#[derive(WorthProducer)]
-#[worth(producer = "shop.appraise", evaluation = fresh, question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.appraise", question = shop::Appraising, output = u64, refusal = TurnedDown, reads(Solid::AREA), uses(Measure, Appraise))]
 pub struct Appraise;
 
-#[derive(WorthProducer)]
-#[worth(producer = "shop.height_only", evaluation = fresh, question = shop::Measuring, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "shop.height_only", question = shop::Measuring, output = u64, memo(Solid::HEIGHT), reads(Solid::HEIGHT))]
 pub struct OnlyHeight;
 
 #[derive(WorthAction)]
-#[worth(action = "shop.edit", writes(Solid, Note))]
+#[worth(name = "shop.edit", writes(Solid, Note))]
 pub struct Edit {}
 
 worth_program! {
@@ -72,7 +72,7 @@ worth_program! {
     entities: [Solid, Note],
     indexes: [Areas, Heights],
     queries: [Low],
-    producers: [Measure, Appraise, OnlyHeight, causes::Noted],
+    recipes: [Measure, Appraise, OnlyHeight, causes::Noted],
     actions: [Edit],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

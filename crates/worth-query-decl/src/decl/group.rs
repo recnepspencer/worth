@@ -1,5 +1,6 @@
 //! Producer subject declarations and the fields determining membership.
-use crate::{EntityDecl, EntityId, Error, Value, WorthEntity};
+use crate::{decl::EntityDecl, EntityId, Error, WorthEntity};
+use worth_value::Value;
 
 /// A producer ranges over a row type or its occupied groups.
 // v2-guard: law-trait
@@ -87,7 +88,7 @@ pub struct ComponentDecl {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ComponentJoin {
-    Relation(crate::RelationDecl),
+    Relation(crate::decl::RelationDecl),
     Link {
         row: EntityDecl,
         from: u16,

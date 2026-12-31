@@ -1,6 +1,6 @@
 //! A home held by its program's public face, used as the program behind it.
 //! Both are one open home: only what its handle may name differs.
-use worth_query_decl::{Behind, FaceOf, WorthProgram};
+use worth_query_decl::{lowering::Behind, lowering::FaceOf, WorthProgram};
 
 use super::Home;
 use crate::{Error, IsolatedHome};

@@ -67,5 +67,5 @@ impl WorthBranchPolicy for PriceReview {
 
 /// `MAIN`, under [`PriceReview`].
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = PriceReview)]
+#[worth(name = "main", policy = PriceReview)]
 pub struct Main;

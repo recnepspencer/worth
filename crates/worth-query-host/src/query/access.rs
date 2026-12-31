@@ -7,7 +7,8 @@ use std::ops::Bound;
 use worth_authz::{SortDirection, SortKey};
 use worth_id::{EntityId, SchemaAspectId};
 use worth_query_decl::{
-    IndexListing, IndexProbe, ListedOrder, QueryAccess, QueryBound, QuerySource, ValueRange,
+    lowering::IndexListing, lowering::ListedOrder, lowering::QueryAccess, lowering::QueryBound,
+    lowering::QuerySource, lowering::ValueRange, IndexProbe,
 };
 use worth_relational::{IndexQuery, Selector};
 use worth_value::{KeyRange, RawBytes, Value};

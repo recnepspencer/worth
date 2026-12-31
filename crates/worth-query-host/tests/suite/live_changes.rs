@@ -215,7 +215,7 @@ fn a_stream_resuming_from_lag_wakes_on_the_very_next_commit() {
 #[test]
 fn the_change_window_counts_the_field_ids_of_an_update() {
     use std::mem::size_of;
-    use worth_query_decl::FieldId;
+    use worth_query_decl::lowering::FieldId;
     use worth_query_host::{RamDisk, RamMedia, RowChange};
     let poll = |bytes: usize, two: bool| {
         let config = super::fixture::config().delivery(worth_query_host::DeliveryPolicy {

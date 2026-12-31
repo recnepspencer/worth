@@ -1,4 +1,4 @@
-use crate::{EntityDecl, Error};
+use crate::{decl::EntityDecl, Error};
 use std::any::TypeId;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 // v2-guard: plain-data
@@ -51,8 +51,8 @@ impl ReductionDecl {
                 || f.members().is_some()
                 || f.formula().is_some()
                 || f.is_derived()
-                || s.kind() == crate::ValueKind::Secret
-                || s.merge() == crate::MergeLaw::DeltaSum
+                || s.kind() == worth_value::ValueKind::Secret
+                || s.merge() == worth_value::MergeLaw::DeltaSum
                 || (self.keys.contains(&i) || self.order.contains(&i))
                     && (!s.kind().is_ordered() || !s.is_key() || !s.policy().is_open())
             {

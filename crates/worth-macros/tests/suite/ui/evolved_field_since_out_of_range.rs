@@ -1,5 +1,5 @@
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct AtVersionOne {
     pub celsius: i32,
     #[worth(since = 1)]
@@ -7,7 +7,7 @@ pub struct AtVersionOne {
 }
 
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct PastTheVersion {
     pub celsius: i32,
     #[worth(since = 3)]
@@ -15,7 +15,7 @@ pub struct PastTheVersion {
 }
 
 #[derive(worth_macros::WorthBinaryValue)]
-#[worth(namespace = "acme.reading", version = 2)]
+#[worth(name = "acme.reading", version = 2)]
 pub struct DefaultWithoutSince {
     #[worth(default = "zero")]
     pub celsius: i32,

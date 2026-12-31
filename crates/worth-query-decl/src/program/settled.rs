@@ -2,10 +2,15 @@
 
 use super::detail::DetailPayload;
 use crate::{
-    ColumnReader, ColumnWriter, EntityDecl, EntityId, EntityRef, FieldShape, FieldType, Settled,
-    TypeFingerprint, Value, ValueError, ValueKind, WorthBinaryValue, WorthEntity, WorthRow,
+    decl::EntityDecl, field::FieldShape, EntityId, EntityRef, FieldType, Settled, ValueError,
+    WorthBinaryValue, WorthEntity, WorthRow,
 };
 use std::marker::PhantomData;
+use worth_value::ColumnReader;
+use worth_value::ColumnWriter;
+use worth_value::TypeFingerprint;
+use worth_value::Value;
+use worth_value::ValueKind;
 
 /// Engine-supplied join fields. An undecided row retains every known key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -80,7 +85,7 @@ pub trait WorthSettledRow: WorthRow<Kind = Settled> {
     type Key: Clone + Ord + 'static;
     type Open: WorthBinaryValue + Eq + 'static;
     type Detail: DetailPayload;
-    fn open_slots(open: Self::Open) -> Result<Vec<Option<crate::Value>>, crate::Error>;
+    fn open_slots(open: Self::Open) -> Result<Vec<Option<worth_value::Value>>, crate::Error>;
 }
 
 /// A disclosed settlement identity. A witness change replaces it.
@@ -154,9 +159,9 @@ impl<R> crate::field::__DerivedFieldMarker for SettledRef<R>
 where
     R: WorthSettledRow,
 {
-    type Storage = crate::Ordinary;
-    const CONTENT: crate::__DerivedLayout =
-        crate::__DerivedLayout::new(crate::References::Entities);
+    type Storage = crate::field::Ordinary;
+    const CONTENT: crate::field::__DerivedLayout =
+        crate::field::__DerivedLayout::new(worth_value::References::Entities);
 }
 impl<R: WorthSettledRow> FieldType for SettledRef<R> {
     const REFERENCE_TARGET: Option<std::any::TypeId> = Some(std::any::TypeId::of::<R>());

@@ -5,7 +5,7 @@
 use crate::suite::fixture::{clock, entrant, grant, principal, Drawing, EDITOR, HOME};
 use worth_query_decl::{
     worth_program, BlobField, BranchAuthorization, EntityId, EntityRef, RebacPolicy,
-    WorthAbilities, WorthAction, WorthSchema,
+    WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, CursorKey, Home, HomeConfig, Media, RamDisk, RamMedia, ReadReplica, ReplicaConfig,
@@ -15,13 +15,13 @@ use worth_query_host::{
 pub const MIB: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "sheets.operations")]
+#[worth(name = "sheets.operations")]
 pub enum Operations {
     Replicate,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "sheets.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "sheets.sheet")]
 pub struct Sheet {
     pub number: u64,
     #[worth(sensitive)]
@@ -29,7 +29,7 @@ pub struct Sheet {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "sheets.draw", writes(Sheet))]
+#[worth(name = "sheets.draw", writes(Sheet))]
 pub struct Draw {}
 
 worth_program! {

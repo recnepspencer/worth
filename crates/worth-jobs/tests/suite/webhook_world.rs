@@ -19,7 +19,7 @@ use worth_jobs::{
 use worth_query_decl::WorthEffect;
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
-    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthQuery, WorthSchema,
+    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KmsScope,
@@ -41,8 +41,8 @@ pub const START: i64 = 1_700_000_000_000_000;
 pub const SECRET: &[u8] = b"whsec-current-0123456789";
 pub const OLD_SECRET: &[u8] = b"whsec-previous-012345678";
 
-#[derive(WorthSchema)]
-#[worth(entity = "shop.payment")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.payment")]
 pub struct Payment {
     pub invoice: u64,
     pub seq: u64,
@@ -50,40 +50,40 @@ pub struct Payment {
 }
 
 #[derive(WorthQuery)]
-#[worth(query = "shop.payments", from = Payment, ability = Read, order_by(seq))]
+#[worth(name = "shop.payments", from = Payment, ability = Read, order_by(seq))]
 pub struct Payments;
 
 /// Admits a payment event: one `Payment` row.
 #[derive(WorthAction)]
 #[worth(
-    action = "shop.record_payment",
+    name = "shop.record_payment",
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct RecordPayment {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "shop.record_payment_staged", basis = reviewed,
+    name = "shop.record_payment_staged", basis = reviewed,
     writes(Payment, WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct StageRecordPayment {}
 
 /// Sends a shipment notice to the partner; it writes no row itself.
 #[derive(WorthAction)]
-#[worth(action = "shop.notify", writes(Payment), effect = external)]
+#[worth(name = "shop.notify", writes(Payment), effect = external)]
 pub struct Notify {}
 
 /// Admits a partner's acknowledgement: no domain rows.
 #[derive(WorthAction)]
 #[worth(
-    action = "shop.acknowledge",
+    name = "shop.acknowledge",
     writes(WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct Acknowledge {}
 
 #[derive(WorthAction)]
 #[worth(
-    action = "shop.acknowledge_staged", basis = reviewed,
+    name = "shop.acknowledge_staged", basis = reviewed,
     writes(WebhookInbox, ExternalCursor, WebhookReply)
 )]
 pub struct StageAcknowledge {}
@@ -105,7 +105,7 @@ worth_program! {
 }
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "shop.invoice_paid")]
+#[worth(name = "shop.invoice_paid")]
 pub struct InvoicePaid {
     pub invoice: u64,
     pub seq: u64,
@@ -134,7 +134,7 @@ impl WorthWebhook for Billing {
 }
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "shop.shipment_notice")]
+#[worth(name = "shop.shipment_notice")]
 pub struct ShipmentNotice {
     pub order: u64,
 }
@@ -145,7 +145,7 @@ impl WorthEffect for ShipmentNotice {
 }
 
 #[derive(Clone, Debug, WorthBinaryValue)]
-#[worth(namespace = "shop.partner_ack")]
+#[worth(name = "shop.partner_ack")]
 pub struct PartnerAck {
     pub effect: u64,
     pub event: [u8; 32],
@@ -340,39 +340,6 @@ impl World {
     }
 }
 
-/// The Standard Webhooks headers of event `id`, sent at `seconds`, over
-/// `body`, tagged by HMAC-SHA256 under `secret`.
-pub fn signed(secret: &[u8], id: &str, seconds: u64, body: &[u8]) -> Test<HeaderMap> {
-    let content = [format!("{id}.{seconds}.").as_bytes(), body].concat();
-    let tag = hmac::sign(&hmac::Key::new(hmac::HMAC_SHA256, secret), &content);
-    headers(
-        id,
-        seconds,
-        &format!("v1,{}", STANDARD.encode(tag.as_ref())),
-    )
-}
-
-pub fn headers(id: &str, seconds: u64, signature: &str) -> Test<HeaderMap> {
-    let mut headers = HeaderMap::new();
-    for (name, value) in [
-        ("webhook-id", id.to_owned()),
-        ("webhook-timestamp", seconds.to_string()),
-        ("webhook-signature", signature.to_owned()),
-    ] {
-        headers.insert(HeaderName::from_static(name), HeaderValue::try_from(value)?);
-    }
-    Ok(headers)
-}
-
-pub fn paid(invoice: u64, seq: u64) -> Test<Vec<u8>> {
-    let event = InvoicePaid {
-        invoice,
-        seq,
-        amount: 100 * seq,
-    };
-    Ok(worth_value::encode_column(&event)?.into_vec())
-}
-
 fn enroll(home: &Home<Shop>) -> Test<People> {
     let branch = Rights::of(&[
         Ability::Enter,
@@ -421,3 +388,6 @@ fn enroll(home: &Home<Shop>) -> Test<People> {
         reader,
     })
 }
+
+mod messages;
+pub use messages::{headers, paid, signed};

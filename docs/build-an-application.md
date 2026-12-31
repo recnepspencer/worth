@@ -34,21 +34,28 @@ desk built this way; section 11 walks through it.
 
 ## 2. Declare the schema
 
+Import the derives and their traits from the root of `worth_query_decl`.
+Use a flat `name = "domain.item"` for each persisted declaration.
+List each type once in `worth_program!` or its owning `worth_part!`.
+Include every part the program needs in `parts:`, including dependencies
+named by another part's `uses:`.
+
 ```rust
 use worth_query_decl::{
     worth_program, BoundedString, BranchAuthorization, ChangedKey, Counter, Disclosed, EntityRef,
     Follow, RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthInvariant,
-    NoRefusal, WorthBinaryValue, WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthSchema,
+    NoRefusal, WorthBinaryValue, WorthEntity, WorthProducer, WorthProgram, WorthQuery,
+    WorthQuestion, WorthRecipe, WorthRelation,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.project")]
+#[derive(WorthEntity)]
+#[worth(name = "pm.project")]
 pub struct Project {
     pub name: BoundedString<64>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.task", owned_by = Project, key = number)]
+#[derive(WorthEntity)]
+#[worth(name = "pm.task", owned_by = Project, key = number)]
 pub struct Task {
     pub number: u32,
     pub title: BoundedString<128>,
@@ -59,7 +66,7 @@ pub struct Task {
 }
 ```
 
-- **Entities and their names.** `#[worth(entity = "..")]` declares an entity
+- **Entities and their names.** `#[worth(name = "..")]` declares an entity
   table. Its persisted name determines its `TableId`, so renaming the Rust
   type is safe. With `worth_query_decl::WorthRow` in scope, `Project::ROW_NAME`
   is `"pm.project"`. Use `Project::NAME` to refer to the `name` field.
@@ -97,7 +104,7 @@ listed in the program's `abilities: [..]`:
 
 ```rust,ignore
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "acme.abilities")]
+#[worth(name = "acme.abilities")]
 pub enum AcmeAbility {
     Publish,
     SeeSalary,
@@ -116,7 +123,7 @@ same namespace. A program holds up to 256 domain abilities. Abilities from
 several enums, or from several crates, compose without colliding: an
 identity collision is refused when the program is assembled.
 
-`#[worth(entity = "pm.task", view = "TaskRow")]` names the view `TaskRow`
+`#[worth(name = "pm.task", view = "TaskRow")]` names the view `TaskRow`
 instead, leaving `TaskView` free for a type of your own. The name must be a
 Rust type name other than the entity's; two views of one name in one
 module do not compile.
@@ -127,24 +134,26 @@ The declarations below all come from the crate test suites.
 
 | Derive / trait | Declares | Example attribute |
 |---|---|---|
-| `WorthSchema` (relation) | a typed edge with graph laws | `#[worth(relation = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
-| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(record = "x.released", aspect_of = Part)]`, `#[worth(record = "x.unit", key(code))]`; add `access = "owned"` to a keyed record only an action naming it in `reads(..)` or `writes(..)` may read |
-| `WorthSchema` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
-| `WorthQuery` | a disclosed, keyset-paged query | `#[worth(query = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
+| `WorthRelation` (relation) | a typed edge with graph laws | `#[worth(name = "x.attached", from = A, to = A, acyclic, no_self_edge)]` |
+| `WorthRecord` | an aspect of an entity, or a keyed global record | `#[worth(name = "x.released", aspect_of = Part)]`, `#[worth(name = "x.unit", key(code))]`; add `access = "owned"` to a keyed record only an action naming it in `reads(..)` or `writes(..)` may read |
+| `WorthEntity` / `WorthRecord` scope | home rows (never rewind) or volatile rows (process lifetime) | `scope = home`, `scope = volatile` |
+| `WorthQuery` | a disclosed, keyset-paged query | `#[worth(name = "x.q", from = E, ability = Read, order_by(f), select(f, g), limit = 50)]`, or `public` |
 | `WorthQuery` parameter | a field compared with a value given at each run | `#[worth(on = f, cmp = "==")]`; also `in` for a collection of values, `!=`, `<`, `<=`, `>`, `>=` and, on text, `starts_with`. An ordered index on `f` serves a bound on either side, a pair of bounds, or a prefix |
 | `WorthManagedIndex` / `WorthMultikeyIndex` | ordered, spatial, per-element and BM25 indexes | `ordered(x)`, `spatial(area)`, `spatial(floor; area)`, `each(tags)`, `bm25(notes)` |
-| `WorthProducer` | a derived value | `#[worth(producer = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
+| `WorthRecipe` | a demand calculation listed in `recipes:` | `#[worth(name = "x.quote", question = EntityRef<E>, output = u64, reads(E::VALUE))]` |
+| `WorthApprovalCase` | evidence named by an action's `approves` | `#[worth(name = "x.release", subject = E, output = ReleaseCase, reads(E::VALUE))]` |
+| `WorthProducer` | commit settlement listed in `producers:` | `#[worth(name = "x.count", subject = E, output = u64, reads(E::VALUE))]` |
 | `WorthBranch` | protection for branches by prefix | `#[worth(prefix = "release/", forbid_direct_writes, forbid_delete)]` |
-| `WorthFold` | a summary folded up an acyclic relation | `#[worth(fold = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
+| `WorthFold` | a summary folded up an acyclic relation | `#[worth(name = "x.mass", along = Line, node(Item::GRAMS), summary = Grams)]` |
 | `WorthInvariant` | a scoped rule the spine enforces | see below |
-| `WorthAbilities` | domain abilities | `#[worth(abilities = "x.abilities")]` on a plain fieldless enum |
-| `WorthSchema` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(relation = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
-| `WorthSchema` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(relation = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
-| `WorthSchema` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
+| `WorthAbilities` | domain abilities | `#[worth(name = "x.abilities")]` on a plain fieldless enum |
+| `WorthRelation` linking relation | linking, unlinking and merging a link need `Write` on the source and `Read` plus the named ability on the target | `#[worth(name = "x.uses", from = Order, to = Part, on_delete = detach, target_ability = Shop::Link)]`; any built-in or `WorthAbilities` ability. Not with `symmetric`, `on_delete = cascade`, an owning or `identifiable` relation, a co-disclosure class at either end, or a policy inheriting through it |
+| `WorthRelation` (identifiable relation) | an edge with a `RelationId`, rewired and edited in place | `#[worth(name = "x.guarantees", from = C, to = A, identifiable)]` on a struct with payload fields |
+| `WorthEntity` partition isolation | entity references stay in the row's own disclosure scope | `partition_isolated` on the entity; `#[worth(cross_partition)]` on a field that may leave it |
 | `WorthProjection` | a typed subset of one entity's fields, read by their aspects alone | `#[worth(of = Account)]`; each field names the entity's field and must have its type |
-| `WorthSchema` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(entity = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
-| `WorthSchema` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(entity = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
-| `WorthSchema` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(entity = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
+| `WorthEntity` principal entity | the program's principals are rows of this table: `GovernanceTx::set_principal` mints each principal's id in it, and `Draft::place_principal(principal, row)` places a registered principal on a branch under that id, so relations and path rules reach the principal itself (`Draft::insert` of it refuses) | `#[worth(name = "x.employee", principal)]`; at most one per program, a branch row neither owned nor in a co-disclosure class |
+| `WorthEntity` frozen class | A branch root names an open authored enum field. Commit the state change separately when entering or leaving the frozen state. | `#[worth(name = "catalog.item", frozen_when(STATE = ItemState::Released))]` with `WorthBinaryValue` on the enum. Inspect `ProgramDecl::of::<Catalog>()?.frozen_members::<Item>()?` for all descendants, outgoing relations and writable incoming links. |
+| `WorthEntity` co-disclosure | rows seen by exactly those who see their owner row, placed in its cluster; no grant names them and their owner never changes | `#[worth(name = "x.sub_account", disclosed_with = Account)]` with one `EntityRef<Account>` field (or `via = field`) |
 | derived field | a field the commit computes from the row's fields and its owner's (`parent.rate`), never written | `#[worth(derived = "quantize(principal * parent.rate, 2, Rounding::NearestEven)")]` |
 | `FormulaField<T>` | a user-authored formula stored as text, evaluated in the commit | `pub fee: FormulaField<Decimal>`; write with `draft.set(id, field, FormulaField::new(source))`, read with `pin.evaluated` |
 
@@ -183,9 +192,11 @@ Review the release before exposing a
 `public_projection`. The [reference rules](primitives.md#stored-references-and-linked-inputs)
 also describe `link`, `weak_ref` and exhaustive relation coverage.
 
-A producer with `subject = E` settles during the commit and always uses
-fresh evaluation. Omit the subject for demand evaluation. Omit `output`
-for a unit result. List the fields that feed the output, for example
+Derive `WorthProducer` with `subject = E` for commit settlement.
+Derive `WorthRecipe` with `question = Q` for demand evaluation.
+Declare the scalar `output` explicitly. A row producer with `emits(...)`
+defaults to a unit result. A check supplies its verdict type through
+`check(pass = P, fail = R)`. List the fields that feed the output, for example
 `reads(Account::{AVAILABLE_CREDIT, CREDIT_LIMIT})`. An unrelated secret field
 on the same row stays outside the disclosure calculation. A secret input
 refuses assembly, and a row writer requires open inputs. Assembly follows
@@ -283,7 +294,7 @@ as blobs. Both producer and snapshot reads return the declared output type.
 Declare a domain refusal with `refusal = HoldRefusal` on `WorthProducer`.
 Omitting it sets `WorthProducer::Refusal` to the uninhabited `NoRefusal`.
 Derive `Clone, Debug, ProducerRefusal` on the refusal enum, give it a
-`#[worth(namespace = "bank.hold")]`, and give each variant a message such
+`#[worth(name = "bank.hold")]`, and give each variant a message such
 as `#[worth(say = "the hold exceeds the limit by {cents} cents")]` on
 `AboveLimit { cents: u64 }`. The codec stores bounded, reference-free
 evidence. Messages are for display. Implicit tags are zero-based in
@@ -328,7 +339,7 @@ Declare a check with `check(pass = P, fail = R)` in place of `output` and
 ```rust,ignore
 #[derive(WorthProducer)]
 #[worth(
-    producer = "stock.check_count", subject = Room,
+    name = "stock.check_count", subject = Room,
     check(pass = i64, fail = CountReason), reads(Room::{EXPECTED, COUNTED})
 )]
 pub struct CheckCount;
@@ -354,13 +365,13 @@ reuses settled outputs, emitted rows and index postings without running the
 producer. Opening with a different version fails with the schema error
 `incompatible index or derived declarations`.
 
-For an entity with derived fields, `WorthSchema` generates a `New<Entity>`
+For an entity with derived fields, `WorthEntity` generates a `New<Entity>`
 input with just the authored fields, including any formula sources. For
 example, insert a line without writing an amount.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "orders.line")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.line")]
 pub struct Line {
     pub quantity: i64,
     pub unit_price_cents: i64,
@@ -380,7 +391,7 @@ implementation is required. Read the row after commit to see
 `amount_cents` equal to 75. Existing `Line` literals still work.
 
 If your application already defines `NewOrder`, declare
-`#[worth(entity = "orders.order", new = "OrderInit")]` on `Order` to
+`#[worth(name = "orders.order", new = "OrderInit")]` on `Order` to
 name its generated input `OrderInit`. The `new` attribute applies only to
 entities with derived fields.
 
@@ -390,15 +401,15 @@ Declare `structural` once. A child inherits the profile through
 `disclosed_with`, even if another crate declares the child.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "stock.pick_list", structural)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.pick_list", structural)]
 pub struct PickList {
     pub title: Label<80>,
     pub due: Timestamp,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.pick_line", disclosed_with = PickList, via = list,
+#[derive(WorthEntity)]
+#[worth(name = "stock.pick_line", disclosed_with = PickList, via = list,
         unique(list, title))]
 pub struct PickLine {
     pub list: EntityRef<PickList>,
@@ -422,7 +433,7 @@ A linked producer can read only a field released by its owner with
 targets or emit an `emitted_key` row.
 
 For nested data, derive `WorthBinaryValue` with
-`#[worth(namespace = "stock.weights", structural)]`. Use bounded
+`#[worth(name = "stock.weights", structural)]`. Use bounded
 collections such as `BoundedVec<Option<[CanonicalF64; 2]>, 3>`.
 Decoding checks the bound before allocation and charges the shared
 depth and item budgets. Use finite `CanonicalF64` inside records.
@@ -473,23 +484,22 @@ impl WorthInvariant for ProjectBudget {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "pm.plan", writes(Project, Task, BlockedBy))]
+#[worth(name = "pm.plan", writes(Project, Task, BlockedBy))]
 pub struct Plan {}
 
 #[derive(WorthQuery)]
-#[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
-#[derive(Clone, WorthBinaryValue)]
-#[worth(namespace = "pm.task_selection")]
+#[derive(Clone, WorthBinaryValue, WorthQuestion)]
+#[worth(name = "pm.task_selection")]
 #[repr(u8)]
 pub enum TaskSelection {
     AllVisible = 1,
 }
-impl WorthQuestion for TaskSelection {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "pm.task_count", evaluation = fresh, question = TaskSelection,
+#[derive(WorthRecipe)]
+#[worth(name = "pm.task_count", question = TaskSelection,
         output = u64, reads(Task::NUMBER))]
 pub struct TaskCount;
 
@@ -506,7 +516,7 @@ worth_program! {
     rules: [ProjectBudget, TaskIntegrity],
     actions: [Plan],
     queries: [Tasks],
-    producers: [TaskCount],
+    recipes: [TaskCount],
     branches: [Release],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
@@ -560,7 +570,7 @@ through the pin.
 
 ```rust
 #[derive(WorthProducer)]
-#[worth(producer = "cad.clearance", subject = Seat, output = i64,
+#[worth(name = "cad.clearance", subject = Seat, output = i64,
         reads(Seat::{BODY, BORE}), uses(Diameter))]
 pub struct Clearance;
 
@@ -568,7 +578,7 @@ worth_part! {
     pub struct AssemblyPart;
     uses: [ModelPart],
     entities: [Seat],
-    producers: [Clearance, Quote],
+    producers: [Clearance], recipes: [Quote],
 }
 
 pub fn install_assembly(builder: PartBuilder<AssemblyPart>) -> PartBuilder<AssemblyPart> {
@@ -673,8 +683,8 @@ and program-wide names and nonce spaces in the app.
   tighter `DecodeBudget::new(bytes, depth, items)` where you can.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(relation = "pm.blocked_by", from = Task, to = Task)]
+#[derive(WorthRelation)]
+#[worth(name = "pm.blocked_by", from = Task, to = Task)]
 pub struct BlockedBy;
 
 /// No done task waits on a task that is not done.
@@ -797,7 +807,7 @@ rule declares, not the closure or function that decides it.
   No schedule may fire it.
 
 **Volatile observations.** Derive `WorthObservedChannel` on a binary payload,
-add `#[worth(observed = "cell.health", max_entries = 16384, max_bytes = 64,
+add `#[worth(name = "cell.health", max_entries = 16384, max_bytes = 64,
 stale_after_micros = 15000000)]`, and list the type in `observed: [Health]`
 in `worth_program!`. The byte limit includes the eight-byte column tag.
 A worker with branch entry calls `session.report(sequence, health)?` for
@@ -1232,7 +1242,7 @@ For an edit that requires the exact revision a reader saw, declare
 
 ```rust
 #[derive(WorthAction)]
-#[worth(action = "planner.approve_cost", writes(Task), basis = reviewed)]
+#[worth(name = "planner.approve_cost", writes(Task), basis = reviewed)]
 pub struct ApproveCost {}
 
 let shown = session.durable_shown()?;
@@ -1286,20 +1296,19 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "qms.release_basis")]
+#[derive(WorthEntity)]
+#[worth(name = "qms.release_basis")]
 pub struct ReleaseBasis {
     pub revision: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "qms.release_case", version = 1, evaluation = fresh,
-        required, reads(Eco::REVISION), case = ReleaseBasis)]
+#[derive(WorthApprovalCase)]
+#[worth(name = "qms.release_case", version = 1, reads(Eco::REVISION), subject = Eco, output = ReleaseBasis)]
 pub struct ReleaseCaseOf;
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action(name = "qms.release", version = 2, writes(Eco),
-               quorum = TWO, approves = ReleaseCaseOf))]
+#[worth(name = "qms.release", version = 2, writes(Eco),
+               quorum = TWO, approves = ReleaseCaseOf)]
 pub struct ReleaseEco {
     pub revision: i64,
 }
@@ -1421,8 +1430,8 @@ of a quorum action goes through `act_approved`.
 
 **Approving a typed case.** The action declares its case producer directly.
 Register its implementation with `approval_case::<ReleaseEco>` at every
-open. The producer needs `required`, `evaluation = fresh`, a nonempty
-`reads(...)` declaration and a `case` row derived with `WorthSchema`.
+open. Derive `WorthApprovalCase` with an explicit `subject`, an `output`
+row derived with `WorthEntity` and a nonempty `reads(...)` declaration.
 Use the callback's confined reader to read and return the projection.
 The host evaluates it anew for each preview, vote, readiness check and
 execution attempt. A change to the action, input, subject, producer name
@@ -1457,7 +1466,7 @@ quorum cannot authorize publication of a branch.
   edges follow their rows (`relate` and `unrelate` refuse it),
   `relate_identified` (returns its `RelationId`), `rewire`, `set_payload`,
   `clear_payload`, `unrelate_identified` and `edge`;
-- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(record = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
+- aspects and records: `attach`, `detach`, `put_record` (permanent records), `write_expiring_record` (records declared `#[worth(name = "..", expiring)]`), `scan_records`, `scan_records_at`, `delete_record`;
 - home rows: `insert_home`, `put_home`, `delete_home`;
 - preconditions: `expect_stamp`, `expect_field` (the whole field: every
   member of a set);
@@ -1466,7 +1475,7 @@ quorum cannot authorize publication of a branch.
 - commit metadata: `summary(..)`, `in_scope(..)`.
 
 **Rows shared by several owners.** Declare a branch entity with
-`#[worth(entity = "design.chunk", witnessed)]` and include it in the action's
+`#[worth(name = "design.chunk", witnessed)]` and include it in the action's
 `writes`. Run the action on the case row. For a chunk with an optional blob,
 publish the fields and attachment in that action.
 
@@ -1547,7 +1556,7 @@ draft.edit_ordered(
 ```
 
 **Keep a worker with its screen.** Implement `DisplayProducer` on a registered
-fresh `WorthProducer`. Set `Program` and `Subject` to the screen's program and
+`WorthRecipe` with `question = EntityRef<E>`. Set `Program` and `Subject` to the screen's program and
 entity type. Implement `read` using its `Confined` reader and typed subject.
 Its `Output` must contain every input the worker needs. Set `Answer` to the
 type the worker returns. Keep one `DisplayQuestion` for each independent
@@ -1609,7 +1618,7 @@ external effects. Only the serial stage can write. It supports `set`,
 action's declared writes. Attachments and effects stay outside the batch.
 
 When coordinates repeat across floors, declare
-`#[worth(index = "map.rooms", on = Room, spatial(floor; area))]` on a
+`#[worth(name = "map.rooms", on = Room, spatial(floor; area))]` on a
 `WorthMultikeyIndex`. For a `u64` floor and a `SpatialBox<3>` region, use
 `pin.probe::<Rooms>(&IndexProbe::overlapping_in(2_u64, region)?)?`.
 The partition field must support equality and WORTH's ordered key encoding.
@@ -1620,7 +1629,7 @@ Register a query in the program's `queries` list to follow one window.
 
 ```rust
 #[derive(WorthQuery)]
-#[worth(query = "map.rooms_in_view", from = Room, public)]
+#[worth(name = "map.rooms_in_view", from = Room, public)]
 pub struct RoomsInView {
     #[worth(on = Room::FLOOR, cmp = Eq)]
     pub floor: u64,
@@ -1799,7 +1808,7 @@ budget. For example, a stockroom can follow both kinds of precedence.
 
 ```rust,ignore
 #[derive(WorthReach)]
-#[worth(reach = "stock.pick_order", over = PickTask,
+#[worth(name = "stock.pick_order", over = PickTask,
         along(AuthoredBefore, AisleBefore), rows = 4096, edges = 16384)]
 pub struct PickOrder;
 
@@ -1836,7 +1845,7 @@ spatial index on the emitted rows, including its own rank.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "drawing.mesh", subject = Booking, output = u64,
+#[worth(name = "drawing.mesh", subject = Booking, output = u64,
         reads(Booking::{AREA, TRACK}), probes(Areas),
         rank = Booking::POSITION, owner = Booking::TRACK)]
 pub struct Mesh;
@@ -1923,7 +1932,7 @@ offset, then return the resolved coordinate as an `i64`.
 
 ```rust,ignore
 #[derive(WorthProducer)]
-#[worth(producer = "schedule.occupy", subject = Booking, output = u64,
+#[worth(name = "schedule.occupy", subject = Booking, output = u64,
         uses(ResolveOffset), reads(Booking::AREA), rank = Booking::POSITION,
         owner = Booking::TRACK, footprint = ResolveOffset)]
 pub struct Occupy;
@@ -2033,7 +2042,7 @@ one nominal input and declare `shares(Closed)` on each writer.
 
 ```rust,ignore
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "ledger.closed")]
+#[worth(name = "ledger.closed")]
 pub struct Closed {
     basis: u64,
     entries: Vec<(u64, u64)>,
@@ -2086,11 +2095,11 @@ with at least one line. Name the group as the producer's `subject`.
 
 ```rust,ignore
 #[derive(WorthGroup)]
-#[worth(group = "stock.pick_wave", groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
+#[worth(name = "stock.pick_wave", groups(PickLine by (PickLine::CARRIER, PickLine::CUTOFF)))]
 pub struct Wave;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.units", subject = Wave, reads(PickLine::UNITS), output = u64)]
+#[worth(name = "stock.units", subject = Wave, reads(PickLine::UNITS), output = u64)]
 pub struct Units;
 
 let builder = builder.produce::<Units>(|reads, wave| {
@@ -2135,11 +2144,11 @@ partition, regardless of its authored direction.
 
 ```rust,ignore
 #[derive(WorthComponents)]
-#[worth(components = "stock.zone", of = Bin, joined_by(TransferLane))]
+#[worth(name = "stock.zone", of = Bin, joined_by(TransferLane))]
 pub struct Zone;
 
 #[derive(WorthProducer)]
-#[worth(producer = "stock.cover", subject = Zone, output = u64)]
+#[worth(name = "stock.cover", subject = Zone, output = u64)]
 pub struct ZoneCover;
 
 let builder = builder.produce::<ZoneCover>(|reads, zone| {
@@ -2163,7 +2172,7 @@ both endpoints and the participation flag must all be open. For example,
 
 ```rust,ignore
 #[derive(WorthComponents)]
-#[worth(components = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
+#[worth(name = "stock.island", of = Bin, prescribed = Bin::GROUNDED,
         joined_by(TransferLane, Mount(Mount::A, Mount::B, Mount::ACTIVE)))]
 pub struct Island;
 ```
@@ -2183,11 +2192,11 @@ ordinal private to a tile, a bucket lives with its disclosure owner.
 
 ```rust,ignore
 #[derive(Clone, Eq, Ord, PartialEq, PartialOrd, WorthKey)]
-#[worth(key = "plan.bucket_number", version = 1, life = owner)]
+#[worth(name = "plan.bucket_number", version = 1, life = owner)]
 pub struct BucketNumber(pub u64);
 
-#[derive(WorthSchema)]
-#[worth(entity = "plan.bucket", disclosed_with = Track, via = track, local_key = BucketNumber)]
+#[derive(WorthEntity)]
+#[worth(name = "plan.bucket", disclosed_with = Track, via = track, local_key = BucketNumber)]
 pub struct Bucket {
     pub track: EntityRef<Track>,
     pub time: i64,
@@ -2356,8 +2365,8 @@ Declare one `#[worth(valid_until)]` field on a branch entity. Its type is
 `Timestamp` or `Option<Timestamp>`. An absent optional value has no deadline.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "orders.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.quote")]
 pub struct Quote {
     pub price: u64,
     #[worth(valid_until)]
@@ -2390,16 +2399,16 @@ declare a numbered side.
 
 ```rust
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthNameRole)]
-#[worth(namespace = "lot.roles")]
+#[worth(name = "lot.roles")]
 #[repr(u16)]
 pub enum Role { Side = 7 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd, WorthNameDiscriminator)]
-#[worth(namespace = "lot.ordinal", role = Role)]
+#[worth(name = "lot.ordinal", role = Role)]
 pub struct Ordinal { pub index: u128 }
 
 #[derive(WorthNamingScheme)]
-#[worth(scheme = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
+#[worth(name = "lot.names", entity = Parcel, role = Role, split(Side = Ordinal))]
 pub struct Names;
 ```
 
@@ -2426,8 +2435,8 @@ disclosure class can store a pick on another member of its class. Give
 each field its own standing and a policy for loss of the exact holder.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "lot.datum", disclosed_with = Plan)]
+#[derive(WorthEntity)]
+#[worth(name = "lot.datum", disclosed_with = Plan)]
 pub struct Datum {
     pub plan: EntityRef<Plan>,
     #[worth(on_broken = ask, standing = state)]
@@ -2436,7 +2445,7 @@ pub struct Datum {
 }
 
 #[derive(WorthReferenceGate)]
-#[worth(gate = "release.references")]
+#[worth(name = "release.references")]
 pub struct ReleaseReferences;
 
 let target = draft.named::<Names>(parcel)?;
@@ -3145,7 +3154,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
 
   ```rust
   #[derive(WorthQuery)]
-  #[worth(query(name = "pm.by_number", from = Task, public, require_index))]
+  #[worth(name = "pm.by_number", from = Task, public, require_index)]
   pub struct ByNumber {
       #[worth(on = number, cmp = "in")]
       pub numbers: Vec<u32>,
@@ -3154,7 +3163,7 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   let page = pin.query(ByNumber { numbers: vec![3, 7, 11] })?;
   ```
 
-  The flag also fits the flat `#[worth(query = "..", from = Task, public,
+  The flag also fits the flat `#[worth(name = "..", from = Task, public,
   require_index)]` form. Assembly returns `Error::QueryRequiresIndex`
   unless an ordered index has open keys and a required equality,
   membership, range or text prefix parameter on its first key, or a
@@ -3180,10 +3189,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   field with a constant in `filter`, as in `filter = "status == 1"`, narrows
   the same way a parameter does.
 - **Filter budgets.** Query filters use `worth_query_decl::ExpressionProfile::interactive()`
-  by default. For a hand-built declaration, define
+  by default. To raise the budget on a query, define
   `const BATCH: ExpressionProfile = ExpressionProfile::engineering();` and
-  apply `.filter_profile(&BATCH)` to the `QueryDecl`. Parsing, admission and
-  each evaluation on disclosed fields use that same profile.
+  derive `#[derive(WorthQuery)]` with `filter_profile = BATCH` (or
+  `filter_profile = ExpressionProfile::engineering()`). Parsing, admission
+  and each evaluation on disclosed fields use that same profile.
 - **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
   methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
   pin or a settled preview. Use `query_all(query)?` for all disclosed
@@ -3196,8 +3206,9 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   cursor and cause a skip or repeat. Each page still checks current access.
   If a cursor is refused with `HOST_CURSOR`, restart from the first page.
 - **Installed questions.** Declare `question = EntityRef<Item>` for a single
-  subject or implement `WorthQuestion` for a binary value containing all
-  operands. Register each implementation once with `builder.recipe::<W>(...)`.
+  subject or derive `WorthQuestion` and `WorthBinaryValue` on a type containing all
+  operands. Add `#[worth(subject = item)]` to identify the subject through
+  the `item: EntityRef<Item>` field. Otherwise `about()` returns `None`. Register each implementation once with `builder.recipe::<W>(...)`.
   Use `pin.ask::<W>(&question)?` or `job.ask::<W>(&question)?`. To persist
   the answer use `home.memo_writer().ask::<W>(job, &question)?`.
   Inside the recipe, use `confined.field`, `project`, queries and probes for
@@ -3380,18 +3391,18 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   origin and any merge decision. The actor requires branch `ReadSensitive`.
   Without branch `Read` the history is empty.
 - **Durable answers.** Declare a reusable fresh producer and name it in
-  the answer entity's `answers` attribute. This form of `WorthSchema`
+  the answer entity's `answers` attribute. This form of `WorthEntity`
   implements `WorthAnswer`. The subject must be a branch entity in the
   producer's `reads` list.
 
   ```rust
-  #[derive(WorthProducer)]
-  #[worth(producer = "bank.price", evaluation = fresh, question = EntityRef<Property>, output = u64,
+  #[derive(WorthRecipe)]
+  #[worth(name = "bank.price", question = EntityRef<Property>, output = u64,
           reads(Property::SIZE), memo(Property::SIZE))]
   pub struct Price;
 
-  #[derive(WorthSchema)]
-  #[worth(entity = "bank.appraisal", answers = Price)]
+  #[derive(WorthEntity)]
+  #[worth(name = "bank.appraisal", answers = Price)]
   pub struct Appraisal {
       pub property: EntityRef<Property>,
       #[worth(evidence)] pub asked: EvidenceRef<Price>,
@@ -3437,13 +3448,13 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   as `Standing::Open` until somebody supplies the value:
 
   ```rust
-  #[derive(WorthProducer)]
-  #[worth(producer = "floor.inspect", evaluation = fresh, question = EntityRef<Part>,
+  #[derive(WorthRecipe)]
+  #[worth(name = "floor.inspect", question = EntityRef<Part>,
           output = u64, refusal = Refused, reads(Part::SIZE), memo(Part::SIZE))]
   pub struct Inspect;
 
-  #[derive(WorthSchema)]
-  #[worth(entity = "floor.inspection", answers = Inspect)]
+  #[derive(WorthEntity)]
+  #[worth(name = "floor.inspection", answers = Inspect)]
   pub struct Inspection {
       pub part: EntityRef<Part>,
       #[worth(evidence)] pub asked: EvidenceRef<Inspect>,
@@ -3542,7 +3553,7 @@ line. List the fold under `folds` in `worth_program!`.
 
 ```rust,ignore
 #[derive(WorthFold)]
-#[worth(fold = "stock.kit_mass", along = KitLine, node(Item::TARE_GRAMS),
+#[worth(name = "stock.kit_mass", along = KitLine, node(Item::TARE_GRAMS),
         edge(KitLine::QUANTITY), summary = Grams,
         withheld_targets = "a shipping weight that omits a part is wrong")]
 pub struct KitMass;
@@ -3608,8 +3619,8 @@ with the same disclosure owner and an emission key. Replacements and
 retractions update the same tree.
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "bank.allocation", disclosed_with = Account)]
+#[derive(WorthEntity)]
+#[worth(name = "bank.allocation", disclosed_with = Account)]
 pub struct Allocation {
     pub account: EntityRef<Account>,
     pub pocket: i64,
@@ -3617,15 +3628,15 @@ pub struct Allocation {
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
+#[worth(name = "bank.pockets", groups(Allocation by (Allocation::POCKET)))]
 pub struct Pockets;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "bank.usd_cent")]
+#[worth(name = "bank.usd_cent")]
 pub struct Cents(pub i64);
 
 #[derive(WorthReduction)]
-#[worth(reduction = "bank.by_pocket", group = Pockets,
+#[worth(name = "bank.by_pocket", group = Pockets,
         leaf(Allocation::USD_CENTS), summary = ExactSum<Cents>)]
 pub struct ByPocket;
 
@@ -3919,11 +3930,11 @@ a settled row and let WORTH find the pairs. This continues a program with
 
 ```rust
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "floor.areas", on = Part, spatial(area))]
+#[worth(name = "floor.areas", on = Part, spatial(area))]
 pub struct Areas;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "floor.near", key(left, right), witnessed_by(left, right))]
+#[worth(name = "floor.near", key(left, right), witnessed_by(left, right))]
 pub struct Near {
     pub left: EntityRef<Part>,
     pub right: EntityRef<Part>,
@@ -3933,7 +3944,7 @@ pub struct Near {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, ProducerRefusal)]
-#[worth(namespace = "floor.unpriced")]
+#[worth(name = "floor.unpriced")]
 pub enum Unpriced {
     #[worth(say = "a part has no cost")]
     NoCost,
@@ -3945,7 +3956,7 @@ pub struct NearDetail;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
+    name = "floor.find_near", left = Areas, right = Areas, row = Near, pad = 0.5,
     reads(Part::LOAD), detail = NearDetail, linked(MadeBy, Recipe::WEIGHT)
 )]
 pub struct FindNear;
@@ -4507,8 +4518,8 @@ the value `#[worth(answer = job)]`. The producer's output is everything the
 worker is told, including any `BlobField` it holds:
 
 ```rust,ignore
-#[derive(WorthSchema)]
-#[worth(entity = "desk.rendering", answers = Brief)]
+#[derive(WorthEntity)]
+#[worth(name = "desk.rendering", answers = Brief)]
 pub struct Rendering {
     pub quote: EntityRef<Quote>,
     #[worth(evidence)] pub asked: EvidenceRef<Brief>,
@@ -4601,19 +4612,19 @@ One pack takes one upload slot. Count the encoded column, including its
 type framing, against the logical limit.
 
 Declare `question = EntityRef<Model>` on `Grid` and register its recipe.
-Declare the answer and its typed parts with `WorthSchema`.
+Declare the answer and its typed parts with `WorthEntity`.
 
 ```rust,ignore
-#[derive(WorthSchema)]
-#[worth(entity = "solver.field", answers = Grid)]
+#[derive(WorthEntity)]
+#[worth(name = "solver.field", answers = Grid)]
 pub struct Field {
     pub model: EntityRef<Model>,
     #[worth(evidence)] pub asked: EvidenceRef<Grid>,
     #[worth(answer = job)] pub active: Option<bool>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "solver.tile", part_of = Field, key(step, region))]
+#[derive(WorthEntity)]
+#[worth(name = "solver.tile", part_of = Field, key(step, region))]
 pub struct Tile {
     pub owner: EntityRef<Field>,
     pub step: u32,
@@ -4808,7 +4819,7 @@ use worth_query_decl::WorthBinaryValue;
 use worth_query_decl::WorthEffect;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "orders.dispatch")]
+#[worth(name = "orders.dispatch")]
 struct DispatchPo { order: u64 }
 impl WorthEffect for DispatchPo {
     const DESTINATION: u64 = 7;
@@ -5365,8 +5376,8 @@ order, and the ERP supplies its answer. Whatever rows a plugin's grants
 open, a sync job can write that acknowledgement and nothing else:
 
 ```rust
-#[derive(WorthSchema)]
-#[worth(entity = "workshop.erp_sync", answers = ErpHandoff)]
+#[derive(WorthEntity)]
+#[worth(name = "workshop.erp_sync", answers = ErpHandoff)]
 pub struct ErpSync {
     pub po: EntityRef<PurchaseOrder>,
     #[worth(evidence)]

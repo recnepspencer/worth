@@ -4,7 +4,7 @@ use worth_http::*;
 use worth_query_decl::{
     worth_program, Ability, AuthChallengePolicy, BlobField, BoundedString, BranchAuthorization,
     EntityId, EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction,
-    WorthQuery, WorthSchema,
+    WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
@@ -19,8 +19,8 @@ mod uploads;
 
 type Pin = BoundedString<64>;
 
-#[derive(WorthSchema)]
-#[worth(entity = "files.vault")]
+#[derive(WorthEntity)]
+#[worth(name = "files.vault")]
 struct Vault {
     number: i64,
     #[worth(sensitive)]
@@ -30,11 +30,11 @@ struct Vault {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "files.edit", writes(Vault))]
+#[worth(name = "files.edit", writes(Vault))]
 struct Edit {}
 
 #[derive(WorthQuery)]
-#[worth(query="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
+#[worth(name="files.list",from=Vault,public,order_by(number),select(number,pin),limit=10)]
 struct List;
 
 worth_program! {

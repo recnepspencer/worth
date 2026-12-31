@@ -3,8 +3,7 @@ use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityId, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
-    WorthAction, WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthProjection,
-    WorthQuestion, WorthSchema,
+    WorthAction, WorthBinaryValue, WorthEntity, WorthMultikeyIndex, WorthProducer, WorthProjection,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
@@ -12,22 +11,22 @@ use worth_query_host::{
     RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.item")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.item")]
 pub struct Item {
     sku: u64,
     tare_grams: u64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "stock.kit_line", from = Item, to = Item)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "stock.kit_line", from = Item, to = Item)]
 pub struct KitLine;
 
 type Id = EntityRef<Item>;
 
 /// Which codes are wanted.
-#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.wanted")]
+#[derive(Clone, Copy, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "stock.wanted")]
 #[repr(u8)]
 pub enum Wanted {
     /// Those of a kit's components together.
@@ -43,20 +42,18 @@ pub enum Wanted {
     Interrupted(Id, u64) = 5,
 }
 
-impl WorthQuestion for Wanted {}
-
-#[derive(WorthProducer)]
-#[worth(producer = "stock.codes", evaluation = fresh, question = Wanted, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "stock.codes", question = Wanted, output = u64, memo(Item::SKU), reads(Item::SKU), outgoing(KitLine))]
 pub struct Codes;
 
 #[derive(WorthAction)]
-#[worth(action = "stock.edit", writes(Item, KitLine))]
+#[worth(name = "stock.edit", writes(Item, KitLine))]
 pub struct Edit {}
 
 worth_program! {
     pub struct Stockroom;
     name: "stockroom", entities: [Item], relations: [KitLine], actions: [Edit],
-    producers: [Codes], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
+    recipes: [Codes], authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
 fn open(disk: &RamDisk) -> Home<Stockroom> {

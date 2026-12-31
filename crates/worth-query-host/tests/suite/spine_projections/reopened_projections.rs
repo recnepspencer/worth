@@ -3,8 +3,9 @@
 
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, EntityId, EntityRef, IndexProbe, Member,
-    ProgramParts, ProgramScope, RebacPolicy, WorthManagedIndex, WorthMultikeyIndex, WorthProgram,
+    __macro::Member, lowering::ProgramParts, lowering::ProgramScope, worth_program,
+    BranchAuthorization, Declares, EntityId, EntityRef, IndexProbe, RebacPolicy, WorthManagedIndex,
+    WorthMultikeyIndex, WorthProgram,
 };
 use worth_query_host::{
     Acted, CursorKey, Error, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead,
@@ -30,11 +31,11 @@ fn assert_incompatible(refusal: Option<Error>) {
 // Same names, tables, positions, synthetic outputs and field offsets.
 // Only the order of the fields feeding one projection changes.
 #[derive(WorthManagedIndex)]
-#[worth(index = "slate.spans", on = Slot, interval(end, start))]
+#[worth(name = "slate.spans", on = Slot, interval(end, start))]
 pub struct ReversedSpans;
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "slate.texts", on = Slot, bm25(body, title))]
+#[worth(name = "slate.texts", on = Slot, bm25(body, title))]
 pub struct ReversedTexts;
 
 worth_program! {
@@ -92,21 +93,21 @@ macro_rules! regions {
         mod $module {
             use worth_query_decl::{
                 worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction,
-                WorthMultikeyIndex, WorthSchema,
+                WorthEntity, WorthMultikeyIndex,
             };
 
-            #[derive(WorthSchema)]
-            #[worth(entity = "map.region")]
+            #[derive(WorthEntity)]
+            #[worth(name = "map.region")]
             pub struct Region {
                 pub area: SpatialBox<$axes>,
             }
 
             #[derive(WorthMultikeyIndex)]
-            #[worth(index = "map.area", on = Region, spatial(area))]
+            #[worth(name = "map.area", on = Region, spatial(area))]
             pub struct Area;
 
             #[derive(WorthAction)]
-            #[worth(action = "map.edit", writes(Region))]
+            #[worth(name = "map.edit", writes(Region))]
             pub struct Edit {}
 
             worth_program! {
@@ -168,7 +169,7 @@ struct Upgrade;
 impl ProgramScope for Foreign {
     const OWN: ProgramParts = Slate::PARTS;
     type Declared = <Slate as ProgramScope>::Declared;
-    type Kind = worth_query_decl::ScopeKind<true>;
+    type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
 }
 
@@ -184,7 +185,7 @@ impl WorthProgram for Foreign {
 impl ProgramScope for Upgrade {
     const OWN: ProgramParts = Slate::PARTS;
     type Declared = <Slate as ProgramScope>::Declared;
-    type Kind = worth_query_decl::ScopeKind<true>;
+    type Kind = worth_query_decl::__macro::ScopeKind<true>;
     type Parts = (((Member<Self>,),),);
 }
 
@@ -269,16 +270,16 @@ fn check_program_name(checkpoint: bool, tail: bool) {
     });
 }
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(relation = "slate.next", from = Slot, to = Slot)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "slate.next", from = Slot, to = Slot)]
 pub struct Next;
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(relation = "slate.award", from = Slot, to = Badge)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "slate.award", from = Slot, to = Badge)]
 pub struct Award;
 
-#[derive(worth_query_decl::WorthProducer)]
-#[worth(producer = "slate.schedule", evaluation = fresh, question = EntityRef<Slot>, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "slate.schedule", question = EntityRef<Slot>, output = bool, reads(Slot::START, Badge::HOLDER), outgoing(Next, Award))]
 pub struct Schedule;
 
 worth_program! {
@@ -286,7 +287,7 @@ worth_program! {
     name: "slate.core",
     entities: [Slot, Badge],
     relations: [Next, Award],
-    producers: [Schedule],
+    recipes: [Schedule],
     indexes: [Spans, Texts],
     actions: [EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -297,7 +298,7 @@ worth_program! {
     name: "slate.core",
     entities: [Badge, Slot],
     relations: [Award, Next],
-    producers: [Schedule],
+    recipes: [Schedule],
     indexes: [Texts, Spans],
     actions: [EditSlate],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
@@ -329,7 +330,7 @@ where
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "slate.ranges", on = Slot, interval(start, end))]
+#[worth(name = "slate.ranges", on = Slot, interval(start, end))]
 pub struct Ranges;
 
 worth_program! {
@@ -343,22 +344,22 @@ worth_program! {
 
 // Both widths use a UInt aspect. A second name on the same field also
 // leaves the physical tree unchanged.
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(entity = "meter.reading")]
+#[derive(worth_query_decl::WorthEntity)]
+#[worth(name = "meter.reading")]
 pub struct Wide {
     #[worth(index(ordered))]
     pub count: u64,
 }
 
-#[derive(worth_query_decl::WorthSchema)]
-#[worth(entity = "meter.reading")]
+#[derive(worth_query_decl::WorthEntity)]
+#[worth(name = "meter.reading")]
 pub struct Narrow {
     #[worth(index(ordered))]
     pub count: u32,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "meter.by_count", on = Wide, ordered(count))]
+#[worth(name = "meter.by_count", on = Wide, ordered(count))]
 pub struct ByCount;
 
 worth_program! {

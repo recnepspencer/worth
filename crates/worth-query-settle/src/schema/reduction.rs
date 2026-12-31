@@ -4,7 +4,8 @@ use crate::Error;
 use std::{collections::BTreeMap, marker::PhantomData};
 use worth_id::{SchemaAspectId, TableId};
 use worth_query_decl::{
-    ProgramDecl, ReductionDecl, ReductionLeaf, ReductionRegistry, WorthReduction,
+    lowering::ReductionDecl, lowering::ReductionRegistry, ProgramDecl, ReductionLeaf,
+    WorthReduction,
 };
 use worth_relational::{ReductionPlan, ReductionSource, SchemaBuilder};
 

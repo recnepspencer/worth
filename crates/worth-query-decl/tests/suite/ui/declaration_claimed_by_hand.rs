@@ -3,12 +3,12 @@
 //! no other crate can name.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, Declares, Entity, ListedIn, Place, RebacPolicy,
-    Rule, Scope, ScopeRows, Violation, WorthInvariant, WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, Declares, Entity, __macro::ListedIn, __macro::Place, RebacPolicy,
+    Rule, Scope, ScopeRows, Violation, WorthInvariant, WorthEntity,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "cell.body")]
+#[derive(WorthEntity)]
+#[worth(name = "cell.body")]
 pub struct Body { pub volume: i64 }
 
 macro_rules! rules {

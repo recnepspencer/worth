@@ -21,7 +21,7 @@ use crate::suite::webhook_world::{
 
 /// `WebhookInbox` as stored before it said what a reply answers.
 #[derive(Clone, Debug, WorthRecord)]
-#[worth(record = "worth.jobs.webhook_inbox", key(inbox))]
+#[worth(name = "worth.jobs.webhook_inbox", key(inbox))]
 struct EntryWithoutReply {
     inbox: InlineBytes<32>,
     provider: BoundedString<64>,

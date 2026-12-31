@@ -1,6 +1,7 @@
 //! Typed inputs lowered from a producer or named read set.
 use crate::{
-    FieldId, IndexDecl, LinkedInput, NamingSchemeDecl, ReachDecl, ReductionDecl, RelationDecl,
+    decl::IndexDecl, decl::LinkedInput, decl::ReachDecl, decl::ReductionDecl, decl::RelationDecl,
+    naming::NamingSchemeDecl, row::FieldId,
 };
 
 /// Resolve the name only when lowering the manifest. Ranked outputs can

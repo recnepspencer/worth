@@ -6,11 +6,10 @@
 //! keys it knows; any key left over is refused with the keys it accepts.
 
 use proc_macro2::Span;
-use syn::meta::ParseNestedMeta;
+mod parse;
+use parse::entry;
 use syn::spanned::Spanned;
-use syn::{
-    bracketed, parenthesized, Attribute, Error, LitFloat, LitInt, LitStr, Path, Result, Token,
-};
+use syn::{Attribute, Error, LitFloat, LitInt, LitStr, Path, Result};
 
 pub(crate) enum Value {
     Flag,
@@ -18,6 +17,7 @@ pub(crate) enum Value {
     Int(LitInt),
     Float(LitFloat),
     Path(Path),
+    Call(Path),
     Paths(Vec<Path>),
     Partitioned(Path, Path),
     GlobalBarrier(LitStr),
@@ -70,6 +70,7 @@ impl Entry {
             Value::Flag
             | Value::Str(_)
             | Value::Path(_)
+            | Value::Call(_)
             | Value::Paths(_)
             | Value::GlobalBarrier(_)
             | Value::Partitioned(..)
@@ -149,24 +150,6 @@ impl Attrs {
         Ok(Self { entries, span })
     }
 
-    /// Accept a grouped declaration such as `action(name = "...", quorum = Q)`.
-    pub(crate) fn expand_named(&mut self, key: &str) -> Result<()> {
-        let Some(entry) = self.take(key)? else {
-            return Ok(());
-        };
-        let Value::List(entries) = entry.value else {
-            self.entries.push(entry);
-            return Ok(());
-        };
-        for mut inner in entries {
-            if inner.path.is_ident("name") {
-                inner.path = entry.path.clone();
-            }
-            self.entries.push(inner);
-        }
-        Ok(())
-    }
-
     pub(crate) fn empty(span: Span) -> Self {
         Self {
             entries: Vec::new(),
@@ -233,7 +216,7 @@ impl Attrs {
         }
     }
 
-    /// A grouped declaration such as `query(name = "...", from = Row)`.
+    /// A nested attribute group.
     pub(crate) fn group(&mut self, key: &str) -> Result<Option<Self>> {
         if !self
             .entries
@@ -256,7 +239,8 @@ impl Attrs {
     }
 
     /// The required `key = "name"`, with `example` in the diagnostic.
-    pub(crate) fn name(&mut self, key: &str, example: &str) -> Result<String> {
+    pub(crate) fn name(&mut self, example: &str) -> Result<String> {
+        let key = "name";
         match self.take(key)? {
             Some(entry) => entry.str(),
             None => Err(Error::new(
@@ -296,9 +280,6 @@ impl Attrs {
         }
     }
 }
-
-mod parse;
-use parse::entry;
 
 /// Refuses `#[worth(..)]` where a derive reads none, rather than ignoring
 /// it silently.

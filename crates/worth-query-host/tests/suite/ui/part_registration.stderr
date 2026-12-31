@@ -4,46 +4,46 @@ error[E0277]: `Model` does not declare `Cost` as `Producer`
 32 |         .produce::<Cost>(|_, _| Ok(0))
    |          ^^^^^^^ not declared as `Producer` by this program
    |
-help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
+help: the trait `worth_query_decl::__macro::PartAt<Shop>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Cost` to the worth_program! list of kind `Producer`; a listing in another list declares another kind
-help: the following other types implement trait `worth_query_decl::PartAt<M>`
+help: the following other types implement trait `worth_query_decl::__macro::PartAt<M>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 |   worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Shop` implements `worth_query_decl::PartAt<Model>`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Shop` implements `worth_query_decl::__macro::PartAt<Model>`
    |
   ::: tests/suite/ui/parts/mod.rs
    |
    |   worth_part! { pub struct Assembly; uses: [Model] }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::PartAt<Model>`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::__macro::PartAt<Model>`
    |
    | / worth_program! {
    | |     pub struct App;
    | |                  ^
    | |                  |
-   | |__________________`App` implements `worth_query_decl::PartAt<Assembly>`
-   |                    `App` implements `worth_query_decl::PartAt<Model>`
+   | |__________________`App` implements `worth_query_decl::__macro::PartAt<Assembly>`
+   |                    `App` implements `worth_query_decl::__macro::PartAt<Model>`
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Shop>`
    = note: required for `Model` to implement `Contains<Shop>`
-note: required for `Cost` to implement `worth_query_decl::ListedIn<Model, Producer>`
+note: required for `Cost` to implement `worth_query_decl::__macro::ListedIn<Model, Producer>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 | worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Holds<Producer, Cost>`
    = note: required for `Model` to implement `Declares<Producer, Cost>`
-note: required by a bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
-  --> src/builder/registrations.rs
+note: required by a bound in `worth_query_host::builder::producers::<impl PartBuilder<'_, P>>::produce`
+  --> src/builder/producers.rs
    |
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
    |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
-   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
+   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::producers::<impl PartBuilder<'_, P>>::produce`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0, 0, 0>>>::Entry == Member<Shop>`
@@ -56,21 +56,21 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
               found struct `Member<Model>`
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Shop>`
    = note: required for `Model` to implement `Contains<Shop>`
-note: required for `Cost` to implement `worth_query_decl::ListedIn<Model, Producer>`
+note: required for `Cost` to implement `worth_query_decl::__macro::ListedIn<Model, Producer>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 | worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Holds<Producer, Cost>`
    = note: required for `Model` to implement `Declares<Producer, Cost>`
-note: required by a bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
-  --> src/builder/registrations.rs
+note: required by a bound in `worth_query_host::builder::producers::<impl PartBuilder<'_, P>>::produce`
+  --> src/builder/producers.rs
    |
    |     pub fn produce<W>(
    |            ------- required by a bound in this associated function
 ...
    |         P: Declares<Producer, W> + Declares<Entity, <W::Subject as WorthSubject>::Input>,
-   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::registrations::<impl PartBuilder<'_, P>>::produce`
+   |            ^^^^^^^^^^^^^^^^^^^^^ required by this bound in `worth_query_host::builder::producers::<impl PartBuilder<'_, P>>::produce`
    = note: this error originates in the macro `worth_part` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error[E0271]: type mismatch resolving `<Order as ListedIn<Model, Entity>>::Part == Model`
@@ -105,32 +105,32 @@ error[E0277]: `Model` does not declare `Order` as `worth_query_decl::Entity`
    |          |
    |          required by a bound introduced by this call
    |
-help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
+help: the trait `worth_query_decl::__macro::PartAt<Shop>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Order` to the worth_program! list of kind `worth_query_decl::Entity`; a listing in another list declares another kind
-help: the following other types implement trait `worth_query_decl::PartAt<M>`
+help: the following other types implement trait `worth_query_decl::__macro::PartAt<M>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 |   worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Shop` implements `worth_query_decl::PartAt<Model>`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Shop` implements `worth_query_decl::__macro::PartAt<Model>`
    |
   ::: tests/suite/ui/parts/mod.rs
    |
    |   worth_part! { pub struct Assembly; uses: [Model] }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::PartAt<Model>`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::__macro::PartAt<Model>`
    |
    | / worth_program! {
    | |     pub struct App;
    | |                  ^
    | |                  |
-   | |__________________`App` implements `worth_query_decl::PartAt<Assembly>`
-   |                    `App` implements `worth_query_decl::PartAt<Model>`
+   | |__________________`App` implements `worth_query_decl::__macro::PartAt<Assembly>`
+   |                    `App` implements `worth_query_decl::__macro::PartAt<Model>`
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Shop>`
    = note: required for `Model` to implement `Contains<Shop>`
-note: required for `Order` to implement `worth_query_decl::ListedIn<Model, worth_query_decl::Entity>`
+note: required for `Order` to implement `worth_query_decl::__macro::ListedIn<Model, worth_query_decl::Entity>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 | worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
@@ -159,7 +159,7 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
               found struct `Member<Model>`
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Shop>`
    = note: required for `Model` to implement `Contains<Shop>`
-note: required for `Order` to implement `worth_query_decl::ListedIn<Model, worth_query_decl::Entity>`
+note: required for `Order` to implement `worth_query_decl::__macro::ListedIn<Model, worth_query_decl::Entity>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 | worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
@@ -182,32 +182,32 @@ error[E0277]: `Model` does not declare `Budget` as `Rule`
 34 |         .bind_changes::<Budget>(|_| Ok(()));
    |          ^^^^^^^^^^^^ not declared as `Rule` by this program
    |
-help: the trait `worth_query_decl::PartAt<Shop>` is not implemented for `Model`
+help: the trait `worth_query_decl::__macro::PartAt<Shop>` is not implemented for `Model`
   --> tests/suite/ui/parts/mod.rs
    |
    | worth_part! { pub struct Model; entities: [Body], actions: [Edit, Apply] }
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
    = note: add `Budget` to the worth_program! list of kind `Rule`; a listing in another list declares another kind
-help: the following other types implement trait `worth_query_decl::PartAt<M>`
+help: the following other types implement trait `worth_query_decl::__macro::PartAt<M>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 |   worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Shop` implements `worth_query_decl::PartAt<Model>`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Shop` implements `worth_query_decl::__macro::PartAt<Model>`
    |
   ::: tests/suite/ui/parts/mod.rs
    |
    |   worth_part! { pub struct Assembly; uses: [Model] }
-   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::PartAt<Model>`
+   |   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ `Assembly` implements `worth_query_decl::__macro::PartAt<Model>`
    |
    | / worth_program! {
    | |     pub struct App;
    | |                  ^
    | |                  |
-   | |__________________`App` implements `worth_query_decl::PartAt<Assembly>`
-   |                    `App` implements `worth_query_decl::PartAt<Model>`
+   | |__________________`App` implements `worth_query_decl::__macro::PartAt<Assembly>`
+   |                    `App` implements `worth_query_decl::__macro::PartAt<Model>`
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Shop>`
    = note: required for `Model` to implement `Contains<Shop>`
-note: required for `Budget` to implement `worth_query_decl::ListedIn<Model, Rule>`
+note: required for `Budget` to implement `worth_query_decl::__macro::ListedIn<Model, Rule>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 | worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }
@@ -234,7 +234,7 @@ error[E0271]: type mismatch resolving `<(((Member<Model>,),),) as Lookup<Place<0
               found struct `Member<Model>`
    = note: required for `Model` to implement `worth_query_decl::program::listed::sealed::Has<Shop>`
    = note: required for `Model` to implement `Contains<Shop>`
-note: required for `Budget` to implement `worth_query_decl::ListedIn<Model, Rule>`
+note: required for `Budget` to implement `worth_query_decl::__macro::ListedIn<Model, Rule>`
   --> tests/suite/ui/part_registration.rs:28:1
    |
 28 | worth_part! { pub struct Shop; uses: [Model], entities: [Order], producers: [Cost], rules: [Budget] }

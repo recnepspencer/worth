@@ -11,74 +11,73 @@ use std::time::Duration;
 use worth_query_decl::{
     worth_part, worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
     Disclosed, EntityRef, RebacPolicy, Timestamp, WorthAction, WorthBinaryValue, WorthBranch,
-    WorthBranchPolicy, WorthProducer, WorthQuery, WorthQuestion, WorthSchema,
+    WorthBranchPolicy, WorthEntity, WorthQuery,
 };
 use worth_query_host::{
     Accepted, Acted, DisplayFrame, Error, Grant, GrantTarget, Home, ManualClock, PreparedPreview,
     RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.quote")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.quote")]
 pub struct Quote {
     pub price: u64,
     #[worth(valid_until)]
     pub until: Option<Timestamp>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.term")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.term")]
 pub struct Term {
     #[worth(sensitive, valid_until)]
     pub until: Option<Timestamp>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.waiver")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.waiver")]
 pub struct Waiver {
     pub revision: u64,
     #[worth(index(ordered), valid_until)]
     pub until: Timestamp,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "orders.note")]
+#[derive(WorthEntity)]
+#[worth(name = "orders.note")]
 pub struct Note {
     pub quantity: u64,
 }
 
 #[derive(WorthAction)]
 #[worth(
-    action = "orders.edit",
+    name = "orders.edit",
     writes(Quote, Term, Waiver, Note, Model, Face, Datum)
 )]
 pub struct Edit {}
 
 #[derive(WorthQuery)]
-#[worth(query = "orders.cheapest", from = Quote, public, order_by(price), select(price), limit = 1)]
+#[worth(name = "orders.cheapest", from = Quote, public, order_by(price), select(price), limit = 1)]
 pub struct Cheapest {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "orders.price", evaluation = fresh, question = EntityRef<Quote>, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "orders.price", question = EntityRef<Quote>, output = u64, memo(Quote::PRICE), reads(Quote::PRICE))]
 pub struct Price;
 
-#[derive(WorthProducer)]
-#[worth(producer = "orders.quantity", evaluation = fresh, question = EntityRef<Note>, output = u64, reads(Note::QUANTITY))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "orders.quantity", question = EntityRef<Note>, output = u64, reads(Note::QUANTITY))]
 pub struct Quantity;
 
 /// What to add up, asking for each of them.
-#[derive(WorthBinaryValue)]
-#[worth(namespace = "orders.totalling")]
+#[derive(WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "orders.totalling")]
 #[repr(u8)]
 pub enum Totalling {
     Prices(Vec<Row>) = 1,
     /// One quantity this many times over.
     Repeated(EntityRef<Note>, u64) = 2,
 }
-impl WorthQuestion for Totalling {}
 
-#[derive(WorthProducer)]
-#[worth(producer = "orders.total", evaluation = fresh, question = Totalling, output = u64, reads(Note::QUANTITY), uses(Price, Quantity))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "orders.total", question = Totalling, output = u64, reads(Note::QUANTITY), uses(Price, Quantity))]
 pub struct Total;
 
 const REFERENCES: BranchGateDecl = BranchGateDecl::reference::<Resolve>();
@@ -90,7 +89,7 @@ impl WorthBranchPolicy for Terms {
 }
 
 #[derive(WorthBranch)]
-#[worth(branch = "main", policy = Terms)]
+#[worth(name = "main", policy = Terms)]
 pub struct Main;
 
 worth_part! {
@@ -100,7 +99,7 @@ worth_part! {
 
 worth_program! {
     pub struct Orders;
-    name: "orders", parts: [Quotes, Geometry], entities: [Term, Waiver, Note], actions: [Edit], producers: [Price, Quantity, Total], queries: [Cheapest],
+    name: "orders", parts: [Quotes, Geometry], entities: [Term, Waiver, Note], actions: [Edit], recipes: [Price, Quantity, Total], queries: [Cheapest],
     branches: [Main], policies: [Terms],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }

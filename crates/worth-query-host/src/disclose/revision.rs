@@ -3,7 +3,7 @@
 //! reader may observe it.
 
 use worth_id::{CommitId, EntityId};
-use worth_query_decl::{FieldId, FieldType};
+use worth_query_decl::{lowering::FieldId, FieldType};
 use worth_relational::{DisclosedCommit, MergeDecision};
 use worth_value::Value;
 

@@ -3,27 +3,27 @@ use crate::suite::fixture::{budget, config, entrant, principal, OWNER, VIEWER};
 use crate::suite::one_job::{runs, AskOnce};
 use worth_query_decl::{
     encode_column, worth_program, BranchAuthorization, EntityRef, ExactSum, RebacPolicy, Reduced,
-    ReductionLeaf, WorthAction, WorthBinaryValue, WorthGroup, WorthProducer, WorthReduction,
-    WorthSchema, WorthSummary,
+    ReductionLeaf, WorthAction, WorthBinaryValue, WorthEntity, WorthGroup, WorthProducer,
+    WorthReduction, WorthSummary,
 };
 use worth_query_host::{
     CancellationSource, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run, Session,
     SnapshotRead, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.warehouse")]
+#[derive(WorthEntity)]
+#[worth(name = "stock.warehouse")]
 pub struct Warehouse {
     pub reorder: i64,
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq, worth_query_decl::WorthAbilities)]
-#[worth(abilities = "stock.permissions")]
+#[worth(name = "stock.permissions")]
 pub enum StockRights {
     Audit,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="stock.movement",disclosed_with=Warehouse,via=warehouse)]
+#[derive(WorthEntity)]
+#[worth(name="stock.movement",disclosed_with=Warehouse,via=warehouse)]
 pub struct Movement {
     pub warehouse: EntityRef<Warehouse>,
     pub bin: i64,
@@ -38,8 +38,8 @@ pub struct Movement {
 }
 
 // The quantity is public even when the reservation's expiry is private.
-#[derive(WorthSchema)]
-#[worth(entity = "stock.reservation", disclosed_with = Warehouse, via = warehouse)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.reservation", disclosed_with = Warehouse, via = warehouse)]
 pub struct Reservation {
     pub warehouse: EntityRef<Warehouse>,
     pub bin: i64,
@@ -49,36 +49,36 @@ pub struct Reservation {
 }
 
 #[derive(WorthGroup)]
-#[worth(group = "stock.reservations", groups(Reservation by (Reservation::BIN)))]
+#[worth(name = "stock.reservations", groups(Reservation by (Reservation::BIN)))]
 pub struct Reservations;
 
 #[derive(WorthReduction)]
-#[worth(reduction = "stock.reserved", group = Reservations, leaf(Reservation::QUANTITY), summary = ExactSum<i64>)]
+#[worth(name = "stock.reserved", group = Reservations, leaf(Reservation::QUANTITY), summary = ExactSum<i64>)]
 pub struct Reserved;
 
 #[derive(WorthGroup)]
-#[worth(group="stock.by_bin",groups(Movement by (Movement::BIN)))]
+#[worth(name="stock.by_bin",groups(Movement by (Movement::BIN)))]
 pub struct ByBin;
 
 #[derive(WorthBinaryValue)]
-#[worth(namespace = "stock.units")]
+#[worth(name = "stock.units")]
 pub struct Units(pub i64);
 
 #[derive(WorthReduction)]
-#[worth(reduction="stock.on_hand",group=ByBin,ordered_by=Movement::POSTED,leaf(Movement::DELTA),summary=ExactSum<Units>)]
+#[worth(name="stock.on_hand",group=ByBin,ordered_by=Movement::POSTED,leaf(Movement::DELTA),summary=ExactSum<Units>)]
 pub struct OnHand;
 
 #[derive(WorthReduction)]
-#[worth(reduction="stock.value",group=ByBin,leaf(Movement::UNIT_COST_CENTS),summary=ExactSum<i64>)]
+#[worth(name="stock.value",group=ByBin,leaf(Movement::UNIT_COST_CENTS),summary=ExactSum<i64>)]
 pub struct StockValue;
 
 #[derive(WorthReduction)]
-#[worth(reduction="stock.adjustments",group=ByBin,leaf(Movement::ADJUSTMENT),summary=ExactSum<i64>)]
+#[worth(name="stock.adjustments",group=ByBin,leaf(Movement::ADJUSTMENT),summary=ExactSum<i64>)]
 pub struct Adjustments;
 
 // A noncommutative summary exposes both levels of the ordering contract.
 #[derive(Clone, Debug, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.latest")]
+#[worth(name = "stock.latest")]
 pub struct Latest(Option<i64>);
 impl WorthSummary for Latest {
     const MAX_WIRE_BYTES: usize = 9;
@@ -98,7 +98,7 @@ impl ReductionLeaf<i64> for Latest {
     }
 }
 #[derive(WorthReduction)]
-#[worth(reduction="stock.last",group=ByBin,ordered_by=Movement::POSTED,leaf(Movement::DELTA),summary=Latest)]
+#[worth(name="stock.last",group=ByBin,ordered_by=Movement::POSTED,leaf(Movement::DELTA),summary=Latest)]
 pub struct Last;
 
 // Returns the price of the most recent receipt, ignoring withdrawals.
@@ -109,20 +109,20 @@ impl ReductionLeaf<(i64, i64)> for Latest {
     }
 }
 #[derive(WorthReduction)]
-#[worth(reduction="stock.receipt_cost",group=ByBin,ordered_by=Movement::POSTED,
+#[worth(name="stock.receipt_cost",group=ByBin,ordered_by=Movement::POSTED,
         leaf(Movement::DELTA,Movement::UNIT_COST_CENTS),summary=Latest)]
 pub struct ReceiptCost;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.below",subject=Warehouse,reads(Warehouse::REORDER),reductions(OnHand),output=bool)]
+#[worth(name="stock.below",subject=Warehouse,reads(Warehouse::REORDER),reductions(OnHand),output=bool)]
 pub struct BelowReorder;
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.order",subject=Warehouse,uses(BelowReorder),output=bool)]
+#[worth(name="stock.order",subject=Warehouse,uses(BelowReorder),output=bool)]
 pub struct OrderNeeded;
 
-#[derive(WorthProducer)]
-#[worth(producer="stock.badge",evaluation=fresh,question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="stock.badge",question=EntityRef<Warehouse>,uses(BelowReorder),output=bool)]
 pub struct ReorderBadge;
 
 impl worth_query_host::DisplayProducer for ReorderBadge {
@@ -131,8 +131,8 @@ impl worth_query_host::DisplayProducer for ReorderBadge {
     type Answer = bool;
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "stock.decision", answers = ReorderBadge)]
+#[derive(WorthEntity)]
+#[worth(name = "stock.decision", answers = ReorderBadge)]
 pub struct Decision {
     pub warehouse: EntityRef<Warehouse>,
     #[worth(evidence)]
@@ -142,16 +142,16 @@ pub struct Decision {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="stock.expensive",subject=Warehouse,reductions(ReceiptCost),output=bool)]
+#[worth(name="stock.expensive",subject=Warehouse,reductions(ReceiptCost),output=bool)]
 pub struct Expensive;
 type Cost = Reduced<ExactSum<i64>>;
-#[derive(WorthProducer)]
-#[worth(producer="stock.cost",evaluation=fresh,question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name="stock.cost",question=EntityRef<Warehouse>,reads(Warehouse::REORDER),memo(Warehouse::REORDER),reductions(StockValue),output=Cost)]
 pub struct CostReading;
 
 #[derive(WorthAction)]
 #[worth(
-    action = "stock.post",
+    name = "stock.post",
     writes(Warehouse, Movement, Decision, Reservation)
 )]
 pub struct Post {}
@@ -167,7 +167,7 @@ worth_program! {
     actions:[Post],
     parts:[Totals],
     abilities:[StockRights],
-    producers:[BelowReorder,OrderNeeded,ReorderBadge,Expensive,CostReading],
+    producers: [BelowReorder, OrderNeeded, Expensive], recipes: [ReorderBadge, CostReading],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 
@@ -307,7 +307,7 @@ fn moves_deletes_and_tied_posts_are_deterministic_after_merge_and_reopen() -> Re
 }
 
 #[derive(Clone, Eq, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "stock.broken")]
+#[worth(name = "stock.broken")]
 pub struct Broken(i64);
 impl WorthSummary for Broken {
     const MAX_WIRE_BYTES: usize = 8;
@@ -327,7 +327,7 @@ impl ReductionLeaf<i64> for Broken {
     }
 }
 #[derive(WorthReduction)]
-#[worth(reduction="stock.unlawful",group=ByBin,leaf(Movement::DELTA),summary=Broken)]
+#[worth(name="stock.unlawful",group=ByBin,leaf(Movement::DELTA),summary=Broken)]
 pub struct Unlawful;
 worth_program! {
     pub struct Invalid;
@@ -355,10 +355,10 @@ fn receipt(s: &Session<Inventory>, warehouse: EntityRef<Warehouse>, end: i64) ->
 }
 
 #[derive(WorthGroup)]
-#[worth(group="stock.receipts",groups(Movement by (Movement::BIN, Movement::POSTED)))]
+#[worth(name="stock.receipts",groups(Movement by (Movement::BIN, Movement::POSTED)))]
 pub struct Receipts;
 #[derive(WorthReduction)]
-#[worth(reduction="stock.by_receipt",group=Receipts,leaf(Movement::DELTA),summary=ExactSum<Units>)]
+#[worth(name="stock.by_receipt",group=Receipts,leaf(Movement::DELTA),summary=ExactSum<Units>)]
 pub struct ByReceipt;
 
 mod inherited_disclosure;

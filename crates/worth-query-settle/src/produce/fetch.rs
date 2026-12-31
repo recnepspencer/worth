@@ -1,7 +1,7 @@
 //! Lower producer inputs once. Dynamic nodes forward tracked reads to the spine.
 
 use worth_id::{SchemaAspectId, TableId};
-use worth_query_decl::{FieldId, FieldType, WorthBinaryValue};
+use worth_query_decl::{lowering::FieldId, FieldType, WorthBinaryValue};
 use worth_relational::{IndexQuery, LinkedInput, LinkedTarget, ProducerDefect, ProducerStop};
 use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Value};
 
@@ -22,11 +22,11 @@ pub(super) fn aspect_of(layouts: &Layouts, field: FieldId) -> Result<SchemaAspec
     layout(layouts, field.row())?.aspect_of(field.index())
 }
 
-pub(super) type Link = (worth_query_decl::LinkedInput, LinkedInput);
+pub(super) type Link = (worth_query_decl::lowering::LinkedInput, LinkedInput);
 
 pub(super) fn links(
     layouts: &Layouts,
-    inputs: &[worth_query_decl::LinkedInput],
+    inputs: &[worth_query_decl::lowering::LinkedInput],
 ) -> Result<Vec<Link>, Error> {
     let mut links = Vec::new();
     for input in inputs {

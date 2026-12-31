@@ -4,7 +4,7 @@
 //! principal that defined it.
 
 use worth_id::{Derivation, Domain, EntityId, SystemTable};
-use worth_query_decl::{Action, ActionDecl, Declares, WorthAction};
+use worth_query_decl::{lowering::ActionDecl, Action, Declares, WorthAction};
 use worth_relational::{EffectIntent, ScheduleSpec};
 use worth_signal::Temporal;
 

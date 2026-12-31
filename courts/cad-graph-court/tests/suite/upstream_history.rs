@@ -10,13 +10,13 @@ use worth_query_host::{
     HomeId, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "history.plan")]
+#[derive(WorthEntity)]
+#[worth(name = "history.plan")]
 pub struct Plan {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity = "history.step", disclosed_with = Plan)]
+#[derive(WorthEntity)]
+#[worth(name = "history.step", disclosed_with = Plan)]
 pub struct Step {
     pub plan: EntityRef<Plan>,
     pub position: u64,
@@ -25,10 +25,10 @@ pub struct Step {
     pub size: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
+#[worth(name = "history.total", subject = Step, output = u64, rank = Step::POSITION, owner = Step::PLAN, uses_earlier(Total), reads(Step::{AFTER, SIZE}))]
 pub struct Total;
 #[derive(WorthAction)]
-#[worth(action = "history.edit", writes(Plan, Step))]
+#[worth(name = "history.edit", writes(Plan, Step))]
 pub struct Edit {}
 worth_program! {
     pub struct Steps;

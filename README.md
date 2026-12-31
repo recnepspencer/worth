@@ -70,15 +70,15 @@ In WORTH, moving a row is one primitive, `draft.reparent(row, new_parent)`:
 
 ```rust
 use worth_query_decl::{worth_program, BoundedString, BranchAuthorization, Counter, Disclosed};
-use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema};
+use worth_query_decl::{EntityRef, RebacPolicy, WorthAction, WorthEntity, WorthQuery};
 use worth_query_host::{Error, Pace, Run, Session, SnapshotRead};
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.project")]
+#[derive(WorthEntity)]
+#[worth(name = "pm.project")]
 pub struct Project { pub name: BoundedString<64> }
 
-#[derive(WorthSchema)]
-#[worth(entity = "pm.task", owned_by = Project, key = number)]
+#[derive(WorthEntity)]
+#[worth(name = "pm.task", owned_by = Project, key = number)]
 pub struct Task {
     pub number: u32,
     pub title: BoundedString<128>,
@@ -88,11 +88,11 @@ pub struct Task {
 }
 
 #[derive(WorthAction)]
-#[worth(action = "pm.plan", writes(Project, Task))]   // the action's whole write-set
+#[worth(name = "pm.plan", writes(Project, Task))]   // the action's whole write-set
 pub struct Plan {}
 
 #[derive(WorthQuery)]
-#[worth(query = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
+#[worth(name = "pm.tasks", from = Task, ability = ReadSensitive, order_by(number))]
 pub struct Tasks;
 
 worth_program! {

@@ -6,8 +6,8 @@ use super::*;
 use worth_query_host::Error;
 use worth_query_host::SnapshotRead;
 
-#[derive(WorthSchema)]
-#[worth(entity="assembly.member",disclosed_with=Frame,via=frame)]
+#[derive(WorthEntity)]
+#[worth(name="assembly.member",disclosed_with=Frame,via=frame)]
 pub struct Member {
     pub frame: EntityRef<Frame>,
     pub position: u64,
@@ -15,15 +15,15 @@ pub struct Member {
 }
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.scout", subject = Member, output=u64, emits(Tag), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Stud::FRAME))]
+#[worth(name="assembly.scout", subject = Member, output=u64, emits(Tag), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME), reads_earlier(Stud::FRAME))]
 pub struct Scout;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.scouted_layout", subject = Member, output=u64, uses(Scout), emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME, Stud::FRAME), probes(Sizes))]
+#[worth(name="assembly.scouted_layout", subject = Member, output=u64, uses(Scout), emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::{BIAS, FRAME, POSITION}, Tag::FRAME, Stud::FRAME), probes(Sizes))]
 pub struct ScoutedLayout;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.edit", writes(Frame, Member))]
+#[worth(name = "assembly.edit", writes(Frame, Member))]
 pub struct Edit {}
 
 worth_program! {
@@ -151,8 +151,8 @@ pub(super) fn scout_tag(length: u64) -> Observation {
     }
 }
 
-#[derive(WorthSchema)]
-#[worth(entity="assembly.note",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
+#[derive(WorthEntity)]
+#[worth(name="assembly.note",disclosed_with=Frame,via=frame,emitted_key=PlanKey)]
 pub struct Note {
     pub frame: EntityRef<Frame>,
     pub number: u64,
@@ -160,28 +160,28 @@ pub struct Note {
     pub stud: EntityRef<Stud>,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation="assembly.about",from=Note,to=Stud,max_out=1,on_delete=block)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="assembly.about",from=Note,to=Stud,max_out=1,on_delete=block)]
 pub struct About;
 
-#[derive(WorthSchema)]
-#[worth(relation="assembly.bookmark",from=Frame,to=Note,on_delete=detach)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name="assembly.bookmark",from=Frame,to=Note,on_delete=detach)]
 pub struct Bookmark;
 
 #[derive(WorthQuery)]
-#[worth(query="assembly.notes",from=Note,public,order_by(number))]
+#[worth(name="assembly.notes",from=Note,public,order_by(number))]
 pub struct Notes;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.layout", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::BIAS))]
+#[worth(name="assembly.layout", subject = Member, output=u64, emits(Stud), rank=Member::POSITION, owner=Member::FRAME, reads(Member::BIAS))]
 pub struct Layout;
 
 #[derive(WorthProducer)]
-#[worth(producer="assembly.annotate", subject = Frame, output=u64, emits(Note), targets(Stud), reads(Frame::REVISION))]
+#[worth(name="assembly.annotate", subject = Frame, output=u64, emits(Note), targets(Stud), reads(Frame::REVISION))]
 pub struct Annotate;
 
 #[derive(WorthAction)]
-#[worth(action = "assembly.mark", writes(Frame, Member, Bookmark))]
+#[worth(name = "assembly.mark", writes(Frame, Member, Bookmark))]
 pub struct Mark {}
 
 worth_program! {

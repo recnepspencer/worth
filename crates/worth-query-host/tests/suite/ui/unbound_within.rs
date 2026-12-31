@@ -1,8 +1,8 @@
 use pick_parts::*;
 use worth_query_decl::*;
 
-#[derive(WorthSchema)]
-#[worth(entity = "pick.datum")]
+#[derive(WorthEntity)]
+#[worth(name = "pick.datum")]
 pub struct Datum {
     pub part: EntityRef<Part>,
     #[worth(within = part, on_broken = ask, standing = state)]

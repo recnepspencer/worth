@@ -19,8 +19,8 @@ use crate::suite::fixture::config;
 
 /// An assembly or a single part. Its maker releases its box and whether it
 /// is solid; how it is made stays with the maker.
-#[derive(WorthSchema)]
-#[worth(entity = "plant.definition")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.definition")]
 pub struct Definition {
     #[worth(public_projection)]
     pub extent: SpatialBox<3>,
@@ -29,15 +29,15 @@ pub struct Definition {
     pub recipe: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plant.product")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.product")]
 pub struct Product {
     #[worth(weak_ref = "what the product is built from")]
     pub definition: EntityRef<Definition>,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "plant.member")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.member")]
 pub struct Member {
     #[worth(weak_ref = "the assembly it sits in")]
     pub within: EntityRef<Definition>,
@@ -46,16 +46,16 @@ pub struct Member {
     pub z: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(relation = "plant.shape", from = Member, to = Definition, max_out = 1, cross_context)]
+#[derive(worth_query_decl::WorthRelation)]
+#[worth(name = "plant.shape", from = Member, to = Definition, max_out = 1, cross_context)]
 pub struct Shape {}
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "plant.members", on = Member, ordered(within))]
+#[worth(name = "plant.members", on = Member, ordered(within))]
 pub struct Members;
 
 #[derive(WorthSettledRow)]
-#[worth(settled = "plant.placed", key(product), witnessed_by(path))]
+#[worth(name = "plant.placed", key(product), witnessed_by(path))]
 pub struct PlacedPath {
     pub product: EntityRef<Product>,
     pub x: i64,
@@ -66,15 +66,15 @@ pub struct PlacedPath {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plant.placed_areas", on = PlacedPath, spatial(product; area))]
+#[worth(name = "plant.placed_areas", on = PlacedPath, spatial(product; area))]
 pub struct PlacedAreas;
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "plant.placed_in", on = PlacedPath, ordered(product))]
+#[worth(name = "plant.placed_in", on = PlacedPath, ordered(product))]
 pub struct PlacedIn;
 
 #[derive(Clone, Debug, Eq, PartialEq, ProducerRefusal)]
-#[worth(namespace = "plant.unplaced")]
+#[worth(name = "plant.unplaced")]
 pub enum Unplaced {
     #[worth(say = "no shape")]
     NoShape,
@@ -82,7 +82,7 @@ pub enum Unplaced {
 
 #[derive(WorthPathProducer)]
 #[worth(
-    paths = "plant.place", refusal = Unplaced, root = Product, start = Product::DEFINITION, inward = Shape,
+    name = "plant.place", refusal = Unplaced, root = Product, start = Product::DEFINITION, inward = Shape,
     steps = Members, row = PlacedPath, max_depth = 8,
     reads(Member::X, Member::Y, Member::Z),
     linked(Shape, Definition::EXTENT), linked(Shape, Definition::SOLID)
@@ -91,11 +91,7 @@ pub struct Place;
 
 /// Two solid parts closer than a quarter of a unit.
 #[derive(WorthSettledRow)]
-#[worth(
-    settled = "plant.near_pair",
-    key(left, right),
-    witnessed_by(left, right)
-)]
+#[worth(name = "plant.near_pair", key(left, right), witnessed_by(left, right))]
 pub struct NearPair {
     pub left: SettledRef<PlacedPath>,
     pub right: SettledRef<PlacedPath>,
@@ -103,31 +99,31 @@ pub struct NearPair {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plant.near_areas", on = NearPair, spatial(left; area))]
+#[worth(name = "plant.near_areas", on = NearPair, spatial(left; area))]
 pub struct NearAreas;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "plant.find_near", left = PlacedAreas, right = PlacedAreas, row = NearPair,
+    name = "plant.find_near", left = PlacedAreas, right = PlacedAreas, row = NearPair,
     pad = 0.25, reads(PlacedPath::SOLID, PlacedPath::AREA)
 )]
 pub struct FindNear;
 
 /// A drawing of a whole product from above.
-#[derive(WorthSchema)]
-#[worth(entity = "plant.view")]
+#[derive(WorthEntity)]
+#[worth(name = "plant.view")]
 pub struct View {
     #[worth(weak_ref = "the product it draws")]
     pub product: EntityRef<Product>,
 }
 
 #[derive(WorthManagedIndex)]
-#[worth(index = "plant.views", on = View, ordered(product))]
+#[worth(name = "plant.views", on = View, ordered(product))]
 pub struct Views;
 
 #[derive(WorthSettledRow)]
 #[worth(
-    settled = "plant.projected_area",
+    name = "plant.projected_area",
     key(view, path),
     witnessed_by(view, path)
 )]
@@ -138,21 +134,18 @@ pub struct ProjectedArea {
 }
 
 #[derive(WorthMultikeyIndex)]
-#[worth(index = "plant.tiles", on = ProjectedArea, spatial(view; area))]
+#[worth(name = "plant.tiles", on = ProjectedArea, spatial(view; area))]
 pub struct Tiles;
 
 #[derive(WorthPairProducer)]
 #[worth(
-    pairs = "plant.project", left = Views, right = PlacedIn, row = ProjectedArea,
+    name = "plant.project", left = Views, right = PlacedIn, row = ProjectedArea,
     reads(PlacedPath::SOLID, PlacedPath::AREA)
 )]
 pub struct Project;
 
 #[derive(WorthAction)]
-#[worth(
-    action = "plant.edit",
-    writes(Definition, Product, Member, Shape, View)
-)]
+#[worth(name = "plant.edit", writes(Definition, Product, Member, Shape, View))]
 pub struct Edit {}
 
 worth_program! {

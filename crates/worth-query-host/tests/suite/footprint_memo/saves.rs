@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthBinaryValue,
-    WorthProducer, WorthQuestion, WorthSchema,
+    WorthEntity,
 };
 use worth_query_host::{
     Acted, Error, Home, HomeConfig, Media, PinnedSnapshot, RamDisk, RamMedia, RawBytes, Run,
@@ -25,19 +25,19 @@ use crate::suite::fixture::{
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
-#[derive(Clone, Debug, PartialEq, WorthSchema)]
-#[worth(entity = "loom.thread")]
+#[derive(Clone, Debug, PartialEq, WorthEntity)]
+#[worth(name = "loom.thread")]
 pub struct Thread {
     pub size: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "loom.spin", writes(Thread))]
+#[worth(name = "loom.spin", writes(Thread))]
 pub struct Spin {}
 
 /// What a cloth is woven of.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "loom.weft")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "loom.weft")]
 #[repr(u8)]
 pub enum Weft {
     /// The size of this thread.
@@ -56,33 +56,29 @@ impl Weft {
     }
 }
 
-impl WorthQuestion for Weft {}
-
 /// Cloths to bring together, in order.
-#[derive(Clone, Debug, PartialEq, WorthBinaryValue)]
-#[worth(namespace = "loom.baling")]
+#[derive(Clone, Debug, PartialEq, WorthBinaryValue, worth_query_decl::WorthQuestion)]
+#[worth(name = "loom.baling")]
 pub struct Baling {
     pub of: Vec<Weft>,
     pub label: u8,
 }
 
-impl WorthQuestion for Baling {}
-
 /// Long enough that its output spills, so a slot that holds one is read
 /// from the media.
-#[derive(WorthProducer)]
-#[worth(producer = "loom.cloth", evaluation = fresh, question = Weft, output = RawBytes, reads(Thread::SIZE), uses(Cloth))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "loom.cloth", question = Weft, output = RawBytes, reads(Thread::SIZE), uses(Cloth))]
 pub struct Cloth;
 
 /// The first cloth of a bale, or its label where there are more. It may
 /// decline.
-#[derive(WorthProducer)]
-#[worth(producer = "loom.bale", evaluation = fresh, question = Baling, output = RawBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth))]
+#[derive(worth_query_decl::WorthRecipe)]
+#[worth(name = "loom.bale", question = Baling, output = RawBytes, refusal = TurnedDown, reads(Thread::SIZE), uses(Cloth))]
 pub struct Bale;
 
 worth_program! {
     pub struct Loom;
-    name: "loom.floor", entities: [Thread], actions: [Spin], producers: [Cloth, Bale],
+    name: "loom.floor", entities: [Thread], actions: [Spin], recipes: [Cloth, Bale],
     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

@@ -8,7 +8,7 @@ use std::sync::Barrier;
 
 use worth_query_decl::{
     worth_program, Ability, BranchAuthorization, EntityRef, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthAction, WorthProducer, WorthSchema,
+    WorthAbilities, WorthAction, WorthEntity,
 };
 use worth_query_host::{
     Acted, ActionPlan, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, CursorKey, Error,
@@ -19,28 +19,28 @@ use worth_query_host::{
 use super::fixture::{clock, grant, issuer, principal, EDITOR, HOME, VIEWER};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
-#[worth(abilities = "qms.abilities")]
+#[worth(name = "qms.abilities")]
 pub enum Role {
     Qa,
     Override,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "qms.eco")]
+#[derive(WorthEntity)]
+#[worth(name = "qms.eco")]
 pub struct Eco {
     pub revision: i64,
     pub released: i64,
 }
 
-#[derive(WorthSchema)]
-#[worth(entity = "qms.restricted")]
+#[derive(WorthEntity)]
+#[worth(name = "qms.restricted")]
 pub struct Restricted {
     #[worth(sensitive)]
     pub revision: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "qms.edit", writes(Eco, Restricted))]
+#[worth(name = "qms.edit", writes(Eco, Restricted))]
 pub struct Edit {}
 
 const QA: Ability = Role::Qa.ability();
@@ -50,29 +50,29 @@ const TWO: QuorumExpr = QuorumExpr::AtLeast {
     distinct_from_authors: true,
 };
 
-#[derive(WorthSchema)]
-#[worth(entity = "qms.basis")]
+#[derive(WorthEntity)]
+#[worth(name = "qms.basis")]
 pub struct Revision {
     #[worth(sensitive)]
     revision: i64,
 }
 
-#[derive(WorthProducer)]
-#[worth(producer = "qms.revision", case = Revision, required, evaluation = fresh, reads(Eco::REVISION, Restricted::REVISION))]
+#[derive(worth_query_decl::WorthApprovalCase)]
+#[worth(name = "qms.revision", subject = Eco, output = Revision, reads(Eco::REVISION, Restricted::REVISION))]
 pub struct RevisionOf;
 
 #[derive(WorthAction, Clone, Copy)]
-#[worth(action(name = "qms.release", version = 2, writes(Eco), quorum = TWO, approves = RevisionOf))]
+#[worth(name = "qms.release", version = 2, writes(Eco), quorum = TWO, approves = RevisionOf)]
 pub struct ReleaseEco {
     pub revision: i64,
 }
 
 #[derive(WorthAction)]
-#[worth(action = "qms.override", writes(Eco), quorum = TWO, approves = RevisionOf, bypassable_by = Role::Override)]
+#[worth(name = "qms.override", writes(Eco), quorum = TWO, approves = RevisionOf, bypassable_by = Role::Override)]
 pub struct Override {}
 
 #[derive(WorthAction)]
-#[worth(action = "qms.certify", writes(Eco::RELEASED, Eco::REVISION), quorum = TWO, approves = RevisionOf,
+#[worth(name = "qms.certify", writes(Eco::RELEASED, Eco::REVISION), quorum = TWO, approves = RevisionOf,
         fresh_auth(max_age_secs = 60, single_use))]
 pub struct Certify {}
 

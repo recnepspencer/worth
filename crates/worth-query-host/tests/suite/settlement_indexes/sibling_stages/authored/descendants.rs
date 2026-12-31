@@ -2,10 +2,10 @@ use super::*;
 use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
-#[worth(producer="schedule.expand", subject = Marker, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::TIME))]
+#[worth(name="schedule.expand", subject = Marker, output=u64, emits(Segment), rank=Booking::POSITION, owner=Booking::TRACK, reads(Marker::TIME))]
 pub struct Expand;
 #[derive(WorthProducer)]
-#[worth(producer="schedule.compare", subject = Segment, output=Vec<u64>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes_earlier(Cover))]
+#[worth(name="schedule.compare", subject = Segment, output=Vec<u64>, rank=Booking::POSITION, owner=Booking::TRACK, reads(Segment::{START, TRACK}), probes_earlier(Cover))]
 pub struct Compare;
 
 worth_program! {
@@ -15,7 +15,7 @@ worth_program! {
     queries:[Segments],
     indexes:[Cover,Values],
     actions:[Change],
-    producers:[Price,Expand,Compare],
+    producers: [Expand, Compare, Price],
     authorization:BranchAuthorization::all_from(RebacPolicy::new()),
 }
 

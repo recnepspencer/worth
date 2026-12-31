@@ -145,22 +145,22 @@ fn a_new_boss_intersection_restarts_the_hole_that_depends_on_the_cut() {
 
 // A different disclosure class opts the program into refined ordering.
 // This must not cut the single-stage booking partition into prefixes.
-#[derive(WorthSchema)]
-#[worth(entity = "shop.sheet")]
+#[derive(WorthEntity)]
+#[worth(name = "shop.sheet")]
 pub struct Sheet {
     pub number: u64,
 }
-#[derive(WorthSchema)]
-#[worth(entity="shop.line",disclosed_with=Sheet)]
+#[derive(WorthEntity)]
+#[worth(name="shop.line",disclosed_with=Sheet)]
 pub struct Line {
     pub sheet: EntityRef<Sheet>,
     pub position: u64,
 }
 #[derive(WorthProducer)]
-#[worth(producer="shop.offset", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, reads(Line::POSITION))]
+#[worth(name="shop.offset", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, reads(Line::POSITION))]
 pub struct Offset;
 #[derive(WorthProducer)]
-#[worth(producer="shop.dimension", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, footprint=Offset, reads(Line::POSITION), uses(Offset))]
+#[worth(name="shop.dimension", subject = Line, output=u64, rank=Line::POSITION, owner=Line::SHEET, footprint=Offset, reads(Line::POSITION), uses(Offset))]
 pub struct Dimension;
 
 worth_program! {
