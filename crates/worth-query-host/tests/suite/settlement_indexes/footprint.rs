@@ -20,6 +20,7 @@ use std::sync::{
 use std::time::Duration;
 use worth_query_decl::Footprint;
 use worth_query_host::DerivedReport;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthProducer)]
 #[worth(producer="shape.pocket", subject = Booking, output=u64, emits(Span), rank=Booking::POSITION, owner=Booking::TRACK, reads(Booking::{AREA, END, POSITION, START, TRACK}, Span::LABEL), probes_earlier(Areas))]
@@ -311,12 +312,12 @@ fn disjoint_spatial_edit_skips_the_later_reader() -> Result<(), Error> {
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
         .executed()?;
     let delta = sample()?.since(before).unwrap();
-    assert_eq!(delta.executions, 0);
-    assert!(delta.footprint_skips > 0, "{delta:?}");
+    assert_eq!(delta.settlement.executions, 0);
+    assert!(delta.settlement.footprint_skips > 0, "{delta:?}");
     assert_eq!(*calls.lock().unwrap(), [(1, 3)]);
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(9.)))?
         .executed()?;
-    assert_eq!(sample()?.executions, 1);
+    assert_eq!(sample()?.settlement.executions, 1);
     assert_eq!(s.pin()?.produced::<Pocket>(b)?, Some(5));
     Ok(())
 }

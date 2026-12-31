@@ -59,7 +59,7 @@ fn an_idle_homes_maintenance_turns_touch_no_media_and_walk_no_history() {
     let mut work = home.home_work(|| {}).unwrap();
     assert!(work.advance(None, &|_| unreachable!()).unwrap().is_empty());
 
-    let read = |home: &Home<Press>| home.storage().cache_stats();
+    let read = |home: &Home<Press>| home.cache_stats();
     let busy = home.media_counters();
     // The first retires the memos, the second collects what it logged.
     next_turn(&mut work, &time);

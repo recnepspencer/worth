@@ -9,9 +9,9 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
+use worth_query_decl::{Ability, EntityId, PurposeId, Rights, ScopeKey};
 use worth_query_host::{
-    Ability, Acted, EntityId, Error, Frame, Grant, GrantTarget, Home, Pace, PurposeId, Rights, Run,
-    ScopeKey, MAIN,
+    Acted, Error, Frame, Grant, GrantTarget, Home, Pace, Run, SnapshotRead, MAIN,
 };
 
 use super::fixture::{editor_home, entrant, grant, part, principal, Cad, Edit, Held, Part};
@@ -30,8 +30,10 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    let governance = home.governance();
-    let holder = governance.register_principal(b"branch holder").unwrap();
+    let holder = home
+        .govern(|tx| tx.set_principal(b"branch holder", true))
+        .unwrap()
+        .0;
     let every = Rights::of(&[
         Ability::Read,
         Ability::ReadSensitive,
@@ -39,9 +41,9 @@ fn every_right_on_main_reads_and_writes_no_ungranted_row() {
         Ability::Merge,
     ])
     .union(Rights::BRANCH_LIFECYCLE);
-    let id = governance.grant_id(b"holder@main");
+    let id = worth_query_host::grant_named(b"holder@main");
     let on_main = Grant::allow(id, holder, every, GrantTarget::Branch(MAIN));
-    governance.grant(&on_main).unwrap();
+    home.govern(|tx| tx.grant(&on_main)).unwrap();
     let holder = home.session(holder).unwrap();
     assert!(matches!(
         holder.pin().unwrap().view(secret),
@@ -83,8 +85,15 @@ fn revoking_the_public_partition_hides_its_rows_but_main_still_reads_empty() {
             .len(),
         1
     );
-    let governance = home.governance();
-    (governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"viewer"))).unwrap();
+    (home
+        .govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"viewer"),
+            )
+        })
+        .map(|_| ()))
+    .unwrap();
     assert!(viewer
         .pin()
         .unwrap()
@@ -151,12 +160,11 @@ fn a_session_reading_for_a_purpose_sees_what_grants_for_it_disclose() {
         .unwrap();
     let audit = PurposeId::new(3);
     let auditor = entrant(&home, "auditor");
-    let governance = home.governance();
-    let id = governance.grant_id(b"auditor reads for audit");
+    let id = worth_query_host::grant_named(b"auditor reads for audit");
     let rights = Rights::of(&[Ability::Read]);
     let bound =
         Grant::allow(id, auditor, rights, GrantTarget::Scope(CONFIDENTIAL)).for_purpose(audit);
-    governance.grant(&bound).unwrap();
+    home.govern(|tx| tx.grant(&bound)).unwrap();
     let plain = home.session(auditor).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
     assert!(plain
@@ -195,11 +203,13 @@ fn every_read_handle_needs_enter_on_the_branch() {
         .and_then(Acted::executed)
         .unwrap();
     // Row grants, and no right on main itself.
-    let governance = home.governance();
-    let outsider = governance.register_principal(b"outsider").unwrap();
-    let id = governance.grant_id(b"outsider rows");
+    let outsider = home
+        .govern(|tx| tx.set_principal(b"outsider", true))
+        .unwrap()
+        .0;
+    let id = worth_query_host::grant_named(b"outsider rows");
     let rows = Grant::allow(id, outsider, Rights::of(VIEWER), GrantTarget::Scope(SCOPE));
-    governance.grant(&rows).unwrap();
+    home.govern(|tx| tx.grant(&rows)).unwrap();
     let outsider = home.session(outsider).unwrap();
     let entry = |refused: Result<(), Error>| {
         assert!(
@@ -226,12 +236,14 @@ fn history_reads_follow_the_sessions_purpose() {
     }
     // The auditor may enter and read main's history only while auditing.
     let audit = PurposeId::new(9);
-    let governance = home.governance();
-    let auditor = governance.register_principal(b"auditor").unwrap();
-    let id = governance.grant_id(b"auditor@main");
+    let auditor = home
+        .govern(|tx| tx.set_principal(b"auditor", true))
+        .unwrap()
+        .0;
+    let id = worth_query_host::grant_named(b"auditor@main");
     let history = Rights::of(&[Ability::Enter, Ability::Read]);
     let bound = Grant::allow(id, auditor, history, GrantTarget::Branch(MAIN)).for_purpose(audit);
-    governance.grant(&bound).unwrap();
+    home.govern(|tx| tx.grant(&bound)).unwrap();
     let auditing = home.session(auditor).unwrap().with_purpose(Some(audit));
     let log = auditing.commit_log(None, 8).unwrap();
     let (head, parent) = (log.records()[0].commit(), log.records()[1].commit());
@@ -248,12 +260,11 @@ fn history_reads_follow_the_sessions_purpose() {
 
 /// Grants `auditor` reading the confidential partition while auditing.
 fn reads_confidential_for(home: &Home<Cad>, auditor: EntityId, audit: PurposeId) {
-    let governance = home.governance();
-    let id = governance.grant_id(b"auditor reads for audit");
+    let id = worth_query_host::grant_named(b"auditor reads for audit");
     let rights = Rights::of(&[Ability::Read]);
     let bound =
         Grant::allow(id, auditor, rights, GrantTarget::Scope(CONFIDENTIAL)).for_purpose(audit);
-    governance.grant(&bound).unwrap();
+    home.govern(|tx| tx.grant(&bound)).unwrap();
 }
 
 #[test]
@@ -306,7 +317,10 @@ fn a_merge_preview_shows_what_the_sessions_purpose_discloses() {
     // Merging into main, entering its forks, reading rows only while
     // auditing; granted before the forks, so each carries it.
     let audit = PurposeId::new(6);
-    let auditor = home.governance().register_principal(b"auditor").unwrap();
+    let auditor = home
+        .govern(|tx| tx.set_principal(b"auditor", true))
+        .unwrap()
+        .0;
     grant(
         &home,
         ("auditor@main", auditor),

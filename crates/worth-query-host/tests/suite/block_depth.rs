@@ -5,11 +5,12 @@ use std::io::Read;
 use std::path::Path;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, ChangedKey, EntityRef, RebacPolicy, Scope, ScopeRows,
-    Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme, WorthSchema,
+    worth_program, BranchAuthorization, ChangedKey, EntityId, EntityRef, RebacPolicy, Scope,
+    ScopeRows, Violation, WorthAction, WorthInvariant, WorthNameRole, WorthNamingScheme,
+    WorthSchema,
 };
 use worth_query_host::{
-    Acted, EntityId, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, MAIN,
+    Acted, Error, FsMedia, Home, NameSelection, ResolvedName, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, directory, principal, refused_by, PlanPart, EDITOR};
@@ -175,18 +176,16 @@ fn reopen(path: &Path, input: &mut dyn Read) {
     let s = home.session(editor).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.history()
-            .redo_choices(&s.branch_head().unwrap())
+        s.redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())
             .collect::<Vec<_>>(),
         [MAIN]
     );
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 15, 12_000);
     assert!(s
-        .history()
         .redo_choices(&s.branch_head().unwrap())
         .unwrap()
         .is_empty());
@@ -211,11 +210,10 @@ fn prepare(path: &Path) -> Vec<u8> {
     );
     assert_eq!(s.pin().unwrap().commit(), before);
     selection.check(&s, 15, 12_000);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     selection.check(&s, 10, 8_000);
     assert_eq!(
-        s.history()
-            .redo_choices(&s.branch_head().unwrap())
+        s.redo_choices(&s.branch_head().unwrap())
             .unwrap()
             .iter()
             .map(|offer| offer.line())

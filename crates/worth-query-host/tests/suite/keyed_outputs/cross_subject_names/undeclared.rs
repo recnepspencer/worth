@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{NamingSchemeDecl, SplitsWith};
 use worth_query_host::ProducerReads;
+use worth_query_host::SnapshotRead;
 
 /// Claims the crates' target, but the parcels' scheme.
 pub struct Forged;
@@ -175,10 +176,10 @@ fn only_a_producer_declaring_parcels_reads_their_names_through_their_own_scheme(
             matches!(
                 read,
                 Err(worth_query_host::Error::ProducerDefect {
-                    producer: Inspector::NAME,
+                    producer,
                     defect: worth_query_host::ProducerDefect::Undeclared,
                     ..
-                })
+                }) if producer == Inspector::PRODUCER.name()
             ),
             forged,
             "{ask:?} {read:?}"

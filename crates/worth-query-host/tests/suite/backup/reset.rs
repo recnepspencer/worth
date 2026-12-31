@@ -63,7 +63,7 @@ fn empty_resume_supersedes_an_offer_during_wal_io() {
     let prior = old.resume().unwrap();
     let route = source.connect(principal, [6; 32], || {}).unwrap();
     route.acknowledge(&source, &prior, None).unwrap();
-    home.governance().register_principal(b"new").unwrap();
+    home.govern(|tx| tx.set_principal(b"new", true)).unwrap();
     let fresh = std::thread::scope(|scope| {
         let sending = scope.spawn(|| route.next(&source, &prior));
         parked.arrived();

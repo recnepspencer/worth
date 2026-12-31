@@ -127,11 +127,9 @@ fn a_revocation_beside_a_hidden_edge_move_drops_the_revoked_rows_either_way() {
         let (here, there, secret) = hidden(&editor);
         let mut page = Held::new(reader.live(Docs, Pace::immediate()).unwrap());
         assert_eq!(page.poll(), Seen::Rows(4));
-        let governance = home.governance();
         let revoke = || {
-            let grant = governance.grant_id(b"reader first");
-            governance
-                .revoke(GrantTarget::Entity(first.id()), grant)
+            let grant = worth_query_host::grant_named(b"reader first");
+            home.govern(|tx| tx.revoke(GrantTarget::Entity(first.id()), grant))
                 .unwrap();
         };
         if revoked_first {

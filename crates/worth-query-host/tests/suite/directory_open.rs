@@ -16,10 +16,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 
+use worth_query_decl::AuthChallengePolicy;
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
 use worth_query_host::{
-    AuthChallengePolicy, CursorKey, DirectoryMode, Error, FsMedia, Home, HomeConfig, HomeId,
-    OpenReport, PrincipalStatus, Run,
+    CursorKey, DirectoryMode, Error, FsMedia, Home, HomeConfig, HomeId, OpenReport,
+    PrincipalStatus, Run, SnapshotRead,
 };
 
 use super::fixture::{clock, Doc, Docs, Drive, DriveEdit, HOME};
@@ -43,7 +44,7 @@ pub(super) fn in_directory(name: &str, test: impl FnOnce(&Path)) {
 /// The declaration digest in a real backup of this directory.
 pub(super) fn layout_digest(
     path: &Path,
-    storage: worth_query_host::HomeStorage<'_>,
+    storage: &Home<impl worth_query_decl::WorthProgram>,
     attempt: u8,
 ) -> [u8; 32] {
     use worth_query_host::{BackupArchive, BackupRequest, RecoveryLimits};
@@ -132,7 +133,7 @@ fn ordinary_and_explicit_opens_share_the_lock_and_checkpoint() {
         .open()
         .unwrap();
         assert!(report.created);
-        home.governance().register_principal(b"owner").unwrap();
+        home.govern(|tx| tx.set_principal(b"owner", true)).unwrap();
         home.checkpoint().unwrap();
         refused(path, ExistingOnly, HOME, "STORE_WRITER_LOCKED");
         drop(home);
@@ -347,69 +348,4 @@ fn damaged_checkpoint_top_preserves_every_artifact_until_admitted() {
     });
 }
 
-#[test]
-fn incompatible_wal_payload_precedes_wal_blob_and_lease_repair() {
-    use std::io::Write;
-    in_directory("payload", |path| {
-        drop(open(path, CreateOnly, HOME).unwrap());
-        let (valid, manifest) = append_incompatible_record(path);
-        let wal = only_file(path, "wal", "");
-        let segment = only_file(path, "blobs/segments", ".seg");
-        let intact = fs::read(&segment).unwrap();
-        for file in [&wal, &segment] {
-            fs::OpenOptions::new()
-                .append(true)
-                .open(file)
-                .unwrap()
-                .write_all(b"torn")
-                .unwrap();
-        }
-        let orphan = path.join("blobs/segments/00000000000000ff.idx");
-        let lease = path.join("blobs/leases/00000000000000ff");
-        fs::write(&orphan, b"unpublished").unwrap();
-        fs::create_dir_all(path.join("blobs/leases")).unwrap();
-        fs::write(&lease, b"torn").unwrap();
-        refused(path, ExistingOnly, HOME, "REL_VALUE");
-        // The strict fixture append advanced the manifest past this WAL.
-        fs::write(&wal, valid).unwrap();
-        refused(path, ExistingOnly, HOME, "STORE_CORRUPT");
-        fs::write(path.join("manifest"), manifest).unwrap();
-        let _ = fs::remove_file(path.join("durable_tail"));
-        let (_home, report) = open(path, ExistingOnly, HOME).unwrap();
-        assert_eq!(report.epoch, 3);
-        assert_eq!(report.replayed, 1);
-        assert_eq!(fs::read(segment).unwrap(), intact);
-        assert!(!orphan.exists() && !lease.exists());
-    });
-}
-
-#[test]
-fn reopen_for_owner() {
-    super::fixture::directory::reopen(
-        "suite::directory_open::reopen_for_owner",
-        |path| {
-            for (dir, size) in [(path.to_owned(), 31), (path.with_file_name("twin"), 97)] {
-                let (home, _) = sized(Home::<Drive>::directory(dir, CreateOnly, config(HOME)))
-                    .initial_owner(b"owner", initial_owner::grants())
-                    .open()
-                    .unwrap();
-                super::fixture::entrant(&home, "guest");
-                let owner = home.governance().find_principal(b"owner").unwrap().0;
-                home.session(owner)
-                    .unwrap()
-                    .act::<DriveEdit, _>(Run::Fresh, owner, None, |draft| {
-                        draft.insert(Doc { size })
-                    })
-                    .and_then(worth_query_host::Acted::executed)
-                    .unwrap();
-                home.checkpoint().unwrap();
-            }
-            Vec::new()
-        },
-        |path, _| {
-            let left = initial_owner::read_then_edit(path, 31);
-            let right = initial_owner::read_then_edit(&path.with_file_name("twin"), 97);
-            assert_eq!(left, right);
-        },
-    );
-}
+mod reopening;

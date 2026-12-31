@@ -100,14 +100,13 @@ fn maintenance_collects_an_expired_unattached_upload() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     let mut d = WorthNetDaemon::new(w.server(&server, &client, b"reader")?)?;
     let owner = w.home.session(w.author)?;
-    let mut writer = owner.blobs().writer()?;
+    let mut writer = owner.blob_writer()?;
     writer.push(&[8; 4096])?;
     writer.commit()?;
     w.clock.advance(Duration::from_secs(86401))?;
     assert!(!d.pump()?);
     let after = w
         .home
-        .storage()
         .reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
     assert_eq!(after.objects_removed, 0);
     Ok(())
@@ -217,7 +216,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
     use std::io::Read;
     use std::sync::{mpsc, Mutex};
     use worth_query_host::{
-        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, InlineBytes, Probe,
+        Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Probe, RawBytes,
         ReconcileOutcome,
     };
     struct Blocked(mpsc::Sender<u64>, Mutex<mpsc::Receiver<()>>);
@@ -266,7 +265,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
                     draft.send_effect(EffectIntent {
                         destination: 7,
                         operation,
-                        payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+                        payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
                         max_sends: None,
                     })?;
                 }
@@ -297,7 +296,7 @@ fn bounded_driver_wakes_for_an_earlier_insert_and_never_blocks_revocation() -> T
                 break;
             }
         }
-        let pending = w.home.effects().due_effects(2)?;
+        let pending = w.home.due_effects(2)?;
         assert_eq!(pending.len(), 1);
         assert_eq!(pending.first().ok_or("pending")?.generation(), 0);
         assert!(entered.try_recv().is_err());

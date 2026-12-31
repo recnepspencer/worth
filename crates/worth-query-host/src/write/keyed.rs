@@ -32,7 +32,7 @@ pub struct RunKey {
 
 impl RunKey {
     /// A key its caller first issued at `issued_at`: its receipt retires
-    /// once `HomeStorage::retire_keyed_runs` passes that instant, and a
+    /// once `Home::retire_keyed_runs` passes that instant, and a
     /// retry after that is answered [`Error::IdempotencyUnknown`].
     pub const fn windowed(issued_at: Timestamp, raw: [u8; 32]) -> Self {
         Self {

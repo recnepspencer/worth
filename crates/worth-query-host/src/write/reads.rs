@@ -20,8 +20,8 @@ use super::Draft;
 use crate::home::Pinned;
 use crate::home::{Core, Fenced};
 use crate::query::{self, PageRead, QueryCall, QueryPage, Window};
-use crate::schema::{evaluate, ClassSide, EntityLayout};
 use crate::Error;
+use worth_query_settle::{evaluate, EntityLayout};
 
 impl<P, A> Draft<'_, P, A> {
     /// Look up a class child in this transaction, tracking the selected row.
@@ -73,7 +73,7 @@ impl<P, A> Draft<'_, P, A> {
     where
         P: Declares<Entity, E>,
     {
-        self.inner.field::<E, T, I>(id, field)
+        self.inner.fields()?.field::<E, T, I>(id, field)
     }
 
     /// Exact count and signed sum after the writes staged so far. A
@@ -98,7 +98,7 @@ impl<P, A> Draft<'_, P, A> {
     }
 
     /// The first page of declared query `query`, run as
-    /// [`PinnedSnapshot::query`](crate::PinnedSnapshot::query) runs it on
+    /// [`crate::SnapshotRead::query`](crate::SnapshotRead::query) runs it on
     /// the head this attempt began on, disclosed to the writer under the
     /// authority the attempt began with and the query's own: what a
     /// scheduled handler finds its rows by. The attempt's own writes are
@@ -132,14 +132,6 @@ impl crate::write::DraftCore<'_> {
 
     pub(super) fn row<E: WorthEntity>(&mut self, id: EntityRef<E>) -> Result<E, Error> {
         self.get(id)?.ok_or(Error::NotFound(id.id()))
-    }
-
-    pub(super) fn field<E: WorthEntity, T: FieldType, const I: u16>(
-        &mut self,
-        id: EntityRef<E>,
-        field: FieldRef<E, T, I>,
-    ) -> Result<Option<T>, Error> {
-        self.fields()?.field(id, field)
     }
 
     pub(super) fn fields(&mut self) -> Result<Fields<'_>, Error> {
@@ -237,9 +229,9 @@ impl Fields<'_> {
             if !verdict.influence_bit() {
                 return Err(Error::Withheld {
                     field: layout
-                        .fields
+                        .fields()
                         .get(field)
-                        .map_or(layout.name, |decl| decl.name()),
+                        .map_or(layout.name(), |decl| decl.name()),
                 });
             }
             values.push(verdict.present());
@@ -266,7 +258,7 @@ impl Fields<'_> {
                 slots.push(DisclosedOptional::Withheld);
                 continue;
             }
-            if let Some(formula) = layout.derivations.get(field) {
+            if let Some(formula) = layout.derivation(field) {
                 let value = match evaluate(formula, |read| self.operand((layout, id), read)) {
                     Err(Error::Withheld { .. }) => {
                         slots.push(DisclosedOptional::Withheld);
@@ -276,8 +268,8 @@ impl Fields<'_> {
                 };
                 slots.push(DisclosedOptional::Present(value.map_err(|cause| {
                     Error::DerivedField {
-                        row: layout.name,
-                        field: layout.fields.get(*field).map_or("", |f| f.name()),
+                        row: layout.name(),
+                        field: layout.fields().get(*field).map_or("", |f| f.name()),
                         cause,
                     }
                 })?));
@@ -298,10 +290,10 @@ impl Fields<'_> {
         read: FormulaRead,
     ) -> Result<Option<Value>, Error> {
         let one = |slots: Option<Vec<Option<Value>>>| slots.into_iter().flatten().next().flatten();
-        let (row, field) = match (read, layout.class) {
-            (FormulaRead::Own(field), _) => ((layout.table, id), field),
-            (FormulaRead::Owner(field), Some(ClassSide::Child { via, owner })) => {
-                match one(self.read_slots((layout.table, id), &[via])?) {
+        let (row, field) = match (read, layout.class_parent()) {
+            (FormulaRead::Own(field), _) => ((layout.table(), id), field),
+            (FormulaRead::Owner(field), Some((via, owner))) => {
+                match one(self.read_slots((layout.table(), id), &[via])?) {
                     Some(Value::Entity(row)) => ((owner, row), field),
                     _ => return Ok(None),
                 }

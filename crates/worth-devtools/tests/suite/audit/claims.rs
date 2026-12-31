@@ -5,13 +5,13 @@ use worth_devtools::{
     AuditVerifier, EvidenceCoverage, ExpectedInterval, GateEvidence, TrustedAuditPolicy,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
-    InvariantScope, Landing, RebacPolicy, WorthAbilities, WorthAction, WorthBranch,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    InvariantScope, Landing, RebacPolicy, Rights, Value, WorthAbilities, WorthAction, WorthBranch,
     WorthBranchPolicy, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk,
-    RamMedia, RecordedAccount, RecoveryLimits, Rights, Run, SignedAnchor, Value, MAIN,
+    Acted, AuditInterval, BackupArchive, CommitId, Grant, GrantTarget, Home, RamDisk, RamMedia,
+    RecordedAccount, RecoveryLimits, Run, SignedAnchor, MAIN,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, WorthAbilities)]
@@ -56,7 +56,7 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
     let actor = owner(&home);
     grant_merge(&home, &actor);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
-    let storage = home.storage();
+    let storage = &home;
     let base = storage.start_archive(&mut dst, plan()).expect("base");
     storage.activate_archive(&base).expect("activation");
     let commit = || actor.pin().expect("pin").commit();
@@ -165,17 +165,19 @@ fn audit_preserves_real_gate_bypass_and_scoped_ci_write() {
 }
 
 fn grant_merge(home: &Home<Builds>, actor: &worth_query_host::Session<Builds>) {
-    let gov = home.governance();
     for (label, target) in [
         (b"branch", GrantTarget::Branch(MAIN)),
         (b"public", GrantTarget::Scope(crate::suite::fixture::PUBLIC)),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(label),
-            actor.principal(),
-            Rights::of(&[Ability::Merge, BuildAbility::Override.ability()]),
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label),
+                actor.principal(),
+                Rights::of(&[Ability::Merge, BuildAbility::Override.ability()]),
+                target,
+            ))
+        })
+        .map(|_| ())
         .expect("authority");
     }
 }

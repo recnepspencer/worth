@@ -22,7 +22,12 @@ fn config(clock: &Arc<ManualClock>) -> HomeConfig {
 }
 
 fn reader(path: &Path, clock: &Arc<ManualClock>) -> Test<IsolatedIdentityHome> {
-    let snapshot = Home::open_read_only(path, config(clock))?;
+    let snapshot = Home::directory(
+        path,
+        worth_query_host::DirectoryMode::ExistingOnly,
+        config(clock),
+    )
+    .open_read_only()?;
     Ok(IsolatedIdentityHome::new(snapshot))
 }
 
@@ -35,12 +40,19 @@ fn files(root: &Path) -> Test<BTreeMap<PathBuf, (u64, SystemTime, Vec<u8>)>> {
     for entry in fs::read_dir(root)? {
         let entry = entry?;
         let path = entry.path();
-        let meta = entry.metadata()?;
+        let meta = fs::metadata(&path)?;
         let hash = if meta.is_dir() {
             result.extend(files(&path)?);
             vec![]
         } else {
-            digest(&SHA256, &fs::read(&path)?).as_ref().to_vec()
+            // Windows refuses even an EOF read of the locked writer file.
+            // Its zero length determines the bytes to hash.
+            let bytes = if meta.len() == 0 {
+                Vec::new()
+            } else {
+                fs::read(&path)?
+            };
+            digest(&SHA256, &bytes).as_ref().to_vec()
         };
         result.insert(path, (meta.len(), meta.modified()?, hash));
     }

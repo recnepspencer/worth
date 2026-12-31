@@ -25,7 +25,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     let labels = attrs.optional_names("labels")?;
     let probes = attrs.optional_names("probes")?;
     let refusal = crate::producer::refusal(&mut attrs)?;
-    let mut access = crate::reads::Permissions::default();
+    let mut access = crate::reads::Permissions::witnessed();
     for field in &reads {
         access.field(field, 0);
     }

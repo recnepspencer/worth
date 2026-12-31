@@ -3,17 +3,17 @@ System guarantee: current_answer_matches_question. Compare the actual disclosed
 cells of the recorded question along the evidence parent, including absence
 and zero hits. The caller supplies a finite list of attempted columns and
 a deterministic recipe over them. Recording is independent of the result.
-crates/worth-query-host/src/read/memo/record.rs::ConfinedCore::observe_fields
-and crates/worth-query-host/src/read/memo/predicates.rs::ConfinedCore::probe_ids
-supply coverage. crates/worth-query-host/src/read/memo/dependencies.rs::compare
+crates/worth-query-host/src/memo/answers/record.rs::ConfinedCore::observe_fields
+and crates/worth-query-host/src/memo/answers/predicates.rs::ConfinedCore::probe_ids
+supply coverage. crates/worth-query-host/src/memo/answers/dependencies.rs::compare
 compares the coarsened selection. crates/worth-relational/src/readings/answer_line.rs::ReadView::walk_answer
 chooses the evidence parent and accumulates changes, even across a merge.
 The committed world at the original asking write is fixed. Posture, recipe
 identity, deadline acquisition, child settlement and page recovery are external.
 Mutants lose the selected cell, project the wrong parent, or erase absence.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/answer_line.rs::persisted_lines_match_the_lean_vector
-  crates/worth-query-host/tests/suite/footprint_memo/discovered.rs::selected_fields_and_empty_regions_follow_the_proved_vector
+  crates/worth-query-host/tests/suite/answer_line/history_evidence.rs::persisted_lines_match_the_lean_vector
+  crates/worth-query-host/tests/suite/footprint_memo/discovered/relationships.rs::selected_fields_and_empty_regions_follow_the_proved_vector
 -/
 import AnswerLine
 import DynamicReads

@@ -2,7 +2,7 @@
 use std::sync::mpsc;
 
 use worth_query_host::{
-    CommitNotice, CursorKey, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, MAIN,
+    CommitNotice, CursorKey, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{clock, text, HOME};
@@ -50,12 +50,13 @@ fn hidden_fields_and_a_branch_without_entry_leave_identical_callback_traces() {
             })
             .unwrap();
         }
-        home.governance()
-            .revoke(
+        home.govern(|tx| {
+            tx.revoke(
                 GrantTarget::Branch(MAIN),
-                home.governance().grant_id(b"clerk@main"),
+                worth_query_host::grant_named(b"clerk@main"),
             )
-            .unwrap();
+        })
+        .unwrap();
         assert!(clerk.pin().is_err());
         if hidden {
             // Row rights remain. Only the branch entry check prevents release.
@@ -152,11 +153,9 @@ fn revoking_row_access_in_a_callback_withholds_the_rest_of_its_batch() {
                     open_hub(&nested);
                 }
                 1 => {
-                    let id = home
-                        .governance()
-                        .grant_id(format!("clerk@{}", HUB.get()).as_bytes());
-                    home.governance()
-                        .revoke(GrantTarget::Scope(HUB), id)
+                    let id =
+                        worth_query_host::grant_named(format!("clerk@{}", HUB.get()).as_bytes());
+                    home.govern(|tx| tx.revoke(GrantTarget::Scope(HUB), id))
                         .unwrap();
                 }
                 _ => {}
@@ -347,7 +346,7 @@ fn a_visible_child_deletion_preserves_all_pending_heads_in_order() {
 fn refiling_reports_the_head_only_when_the_document_remains_readable() {
     use super::super::fixture::grant;
     use super::super::posture_isolation::{drive, refile};
-    use worth_query_host::Ability;
+    use worth_query_decl::Ability;
     for readable in [false, true] {
         let (home, editor, reader, (first, second, doc)) = drive();
         if readable {

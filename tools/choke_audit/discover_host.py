@@ -20,7 +20,7 @@ from __future__ import annotations
 from refs import CONSUMER, LOWER, TRIVIAL, Index
 
 DUMMIES = {("0",): "0", ("None",): "None", ("&", "[", "]"): "&[]"}
-DUMMY_CALLERS = ("worth-query-host", "worth-relational")
+DUMMY_CALLERS = ("worth-query-host", "worth-query-settle", "worth-relational")
 # Calls whose literal argument is the API's meaning, not a flattened default.
 DUMMY_ALLOW = frozenset({"with_capacity", "repeat", "resize", "checked_sub", "saturating_sub",
                          "get_or", "unwrap_or", "map_or", "fill", "split_at"})

@@ -11,12 +11,13 @@ use std::sync::Arc;
 use cad_graph_court::allocations_during;
 use index_stats::page_index_stats;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAction, WorthBinaryValue, WorthManagedIndex, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthManagedIndex,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
-    HomeConfig, HomeId, ManualClock, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    ManualClock, Run, Session, SnapshotRead, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([0x5C; 16]);
@@ -94,7 +95,12 @@ worth_program! {
 
 fn config() -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
-    HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).with_max_commit_bytes(64 << 20)
+    HomeConfig::new(HOME, clock, CursorKey::new([0x5D; 32])).storage(
+        worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        },
+    )
 }
 
 fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
@@ -120,8 +126,10 @@ fn open_dir(dir: &Path, mode: DirectoryMode) -> Home<CompositeProgram> {
 
 fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
     use Ability::{Commit, Delete, Enter, Fork, Merge, Read, ReadSensitive, Write};
-    let gov = home.governance();
-    let who = gov.register_principal(b"engineer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"engineer", true))
+        .unwrap()
+        .0;
     let rights = Rights::of(&[
         Read,
         ReadSensitive,
@@ -136,8 +144,9 @@ fn setup_principal(home: &Home<CompositeProgram>) -> EntityId {
         ("eng-scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         ("eng-main", GrantTarget::Branch(MAIN)),
     ] {
-        let id = gov.grant_id(label.as_bytes());
-        gov.grant(&Grant::allow(id, who, rights, target)).unwrap();
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
+            .unwrap();
     }
     who
 }

@@ -6,13 +6,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost,
-    JobOptions, PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
+    AppendWebhook, ExternalCursor, InboxDelivery, JobAuthority, JobDispatch, JobHost, JobOptions,
+    PluginHost, PluginId, PluginManifest, WebhookInbox, WebhookReply,
 };
-use worth_query_decl::{worth_program, BranchAuthorization, InlineBytes, RebacPolicy, WorthRecord};
+use worth_query_decl::{
+    worth_program, Ability, BranchAuthorization, Derivation, InlineBytes, RebacPolicy, Rights,
+    Timestamp, Value, WorthRecord,
+};
 use worth_query_host::{
-    Ability, CursorKey, Derivation, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
-    ManualClock, RamDisk, RamMedia, Rights, Run, Timestamp, Value, MAIN,
+    CursorKey, Domain, Grant, GrantTarget, Home, HomeBuilder, HomeConfig, ManualClock, RamDisk,
+    RamMedia, Run, MAIN,
 };
 
 use super::attempt_custody::Worker;
@@ -140,7 +143,7 @@ fn tamper_job<
     change: impl Fn(&mut RawJobRun),
 ) -> Test {
     let (tamper, _) = stored.open()?;
-    let key = [Value::Bytes(worth_value::InlineBytes::try_new(
+    let key = [Value::Bytes(worth_value::RawBytes::try_new(
         job.to_bytes().to_vec(),
     )?)];
     tamper.govern(|g| {
@@ -212,7 +215,7 @@ fn unknown_plugin_status_byte_is_refused_never_decoded_as_suspended() -> Test {
         .fixed(b"erp")
         .finish();
     let key = [
-        Value::Bytes(worth_value::InlineBytes::try_new(digest.to_vec())?),
+        Value::Bytes(worth_value::RawBytes::try_new(digest.to_vec())?),
         Value::UInt(0),
     ];
     tamper.govern(|g| {
@@ -250,39 +253,46 @@ fn corrupt_and_wrapped_errors_expose_clean_display_and_source() {
 #[test]
 fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refused() -> Test {
     let (disk, cfg, home, plugin_id) = open_mart_with_erp()?;
-    let g = home.governance();
-    let requester = g.register_principal(b"requester")?;
-    let other_agent = g.register_principal(b"other-agent")?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"requester:scope"),
-        requester,
-        Rights::of(&[Ability::Read, Ability::Write]),
-        GrantTarget::Scope(plugin_mart::SCOPE),
-    ))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"other-agent:scope"),
-        other_agent,
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Scope(plugin_mart::SCOPE),
-    ))?;
+    let requester = home.govern(|tx| tx.set_principal(b"requester", true))?.0;
+    let other_agent = home.govern(|tx| tx.set_principal(b"other-agent", true))?.0;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"requester:scope"),
+            requester,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(plugin_mart::SCOPE),
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"other-agent:scope"),
+            other_agent,
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Scope(plugin_mart::SCOPE),
+        ))
+    })?;
     // It may be told the question, but the lane is another principal's.
-    g.grant(&Grant::allow(
-        g.grant_id(b"other-agent"),
-        other_agent,
-        Rights::of(&[Ability::Enter, Ability::Read]),
-        GrantTarget::Branch(MAIN),
-    ))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"requester"),
-        requester,
-        Rights::of(&[
-            Ability::Enter,
-            Ability::Commit,
-            Ability::Read,
-            Ability::Write,
-        ]),
-        GrantTarget::Branch(MAIN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"other-agent"),
+            other_agent,
+            Rights::of(&[Ability::Enter, Ability::Read]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"requester"),
+            requester,
+            Rights::of(&[
+                Ability::Enter,
+                Ability::Commit,
+                Ability::Read,
+                Ability::Write,
+            ]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     let options = JobOptions {
         authority: JobAuthority::Workload(other_agent),
         timeout: LEASE,
@@ -293,13 +303,15 @@ fn corrupt_job_dispatched_to_mismatched_plugin_lane_is_not_overwritten_as_refuse
         d.in_scope(plugin_mart::SCOPE).insert(Due { order: 77 })
     })?;
     let due = filed.executed()?.0;
+    let jobs = JobHost::open(home.clone(), plugin_world::key("lease-signer")?)?;
     let (job, _) = session
         .try_act::<MartRequest, _, worth_jobs::Error>(Run::Fresh, due.id(), None, |d| {
             let asked = d.ask::<Filing>(due)?;
-            dispatch::<SyncOrder>(d, &asked, options)
+            jobs.dispatch::<SyncOrder>(d, &asked, options)
         })?
         .executed()?;
     drop(session);
+    drop(jobs);
     home.close()?;
     drop(home);
     let stored = Home::<TamperMart>::builder(RamMedia::new(&disk), cfg.clone());
@@ -350,7 +362,7 @@ fn corrupt_job_attempt_checks_refuse_as_corrupt_not_stale_attempt() -> Test {
     let mut w2 = w2.changed(|disk, cfg| {
         let desk = Home::<Desk>::builder(RamMedia::new(disk), cfg);
         let (home, _) = checked(desk, &Hold::default()).open()?;
-        let _ = home.governance().register_principal(b"epoch-bump")?;
+        let _ = home.govern(|tx| tx.set_principal(b"epoch-bump", true))?.0;
         Ok(home.close()?)
     })?;
     assert_eq!(w2.home.recovery_epoch(), w1.home.recovery_epoch());

@@ -9,7 +9,7 @@
 //
 // Assumptions & Code-Path Map
 //
-// latest_answer_matches_current_key composes crates/worth-query-host/src/read/memo/display.rs
+// latest_answer_matches_current_key composes crates/worth-query-host/src/memo/answers/display.rs
 // DisplayQuestion::want, finish and standing with crates/worth-signal/src/edge/pool.rs
 // ObligationPool::ask and complete. Dispatch issues each attempt on a reused
 // lane. MatchByKey substitutes the current ticket on a repeated key. witnessABA

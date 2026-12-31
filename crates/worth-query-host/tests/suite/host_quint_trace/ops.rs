@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use worth_query_decl::{EntityRef, WorthAction};
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights, Timestamp, WorthAction};
 use worth_query_host::{
-    Ability, Acted, BranchId, DriverOutcome, EffectPin, EffectState, EntityId, Error, Grant,
-    GrantTarget, Home, HomeConfig, Inbound, ManualClock, MissedTicks, RamDisk, RamMedia,
-    ReconcileOutcome, Rights, Run, RunKey, Session, Temporal, TickSpan, Timestamp, MAIN,
+    Acted, BranchId, DriverOutcome, EffectPin, EffectState, Error, Grant, GrantTarget, Home,
+    HomeConfig, Inbound, ManualClock, MissedTicks, RamDisk, RamMedia, ReconcileOutcome, Run,
+    RunKey, Session, Temporal, TickSpan, MAIN,
 };
 
 use super::super::effects_and_schedules::{
@@ -63,7 +63,7 @@ fn open() -> Script {
         .unwrap();
     let alice = enroll(&home, "alice");
     let editor = enroll(&home, "editor");
-    let bob = home.governance().register_principal(b"bob").unwrap();
+    let bob = home.govern(|tx| tx.set_principal(b"bob", true)).unwrap().0;
     allow(
         &home,
         bob,
@@ -88,10 +88,9 @@ fn open() -> Script {
 }
 
 fn allow(home: &Home<Ops>, who: EntityId, label: &str, rights: &[Ability], on: GrantTarget) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let grant = Grant::allow(id, who, rights_on(on, rights), on);
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
 }
 
 fn state(effect: EffectState) -> i64 {
@@ -159,34 +158,41 @@ impl Script {
             // scope's rows: her enrollment's `MAIN` grant reaches them too, so
             // losing it is a live scope deny, and regaining it revokes that.
             "grant" | "revoke" if op.who == ALICE => {
-                let governance = self.home.governance();
                 let n = self.grants[0];
-                let id = governance.grant_id(format!("alice denied {n}").as_bytes());
+                let id = worth_query_host::grant_named(format!("alice denied {n}").as_bytes());
                 if op.op == "revoke" {
                     let rights = Rights::of(&[Ability::Read]);
                     let who = self.sessions[0].principal();
-                    governance
-                        .grant(&Grant::deny(id, who, rights, GrantTarget::Scope(SCOPE)))
+                    self.home
+                        .govern(|tx| {
+                            tx.grant(&Grant::deny(id, who, rights, GrantTarget::Scope(SCOPE)))
+                        })
                         .unwrap();
                 } else {
-                    governance.revoke(GrantTarget::Scope(SCOPE), id).unwrap();
+                    self.home
+                        .govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), id))
+                        .unwrap();
                     self.grants[0] += 1;
                 }
                 ("ok", 0, 0)
             }
             "grant" => {
                 self.grants[1] += 1;
-                let governance = self.home.governance();
-                let id = governance.grant_id(format!("bob scope {}", self.grants[1]).as_bytes());
+                let id = worth_query_host::grant_named(
+                    format!("bob scope {}", self.grants[1]).as_bytes(),
+                );
                 let who = self.sessions[1].principal();
                 let grant = Grant::allow(id, who, Rights::of(EDIT), GrantTarget::Scope(SCOPE));
-                governance.grant(&grant).unwrap();
+                self.home.govern(|tx| tx.grant(&grant)).unwrap();
                 ("ok", 0, 0)
             }
             "revoke" => {
-                let governance = self.home.governance();
-                let id = governance.grant_id(format!("bob scope {}", self.grants[1]).as_bytes());
-                governance.revoke(GrantTarget::Scope(SCOPE), id).unwrap();
+                let id = worth_query_host::grant_named(
+                    format!("bob scope {}", self.grants[1]).as_bytes(),
+                );
+                self.home
+                    .govern(|tx| tx.revoke(GrantTarget::Scope(SCOPE), id))
+                    .unwrap();
                 ("ok", 0, 0)
             }
             "watch" => {
@@ -215,7 +221,7 @@ impl Script {
             "run" => self.run(op.who, (a, b, c)),
             "retire" => {
                 let older = Duration::from_micros(u64::try_from(a * TICK_MICROS).unwrap());
-                let retired = self.home.storage().retire_keyed_runs(older).unwrap();
+                let retired = self.home.retire_keyed_runs(older).unwrap();
                 ("ok", i64::try_from(retired).unwrap(), 0)
             }
             "claim" => self.claim(a),
@@ -242,17 +248,11 @@ impl Script {
     }
 
     fn state_of(&self, slot: i64) -> i64 {
-        state(
-            self.home
-                .effects()
-                .effect(self.effect(slot))
-                .unwrap()
-                .state(),
-        )
+        state(self.home.effect(self.effect(slot)).unwrap().state())
     }
 
     fn due(&self) -> i64 {
-        i64::try_from(self.home.effects().due_effects(8).unwrap().len()).unwrap()
+        i64::try_from(self.home.due_effects(8).unwrap().len()).unwrap()
     }
 
     /// A keyed `Notify` on row 0 sending `n` effects, its key issued now
@@ -295,7 +295,7 @@ impl Script {
             1 => ReconcileOutcome::StillUncertain,
             _ => ReconcileOutcome::ProvenNotExecuted,
         };
-        let answer = self.home.effects().report(self.pins[&slot], report);
+        let answer = self.home.report_effect(self.pins[&slot], report);
         let outcome = match answer.unwrap() {
             Inbound::Recorded(_) => "recorded",
             Inbound::AlreadyRecorded => "already",
@@ -333,7 +333,7 @@ impl Script {
             self.side.unwrap()
         };
         let fired = self.home.tick_schedules(branch).unwrap();
-        let mut sent: Vec<u64> = (self.home.effects().due_effects(8).unwrap().iter())
+        let mut sent: Vec<u64> = (self.home.due_effects(8).unwrap().iter())
             .map(|effect| effect.id())
             .filter(|id| !self.effects.contains(id))
             .collect();

@@ -97,9 +97,9 @@ fn run(open: impl Fn() -> Home<Cad>) {
     assert!(b.land_revert(old).is_err());
     check!("stale");
     let shown = stage(&s, selected, row);
-    let g = home.governance();
     let scope = GrantTarget::Scope(SCOPE);
-    g.revoke(scope, g.grant_id(b"maker")).unwrap();
+    home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"maker")))
+        .unwrap();
     assert!(b.land_revert(shown).is_err());
     check!("revoked");
     grant(&home, ("restored", who), OWNER, scope);
@@ -136,7 +136,7 @@ fn seed_909_checks_each_prefix_across_restart() {
 
 fn image() -> (
     RamDisk,
-    worth_query_host::EntityId,
+    worth_query_decl::EntityId,
     EntityRef<Part>,
     CommitId,
     CommitId,

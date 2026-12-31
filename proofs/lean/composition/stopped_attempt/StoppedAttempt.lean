@@ -48,7 +48,7 @@ Modeled Rust paths
   crates/worth-query-host/src/home/recipe/call.rs::ends_request, Call::stopped
   and Call::settled are ends, note and remembers for a demand, typed when its
   producer declares a refusal, and
-  crates/worth-query-host/src/read/memo/engine/run.rs saves only a clean one.
+  crates/worth-query-host/src/memo/answers/engine/run.rs saves only a clean one.
   crates/worth-relational/src/schema/producer_reads/work.rs lends a producer
   the settlement's work and ends with first_stop. A scope's stop passed on as
   the commit's is the platform's own refusal there, 0 here.
@@ -64,7 +64,7 @@ Assumptions
   payload policy that disclose what it settles: an author is visible when all
   of them are. crates/worth-relational/src/commit/emissions/cohort.rs::Cohort::sees
   decides that, and
-  crates/worth-query-host/tests/suite/refusal_audience.rs::a_failed_price_is_told_only_to_a_reader_of_both_ends_and_the_price
+  crates/worth-query-host/tests/suite/refusal_audience/redaction.rs::a_failed_price_is_told_only_to_a_reader_of_both_ends_and_the_price
   drives it. Payloads remain opaque until Decode.
   A held or observed fault is one the reader may be told: always a stop of
   the request itself, and a storage fault only of an author it sees.
@@ -99,8 +99,8 @@ Rust witnesses:
   crates/worth-home/tests/suite/swallowed_stops.rs::hidden_overcharges_replay_the_proved_callback_vector
   crates/worth-home/tests/suite/lent_work.rs::handling_lent_work_replays_the_proved_vector
   crates/worth-query-host/tests/suite/bound_rules/read_faults.rs::a_hidden_failed_read_replays_the_proved_fault_vector
-  crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::a_childs_refusal_replays_the_proved_memo_vector
-  crates/worth-query-host/tests/suite/memo_retirement/stopped_children.rs::competing_job_stops_keep_the_first
+  crates/worth-query-host/tests/suite/memo_retirement/stopped_children/nested_refusals.rs::a_childs_refusal_replays_the_proved_memo_vector
+  crates/worth-query-host/tests/suite/memo_retirement/stopped_children/nested_refusals.rs::competing_job_stops_keep_the_first
   crates/worth-relational/tests/suite/producer_fences/ranked_waves/charges.rs::a_cancelled_preview_settlement_replays_the_proved_vector
 -/
 namespace StoppedAttempt

@@ -21,7 +21,7 @@ fn orders() -> (Home, EntityId, EntityId) {
             .or(reads.get(order, RESERVE)?)
             .map_or_else(Vec::new, |v| v.to_vec());
         if !amount.is_empty() {
-            reads.emit(LINE, InlineBytes::default(), vec![(FIELD, amount)])?;
+            reads.emit(LINE, RawBytes::default(), vec![(FIELD, amount)])?;
         }
         Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
     })

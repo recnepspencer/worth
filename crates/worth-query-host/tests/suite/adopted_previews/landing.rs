@@ -121,7 +121,7 @@ fn landing_a_previewed_state_runs_no_producer_then_or_after_a_cold_reopen() {
         // The same history, never previewed by a reader of the total.
         let control = World::new();
         land(&control);
-        control.home.storage().reclaim_pages().unwrap();
+        control.home.reclaim_pages().unwrap();
         let expected = control.read();
         assert_eq!(expected.1, [0, 1, 2, TOTAL], "{door}: nothing was kept");
         let pin = control.maker.pin().unwrap();
@@ -219,7 +219,7 @@ fn a_crash_keeps_an_adopted_answer_or_recomputes_it_and_the_store_scrubs_clean()
         drop((w.maker, w.home));
         let w = World::<Mill>::found(w.disk, who, w.ids, w.work);
         assert_eq!(w.read(), (total, ran), "synced: {synced}");
-        let scrub = w.home.storage().scrub_step(usize::MAX).unwrap();
+        let scrub = w.home.scrub_step(usize::MAX).unwrap();
         assert!(scrub.completed_pass && scrub.corrupt_chunks.is_empty());
     }
 }
@@ -241,15 +241,28 @@ fn the_operator_can_separate_question_previews_from_released_hits() {
         assert_eq!(ran, [0, 1, 2, TOTAL]);
         let shown = sample().since(before).unwrap();
         assert_eq!(
-            (shown.executions, shown.preview_executions, shown.memo_hits),
+            (
+                shown.settlement.executions,
+                shown.settlement.preview_executions,
+                shown.memo_hits
+            ),
             (0, 1, 0)
         );
-        assert_eq!(shown.attempts.merge_preview.executions, u64::from(merge));
-        assert_eq!(shown.attempts.commit_preview.executions, u64::from(!merge));
+        assert_eq!(
+            shown.settlement.attempts.merge_preview.executions,
+            u64::from(merge)
+        );
+        assert_eq!(
+            shown.settlement.attempts.commit_preview.executions,
+            u64::from(!merge)
+        );
         assert_eq!(w.read(), (value, vec![]));
         let landed = sample().since(before).unwrap();
         assert_eq!(
-            (landed.memo_hits, landed.attempts.canonical.replays),
+            (
+                landed.memo_hits,
+                landed.settlement.attempts.canonical.replays
+            ),
             (1, 1)
         );
     }

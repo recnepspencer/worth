@@ -5,10 +5,9 @@
 
 mod cancelled_settlement;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, BranchProtection, DisclosedField, EntityRef, Rights, Value};
 use worth_query_host::{
-    Ability, Acted, BranchProtection, ChangeKind, DisclosedField, Grant, GrantTarget, Home, Rights,
-    Run, Session, Value, MAIN,
+    Acted, ChangeKind, Grant, GrantTarget, Home, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{editor_home, grant, part, principal, Cad, Edit, Part, PartsAtX, SCOPE};
@@ -77,8 +76,10 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
         "the preview made no branch"
     );
     // A principal who may merge but is denied the rows previews no row.
-    let governance = home.governance();
-    let blind = governance.register_principal(b"blind").unwrap();
+    let blind = home
+        .govern(|tx| tx.set_principal(b"blind", true))
+        .unwrap()
+        .0;
     let merge = &[Ability::Read, Ability::Merge];
     grant(
         &home,
@@ -92,14 +93,14 @@ fn a_merge_preview_names_the_rows_it_would_land_without_landing_them() {
         merge,
         GrantTarget::Branch(feature),
     );
-    let rows = governance.grant_id(b"blind denied rows");
+    let rows = worth_query_host::grant_named(b"blind denied rows");
     let denied = Grant::deny(
         rows,
         blind,
         Rights::of(&[Ability::Read]),
         GrantTarget::Scope(SCOPE),
     );
-    governance.grant(&denied).unwrap();
+    home.govern(|tx| tx.grant(&denied)).unwrap();
     let blind = home.session(blind).unwrap();
     let review = blind.branches().review(feature).unwrap();
     assert_eq!(
@@ -204,7 +205,10 @@ fn the_commit_log_pages_newest_first_and_hides_an_unreadable_history() {
         steps[0].contains("step 4") && steps[4].contains("step 0"),
         "{steps:?}"
     );
-    let stranger = home.governance().register_principal(b"stranger").unwrap();
+    let stranger = home
+        .govern(|tx| tx.set_principal(b"stranger", true))
+        .unwrap()
+        .0;
     let page = home
         .session(stranger)
         .unwrap()

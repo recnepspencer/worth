@@ -3,10 +3,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Timestamp};
 use worth_query_host::{
-    Ability, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, LeaseGrant, LeaseState,
-    ManualClock, PrincipalId, RamDisk, RamMedia, Session, Timestamp,
+    CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, LeaseGrant, LeaseState, ManualClock,
+    RamDisk, RamMedia, Session, SnapshotRead,
 };
 
 use super::fixture::org::{organize, owner_grant, staff, Employee, Org, STAFF};
@@ -28,7 +28,7 @@ struct Office {
     time: Arc<ManualClock>,
     admin: Session<Org>,
     subject: EntityRef<Employee>,
-    holder: PrincipalId,
+    holder: EntityId,
 }
 
 impl Office {
@@ -218,8 +218,7 @@ fn hidden_subjects_answer_alike_before_during_and_after_a_grant() {
     assert!(organize(&hidden, |w| w.renew_lease(s, 1, TTL * 2)).is_err());
     assert!(organize(&hidden, |w| w.release_lease(s, 1)).is_err());
     o.home
-        .governance()
-        .revoke(grant.target(), grant.id())
+        .govern(|tx| tx.revoke(grant.target(), grant.id()))
         .unwrap();
     o.time.advance(TTL).unwrap();
     probes();

@@ -1,7 +1,8 @@
 //! Replacing a row preserves disclosed content without granting a digest probe.
 
 use super::{editor_home, empty, principal, read_all, text, upload, vault_with, Edit, Run, Vault};
-use worth_query_host::Ability;
+use worth_query_decl::Ability;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
@@ -9,7 +10,7 @@ fn row_and_field_edits_keep_disclosed_blobs_but_cannot_copy_another() {
     let vault = vault_with(&editor, upload(&editor, b"original"));
     let other = vault_with(&editor, upload(&editor, b"other"));
     let replace = |from: super::EntityRef<Vault>| {
-        let worth_query_host::Disclosed::Present(drawing) =
+        let worth_query_decl::Disclosed::Present(drawing) =
             editor.pin().unwrap().view(from).unwrap().drawing
         else {
             panic!("the editor sees the drawing")
@@ -57,7 +58,7 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
     let vault = vault_with(&editor, upload(&editor, b"one"));
     let other = vault_with(&editor, upload(&editor, b"two"));
     let refused = |from: super::EntityRef<Vault>| {
-        let worth_query_host::Disclosed::Present(drawing) =
+        let worth_query_decl::Disclosed::Present(drawing) =
             editor.pin().unwrap().view(from).unwrap().drawing
         else {
             panic!("the editor sees the drawing")
@@ -77,7 +78,8 @@ fn replacing_a_withheld_blob_refuses_equal_and_unequal_guesses_identically() {
 #[test]
 fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_upload() {
     use super::super::fixture::{entrant, grant, EDITOR};
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     let (home, editor) = editor_home();
     let scope = ScopeKey::__from_raw_storage(5);
     let destination = GrantTarget::Scope(scope);
@@ -98,7 +100,7 @@ fn a_scope_move_keeps_blob_content_and_transfers_disclosure_without_another_uplo
         .unwrap();
     super::sweep(&home);
     assert!(matches!(
-        old.blobs().open(vault, Vault::DRAWING),
+        old.open_blob(vault, Vault::DRAWING),
         Err(super::Error::NotFound(_))
     ));
     assert_eq!(read_all(&reader, vault), b"retained");

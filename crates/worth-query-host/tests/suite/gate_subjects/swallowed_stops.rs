@@ -3,12 +3,11 @@
 
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, Landing, RebacPolicy,
-    Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate,
+    Scope, ScopeKey, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate,
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, ExecutionStop, GateReadiness, Home, RamDisk, RamMedia, Run, ScopeKey, Session,
-    Stop, MAIN,
+    Acted, Error, ExecutionStop, GateReadiness, Home, RamDisk, RamMedia, Run, Session, Stop, MAIN,
 };
 
 use crate::suite::fixture::{budget, config, principal, OWNER};

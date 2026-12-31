@@ -10,7 +10,8 @@ use base64::Engine as _;
 use worth_jobs::{
     Dedupe, Ed25519WebhookVerifier, Error, InboxStatus, WebhookAdmission, WebhookConfig,
 };
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 use super::webhook_world::{
     headers, paid, record, signed, Billing, Test, World, OLD_SECRET, SCOPE, SECRET,
@@ -250,18 +251,17 @@ fn a_provider_without_event_ids_deduplicates_by_content_when_it_opts_in() -> Tes
 #[test]
 fn an_over_privileged_ingress_principal_mounts_nothing() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
     let ingress = w.ingress.principal();
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
     let excess = [
         Grant::allow(
-            g.grant_id(b"leak@scope"),
+            worth_query_host::grant_named(b"leak@scope"),
             ingress,
             rows,
             GrantTarget::Scope(SCOPE),
         ),
         Grant::allow(
-            g.grant_id(b"worth.jobs.webhook.ingress"),
+            worth_query_host::grant_named(b"worth.jobs.webhook.ingress"),
             ingress,
             Rights::of(&[
                 Ability::Enter,
@@ -273,7 +273,7 @@ fn an_over_privileged_ingress_principal_mounts_nothing() -> Test {
             GrantTarget::Branch(MAIN),
         ),
         Grant::allow(
-            g.grant_id(b"leak@main"),
+            worth_query_host::grant_named(b"leak@main"),
             ingress,
             rows,
             GrantTarget::Branch(MAIN),
@@ -281,30 +281,34 @@ fn an_over_privileged_ingress_principal_mounts_nothing() -> Test {
     ];
     w.billing(w.hmac(SECRET, None)?)?;
     for grant in excess {
-        g.grant(&grant)?;
+        w.home.govern(|tx| tx.grant(&grant))?;
         assert!(over_privileged(&w)?);
         // Reopening the ingress restores its own grant, never removes another.
-        g.revoke(grant.target(), grant.id())?;
+        w.home.govern(|tx| tx.revoke(grant.target(), grant.id()))?;
         worth_jobs::WorthWebhookIngress::open(w.home.clone())?;
     }
     w.billing(w.hmac(SECRET, None)?)?;
     let fork = Rights::of(&[Ability::Fork]);
-    g.grant(&Grant::allow(
-        g.grant_id(b"billing@fork"),
-        w.people.billing,
-        fork,
-        GrantTarget::Branch(MAIN),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"billing@fork"),
+            w.people.billing,
+            fork,
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     let session = w.home.session(w.people.billing)?;
     let side = session.branches().create("side")?;
     // A fork inherits the ingress's own grant, which is no excess.
     assert!(!over_privileged(&w)?, "a fork's inherited grant refused");
-    g.grant(&Grant::allow(
-        g.grant_id(b"leak@side"),
-        ingress,
-        rows,
-        GrantTarget::Branch(side),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"leak@side"),
+            ingress,
+            rows,
+            GrantTarget::Branch(side),
+        ))
+    })?;
     assert!(over_privileged(&w)?);
     Ok(())
 }
@@ -312,36 +316,36 @@ fn an_over_privileged_ingress_principal_mounts_nothing() -> Test {
 #[test]
 fn a_grant_reaching_the_ingress_through_a_group_mounts_nothing() -> Test {
     let w = World::new()?;
-    let g = w.home.governance();
-    let ops = g.register_principal(b"ops")?;
-    g.add_member(w.ingress.principal(), ops)?;
+    let ops = w.home.govern(|tx| tx.set_principal(b"ops", true))?.0;
+    w.home
+        .govern(|tx| tx.add_member(w.ingress.principal(), ops))?;
     // Membership alone widens nothing.
     assert!(!over_privileged(&w)?);
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
     let inherited = [
         Grant::allow(
-            g.grant_id(b"ops@scope"),
+            worth_query_host::grant_named(b"ops@scope"),
             ops,
             rows,
             GrantTarget::Scope(SCOPE),
         ),
         Grant::allow(
-            g.grant_id(b"ops@entity"),
+            worth_query_host::grant_named(b"ops@entity"),
             ops,
             rows,
             GrantTarget::Entity(w.people.reader),
         ),
         Grant::allow(
-            g.grant_id(b"ops@main"),
+            worth_query_host::grant_named(b"ops@main"),
             ops,
             Rights::of(&[Ability::Enter]),
             GrantTarget::Branch(MAIN),
         ),
     ];
     for grant in inherited {
-        g.grant(&grant)?;
+        w.home.govern(|tx| tx.grant(&grant))?;
         assert!(over_privileged(&w)?, "{grant:?} reached the ingress");
-        g.revoke(grant.target(), grant.id())?;
+        w.home.govern(|tx| tx.revoke(grant.target(), grant.id()))?;
         assert!(!over_privileged(&w)?);
     }
     Ok(())

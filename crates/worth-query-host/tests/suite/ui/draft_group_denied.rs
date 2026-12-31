@@ -18,9 +18,9 @@ fn denied(
     customer: EntityRef<Customer>,
     hold: Allocation,
 ) {
-    let _ = draft.reduced::<ByCreditLimit>(&Pockets::of(account,(7,)));
-    let _ = foreign.reduced::<ByPocket>(&Pockets::of(account,(7,)));
-    let _ = draft.reduced::<ByPocket>(&Pockets::of(customer,(7,)));
+    let _ = draft.reduced::<ByCreditLimit>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
+    let _ = foreign.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(account,(7,)));
+    let _ = draft.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Pockets>::new(customer,(7,)));
     let _ = draft.insert(hold);
 }
 

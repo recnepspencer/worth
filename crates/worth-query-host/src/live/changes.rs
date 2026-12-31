@@ -9,7 +9,8 @@ use worth_value::Timestamp;
 use super::cursor::Moved;
 use super::{Frame, LiveCursor};
 use crate::home::{discloses_alike, Mark};
-use crate::session::{changes_between, RowChange, Session};
+use crate::read::{changes_between, RowChange};
+use crate::session::Session;
 use crate::{Error, Unknown};
 
 /// One principal's change stream over the branch its session stands on.

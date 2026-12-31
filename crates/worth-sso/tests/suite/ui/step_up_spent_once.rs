@@ -1,4 +1,5 @@
-use worth_query_host::{EntityId, FreshAuthIssuer, IntentDigest};
+use worth_query_decl::EntityId;
+use worth_query_host::{FreshAuthIssuer, IntentDigest};
 use worth_sso::{SsoStepUpAuthenticator, StepUpAssertion};
 
 // Proving spends the assertion: it cannot answer a second intent.

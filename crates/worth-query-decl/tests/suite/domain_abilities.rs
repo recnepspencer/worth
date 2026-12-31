@@ -202,9 +202,11 @@ const SYMBOLS: &[EntityDecl] = &[Symbol::ENTITY];
 
 #[test]
 fn a_capability_field_gated_by_an_undeclared_ability_is_refused_at_install() {
-    const UNDECLARED: ProgramParts = ProgramParts::new()
-        .entities(&[ReleaseNote::ENTITY])
-        .abilities(&[SaceAbility::ABILITIES]);
+    const UNDECLARED: ProgramParts = ProgramParts {
+        entities: &[ReleaseNote::ENTITY],
+        abilities: &[SaceAbility::ABILITIES],
+        ..ProgramParts::EMPTY
+    };
     assert_eq!(
         ProgramDecl::assemble("sace.refused", 1, &UNDECLARED).unwrap_err(),
         Error::Undeclared {
@@ -217,14 +219,18 @@ fn a_capability_field_gated_by_an_undeclared_ability_is_refused_at_install() {
 
 #[test]
 fn query_authority_is_refused_at_install_when_undeclared_or_unknown() {
-    const SILENT: ProgramParts = ProgramParts::new()
-        .entities(SYMBOLS)
-        .queries(&[QueryDecl::new("sace.silent", "sace.symbol")]);
+    const SILENT: ProgramParts = ProgramParts {
+        entities: SYMBOLS,
+        queries: &[QueryDecl::new("sace.silent", "sace.symbol")],
+        ..ProgramParts::EMPTY
+    };
     let silent = refusal(&SILENT);
     assert!(silent.contains("`sace.silent`") && silent.contains("declares who may run it"));
-    const UNDECLARED: ProgramParts = ProgramParts::new()
-        .entities(SYMBOLS)
-        .queries(&[SymbolsNamed::QUERY]);
+    const UNDECLARED: ProgramParts = ProgramParts {
+        entities: SYMBOLS,
+        queries: &[SymbolsNamed::QUERY],
+        ..ProgramParts::EMPTY
+    };
     let undeclared = ProgramDecl::assemble("sace.refused", 1, &UNDECLARED).unwrap_err();
     assert_eq!(
         undeclared,
@@ -234,9 +240,11 @@ fn query_authority_is_refused_at_install_when_undeclared_or_unknown() {
             list: "abilities",
         }
     );
-    const BUILTIN: ProgramParts = ProgramParts::new()
-        .entities(SYMBOLS)
-        .queries(&[QueryDecl::new("sace.builtin", "sace.symbol").requires(Ability::Read)]);
+    const BUILTIN: ProgramParts = ProgramParts {
+        entities: SYMBOLS,
+        queries: &[QueryDecl::new("sace.builtin", "sace.symbol").requires(Ability::Read)],
+        ..ProgramParts::EMPTY
+    };
     assert!(ProgramDecl::assemble("sace.accepted", 1, &BUILTIN).is_ok());
 }
 
@@ -249,13 +257,18 @@ fn numbered(namespace: &'static str, count: usize) -> AbilitySetDecl {
 }
 
 fn sets(sets: Vec<AbilitySetDecl>) -> ProgramParts {
-    ProgramParts::new().abilities(Box::leak(sets.into_boxed_slice()))
+    ProgramParts {
+        abilities: Box::leak(sets.into_boxed_slice()),
+        ..ProgramParts::EMPTY
+    }
 }
 
 #[test]
 fn domain_ability_sets_refuse_a_reused_namespace() {
-    const TWICE: ProgramParts =
-        ProgramParts::new().abilities(&[CadAbility::ABILITIES, CadAbility::ABILITIES]);
+    const TWICE: ProgramParts = ProgramParts {
+        abilities: &[CadAbility::ABILITIES, CadAbility::ABILITIES],
+        ..ProgramParts::EMPTY
+    };
     assert!(refusal(&TWICE).contains("`cad.abilities` is declared twice"));
     const OTHER: AbilitySetDecl = AbilitySetDecl::new("sace.abilities", &["archive_symbols"]);
     let reused = sets(vec![SaceAbility::ABILITIES, OTHER]);

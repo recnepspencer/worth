@@ -4,6 +4,7 @@ use super::*;
 use crate::suite::fixture::OWNER;
 use std::collections::BTreeSet;
 use worth_query_decl::{BoundedVec, WorthGroup, WorthKey};
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "route.book")]

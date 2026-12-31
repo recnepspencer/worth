@@ -19,9 +19,9 @@ use worth_query_decl::{Declares, Expiring, Permanent, Record, WorthRecord};
 use worth_relational::{Tx, DEFAULT_RACE_RETRY_LIMIT};
 use worth_value::{Timestamp, Value};
 
-use super::{read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home, PrincipalId};
-use crate::schema::HomeLayout;
+use super::{read_keyed, scan_keyed, write_expiring_keyed, write_keyed, Core, Home};
 use crate::Error;
+use worth_query_settle::HomeLayout;
 
 /// A branch whose protection is not open, as governance answers for it
 /// whoever may enter it: its name, if it has one, its enforced protection
@@ -74,17 +74,9 @@ impl<P: worth_query_decl::WorthProgram> Home<P> {
     /// authority: all of it lands or none does. Reads join its read set,
     /// so a commit that moves one runs `write` again on the new rows;
     /// [`Error::Contended`] after repeated losses.
+    /// Returns the answer and its durable publication receipt.
     #[inline]
     pub fn govern<R, E: From<Error>>(
-        &self,
-        write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
-    ) -> Result<R, E> {
-        self.govern_with_receipt(write).map(|(answer, _)| answer)
-    }
-
-    /// As [`Self::govern`], returning the durable publication receipt.
-    #[inline]
-    pub fn govern_with_receipt<R, E: From<Error>>(
         &self,
         write: impl FnMut(&mut GovernanceTx<'_, P>) -> Result<R, E>,
     ) -> Result<(R, worth_home::Receipt), E> {
@@ -144,7 +136,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
         &mut self,
         effect: u64,
         origin: BranchId,
-        agent: PrincipalId,
+        agent: EntityId,
         purpose: PurposeId,
     ) -> Result<u64, Error> {
         Ok(self
@@ -169,19 +161,19 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     /// The principal `key` names; the same key always names the same one.
-    pub fn principal_id(&self, key: &[u8]) -> PrincipalId {
-        self.core.lowered.schema.principal_named(key)
+    pub fn principal_id(&self, key: &[u8]) -> EntityId {
+        self.core.lowered.schema().principal_named(key)
     }
 
     /// `principal`'s standing as committed when this attempt began, never
     /// as its own writes leave it.
-    pub fn principal_status(&mut self, principal: PrincipalId) -> Result<PrincipalStatus, Error> {
+    pub fn principal_status(&mut self, principal: EntityId) -> Result<PrincipalStatus, Error> {
         Ok(self.tx.principal_status(principal)?)
     }
 
     /// Refuses unless `principal` is active, as [`Self::principal_status`]
     /// reads it.
-    pub fn require_principal_active(&mut self, principal: PrincipalId) -> Result<(), Error> {
+    pub fn require_principal_active(&mut self, principal: EntityId) -> Result<(), Error> {
         Ok(self.tx.require_principal_active(principal)?)
     }
 
@@ -198,7 +190,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// Refuses unless grant `grant` on `target`, held by `subject`, stands for `purpose`.
     pub fn require_grant_stands(
         &mut self,
-        subject: PrincipalId,
+        subject: EntityId,
         target: GrantTarget,
         grant: EntityId,
         purpose: Option<PurposeId>,
@@ -212,7 +204,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     /// Refuses unless `principal` holds `ability` on `branch`, fenced to the next grant boundary.
     pub fn require_branch_right(
         &mut self,
-        principal: PrincipalId,
+        principal: EntityId,
         branch: BranchId,
         ability: Ability,
     ) -> Result<(), Error> {
@@ -231,10 +223,7 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
     }
 
     /// Every branch whose protection is not open, in branch order, for `steward`.
-    pub fn protected_branches(
-        &mut self,
-        steward: PrincipalId,
-    ) -> Result<Vec<ProtectedBranch>, Error> {
+    pub fn protected_branches(&mut self, steward: EntityId) -> Result<Vec<ProtectedBranch>, Error> {
         self.require_branch_right(steward, worth_relational::MAIN, Ability::Protect)?;
         let mut answer = Vec::new();
         for held in self.tx.protected_branches()? {
@@ -290,17 +279,17 @@ impl<P, const WRITE: bool> GovernanceTx<'_, P, WRITE> {
 
 impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
     /// Registers the principal `key` names, active or deactivated.
-    pub fn set_principal(&mut self, key: &[u8], active: bool) -> Result<PrincipalId, Error> {
+    pub fn set_principal(&mut self, key: &[u8], active: bool) -> Result<EntityId, Error> {
         let principal = self.principal_id(key);
         self.tx.set_principal(principal, active)?;
         Ok(principal)
     }
 
-    pub fn add_member(&mut self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
+    pub fn add_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         Ok(self.tx.add_member(member, group)?)
     }
 
-    pub fn remove_member(&mut self, member: PrincipalId, group: PrincipalId) -> Result<(), Error> {
+    pub fn remove_member(&mut self, member: EntityId, group: EntityId) -> Result<(), Error> {
         Ok(self.tx.remove_member(member, group)?)
     }
 
@@ -312,9 +301,9 @@ impl<P: worth_query_decl::WorthProgram> GovernanceTx<'_, P> {
         Ok(self.tx.revoke(target, grant)?)
     }
 
-    /// The permanent attestation that two registered principals share
-    /// authorship ([`Governance::link_principals`](crate::Governance::link_principals)).
-    pub fn link_principals(&mut self, a: PrincipalId, b: PrincipalId) -> Result<(), Error> {
+    /// Permanently attest that two registered principals share authorship.
+    /// This changes author separation only. No grants or standing transfer.
+    pub fn link_principals(&mut self, a: EntityId, b: EntityId) -> Result<(), Error> {
         Ok(self.tx.link_principals(a, b)?)
     }
 

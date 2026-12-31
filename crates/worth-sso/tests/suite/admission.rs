@@ -3,7 +3,7 @@
 use super::{fixture::*, front_door::*};
 use http::{header::AUTHORIZATION, HeaderMap, HeaderValue};
 use worth_http::HttpAuthenticator;
-use worth_query_host::{PurposeId, Timestamp};
+use worth_query_decl::{PurposeId, Timestamp};
 use worth_sso::*;
 
 #[test]

@@ -7,9 +7,9 @@
 
 use std::{sync::Arc, time::Duration};
 
+use worth_query_decl::{Ability, Timestamp, Value};
 use worth_query_host::{
-    Ability, Acted, Draft, Error, Grant, GrantTarget, ManualClock, RamDisk, RamMedia, Run, Session,
-    Timestamp, Value, MAIN,
+    Acted, Draft, Error, Grant, GrantTarget, ManualClock, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::fixture::{
@@ -191,10 +191,7 @@ fn a_spent_nonce_outlives_the_undo_of_its_commit() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     assert!(editor.is_nonce_spent(SPACE, b"code-1").unwrap());
     let again = editor
         .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
@@ -226,11 +223,11 @@ fn lapsing(
         .and_then(Acted::executed)
         .unwrap();
     let clerk = principal(&home, "clerk", lasting);
-    let governance = home.governance();
     let main = GrantTarget::Branch(MAIN);
-    let id = governance.grant_id(b"clerk until it lapses");
+    let id = worth_query_host::grant_named(b"clerk until it lapses");
     let window = Grant::allow(id, clerk, rights_on(main, lapsing), main);
-    governance.grant(&window.expiring_at(LAPSES)).unwrap();
+    home.govern(|tx| tx.grant(&window.expiring_at(LAPSES)))
+        .unwrap();
     (clock, editor, home.session(clerk).unwrap())
 }
 

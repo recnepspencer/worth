@@ -2,6 +2,7 @@
 //! links belong to the shelf and leave with it, whichever way its deletion
 //! reaches a branch.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(relation = "storage.rests_in", from = Shelf, to = Warehouse)]

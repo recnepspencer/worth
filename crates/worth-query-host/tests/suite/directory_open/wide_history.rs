@@ -5,9 +5,9 @@ use std::fs;
 use std::path::Path;
 use std::process::{self, Command};
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityId, EntityRef};
 use worth_query_host::DirectoryMode::{CreateOnly, ExistingOnly};
-use worth_query_host::{Acted, CommitId, EntityId, Run, Session};
+use worth_query_host::{Acted, CommitId, Run, Session, SnapshotRead};
 
 use super::super::fixture::{
     directory::read, principal, Doc, Docs, Drive, DriveEdit, EDITOR, HOME,

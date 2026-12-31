@@ -6,7 +6,8 @@
 //! again under the writer lock, though it acts as the home itself.
 
 use worth_authz::Error as Refusal;
-use worth_query_host::{Error, PrincipalStatus, Value};
+use worth_query_decl::Value;
+use worth_query_host::{Error, PrincipalStatus};
 
 use super::fixture::Unit;
 use super::standing_races::{chain, landed, lapsing, refusal, unit, LENT, TTL};
@@ -29,6 +30,7 @@ fn principal_membership_and_record_land_together_and_move_postures() {
             g.add_member(carol, c.bob)?;
             Ok::<_, Error>(carol)
         })
+        .map(|(answer, _)| answer)
         .unwrap();
     assert!(landed(&c.bot), "the record landed with the governance rows");
     let governance = c.home.governance();
@@ -89,22 +91,30 @@ fn a_deactivation_landing_mid_attempt_reruns_and_refuses() {
 #[test]
 fn a_record_read_mid_attempt_reruns_on_the_record_that_landed() {
     let c = chain(|g, _| g);
-    c.home.govern(|g| g.put_record(unit(1))).unwrap();
+    c.home
+        .govern(|g| g.put_record(unit(1)))
+        .map(|(answer, _)| answer)
+        .unwrap();
     let mut seen = Vec::new();
     c.home
         .govern(|g| {
             let now = g.record::<Unit>(&[Value::text("mm")])?.expect("seeded");
             if seen.is_empty() {
-                c.home.govern(|g| g.put_record(unit(2))).unwrap();
+                c.home
+                    .govern(|g| g.put_record(unit(2)))
+                    .map(|(answer, _)| answer)
+                    .unwrap();
             }
             seen.push(now.per_metre);
             g.put_record(unit(now.per_metre + 1))
         })
+        .map(|(answer, _)| answer)
         .unwrap();
     assert_eq!(seen, [1, 2], "no update is lost");
     assert_eq!(rate(&c), 3);
     c.home
         .govern(|g| g.delete_record::<Unit>(&[Value::text("mm")]))
+        .map(|(answer, _)| answer)
         .unwrap();
     assert!(!landed(&c.bot));
 }
@@ -115,6 +125,7 @@ fn a_nonce_is_spent_once_in_a_governance_transaction() {
     let spend = || {
         c.home
             .govern(|g| g.spend_nonce("scim.token", b"t1"))
+            .map(|(answer, _)| answer)
             .unwrap()
     };
     assert!(spend());
@@ -122,6 +133,7 @@ fn a_nonce_is_spent_once_in_a_governance_transaction() {
     assert!(c
         .home
         .govern(|g| g.nonce_spent("scim.token", b"t1"))
+        .map(|(answer, _)| answer)
         .unwrap());
 }
 

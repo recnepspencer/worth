@@ -7,7 +7,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, CausalBudget, CursorKey, FsMedia, Home, HomeConfig, Pace, RamDisk, RamMedia, Run,
-    Session,
+    Session, SnapshotRead,
 };
 
 use super::fixture::{clock, entrant, principal, EDITOR, HOME, VIEWER};

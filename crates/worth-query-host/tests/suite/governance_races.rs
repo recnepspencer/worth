@@ -1,7 +1,8 @@
 //! A nested governance commit lands after the decision and before its
 //! fence. No thread scheduling or timing is involved.
 
-use worth_query_host::{Ability, Error, Grant, GrantTarget, PrincipalStatus, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Error, Grant, GrantTarget, PrincipalStatus, MAIN};
 
 use super::fixture::{grant, principal, ram_home, OWNER, SCOPE, VIEWER};
 
@@ -23,25 +24,28 @@ fn an_empty_grant_read_cannot_certify_isolation_after_access_arrives() {
     ] {
         let home = ram_home();
         let gov = home.governance();
-        let [supplier, team, org] = ["supplier", "team", "org"]
-            .map(|name| gov.register_principal(name.as_bytes()).unwrap());
-        gov.add_member(supplier, team).unwrap();
+        let [supplier, team, org] = ["supplier", "team", "org"].map(|name| {
+            home.govern(|tx| tx.set_principal(name.as_bytes(), true))
+                .unwrap()
+                .0
+        });
+        home.govern(|tx| tx.add_member(supplier, team)).unwrap();
         let holder = match exposure {
             Exposure::Direct => supplier,
             Exposure::ViaNewGrant => {
-                gov.add_member(team, org).unwrap();
+                home.govern(|tx| tx.add_member(team, org)).unwrap();
                 org
             }
             Exposure::ViaNewMembership => org,
         };
         let access = Grant::allow(
-            gov.grant_id(b"access"),
+            worth_query_host::grant_named(b"access"),
             holder,
             Rights::of(&[Ability::Enter]),
             MAIN_TARGET,
         );
         if matches!(exposure, Exposure::ViaNewMembership) {
-            gov.grant(&access).unwrap();
+            home.govern(|tx| tx.grant(&access)).unwrap();
         }
         let mut seen = Vec::new();
         let mut after_race = None;
@@ -60,14 +64,19 @@ fn an_empty_grant_read_cannot_certify_isolation_after_access_arrives() {
                 }
                 if seen.len() == 1 {
                     match exposure {
-                        Exposure::Direct | Exposure::ViaNewGrant => gov.grant(&access)?,
-                        Exposure::ViaNewMembership => gov.add_member(team, org)?,
+                        Exposure::Direct | Exposure::ViaNewGrant => {
+                            home.govern(|tx| tx.grant(&access)).map(|_| ())?
+                        }
+                        Exposure::ViaNewMembership => {
+                            home.govern(|tx| tx.add_member(team, org)).map(|_| ())?
+                        }
                     }
                     after_race = Some(home.media_counters());
                 }
                 tx.set_principal(b"certified isolated", true)?;
                 Ok(true)
             })
+            .map(|(answer, _)| answer)
             .unwrap();
         assert_eq!(seen, [vec![], vec![access]], "{exposure:?}");
         assert!(!isolated);
@@ -83,10 +92,12 @@ fn an_empty_grant_read_cannot_certify_isolation_after_access_arrives() {
 fn target_ranges_notice_both_insertion_and_revocation() {
     for target in [MAIN_TARGET, GrantTarget::Scope(SCOPE)] {
         let home = ram_home();
-        let gov = home.governance();
-        let who = gov.register_principal(b"reader").unwrap();
+        let who = home
+            .govern(|tx| tx.set_principal(b"reader", true))
+            .unwrap()
+            .0;
         let access = Grant::allow(
-            gov.grant_id(b"access"),
+            worth_query_host::grant_named(b"access"),
             who,
             Rights::of(&[Ability::Read]),
             target,
@@ -97,13 +108,14 @@ fn target_ranges_notice_both_insertion_and_revocation() {
                 seen.push(tx.list_grants(target)?);
                 if seen.len() == 1 {
                     if adding {
-                        gov.grant(&access)?;
+                        home.govern(|tx| tx.grant(&access))?;
                     } else {
-                        gov.revoke(target, access.id())?;
+                        home.govern(|tx| tx.revoke(target, access.id()))?;
                     }
                 }
                 Ok::<_, Error>(())
             })
+            .map(|(answer, _)| answer)
             .unwrap();
             let mut expected = [vec![], vec![access]];
             if !adding {
@@ -117,21 +129,24 @@ fn target_ranges_notice_both_insertion_and_revocation() {
 #[test]
 fn group_ranges_include_transitive_additions_and_removals() {
     let home = ram_home();
-    let gov = home.governance();
-    let [who, team, org] =
-        ["who", "team", "org"].map(|name| gov.register_principal(name.as_bytes()).unwrap());
-    gov.add_member(who, team).unwrap();
+    let [who, team, org] = ["who", "team", "org"].map(|name| {
+        home.govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .unwrap()
+            .0
+    });
+    home.govern(|tx| tx.add_member(who, team)).unwrap();
     let mut both = vec![team, org];
     both.sort();
     let mut seen = Vec::new();
     home.govern(|tx| {
         seen.push(tx.principal_groups(who)?);
         match seen.len() {
-            1 => gov.add_member(team, org),
-            2 => gov.remove_member(team, org),
+            1 => home.govern(|tx| tx.add_member(team, org)).map(|_| ()),
+            2 => home.govern(|tx| tx.remove_member(team, org)).map(|_| ()),
             _ => Ok(()),
         }
     })
+    .map(|(answer, _)| answer)
     .unwrap();
     assert_eq!(seen, [vec![team], both, vec![team]]);
 }
@@ -139,18 +154,21 @@ fn group_ranges_include_transitive_additions_and_removals() {
 #[test]
 fn a_link_at_the_far_end_changes_the_author_component() {
     let home = ram_home();
-    let gov = home.governance();
-    let [who, old, new] =
-        ["who", "old", "new"].map(|name| gov.register_principal(name.as_bytes()).unwrap());
-    gov.link_principals(who, old).unwrap();
+    let [who, old, new] = ["who", "old", "new"].map(|name| {
+        home.govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .unwrap()
+            .0
+    });
+    home.govern(|tx| tx.link_principals(who, old)).unwrap();
     let mut seen = Vec::new();
     home.govern(|tx| {
         seen.push(tx.linked_principals(who)?);
         if seen.len() == 1 {
-            gov.link_principals(old, new)?;
+            home.govern(|tx| tx.link_principals(old, new))?;
         }
         Ok::<_, Error>(())
     })
+    .map(|(answer, _)| answer)
     .unwrap();
     let mut both = vec![old, new];
     both.sort();
@@ -162,8 +180,10 @@ fn subject_reads_notice_replacements_and_inherited_grants_but_ignore_other_holde
     let home = ram_home();
     let owner = principal(&home, "owner", OWNER);
     let session = home.session(owner).unwrap();
-    let gov = home.governance();
-    let subject = gov.register_principal(b"subject").unwrap();
+    let subject = home
+        .govern(|tx| tx.set_principal(b"subject", true))
+        .unwrap()
+        .0;
     grant(&home, ("entry", subject), &[], MAIN_TARGET);
     let mut seen = Vec::new();
     home.govern(|tx| {
@@ -173,12 +193,15 @@ fn subject_reads_notice_replacements_and_inherited_grants_but_ignore_other_holde
             2 => {
                 session.branches().create("fork")?;
             }
-            3 => gov.revoke(MAIN_TARGET, gov.grant_id(b"entry"))?,
+            3 => home
+                .govern(|tx| tx.revoke(MAIN_TARGET, worth_query_host::grant_named(b"entry")))
+                .map(|_| ())?,
             4 => grant(&home, ("unrelated", owner), VIEWER, MAIN_TARGET),
             _ => panic!("unrelated grant retried a subject read"),
         }
         Ok::<_, Error>(())
     })
+    .map(|(answer, _)| answer)
     .unwrap();
     assert_eq!(seen.len(), 4);
     assert!(!seen[0][0].rights().contains(Ability::Read));
@@ -194,8 +217,10 @@ fn subject_reads_notice_replacements_and_inherited_grants_but_ignore_other_holde
 #[test]
 fn inspection_pins_one_root_and_never_writes_the_wal() {
     let home = ram_home();
-    let gov = home.governance();
-    let who = gov.register_principal(b"reader").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"reader", true))
+        .unwrap()
+        .0;
     let lsn = home.checkpoint().unwrap();
     let before = home.media_counters();
     let after = home

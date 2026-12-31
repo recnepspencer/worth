@@ -1,6 +1,7 @@
 //! Every combination of three witnesses, through every door that shows rows.
 
 use worth_query_host::RowChange;
+use worth_query_host::SnapshotRead;
 
 use super::*;
 

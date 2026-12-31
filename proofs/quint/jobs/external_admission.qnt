@@ -122,7 +122,7 @@
 // whenever it runs.
 //
 // Modeled Rust paths:
-// - crates/worth-jobs/src/dispatch.rs: dispatch, DispatchesJob::dispatch;
+// - crates/worth-jobs/src/dispatch.rs: JobHost::dispatch;
 // - crates/worth-jobs/src/serve.rs: dispatch, reconcile;
 // - crates/worth-jobs/src/record.rs: JobRun::issue, probe, require_live,
 //   replays, complete, refuse;

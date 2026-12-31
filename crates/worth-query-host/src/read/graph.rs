@@ -149,113 +149,6 @@ impl<P> PinnedSnapshot<P> {
         self.inner
             .component(from, &mut relations.iter().map(|r| r.name), rows, edges)
     }
-
-    /// Outgoing adjacency in source then target order. The bound counts
-    /// disclosed pairs across all sources, including shared targets.
-    #[inline]
-    pub fn neighbors_many<R, M>(
-        &self,
-        sources: &[EntityRef<R::From>],
-        rows: usize,
-    ) -> Result<NeighborBatch<R::From, M>, Error>
-    where
-        R: WorthRelation,
-        M: WorthProjection<Of = R::To>,
-        P: Declares<Relation, R>,
-    {
-        self.inner.neighbors_many::<R, M>(sources, rows)
-    }
-
-    /// Incoming adjacency with the same bound as [`Self::neighbors_many`].
-    #[inline]
-    pub fn neighbors_in_many<R, M>(
-        &self,
-        sources: &[EntityRef<R::To>],
-        rows: usize,
-    ) -> Result<NeighborBatch<R::To, M>, Error>
-    where
-        R: WorthRelation,
-        M: WorthProjection<Of = R::From>,
-        P: Declares<Relation, R>,
-    {
-        self.inner.neighbors_in_many::<R, M>(sources, rows)
-    }
-
-    /// The rows of `R`'s targets one edge out of `from`, `from` itself
-    /// when it has an edge to itself, at most `rows` of them in `EntityId`
-    /// order, each at distance 1. Empty when `from` is absent or invisible.
-    #[inline]
-    pub fn neighbors<R: WorthRelation>(
-        &self,
-        from: EntityRef<R::From>,
-        rows: usize,
-    ) -> Result<Walk<R::To>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
-        self.inner.neighbors::<R>(from, rows)
-    }
-
-    /// The rows of `R`'s sources with an edge into `to`, as
-    /// [`Self::neighbors`] answers the other way.
-    #[inline]
-    pub fn neighbors_in<R: WorthRelation>(
-        &self,
-        to: EntityRef<R::To>,
-        rows: usize,
-    ) -> Result<Walk<R::From>, Error>
-    where
-        P: Declares<Relation, R>,
-    {
-        self.inner.neighbors_in::<R>(to, rows)
-    }
-
-    /// Whether the reader sees an edge of `R` from `from` to `to`: `false`
-    /// when either row, or the edge's own row of an identifiable relation,
-    /// is absent or invisible, never telling which.
-    #[inline]
-    pub fn edge<R: WorthRelation>(
-        &self,
-        from: EntityRef<R::From>,
-        to: EntityRef<R::To>,
-    ) -> Result<bool, Error>
-    where
-        P: Declares<Relation, R>,
-    {
-        self.inner.edge::<R>(from, to)
-    }
-
-    /// The rows reachable from `from` over relation `R` in `direction`
-    /// within `limit`, `from` itself at distance 0: breadth first, each
-    /// row once however many paths reach it, in `(distance, EntityId)`
-    /// order. Empty when `from` is absent or invisible.
-    #[inline]
-    pub fn walk<R>(
-        &self,
-        from: EntityRef<R::From>,
-        direction: EdgeDirection,
-        limit: WalkLimit,
-    ) -> Result<Walk<R::From>, Error>
-    where
-        R: WorthRelation<To = <R as WorthRelation>::From>,
-        P: Declares<Relation, R>,
-    {
-        self.inner.walk::<R>(from, direction, limit)
-    }
-
-    /// Reachability within the declared owner's disclosed precedence graph.
-    #[must_use = "an incomplete traversal cannot establish absence"]
-    #[inline]
-    pub fn reaches<R: worth_query_decl::WorthReach>(
-        &self,
-        from: EntityRef<R::Over>,
-        to: EntityRef<R::Over>,
-    ) -> Result<bool, Error>
-    where
-        P: Declares<worth_query_decl::Reach, R>,
-    {
-        self.inner.reaches::<R>(from, to)
-    }
 }
 
 impl crate::read::PinnedCore {
@@ -271,7 +164,7 @@ impl crate::read::PinnedCore {
             .map(|r| pinned.core.lowered.relation(r))
             .collect::<Result<Vec<_>, _>>()?;
         let layout = pinned.core.lowered.layout(E::ENTITY.table())?;
-        let aspects: Vec<_> = layout.slots.iter().map(|slot| slot.aspect).collect();
+        let aspects = layout.field_aspects();
         pinned.read(|view| {
             let (walked, fields) =
                 view.component_fields(from.id(), &kinds, (rows, edges), &aspects)?;
@@ -284,30 +177,6 @@ impl crate::read::PinnedCore {
                     .map(|(row, slots)| DisclosedEntity::new(row.entity(), slots)),
             )
         })
-    }
-
-    pub(super) fn neighbors_many<R, M>(
-        &self,
-        sources: &[EntityRef<R::From>],
-        rows: usize,
-    ) -> Result<NeighborBatch<R::From, M>, Error>
-    where
-        R: WorthRelation,
-        M: WorthProjection<Of = R::To>,
-    {
-        self.batch::<R, _, M>(sources, EdgeDirection::Out, rows, |_| Ok(()))
-    }
-
-    pub(super) fn neighbors_in_many<R, M>(
-        &self,
-        sources: &[EntityRef<R::To>],
-        rows: usize,
-    ) -> Result<NeighborBatch<R::To, M>, Error>
-    where
-        R: WorthRelation,
-        M: WorthProjection<Of = R::From>,
-    {
-        self.batch::<R, _, M>(sources, EdgeDirection::In, rows, |_| Ok(()))
     }
 
     pub(super) fn batch<R: WorthRelation, S: WorthEntity, M: WorthProjection>(
@@ -345,22 +214,6 @@ impl crate::read::PinnedCore {
         })
     }
 
-    pub(super) fn neighbors<R: WorthRelation>(
-        &self,
-        from: EntityRef<R::From>,
-        rows: usize,
-    ) -> Result<Walk<R::To>, Error> {
-        self.adjacent::<R, R::To>((from.id(), EdgeDirection::Out), rows)
-    }
-
-    pub(super) fn neighbors_in<R: WorthRelation>(
-        &self,
-        to: EntityRef<R::To>,
-        rows: usize,
-    ) -> Result<Walk<R::From>, Error> {
-        self.adjacent::<R, R::From>((to.id(), EdgeDirection::In), rows)
-    }
-
     pub(super) fn edge<R: WorthRelation>(
         &self,
         from: EntityRef<R::From>,
@@ -387,17 +240,17 @@ impl crate::read::PinnedCore {
         })
     }
 
-    fn reaches<R: worth_query_decl::WorthReach>(
+    pub(super) fn reaches<R: worth_query_decl::WorthReach>(
         &self,
         from: EntityRef<R::Over>,
         to: EntityRef<R::Over>,
     ) -> Result<bool, Error> {
         let pin = self.pinned()?;
-        let plan = crate::schema::reach::<R>(pin.core.program.parts().reaches)?;
+        let plan = worth_query_settle::reach::<R>(pin.core.program.parts().reaches)?;
         pin.read(|view| Ok(view.reaches(&plan, from.id(), to.id(), &mut |_| {})?))
     }
 
-    fn adjacent<R: WorthRelation, E: WorthEntity>(
+    pub(super) fn adjacent<R: WorthRelation, E: WorthEntity>(
         &self,
         (from, direction): (EntityId, EdgeDirection),
         rows: usize,

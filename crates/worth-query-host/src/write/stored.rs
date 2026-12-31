@@ -4,8 +4,8 @@
 use worth_id::EntityId;
 use worth_value::Value;
 
-use crate::schema::{EntityLayout, Written};
 use crate::Error;
+use worth_query_settle::{EntityLayout, Written};
 
 impl crate::write::EditStageCore<'_> {
     pub(super) fn parent_of(
@@ -13,10 +13,10 @@ impl crate::write::EditStageCore<'_> {
         layout: &EntityLayout,
         entity: EntityId,
     ) -> Result<Option<EntityId>, Error> {
-        let Some(owner) = layout.owner else {
+        let Some(owner) = layout.owner() else {
             return Ok(None);
         };
-        Ok(match self.tx.get(entity, owner.aspect)?.as_deref() {
+        Ok(match self.tx.get(entity, owner.aspect())?.as_deref() {
             Some([Value::Entity(parent)]) => Some(*parent),
             _ => None,
         })
@@ -30,7 +30,7 @@ impl crate::write::EditStageCore<'_> {
         value: Option<Value>,
     ) -> Result<(), Error> {
         self.visible(entity)?;
-        self.write_slot(layout, (entity, field), value, Written::One(field))
+        self.write_slot(layout, (entity, field), value, Written::one(layout, field)?)
     }
 
     pub(super) fn write_slot(
@@ -44,7 +44,7 @@ impl crate::write::EditStageCore<'_> {
         let mut after = before.clone();
         let Some(slot) = after.get_mut(field) else {
             return Err(Error::unsupported(
-                layout.name,
+                layout.name(),
                 "a row has one slot per declared field",
             ));
         };

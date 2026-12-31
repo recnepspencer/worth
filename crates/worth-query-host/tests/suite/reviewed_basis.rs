@@ -4,9 +4,10 @@
 mod recovery;
 
 use crate::suite::fixture::cad;
+use worth_query_decl::Ability;
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
-    ReviewedHead, Run, RunKey, Session, Stamp, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, HomeId, RamDisk, RamMedia,
+    ReviewedHead, Run, RunKey, Session, SnapshotRead, Stamp, MAIN,
 };
 
 use super::effects_and_schedules::{intent, ops, ticket, ReviewEdit, ReviewNotify, Ticket};
@@ -33,7 +34,7 @@ fn replay(session: &Session<Cad>, basis: &ReviewedHead, original: Stamp) {
 fn replay_as(
     session: &Session<Cad>,
     basis: &ReviewedHead,
-    subject: worth_query_host::EntityId,
+    subject: worth_query_decl::EntityId,
     original: Stamp,
 ) {
     let retried =
@@ -70,10 +71,7 @@ fn the_original_wal_stamp_survives_undo_divergence_and_cold_recovery() {
             assert_eq!(original.epoch().get(), opened.epoch);
             assert_eq!(original.seq().get(), committed.lsn());
             replay(&session, &basis, original);
-            session
-                .history()
-                .undo(&session.branch_head().unwrap())
-                .unwrap();
+            session.undo(&session.branch_head().unwrap()).unwrap();
             assert!(!session.pin().unwrap().exists(row).unwrap());
             replay(&session, &basis, original);
             let (divergent, later) = session
@@ -131,14 +129,8 @@ fn returning_to_the_same_commit_cannot_revive_a_review_or_consume_its_key() {
         .and_then(Acted::executed)
         .unwrap();
     let basis = *session.durable_shown().unwrap().head();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
-    session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
+    session.redo(&session.branch_head().unwrap()).unwrap();
     let now = *session.durable_shown().unwrap().head();
     assert_eq!(now.position().head(), basis.position().head());
     assert_ne!(
@@ -174,8 +166,8 @@ fn a_move_after_review_refuses_even_a_disjoint_write_without_rebase_or_retry() {
             calls += 1;
             w.set(row, Part::Y, 8)?;
             if round_trip {
-                peer.history().undo(&peer.branch_head()?)?;
-                peer.history().redo(&peer.branch_head()?)?;
+                peer.undo(&peer.branch_head()?)?;
+                peer.redo(&peer.branch_head()?)?;
             } else {
                 peer.act::<Edit, _>(Run::Fresh, who, None, |p| p.set(row, Part::X, 7))?
                     .executed()?;
@@ -270,7 +262,7 @@ fn two_contenders_leave_the_first_claim_intact_and_only_one_effect_lands() {
         .unwrap();
     assert_eq!(writer.pin().unwrap().row(row).unwrap().sent, 1);
     assert_eq!(committed.effects().len(), 1);
-    assert_eq!(home.effects().due_effects(8).unwrap().len(), 1);
+    assert_eq!(home.due_effects(8).unwrap().len(), 1);
     let retry = writer.act_reviewed::<ReviewNotify, _>(&basis, key(), row.id(), None, |_| Ok(()));
     assert!(matches!(retry, Ok(Acted::Replayed { stamp, effects, .. })
         if stamp == committed.stamp() && effects.len() == 1 && effects[0].id() == committed.effects()[0]));
@@ -333,13 +325,13 @@ fn losing_branch_access_hides_the_receipt_even_without_a_declared_subject_abilit
         })
     };
     apply().and_then(Acted::executed).unwrap();
-    let governance = home.governance();
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Branch(MAIN),
-            governance.grant_id(b"editor@main"),
+            worth_query_host::grant_named(b"editor@main"),
         )
-        .unwrap();
+    })
+    .unwrap();
     assert!(matches!(apply(), Err(Error::Authz(_))));
 }
 
@@ -351,145 +343,11 @@ fn a_downgraded_editor_cannot_replay_with_only_read_access_to_the_branch() {
     let (row, _) = apply().and_then(Acted::executed).unwrap();
     let target = GrantTarget::Branch(MAIN);
     grant(&home, ("reader", who), VIEWER, target);
-    let governance = home.governance();
-    governance
-        .revoke(target, governance.grant_id(b"editor@main"))
+    home.govern(|tx| tx.revoke(target, worth_query_host::grant_named(b"editor@main")))
         .unwrap();
     assert!(session.pin().unwrap().exists(row).unwrap());
     let retry = apply();
     assert!(matches!(retry, Err(Error::Authz(_))), "{retry:?}");
 }
 
-#[test]
-fn a_viewer_cannot_distinguish_unused_in_flight_and_committed_keys() {
-    let (home, writer) = editor_home();
-    let who = principal(&home, "viewer", VIEWER);
-    let viewer = home.session(who).unwrap();
-    let subject = writer.principal();
-    let probe = || viewer.act::<Edit, _>(keyed(), subject, None, |_| Ok(()));
-    let unused = probe();
-    let (in_flight, _) = writer
-        .act::<Edit, _>(keyed(), subject, None, |_| Ok(probe()))
-        .and_then(Acted::executed)
-        .unwrap();
-    for result in [unused, in_flight, probe()] {
-        let Err(Error::Authz(denied)) = result else {
-            panic!("key state disclosed: {result:?}");
-        };
-        assert_eq!(
-            *denied,
-            worth_authz::Error::MissingRight {
-                principal: who,
-                ability: Ability::Commit,
-                target: GrantTarget::Branch(MAIN),
-            }
-        );
-    }
-}
-
-#[test]
-fn a_lost_reply_replays_before_the_head_check_and_a_new_key_cannot_rebase() {
-    let (_home, session) = editor_home();
-    let shown = session.durable_shown().unwrap();
-    let mut runs = 0;
-    let mut attempt = |raw, payload| {
-        let request = RunKey::unbounded([raw; 32]).with_request([payload; 32]);
-        session.act_reviewed::<ApplyBatch, _>(
-            shown.head(),
-            request,
-            session.principal(),
-            None,
-            |w| {
-                runs += 1;
-                w.insert(part("original", i64::from(payload), 2))
-            },
-        )
-    };
-    let (row, receipt) = attempt(1, 7).and_then(Acted::executed).unwrap();
-    let after = session.branch_head().unwrap();
-    assert_ne!(shown.head().position(), &after);
-    let classify = |answer| match answer {
-        Ok(Acted::Replayed { stamp, .. }) if stamp == receipt.stamp() => 1,
-        Ok(Acted::Conflict) => 2,
-        Err(Error::HeadMoved { branch: MAIN }) => 3,
-        other => panic!("unexpected response {other:?}"),
-    };
-    let trace = vec![
-        0,
-        classify(attempt(1, 7)),
-        classify(attempt(1, 8)),
-        classify(attempt(2, 7)),
-    ];
-    assert_eq!(trace, super::live_frames::vector("reviewedVector"));
-    assert_eq!(runs, 1);
-    assert_eq!(session.branch_head().unwrap(), after);
-    assert_eq!(session.pin().unwrap().view(row).unwrap().x, 7);
-    let newer = session.durable_shown().unwrap();
-    let reused = session.act_reviewed::<ApplyBatch, ()>(
-        newer.head(),
-        RunKey::unbounded([1; 32]).with_request([7; 32]),
-        session.principal(),
-        None,
-        |_| panic!("changed review ran"),
-    );
-    assert!(matches!(reused, Ok(Acted::Conflict)));
-}
-
-#[test]
-fn the_same_key_is_independent_across_readers_and_branches() {
-    let (home, editor) = editor_home();
-    let second = home.session(principal(&home, "second", EDITOR)).unwrap();
-    let side = home.session(editor.principal()).unwrap();
-    side.branches()
-        .switch(editor.branches().create("side").unwrap())
-        .unwrap();
-    let review = editor.durable_shown().unwrap();
-    let subject = editor.principal();
-    let foreign =
-        second.act_reviewed::<ApplyBatch, ()>(review.head(), key(), subject, None, |_| {
-            panic!("foreign review ran")
-        });
-    assert!(foreign.is_err());
-    let mut stamps = Vec::new();
-    for session in [&editor, &second, &side] {
-        let shown = session.durable_shown().unwrap();
-        let (_, receipt) = session
-            .act_reviewed::<ApplyBatch, _>(shown.head(), key(), subject, None, |_| Ok(()))
-            .and_then(Acted::executed)
-            .unwrap();
-        assert!(!stamps.contains(&receipt.stamp()));
-        stamps.push(receipt.stamp());
-        replay_as(session, shown.head(), subject, receipt.stamp());
-    }
-    replay_as(&editor, review.head(), subject, stamps[0]);
-}
-
-#[test]
-fn another_editors_in_flight_claim_does_not_hide_a_stale_review() {
-    let (home, editor) = editor_home();
-    let peer = home.session(principal(&home, "peer", EDITOR)).unwrap();
-    let stale = peer.durable_shown().unwrap();
-    let subject = editor.principal();
-    editor
-        .act::<Edit, _>(Run::Fresh, subject, None, |w| w.insert(part("moved", 3, 4)))
-        .and_then(Acted::executed)
-        .unwrap();
-    let probe = || {
-        peer.act_reviewed::<ApplyBatch, ()>(stale.head(), key(), subject, None, |_| {
-            panic!("moved head entered draft")
-        })
-    };
-    let unused = probe();
-    let shown = editor.durable_shown().unwrap();
-    let (busy, _) = editor
-        .act_reviewed::<ApplyBatch, _>(shown.head(), key(), subject, None, |_| Ok(probe()))
-        .and_then(Acted::executed)
-        .unwrap();
-    for answer in [unused, busy, probe()] {
-        assert!(
-            matches!(answer, Err(Error::HeadMoved { branch: MAIN })),
-            "{answer:?}"
-        );
-    }
-    assert_eq!(editor.branch_head().unwrap(), *shown.head().position());
-}
+mod retries;

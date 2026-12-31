@@ -169,7 +169,7 @@ fn param(mut field: Field, from: &Path) -> Result<(TokenStream, TokenStream)> {
         quote!(::worth_query_decl::ParamDecl::member::<#from, #ty, _>(#name, #target))
     } else {
         quote! {
-            ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::CompareOp::#op)
+            ::worth_query_decl::ParamDecl::new::<#from, #ty, _>(#name, #target, ::worth_query_decl::Comparison::#op)
         }
     };
     Ok((param, value))

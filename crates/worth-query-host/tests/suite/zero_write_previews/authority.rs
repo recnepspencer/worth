@@ -3,9 +3,9 @@
 //! scopes stays hidden, and a field it may not read stays withheld. A
 //! single-use step-up it demands stays unspent until a commit spends it.
 
+use worth_query_decl::{Ability, BranchProtection};
 use worth_query_host::{
-    action_intent, Ability, Acted, BranchProtection, Draft, Error, GrantTarget, Run, Session,
-    SnapshotRead, MAIN,
+    action_intent, Acted, Draft, Error, GrantTarget, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{

@@ -4,7 +4,7 @@ use crate::{
     Value, WorthEntity, WorthKey, WorthRelation, WorthRow,
 };
 use std::{marker::PhantomData, sync::Arc};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 pub enum OwnerKeyed {}
 pub enum SubjectKeyed {}
@@ -76,7 +76,7 @@ impl<E: EmittedEntity> Slot<E> {
         &self.key
     }
     #[doc(hidden)]
-    pub fn __address(self, batch: &Arc<()>) -> Option<InlineBytes> {
+    pub fn __address(self, batch: &Arc<()>) -> Option<RawBytes> {
         Arc::ptr_eq(batch, &self.address.batch).then_some(self.address.key)
     }
 }
@@ -89,13 +89,13 @@ impl<E: EmittedEntity> Clone for Slot<E> {
     }
 }
 pub struct Target<E: EmittedEntity> {
-    key: InlineBytes,
+    key: RawBytes,
     batch: Arc<()>,
     entity: PhantomData<fn() -> E>,
 }
 impl<E: EmittedEntity> Target<E> {
     #[doc(hidden)]
-    pub fn __new(key: InlineBytes, batch: Arc<()>) -> Self {
+    pub fn __new(key: RawBytes, batch: Arc<()>) -> Self {
         Self {
             key,
             batch,
@@ -262,12 +262,12 @@ impl<E: EmittedEntity> RowSink<E> {
 /// A callback may pass an address on, but cannot extract the batch token.
 #[doc(hidden)]
 pub struct LocalAddress {
-    key: InlineBytes,
+    key: RawBytes,
     batch: Arc<()>,
     table: crate::TableId,
 }
 impl LocalAddress {
-    pub fn __address(&self, batch: &Arc<()>) -> Option<(crate::TableId, InlineBytes)> {
+    pub fn __address(&self, batch: &Arc<()>) -> Option<(crate::TableId, RawBytes)> {
         Arc::ptr_eq(batch, &self.batch).then(|| (self.table, self.key.clone()))
     }
 }

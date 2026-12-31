@@ -2,10 +2,12 @@
 #![forbid(unsafe_code)]
 
 use cad_model::{Body, Diameter, ModelPart, ModelRead};
-use worth_query_decl::{worth_part, EntityRef, ProducerRefusal, WorthProducer, WorthSchema};
+use worth_query_decl::{
+    worth_part, Disclosed, EntityRef, ProducerRefusal, WorthProducer, WorthSchema,
+};
 use worth_query_host::{
-    CancellationSource, Disclosed, Error, ExecutionBudget, PartBuilder, PinnedSnapshot,
-    ProducerReads, Unproduced,
+    CancellationSource, Error, ExecutionBudget, PartBuilder, PinnedSnapshot, ProducerReads,
+    SnapshotRead, Unproduced,
 };
 
 #[derive(WorthSchema)]

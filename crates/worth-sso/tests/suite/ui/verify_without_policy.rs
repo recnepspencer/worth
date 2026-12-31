@@ -1,4 +1,4 @@
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::{HybridKeyRing, HybridVerifyingKey, TokenVerifier, UnverifiedToken};
 
 fn verify(key: &HybridVerifyingKey, token: &UnverifiedToken, now: Timestamp) {

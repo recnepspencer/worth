@@ -16,15 +16,14 @@ use worth_relational::{
 };
 
 /// A typed keyed home record scannable via [`HomeRecords::scan_prefix`].
-// v2-guard: law-trait
-pub trait HomeRecord: Sized {
+pub(crate) trait HomeRecord: Sized {
     /// The record space name (used to derive its `record_type_tag`).
     const SPACE: &'static str;
     /// Decodes one record from its exact user key bytes and stored fields.
     fn decode(key: &[u8], fields: &[Value]) -> Result<Self, Error>;
 }
 
-/// Ordered cursor key identifying one keyed record in [`HomeRecords::scan_prefix`].
+/// Ordered cursor key identifying one keyed record in [`HomeRecords::scan_space`].
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct RecordKey {
     row_key: RowKey,
@@ -124,7 +123,7 @@ impl HomeRecords {
 
     /// Scans up to `limit` live keyed records of type `R` whose user key starts
     /// with `prefix`, strictly after `after`, in `worth-ptree` key order.
-    pub fn scan_prefix<R: HomeRecord>(
+    pub(crate) fn scan_prefix<R: HomeRecord>(
         &self,
         prefix: &[u8],
         after: Option<&RecordKey>,

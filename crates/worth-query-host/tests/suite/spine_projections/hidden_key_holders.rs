@@ -2,7 +2,8 @@
 //! a collision between rows it sees (S8): every holder of a claimed key
 //! counts, wherever the hidden one falls among them.
 
-use worth_query_host::{Ability, ConflictKind, GrantTarget};
+use worth_query_decl::Ability;
+use worth_query_host::{ConflictKind, GrantTarget};
 
 use super::super::fixture::grant;
 use super::{edit, fork, insert, is_unique_refusal, keyed, merge, on, slate, Slot};
@@ -33,7 +34,10 @@ fn a_hidden_key_holder_never_hides_a_collision_between_seen_rows() {
             w.set(held, Slot::B, Some(hidden))
         })
         .unwrap();
-        let viewer = home.governance().register_principal(b"viewer").unwrap();
+        let viewer = home
+            .govern(|tx| tx.set_principal(b"viewer", true))
+            .unwrap()
+            .0;
         let reads = [Ability::Read, Ability::Merge];
         grant(
             &home,

@@ -3,12 +3,12 @@
 //! edge may join rows of two disclosure scopes.
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthBinaryValue, WorthProducer, WorthProjection, WorthQuestion, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey,
+    WorthAction, WorthBinaryValue, WorthProducer, WorthProjection, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
     Acted, Confined, Draft, Error, GrantTarget, Home, HomeBuilder, HomeConfig, RamDisk, RamMedia,
-    Run, ScopeKey, Session,
+    Run, Session,
 };
 
 use super::super::fixture::{clock, grant, principal, text, EDITOR, HOME, VIEWER};
@@ -83,7 +83,7 @@ pub struct Publishing {
 }
 
 impl WorthQuestion for Publishing {
-    fn about(&self) -> Option<worth_query_host::EntityId> {
+    fn about(&self) -> Option<worth_query_decl::EntityId> {
         Some(self.shown.id())
     }
 }

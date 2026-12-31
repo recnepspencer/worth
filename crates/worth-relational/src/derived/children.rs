@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use worth_id::EntityId;
 use worth_signal::{Batch, NodeId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::fault::signal;
 use super::state::DerivedState;
@@ -65,7 +65,7 @@ impl<R, W> Default for ChildDiff<R, W> {
     }
 }
 
-type Slot = (Target, InlineBytes, InlineBytes);
+type Slot = (Target, RawBytes, RawBytes);
 
 impl DerivedState {
     /// Reads the previously settled children map of `target`, either from the

@@ -1,5 +1,7 @@
 use super::*;
-use worth_query_host::{GateReadiness, RefOrigin::BranchHead};
+use worth_query_decl::RefOrigin::BranchHead;
+use worth_query_host::GateReadiness;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn branch_actions_count_the_entire_range_and_spend_once() {
@@ -182,8 +184,7 @@ fn linked_publisher_is_a_contributor_even_through_another_account() {
     };
     assert!(independent());
     r.home
-        .governance()
-        .link_principals(r.actor.principal(), r.writers[1].principal())
+        .govern(|tx| tx.link_principals(r.actor.principal(), r.writers[1].principal()))
         .unwrap();
     assert!(!independent());
 }

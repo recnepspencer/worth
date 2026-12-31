@@ -5,10 +5,10 @@
 //! own error, landing nothing.
 
 use crate::suite::fixture::cad;
+use worth_query_decl::{Ability, BranchProtection, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchOperation, BranchProtection, DurabilityPolicy, Error, ForkGrantCeiling,
-    GrantTarget, Home, ProtectionRule, RamDisk, RamMedia, RefusalKind, Rights, Run, RunKey,
-    Session, MAIN,
+    Acted, BranchOperation, DurabilityPolicy, Error, ForkGrantCeiling, GrantTarget, Home,
+    ProtectionRule, RamDisk, RamMedia, RefusalKind, Run, RunKey, Session, MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, Cad, Edit, Part, EDITOR, OWNER};

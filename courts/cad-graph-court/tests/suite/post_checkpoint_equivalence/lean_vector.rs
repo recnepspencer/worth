@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 const LEAN_MODEL: &str =
     include_str!("../../../../../proofs/lean/RelationalSignal/PostCheckpointEquivalence.lean");
@@ -101,7 +102,7 @@ fn shown(session: &Session<EquivProgram>, parts: &Parts) -> Vec<u64> {
 
 fn scans(home: &Home<EquivProgram>) -> u64 {
     let stats = home.diagnostics().settlement_stats::<QuadLoad>(None);
-    stats.unwrap().footprint_directory_scans
+    stats.unwrap().settlement.footprint_directory_scans
 }
 
 #[test]

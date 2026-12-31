@@ -3,7 +3,7 @@
 //! keys it trusts and those it retired, and when it was issued.
 use crate::{key_id::KeyId, keys::HybridSigningKey, Error, HybridVerifyingKey};
 use worth_query_decl::WorthBinaryValue;
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes, Timestamp};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes, Timestamp};
 
 /// Domain-separates a delta's signature from every token's.
 const DELTA_DOMAIN: &[u8] = b"worth.sso.revocation-delta.v1\0";
@@ -57,7 +57,7 @@ impl SignedRevocationDelta {
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.sso.principal_cutoff")]
 struct Cutoff {
-    principal: InlineBytes,
+    principal: RawBytes,
     sign_outs: u64,
 }
 
@@ -78,8 +78,8 @@ struct Body {
 #[worth(namespace = "worth.sso.signed_revocation_delta")]
 struct Signed {
     kid: [u8; 32],
-    body: InlineBytes,
-    signature: InlineBytes,
+    body: RawBytes,
+    signature: RawBytes,
 }
 
 fn signed_bytes(kid: [u8; 32], body: &[u8]) -> Vec<u8> {
@@ -96,7 +96,7 @@ impl RevocationDelta {
             deactivated_principals: (self.deactivated_principals.iter())
                 .map(|c| {
                     Ok(Cutoff {
-                        principal: InlineBytes::try_new(&*c.principal_key)?,
+                        principal: RawBytes::try_new(&*c.principal_key)?,
                         sign_outs: c.sign_outs,
                     })
                 })
@@ -110,8 +110,8 @@ impl RevocationDelta {
         let signature = key.sign(&signed_bytes(kid, &body))?;
         let signed = Signed {
             kid,
-            body: InlineBytes::try_new(body)?,
-            signature: InlineBytes::try_new(signature)?,
+            body: RawBytes::try_new(body)?,
+            signature: RawBytes::try_new(signature)?,
         };
         Ok(SignedRevocationDelta(
             encode_column(&signed)?.into_vec().into(),

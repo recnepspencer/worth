@@ -55,8 +55,13 @@ fn seed_909_interleaves_votes_cancellation_contention_and_restart() {
         match inject {
             0 => change(&r.writers[0], r.rows[0], 17),
             1 => {
-                let g = r.home.governance();
-                g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"second@main"))
+                r.home
+                    .govern(|tx| {
+                        tx.revoke(
+                            GrantTarget::Branch(MAIN),
+                            worth_query_host::grant_named(b"second@main"),
+                        )
+                    })
                     .unwrap();
             }
             2 => {

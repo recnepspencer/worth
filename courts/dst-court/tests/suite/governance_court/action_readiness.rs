@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng};
+use worth_query_decl::Ability;
 use worth_query_host::{
-    Ability, Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, GateReadiness, GrantTarget,
-    RamDisk, ReadinessReason, Run, MAIN,
+    Acted, ApprovalDiscard, ApprovalOutcome, ApprovalProgress, GateReadiness, GrantTarget, RamDisk,
+    ReadinessReason, Run, MAIN,
 };
 
 use super::super::governed_home::{
@@ -76,7 +77,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
             reader
                 .branches()
                 .approve(plan.proposal())
-                .map(|vote| vote.outcome)
+                .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::Counted
         );
@@ -86,7 +87,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         other
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the revision");
     }
     if own {
@@ -94,7 +95,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
             reader
                 .branches()
                 .approve(plan.proposal())
-                .map(|vote| vote.outcome)
+                .map(|vote| vote.outcome())
                 .expect("the reader can vote"),
             ApprovalOutcome::AlreadyCounted
         );
@@ -116,7 +117,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         other
             .branches()
             .approve(next.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .expect("the changed input replaces the earlier approval");
         let stale = admin
             .approval_readiness(plan.proposal())
@@ -131,7 +132,7 @@ fn observe(label: i64, own: bool, hidden: bool) -> Vec<ApprovalProgress> {
         other
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .expect("the other reviewer can approve the original input again");
     }
     home.governance()

@@ -11,10 +11,10 @@ use worth_jobs::{
 };
 use worth_query_decl::{
     BlobField, EntityRef, EvidenceRef, FamilyAnswer, InlineBytes, PartLayout, ProducerRefusal,
-    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
+    PurposeId, WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    AnswerRejection, Confined, PurposeId, ReclaimLimits, Run, Session, Standing, UploadedParts,
+    AnswerRejection, Confined, ReclaimLimits, Run, Session, SnapshotRead, Standing, UploadedParts,
     Work,
 };
 
@@ -243,7 +243,7 @@ fn opening_one_of_256_after_reopen_reads_one_blob() -> Test {
     let id = publish(&s, token, packs)?;
     let s = s.reopen()?;
     let pin = s.session(s.w.people.reader)?.pin()?;
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     let before = storage.blob_reads();
     assert_eq!(
         pin.manifest(id)?
@@ -416,7 +416,7 @@ fn unclaimed_packed_tickets_expire_after_crash() -> Test {
     let s = Staging::new()?;
     stage(&s, &[2, 4, 8], 3)?;
     let s = s.reopen()?;
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     assert_eq!(
         storage
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
@@ -471,7 +471,7 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
     let hold = pin.open_blob(one, Tile::DATA)?.ok_or("no blob")?;
     drop(pin);
     drop(reader);
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     assert_eq!(
         storage
             .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?
@@ -499,8 +499,9 @@ fn rejecting_an_intake_releases_blobs_only_after_the_last_read_pin() -> Test {
 
 #[test]
 fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -> Test {
-    use worth_query_host::{Ability, GrantTarget};
-    use worth_value::{encode_column, InlineBytes};
+    use worth_query_decl::Ability;
+    use worth_query_host::GrantTarget;
+    use worth_value::{encode_column, RawBytes};
     let s = Staging::new()?;
     let signed = lease(&s, &[1, 2])?;
     let jobs = &s.w.jobs;
@@ -512,8 +513,8 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
     ));
     let routes = jobs.completions().family::<Solve>()?;
     let body = worth_jobs::JobCompletion {
-        lease: InlineBytes::try_new(signed.as_bytes().to_vec())?,
-        output: InlineBytes::try_new(Parts::<Field>::new(vec![pack]).encode(&true)?)?,
+        lease: RawBytes::try_new(signed.as_bytes().to_vec())?,
+        output: RawBytes::try_new(Parts::<Field>::new(vec![pack]).encode(&true)?)?,
     };
     let bytes = encode_column(&body)?;
     assert!(routes.complete(bytes.as_bytes())?.stamp.is_some());
@@ -530,11 +531,10 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
     let shown = reader.durable_shown()?;
     assert_eq!(shown.parts::<Tile>(id, ..)?.len(), 2);
     assert_eq!(shown.part::<Tile>(id, 1)?.as_bytes(), 101u64.to_le_bytes());
-    let g = s.w.home.governance();
-    let outsider = g.register_principal(b"outsider")?;
+    let outsider = s.w.home.govern(|tx| tx.set_principal(b"outsider", true))?.0;
     s.grant_main(outsider, "outsider@main", &[Ability::Enter, Ability::Read])?;
     let hidden = s.session(outsider)?.pin()?;
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     let before = storage.blob_reads();
     for key in [1, 3] {
         assert!(matches!(
@@ -550,7 +550,12 @@ fn remote_completion_binds_handles_and_revocation_hides_the_family_before_io() -
             Err(Error::PartUnavailable)
         ));
     }
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))?;
+    s.w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"reader"),
+        )
+    })?;
     assert!(shown.part::<Tile>(id, 1).is_err());
     assert!(shown.parts::<Tile>(id, ..).is_err());
     assert_eq!(storage.blob_reads(), before);

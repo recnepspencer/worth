@@ -1,10 +1,10 @@
 //! Moving a registered row with an unchanged ordered key preserves its posting.
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthManagedIndex, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthManagedIndex,
+    WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run, ScopeKey};
+use worth_query_host::{Acted, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 use super::super::fixture::{config, grant, principal, EDITOR, SCOPE};
 
@@ -51,7 +51,10 @@ fn round_trip(destination: ScopeKey, replace: bool) -> Vec<usize> {
         GrantTarget::Scope(destination),
     );
     let editor = home.session(writer).unwrap();
-    let id = home.governance().register_principal(b"member").unwrap();
+    let id = home
+        .govern(|tx| tx.set_principal(b"member", true))
+        .unwrap()
+        .0;
     let row = || Member { code: 1, rank: 7 };
     let (member, _) = editor
         .act::<Place, _>(Run::Fresh, writer, None, |w| w.place_principal(id, row()))

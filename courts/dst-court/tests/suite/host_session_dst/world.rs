@@ -8,11 +8,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_devtools::{DevToolsDock, TransactionTapConfig};
-use worth_query_decl::{BoundedString, EntityRef};
+use worth_query_decl::{Ability, BoundedString, EntityId, EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, Changes, DeliveryCursor, DurabilityPolicy, EntityId, ForkGrantCeiling, Grant,
-    GrantTarget, Home, ManualClock, MissedTicks, PinnedSnapshot, PostureChange, RamDisk, RamMedia,
-    Rights, Run, Session, Temporal, TickSpan, Timestamp, MAIN,
+    Acted, Changes, DeliveryCursor, DurabilityPolicy, ForkGrantCeiling, Grant, GrantTarget, Home,
+    ManualClock, MissedTicks, PinnedSnapshot, PostureChange, RamDisk, RamMedia, Run, Session,
+    Temporal, TickSpan, MAIN,
 };
 use worth_store::{FaultPlan, MediaCounterSnapshot};
 
@@ -188,10 +188,9 @@ impl Surfaces {
 /// Registers every principal and grant, the folders, the ledger line the
 /// schedule books, and a release branch.
 pub(super) fn setup(home: &Home<Vault>) -> Ids {
-    let governance = home.governance();
     let register = |name: &str| {
-        governance
-            .register_principal(name.as_bytes())
+        home.govern(|tx| tx.set_principal(name.as_bytes(), true))
+            .map(|(answer, _)| answer)
             .expect("registers")
     };
     let (editor, alice, bob) = (register("editor"), register("alice"), register("bob"));
@@ -215,12 +214,14 @@ pub(super) fn setup(home: &Home<Vault>) -> Ids {
         ),
     ] {
         let grant = Grant::allow(
-            governance.grant_id(label.as_bytes()),
+            worth_query_host::grant_named(label.as_bytes()),
             who,
             Rights::of(abilities),
             target,
         );
-        governance.grant(&grant).expect("grants");
+        home.govern(|tx| tx.grant(&grant))
+            .map(|_| ())
+            .expect("grants");
     }
     let session = home.session(editor).expect("a session opens");
     let (folders, ledger) = session
@@ -237,10 +238,10 @@ pub(super) fn setup(home: &Home<Vault>) -> Ids {
         .0;
     let folders: [EntityRef<Folder>; FOLDERS] = folders.try_into().expect("three folders");
     let read = Rights::of(&[Ability::Read]);
-    let first = governance.grant_id(&grant_label(0));
+    let first = worth_query_host::grant_named(&grant_label(0));
     let grant = Grant::allow(first, alice, read, GrantTarget::Entity(folders[0].id()));
-    governance
-        .grant(&grant)
+    home.govern(|tx| tx.grant(&grant))
+        .map(|_| ())
         .expect("grants alice the first folder");
     let every = Temporal::Interval {
         period: TickSpan::new(1_000_000).expect("a period"),

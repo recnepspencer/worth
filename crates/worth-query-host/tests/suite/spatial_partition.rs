@@ -8,10 +8,10 @@ use super::fixture::{config, principal, EDITOR, VIEWER};
 use super::lean_vectors::{definition, items, numbers};
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, SpatialBox, WorthAction,
-    WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, IndexProbe, RebacPolicy, SpatialBox,
+    WorthAction, WorthBinaryValue, WorthMultikeyIndex, WorthProducer, WorthQuestion, WorthSchema,
 };
-use worth_query_host::{Acted, Draft, Error, Home, IndexProbe, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{Acted, Draft, Error, Home, RamDisk, RamMedia, Run, Session, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "map.building")]
@@ -233,9 +233,9 @@ fn identical_coordinates_wake_only_the_changed_floor_even_after_reopen() {
                 .all(|r| r.value(Room::FLOOR).unwrap().present() == Some(key)));
             assert_eq!(pin.produced::<Count>(displays[i]).unwrap(), Some(count));
             let change = after[i].since(before[i]).unwrap();
-            assert_eq!(change.executions, wakes, "{action} floor {key}");
+            assert_eq!(change.settlement.executions, wakes, "{action} floor {key}");
             if wakes == 0 {
-                assert_eq!(change.footprint_skips, 0, "{action} floor {key}");
+                assert_eq!(change.settlement.footprint_skips, 0, "{action} floor {key}");
             }
             // Deletion restores floor one's cached miss and leaves floor
             // two's hit intact. Only a new matching projection needs a memo run.
@@ -340,67 +340,5 @@ fn a_withheld_partition_discloses_neither_membership_nor_memo_misses() {
     assert_eq!(world(6), world(5));
 }
 
-#[test]
-fn an_empty_ordered_probe_retries_only_when_the_racing_write_enters_its_floor() {
-    for (destination, expected) in [(1, vec![0]), (2, vec![0, 1])] {
-        let home = open(&RamDisk::new(), Calls::default());
-        let author = principal(&home, "editor", EDITOR);
-        let editor = home.session(author).unwrap();
-        let (building, moving) = edit(&editor, |d| {
-            Ok((d.insert(Building { address: 17 })?, d.insert(zone(3, 5))?))
-        });
-        let query = IndexProbe::overlapping_in(2_u64, zone(2, 5).span).unwrap();
-        let mut answers = Vec::new();
-        let (_, commit) = editor
-            .act::<Edit, _>(Run::Fresh, author, None, |d| {
-                d.edit_ordered(
-                    &[()],
-                    |v, _| Ok::<_, Error>(v.probe::<FloorZones>(&query)?.len()),
-                    |_, count| {
-                        answers.push(count);
-                        Ok(())
-                    },
-                )?;
-                if answers.len() == 1 {
-                    edit(&home.session(author)?, |other| {
-                        other.set(moving, Zone::FLOOR, destination)
-                    });
-                }
-                d.set(building, Building::ADDRESS, 18)
-            })
-            .and_then(Acted::executed)
-            .unwrap();
-        assert_eq!(answers, expected);
-        assert_eq!(usize::from(commit.attempts()), expected.len());
-    }
-}
-
+mod ordered_probes;
 mod overlap;
-
-#[test]
-fn closed_overlap_agrees_across_probes_wakes_memos_publication_and_footprints() {
-    // Each row compares with [0, 10]³ on floor one.
-    let mut failures = Vec::new();
-    for (case, floor, min, max, hit) in [
-        ("face", 1, [10., 2., 2.], [12.; 3], true),
-        ("edge", 1, [10., 10., 2.], [12.; 3], true),
-        ("corner", 1, [10.; 3], [12.; 3], true),
-        ("zero thickness", 1, [5.; 3], [5., 8., 8.], true),
-        (
-            "one step apart",
-            1,
-            [10_f64.next_up(), 2., 2.],
-            [12.; 3],
-            false,
-        ),
-        ("negative zero", 1, [-1.; 3], [-0.0; 3], true),
-        ("other floor", 2, [0.; 3], [10.; 3], false),
-    ] {
-        for (door, observed) in overlap::observe(floor, min, max) {
-            if observed != u64::from(hit) {
-                failures.push(format!("{case} via {door} expected {hit}, got {observed}"));
-            }
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}

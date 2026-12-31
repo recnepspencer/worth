@@ -1,7 +1,7 @@
 //! Changes to disclosed adjacency, independent of endpoint row edits.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{EdgeChange, EdgeChangeKind, GrantTarget};
+use worth_query_host::{EdgeChange, EdgeChangeKind, GrantTarget, SnapshotRead};
 use EdgeChangeKind::{Added, Removed};
 
 use super::super::fixture::SCOPE;
@@ -41,19 +41,13 @@ fn edge_only_retargets_follow_undo_redo_and_divergent_branches() {
     assert!(main.diff_from(&base).unwrap().is_empty());
     let forward = [link(source, first, Removed), link(source, second, Added)];
     assert_eq!(main.edge_diff_from(&base).unwrap(), forward);
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     let undone = editor.pin().unwrap();
     assert_eq!(
         undone.edge_diff_from(&main).unwrap(),
         [link(source, first, Added), link(source, second, Removed)]
     );
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
     assert_eq!(
         editor.pin().unwrap().edge_diff_from(&undone).unwrap(),
         forward
@@ -145,9 +139,12 @@ fn an_unchanged_link_follows_endpoint_placement_and_current_rights() {
         before.edge_diff_from(&after).unwrap(),
         [link(v[0], v[1], Added)]
     );
-    let governance = home.governance();
-    governance
-        .revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"reader"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"reader"),
+        )
+    })
+    .unwrap();
     assert!(after.edge_diff_from(&before).unwrap().is_empty());
 }

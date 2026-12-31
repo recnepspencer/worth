@@ -285,7 +285,7 @@ impl<P, Q: WorthQuery, F> Live<P, Q, F> {
 /// How a page orders rows alike under the query's declared keys.
 #[derive(Clone, Copy)]
 pub(super) enum Ties {
-    /// By row handle, as [`crate::PinnedSnapshot::query`] pages them, for
+    /// By row handle, as [`crate::SnapshotRead::query`] pages them, for
     /// a consumer that is given the handles.
     Handle,
     /// By what the consumer was already shown, for one that is not.

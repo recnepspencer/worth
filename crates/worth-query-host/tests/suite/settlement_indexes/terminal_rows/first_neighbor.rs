@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::{ProducerReads, ProducerStop};
+use worth_query_host::{ProducerReads, ProducerStop, SnapshotRead};
 
 fn election<
     C: worth_query_decl::ReadsField<Marker, { Marker::TIME.position() }>
@@ -103,9 +103,9 @@ fn only_a_neighbour_probe_elects_a_first_row() {
             matches!(
                 refused,
                 Err(Error::ProducerDefect {
-                    producer: Partition::NAME,
+                    producer,
                     ..
-                })
+                }) if producer == Partition::PRODUCER.name()
             ),
             "{refused:?}"
         );

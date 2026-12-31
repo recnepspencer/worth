@@ -1,7 +1,8 @@
 //! A merged invoice can require rows that neither head holds.
 
 use super::*;
-use worth_query_host::{Ability, BranchId, ConflictKind};
+use worth_query_decl::Ability;
+use worth_query_host::{BranchId, ConflictKind};
 
 fn divergent() -> (Session<Billing>, EntityRef<Invoice>, BranchId) {
     let (home, _, invoice) = start(&RamDisk::new());

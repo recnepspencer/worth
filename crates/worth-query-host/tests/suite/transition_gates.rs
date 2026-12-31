@@ -7,11 +7,13 @@
 //! alike, including any declared rule tag (S8).
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
-    InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows, Violation,
-    WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    EntityRef, InvariantScope, Landing, Principal, RebacPolicy, RefMove, Scope, ScopeRows,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
-use worth_query_host::{Ability, Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, MAIN};
+use worth_query_host::{
+    Acted, Error, GrantTarget, Home, RefusalKind, Run, Session, SnapshotRead, MAIN,
+};
 
 use super::fixture::{config, grant, text, SCOPE};
 
@@ -133,9 +135,9 @@ fn home() -> Home<Reviews> {
 
 fn member(home: &Home<Reviews>, name: &str, abilities: &[Ability]) -> Session<Reviews> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), abilities, GrantTarget::Scope(SCOPE));
     let main = format!("{name}@main");
     grant(home, (&main, who), abilities, GrantTarget::Branch(MAIN));
@@ -211,11 +213,11 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     let merged = b
         .ref_transaction()
         .unwrap()
-        .pin("release", worth_query_host::RefOrigin::LandedCommit)
-        .tag(1, None, worth_query_host::RefOrigin::LandedCommit)
+        .pin("release", worth_query_decl::RefOrigin::LandedCommit)
+        .tag(1, None, worth_query_decl::RefOrigin::LandedCommit)
         .protect(
             feature,
-            worth_query_host::BranchProtection::open().forbid_direct_writes(),
+            worth_query_decl::BranchProtection::open().forbid_direct_writes(),
         )
         .merge(feature, None, None);
     refused_by(merged, STAYS);
@@ -226,7 +228,7 @@ fn an_approval_is_taken_back_only_by_a_revert_or_an_undo() {
     alice.branches().revert_commit(approval).unwrap();
     assert_eq!(alice.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
     set_state(&bob, doc, APPROVED).unwrap();
-    bob.history().undo(&bob.branch_head().unwrap()).unwrap();
+    bob.undo(&bob.branch_head().unwrap()).unwrap();
     assert_eq!(bob.pin().unwrap().view(doc).unwrap().state, SUBMITTED);
 }
 
@@ -251,7 +253,7 @@ fn an_approved_document_is_deleted_only_by_an_undo() {
         budget: 0,
     };
     let filed = edit(&alice, |w| w.insert(filed.clone_doc())).unwrap();
-    alice.history().undo(&alice.branch_head().unwrap()).unwrap();
+    alice.undo(&alice.branch_head().unwrap()).unwrap();
     assert!(!alice.pin().unwrap().exists(filed).unwrap());
 }
 

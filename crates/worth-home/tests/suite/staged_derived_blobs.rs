@@ -21,7 +21,7 @@ use worth_relational::{
     MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{BlobId, Error as StoreError, Media, RamDisk, RamMedia};
-use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
+use worth_value::{ManualClock, RawBytes, Timestamp, Value};
 
 use super::fixture::{clock, config, principal, LABEL, LENGTH, NODE, SCOPE};
 
@@ -54,7 +54,7 @@ pub(super) fn schema() -> Schema {
                 Some(Value::Text(name)) => name.to_string(),
                 _ => String::new(),
             };
-            let output = InlineBytes::try_new(derived(&name)).unwrap();
+            let output = RawBytes::try_new(derived(&name)).unwrap();
             Ok(DerivedOutput::Inline(vec![Value::Bytes(output)]))
         }))
         .build()

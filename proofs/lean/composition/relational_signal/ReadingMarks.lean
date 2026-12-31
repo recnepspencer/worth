@@ -4,7 +4,7 @@ Assumptions: publication names all changed row images and the two views
 disclose the same posture throughout a comparison. The frontier remembers
 every crossing, including those following closure and old-pin confirmation.
 Modeled Rust paths: crates/worth-relational/src/readings/branch.rs Node::cross,
-crates/worth-relational/src/readings/recorded.rs RecordedRead::route and the host's crates/worth-query-host/src/read/memo/dependencies.rs.
+crates/worth-relational/src/readings/recorded.rs RecordedRead::route and the host's crates/worth-query-host/src/memo/answers/dependencies.rs.
 Unmodeled Rust paths: physical tree layout, auth decisions and durable decoding.
 
 Rust witnesses:

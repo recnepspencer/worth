@@ -105,13 +105,13 @@ impl<const N: usize> FieldType for BoundedString<N> {
 /// At most `N` bytes stored inline in the row; larger payloads belong in a
 /// [`super::BlobField`].
 #[derive(Clone, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct InlineBytes<const N: usize>(worth_value::InlineBytes);
+pub struct InlineBytes<const N: usize>(worth_value::RawBytes);
 
 impl<const N: usize> InlineBytes<N> {
     pub const MAX_BYTES: usize = N;
 
     pub fn new(bytes: impl Into<Vec<u8>>) -> Result<Self, Error> {
-        Ok(Self::bounded(worth_value::InlineBytes::try_new(
+        Ok(Self::bounded(worth_value::RawBytes::try_new(
             bytes.into(),
         )?)?)
     }
@@ -124,7 +124,7 @@ impl<const N: usize> InlineBytes<N> {
         self.0.to_vec()
     }
 
-    fn bounded(bytes: worth_value::InlineBytes) -> Result<Self, worth_value::Error> {
+    fn bounded(bytes: worth_value::RawBytes) -> Result<Self, worth_value::Error> {
         admit(bytes.len(), N)?;
         Ok(Self(bytes))
     }
@@ -133,7 +133,7 @@ impl<const N: usize> InlineBytes<N> {
 impl<const N: usize> WorthBinaryValue for InlineBytes<N> {
     const FINGERPRINT: TypeFingerprint =
         bounded(TypeFingerprint::__derived_new("worth.inline_bytes", 1), N);
-    const MIN_WIRE_BYTES: usize = worth_value::InlineBytes::MIN_WIRE_BYTES;
+    const MIN_WIRE_BYTES: usize = worth_value::RawBytes::MIN_WIRE_BYTES;
 
     fn encode(&self, out: &mut ColumnWriter) -> Result<(), worth_value::Error> {
         out.write(&self.0)

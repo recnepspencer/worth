@@ -4,7 +4,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
-use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run};
+use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run, SnapshotRead};
 
 #[test]
 fn a_clean_debit_or_reservation_blocks_withdrawal_even_after_recovery() {

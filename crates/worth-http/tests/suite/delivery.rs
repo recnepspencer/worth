@@ -2,7 +2,8 @@ use super::bank::*;
 use serde_json::{json, Value};
 use std::time::Duration;
 use worth_http::{BackpressurePolicy, HttpLimits, WorthBin, WorthFrame};
-use worth_query_host::{Ability, Grant, GrantTarget, Pace, Rights, Run, TickSpan, Timestamp, MAIN};
+use worth_query_decl::{Ability, Rights, Timestamp};
+use worth_query_host::{Grant, GrantTarget, Pace, Run, TickSpan, MAIN};
 
 fn event(bytes: &[u8]) -> Test<WorthFrame> {
     let text = std::str::from_utf8(bytes)?;
@@ -140,15 +141,17 @@ fn revoked_authority_discards_stalled_frames_even_during_debounce() -> Test {
         let g = w.home.governance();
         let scope = GrantTarget::Scope(MAIN_SCOPE);
         if scenario == "expiry" {
-            g.grant(
-                &Grant::allow(
-                    g.grant_id(b"scope"),
-                    w.clerk,
-                    Rights::of(&[Ability::Read]),
-                    scope,
+            w.home.govern(|tx| {
+                tx.grant(
+                    &Grant::allow(
+                        worth_query_host::grant_named(b"scope"),
+                        w.clerk,
+                        Rights::of(&[Ability::Read]),
+                        scope,
+                    )
+                    .expiring_at(Timestamp::from_unix_micros(600)),
                 )
-                .expiring_at(Timestamp::from_unix_micros(600)),
-            )?;
+            })?;
         }
         let mut r = w.server.reactor()?;
         let (socket, _) = ws(&mut r)?;
@@ -166,19 +169,32 @@ fn revoked_authority_discards_stalled_frames_even_during_debounce() -> Test {
                 w.clock.advance(Duration::from_micros(500))?;
             }
             "regrant" => {
-                let id = g.grant_id(b"scope");
-                g.revoke(scope, id)?;
-                g.grant(&Grant::allow(
-                    id,
-                    w.clerk,
-                    Rights::of(&[Ability::Read, Ability::Write]),
-                    scope,
-                ))?;
+                let id = worth_query_host::grant_named(b"scope");
+                w.home.govern(|tx| tx.revoke(scope, id))?;
+                w.home.govern(|tx| {
+                    tx.grant(&Grant::allow(
+                        id,
+                        w.clerk,
+                        Rights::of(&[Ability::Read, Ability::Write]),
+                        scope,
+                    ))
+                })?;
                 w.balance(42)?;
             }
             "idle" => g.deactivate_principal(w.clerk)?,
-            "debounce" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
-            _ => g.revoke(scope, g.grant_id(b"scope"))?,
+            "debounce" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"enter"),
+                    )
+                })
+                .map(|_| ())?,
+            _ => w
+                .home
+                .govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"scope")))
+                .map(|_| ())?,
         }
         let mut out = Vec::new();
         assert!(r.step(events, &[], &mut out)?.closed);

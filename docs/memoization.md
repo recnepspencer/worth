@@ -157,7 +157,7 @@ The blob of a retired output is reclaimed by the same turn once nothing else
 holds it. To retire entries yourself, call
 
 ```rust
-let step = home.storage()
+let step = home
     .retire_memos_within_budget(MemoSweepLimits::new(1024, 4096))?;
 ```
 

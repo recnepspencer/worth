@@ -21,13 +21,6 @@ pub enum EffectPosture {
     ExternalEffect,
 }
 
-impl EffectPosture {
-    /// Whether an action of this posture may run on a speculative ref.
-    pub const fn admits_speculative(self) -> bool {
-        matches!(self, Self::Pure)
-    }
-}
-
 /// One entry in an action's write set. Only a whole row grants structural
 /// operations such as insertion, replacement and deletion.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -148,13 +141,10 @@ impl ActionDecl {
 
     pub fn approval_case(&self) -> Option<(std::any::TypeId, crate::ProducerDecl)> {
         let case = self.case?;
-        let producer = crate::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(
-            case.name,
-            case.version,
-            crate::Evaluation::Fresh,
-        )
-        .reads(case.reads)
-        .require_fresh_occurrence();
+        let producer =
+            crate::ProducerDecl::new::<Vec<Option<worth_value::Value>>>(case.name, case.version)
+                .reads(case.reads)
+                .require_fresh_occurrence();
         Some((case.producer, producer))
     }
 

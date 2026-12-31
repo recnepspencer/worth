@@ -7,7 +7,8 @@ use std::{
     time::Duration,
 };
 use worth_http::*;
-use worth_query_host::{Pace, Timestamp};
+use worth_query_decl::Timestamp;
+use worth_query_host::Pace;
 
 const REVOKED: [u8; 8] = [0x82, 2, 1, 9, 0x88, 2, 0x0f, 0xa3];
 /// `open` starts the clock at 100.

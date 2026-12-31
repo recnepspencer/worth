@@ -1,16 +1,16 @@
 /- Assumptions & Code-Path Map
 System guarantees: dynamic_read_refines and dynamic_s8_noninterference.
-In crates/worth-query-host/src/read/memo/confined.rs, ConfinedCore::find and
-crates/worth-query-host/src/read/memo/neighbours.rs::ConfinedCore::neighbor_ids
+In crates/worth-query-host/src/memo/answers/confined.rs, ConfinedCore::find and
+crates/worth-query-host/src/memo/answers/neighbors.rs::ConfinedCore::neighbor_ids
 record attempted addresses, including misses (absent-row
 and empty-range mutants). An address includes the oriented relation
-kind and prefix length. crates/worth-query-host/src/read/memo/dependencies.rs compare compares ordered prefixes
-on both sides (deletion mutant) and crates/worth-query-host/src/read/memo/dependencies.rs Columns::unchanged compares row
+kind and prefix length. crates/worth-query-host/src/memo/answers/dependencies.rs compare compares ordered prefixes
+on both sides (deletion mutant) and crates/worth-query-host/src/memo/answers/dependencies.rs Columns::unchanged compares row
 versions on disclosed changes. Assume complete row diffs, retained pins,
 faithful dependency encoding and deterministic producers. A failed diff
 forces recomputation outside this model. Nat encodes an entire disclosed
 row's bytes. A posture denotes the visible IDs, with field disclosure
-already projected. crates/worth-query-host/src/read/memo/asking.rs encoded and crates/worth-query-host/src/read/memo/persisted.rs Slot::lookup bind that
+already projected. crates/worth-query-host/src/memo/answers/asking.rs encoded and crates/worth-query-host/src/memo/answers/persisted.rs Slot::lookup bind that
 posture (posture mutant). Reopening history under today's rights cannot
 recover yesterday's rights. We exclude authority epoch changes from hidden
 data churn, as well as eviction, admission failures and release races.
@@ -18,16 +18,16 @@ dynamic_vector exercises all four seams through crates/worth-query-host/tests/su
 
 selection_release_refines covers a released observation through pointwise
 disclosed equivalence, including withholding and an empty region. The host
-records attempts in crates/worth-query-host/src/read/memo/record.rs::ConfinedCore::observe_fields
-and crates/worth-query-host/src/read/memo/predicates.rs::ConfinedCore::probe_ids.
+records attempts in crates/worth-query-host/src/memo/answers/record.rs::ConfinedCore::observe_fields
+and crates/worth-query-host/src/memo/answers/predicates.rs::ConfinedCore::probe_ids.
 The table algebra covers their union. The release premise models
-crates/worth-query-host/src/read/memo/disclosure.rs::MemoDisclosure::relying
-and crates/worth-query-host/src/read/memo/dependencies.rs::compare. Geometry, the disclosure kernel and
+crates/worth-query-host/src/memo/answers/disclosure.rs::MemoDisclosure::relying
+and crates/worth-query-host/src/memo/answers/dependencies.rs::compare. Geometry, the disclosure kernel and
 a failing release are external. The withheld and empty probe mutants drop
 an address before comparison. The vector instantiates the model with one
 price, an unrelated quantity and one box, replayed warm and cold.
 Rust witnesses:
-  crates/worth-query-host/tests/suite/footprint_memo/discovered.rs::selected_fields_and_empty_regions_follow_the_proved_vector
+  crates/worth-query-host/tests/suite/footprint_memo/discovered/relationships.rs::selected_fields_and_empty_regions_follow_the_proved_vector
   crates/worth-query-host/tests/suite/footprint_memo/discovered.rs::disclosed_rows_and_incident_prefixes_match_the_proved_trace_across_reopens
 -/
 import FieldSelection

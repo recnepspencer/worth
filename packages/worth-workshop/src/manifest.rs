@@ -7,7 +7,8 @@
 use worth_jobs::{
     GrantSpec, PluginAdmission, PluginManifestSpec, WebhookRouteSpec, WorthJob, WorthWebhook,
 };
-use worth_query_host::{Ability, GrantTarget, Rights, ScopeKey, MAIN};
+use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_host::{GrantTarget, MAIN};
 use worth_sso::HybridVerifyingKey;
 
 use crate::erp::{ErpPrices, ErpShipments, SyncPurchaseOrderToErp};

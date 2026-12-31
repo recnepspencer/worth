@@ -117,9 +117,11 @@ fn a_revocation_inside_a_debounce_window_wakes_at_once_and_evicts_its_buckets() 
     assert!(matches!(board.poll(), Frame::Pending { .. }), "debounced");
     let woken = board.wakes();
     clock.advance(Duration::from_millis(100)).unwrap();
-    let governance = home.governance();
-    let grant = governance.grant_id(b"viewer@office");
-    (governance.revoke(GrantTarget::Scope(BRANCH_OFFICE), grant)).unwrap();
+    let grant = worth_query_host::grant_named(b"viewer@office");
+    (home
+        .govern(|tx| tx.revoke(GrantTarget::Scope(BRANCH_OFFICE), grant))
+        .map(|_| ()))
+    .unwrap();
     assert_eq!(board.wakes(), woken + 1, "the revocation wakes it at once");
     let Frame::Delta(changes) = board.poll() else {
         panic!("a delta at once")

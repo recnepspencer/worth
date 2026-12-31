@@ -1,11 +1,12 @@
 //! Wide fields retain their own coordinates in diffs, history and live changes.
 
 use worth_query_decl::{
-    worth_program, Ability, BranchAuthorization, RebacPolicy, WorthAction, WorthQuery, WorthSchema,
+    worth_program, Ability, BranchAuthorization, RebacPolicy, ScopeKey, WorthAction, WorthQuery,
+    WorthSchema,
 };
 use worth_query_host::{
     Acted, ChangeKind, CursorKey, Frame, GrantTarget, Home, HomeConfig, Pace, RamDisk, RamMedia,
-    Run, ScopeKey, Session, MAIN,
+    Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{clock, grant, HOME};
@@ -110,7 +111,10 @@ fn editor() -> Session<WideProgram> {
     let home = Home::<WideProgram>::open(RamMedia::new(&RamDisk::new()), config)
         .unwrap()
         .0;
-    let who = (home.governance()).register_principal(b"editor").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"editor", true))
+        .unwrap()
+        .0;
     grant(
         &home,
         ("editor", who),

@@ -16,7 +16,7 @@ fn shipments() -> (Home, EntityId, EntityId) {
         if let Some(value) = r.get(id, SECOND)? {
             r.emit(
                 LINE,
-                InlineBytes::default(),
+                RawBytes::default(),
                 vec![(FIELD, value.to_vec()), (OWNER, vec![Value::Entity(id)])],
             )?;
         }

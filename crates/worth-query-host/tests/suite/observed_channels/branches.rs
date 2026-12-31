@@ -62,7 +62,9 @@ fn deactivation_releases_capacity_and_reactivation_cannot_revive_a_slot() {
         w.planner.report(1, health(40)).unwrap(),
         ReportStatus::Duplicate
     );
-    w.home.governance().register_principal(b"worker").unwrap();
+    w.home
+        .govern(|tx| tx.set_principal(b"worker", true))
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.home
         .governance()
@@ -77,7 +79,9 @@ fn deactivation_releases_capacity_and_reactivation_cannot_revive_a_slot() {
         .governance()
         .deactivate_principal(w.worker.principal())
         .unwrap();
-    w.home.governance().register_principal(b"worker").unwrap();
+    w.home
+        .govern(|tx| tx.set_principal(b"worker", true))
+        .unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }
 
@@ -114,19 +118,13 @@ fn fast_forward_keeps_live_reports_and_stale_floors_until_undo_or_redo() {
         ReportStatus::Superseded
     );
     assert_eq!(w.read(), stale);
-    w.planner
-        .history()
-        .undo(&w.planner.branch_head().unwrap())
-        .unwrap();
+    w.planner.undo(&w.planner.branch_head().unwrap()).unwrap();
     assert_eq!(label(), ObservedValue::Absent);
     assert_eq!(w.read(), ObservedValue::Absent);
     assert_eq!(
         w.worker.report(1, health(1)).unwrap(),
         ReportStatus::Accepted
     );
-    w.planner
-        .history()
-        .redo(&w.planner.branch_head().unwrap())
-        .unwrap();
+    w.planner.redo(&w.planner.branch_head().unwrap()).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }

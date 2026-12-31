@@ -6,9 +6,8 @@ use std::sync::{
 };
 use std::time::Duration;
 
-use worth_query_host::{
-    Clock, CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia, Timestamp,
-};
+use worth_query_decl::Timestamp;
+use worth_query_host::{Clock, CursorKey, Home, HomeConfig, ManualClock, RamDisk, RamMedia};
 use worth_sso::*;
 
 use super::{

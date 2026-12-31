@@ -3,7 +3,7 @@
 use super::StoredReads;
 use crate::{naming::ResolutionSelection as Selection, Error};
 use worth_id::EntityId;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 pub(super) fn encode(selection: &Selection, row: &mut Vec<Value>) -> Result<(), Error> {
     match selection {
@@ -11,7 +11,7 @@ pub(super) fn encode(selection: &Selection, row: &mut Vec<Value>) -> Result<(), 
         Selection::AllDescendants => row.push(Value::UInt(1)),
         Selection::BoundedByCarriers(ids) => {
             let bytes: Vec<_> = ids.iter().flat_map(|id| id.to_le_bytes()).collect();
-            row.extend([Value::UInt(2), Value::Bytes(InlineBytes::try_new(bytes)?)]);
+            row.extend([Value::UInt(2), Value::Bytes(RawBytes::try_new(bytes)?)]);
         }
         Selection::KeepSide(side) => row.extend([Value::UInt(3), Value::UInt(*side)]),
         Selection::TypedSide {

@@ -17,7 +17,7 @@ use worth_relational::{
     DurabilityPolicy, EffectIntent, EffectPayload, EffectState, Error, AUDIT_DESTINATION, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{Clock, InlineBytes, MonotonicInstant, Timestamp, Value};
+use worth_value::{Clock, MonotonicInstant, RawBytes, Timestamp, Value};
 
 use super::fixture::{admit, principal, schema, text, LABEL, NODE, SCOPE};
 
@@ -234,7 +234,7 @@ fn an_ordinary_action_cannot_forge_an_audit_record() {
     tx.enqueue_effect(EffectIntent {
         destination: AUDIT_DESTINATION,
         operation: 1,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[0])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[0])),
         max_sends: None,
     });
     let refused = home.commit(tx).into_result().unwrap_err();

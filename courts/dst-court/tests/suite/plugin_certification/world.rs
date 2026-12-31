@@ -7,15 +7,14 @@ use std::sync::Arc;
 
 use worth_devtools::Error as Unchecked;
 use worth_jobs::{
-    dispatch, Error, HybridWebhookVerifier, JobAuthority, JobDispatch, JobHost, JobOptions,
-    PluginHost, PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig,
-    WebhookMount, WorthJob, WorthWebhookIngress,
+    Error, HybridWebhookVerifier, JobAuthority, JobDispatch, JobHost, JobOptions, PluginHost,
+    PluginId, PluginManifest, SignedJobLease, WebhookAdmission, WebhookConfig, WebhookMount,
+    WorthJob, WorthWebhookIngress,
 };
-use worth_query_decl::{Declares, Effect};
+use worth_query_decl::{Ability, Declares, Effect, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Draft, EntityId, Grant, GrantTarget, Home, HomeWorker, KeyProvider, KmsScope,
-    LocalKmsProvider, ManualClock, PinnedSnapshot, PrincipalId, RamDisk, RamMedia, Rights, Run,
-    Standing, Timestamp, MAIN,
+    Draft, Grant, GrantTarget, Home, HomeWorker, KeyProvider, KmsScope, LocalKmsProvider,
+    ManualClock, PinnedSnapshot, RamDisk, RamMedia, Run, SnapshotRead, Standing, MAIN,
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_value::MasterKey;
@@ -67,7 +66,7 @@ pub struct Shopfront {
     key: HybridSigningKey,
     publisher: HybridSigningKey,
     id: PluginId,
-    principal: PrincipalId,
+    principal: EntityId,
     owner: EntityId,
     leases: Vec<SignedJobLease>,
     events: u64,
@@ -156,36 +155,61 @@ impl Shopfront {
             PluginManifest::verify_pq(&signed, publisher.verifying_key(), &[]).expect("verified");
         let installed = PluginHost::install(&home, &idp, verified).expect("installed");
         let (id, principal) = (installed.plugin_id().clone(), installed.principal());
-        let g = home.governance();
         let all = Rights::of(&[
             Ability::Enter,
             Ability::Commit,
             Ability::Read,
             Ability::Write,
         ]);
-        let owner = g.register_principal(b"owner").expect("an owner");
-        let ana = g.register_principal(b"ana").expect("a delegator");
+        let owner = home
+            .govern(|tx| tx.set_principal(b"owner", true))
+            .map(|(answer, _)| answer)
+            .expect("an owner");
+        let ana = home
+            .govern(|tx| tx.set_principal(b"ana", true))
+            .map(|(answer, _)| answer)
+            .expect("a delegator");
         let rows = Rights::of(&[Ability::Read, Ability::Write]);
         for (label, who, rights, target) in [
             (&b"owner"[..], owner, all, GrantTarget::Branch(MAIN)),
             (b"owner:scope", owner, rows, GrantTarget::Scope(SCOPE)),
             (b"owner:vault", owner, rows, GrantTarget::Scope(VAULT)),
         ] {
-            g.grant(&Grant::allow(g.grant_id(label), who, rights, target))
-                .expect("a grant");
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(label),
+                    who,
+                    rights,
+                    target,
+                ))
+            })
+            .map(|_| ())
+            .expect("a grant");
         }
-        g.grant(
-            &Grant::allow(g.grant_id(b"ana"), ana, rows, GrantTarget::Scope(SCOPE)).delegable(),
-        )
+        home.govern(|tx| {
+            tx.grant(
+                &Grant::allow(
+                    worth_query_host::grant_named(b"ana"),
+                    ana,
+                    rows,
+                    GrantTarget::Scope(SCOPE),
+                )
+                .delegable(),
+            )
+        })
+        .map(|_| ())
         .expect("a grant");
         let delegation = Grant::allow(
-            g.grant_id(b"mirror<-ana"),
+            worth_query_host::grant_named(b"mirror<-ana"),
             principal,
             rows,
             GrantTarget::Scope(SCOPE),
         );
-        g.grant(&delegation.delegated_from(g.grant_id(b"ana")))
-            .expect("a delegation");
+        home.govern(|tx| {
+            tx.grant(&delegation.delegated_from(worth_query_host::grant_named(b"ana")))
+        })
+        .map(|_| ())
+        .expect("a delegation");
         let session = home.session(owner).expect("a session");
         let booked = session.act::<Book, _>(Run::Fresh, owner, None, |d| {
             d.in_scope(VAULT).insert(Ledger { secret })?;
@@ -310,7 +334,7 @@ impl Shopfront {
         };
         let asked = session.try_act::<Request, _, Error>(Run::Fresh, item.id(), None, |d| {
             let asked = d.ask::<Synced>(item)?;
-            dispatch::<J>(d, &asked, options)
+            self.jobs.dispatch::<J>(d, &asked, options)
         });
         asked.map_err(unchecked)?.executed()?;
         Ok(())

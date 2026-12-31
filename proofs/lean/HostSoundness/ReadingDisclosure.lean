@@ -5,9 +5,10 @@ Assumptions: the view supplies a deterministic disclosed projection. A raw
 crossing can change work even when disclosed content is equal. A producer
 reads only what it recorded (Computed), which Confined enforces, and a parent
 records the answers it received in Engine::below.
-Modeled Rust paths: crates/worth-query-host/src/read/memo/dependencies.rs
-compare, crates/worth-query-host/src/read/memo/engine/recall.rs
-resident, forked, candidate and adopted,
+Modeled Rust paths: crates/worth-query-host/src/memo/answers/dependencies.rs
+compare, crates/worth-query-host/src/memo/answers/engine/recall.rs
+resident and candidate, crates/worth-query-host/src/memo/answers/engine/recall/sources.rs
+forked and adopted,
 crates/worth-query-host/src/home/pinned/kept.rs release_kept, and
 crates/worth-query-host/src/memo/store.rs MemoStats.
 Unmodeled Rust paths: grant evaluation, IO failures, waiting, which preview

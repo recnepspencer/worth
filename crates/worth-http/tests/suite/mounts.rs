@@ -4,7 +4,7 @@ mod ui_program;
 
 use ui_program::{Json, Order, Stock, Store};
 use worth_http::{Error, WorthHttpRouter};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 #[test]
 fn only_declared_operations_mount_and_protocol_handlers_get_no_session() {

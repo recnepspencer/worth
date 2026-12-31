@@ -121,7 +121,7 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
     let fork = work_branch(&w)?;
     // Leave the named branch as the sole durable owner. Undo the upload
     // and displace its redo history with an unrelated one-step line.
-    owner.history().undo(&owner.branch_head()?)?;
+    owner.undo(&owner.branch_head()?)?;
     owner
         .act::<Edit, _>(Run::Fresh, w.owner, None, |d| {
             d.insert(Vault {
@@ -132,7 +132,7 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
             })
         })?
         .executed()?;
-    owner.history().undo(&owner.branch_head()?)?;
+    owner.undo(&owner.branch_head()?)?;
     get(&w, "", 404)?;
     let mut r = fork.server.reactor()?;
     let id = r.connect(None)?;
@@ -147,11 +147,7 @@ fn a_partial_download_owns_the_last_gc_pin_through_its_final_byte() -> Test {
     assert!(head.starts_with("HTTP/1.1 206 "));
     window.remaining = data.len() - 42 - prefix.len() - 1;
     owner.branches().delete("work")?;
-    let sweep = || {
-        w.home
-            .storage()
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
-    };
+    let sweep = || w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED);
     assert_eq!(sweep()?.objects_removed, 0);
     while window.remaining > 0 {
         let before = window.remaining;

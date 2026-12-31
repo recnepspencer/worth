@@ -2,7 +2,7 @@
 //! cold grant pages admission needs are on the caller's index paths.
 use super::super::fixture::{part, Edit};
 use super::*;
-use worth_query_host::EntityId;
+use worth_query_decl::EntityId;
 
 fn measure(size: u64) -> u64 {
     let disk = RamDisk::new();
@@ -19,15 +19,16 @@ fn measure(size: u64) -> u64 {
             })
             .and_then(Acted::executed)
             .unwrap();
-        let g = home.governance();
         for i in 0..size {
             let subject = EntityId::new(owner.table(), i + 100, 0);
-            g.grant(&Grant::allow(
-                g.grant_id(&i.to_le_bytes()),
-                subject,
-                Rights::of(&[Ability::Enter]),
-                GrantTarget::Branch(MAIN),
-            ))
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(&i.to_le_bytes()),
+                    subject,
+                    Rights::of(&[Ability::Enter]),
+                    GrantTarget::Branch(MAIN),
+                ))
+            })
             .unwrap();
         }
         home.checkpoint().unwrap();
@@ -36,11 +37,11 @@ fn measure(size: u64) -> u64 {
     let home = open_on(RamMedia::new(&disk), config());
     let session = home.session(owner).unwrap();
 
-    let cold = home.storage().cache_stats().misses;
+    let cold = home.cache_stats().misses;
     let before = home.media_counters();
     let branch = home.fork_environment(&session, "rollout").unwrap();
     let media = home.media_counters().since(&before);
-    let misses = home.storage().cache_stats().misses - cold;
+    let misses = home.cache_stats().misses - cold;
     let bytes = media.write_bytes;
     assert!(
         misses < 32 && media.syncs() > 0 && bytes > 0,
@@ -81,21 +82,22 @@ fn forks(grants: u64, group: bool, siblings: usize) -> [u64; 2] {
         let home = open_on(media, config());
         let who = principal(&home, "owner", OWNER);
         let session = home.session(who).unwrap();
-        let g = home.governance();
         let subject = if group {
-            let group = g.register_principal(b"team").unwrap();
-            g.add_member(who, group).unwrap();
+            let group = home.govern(|tx| tx.set_principal(b"team", true)).unwrap().0;
+            home.govern(|tx| tx.add_member(who, group)).unwrap();
             group
         } else {
             who
         };
         for i in 0..grants {
-            g.grant(&Grant::allow(
-                g.grant_id(&i.to_le_bytes()),
-                subject,
-                Rights::of(&[Ability::Fork, Ability::Enter]),
-                GrantTarget::Branch(MAIN),
-            ))
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(&i.to_le_bytes()),
+                    subject,
+                    Rights::of(&[Ability::Fork, Ability::Enter]),
+                    GrantTarget::Branch(MAIN),
+                ))
+            })
             .unwrap();
         }
         for i in 0..siblings {
@@ -150,13 +152,14 @@ fn retirement(size: u64) -> [u64; 3] {
         let actor = enroll(&home, "editor");
         let session = home.session(actor).unwrap();
         let row = ticket(&session);
-        let g = home.governance();
-        g.grant(&Grant::allow(
-            g.grant_id(b"delete"),
-            actor,
-            Rights::of(&[Ability::Delete]),
-            GrantTarget::Branch(MAIN),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"delete"),
+                actor,
+                Rights::of(&[Ability::Delete]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })
         .unwrap();
         let send = |count| {
             session
@@ -206,7 +209,8 @@ fn retirement_cost_excludes_other_origins() {
 }
 
 fn expired_denies(count: u64) -> [[u64; 3]; 2] {
-    use worth_query_host::{FsMedia, Timestamp};
+    use worth_query_decl::Timestamp;
+    use worth_query_host::FsMedia;
     let mut samples = [[0; 3]; 2];
     super::super::directory_open::in_directory(&format!("expired-{count}"), |path| {
         std::fs::create_dir(path).unwrap();
@@ -214,15 +218,14 @@ fn expired_denies(count: u64) -> [[u64; 3]; 2] {
         let who = {
             let home = open();
             let who = principal(&home, "owner", OWNER);
-            let g = home.governance();
             for i in 0..count {
                 let deny = Grant::deny(
-                    g.grant_id(&i.to_le_bytes()),
+                    worth_query_host::grant_named(&i.to_le_bytes()),
                     who,
                     Rights::of(&[Ability::Fork]),
                     GrantTarget::Branch(MAIN),
                 );
-                g.grant(&deny.expiring_at(Timestamp::from_unix_micros(900_000)))
+                home.govern(|tx| tx.grant(&deny.expiring_at(Timestamp::from_unix_micros(900_000))))
                     .unwrap();
             }
             home.checkpoint().unwrap();
@@ -230,7 +233,7 @@ fn expired_denies(count: u64) -> [[u64; 3]; 2] {
         };
         let home = open();
         let session = home.session(who).unwrap();
-        let misses = || home.storage().cache_stats().misses;
+        let misses = || home.cache_stats().misses;
         let before = misses();
         let mut branch = MAIN;
         let fork = allocation_counter::measure(|| {

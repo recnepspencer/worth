@@ -1,18 +1,18 @@
 //! Operations shared by ordinary drafts and serial ordered stages.
 use super::{draft::Placement, EditStage};
 use crate::home::Core;
-use crate::schema::EntityLayout;
 use crate::Error;
 use worth_id::EntityId;
 use worth_query_decl::{
     Declares, Entity, EntityRef, Relation, UnboundRelation, WorthEntity, WorthOwned, Writes,
 };
+use worth_query_settle::EntityLayout;
 
 /// The layout of `E`, a row inserted standing alone: neither owned by a
 /// parent nor a principal's own row.
 fn free_standing<E: WorthEntity>(core: &Core) -> Result<&EntityLayout, Error> {
     let layout = core.lowered.layout(E::ENTITY.table())?;
-    if layout.owner.is_some() {
+    if layout.owner().is_some() {
         return Err(Error::unsupported(
             E::ROW_NAME,
             "an owned row is inserted with insert_owned under its parent",
@@ -157,12 +157,12 @@ impl crate::write::EditStageCore<'_> {
     ) -> Result<EntityRef<E>, Error> {
         self.visible(parent.id())?;
         let layout = self.core.lowered.layout(E::ENTITY.table())?;
-        let owner = layout.owner.ok_or(Error::unsupported(
+        let owner = layout.owner().ok_or(Error::unsupported(
             E::ROW_NAME,
             "the entity declares no owner",
         ))?;
         let entity = self.create(layout, row.into_slots()?, Some(parent.id()))?;
-        self.tx.relate(owner.relation, parent.id(), entity)?;
+        self.tx.relate(owner.relation(), parent.id(), entity)?;
         Ok(EntityRef::new(entity)?)
     }
 
@@ -206,6 +206,9 @@ impl crate::write::EditStageCore<'_> {
         self.visible(from)?;
         self.visible(to)?;
         self.log.wrote.insert((R::RELATION.name(), None));
-        self.core.lowered.relation(R::RELATION.name())
+        self.core
+            .lowered
+            .relation(R::RELATION.name())
+            .map_err(Error::from)
     }
 }

@@ -1,32 +1,12 @@
-use super::{HomeConfig, Lowered, ProducerRegistry};
-use crate::rules::RuleRegistry;
+use super::{HomeConfig, SettlementBindings};
 use crate::Error;
 use std::marker::PhantomData;
 use std::path::Path;
 use worth_home::CheckpointReport;
 use worth_id::HomeId;
-use worth_query_decl::{BranchAuthorization, ProgramDecl, WorthProgram};
+use worth_query_decl::{ProgramDecl, WorthProgram};
 use worth_relational::Schema;
 use worth_store::{BackupId, BackupReceipt, RecoveryLimits};
-
-pub(crate) fn lower(
-    program: &ProgramDecl,
-    authorization: &BranchAuthorization,
-    config: &HomeConfig,
-    (producers, rules): (&ProducerRegistry, &RuleRegistry),
-) -> Result<Lowered, Error> {
-    config.check(program)?;
-    rules.admit(program)?;
-    let governed = program.governed(authorization);
-    let outputs = |layouts: &_, indexes: &_| producers.outputs(program, layouts, indexes);
-    Lowered::lower(
-        program,
-        governed.policy().clone(),
-        producers.settlement.clone(),
-        &producers.reductions,
-        (config.transitions, &outputs, rules),
-    )
-}
 
 pub(crate) fn release(program: &ProgramDecl, deployment: [u8; 32]) -> [u8; 32] {
     worth_home::recovery_release(program.name(), program.version(), deployment)
@@ -43,16 +23,15 @@ pub struct InstalledRelease<P> {
 impl<P: WorthProgram> InstalledRelease<P> {
     pub(crate) fn new(
         config: &HomeConfig,
-        bound: (&ProducerRegistry, &RuleRegistry),
+        bound: &SettlementBindings,
         deployment: [u8; 32],
     ) -> Result<Self, Error> {
-        let program = ProgramDecl::of::<P>()?;
-        let lowered = lower(&program, &P::authorization(), config, bound)?;
+        let (program, lowered) = config.lower::<P>(bound, None)?;
         Ok(Self {
             home: config.engine.id(),
             deployment,
             release: release(&program, deployment),
-            schema: lowered.schema,
+            schema: lowered.schema().clone(),
             program: PhantomData,
         })
     }

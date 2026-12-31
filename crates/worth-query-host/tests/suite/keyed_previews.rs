@@ -10,9 +10,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{EntityId, Timestamp};
 use worth_query_host::{
-    Acted, EntityId, Error, Home, PreparedPreview, RamDisk, Run, RunKey, Session, SnapshotRead,
-    StagedPreview, Stamp, Timestamp, MAIN,
+    Acted, Error, Home, PreparedPreview, RamDisk, Run, RunKey, Session, SnapshotRead,
+    StagedPreview, Stamp, MAIN,
 };
 
 use super::fixture::{principal, EDITOR};
@@ -271,9 +272,7 @@ fn a_key_retired_while_its_preview_is_staged_never_publishes() {
     let staged = stage(&session, run, 17);
     let part = *staged.written();
     clock.advance(Duration::from_secs(60)).unwrap();
-    home.storage()
-        .retire_keyed_runs(Duration::from_secs(30))
-        .unwrap();
+    home.retire_keyed_runs(Duration::from_secs(30)).unwrap();
     // The watermark the key was decided under has moved past it: a receipt
     // written now would already be one retirement could have deleted.
     let refused = session.publish_preview(staged);

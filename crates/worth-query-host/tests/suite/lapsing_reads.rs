@@ -9,10 +9,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use worth_query_decl::EntityRef;
+use worth_query_decl::{EntityRef, Rights, Timestamp};
 use worth_query_host::{
-    Acted, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Rights, Run, Session,
-    Timestamp,
+    Acted, Error, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
 };
 
 use super::fixture::{
@@ -43,23 +42,22 @@ fn lapsing_reader() -> Lapsing {
         principal(&home, "author", EDITOR),
         principal(&home, "reader", EDITOR),
     );
-    let governance = home.governance();
     let [lapsing, unseen] = EDITED_ELSEWHERE.map(GrantTarget::Scope);
     let grants = [
         Grant::allow(
-            governance.grant_id(b"author"),
+            worth_query_host::grant_named(b"author"),
             author,
             Rights::of(EDITOR),
             lapsing,
         ),
         Grant::allow(
-            governance.grant_id(b"author unseen"),
+            worth_query_host::grant_named(b"author unseen"),
             author,
             Rights::of(EDITOR),
             unseen,
         ),
         Grant::allow(
-            governance.grant_id(b"reader"),
+            worth_query_host::grant_named(b"reader"),
             reader,
             Rights::of(VIEWER),
             lapsing,
@@ -67,7 +65,7 @@ fn lapsing_reader() -> Lapsing {
         .expiring_at(Timestamp::from_unix_micros(LAPSES)),
     ];
     for grant in &grants {
-        governance.grant(grant).unwrap();
+        home.govern(|tx| tx.grant(grant)).unwrap();
     }
     let author = home.session(author).unwrap();
     let ((nut, hidden, absent), _) = author

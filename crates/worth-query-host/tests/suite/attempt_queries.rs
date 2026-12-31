@@ -3,7 +3,8 @@
 //! authority change landing mid-attempt never mixes into its answer, and
 //! instead runs the attempt again under the authority that now stands.
 
-use worth_query_host::{Ability, Acted, Grant, GrantTarget, Home, Rights, Run, Session, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, Run, Session, MAIN};
 
 use super::fixture::{
     editor_home, grant, part, principal, Cad, Edit, PartsAtX, EDITED_ELSEWHERE, EDITOR,
@@ -66,10 +67,9 @@ fn a_revocation_landing_mid_attempt_reruns_it_under_the_narrowed_authority() {
         EDITOR,
         elsewhere,
     );
-    let governance = home.governance();
     let narrow = || {
-        let id = governance.grant_id(b"writer@elsewhere");
-        governance.revoke(elsewhere, id).unwrap();
+        let id = worth_query_host::grant_named(b"writer@elsewhere");
+        home.govern(|tx| tx.revoke(elsewhere, id)).unwrap();
     };
     assert_eq!(queried_while(&writer, narrow), (vec![2, 1], 2));
 }
@@ -77,14 +77,13 @@ fn a_revocation_landing_mid_attempt_reruns_it_under_the_narrowed_authority() {
 #[test]
 fn an_attempt_may_not_query_a_branch_its_writer_may_not_enter() {
     let (home, writer) = two_scopes();
-    let governance = home.governance();
     let no_entry = Grant::deny(
-        governance.grant_id(b"writer-kept-out"),
+        worth_query_host::grant_named(b"writer-kept-out"),
         writer.principal(),
         Rights::of(&[Ability::Enter]),
         GrantTarget::Branch(MAIN),
     );
-    governance.grant(&no_entry).unwrap();
+    home.govern(|tx| tx.grant(&no_entry)).unwrap();
     let mut answered = false;
     let refused = writer
         .act::<Edit, _>(Run::Fresh, writer.principal(), None, |w| {

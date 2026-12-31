@@ -5,14 +5,14 @@ use std::{
 };
 use worth_http::*;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthGate, WorthQuery, WorthRelation, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityId,
+    EntityRef, Landing, PurposeId, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp,
+    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthQuery, WorthRelation,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock,
-    Pace, PrincipalId, PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp,
-    MAIN,
+    CursorKey, Grant, GrantTarget, Grouped, Home, HomeConfig, HomeId, Live, ManualClock, Pace,
+    RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 pub type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -171,8 +171,8 @@ pub struct World {
     pub server: WorthHttpServer<Bank>,
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,
-    pub clerk: PrincipalId,
-    pub teller: PrincipalId,
+    pub clerk: EntityId,
+    pub teller: EntityId,
     pub account: EntityRef<Account>,
 }
 
@@ -193,37 +193,42 @@ pub fn world(
     )
     .birth_key(crate::suite::paired_key()?);
     let (home, _) = Home::<Bank>::open(RamMedia::new(&RamDisk::new()), config)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
-    let teller = g.register_principal(b"teller")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     for (who, branch, scope) in [(clerk, b"enter", b"scope"), (teller, b"other", b"staff")] {
         let mut rights = vec![Ability::Enter, Ability::Commit];
         if who == teller {
             rights.push(Ability::Fork);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(branch),
-            who,
-            Rights::of(&rights),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(branch),
+                who,
+                Rights::of(&rights),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let mut rights = vec![Ability::Read, Ability::Write];
         if who == teller {
             rights.push(Ability::ReadSensitive);
         }
-        g.grant(&Grant::allow(
-            g.grant_id(scope),
-            who,
-            Rights::of(&rights),
-            GrantTarget::Scope(MAIN_SCOPE),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(scope),
+                who,
+                Rights::of(&rights),
+                GrantTarget::Scope(MAIN_SCOPE),
+            ))
+        })?;
     }
-    g.grant(&Grant::allow(
-        g.grant_id(b"hidden"),
-        teller,
-        Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
-        GrantTarget::Scope(HIDDEN),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"hidden"),
+            teller,
+            Rights::of(&[Ability::Read, Ability::Write, Ability::ReadSensitive]),
+            GrantTarget::Scope(HIDDEN),
+        ))
+    })?;
     let account = create(&home.session(teller)?, MAIN_SCOPE, 50)?;
     let mut routes = WorthHttpRouter::<Bank>::new();
     routes.paced_query::<Board, Json>("/board", pace)?;

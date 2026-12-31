@@ -2,7 +2,8 @@
 //! homes, its grants, and its workload's registration and retirement.
 use std::time::Duration;
 
-use worth_query_host::{Derivation, Domain, EntityId, Grant, Home, HomeId, Rights};
+use worth_query_decl::{Derivation, EntityId, Rights};
+use worth_query_host::{Domain, Grant, Home, HomeId};
 use worth_sso::{IdentityHome, WorkloadKind, WorkloadSpec};
 
 use super::manifest::{GrantSpec, PluginId, PluginManifest};
@@ -57,12 +58,7 @@ fn split(spec: &GrantSpec) -> (Rights, Rights) {
 /// The grants plugin `manifest` holds once active: for each entry, its
 /// unbound rights and its rights bound to the plugin's purpose, each under
 /// an id of its own, so a suspension revokes exactly these.
-pub(super) fn grants_of<P: worth_query_decl::WorthProgram>(
-    home: &Home<P>,
-    manifest: &PluginManifest,
-    principal: EntityId,
-) -> Vec<Grant> {
-    let g = home.governance();
+pub(super) fn grants_of(manifest: &PluginManifest, principal: EntityId) -> Vec<Grant> {
     let id = manifest.plugin_id().as_str();
     let mut grants = Vec::new();
     for (i, spec) in manifest.grants().iter().enumerate() {
@@ -73,7 +69,7 @@ pub(super) fn grants_of<P: worth_query_decl::WorthProgram>(
         );
         if !free.is_empty() {
             grants.push(Grant::allow(
-                g.grant_id(label.as_bytes()),
+                worth_query_host::grant_named(label.as_bytes()),
                 principal,
                 free,
                 spec.target,
@@ -81,7 +77,12 @@ pub(super) fn grants_of<P: worth_query_decl::WorthProgram>(
         }
         if !bound.is_empty() {
             let label = format!("{label}\0purpose");
-            let allow = Grant::allow(g.grant_id(label.as_bytes()), principal, bound, spec.target);
+            let allow = Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                principal,
+                bound,
+                spec.target,
+            );
             grants.push(allow.for_purpose(manifest.purpose()));
         }
     }

@@ -7,7 +7,7 @@
 //! its row does not, nor the reverse.
 
 use worth_query_decl::{EntityRef, RelationId};
-use worth_query_host::{ConflictKind, Error, MergeReview, Session, Side};
+use worth_query_host::{ConflictKind, Error, MergeReview, Session, Side, SnapshotRead};
 
 use super::super::fixture::text;
 use super::program::{

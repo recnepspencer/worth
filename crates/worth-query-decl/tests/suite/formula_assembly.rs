@@ -158,7 +158,10 @@ fn a_named_input_leaves_the_applications_new_order_type_available() {
 }
 
 fn refused_as(entities: &'static [worth_query_decl::EntityDecl], item: &str, reason: &str) {
-    let parts = ProgramParts::new().entities(entities);
+    let parts = ProgramParts {
+        entities,
+        ..ProgramParts::EMPTY
+    };
     match ProgramDecl::assemble("formula.program", 1, &parts) {
         Err(Error::InvalidDeclaration {
             item: found,
@@ -173,8 +176,10 @@ fn refused_as(entities: &'static [worth_query_decl::EntityDecl], item: &str, rea
 
 #[test]
 fn a_class_and_its_derived_fields_assemble() {
-    const LAWFUL: ProgramParts =
-        ProgramParts::new().entities(&[Account::ENTITY, SubAccount::ENTITY]);
+    const LAWFUL: ProgramParts = ProgramParts {
+        entities: &[Account::ENTITY, SubAccount::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("formula.program", 1, &LAWFUL).unwrap();
     let sub = program.entity("formula.sub_account").unwrap();
     let interest = program.derivation("formula.sub_account", 2).unwrap();
@@ -188,8 +193,10 @@ fn a_class_and_its_derived_fields_assemble() {
 
 #[test]
 fn nested_children_assemble_under_one_root() {
-    const PARTS: ProgramParts =
-        ProgramParts::new().entities(&[Account::ENTITY, SubAccount::ENTITY, Entry::ENTITY]);
+    const PARTS: ProgramParts = ProgramParts {
+        entities: &[Account::ENTITY, SubAccount::ENTITY, Entry::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("formula.nested", 1, &PARTS).unwrap();
 }
 
@@ -217,7 +224,10 @@ fn assembly_refuses_a_derived_field_reading_outside_what_it_may() {
 #[test]
 fn a_derived_key_can_stand_alone_but_cannot_feed_a_composite_order() {
     use worth_query_decl::{IndexDecl, IndexKind};
-    const BASE: ProgramParts = ProgramParts::new().entities(&[Account::ENTITY]);
+    const BASE: ProgramParts = ProgramParts {
+        entities: &[Account::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     const fn order(fields: &'static [u16]) -> IndexDecl {
         IndexDecl::new(
             "formula.by_headroom",
@@ -225,8 +235,14 @@ fn a_derived_key_can_stand_alone_but_cannot_feed_a_composite_order() {
             IndexKind::Ordered { fields },
         )
     }
-    const SINGLE: ProgramParts = BASE.indexes(&[order(&[3])]);
-    const PAIR: ProgramParts = BASE.indexes(&[order(&[0, 3])]);
+    const SINGLE: ProgramParts = ProgramParts {
+        indexes: &[order(&[3])],
+        ..BASE
+    };
+    const PAIR: ProgramParts = ProgramParts {
+        indexes: &[order(&[0, 3])],
+        ..BASE
+    };
     ProgramDecl::assemble("formula.program", 1, &SINGLE).unwrap();
     let error = ProgramDecl::assemble("formula.program", 1, &PAIR).unwrap_err();
     assert!(error.to_string().contains("composite index"), "{error}");

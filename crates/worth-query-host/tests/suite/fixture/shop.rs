@@ -3,12 +3,11 @@
 //! approved only by holders of a domain ability (`requires`).
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy, Relation,
-    UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
+    worth_program, Ability, BoundedString, BranchAuthorization, Declares, EntityRef, RebacPolicy,
+    Relation, ScopeKey, UnboundRelation, WorthAbilities, WorthAction, WorthSchema, Writes,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run,
-    ScopeKey, Session, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 use super::{clock, grant, text, HOME};
@@ -116,9 +115,9 @@ pub fn member(
     (floor, catalog): (&[Ability], &[Ability]),
 ) -> Session<Shop> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let main = &[Ability::Read, Ability::Write];
     grant(
         home,
@@ -199,7 +198,7 @@ pub fn approving(home: &Home<Shop>) -> (Session<Shop>, EntityRef<PurchaseOrder>)
 }
 
 pub fn revoke_approval(home: &Home<Shop>) {
-    let governance = home.governance();
-    let id = governance.grant_id(b"approver@po");
-    governance.revoke(GrantTarget::Scope(FLOOR), id).unwrap();
+    let id = worth_query_host::grant_named(b"approver@po");
+    home.govern(|tx| tx.revoke(GrantTarget::Scope(FLOOR), id))
+        .unwrap();
 }

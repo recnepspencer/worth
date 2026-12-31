@@ -2,9 +2,9 @@ use super::*;
 use crate::suite::one_job::{runs, AskOnce, SaveOnce};
 
 use worth_query_decl::{
-    NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer, WorthQuestion,
+    EntityId, NoRefusal, PersistentNameId, WorthBinaryValue, WorthProducer, WorthQuestion,
 };
-use worth_query_host::{CausalBudget, Confined, EntityId, HomeBuilder, PinnedSnapshot};
+use worth_query_host::{CausalBudget, Confined, HomeBuilder, PinnedSnapshot};
 
 const BUDGET: CausalBudget = CausalBudget {
     max_depth: 3,

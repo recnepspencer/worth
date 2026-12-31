@@ -3,6 +3,7 @@ use super::super::program::Reprice;
 use super::{act, add, diverge, member, opened, pair, reader_of, Allocation, Teller, TELLER};
 use worth_query_host::{
     Acted, ApprovalOutcome, ConflictKind, Error, GateReadiness, ReadinessReason, Run, Side,
+    SnapshotRead,
 };
 
 #[test]
@@ -16,7 +17,7 @@ fn action_approval_on_a_measured_child_binds_its_source_fields() {
         reviewer
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap(),
         ApprovalOutcome::Counted
     );
@@ -64,7 +65,7 @@ fn action_approval_hides_measured_children_exactly_like_absent_ones() {
             matches!(reader.preview_action(id, request), Err(Error::NotFound(row)) if row == id)
         );
         assert!(
-            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome), Err(Error::NotFound(row)) if row == id)
+            matches!(reader.branches().approve(plan.proposal()).map(|vote|vote.outcome()), Err(Error::NotFound(row)) if row == id)
         );
         let result = reader
             .approval_readiness(plan.proposal())

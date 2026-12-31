@@ -3,6 +3,7 @@ use worth_query_decl::{
     BranchGateDecl, BranchPolicyDecl, Landing, Scope, ScopeRows, Violation, WorthBranch,
     WorthBranchPolicy, WorthGate,
 };
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
 #[worth(index = "records.end", on = Entry, ordered(end))]

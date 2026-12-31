@@ -1,10 +1,8 @@
 //! A typed live handle with an unbroken delivery fence around evaluation.
 use crate::Error;
 use std::sync::Arc;
-use worth_query_decl::WorthQuery;
-use worth_query_host::{
-    DisclosureFingerprint, Live, LiveDelivery, LiveStreamController, Timestamp,
-};
+use worth_query_decl::{Timestamp, WorthQuery};
+use worth_query_host::{DisclosureFingerprint, Live, LiveDelivery, LiveStreamController};
 
 type Evaluation<T> = Result<(T, Option<Timestamp>), Error>;
 pub struct LiveSource<T> {

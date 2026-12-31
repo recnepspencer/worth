@@ -14,8 +14,8 @@ use worth_id::HomeId;
 use worth_query_decl::WorthAction;
 use worth_relational::RolloutPosture;
 use worth_signal::TickSpan;
-use worth_store::{ReplicaConfig, SharedCachePool, StorageBudgetEnvelope, StoreConfig, TailFence};
-use worth_value::{Clock, KeyProvider, SystemClock};
+use worth_store::StoragePolicy;
+use worth_value::{Clock, KeyProvider};
 
 use crate::memo::MemoBudget;
 use crate::Error;
@@ -108,6 +108,21 @@ pub struct ExecutionProfile {
     pub live_evaluations: Option<ExecutionBudget>,
 }
 impl ExecutionProfile {
+    /// Local queries and live evaluations may use the caller's entire allowance.
+    pub fn desktop() -> Self {
+        Self::default()
+    }
+
+    /// Bound each query and live evaluation to the same per-request limits as jobs.
+    pub fn server() -> Self {
+        let profile = Self::default();
+        Self {
+            queries: Some(profile.managed_jobs),
+            live_evaluations: Some(profile.managed_jobs),
+            ..profile
+        }
+    }
+
     pub(crate) fn query_budget(&self) -> ExecutionBudget {
         self.queries.unwrap_or_else(worth_exec::unbounded_budget)
     }
@@ -165,40 +180,15 @@ impl HomeConfig {
     /// pagination cursor it issues with `cursor`. Requests use the host's
     /// available parallelism unless overridden with [`Self::workers`].
     pub fn new(home: HomeId, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
-        Self::from_store(StoreConfig::new(home), clock, cursor)
-    }
-
-    /// Open with the store's identity and complete storage policy.
-    pub fn from_store(storage: StoreConfig, clock: Arc<dyn Clock>, cursor: CursorKey) -> Self {
         Self {
             query: QueryPolicy::default(),
-            engine: worth_home::HomeConfig::from_store(storage, clock)
-                .delivery(DeliveryPolicy::default()),
+            engine: worth_home::HomeConfig::new(home, clock).delivery(DeliveryPolicy::default()),
             execution: ExecutionProfile::default(),
             routing: ReplicaRoutingPolicy::default(),
             actions: Vec::new(),
             cursor_key: cursor,
             transitions: None,
         }
-    }
-
-    /// One user's desktop document home: the OS clock and a
-    /// 64 MiB page cache that fills lazily up to its ceiling.
-    pub fn desktop_default(home: HomeId, cursor: CursorKey) -> Self {
-        Self::new(home, Arc::new(SystemClock::new()), cursor)
-    }
-
-    /// A multi-tenant server home: the OS clock, a 512 MiB
-    /// page cache that fills lazily up to its ceiling, and `cursor`
-    /// authenticating every pagination cursor the home issues.
-    pub fn server_default(home: HomeId, cursor: CursorKey) -> Self {
-        // The envelope is consistent (the cache holds a page per shard, and
-        // pinned plus dirty fit in it), so the default is never taken.
-        let budget = StorageBudgetEnvelope::new(512 * MIB, 64 * MIB, 128 * MIB, 32 * MIB)
-            .unwrap_or_default();
-        Self::new(home, Arc::new(SystemClock::new()), cursor)
-            .storage_budget(budget)
-            .delivery(DeliveryPolicy::server())
     }
 
     /// The secret every pagination cursor is authenticated with.
@@ -211,6 +201,13 @@ impl HomeConfig {
     /// trusts no issuer, or a step-up action of `program` no issuer is
     /// bound to. Checked when the home opens, never at first use.
     pub(crate) fn check(&self, program: &worth_query_decl::ProgramDecl) -> Result<(), Error> {
+        let delivery = self.engine.delivery_policy();
+        if delivery.live_retry_initial > delivery.live_retry_cap {
+            return Err(Error::Unsupported {
+                item: "live_retry",
+                why: "the initial live retry delay exceeds the retry cap",
+            });
+        }
         if self
             .engine
             .authentication()
@@ -247,24 +244,15 @@ impl HomeConfig {
         self
     }
 
-    /// Set the same allowance for queries and live evaluations.
-    #[must_use]
-    pub fn execution_budget(mut self, budget: ExecutionBudget) -> Self {
-        self.execution.queries = Some(budget);
-        self.execution.live_evaluations = Some(budget);
-        self
-    }
-
-    /// Narrow managed jobs independently of merge reviews.
-    #[must_use]
-    pub fn max_job_budget(mut self, budget: ExecutionBudget) -> Self {
-        self.execution.managed_jobs = budget;
-        self
-    }
-
     #[must_use]
     pub fn replica_routing(mut self, policy: ReplicaRoutingPolicy) -> Self {
         self.routing = policy;
+        self
+    }
+
+    #[must_use]
+    pub fn storage(mut self, policy: StoragePolicy) -> Self {
+        self.engine = self.engine.storage(policy);
         self
     }
 
@@ -284,47 +272,6 @@ impl HomeConfig {
     pub fn schedule(mut self, policy: SchedulePolicy) -> Self {
         self.engine = self.engine.schedule(policy);
         self
-    }
-
-    /// Select a private cache and WAL budget, replacing any shared pool.
-    #[must_use]
-    pub fn storage_budget(mut self, budget: StorageBudgetEnvelope) -> Self {
-        self.engine = self.engine.storage_budget(budget);
-        self
-    }
-
-    /// Caches pages in `pool`, shared with every other home given it, so
-    /// many homes of one process stay within one budget.
-    #[must_use]
-    pub fn cache_pool(mut self, pool: SharedCachePool) -> Self {
-        self.engine = self.engine.cache_pool(pool);
-        self
-    }
-
-    /// How many unread commits one live subscription retains.
-    #[must_use]
-    pub fn live_capacity(self, capacity: NonZeroUsize) -> Self {
-        let mut policy = *self.engine.delivery_policy();
-        policy.live_capacity = capacity;
-        self.delivery(policy)
-    }
-
-    /// How many bytes of undelivered change deltas one change stream holds
-    /// before it reports itself lagged.
-    #[must_use]
-    pub fn change_window_bytes(self, bytes: u64) -> Self {
-        let mut policy = *self.engine.delivery_policy();
-        policy.change_window_bytes = bytes;
-        self.delivery(policy)
-    }
-
-    /// `RecentSteps(n)`: how many history steps behind the active head an
-    /// abandoned redo future is kept before it is truncated.
-    #[must_use]
-    pub fn recent_steps(self, steps: usize) -> Self {
-        let mut policy = *self.engine.delivery_policy();
-        policy.recent_steps = steps;
-        self.delivery(policy)
     }
 
     /// The step-up policy secret reveals and protected actions demand; it
@@ -390,14 +337,6 @@ impl HomeConfig {
         self
     }
 
-    /// The largest commit record the home's log admits. A field of 16 KiB
-    /// or more is stored outside the record, which holds its reference.
-    #[must_use]
-    pub fn with_max_commit_bytes(mut self, bytes: u64) -> Self {
-        self.engine = self.engine.with_max_commit_bytes(bytes);
-        self
-    }
-
     /// Set the retry policy for subsequent enqueues. Existing operations
     /// keep their durable version.
     pub fn effect_retry(mut self, policy: crate::EffectRetry) -> Result<Self, Error> {
@@ -409,25 +348,6 @@ impl HomeConfig {
         )?;
         self.engine = self.engine.effect_retry(policy);
         Ok(self)
-    }
-
-    /// How strict receipts fence the WAL tail (default [`TailFence::ManifestPinned`]).
-    #[must_use]
-    pub fn tail_fence(mut self, fence: TailFence) -> Self {
-        self.engine = self.engine.tail_fence(fence);
-        self
-    }
-
-    /// Configures read-replica checkpoint cadence and WAL retirement.
-    #[must_use]
-    pub fn replica(mut self, replica: ReplicaConfig) -> Self {
-        self.engine = self.engine.replica(replica);
-        self
-    }
-
-    /// The home's clock.
-    pub fn clock(&self) -> &Arc<dyn Clock> {
-        self.engine.clock()
     }
 
     pub(crate) fn relational(&self) -> worth_home::HomeConfig {

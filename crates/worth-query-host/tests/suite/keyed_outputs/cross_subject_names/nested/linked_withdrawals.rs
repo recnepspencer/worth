@@ -1,6 +1,7 @@
 //! The authored link restricts deletion of either endpoint alone. Replacing
 //! a case withdraws both endpoints while the new case still needs filling.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(relation = "storage.contains", from = Case, to = Parcel)]

@@ -2,7 +2,8 @@
 //! row on two branches both land, and only one field both sides changed
 //! differently conflicts.
 
-use worth_query_host::{Ability, Acted, ConflictKind, Run, Session, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Acted, ConflictKind, Run, Session, SnapshotRead, MAIN};
 
 use super::fixture::{editor_home, part, principal, Cad, Edit, Part, EDITOR};
 
@@ -66,10 +67,7 @@ fn edits_of_different_fields_of_one_row_merge_without_conflict() {
         (revision.kind, revision.after),
         (TransactionKind::Merge, Some(5))
     );
-    merger
-        .history()
-        .undo(&merger.branch_head().unwrap())
-        .unwrap();
+    merger.undo(&merger.branch_head().unwrap()).unwrap();
     assert_eq!(merger.pin().unwrap().view(bolt).unwrap().x, 0);
     merger.branches().reapply_undone_merge(merge).unwrap();
     let pin = merger.pin().unwrap();

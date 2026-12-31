@@ -10,7 +10,7 @@ Modeled Rust paths:
   crates/worth-relational/src/commit/frozen.rs::Schema::check_classes_frozen
   folds changes by root. An effective difference is a pair of unequal optional
   cells. Grouping by disjunction is equivalent to requiring every cell to pass.
-  crates/worth-query-host/src/kernel/frozen.rs::member_guard decides both states.
+  crates/worth-query-settle/src/kernel/frozen.rs::member_guard decides both states.
 Assumptions:
   The via forest is acyclic (crates/worth-schema/src/disclosure.rs::CoDisclosure::validate).
   The tracked walk in crates/worth-relational/src/constraints/disclosure.rs::class_root
@@ -38,11 +38,11 @@ undo/redo selecting an existing immutable pin. No historical authorization is
 assumed. The projection lemma only uses visible owner paths.
 Rust witnesses:
   crates/worth-query-host/tests/suite/frozen_class.rs::every_write_kind_matches_the_frozen_class_vector
-  crates/worth-query-host/tests/suite/frozen_class.rs::released_item_beside_drafts
-  crates/worth-query-host/tests/suite/frozen_class.rs::persistent_names_cannot_change_while_a_class_is_frozen
-  crates/worth-query-host/tests/suite/frozen_class.rs::a_name_only_change_is_checked_in_previews_and_at_landing
+  crates/worth-query-host/tests/suite/frozen_class/frozen_ownership.rs::released_item_beside_drafts
+  crates/worth-query-host/tests/suite/frozen_class/declared_names.rs::persistent_names_cannot_change_while_a_class_is_frozen
+  crates/worth-query-host/tests/suite/frozen_class/declared_names.rs::a_name_only_change_is_checked_in_previews_and_at_landing
   crates/worth-home/tests/suite/named_edge_authority.rs::a_frozen_class_guards_edge_names_at_the_source_only
-  crates/worth-query-host/tests/suite/frozen_class.rs::owned_finishes_and_their_looks_follow_the_item_state
+  crates/worth-query-host/tests/suite/frozen_class/frozen_ownership.rs::owned_finishes_and_their_looks_follow_the_item_state
   crates/worth-query-host/tests/suite/frozen_class.rs::hidden_thaw_cannot_edit_or_refreeze_in_one_commit
   crates/worth-relational/tests/suite/co_disclosure_schemas.rs::nested_ownership_is_acyclic_and_single_parent
 -/

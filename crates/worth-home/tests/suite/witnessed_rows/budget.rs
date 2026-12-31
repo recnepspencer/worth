@@ -48,7 +48,7 @@ fn joined() -> SchemaBuilder {
                 let key = ends.map(EntityId::to_le_bytes).concat();
                 let named = [LEFT, RIGHT].into_iter().zip(ends);
                 let fields = named.map(|(side, end)| (side, vec![Value::Entity(end)]));
-                let key = InlineBytes::try_new(key).unwrap();
+                let key = RawBytes::try_new(key).unwrap();
                 reads.emit_witnessed(PAIR, key, fields.collect(), BTreeSet::from(ends))?;
             }
         }

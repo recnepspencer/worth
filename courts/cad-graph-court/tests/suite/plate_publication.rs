@@ -7,9 +7,8 @@ use std::sync::Arc;
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, DerivedReport, Error, ExecutionRequestPolicy, Grant, GrantTarget,
-    Home, HomeConfig, HomeId, IndexProbe, ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    Acted, CursorKey, DerivedReport, Error, ExecutionRequestPolicy, Grant, GrantTarget, Home,
+    HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -199,11 +198,18 @@ fn open(workers: usize) -> Home<Plate> {
 }
 
 fn designer(home: &Home<Plate>) -> Session<Plate> {
-    let gov = home.governance();
-    let who = gov.register_principal(b"designer").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"designer", true))
+        .unwrap()
+        .0;
     let on = |rights: &[Ability], name: &[u8], target| {
-        let grant = Grant::allow(gov.grant_id(name), who, Rights::of(rights), target);
-        gov.grant(&grant).unwrap();
+        let grant = Grant::allow(
+            worth_query_host::grant_named(name),
+            who,
+            Rights::of(rights),
+            target,
+        );
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     };
     use Ability::{Commit, Enter, Read, Write};
     on(
@@ -338,6 +344,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
         diagnostics
             .settlement_stats::<Ledger>(Some(part.id()))
             .unwrap()
+            .settlement
             .executions
     };
     let prior = ledger();
@@ -345,7 +352,7 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     assert!(report.settlement_waves > 2, "{report:?}");
     assert_eq!(report.verified, 1, "{report:?}");
     assert_eq!(report.cut_off, 0, "{report:?}");
-    assert_eq!(tally().executions, before.executions);
+    assert_eq!(tally().settlement.executions, before.settlement.executions);
     assert_eq!(ledger(), prior + 1);
     assert_eq!(total(), 210);
 
@@ -358,8 +365,14 @@ fn an_unchanged_total_is_cut_off_though_later_stages_reach_more_of_the_plate() {
     .and_then(Acted::executed)
     .unwrap();
     let after = tally();
-    assert_eq!(after.executions, before.executions + 1);
-    assert_eq!(after.early_cutoffs, before.early_cutoffs + 1);
+    assert_eq!(
+        after.settlement.executions,
+        before.settlement.executions + 1
+    );
+    assert_eq!(
+        after.settlement.early_cutoffs,
+        before.settlement.early_cutoffs + 1
+    );
     assert_eq!(total(), 210);
 }
 

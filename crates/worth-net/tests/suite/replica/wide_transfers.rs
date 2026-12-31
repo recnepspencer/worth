@@ -5,13 +5,12 @@ use super::super::keys::{caller, Keys, Test};
 use std::sync::Arc;
 use worth_net::{ConnectionId, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, RebacPolicy, WorthAbilities, WorthAction,
-    WorthBinaryValue, WorthSchema,
+    worth_program, Ability, BlobField, BranchAuthorization, EntityId, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CommitId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
-    PrincipalId, RamDisk, RamMedia, ReadReplica, ReplicaSite, Rights, Run, ScopeKey, Timestamp,
-    MAIN,
+    CommitId, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
+    RamMedia, ReadReplica, ReplicaSite, Run, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([1; 16]);
@@ -79,15 +78,14 @@ fn noise(len: usize, seed: u64) -> Vec<u8> {
 
 struct World {
     home: Home<Sheets>,
-    author: PrincipalId,
+    author: EntityId,
     site: ReplicaSite,
 }
 impl World {
     fn new(server: &Keys, client: &Keys) -> Test<Self> {
         let (home, _) = Home::<Sheets>::open(RamMedia::new(&RamDisk::new()), config())?;
-        let g = home.governance();
-        let author = g.register_principal(b"author")?;
-        let peer = g.register_principal(b"peer")?;
+        let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
+        let peer = home.govern(|tx| tx.set_principal(b"peer", true))?.0;
         let ability = Operations::Replicate.ability();
         let site = ReplicaSite::new(
             [3; 32],
@@ -118,19 +116,21 @@ impl World {
             ),
             (peer, b"repli", vec![ability], site.target(HOME)),
         ] {
-            g.grant(&Grant::allow(
-                g.grant_id(label),
-                who,
-                Rights::of(&rights),
-                target,
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(label),
+                    who,
+                    Rights::of(&rights),
+                    target,
+                ))
+            })?;
         }
         Ok(Self { home, author, site })
     }
     /// Commits one sheet whose drawing holds `bytes`, in a single commit.
     fn draw(&self, number: u64, bytes: &[u8]) -> Test<CommitId> {
         let session = self.home.session(self.author)?;
-        let mut writer = session.blobs().writer()?;
+        let mut writer = session.blob_writer()?;
         for chunk in bytes.chunks(MIB) {
             writer.push(chunk)?;
         }

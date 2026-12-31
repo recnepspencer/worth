@@ -10,7 +10,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
     WorthSchema,
 };
-use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "mail.box")]

@@ -4,7 +4,8 @@
 //! once both drop it. A write applies to the members a group has when it
 //! lands, so one never undoes another.
 use super::{enterprise_world::*, fixture::*, scim::*};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, ScopeKey, MAIN};
+use worth_query_decl::{Ability, Rights, ScopeKey};
+use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
 use worth_sso::*;
 
 const TELLERS: &[u8] = b"idp:okta:group:tellers";
@@ -32,12 +33,14 @@ fn tellers(subs: &[&str]) -> Test<(Enterprise, String)> {
         ("tellers.branch", GrantTarget::Branch(MAIN)),
         ("tellers.scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(label.as_bytes()),
-            group,
-            rights,
-            target,
-        ))?;
+        w.identity.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                group,
+                rights,
+                target,
+            ))
+        })?;
     }
     Ok((w, token))
 }

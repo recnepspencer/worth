@@ -5,12 +5,12 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAbilities, WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, Media,
+    RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xC7; 16]);
@@ -64,8 +64,14 @@ pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xC8; 32]))
         .birth_key(crate::suite::birth_key())
-        .with_max_commit_bytes(64 << 20)
-        .recent_steps(1)
+        .storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        })
+        .delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: 1,
+            ..Default::default()
+        })
 }
 
 /// The home on `media`, which must open.
@@ -78,9 +84,9 @@ pub fn open(media: impl Media + 'static) -> Home<Crashes> {
 /// Registers the engineer, who may read, write, merge and delete every row
 /// and commit to `MAIN`.
 pub fn engineer(home: &Home<Crashes>) -> EntityId {
-    let governance = home.governance();
-    let who = governance
-        .register_principal(b"engineer")
+    let who = home
+        .govern(|tx| tx.set_principal(b"engineer", true))
+        .map(|(answer, _)| answer)
         .expect("a principal");
     let rows = [
         Ability::Read,
@@ -102,9 +108,11 @@ pub fn engineer(home: &Home<Crashes>) -> EntityId {
         ),
         ("main", GrantTarget::Branch(MAIN), branch.as_slice()),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, Rights::of(abilities), target);
-        governance.grant(&grant).expect("the grant");
+        home.govern(|tx| tx.grant(&grant))
+            .map(|_| ())
+            .expect("the grant");
     }
     who
 }

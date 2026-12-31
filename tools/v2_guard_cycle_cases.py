@@ -7,6 +7,10 @@ must be reported.
 # Intra-package module DAG: worth-id and worth-store are acyclic.
 CYCLE = 'module cycle'
 CYCLE_CASES = [
+ ("mounted read module back edge",
+  [('crates/worth-query-host/src/memo/answers/mod.rs', 'mod answer;',
+    'mod answer;\nuse crate::session::Session;')],
+  None, None, 'read -> session (memo/answers/mod.rs:'),
  ("module 2-cycle", [('crates/worth-id/src/entity.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::names::PackageName;'),
                      ('crates/worth-id/src/names.rs', '\nuse std::fmt;', '\nuse std::fmt;\nuse crate::entity::TableId;')],
   None, None, 'crates/worth-id/src: module cycle entity -> names -> entity (entity.rs:'),

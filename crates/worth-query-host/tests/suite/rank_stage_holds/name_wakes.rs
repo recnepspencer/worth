@@ -1,6 +1,7 @@
 //! A reader awakened by names can still consume a departing row or
 //! relinquish a borrowed slot, even when the graph had gone quiet.
 use super::*;
+use worth_query_host::SnapshotRead;
 use worth_query_host::MAIN;
 
 #[test]
@@ -32,7 +33,7 @@ fn a_completed_stud_split_wakes_the_raise_that_splits_a_departing_peg() {
     // avoids waking Raise on the removal of the original stud.
     rig.edit(&[(1, Edit::Plan(split))]).unwrap();
     let side = rig.name_of(rig.stud("a"));
-    rig.s.history().undo(&rig.s.branch_head().unwrap()).unwrap();
+    rig.s.undo(&rig.s.branch_head().unwrap()).unwrap();
     watch_split(&rig, side);
     rig.edit(&[(1, Edit::Plan(split)), (2, Edit::Delete)])
         .unwrap();

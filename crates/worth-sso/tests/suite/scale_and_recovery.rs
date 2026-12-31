@@ -9,7 +9,8 @@ use rustls::{
 };
 use worth_http::HttpAuthenticator;
 use worth_net::{WorthFrame, WorthNetClient, WorthNetServer, MAX_FRAME_BYTES};
-use worth_query_host::{PrincipalStatus, PurposeId, RamDisk};
+use worth_query_decl::PurposeId;
+use worth_query_host::{PrincipalStatus, RamDisk};
 use worth_sso::*;
 
 use super::{
@@ -167,7 +168,7 @@ fn two_thousand_revocations_and_five_thousand_abandoned_ceremonies_stay_healthy_
     idp.clock.advance(Duration::from_secs(301))?;
     let mut retired_revocations = 0usize;
     loop {
-        let step = idp.home.storage().retire_expired_records(512)?;
+        let step = idp.home.retire_expired_records(512)?;
         retired_revocations += step.rows_retired;
         if !step.more_remaining {
             break;
@@ -177,10 +178,7 @@ fn two_thousand_revocations_and_five_thousand_abandoned_ceremonies_stay_healthy_
         retired_revocations >= 2_000,
         "expected >= 2,000 retired revocation rows, got {retired_revocations}"
     );
-    assert_eq!(
-        idp.home.storage().retire_expired_records(64)?.rows_retired,
-        0
-    );
+    assert_eq!(idp.home.retire_expired_records(64)?.rows_retired, 0);
 
     // 5,000 abandoned `/auth/passkey/login/begin` ceremonies expire after 5 minutes
     // and the IdentityWorker Maintenance lane reclaims every single one down to zero.
@@ -231,7 +229,7 @@ fn crash_between_scim_reactivation_commit_and_app_home_write_recovers_via_durabl
     let user = FederatedSubject::from_principal_key(b"idp:okta:sub:user-42")
         .ok_or("valid federated subject")?;
     let key = user.principal_key();
-    app.governance().register_principal(&key)?;
+    app.govern(|tx| tx.set_principal(&key, true))?;
     let status = || Test::Ok(app.governance().find_principal(&key)?.1);
 
     idp.idp.apply_scim_user(

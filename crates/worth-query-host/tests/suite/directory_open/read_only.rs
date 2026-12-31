@@ -14,11 +14,10 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs;
 use std::sync::Barrier;
-use worth_query_host::{
-    Ability, Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, PrincipalId,
-};
+use worth_query_decl::{Ability, EntityId};
+use worth_query_host::{Acted, Error, GrantTarget, IsolatedHome, PinnedSnapshot, SnapshotRead};
 
-fn create(path: &Path) -> (Home<Drive>, PrincipalId) {
+fn create(path: &Path) -> (Home<Drive>, EntityId) {
     let (home, _) = sized(Home::<Drive>::directory(path, CreateOnly, config(HOME)))
         .initial_owner(b"owner", initial_owner::grants())
         .open()
@@ -69,7 +68,10 @@ fn readers_share_a_live_directory_without_writes_or_extra_authority() {
         assert!(!path.exists());
         let (home, owner) = create(path);
         let guest = entrant(&home, "guest");
-        let stranger = home.governance().register_principal(b"stranger").unwrap();
+        let stranger = home
+            .govern(|tx| tx.set_principal(b"stranger", true))
+            .unwrap()
+            .0;
         let (doc, _) = home
             .session(owner)
             .unwrap()
@@ -131,7 +133,10 @@ fn hidden_branch_names_and_their_deletion_are_indistinguishable_from_absence() {
         let writer = home.session(owner).unwrap();
         let visible = writer.branches().create("work/public").unwrap();
         let governance = home.governance();
-        let guest = governance.register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         grant(
             &home,
             ("public", guest),

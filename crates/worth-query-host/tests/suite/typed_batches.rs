@@ -1,7 +1,8 @@
 //! Flat batches write typed rows, keep owned rows under their parent, add
 //! to counters, enforce declared invariants and record each commit.
 
-use worth_query_host::{Acted, DisclosedField, Error, Run, Value};
+use worth_query_decl::{DisclosedField, Value};
+use worth_query_host::{Acted, Error, Run, SnapshotRead};
 
 use super::fixture::{editor_home, part, text, Edit, Hole, Part, Vault, SCOPE};
 
@@ -106,7 +107,7 @@ fn commit_info_reports_parent_timestamp_actor_and_summary() {
 #[test]
 fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
     let (_home, editor) = editor_home();
-    let other = worth_query_host::ScopeKey::__from_raw_storage(1);
+    let other = worth_query_decl::ScopeKey::__from_raw_storage(1);
     let vault = |scope, label: &str| {
         let row = || Vault {
             label: text(label),
@@ -134,7 +135,7 @@ fn partition_and_table_invariants_read_every_row_of_their_real_scope() {
         "{crowded:?}"
     );
     vault(other, "c").unwrap();
-    let over = vault(worth_query_host::ScopeKey::__from_raw_storage(2), "d");
+    let over = vault(worth_query_decl::ScopeKey::__from_raw_storage(2), "d");
     assert!(
         matches!(
             &over,

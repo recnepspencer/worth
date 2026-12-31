@@ -7,7 +7,8 @@ use super::{
     IdentityHome,
 };
 use crate::Error;
-use worth_query_host::{Draft, GovernanceTx, PrincipalId, PrincipalStatus, RefusalKind};
+use worth_query_decl::EntityId;
+use worth_query_host::{Draft, GovernanceTx, PrincipalStatus, RefusalKind};
 
 /// A person or service an organization signs in, named for good.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -57,13 +58,13 @@ impl IdentityHome {
     /// suspension this home made of it, after the commit, and every one
     /// bound later learns it active; one that suspended it locally keeps
     /// it suspended.
-    pub fn register_subject(&self, subject: SubjectId) -> Result<PrincipalId, Error> {
+    pub fn register_subject(&self, subject: SubjectId) -> Result<EntityId, Error> {
         let principal_key = subject.principal_key();
-        let principal = self.0.home.govern(|g| {
+        let (principal, _) = self.0.home.govern(|g| {
             set_standing(g, &principal_key, true)?;
             let revision = STANDING_RECONCILE.bump(g)?;
             g.send_effect(&ReconcileStanding {
-                principal: worth_value::InlineBytes::try_new(&*principal_key)?,
+                principal: worth_value::RawBytes::try_new(&*principal_key)?,
                 revision,
             })?;
             Ok::<_, Error>(g.principal_id(&principal_key))
@@ -78,10 +79,13 @@ impl IdentityHome {
     pub fn deactivate_subject(&self, subject: SubjectId) -> Result<(), Error> {
         let principal_key = subject.principal_key();
         let mut apps = self.applications()?;
-        self.0.home.govern(|g| {
-            set_standing(g, &principal_key, false)?;
-            propagate(&mut apps, &principal_key, false)
-        })
+        self.0
+            .home
+            .govern(|g| {
+                set_standing(g, &principal_key, false)?;
+                propagate(&mut apps, &principal_key, false)
+            })
+            .map(|(answer, _)| answer)
     }
 }
 
@@ -104,7 +108,7 @@ pub(super) fn require_active(
 pub(super) fn standing<const WRITE: bool>(
     g: &mut GovernanceTx<'_, IdentityStore, WRITE>,
     principal_key: &[u8],
-) -> Result<(PrincipalId, PrincipalStatus), Error> {
+) -> Result<(EntityId, PrincipalStatus), Error> {
     let principal = g.principal_id(principal_key);
     Ok((principal, g.principal_status(principal)?))
 }

@@ -1,8 +1,8 @@
 #[path = "../compile_fences/declared.rs"]
 mod declared;
 use declared::*;
-use worth_query_decl::{EntityRef, WorthReads};
-use worth_query_host::{IndexProbe, ProducerReads};
+use worth_query_decl::{EntityRef, WorthReads, IndexProbe};
+use worth_query_host::ProducerReads;
 
 #[derive(WorthReads)]
 #[worth(probes_earlier(ByCost), reads(Task::COST))]

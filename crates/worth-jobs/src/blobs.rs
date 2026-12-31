@@ -1,6 +1,8 @@
 //! Metered binary uploads under the current lease.
 use crate::family::Pack;
 use crate::record::uploads::Charge;
+use crate::record::uploads::RunUploads;
+use crate::record::RunControl;
 use crate::uploads::{JobBlob, JobBlobs, Upload};
 use crate::JobLimits;
 use crate::{Error, JobDispatch, JobHost, JobLeaseToken, JobProgram, WorthJob};
@@ -96,7 +98,7 @@ impl<P: JobProgram> JobHost<P> {
                     {
                         return Ok(false);
                     }
-                    let mut writer = session.blobs().writer()?;
+                    let mut writer = session.blob_writer()?;
                     upload.tickets.push(writer.lease());
                     for chunk in payload.chunks(65536) {
                         ctx.check_stop()?;
@@ -124,7 +126,7 @@ impl<P: JobProgram> JobHost<P> {
         if staged.is_err() {
             // On a crash or unavailable Home the normal custody deadline applies.
             for ticket in upload.tickets {
-                drop(session.blobs().abort_staged(ticket));
+                drop(session.abort_staged(ticket));
             }
         }
         staged

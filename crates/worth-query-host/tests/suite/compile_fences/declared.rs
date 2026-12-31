@@ -1,11 +1,9 @@
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, FormulaField, RebacPolicy, WorthAction,
-    WorthKey, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthReach,
-    WorthReads, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, FormulaField, IndexProbe, RebacPolicy,
+    WorthAction, WorthKey, WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer,
+    WorthReach, WorthReads, WorthSchema,
 };
-use worth_query_host::{
-    EntityName, HomeBuilder, IndexProbe, NameSelection, ProducerReads, ProducerStop,
-};
+use worth_query_host::{EntityName, HomeBuilder, NameSelection, ProducerReads, ProducerStop};
 
 #[derive(WorthSchema)]
 #[worth(entity = "tasks.board")]

@@ -106,28 +106,6 @@ fn job_family_and_managed_rows_need_only_declarations() {
     assert_eq!(Total::NAME, "local.total");
 }
 
-#[derive(WorthRecord)]
-#[worth(record = "local.ledger", key(number), access = "owned")]
-pub struct Ledger {
-    pub number: u64,
-}
-impl PlatformRecord for Ledger {
-    type Permit = ();
-}
-worth_program! {
-    pub struct Desk;
-    name: "local.desk", records: [Ledger],
-    authorization: BranchAuthorization::all_from(RebacPolicy::new()),
-}
-
-#[test]
-fn another_platform_record_cannot_supply_a_job_answer() {
-    assert!(matches!(
-        JobAnswered::<Desk>::from_ledger::<Ledger>(&()),
-        std::result::Result::Err(Error::InvalidDeclaration { .. })
-    ));
-}
-
 #[derive(WorthReads)]
 #[worth(reads(Shop::NUMBER))]
 pub struct Numbers;

@@ -10,16 +10,16 @@ use worth_devtools::{
     Error as Unchecked, SandboxProvider,
 };
 use worth_jobs::{
-    dispatch, AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun,
-    PluginAdmission, PluginHost, PluginManifest, PluginRecord, WorthJob,
+    AdmissionMode, JobAuthority, JobDispatch, JobHost, JobOptions, JobRun, PluginAdmission,
+    PluginHost, PluginManifest, PluginRecord, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, EvidenceRef, RebacPolicy,
-    WorthAction, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityRef, EvidenceRef,
+    RebacPolicy, Rights, WorthAction, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig,
-    InlineBytes, RamMedia, Rights, Run, Session, Standing, MAIN,
+    Acted, Confined, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia,
+    RawBytes, Run, Session, Standing, MAIN,
 };
 use worth_workshop::{
     erp_sync_manifest, order_scope, ErpAck, PoRef, ERP_SYNC, PRICE_INTAKES, SYNC_LEASE,
@@ -118,19 +118,20 @@ impl AdmissionPluginBench for Bench {
     }
 
     fn send(&self, home: &Home<Relay>, number: u64) -> Result<(), worth_query_host::Error> {
-        let g = home.governance();
-        let clerk = g.register_principal(b"clerk")?;
+        let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
         let rights = Rights::of(&[Ability::Enter, Ability::Commit]);
-        g.grant(&Grant::allow(
-            g.grant_id(b"clerk@main"),
-            clerk,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"clerk@main"),
+                clerk,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         let shipped = home
             .session(clerk)?
             .act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
-                let payload = EffectPayload::Inline(InlineBytes::try_new(b"parcel".to_vec())?);
+                let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
                 draft.send_effect(EffectIntent {
                     destination: 1,
                     operation: number,
@@ -185,7 +186,7 @@ pub struct ReviewedSync;
 impl WorthJob for ReviewedSync {
     const DESTINATION: u64 = worth_workshop::SyncPurchaseOrderToErp::DESTINATION;
     const OPERATION: u64 = worth_workshop::SyncPurchaseOrderToErp::OPERATION;
-    const PURPOSE: worth_query_host::PurposeId = ERP_SYNC;
+    const PURPOSE: worth_query_decl::PurposeId = ERP_SYNC;
     const ADMISSION: AdmissionMode = AdmissionMode::StagingBranch(PRICE_INTAKES);
     type Answer = Synced;
 }
@@ -203,6 +204,7 @@ pub(super) fn relay(
 
 /// Asks for the sync of order `number` as `buyer`.
 pub(super) fn ask(
+    jobs: &JobHost<Relay>,
     buyer: &Session<Relay>,
     number: u64,
     options: JobOptions,
@@ -216,7 +218,7 @@ pub(super) fn ask(
     let asked = buyer
         .try_act::<Ship, _, worth_jobs::Error>(Run::Fresh, handoff.id(), None, |d| {
             let asked = d.ask::<Synced>(handoff)?;
-            dispatch::<ReviewedSync>(d, &asked, options)?;
+            jobs.dispatch::<ReviewedSync>(d, &asked, options)?;
             Ok(asked.row())
         })?
         .executed()?
@@ -249,31 +251,35 @@ pub(super) fn install_staged(w: &World, home: &Home<Relay>) -> Test<worth_jobs::
 
 pub(super) fn reviewers(home: &Home<Relay>) -> Test<(Session<Relay>, Session<Relay>)> {
     let g = home.governance();
-    let buyer = g.register_principal(b"buyer")?;
-    let lead = g.register_principal(b"lead")?;
+    let buyer = home.govern(|tx| tx.set_principal(b"buyer", true))?.0;
+    let lead = home.govern(|tx| tx.set_principal(b"lead", true))?.0;
     for (name, who, ability) in [
         ("buyer", buyer, Ability::Approve),
         ("lead", lead, Ability::Merge),
     ] {
-        g.grant(&Grant::allow(
-            g.grant_id(name.as_bytes()),
-            who,
-            Rights::of(&[
-                Ability::Read,
-                Ability::Enter,
-                Ability::Commit,
-                Ability::Write,
-                Ability::Delete,
-                ability,
-            ]),
-            GrantTarget::Branch(MAIN),
-        ))?;
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-orders").as_bytes()),
-            who,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(order_scope()),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name.as_bytes()),
+                who,
+                Rights::of(&[
+                    Ability::Read,
+                    Ability::Enter,
+                    Ability::Commit,
+                    Ability::Write,
+                    Ability::Delete,
+                    ability,
+                ]),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-orders").as_bytes()),
+                who,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(order_scope()),
+            ))
+        })?;
     }
     g.protect(MAIN, g.protection(MAIN)?.require_distinct_approver())?;
     let buyer = home.session(buyer)?;
@@ -291,7 +297,7 @@ fn leased(
         timeout: SYNC_LEASE,
         max_attempts: 1,
     };
-    let row = ask(buyer, 1, options)?;
+    let row = ask(jobs, buyer, 1, options)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let mut worker = PluginHost::serve_jobs::<_, ReviewedSync>(
         jobs,

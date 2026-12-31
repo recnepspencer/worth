@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{PinnedSnapshot, Session, Standing};
+use worth_query_host::{PinnedSnapshot, Session, SnapshotRead, Standing};
 
 use crate::desk::PurchaseDesk;
 use crate::program::{

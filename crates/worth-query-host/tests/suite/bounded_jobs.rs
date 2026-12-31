@@ -15,7 +15,10 @@ use super::fixture::{budget, config, open_on, principal, Cad, EDITOR};
 fn editor_under(max_job: worth_query_host::ExecutionBudget) -> (Home<Cad>, Session<Cad>) {
     let home = open_on(
         RamMedia::new(&RamDisk::new()),
-        config().max_job_budget(max_job),
+        config().execution(worth_query_host::ExecutionProfile {
+            managed_jobs: max_job,
+            ..Default::default()
+        }),
     );
     let session = home.session(principal(&home, "editor", EDITOR)).unwrap();
     (home, session)

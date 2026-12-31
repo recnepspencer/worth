@@ -9,9 +9,10 @@ use super::{
     passkey_device::ORIGIN,
 };
 use std::num::NonZeroU8;
+use worth_query_decl::EntityId;
 use worth_query_host::{
-    ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalId,
-    PrincipalStatus, RamDisk, RamMedia, Run, MAIN,
+    ApprovalDiscard, CursorKey, Home, HomeConfig, HomeId, ManualClock, PrincipalStatus, RamDisk,
+    RamMedia, Run, MAIN,
 };
 use worth_sso::{
     FederatedSubject, IdentityHome, RelyingParty, ScimUserWrite, SsoStepUpAuthenticator,
@@ -64,10 +65,9 @@ pub(super) fn proposal_approved_by(app: &Home<App>, reviewer: &[u8]) -> Test {
         signer(app, b"author")?,
         signer(app, reviewer)?,
     );
-    let g = app.governance();
-    let quality = g.register_principal(b"quality")?;
-    g.add_member(reviewer.principal(), quality)?;
-    g.add_approval_group(MAIN, quality, NonZeroU8::MIN)?;
+    let quality = app.govern(|tx| tx.set_principal(b"quality", true))?.0;
+    app.govern(|tx| tx.add_member(reviewer.principal(), quality))?;
+    app.govern(|tx| tx.add_approval_group(MAIN, quality, NonZeroU8::MIN))?;
     let source = author.branches().create("proposal")?;
     author.branches().switch(source)?;
     let principal = author.principal();
@@ -167,7 +167,7 @@ fn a_cold_reopen_of_both_homes_still_catches_up_and_a_local_suspension_stays() -
     let app = open(&disk, &idp.clock)?;
     let verifier = bind(&idp.idp, &app)?;
     proposal_alice_approved(&idp.idp, &app)?;
-    let local = app.governance().register_principal(b"local")?;
+    let local = app.govern(|tx| tx.set_principal(b"local", true))?.0;
     drop((verifier, app));
 
     idp.idp.apply_scim_user(&alice()?, &ScimUserWrite::Delete)?;
@@ -197,11 +197,11 @@ fn a_subject_deactivated_directly_is_suspended_live_and_on_a_later_bind() -> Tes
     let idp = Idp::new()?;
     let disk = RamDisk::new();
     let app = open(&disk, &idp.clock)?;
-    let register = |n| -> Test<PrincipalId> {
+    let register = |n| -> Test<EntityId> {
         idp.idp.register_subject(subject(n))?;
         Ok(app
-            .governance()
-            .register_principal(&subject(n).principal_key())?)
+            .govern(|tx| tx.set_principal(&subject(n).principal_key(), true))?
+            .0)
     };
     let (first, second) = (register(1)?, register(2)?);
     let status = |app: &Home<App>, who| app.governance().principal_status(who);

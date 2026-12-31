@@ -7,19 +7,19 @@ use std::{
     time::Duration,
 };
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
+    AdmissionMode, Error, FamilyLimits, JobAuthority, JobHost, JobLeaseToken, JobLimits,
     JobOptions, JobStatus, Parts, ReadPin, WorthJob,
 };
 use worth_query_decl::{
-    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, WorthProducer,
-    WorthQuery, WorthSchema,
+    BlobField, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, ProducerRefusal, PurposeId,
+    Timestamp, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     AnswerRejection, ArchivePlan, BackupArchive, BackupRequest, Confined, CursorKey, HomeConfig,
-    HomeId, ManualClock, PinnedSnapshot, PurposeId, RamDisk, RamMedia, ReclaimLimits,
-    RecoveryLimits, Run, Standing, Timestamp,
+    HomeId, ManualClock, PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits, RecoveryLimits, Run,
+    SnapshotRead, Standing,
 };
-use worth_store::{FaultEffect, FaultPlan, StoreConfig};
+use worth_store::{FaultEffect, FaultPlan, StoragePolicy};
 
 type Test<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -133,12 +133,12 @@ impl Case {
     fn new(plan: FaultPlan) -> Test<Self> {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let disk = RamDisk::new();
-        let cfg = HomeConfig::from_store(
-            StoreConfig::new(HOME).with_blob_segment_bytes(128 << 10),
-            clock.clone(),
-            CursorKey::new([7; 32]),
-        )
-        .birth_key(crate::suite::birth_key());
+        let cfg = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]))
+            .birth_key(crate::suite::birth_key())
+            .storage(StoragePolicy {
+                blob_segment_bytes: 128 << 10,
+                ..Default::default()
+            });
         let (home, _) = desk(RamMedia::with_faults(&disk, plan), cfg).open()?;
         let people = enroll(&home);
         let custody = Custody::new();
@@ -170,7 +170,7 @@ impl Case {
         session
             .try_act::<Request, _, Error>(Run::Fresh, model.id(), None, |d| {
                 let asked = d.ask::<Mesh>(model)?;
-                dispatch::<Solve>(d, &asked, options)
+                self.jobs.dispatch::<Solve>(d, &asked, options)
             })?
             .executed()?;
         let (send, recv) = mpsc::channel();
@@ -311,7 +311,7 @@ fn cuts(n: u32, per_pack: usize, uploading: bool) -> Test {
             let expected = if landed { n } else { 0 };
             verify(&case.pin()?, expected)?;
             case.clock.advance(Duration::from_secs(86401))?;
-            let storage = case.jobs.home().storage();
+            let storage = &case.jobs.home();
             // Home expires custody in bounded batches. The ordinary effect
             // probe then fences the expired attempt and clears its spilled
             // upload directory, which is a live record until that fence.
@@ -364,7 +364,7 @@ fn cuts(n: u32, per_pack: usize, uploading: bool) -> Test {
 fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() -> Test {
     let case = Case::new(FaultPlan::none())?;
     let home = case.jobs.home();
-    let storage = home.storage();
+    let storage = &home;
     let n = 40;
     let token = case.lease(n)?;
     let parts = case.upload(&token, n, 40)?;
@@ -399,11 +399,11 @@ fn live_and_pinned_parts_survive_segment_compaction_backup_and_archive_replay() 
     // upload has unique content so the deduplication index cannot hide it.
     let session = home.session(case.people.robot)?;
     for byte in 1..=5 {
-        let mut writer = session.blobs().writer()?;
+        let mut writer = session.blob_writer()?;
         let ticket = writer.lease();
         writer.push(&vec![byte; 48 << 10])?;
         writer.commit()?;
-        session.blobs().abort_staged(ticket)?;
+        session.abort_staged(ticket)?;
     }
     home.checkpoint()?;
     let report = storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
@@ -461,7 +461,7 @@ fn abandoned_uploads_are_collectable_after_refusal_expiry_or_cancellation() -> T
         let parts = case.upload(&lease, count, 1)?;
         case.clock
             .advance(Duration::from_micros(rng.below(1_000_000)))?;
-        let storage = case.jobs.home().storage();
+        let storage = &case.jobs.home();
         storage.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
         assert_eq!(storage.scrub_step(10)?.chunks_checked, u64::from(count));
         let mut worker = case

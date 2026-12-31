@@ -6,14 +6,14 @@ use super::fixture::{
     answered, clock, config_at, grant, principal, EDITED_ELSEWHERE, HOME, OWNER, SCOPE, VIEWER,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw, RebacPolicy,
-    Reduced, SpatialBox, WorthAction, WorthFold, WorthMultikeyIndex, WorthProducer, WorthQuery,
-    WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, EvidenceRef, ExactSum, FoldLaw, IndexProbe,
+    RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthFold, WorthMultikeyIndex,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, BackupArchive, BackupRequest, Confined, CursorKey, DirectoryMode, Draft, Error,
-    GrantTarget, Home, HomeBuilder, HomeConfig, HomeId, IndexProbe, PinnedSnapshot, RamDisk,
-    RamMedia, RecoveryLimits, Run, Session, Standing, Timestamp, MAIN,
+    GrantTarget, Home, HomeBuilder, HomeConfig, HomeId, PinnedSnapshot, RamDisk, RamMedia,
+    RecoveryLimits, Run, Session, SnapshotRead, Standing, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -259,9 +259,9 @@ fn appraisal_through_history_and_cold_recovery() {
     edit(&s, lot, |d| d.set(lot, Property::SIZE, 9));
     let changed = s.pin().unwrap().commit();
     retired(&s.pin().unwrap(), row);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(current(&s.pin().unwrap(), row), first);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     retired(&s.pin().unwrap(), row);
     s.branches().revert_commit(changed).unwrap();
     retired(&s.pin().unwrap(), row);
@@ -288,7 +288,7 @@ fn appraisal_through_history_and_cold_recovery() {
             deployment,
             limits,
         };
-        let receipt = home.storage().backup(&mut archive, request).unwrap();
+        let receipt = home.backup(&mut archive, request).unwrap();
         let base = archive.verify(receipt.id, limits).unwrap();
         assert_eq!(base.inspect(&release, limits).unwrap().cut, receipt.cut);
         let config = HomeConfig::new(
@@ -356,72 +356,4 @@ fn a_relation_epoch_crossing_retires_only_the_whole_reading() {
     ));
 }
 
-#[test]
-fn answer_requires_every_input_right_and_the_original_line() {
-    let (home, s, lot) = world(&RamDisk::new());
-    let fork = s.branches().create("other").unwrap();
-    let row = ask(&s, lot);
-    let asking = s.pin().unwrap().commit();
-    let viewer = home.session(principal(&home, "reader", VIEWER)).unwrap();
-    let pin = viewer.pin().unwrap();
-    assert!(pin.exists(lot).unwrap());
-    assert!(pin.standing(row).unwrap().is_none());
-    assert!(pin
-        .standing(Row::keyed(SCOPE, b"absent"))
-        .unwrap()
-        .is_none());
-    grant(
-        &home,
-        ("more", viewer.principal()),
-        OWNER,
-        GrantTarget::Scope(SCOPE),
-    );
-    current(&viewer.pin().unwrap(), row);
-    s.branches().switch(fork).unwrap();
-    assert!(s.pin().unwrap().standing(row).unwrap().is_none());
-    s.branches().cherry_pick(asking).unwrap();
-    assert!(s.pin().unwrap().standing(row).unwrap().is_none());
-    s.branches().switch(MAIN).unwrap();
-    current(&s.pin().unwrap(), row);
-}
-
-#[test]
-fn a_draft_cannot_change_what_it_asked_or_relied_on() {
-    let (_home, s, lot) = world(&RamDisk::new());
-    let row = ask(&s, lot);
-    for ask_again in [true, false] {
-        let before = s.pin().unwrap().commit();
-        let result = s.act::<Edit, _>(Run::Fresh, lot.id(), None, |d| {
-            if ask_again {
-                d.ask::<Appraisal>(lot)?;
-            } else {
-                assert_eq!(d.rely_on(row)?, 14);
-            }
-            d.set(lot, Property::SIZE, 8)
-        });
-        assert!(
-            matches!(result, Err(Error::Relational(ref err)) if matches!(**err, worth_relational::Error::AskedThenChanged)),
-            "{result:?}"
-        );
-        assert_eq!(s.pin().unwrap().commit(), before);
-    }
-    edit(&s, lot, |d| {
-        let price = d.rely_on(row)?;
-        d.set(lot, Property::NOTE, price)
-    });
-    assert_eq!(s.pin().unwrap().view(row).unwrap(), lot);
-}
-
-#[test]
-fn the_authority_clock_expires_an_answer_without_a_commit() {
-    let time = clock();
-    let (_home, s, lot) = world_at(&RamDisk::new(), time.clone());
-    let row = ask(&s, lot);
-    let pin = s.pin().unwrap();
-    current(&pin, row);
-    time.advance(std::time::Duration::from_secs(89)).unwrap();
-    assert!(
-        matches!(pin.standing(row).unwrap(), Some(Standing::Expired { at }) if at == property().until)
-    );
-    assert_eq!(pin.commit(), s.pin().unwrap().commit());
-}
+mod authority;

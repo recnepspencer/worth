@@ -49,7 +49,7 @@ fn a_subject_deactivated_and_registered_through_another_handle_moves_an_applicat
     let app = open(&RamDisk::new(), &idp.clock)?;
     let key = subject(1).principal_key();
     idp.idp.register_subject(subject(1))?;
-    let member = app.governance().register_principal(&key)?;
+    let member = app.govern(|tx| tx.set_principal(&key, true))?.0;
     let other = second_handle(&idp)?;
     // Bound through the second handle, changed through the first.
     let _verifier = bind(&other, &app)?;
@@ -69,7 +69,9 @@ fn a_revoked_workload_is_suspended_in_every_bound_application_and_in_one_bound_l
     let made = idp.idp.register_workload(spec(WORKER, key)?)?;
     let (live, later) = (RamDisk::new(), RamDisk::new());
     let app = open(&live, &idp.clock)?;
-    let worker = app.governance().register_principal(&made.principal_key)?;
+    let worker = app
+        .govern(|tx| tx.set_principal(&made.principal_key, true))?
+        .0;
     let _verifier = bind(&second_handle(&idp)?, &app)?;
 
     idp.idp.revoke_workload(WORKER)?;
@@ -77,7 +79,9 @@ fn a_revoked_workload_is_suspended_in_every_bound_application_and_in_one_bound_l
     assert_eq!(status, PrincipalStatus::Suspended, "told at once");
 
     let app = open(&later, &idp.clock)?;
-    let worker = app.governance().register_principal(&made.principal_key)?;
+    let worker = app
+        .govern(|tx| tx.set_principal(&made.principal_key, true))?
+        .0;
     let _verifier = bind(&idp.idp, &app)?;
     let status = app.governance().principal_status(worker)?;
     assert_eq!(status, PrincipalStatus::Suspended, "caught up when bound");

@@ -86,7 +86,7 @@ fn custody_survives_cancellation_and_directory_recovery() {
         let actor = w.session.principal();
         let item = w.item;
         let contents = vec![19; 70_000];
-        let mut upload = w.session.blobs().writer().unwrap();
+        let mut upload = w.session.blob_writer().unwrap();
         upload.push(&contents).unwrap();
         let uploaded = upload.commit().unwrap();
         let refs = w
@@ -107,12 +107,7 @@ fn custody_survives_cancellation_and_directory_recovery() {
         reviewer.branches().approve(plan.proposal()).unwrap();
         drop(stage().unwrap());
         w.assert_untouched();
-        assert!(w
-            .session
-            .blobs()
-            .open(item, Item::PACKAGE)
-            .unwrap()
-            .is_none());
+        assert!(w.session.open_blob(item, Item::PACKAGE).unwrap().is_none());
         let SignedMergePreparation::Staged(prepared, ()) = stage().unwrap() else {
             panic!("missing stage")
         };
@@ -130,8 +125,7 @@ fn custody_survives_cancellation_and_directory_recovery() {
         assert_eq!(receipt.commit, session.pin().unwrap().commit());
         let mut restored = Vec::new();
         session
-            .blobs()
-            .open(item, Item::PACKAGE)
+            .open_blob(item, Item::PACKAGE)
             .unwrap()
             .unwrap()
             .read_to_end(&mut restored)

@@ -182,3 +182,17 @@ impl FieldType for NameStanding {
         }
     }
 }
+
+/// A declared secret field type and the plaintext it seals.
+// v2-guard: law-trait
+pub trait SecretSlot: FieldType {
+    type Plain: WorthBinaryValue + zeroize::Zeroize;
+}
+
+impl<T: FieldType + WorthBinaryValue + zeroize::Zeroize> SecretSlot for SecretField<T> {
+    type Plain = T;
+}
+
+impl<T: FieldType + WorthBinaryValue + zeroize::Zeroize> SecretSlot for Option<SecretField<T>> {
+    type Plain = T;
+}

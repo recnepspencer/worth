@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
+use worth_query_decl::{Rights, Timestamp};
 use worth_query_host::{
     Acted, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, MissedTicks, RamDisk, RamMedia,
-    Rights, Run, RunKey, Temporal, TickSpan, Timestamp,
+    Run, RunKey, SnapshotRead, Temporal, TickSpan,
 };
 
 use super::fixture::shop::{
@@ -83,12 +84,12 @@ fn an_approval_whose_grant_lapses_before_the_commit_seals_is_refused_with_nothin
     let config = HomeConfig::new(HOME, clock.clone(), CursorKey::new([7; 32]));
     let (home, _) = Home::<Shop>::open(RamMedia::new(&RamDisk::new()), config).unwrap();
     let approver = member(&home, "approver", (WRITE, &[]));
-    let governance = home.governance();
-    let id = governance.grant_id(b"approver until lapse");
+    let id = worth_query_host::grant_named(b"approver until lapse");
     let lapses = Timestamp::from_unix_micros(5_000_000);
     let rights = Rights::of(&[APPROVE_PO]);
     let window = Grant::allow(id, approver.principal(), rights, GrantTarget::Scope(FLOOR));
-    governance.grant(&window.expiring_at(lapses)).unwrap();
+    home.govern(|tx| tx.grant(&window.expiring_at(lapses)))
+        .unwrap();
     let (po, _) = approver
         .act::<Curate, _>(Run::Fresh, approver.principal(), None, |w| {
             w.insert(PurchaseOrder { approved: false })
@@ -267,7 +268,8 @@ fn speculative_refusals_leave_a_single_use_proof_for_a_durable_branch() {
 #[test]
 fn action_requires_step_up_checks_the_declared_ability_without_write() {
     use super::fixture::{issuer, principal, EDITOR};
-    use worth_query_host::{action_intent, Ability};
+    use worth_query_decl::Ability;
+    use worth_query_host::action_intent;
     let config = HomeConfig::new(HOME, clock(), CursorKey::new([7; 32]))
         .action_issuer::<Certify, _>(issuer());
     let (home, _) = Home::<Certification>::open(RamMedia::new(&RamDisk::new()), config).unwrap();

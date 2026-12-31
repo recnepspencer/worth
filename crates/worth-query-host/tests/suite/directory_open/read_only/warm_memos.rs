@@ -7,12 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Entity, EntityRef, NoRefusal, Producer,
+    worth_program, BranchAuthorization, Declares, Entity, EntityId, EntityRef, NoRefusal, Producer,
     RebacPolicy, WorthProducer, WorthProgram, WorthRecipe, WorthRelation,
 };
 use worth_query_host::{
-    Acted, Error, GrantTarget, Home, HomeBuilder, IsolatedHome, PinnedSnapshot, PrincipalId, Run,
-    MAIN,
+    Acted, Error, GrantTarget, Home, HomeBuilder, IsolatedHome, PinnedSnapshot, Run, MAIN,
 };
 
 use super::super::super::fixture::{
@@ -57,7 +56,7 @@ worth_program! {
     ),
 }
 
-fn insert(home: &Home<Drive>, owner: PrincipalId, size: i64) -> EntityRef<Doc> {
+fn insert(home: &Home<Drive>, owner: EntityId, size: i64) -> EntityRef<Doc> {
     home.session(owner)
         .unwrap()
         .act::<DriveEdit, _>(Run::Fresh, owner, None, |d| d.insert(Doc { size }))
@@ -172,7 +171,10 @@ fn a_read_only_lookup_serves_only_the_revision_and_reader_a_memo_was_computed_fo
         let (home, owner) = create(path);
         let doc = insert(&home, owner, 6);
         let peer = principal(&home, "peer", VIEWER);
-        let guest = home.governance().register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         grant(&home, ("guest", guest), &[], GrantTarget::Branch(MAIN));
         let session = home.session(owner).unwrap();
         let pin = session.pin().unwrap();
@@ -210,7 +212,7 @@ fn relayed(home: HomeBuilder<Drive>) -> HomeBuilder<Drive> {
 /// files, and how often it ran.
 fn answered<P, W>(
     path: &Path,
-    (owner, doc): (PrincipalId, EntityRef<Doc>),
+    (owner, doc): (EntityId, EntityRef<Doc>),
     others: impl FnOnce(HomeBuilder<P>) -> HomeBuilder<P>,
 ) -> Sized
 where

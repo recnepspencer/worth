@@ -11,7 +11,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
     #[doc(hidden)]
     pub fn try_supply<A, S, R, E>(
         &self,
-        _: &JobAnswered<P>,
+        grant: &crate::PlatformRecordGrant<P>,
         row: EntityRef<A>,
         mut write: impl FnMut(&mut Draft<'_, P, S>) -> Result<R, E>,
     ) -> Result<Acted<R>, E>
@@ -20,6 +20,7 @@ impl<P: worth_query_decl::WorthProgram> Session<P> {
         S: WorthAction + Writes<A>,
         E: From<Error>,
     {
+        grant.require::<worth_query_decl::JobRun>(&self.inner.core)?;
         let target = (self.branch()?, self.inner.actor);
         let claim = (row.id(), None, None);
         crate::write::act(

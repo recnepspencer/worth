@@ -8,9 +8,9 @@ use crate::rows::{ownership, OwnershipRow, RowKey, NO_ITEM};
 use crate::schema::EmittedEndpoint;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, TableId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
-type Associations = BTreeMap<RowKey, BTreeMap<(u32, EntityId), InlineBytes>>;
+type Associations = BTreeMap<RowKey, BTreeMap<(u32, EntityId), RawBytes>>;
 
 pub(super) fn disclose(tx: &mut Tx, child: EntityId, owner: EntityId) -> Result<(), Error> {
     let Some(class) = tx.schema.classes().child(child.table()) else {
@@ -84,7 +84,7 @@ pub(super) fn resolve(
     lookup: &mut impl FnMut(
         &mut Draft,
         TableId,
-        &worth_value::InlineBytes,
+        &worth_value::RawBytes,
     ) -> Result<Option<EntityId>, Error>,
 ) -> Result<Diff, Error> {
     let mut associations = Associations::new();
@@ -222,7 +222,7 @@ impl Diff {
             let mut slot = match before {
                 Some(cell) => OwnershipRow::decode(&cell)?,
                 None if at.item() == NO_ITEM => OwnershipRow {
-                    key: worth_value::InlineBytes::from_array(&[]),
+                    key: worth_value::RawBytes::from_array(&[]),
                     settled: None,
                     keyed: BTreeMap::new(),
                 },
@@ -309,7 +309,7 @@ impl Opening {
         writer: RowKey,
         kind: u32,
         local: &EmittedEndpoint,
-        (table, key): (TableId, &InlineBytes),
+        (table, key): (TableId, &RawBytes),
     ) -> Result<bool, Error> {
         let Some(source) = &tx.imported.source else {
             return Ok(false);

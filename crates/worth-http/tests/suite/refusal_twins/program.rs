@@ -4,14 +4,14 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, ChangedKey,
-    Counter, EntityRef, Landing, RebacPolicy, Scope, ScopeRows, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthInvariant, WorthNameRole, WorthNamingScheme,
-    WorthSchema,
+    worth_program, Ability, BlobField, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    ChangedKey, Counter, EntityRef, Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows,
+    Timestamp, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthInvariant,
+    WorthNameRole, WorthNamingScheme, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, ReviewedHead, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
+    ReviewedHead, Run, Session, MAIN,
 };
 
 pub use super::super::bank::Test;
@@ -234,9 +234,8 @@ pub fn world(sealed: Sealed) -> Test<World> {
     let config = HomeConfig::new(home, clock, CursorKey::new([4; 32]))
         .birth_key(crate::suite::paired_key()?);
     let (home, _) = Home::<Twin>::open(RamMedia::new(&RamDisk::new()), config)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
-    let teller = g.register_principal(b"teller")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
+    let teller = home.govern(|tx| tx.set_principal(b"teller", true))?.0;
     let all = [Ability::Read, Ability::Write, Ability::ReadSensitive];
     let enter = [Ability::Enter, Ability::Commit, Ability::Read];
     for (label, who, rights, target) in [
@@ -251,8 +250,8 @@ pub fn world(sealed: Sealed) -> Test<World> {
             GrantTarget::Scope(SEALED),
         ),
     ] {
-        let id = g.grant_id(label.as_bytes());
-        g.grant(&Grant::allow(id, who, Rights::of(rights), target))?;
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
     }
     let keeper = home.session(teller)?;
     let (shown, other) = edit(&keeper, |d| {

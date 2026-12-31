@@ -1,7 +1,7 @@
 //! A recorded approval. Each approver replaces its previous digest
 //! for the same merge or action subject.
 
-use worth_value::{InlineBytes, Timestamp, Value};
+use worth_value::{RawBytes, Timestamp, Value};
 
 use super::super::cell::{cell, StoredCell};
 use crate::Error;
@@ -20,13 +20,13 @@ impl ApprovalRow {
     pub fn cell(self) -> StoredCell {
         let Self { digest, at, fields } = self;
         let mut values = vec![
-            Value::Bytes(InlineBytes::from_array(&digest)),
+            Value::Bytes(RawBytes::from_array(&digest)),
             Value::Timestamp(at),
         ];
         values.extend(
             fields
                 .into_iter()
-                .map(|hash| Value::Bytes(InlineBytes::from_array(&hash))),
+                .map(|hash| Value::Bytes(RawBytes::from_array(&hash))),
         );
         cell(values)
     }

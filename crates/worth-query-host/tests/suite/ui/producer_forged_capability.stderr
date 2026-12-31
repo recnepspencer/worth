@@ -26,12 +26,22 @@ help: `declared::Position` implements trait `worth_query_decl::ReadAt<Slot>`
 note: required by a bound in `ReadsField`
   --> $WORKSPACE/crates/worth-query-decl/src/program/capabilities.rs
    |
-   | pub trait ReadsField<E, const F: u16>: HasRead<ReadSlot<E, 0, F>> {}
-   |                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ReadsField`
+   |                   HasRead<ReadSlot<read_capabilities!(@type $($ty)?), $kind $($(, $field)?)?>> {}
+   |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `ReadsField`
+...
+   | / read_capabilities! {
+   | |     ReadsField<E, const F: u16> => 0, "declare reads({E}::FIELD) on {Self} for position {F}";
+   | |     ---------- required by a bound in this trait
+   | |     EvaluatesField<E, const F: u16> => 1, "declare evaluates({E}::FIELD) on {Self} for position {F}";
+   | |     ReadsOutgoing<R> => 2, "declare outgoing({R}) on {Self}";
+...  |
+   | |     Shares<Q> => 23, "declare shares({Q}) on {Self}";
+   | | }
+   | |_- in this macro invocation
    = note: `ReadsField` is a "sealed trait", because to implement it you also need to implement `worth_query_decl::program::capabilities::HasRead`, which is not accessible; this is usually done to force you to use one of the provided types that already implement it
    = help: the following type implements the trait:
              C
-   = note: this error originates in the derive macro `WorthReads` (in Nightly builds, run with -Z macro-backtrace for more info)
+   = note: this error originates in the derive macro `WorthReads` which comes from the expansion of the macro `read_capabilities` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 error: cannot construct `ProducerReads<'_, _>` with struct literal syntax due to private fields
   --> tests/suite/ui/producer_forged_capability.rs:20:5

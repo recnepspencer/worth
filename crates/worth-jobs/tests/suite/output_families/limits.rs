@@ -52,7 +52,7 @@ fn largest_directory_stays_inline_and_rejects_a_further_key() -> Test {
     ));
     let owner = publish(&s, token, packs)?;
     let s = s.reopen()?;
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     let pin = s.session(s.w.people.reader)?.pin()?;
     let before = storage.blob_reads();
     assert_eq!(pin.parts::<Tile>(owner, ..)?.len(), 340);

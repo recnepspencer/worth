@@ -2,7 +2,7 @@
 //! shelves, and its preview settles the same one.
 use super::*;
 use worth_query_decl::WorthRow;
-use worth_query_host::{BranchId, ClassOwner, Side as Keep};
+use worth_query_host::{BranchId, ClassOwner, Side as Keep, SnapshotRead};
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {

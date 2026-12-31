@@ -6,7 +6,8 @@
 //! and one never written refuse identically. A principal protecting a
 //! group's row manages its members, through the spine's one membership.
 
-use worth_query_host::{Ability, Grant, GrantTarget, Pace, RefusalKind, Rights, Session};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, Pace, RefusalKind, Session};
 
 use super::delegated_grants::{child, reads, refused_on, teams, Teams};
 use super::fixture::org::{organize, owner_grant, staff, Expenses, Org, Team, TEAM_A};
@@ -18,12 +19,11 @@ fn delegated() -> (Teams, Grant, Held<Org, Expenses>) {
     let teams = teams();
     let a = GrantTarget::Scope(TEAM_A);
     let read = child(
-        &teams.ada,
         "bob@a",
         (teams.bob.principal(), &[Ability::Read]),
         (teams.parent.id(), a),
     );
-    teams.ada.governance().grant(&read).unwrap();
+    teams.ada.grant(&read).unwrap();
     let mut live = Held::new(teams.bob.live(Expenses, Pace::immediate()).unwrap());
     assert_eq!(live.poll(), Seen::Rows(1));
     (teams, read, live)
@@ -47,7 +47,6 @@ fn revoking_the_parent_withdraws_the_delegated_grant_and_wakes_its_holder() {
     let (teams, _, mut live) = delegated();
     let carol = protector(&teams, "carol");
     carol
-        .governance()
         .revoke(GrantTarget::Scope(TEAM_A), teams.parent.id())
         .unwrap();
     assert_eq!(
@@ -66,16 +65,12 @@ fn revoking_the_parent_withdraws_the_delegated_grant_and_wakes_its_holder() {
 fn a_grantor_revokes_what_it_delegated_and_its_holder_cannot() {
     let (teams, read, mut live) = delegated();
     let a = GrantTarget::Scope(TEAM_A);
-    refused_on(teams.bob.governance().revoke(a, read.id()), &teams.bob, a);
+    refused_on(teams.bob.revoke(a, read.id()), &teams.bob, a);
     assert_eq!(live.poll(), Seen::Quiet);
-    teams.ada.governance().revoke(a, read.id()).unwrap();
+    teams.ada.revoke(a, read.id()).unwrap();
     assert_eq!(live.poll(), Seen::Rows(0));
     // The parent itself is the owner's to revoke, never its holder's.
-    refused_on(
-        teams.ada.governance().revoke(a, teams.parent.id()),
-        &teams.ada,
-        a,
-    );
+    refused_on(teams.ada.revoke(a, teams.parent.id()), &teams.ada, a);
     assert!(reads(&teams.ada, teams.expense_a));
 }
 
@@ -83,13 +78,13 @@ fn a_grantor_revokes_what_it_delegated_and_its_holder_cannot() {
 fn a_deny_the_owner_hangs_under_a_grant_is_never_its_holders_to_revoke() {
     let (teams, _, _) = delegated();
     let a = GrantTarget::Scope(TEAM_A);
-    let id = teams.home.governance().grant_id(b"bob@a-denied");
+    let id = worth_query_host::grant_named(b"bob@a-denied");
     let bob = teams.bob.principal();
     let deny = Grant::deny(id, bob, Rights::of(&[Ability::Read]), a);
     let deny = deny.delegated_from(teams.parent.id());
-    teams.home.governance().grant(&deny).unwrap();
+    teams.home.govern(|tx| tx.grant(&deny)).unwrap();
     assert!(!reads(&teams.bob, teams.expense_a));
-    refused_on(teams.ada.governance().revoke(a, id), &teams.ada, a);
+    refused_on(teams.ada.revoke(a, id), &teams.ada, a);
     assert!(!reads(&teams.bob, teams.expense_a), "the deny stands");
 }
 
@@ -98,10 +93,10 @@ fn an_unauthorized_revoke_of_a_hidden_grant_answers_as_of_a_grant_never_written(
     let (teams, read, mut live) = delegated();
     let a = GrantTarget::Scope(TEAM_A);
     let eve = teams.home.session(staff(&teams.home, "eve", &[])).unwrap();
-    let never = eve.governance().grant_id(b"never written");
+    let never = worth_query_host::grant_named(b"never written");
     let refusals: Vec<_> = [teams.parent.id(), read.id(), never]
         .into_iter()
-        .map(|grant| eve.governance().revoke(a, grant).unwrap_err())
+        .map(|grant| eve.revoke(a, grant).unwrap_err())
         .collect();
     for refusal in &refusals {
         assert_eq!(refusal.kind(), RefusalKind::Authz);
@@ -144,26 +139,18 @@ fn a_protector_of_a_groups_row_manages_its_members() {
         team,
     );
     let reads_a = Rights::of(&[Ability::Read]);
-    let id = teams.home.governance().grant_id(b"ops@a");
+    let id = worth_query_host::grant_named(b"ops@a");
     let group_grant = Grant::allow(id, ops.id(), reads_a, GrantTarget::Scope(TEAM_A));
-    teams.home.governance().grant(&group_grant).unwrap();
+    teams.home.govern(|tx| tx.grant(&group_grant)).unwrap();
     let bob = teams.bob.principal();
-    refused_on(
-        teams.ada.governance().add_member(bob, ops.id()),
-        &teams.ada,
-        team,
-    );
+    refused_on(teams.ada.add_member(bob, ops.id()), &teams.ada, team);
     assert!(!reads(&teams.bob, teams.expense_a));
-    carol.governance().add_member(bob, ops.id()).unwrap();
+    carol.add_member(bob, ops.id()).unwrap();
     assert!(
         reads(&teams.bob, teams.expense_a),
         "the group's grant reaches its member"
     );
-    refused_on(
-        teams.ada.governance().remove_member(bob, ops.id()),
-        &teams.ada,
-        team,
-    );
-    carol.governance().remove_member(bob, ops.id()).unwrap();
+    refused_on(teams.ada.remove_member(bob, ops.id()), &teams.ada, team);
+    carol.remove_member(bob, ops.id()).unwrap();
     assert!(!reads(&teams.bob, teams.expense_a));
 }

@@ -2,14 +2,11 @@
 //! answered by a job, by a job in parts and by a person, each through its
 //! own door, checks cleanly through the same compiler invocation.
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, FamilyLimits, JobBlob, JobDispatch, JobHost, JobId,
+    AdmissionMode, Error, FamilyLimits, JobBlob, JobDispatch, JobHost, JobId,
     JobLimits, JobOptions, JobRun, JobStatus, Parts, PluginSession, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer,
-    PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema,
-};
-use worth_query_host::{Confined, Draft, PinnedSnapshot, PurposeId, Session};
+use worth_query_decl::{worth_program, BlobField, BranchAuthorization, EntityRef, EvidenceRef, FamilyAnswer, PartLayout, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthSchema, PurposeId};
+use worth_query_host::{Confined, Draft, PinnedSnapshot, Session};
 
 /// Asks every question of an artifact.
 #[derive(WorthAction)]
@@ -141,16 +138,16 @@ impl WorthJob for Tally {
     type Answer = Count;
 }
 
-pub fn ask(
+pub fn ask(jobs: &JobHost<Desk>,
     d: &mut Draft<'_, Desk, Ask>,
     artifact: EntityRef<Artifact>,
     options: JobOptions,
 ) -> Result<JobId, Error> {
     d.ask::<Approval>(artifact)?;
     let pages = d.ask::<Answer>(artifact)?;
-    dispatch::<Render>(d, &pages, options)?;
+    jobs.dispatch::<Render>(d, &pages, options)?;
     let count = d.ask::<Count>(artifact)?;
-    dispatch::<Tally>(d, &count, options)
+    jobs.dispatch::<Tally>(d, &count, options)
 }
 
 fn complete(jobs: &JobHost<Desk>, lease: SignedJobLease) -> Result<(), Error> {

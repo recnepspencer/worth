@@ -8,7 +8,7 @@ use worth_store::{BlobId, BlobReader};
 use worth_value::Value;
 
 use super::Session;
-use crate::{Error, PinnedSnapshot};
+use crate::Error;
 
 impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
     /// Trusted driver read. The ledger supplies both the source slot and
@@ -18,8 +18,8 @@ impl<P: worth_query_decl::WorthProgram> crate::Home<P> {
         &self,
         effect: u64,
         index: usize,
-        agent: crate::PrincipalId,
-        purpose: crate::PurposeId,
+        agent: worth_query_decl::EntityId,
+        purpose: worth_query_decl::PurposeId,
     ) -> Result<BlobReader, Error> {
         self.core.open_effect_input(effect, index, agent, purpose)
     }
@@ -30,8 +30,8 @@ impl crate::home::Core {
         self: &std::sync::Arc<Self>,
         effect: u64,
         index: usize,
-        agent: crate::PrincipalId,
-        purpose: crate::PurposeId,
+        agent: worth_query_decl::EntityId,
+        purpose: worth_query_decl::PurposeId,
     ) -> Result<BlobReader, Error> {
         self.require_open()?;
         let record = self.rel.effect(effect)?;
@@ -60,74 +60,47 @@ impl crate::home::Core {
     }
 }
 
-/// The session's blob plane.
-pub struct SessionBlobs<'s, P> {
-    session: &'s Session<P>,
-}
-
-impl<'s, P> SessionBlobs<'s, P> {
-    pub(super) fn new(session: &'s Session<P>) -> Self {
-        Self { session }
-    }
-
+impl<P> Session<P> {
     // Uploads are principal-owned storage. An inert branch may edit
     // its own attachments without gaining authority to dispatch effects.
     fn admit_staging(&self) -> Result<(), Error> {
-        let core = &self.session.inner.core;
+        let core = &self.inner.core;
         core.require_open()?;
-        core.rel.branch(self.session.branch()?)?;
+        core.rel.branch(self.branch()?)?;
         Ok(())
     }
 
     /// Starts an upload held by this session's principal for one day.
-    pub fn writer(&self) -> Result<BlobUpload, Error> {
-        let core = &self.session.inner.core;
+    pub fn blob_writer(&self) -> Result<BlobUpload, Error> {
+        let core = &self.inner.core;
         self.admit_staging()?;
-        Ok(core.rel.begin_upload(self.session.principal())?)
+        Ok(core.rel.begin_upload(self.principal())?)
     }
 
     /// Durable bytes available for resume. An attached writer must detach
     /// before this offset can be used to start another request.
     pub fn upload_offset(&self, id: StagedBlobId) -> Result<u64, Error> {
-        let core = &self.session.inner.core;
+        let core = &self.inner.core;
         core.require_open()?;
-        Ok(core.rel.upload_offset(self.session.principal(), id)?)
+        Ok(core.rel.upload_offset(self.principal(), id)?)
     }
 
     /// Continues from the durable prefix after a drop or restart.
-    pub fn resume(&self, id: StagedBlobId) -> Result<BlobUpload, Error> {
-        let core = &self.session.inner.core;
+    pub fn resume_upload(&self, id: StagedBlobId) -> Result<BlobUpload, Error> {
+        let core = &self.inner.core;
         self.admit_staging()?;
-        Ok(core.rel.resume_upload(self.session.principal(), id)?)
+        Ok(core.rel.resume_upload(self.principal(), id)?)
     }
 
     /// Releases either an unfinished upload or a finished, unattached one.
     pub fn abort_staged(&self, id: StagedBlobId) -> Result<(), Error> {
-        let core = &self.session.inner.core;
+        let core = &self.inner.core;
         self.admit_staging()?;
-        Ok(core.rel.abort_upload(self.session.principal(), id)?)
+        Ok(core.rel.abort_upload(self.principal(), id)?)
     }
 
     /// Opens the attachment at a fresh session head. For a row selected
-    /// earlier, use [`PinnedSnapshot::open_blob`] on the selecting snapshot.
-    pub fn open<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
-        &self,
-        id: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Result<Option<BlobReader>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.session.pin()?.open_blob(id, field)
-    }
-}
-
-impl<P> PinnedSnapshot<P> {
-    /// Opens this commit's attachment under the reader's current authority.
-    /// An empty slot returns `None`, a hidden or missing row [`Error::NotFound`],
-    /// and a withheld field [`Error::Withheld`]. The reader acquires its own
-    /// hold before the snapshot can be released.
-    #[inline]
+    /// earlier, use [`crate::SnapshotRead::open_blob`] on the selecting snapshot.
     pub fn open_blob<E: WorthEntity + WorthRow, F: BlobSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
@@ -136,7 +109,7 @@ impl<P> PinnedSnapshot<P> {
     where
         P: Declares<Entity, E>,
     {
-        self.inner.open_blob::<E, F, I>(id, field)
+        self.pin()?.open_blob(id, field)
     }
 }
 
@@ -153,7 +126,7 @@ impl crate::read::PinnedCore {
             let Some(value) = row.field(field) else {
                 return Ok(None);
             };
-            let crate::DisclosedField::Value(value) = value else {
+            let worth_query_decl::DisclosedField::Value(value) = value else {
                 return Err(Error::Withheld {
                     field: field.name(),
                 });
@@ -166,3 +139,4 @@ impl crate::read::PinnedCore {
         })
     }
 }
+use crate::SnapshotRead;

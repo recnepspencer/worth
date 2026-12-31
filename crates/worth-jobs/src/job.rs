@@ -2,8 +2,10 @@
 //! where its value lands, for which purpose and on whose authority.
 use std::time::Duration;
 
-use worth_query_decl::{WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow};
-use worth_query_host::{EntityId, GrantTarget, PrincipalId, PurposeId, Timestamp};
+use worth_query_decl::{
+    EntityId, PurposeId, Timestamp, WorthAnswer, WorthBinaryValue, WorthProgram, WorthRow,
+};
+use worth_query_host::GrantTarget;
 
 use crate::{Error, JobAnswered};
 
@@ -189,14 +191,14 @@ pub struct StagingPolicy {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum JobAuthority {
     /// A workload principal acting on its own grants.
-    Workload(PrincipalId),
+    Workload(EntityId),
     /// `agent` acting through grant `grant` on `target`, which another
     /// principal delegated to it. The admission's commit refuses unless the
     /// grant stands for the agent and the job's purpose until it seals, so
     /// a revocation, a lapse or a deactivation anywhere in its chain before
     /// then refuses it, whatever other right the agent holds.
     Delegated {
-        agent: PrincipalId,
+        agent: EntityId,
         grant: EntityId,
         target: GrantTarget,
     },
@@ -204,7 +206,7 @@ pub enum JobAuthority {
 
 impl JobAuthority {
     /// The principal the admission acts as.
-    pub fn agent(&self) -> PrincipalId {
+    pub fn agent(&self) -> EntityId {
         match self {
             Self::Workload(agent) | Self::Delegated { agent, .. } => *agent,
         }

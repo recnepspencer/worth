@@ -88,41 +88,28 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
             return Err(Error::new(e.span(),format!("remove `{key}`. Declare subject = Entity for commit settlement and name dependencies in the read manifest")));
         }
     }
-    let evaluation = match attrs.take("evaluation")? {
-        None if subject.is_some() => quote!(Fresh),
-        Some(entry) if subject.is_some() => return Err(Error::new(entry.span(), "settled producers are always fresh. Remove evaluation")) ,
+    match attrs.take("evaluation")? {
+        None if subject.is_some() => {}
+        Some(entry) if subject.is_some() => {
+            return Err(Error::new(
+                entry.span(),
+                "settled producers are always fresh. Remove evaluation",
+            ))
+        }
+        Some(entry) if entry.word()? == "fresh" => {}
+        Some(entry) => {
+            return Err(Error::new(
+                entry.span(),
+                "only evaluation = fresh is supported",
+            ))
+        }
         None => {
             return Err(Error::new(
                 attrs.span(),
-                "a producer declares how its output relates to its inputs: add `evaluation = fresh` (a pure function of the current inputs; may be memoized), `evaluation = history_dependent` (depends on its previous output; materialized) or `evaluation = merge_only` (settles when branches merge)",
+                "a demand producer requires evaluation = fresh",
             ))
         }
-        Some(entry) => {
-            let evaluation = match entry.word()?.as_str() {
-                "fresh" => quote!(Fresh),
-                "history_dependent" => quote!(HistoryDependent),
-                "merge_only" => quote!(MergeOnly),
-                _ => return Err(Error::new(entry.span(), "evaluation is `fresh`, `history_dependent` or `merge_only`")),
-            };
-            if entry.word()? != "fresh" && attrs.has("memo") {
-                return Err(Error::new(
-                    entry.span(),
-                    "only `evaluation = fresh` producers memoize: a history_dependent or merge_only output depends on more than its current inputs, so a memo keyed by its footprint would return stale results. Remove `memo(..)` or make the producer fresh",
-                ));
-            }
-            if entry.word()? != "fresh" {
-                for key in ["reproducibility", "require_fresh_occurrence"] {
-                    if let Some(cached) = attrs.take(key)? {
-                        return Err(Error::new(
-                            cached.span(),
-                            format!("`{key}` describes tier-two caching, which only `evaluation = fresh` producers reach; remove it or make the producer fresh"),
-                        ));
-                    }
-                }
-            }
-            evaluation
-        }
-    };
+    }
     let check = check(&mut attrs, subject.is_some())?;
     let (output, refusal) = match &check {
         Some((pass, fail)) => (
@@ -141,7 +128,7 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         }
     };
     let mut decl = quote! {
-        ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version, ::worth_query_decl::Evaluation::#evaluation)
+        ::worth_query_decl::ProducerDecl::new::<#output>(#name, #version)
             .reads(<Self as ::worth_query_decl::WorthReadSet>::READS)
     };
     if let Some(subject) = &subject {
@@ -325,7 +312,6 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
         #check_memo
         #(impl ::worth_query_decl::Emits<#emits> for #ident {})*
         impl ::worth_query_decl::WorthProducer for #ident {
-            const NAME: &'static str = #name;
             type Output = #output;
             type Refusal = #refusal;
             const PRODUCER: ::worth_query_decl::ProducerDecl = #decl;

@@ -1,7 +1,8 @@
 use super::super::fixture::{config, observed, principal, text, Memo, EDITOR};
 use super::program::{edit, nodes, walked, Graph, LabelLength, Link, Node};
 use crate::suite::one_job::{AskOnce, SaveOnce};
-use worth_query_host::{Home, RamDisk, RamMedia, ScopeKey};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{Home, RamDisk, RamMedia};
 
 #[test]
 fn a_strict_subset_batch_projection_survives_reopen() {

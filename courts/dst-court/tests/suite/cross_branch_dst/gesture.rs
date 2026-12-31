@@ -119,7 +119,7 @@ pub fn judge(
 fn confine(
     world: &World,
     resolved: &Resolved,
-    row: worth_query_host::EntityId,
+    row: worth_query_decl::EntityId,
     kind: &str,
 ) -> Result<(), String> {
     if !(resolved.sources.iter()).any(|source| world.readable(row, *source)) {

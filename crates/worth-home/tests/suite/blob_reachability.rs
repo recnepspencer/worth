@@ -11,13 +11,13 @@ use worth_relational::{
     SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{RamDisk, RamMedia, ReclaimLimits};
-use worth_value::{BlobRef, InlineBytes, Value};
+use worth_value::{BlobRef, RawBytes, Value};
 
 use super::fixture::{clock, open, principal, LABEL, LENGTH, NODE, SCOPE};
 
 /// A producer's output long enough to be stored outside its row.
-fn produced() -> InlineBytes {
-    InlineBytes::try_new(vec![b'p'; SPILL_THRESHOLD_BYTES]).unwrap()
+fn produced() -> RawBytes {
+    RawBytes::try_new(vec![b'p'; SPILL_THRESHOLD_BYTES]).unwrap()
 }
 
 #[test]

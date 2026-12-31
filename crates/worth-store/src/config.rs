@@ -26,9 +26,43 @@ const DEFAULT_BLOB_SEGMENT_BYTES: u64 = 64 << 20;
 const MIN_BLOB_SEGMENT_BYTES: u64 = 128 << 10;
 const DEFAULT_BLOB_COMPACT_DEAD_PERCENT: u8 = 50;
 #[derive(Clone)]
-enum CacheBacking {
+pub enum StorageCache {
     Private(StorageBudgetEnvelope),
     Shared(SharedCachePool),
+}
+
+/// Complete operator settings independent of the media identity.
+/// A shared pool brings its own envelope, so two cache budgets cannot conflict.
+// v2-guard: plain-data
+#[derive(Clone)]
+pub struct StoragePolicy {
+    pub cache: StorageCache,
+    pub segment_bytes: u64,
+    pub batching: BatchingPolicy,
+    pub lease_ttl_epochs: u32,
+    pub blob_batch_bytes: usize,
+    pub blob_segment_bytes: u64,
+    pub blob_compaction_dead_percent: u8,
+    pub max_commit_bytes: u64,
+    pub tail_fence: TailFence,
+    pub replica: ReplicaConfig,
+}
+
+impl Default for StoragePolicy {
+    fn default() -> Self {
+        Self {
+            cache: StorageCache::Private(StorageBudgetEnvelope::default()),
+            segment_bytes: DEFAULT_SEGMENT_BYTES,
+            batching: BatchingPolicy::default(),
+            lease_ttl_epochs: 2,
+            blob_batch_bytes: DEFAULT_BLOB_BATCH_BYTES,
+            blob_segment_bytes: DEFAULT_BLOB_SEGMENT_BYTES,
+            blob_compaction_dead_percent: DEFAULT_BLOB_COMPACT_DEAD_PERCENT,
+            max_commit_bytes: DEFAULT_MAX_COMMIT_BYTES,
+            tail_fence: TailFence::ManifestPinned,
+            replica: ReplicaConfig::default(),
+        }
+    }
 }
 
 /// The settings of one store.
@@ -41,7 +75,7 @@ pub struct StoreConfig {
     pub(crate) birth_source:
         Option<std::sync::Arc<dyn Fn() -> Result<crate::BirthKey, Error> + Send + Sync>>,
     pub(crate) home: HomeId,
-    cache: CacheBacking,
+    cache: StorageCache,
     pub(crate) segment_bytes: u64,
     pub(crate) batching: BatchingPolicy,
     pub(crate) lease_ttl_epochs: u32,
@@ -58,21 +92,37 @@ impl StoreConfig {
     /// 64 MiB blob segments compacted once more than half dead, and a
     /// [`DEFAULT_MAX_COMMIT_BYTES`] commit ceiling.
     pub fn new(home: HomeId) -> Self {
+        Self::configured(home, StoragePolicy::default())
+    }
+
+    pub fn configured(home: HomeId, policy: StoragePolicy) -> Self {
+        let StoragePolicy {
+            cache,
+            segment_bytes,
+            batching,
+            lease_ttl_epochs,
+            blob_batch_bytes,
+            blob_segment_bytes,
+            blob_compaction_dead_percent,
+            max_commit_bytes,
+            tail_fence,
+            replica,
+        } = policy;
         Self {
             home,
             birth_source: None,
-            cache: CacheBacking::Private(StorageBudgetEnvelope::default()),
-            segment_bytes: DEFAULT_SEGMENT_BYTES,
-            batching: BatchingPolicy::default(),
-            lease_ttl_epochs: 2,
+            cache,
+            segment_bytes,
+            batching,
+            lease_ttl_epochs,
             blob: BlobSettings {
-                batch_bytes: DEFAULT_BLOB_BATCH_BYTES,
-                segment_bytes: DEFAULT_BLOB_SEGMENT_BYTES,
-                compact_dead_percent: DEFAULT_BLOB_COMPACT_DEAD_PERCENT,
+                batch_bytes: blob_batch_bytes,
+                segment_bytes: blob_segment_bytes,
+                compact_dead_percent: blob_compaction_dead_percent,
             },
-            max_commit_bytes: DEFAULT_MAX_COMMIT_BYTES,
-            tail_fence: TailFence::ManifestPinned,
-            replica: ReplicaConfig::default(),
+            max_commit_bytes,
+            tail_fence,
+            replica,
         }
     }
 
@@ -89,14 +139,14 @@ impl StoreConfig {
 
     /// Select a private pool and WAL budget, replacing any shared pool.
     pub fn with_envelope(mut self, envelope: StorageBudgetEnvelope) -> Self {
-        self.cache = CacheBacking::Private(envelope);
+        self.cache = StorageCache::Private(envelope);
         self
     }
 
     /// Shares `pool` (and its envelope) with other stores. Each store open
     /// on one pool must have a distinct `HomeId`: see [`SharedCachePool`].
     pub fn with_cache_pool(mut self, pool: SharedCachePool) -> Self {
-        self.cache = CacheBacking::Shared(pool);
+        self.cache = StorageCache::Shared(pool);
         self
     }
 
@@ -209,15 +259,15 @@ impl StoreConfig {
 
     pub(crate) fn cache_pool(&self) -> SharedCachePool {
         match &self.cache {
-            CacheBacking::Private(envelope) => SharedCachePool::new(*envelope),
-            CacheBacking::Shared(pool) => pool.clone(),
+            StorageCache::Private(envelope) => SharedCachePool::new(*envelope),
+            StorageCache::Shared(pool) => pool.clone(),
         }
     }
 
     /// Same-Home snapshots and replicas must never alias writer frames.
     pub(crate) fn isolate_cache(&mut self) {
-        if let CacheBacking::Shared(pool) = &self.cache {
-            self.cache = CacheBacking::Private(pool.envelope());
+        if let StorageCache::Shared(pool) = &self.cache {
+            self.cache = StorageCache::Private(pool.envelope());
         }
     }
 }

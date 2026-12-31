@@ -8,7 +8,9 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
     WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, Draft, Error, Frame, Home, Pace, QueryPlan, RamDisk, RamMedia};
+use worth_query_host::{
+    Acted, Draft, Error, Frame, Home, Pace, QueryPlan, RamDisk, RamMedia, SnapshotRead,
+};
 use worth_query_host::{RowDelta, Run, Session};
 
 use super::fixture::{config, principal, EDITOR};

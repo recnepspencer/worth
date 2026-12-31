@@ -20,7 +20,7 @@ onto a line while one deletes it. Production does not enforce that proviso
   racing in between is lost even when settlement uses the receipt.
 * `issued_receipt_matches_publication` and `published_move_stays_moved`:
   each movement of an existing line issues its post-publication head. At
-  handoff after any suffix, SessionUndo still reports that cut even if
+  handoff after any suffix, Session still reports that cut even if
   settle_from fails (crates/worth-query-host/src/session/undo.rs).
   `movement_invalidates_observation` covers returning to the same commit.
   Generations are relative to line creation. Only head changes are modeled,
@@ -145,7 +145,7 @@ Conformance: `historyVector` lists events with the refusal, main's head and
   thread never overlaps two passes. A redo
   tip is compared by its presence, and by its commit where a redo reaches it.
   The Rust witness for `moveVector` is
-  crates/worth-query-host/tests/suite/history_tree.rs::a_landed_redo_survives_a_competing_switch_and_a_later_writer
+  crates/worth-query-host/tests/suite/history_tree/retention.rs::a_landed_redo_survives_a_competing_switch_and_a_later_writer
 
 Rust witnesses:
   crates/worth-query-host/tests/suite/retention_races.rs::a_prune_during_a_step_onto_a_line_either_finds_it_claimed_or_refuses_the_step

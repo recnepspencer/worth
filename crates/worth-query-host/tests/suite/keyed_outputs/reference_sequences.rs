@@ -2,7 +2,7 @@
 //! edits and cold opens must leave the entire opening graph intact.
 use crate::suite::fixture::{config, principal, OWNER};
 use crate::suite::stock_ledger::world::*;
-use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run};
+use worth_query_host::{Acted, Error, RamDisk, ReferenceBreach, Run, SnapshotRead};
 #[test]
 fn all_prefixes_preserve_the_requested_life() {
     for seed in 0u64..64 {

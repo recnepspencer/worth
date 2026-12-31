@@ -2,7 +2,8 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use std::sync::atomic::AtomicBool;
-use worth_query_host::{Ability, GrantTarget};
+use worth_query_decl::Ability;
+use worth_query_host::GrantTarget;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Case {

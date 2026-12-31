@@ -8,7 +8,8 @@ use super::{
     front_door::status,
     sso_world::{Front, Reply},
 };
-use worth_query_host::{PrincipalStatus, PurposeId};
+use worth_query_decl::PurposeId;
+use worth_query_host::PrincipalStatus;
 use worth_sso::*;
 
 const USER: &str = "urn:ietf:params:scim:schemas:core:2.0:User";
@@ -282,7 +283,7 @@ fn only_a_providers_own_scim_client_is_answered_and_only_about_its_users() -> Te
     idp.register_subject(subject(1))?;
     let session = idp.issue_session(auth(subject(1)))?;
     let browser = session.access.clone();
-    let until = worth_query_host::Timestamp::from_unix_micros(w.now()?.unix_micros() + 30_000_000);
+    let until = worth_query_decl::Timestamp::from_unix_micros(w.now()?.unix_micros() + 30_000_000);
     let acting =
         w.scim_token_acting(OKTA, 9, Some(idp.delegate(OKTA, session.family_id, until)?))?;
     let refused = w.send("GET", &path, "", b"")?;

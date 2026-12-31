@@ -192,14 +192,10 @@ impl DerivedReads<'_, '_> {
     }
 }
 
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 impl DerivedReads<'_, '_> {
     /// Publishes a dynamic keyed child node owned by this node.
-    pub fn spawn_child(
-        &mut self,
-        key: InlineBytes,
-        payload: InlineBytes,
-    ) -> Result<(), ProducerStop> {
+    pub fn spawn_child(&mut self, key: RawBytes, payload: RawBytes) -> Result<(), ProducerStop> {
         self.witnessed_access()?;
         if !self
             .schema

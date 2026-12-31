@@ -8,14 +8,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use worth_devtools::TransactionTap;
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityRef,
-    RebacPolicy, Scope, ScopeRows, SecretField, Violation, WorthAction, WorthBinaryValue,
-    WorthInvariant, WorthManagedIndex, WorthSchema,
+    worth_program, Ability, BlobField, BoundedString, BranchAuthorization, ChangedKey, EntityId,
+    EntityRef, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, SecretField, Timestamp, Violation,
+    WorthAction, WorthBinaryValue, WorthInvariant, WorthManagedIndex, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, EntityId, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    KmsScope, LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    Acted, Error, FsMedia, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 #[derive(Clone, WorthSchema)]
@@ -118,11 +117,10 @@ fn grant<P: worth_query_decl::WorthProgram>(
     abilities: &[Ability],
     target: GrantTarget,
 ) {
-    let governance = home.governance();
-    let id = governance.grant_id(label.as_bytes());
+    let id = worth_query_host::grant_named(label.as_bytes());
     let rights = Rights::of(abilities);
-    governance
-        .grant(&Grant::allow(id, who, rights, target))
+    home.govern(|tx| tx.grant(&Grant::allow(id, who, rights, target)))
+        .map(|_| ())
         .expect("grants");
 }
 
@@ -130,8 +128,8 @@ fn grant<P: worth_query_decl::WorthProgram>(
 /// right to enter it, read its history, commit to it and fork it.
 pub fn owner<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Session<P> {
     let who = home
-        .governance()
-        .register_principal(b"owner")
+        .govern(|tx| tx.set_principal(b"owner", true))
+        .map(|(answer, _)| answer)
         .expect("registers");
     let all = [
         Ability::Read,
@@ -169,8 +167,8 @@ pub fn owner<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Session<P> {
 /// the main branch, nothing else.
 pub fn contractor<P: worth_query_decl::WorthProgram>(home: &Home<P>) -> Session<P> {
     let who = home
-        .governance()
-        .register_principal(b"contractor")
+        .govern(|tx| tx.set_principal(b"contractor", true))
+        .map(|(answer, _)| answer)
         .expect("registers");
     grant(
         home,
@@ -297,7 +295,7 @@ pub fn closed_directory_home(dir: &TempDir) -> u64 {
     let session = owner(&home);
     insert_in(&session, PUBLIC, "first", task("first", 1));
     insert_in(&session, PUBLIC, "second", task("second", 2));
-    let mut upload = session.blobs().writer().expect("an upload");
+    let mut upload = session.blob_writer().expect("an upload");
     let bytes: Vec<u8> = (0..100_000u32)
         .map(|at| u8::try_from(at % 251).expect("a byte"))
         .collect();

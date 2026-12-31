@@ -6,17 +6,17 @@ use std::sync::{mpsc, Arc};
 use super::plugin_world::key;
 use super::world::{config, Test, HOME, LEASE, SCOPE};
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken,
-    JobOptions, JobRun, JobStatus, WorthJob,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobLeaseToken, JobOptions,
+    JobRun, JobStatus, WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef, Producer,
-    RebacPolicy, SpatialBox, WorthAction, WorthAnswer, WorthMultikeyIndex, WorthProducer,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, Declares, Effect, Entity, EntityRef, EvidenceRef,
+    IndexProbe, Producer, PurposeId, RebacPolicy, Rights, SpatialBox, Timestamp, WorthAction,
+    WorthAnswer, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Confined, Draft, Grant, GrantTarget, Home, IndexProbe, ManualClock, PurposeId,
-    RamDisk, RamMedia, Rights, Run, Session, Standing, Timestamp, MAIN,
+    Confined, Draft, Grant, GrantTarget, Home, ManualClock, RamDisk, RamMedia, Run, Session,
+    Standing, MAIN,
 };
 
 type Host<T> = Result<T, worth_query_host::Error>;
@@ -152,7 +152,7 @@ struct World {
     home: Home<Yard>,
     jobs: JobHost<Yard>,
     foreman: Session<Yard>,
-    robot: worth_query_host::PrincipalId,
+    robot: worth_query_decl::EntityId,
     pallet: EntityRef<Pallet>,
     other: EntityRef<Pallet>,
 }
@@ -173,7 +173,6 @@ impl World {
             .admit_answer::<Inspected>(|_, _, _, _| Ok(()))
             .admit_answer::<Cleared>(|_, _, _, _| Ok(()))
             .open()?;
-        let g = home.governance();
         let rows = [Ability::Read, Ability::Write];
         let branch = [
             Ability::Enter,
@@ -183,13 +182,13 @@ impl World {
         ];
         let mut people = Vec::new();
         for name in ["foreman", "robot"] {
-            let who = g.register_principal(name.as_bytes())?;
+            let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
             for (label, rights, target) in [
                 ("rows", &rows[..], GrantTarget::Scope(SCOPE)),
                 ("main", &branch[..], GrantTarget::Branch(MAIN)),
             ] {
-                let id = g.grant_id(format!("{name}@{label}").as_bytes());
-                g.grant(&Grant::allow(id, who, Rights::of(rights), target))?;
+                let id = worth_query_host::grant_named(format!("{name}@{label}").as_bytes());
+                home.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(rights), target)))?;
             }
             people.push(who);
         }
@@ -246,7 +245,7 @@ impl World {
             .foreman
             .try_act::<Shift, _, Error>(Run::Fresh, self.pallet.id(), None, |d| {
                 let asked = d.ask::<J::Answer>(self.pallet)?;
-                Ok((asked.row(), dispatch::<J>(d, &asked, options)?))
+                Ok((asked.row(), self.jobs.dispatch::<J>(d, &asked, options)?))
             })?
             .executed()?
             .0;

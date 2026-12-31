@@ -8,15 +8,15 @@ use std::num::NonZeroU8;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use worth_query_decl::{
-    worth_program, Answer, ApprovalRule, ApprovalTrigger, BranchAuthorization, BranchPolicyDecl,
-    Declares, Entity, EntityRef, FieldId, NoRefusal, Producer, Query, QuorumExpr, RebacPolicy,
-    Uses, WorthAction, WorthBinaryValue, WorthBranch, WorthBranchPolicy, WorthProducer,
-    WorthProgram, WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
+    worth_program, Ability, Answer, ApprovalRule, ApprovalTrigger, BranchAuthorization,
+    BranchPolicyDecl, Declares, Entity, EntityId, EntityRef, FieldId, NoRefusal, Producer, Query,
+    QuorumExpr, RebacPolicy, Uses, WorthAction, WorthBinaryValue, WorthBranch, WorthBranchPolicy,
+    WorthProducer, WorthProgram, WorthQuery, WorthQuestion, WorthRecipe, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, CausalBudget, Confined, Demanded, DerivedCauseTree, EntityId, Error,
-    Home, HomeBuilder, HomeConfig, ImpactReport, PinnedSnapshot, PreparedPreview, PreviewSnapshot,
-    RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
+    Acted, BranchId, CausalBudget, Confined, Demanded, DerivedCauseTree, Error, Home, HomeBuilder,
+    HomeConfig, ImpactReport, PinnedSnapshot, PreparedPreview, PreviewSnapshot, RamDisk, RamMedia,
+    Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{answered, config, principal, seeded, TurnedDown, OWNER};
@@ -387,121 +387,5 @@ impl Ran {
     }
 }
 
-/// The total an unpublished head shows.
-fn previewed<P: WorthProgram + Declares<Producer, Total>>(
-    head: &PreviewSnapshot<'_, P>,
-    ids: &[Id],
-) -> Result<i64, Error> {
-    head.once::<Total>(Totalled::Areas(ids.to_vec()))
-}
-
-/// The same total from the producer that may decline it.
-fn appraised(home: &Home<Mill>, pin: &PinnedSnapshot<Mill>, ids: &[Id]) -> i64 {
-    let asked = Appraising {
-        blanks: ids.to_vec(),
-        declined: false,
-    };
-    taken(home.persist::<Appraise>(pin, &asked).unwrap())
-}
-
-/// A home whose main is open, with a branch to land from.
-struct World<P = Mill> {
-    disk: RamDisk,
-    home: Home<P>,
-    maker: Session<P>,
-    ids: Vec<Id>,
-    work: BranchId,
-    ran: Ran,
-}
-
-impl World {
-    fn new() -> Self {
-        Self::with(config())
-    }
-
-    /// The total a merge of the work branch would show, with what ran.
-    fn review(&self) -> (i64, Vec<usize>) {
-        let review = self.maker.branches().review(self.work).unwrap();
-        let total = review.with_candidate(|head| previewed(head, &self.ids));
-        (total.unwrap(), self.ran.take())
-    }
-}
-
-impl<P: Floor> World<P> {
-    fn with(config: HomeConfig) -> Self {
-        let disk = RamDisk::new();
-        let ran = Ran::default();
-        let home = open::<P>(&disk, config, &ran);
-        let maker = session(&home, "maker");
-        let ids = seeded(&home, || blanks(&maker));
-        ran.ids.set(ids.clone()).unwrap();
-        let work = maker.branches().create("work").unwrap();
-        Self {
-            disk,
-            home,
-            maker,
-            ids,
-            work,
-            ran,
-        }
-    }
-
-    /// The total as a reader of the head saves it, with what ran for it.
-    fn read(&self) -> (i64, Vec<usize>) {
-        let total = P::saved(&self.home, &self.maker.pin().unwrap(), &self.ids);
-        (total, self.ran.take())
-    }
-
-    fn merge(&self) {
-        let branches = self.maker.branches();
-        branches.merge_branch(self.work, None, None).unwrap();
-    }
-
-    fn set(&self, branch: BranchId, at: usize, side: i64) {
-        cut(&self.maker, branch, |d| {
-            d.set(self.ids[at], Blank::SIDE, side)
-        });
-    }
-
-    /// The home closed and opened again, with nothing of it in memory.
-    fn reopened<Q: Floor>(self) -> World<Q> {
-        let Self {
-            disk,
-            home,
-            maker,
-            ids,
-            work,
-            ..
-        } = self;
-        let who = maker.principal();
-        drop(maker);
-        home.close().unwrap();
-        drop(home);
-        World::found(disk, who, ids, work)
-    }
-
-    /// The home on `disk` as `who` finds it.
-    fn found(disk: RamDisk, who: EntityId, ids: Vec<Id>, work: BranchId) -> Self {
-        let ran = Ran::default();
-        ran.ids.set(ids.clone()).unwrap();
-        let home = open::<P>(&disk, config(), &ran);
-        let maker = home.session(who).unwrap();
-        Self {
-            disk,
-            home,
-            maker,
-            ids,
-            work,
-            ran,
-        }
-    }
-}
-
-/// Two sides changed on either side of a merge, reviewed and then landed.
-fn merged(w: &World) -> (i64, Vec<usize>) {
-    w.set(MAIN, 1, 20);
-    w.set(w.work, 0, 10);
-    let shown = w.review();
-    w.merge();
-    shown
-}
+mod world;
+use world::{appraised, merged, previewed, World};

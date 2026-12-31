@@ -15,7 +15,7 @@ use crate::rows::{
 use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 /// A holder a plan can reuse. A sibling's named row also says which subject
 /// it came from, since only the whole pool can confirm its lineage.
@@ -69,7 +69,7 @@ pub(super) type Settled = BTreeMap<EntityId, Standing>;
 #[derive(Clone)]
 pub(super) struct Standing {
     at: RowKey,
-    key: InlineBytes,
+    key: RawBytes,
     pub(super) merge: KeptMerge,
 }
 

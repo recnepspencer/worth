@@ -7,8 +7,8 @@ use std::time::Duration;
 use worth_jobs::{
     pack_v1, Error, JobAuthority, JobDispatch, JobStatus, Parts, ReadPin, SignedJobLease, WorthJob,
 };
-use worth_query_decl::{Declares, Effect, InlineBytes};
-use worth_query_host::{Ability, BranchId, BranchProtection, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, BranchProtection, Declares, Effect, InlineBytes, Rights};
+use worth_query_host::{BranchId, Grant, GrantTarget, SnapshotRead, MAIN};
 
 fn lease(s: &Staging, branch: BranchId) -> Test<SignedJobLease> {
     lease_of::<Render>(s, branch)
@@ -33,7 +33,7 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
     let first = lease(&s, branch)?;
     let token = s.w.jobs.verify(&first)?;
     assert_eq!(token.origin(), branch);
-    assert_eq!(s.w.home.effects().effect(token.effect())?.origin(), branch);
+    assert_eq!(s.w.home.effect(token.effect())?.origin(), branch);
     let job = token.job();
     s.w.home.checkpoint()?;
     let s = s.reopen()?;
@@ -73,13 +73,14 @@ fn only_an_authorized_feature_dispatches_and_its_reissued_lease_writes_there() -
 }
 
 fn deny(s: &Staging, branch: BranchId) -> Test {
-    let g = s.w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"deny"),
-        s.w.people.robot,
-        Rights::of(&[Ability::Enter]),
-        GrantTarget::Branch(branch),
-    ))?;
+    s.w.home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"deny"),
+            s.w.people.robot,
+            Rights::of(&[Ability::Enter]),
+            GrantTarget::Branch(branch),
+        ))
+    })?;
     Ok(())
 }
 
@@ -106,13 +107,14 @@ fn a_requester_who_lost_the_origin_cannot_watch_or_cancel() -> Test {
         if deleted {
             ana.branches().delete("feature")?;
         } else {
-            let g = s.w.home.governance();
-            g.grant(&Grant::deny(
-                g.grant_id(b"deny-reader"),
-                ana.principal(),
-                Rights::of(&[Ability::Read]),
-                GrantTarget::Branch(branch),
-            ))?;
+            s.w.home.govern(|tx| {
+                tx.grant(&Grant::deny(
+                    worth_query_host::grant_named(b"deny-reader"),
+                    ana.principal(),
+                    Rights::of(&[Ability::Read]),
+                    GrantTarget::Branch(branch),
+                ))
+            })?;
         }
         assert!(matches!(
             s.w.jobs.watch(job, &ana, || {}),
@@ -170,7 +172,7 @@ fn undo_of_an_unrelated_edit_preserves_the_live_lease() -> Test {
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
     let unrelated = quoted(&ana, Quote::of(5))?;
-    ana.history().undo(&ana.branch_head()?)?;
+    ana.undo(&ana.branch_head()?)?;
     assert!(!ana.pin()?.exists(unrelated)?);
     s.complete::<Render>(&signed, 6)?;
     assert_eq!(s.pages_on(branch)?, [6]);
@@ -240,7 +242,6 @@ fn deleted_job(issued: bool) -> Test {
     let (mut worker, rx) = s.worker::<Export>()?;
     let id =
         s.w.home
-            .effects()
             .due_effects(1)?
             .first()
             .ok_or("missing dispatch")?
@@ -266,7 +267,7 @@ fn deleted_job(issued: bool) -> Test {
     s.w.pump(&mut worker, LEASE + Duration::from_secs(62))?;
     assert!(rx.try_recv().is_err());
     assert_eq!(
-        s.w.home.effects().effect(id)?.state(),
+        s.w.home.effect(id)?.state(),
         worth_query_host::EffectState::Cancelled
     );
     assert!(matches!(
@@ -297,7 +298,7 @@ fn undo_of_the_emitting_commit_refuses_the_pending_job() -> Test {
     assert_eq!(s.status(job)?, JobStatus::Pending);
     let ana = s.session(s.w.people.ana)?;
     ana.branches().switch(branch)?;
-    ana.history().undo(&ana.branch_head()?)?;
+    ana.undo(&ana.branch_head()?)?;
     assert_eq!(s.status(job)?, JobStatus::RefusedAuthority { attempt: 0 });
     let (mut worker, rx) = s.worker::<Render>()?;
     worker.drain_due()?;
@@ -382,7 +383,7 @@ where
         (None, Some(intake)) if intake != MAIN => intake,
         _ => return Err("unexpected result branch".into()),
     };
-    let storage = s.w.home.storage();
+    let storage = &s.w.home;
     storage.reclaim_within_budget(worth_query_host::ReclaimLimits::UNBOUNDED)?;
     assert_eq!(storage.scrub_step(8)?.chunks_checked, 2);
     let reader = s.session(s.w.people.reader)?;
@@ -405,6 +406,7 @@ fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> T
     let quote = quoted(&ana, Quote::of(1))?;
     let ask = || {
         Render::ask(
+            &s.w.jobs,
             &ana,
             quote,
             worth_jobs::JobOptions {
@@ -415,15 +417,15 @@ fn redo_restores_the_ask_but_a_fresh_dispatch_after_undo_has_new_identity() -> T
         )
     };
     let (first, job) = ask()?;
-    ana.history().undo(&ana.branch_head()?)?;
+    ana.undo(&ana.branch_head()?)?;
     assert!(ana.pin()?.standing(first)?.is_none());
-    ana.history().redo(&ana.branch_head()?)?;
+    ana.redo(&ana.branch_head()?)?;
     assert!(matches!(
         ana.pin()?.standing(first)?,
         Some(worth_query_host::Standing::Open)
     ));
     assert_eq!(s.status(job)?, JobStatus::Pending);
-    ana.history().undo(&ana.branch_head()?)?;
+    ana.undo(&ana.branch_head()?)?;
     let (next, replacement) = ask()?;
     assert_ne!(first, next);
     assert_ne!(job, replacement);
@@ -440,15 +442,17 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
         let s = Staging::new()?;
         let ana = s.session(s.w.people.ana)?;
         let quote = quoted(&ana, Quote::of(1))?;
-        let g = s.w.home.governance();
         s.grant_main(s.w.people.ana, "reviewers", &[Ability::ReadSensitive])?;
-        g.grant(&Grant::allow(
-            g.grant_id(b"print review"),
-            s.rev,
-            Rights::of(&[Ability::Approve]),
-            GrantTarget::Entity(quote.id()),
-        ))?;
+        s.w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"print review"),
+                s.rev,
+                Rights::of(&[Ability::Approve]),
+                GrantTarget::Entity(quote.id()),
+            ))
+        })?;
         let (rendering, _) = Render::ask(
+            &s.w.jobs,
             &ana,
             quote,
             worth_jobs::JobOptions {
@@ -466,7 +470,7 @@ fn approval_follows_a_job_answer_across_reopen_until_its_input_changes() -> Test
             s.session(s.rev)?
                 .branches()
                 .approve(plan.proposal())?
-                .outcome,
+                .outcome(),
             worth_query_host::ApprovalOutcome::Counted
         );
         drop((ana, worker));

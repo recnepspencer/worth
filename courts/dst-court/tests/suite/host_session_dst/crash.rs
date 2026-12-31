@@ -6,7 +6,8 @@
 //! sync fault makes one write indeterminate: after reopening, its commit
 //! landed whole or not at all, and an acknowledged one always landed.
 
-use worth_query_host::{Acted, DisclosureFingerprint, EntityId, Run, MAIN};
+use worth_query_decl::EntityId;
+use worth_query_host::{Acted, DisclosureFingerprint, Run, SnapshotRead, MAIN};
 use worth_store::{FaultEffect, FaultPlan, MediaOp};
 
 use super::ops::Answer;
@@ -44,7 +45,7 @@ fn durable(world: &World, (plan, twin): (&Plan, usize)) -> Durable {
             super::observe::digest(page.rows())
         })
         .collect();
-    let ledger = world.home.effects();
+    let ledger = &world.home;
     let effects = (plan.effects.iter())
         .map(|ids| format!("{:?}", ledger.effect(ids[twin]).map(|e| e.state())))
         .collect();

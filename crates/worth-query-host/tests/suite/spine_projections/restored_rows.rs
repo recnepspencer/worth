@@ -3,7 +3,7 @@
 //! is settled with every other key the merge moves, so a key another row
 //! gives up in the same merge never collides with it.
 
-use worth_query_host::{ConflictKind, Side};
+use worth_query_host::{ConflictKind, Side, SnapshotRead};
 
 use super::{edit, fork, insert, is_unique_refusal, keyed, on, slate, Slot};
 

@@ -23,7 +23,7 @@ fn rewind(seed: u64, trace: &mut Trace) {
     let elevated = Elevated::create(&mut rng);
     let admin = elevated.home.session(elevated.admin).expect("a session");
     admin.branches().switch(MAIN).expect("switches");
-    admin.history().bookmark("before").expect("bookmarks");
+    admin.bookmark("before").expect("bookmarks");
     let elevation = elevated.elevate();
     let audit = elevation
         .receipt
@@ -44,7 +44,6 @@ fn rewind(seed: u64, trace: &mut Trace) {
     }
     for _ in 0..later {
         admin
-            .history()
             .undo(&admin.branch_head().expect("observe history head"))
             .expect("an ordinary commit after the audit undoes");
     }
@@ -54,7 +53,6 @@ fn rewind(seed: u64, trace: &mut Trace) {
         "undoing the ordinary commits leaves the audit at the head"
     );
     let undone = admin
-        .history()
         .undo(&admin.branch_head().expect("observe history head"))
         .map(drop);
     let reverted = admin.branches().revert_commit(audit).map(drop);
@@ -70,7 +68,6 @@ fn rewind(seed: u64, trace: &mut Trace) {
         assert_eq!(head(&admin), audit, "a refused {rewind} moved the head");
     }
     admin
-        .history()
         .goto_bookmark("before")
         .expect("returns to the bookmark");
     assert_ne!(

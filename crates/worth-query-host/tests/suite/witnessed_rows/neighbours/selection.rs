@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn partitioned_join_restricts_both_ends_and_retains_upstream_gaps() {

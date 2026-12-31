@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, ActionPlan, ApprovalDiscard, CursorKey, Error, GateReadiness, Grant,
-    GrantTarget, HomeConfig, RamDisk, RefusalKind, Rights, Run, Timestamp, MAIN,
+    Acted, ActionPlan, ApprovalDiscard, CursorKey, Error, GateReadiness, Grant, GrantTarget,
+    HomeConfig, RamDisk, RefusalKind, Run, SnapshotRead, MAIN,
 };
 
 use super::super::fixture::{clock, grant, principal, HOME, SCOPE};
@@ -62,10 +63,9 @@ fn only_durable_branches_can_spend_a_dual_approved_plan() {
 fn a_branch_ability_never_substitutes_for_subject_read_access() {
     let r = Review::new(&RamDisk::new());
     r.approve_pair();
-    let governance = r.home.governance();
     let scope = GrantTarget::Scope(SCOPE);
-    governance
-        .revoke(scope, governance.grant_id(b"one"))
+    r.home
+        .govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"one")))
         .unwrap();
     assert_eq!(r.readiness().discarded[0].1, ApprovalDiscard::OutOfReach);
     assert_eq!(
@@ -75,7 +75,7 @@ fn a_branch_ability_never_substitutes_for_subject_read_access() {
     let denied = r.qa[0]
         .branches()
         .approve(r.plan.proposal())
-        .map(|vote| vote.outcome);
+        .map(|vote| vote.outcome());
     assert_eq!(denied.unwrap_err().kind(), RefusalKind::NotFound);
 }
 
@@ -112,15 +112,14 @@ fn a_grant_expiring_during_the_write_removes_the_approval_at_seal() {
     let home = super::configured(&RamDisk::new(), config);
     let r = Review::on(home);
     r.revoke();
-    let governance = r.home.governance();
     let grant = Grant::allow(
-        governance.grant_id(b"window"),
+        worth_query_host::grant_named(b"window"),
         r.qa[1].principal(),
         Rights::of(&[QA]),
         GrantTarget::Branch(MAIN),
     );
-    governance
-        .grant(&grant.expiring_at(Timestamp::from_unix_micros(5_000_000)))
+    r.home
+        .govern(|tx| tx.grant(&grant.expiring_at(Timestamp::from_unix_micros(5_000_000))))
         .unwrap();
     r.approve_pair();
     let result = r
@@ -182,7 +181,7 @@ fn withheld_and_absent_subjects_have_no_preview_or_readiness() {
         r.author
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap_err()
             .kind()
     };
@@ -223,7 +222,7 @@ fn approval_of_a_partially_visible_subject_matches_an_absent_subject() {
         let outcome = r.qa[0]
             .branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome);
+            .map(|vote| vote.outcome());
         assert!(
             matches!(outcome, Err(Error::NotFound(row)) if row == plan.subject()),
             "{outcome:?}"
@@ -267,19 +266,18 @@ fn disclosure_expiring_before_commit_preserves_the_approved_plan() {
         );
         qa.branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap();
     }
     let who = principal(&r.home, "executor", &[Ability::Read, Ability::Write]);
-    let governance = r.home.governance();
     let window = Grant::allow(
-        governance.grant_id(b"disclosure"),
+        worth_query_host::grant_named(b"disclosure"),
         who,
         Rights::of(&[Ability::ReadSensitive]),
         GrantTarget::Entity(id),
     );
-    governance
-        .grant(&window.expiring_at(Timestamp::from_unix_micros(5_000_000)))
+    r.home
+        .govern(|tx| tx.grant(&window.expiring_at(Timestamp::from_unix_micros(5_000_000))))
         .unwrap();
     let actor = r.home.session(who).unwrap();
     let outcome = actor.act_approved(Run::Fresh, &plan, None, |_, _| {

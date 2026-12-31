@@ -170,7 +170,7 @@ scalars!(Structural, false; BigInt);
 scalars!(Structural, true; bool, i8, i16, i32, i64, i128, u16, u32, u64, u128, Decimal, CanonicalF64, CivilDate, Timestamp);
 scalars!(__DerivedByte, true; u8);
 scalars!(Structural, true; NoRefusal);
-scalars!(Ordinary, false; String, std::sync::Arc<str>, worth_value::InlineBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
+scalars!(Ordinary, false; String, std::sync::Arc<str>, worth_value::RawBytes, worth_id::Stamp, BlobRef, SecretEnvelope);
 // Only direct fields perform the finite binary32 conversion. The raw
 // binary32 codec also represents infinities and canonical NaN.
 scalars!(__DerivedSlot, false; NameStanding, CanonicalF32);

@@ -1,11 +1,23 @@
 //! Attempt-local progress and cancellation transitions.
-use super::{entity, JobRun, CANCELLED, CANCELLING, COMPLETED, PENDING, REFUSED, RUNNING};
+use super::{
+    entity, JobRun, RunState, CANCELLED, CANCELLING, COMPLETED, PENDING, REFUSED, RUNNING,
+};
 use crate::{Error, JobProgress};
 use std::time::Duration;
-use worth_query_host::{PrincipalId, Timestamp};
+use worth_query_decl::{EntityId, Timestamp};
 
-impl JobRun {
-    pub(crate) fn validate_state(&self) -> Result<(), Error> {
+pub(crate) trait RunControl: Sized {
+    fn validate_state(&self) -> Result<(), Error>;
+    fn requester(&self) -> Result<EntityId, Error>;
+    fn cancelling(&self) -> bool;
+    fn cancel(&mut self, now: Timestamp) -> Result<(), Error>;
+    fn acknowledge(&mut self) -> Result<(), Error>;
+    fn renew(&mut self, now: Timestamp, progress: Option<JobProgress>) -> Result<Timestamp, Error>;
+    fn releases_uploads(&self, before: &Self) -> bool;
+}
+
+impl RunControl for JobRun {
+    fn validate_state(&self) -> Result<(), Error> {
         if let Some(branch) = self.intake() {
             self.disposition(branch)?;
         }
@@ -15,15 +27,15 @@ impl JobRun {
         }
     }
 
-    pub(crate) fn requester(&self) -> Result<PrincipalId, Error> {
+    fn requester(&self) -> Result<EntityId, Error> {
         entity(self.requester.as_bytes())
     }
 
-    pub(crate) fn cancelling(&self) -> bool {
+    fn cancelling(&self) -> bool {
         self.state == CANCELLING
     }
 
-    pub(crate) fn cancel(&mut self, now: Timestamp) -> Result<(), Error> {
+    fn cancel(&mut self, now: Timestamp) -> Result<(), Error> {
         self.state = match self.state {
             PENDING | CANCELLED => CANCELLED,
             RUNNING | CANCELLING if now >= self.expires_at || self.fenced >= self.attempt => {
@@ -36,7 +48,7 @@ impl JobRun {
         Ok(())
     }
 
-    pub(crate) fn acknowledge(&mut self) -> Result<(), Error> {
+    fn acknowledge(&mut self) -> Result<(), Error> {
         if !self.cancelling() {
             return Err(Error::StaleAttempt);
         }
@@ -44,11 +56,7 @@ impl JobRun {
         Ok(())
     }
 
-    pub(crate) fn renew(
-        &mut self,
-        now: Timestamp,
-        progress: Option<JobProgress>,
-    ) -> Result<Timestamp, Error> {
+    fn renew(&mut self, now: Timestamp, progress: Option<JobProgress>) -> Result<Timestamp, Error> {
         if let Some(progress) = progress {
             if !(self.progress..=10_000).contains(&progress.basis_points) {
                 return Err(Error::InvalidProgress);
@@ -62,7 +70,7 @@ impl JobRun {
         Ok(self.expires_at)
     }
 
-    pub(crate) fn releases_uploads(&self, before: &Self) -> bool {
+    fn releases_uploads(&self, before: &Self) -> bool {
         self.state != RUNNING || self.attempt != before.attempt || self.fenced >= self.attempt
     }
 }

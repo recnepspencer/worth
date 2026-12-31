@@ -5,12 +5,12 @@ use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use worth_http::WorthHttpRouter;
 use worth_jobs::{Error, JobHost, JobInput, LeasedJob, WorthJob};
 use worth_query_decl::{encode_column, WorthBinaryValue};
-use worth_query_host::{HomeWorker, InlineBytes};
+use worth_query_host::{HomeWorker, RawBytes};
 
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "fund.assignment")]
 pub struct Assignment {
-    pub lease: InlineBytes,
+    pub lease: RawBytes,
     pub question: Mandate,
     pub input: JobInput,
 }
@@ -23,7 +23,7 @@ fn deliver<J: WorthJob<Answer = VarRun>>(
         return Err(Error::InvalidConfig);
     };
     let assignment = Assignment {
-        lease: InlineBytes::try_new(job.lease.as_bytes().to_vec())?,
+        lease: RawBytes::try_new(job.lease.as_bytes().to_vec())?,
         question: job.question,
         input: *input,
     };

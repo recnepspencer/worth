@@ -225,9 +225,13 @@ fn a_reply_needs_its_own_offer_and_current_authority() {
         Some(JobStanding::Answered(&5))
     );
     assert_eq!(d.accept(retry).unwrap(), Accepted::Shown);
-    let g = home.governance();
-    g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"reader"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"reader"),
+        )
+    })
+    .unwrap();
     assert_eq!(q.standing(d.shown().unwrap()).unwrap(), None);
     assert!(d.withdrawn().unwrap());
     q.withdraw();

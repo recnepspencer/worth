@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use super::*;
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 const FIT: TableId = TableId::new(23);
 const FITTED: SchemaAspectId = SchemaAspectId::new(118);
@@ -29,8 +29,8 @@ fn fits(runs: &Runs) -> Schema {
     let settle = DerivedDecl::tracked(FITTED, move |reads, item| {
         if reads.follow(item, SOURCE, 0)?.is_some() {
             roots.lock().unwrap().push(None);
-            let payload = InlineBytes::try_new(PAYLOAD.to_le_bytes()).unwrap();
-            reads.spawn_child(InlineBytes::try_new(KEY).unwrap(), payload)?;
+            let payload = RawBytes::try_new(PAYLOAD.to_le_bytes()).unwrap();
+            reads.spawn_child(RawBytes::try_new(KEY).unwrap(), payload)?;
         }
         Ok(DerivedOutput::Absent)
     })
@@ -44,7 +44,7 @@ fn fits(runs: &Runs) -> Schema {
             load = int_of(reads.get(fallback, VALUE)?.as_deref());
         }
         load += i64::from_le_bytes(payload.try_into().unwrap());
-        let key = InlineBytes::try_new(key).unwrap();
+        let key = RawBytes::try_new(key).unwrap();
         let witnesses = BTreeSet::from([source]);
         reads.emit_witnessed(FIT, key, vec![(LOAD, int(load))], witnesses)?;
         Ok(DerivedOutput::Absent)

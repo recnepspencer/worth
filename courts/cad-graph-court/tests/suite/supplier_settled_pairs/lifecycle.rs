@@ -4,6 +4,7 @@
 //!    pre-existing witnessed rows on subsequent anchor moves.
 
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn moving_anchor_across_clusters_preserves_surviving_pair_child_tracking() {
@@ -130,7 +131,7 @@ fn undoing_child_insertion_retains_history_and_retires_prior_witnessed_rows() {
     assert_eq!(partners_of_anchor(&admin), both);
 
     // Undo Commit 2: only FitCheck(A, C) remains, and derived head stays intact.
-    admin.history().undo(&admin.branch_head().unwrap()).unwrap();
+    admin.undo(&admin.branch_head().unwrap()).unwrap();
     assert_eq!(partners_of_anchor(&admin), vec![partner_c.id()]);
 
     // Commit 3: move A away from C -> FitCheck(A, C) must be retired completely.

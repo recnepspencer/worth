@@ -1,6 +1,7 @@
 //! Producers on separate floors occupy the same coordinates without
 //! ordering each other. A wide perimeter coalesces without its interior.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity="layout.tile",disclosed_with=Track, via=track, local_key=Ordinal)]
@@ -213,11 +214,17 @@ fn a_wide_perimeter_coalesces_and_never_wakes_for_its_interior() -> Result<(), E
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(centre, Booking::END, 9))?
         .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1]);
-    assert_eq!(executions()?.since(before).unwrap().executions, 0);
+    assert_eq!(
+        executions()?.since(before).unwrap().settlement.executions,
+        0
+    );
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(rim, Booking::END, 9))?
         .executed()?;
     assert_eq!(*calls.lock().unwrap(), [1, 2, 3]);
-    assert_eq!(executions()?.since(before).unwrap().executions, 1);
+    assert_eq!(
+        executions()?.since(before).unwrap().settlement.executions,
+        1
+    );
     assert_eq!(s.pin()?.produced::<Place>(perimeter)?, Some(10));
     Ok(())
 }

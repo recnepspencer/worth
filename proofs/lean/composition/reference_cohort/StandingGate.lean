@@ -5,7 +5,7 @@ Assumptions & Code-Path Map
   outside this model. The gate sees the full destination, including unchanged
   rows. Filtering preserves the order supplied by the index.
 * compiled follows crates/worth-query-decl/src/program/policy.rs.
-* posted follows crates/worth-query-host/src/schema/naming.rs::lower_standings.
+* posted follows crates/worth-query-settle/src/schema/naming.rs::lower_standings.
 * judged follows crates/worth-relational/src/indexes/tracked.rs::IndexSet::broken
   and crates/worth-relational/src/constraints/gates.rs.
 * standingGateVector is exercised by crates/worth-query-host/tests/suite/publication_gates/references.rs.

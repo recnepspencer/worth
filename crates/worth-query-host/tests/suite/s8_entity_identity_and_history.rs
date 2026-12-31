@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityRef, Hop,
-    PathRule, PurposeId, RebacPolicy, Rights, WorthAction, WorthProgram, WorthQuery, WorthRelation,
-    WorthSchema,
+    worth_program, Ability, Action, BoundedString, BranchAuthorization, Declares, EntityId,
+    EntityRef, Hop, PathRule, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
+    WorthProgram, WorthQuery, WorthRelation, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CommitId, CursorKey, EntityId, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CommitId, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
+    RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 const HOME: HomeId = HomeId::from_bytes([0x99; 16]);
@@ -91,9 +91,14 @@ fn node(label: &str) -> Node {
 }
 
 fn setup_roles<P: WorthProgram>(home: &Home<P>, grant_shared_scope: bool) -> (EntityId, EntityId) {
-    let gov = home.governance();
-    let admin = gov.register_principal(b"admin").unwrap();
-    let supplier = gov.register_principal(b"supplier").unwrap();
+    let admin = home
+        .govern(|tx| tx.set_principal(b"admin", true))
+        .unwrap()
+        .0;
+    let supplier = home
+        .govern(|tx| tx.set_principal(b"supplier", true))
+        .unwrap()
+        .0;
     let all = Rights::of(&[
         Ability::Read,
         Ability::ReadSensitive,
@@ -107,28 +112,34 @@ fn setup_roles<P: WorthProgram>(home: &Home<P>, grant_shared_scope: bool) -> (En
         ("admin-shared", GrantTarget::Scope(shared_scope())),
         ("admin-priv", GrantTarget::Scope(private_scope())),
     ] {
-        gov.grant(&Grant::allow(
-            gov.grant_id(tag.as_bytes()),
-            admin,
-            all,
-            target,
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(tag.as_bytes()),
+                admin,
+                all,
+                target,
+            ))
+        })
         .unwrap();
     }
-    gov.grant(&Grant::allow(
-        gov.grant_id(b"sup-main"),
-        supplier,
-        Rights::of(&[Ability::Enter]),
-        GrantTarget::Branch(MAIN),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"sup-main"),
+            supplier,
+            Rights::of(&[Ability::Enter]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
     if grant_shared_scope {
-        gov.grant(&Grant::allow(
-            gov.grant_id(b"sup-shared"),
-            supplier,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(shared_scope()),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"sup-shared"),
+                supplier,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(shared_scope()),
+            ))
+        })
         .unwrap();
     }
     (admin, supplier)
@@ -166,13 +177,14 @@ fn same_scope_hidden_owner_between_visible_children_leaks_no_slot_correlation() 
         let (owner, _) = act(&admin_s, shared_scope(), |d| {
             d.insert(node("owner-visible"))
         });
-        let gov = home.governance();
-        gov.grant(&Grant::allow(
-            gov.grant_id(b"sup-owner"),
-            supplier,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Entity(owner.id()),
-        ))
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"sup-owner"),
+                supplier,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Entity(owner.id()),
+            ))
+        })
         .unwrap();
 
         // Single transaction in SHARED_SCOPE: create visible child-1, optionally create an

@@ -1,6 +1,6 @@
 //! Required indexes must narrow the candidate set for every call.
 use worth_query_decl::{
-    BoundedString, CompareOp, Error, IndexDecl, IndexKind, ParamDecl, ProgramDecl, ProgramParts,
+    BoundedString, Comparison, Error, IndexDecl, IndexKind, ParamDecl, ProgramDecl, ProgramParts,
     QueryDecl, QueryParam, QuerySource, SpatialBox, WorthEntity, WorthQuery, WorthSchema,
 };
 
@@ -26,14 +26,14 @@ const REQUIRED: QueryDecl = QueryDecl::new("plan.selected", "plan.row")
     .public()
     .require_index();
 const SEQUENCE: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, CompareOp::Eq)]);
+    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, Comparison::Eq)]);
 const EARLIER: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, CompareOp::Lt)]);
-const COST: QueryDecl = REQUIRED.params(&[ParamDecl::new("cost", Row::COST, CompareOp::Eq)]);
+    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, Comparison::Lt)]);
+const COST: QueryDecl = REQUIRED.params(&[ParamDecl::new("cost", Row::COST, Comparison::Eq)]);
 const OPTIONAL: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("priority", Row::PRIORITY, CompareOp::Eq)]);
+    REQUIRED.params(&[ParamDecl::new("priority", Row::PRIORITY, Comparison::Eq)]);
 const UNEQUAL: QueryDecl =
-    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, CompareOp::Ne)]);
+    REQUIRED.params(&[ParamDecl::new("sequence", Row::SEQUENCE, Comparison::Ne)]);
 
 const fn ordered(fields: &'static [u16]) -> IndexDecl {
     IndexDecl::new("plan.ordered", "plan.row", IndexKind::Ordered { fields })
@@ -43,10 +43,12 @@ fn assemble(
     queries: &'static [QueryDecl],
     indexes: &'static [IndexDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts::new()
-        .entities(&[Row::ENTITY])
-        .queries(queries)
-        .indexes(indexes);
+    let parts = ProgramParts {
+        entities: &[Row::ENTITY],
+        queries,
+        indexes,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("plan.core", 1, &parts)
 }
 
@@ -100,24 +102,26 @@ struct Line {
 const LINE: QueryDecl = QueryDecl::new("plan.lookup", "plan.line")
     .public()
     .require_index();
-const BY_NUMBER: QueryDecl = LINE.params(&[ParamDecl::new("number", Line::NUMBER, CompareOp::Eq)]);
+const BY_NUMBER: QueryDecl = LINE.params(&[ParamDecl::new("number", Line::NUMBER, Comparison::Eq)]);
 const BY_SKU: QueryDecl = QueryDecl::new("plan.prefix", "plan.line")
     .public()
     .require_index()
-    .params(&[ParamDecl::new("sku", Line::SKU, CompareOp::StartsWith)]);
+    .params(&[ParamDecl::new("sku", Line::SKU, Comparison::StartsWith)]);
 const BY_PAIR: QueryDecl = LINE.params(&[
-    ParamDecl::new("sku", Line::SKU, CompareOp::Eq),
-    ParamDecl::new("revision", Line::REVISION, CompareOp::Eq),
+    ParamDecl::new("sku", Line::SKU, Comparison::Eq),
+    ParamDecl::new("revision", Line::REVISION, Comparison::Eq),
 ]);
 
 fn lines(
     queries: &'static [QueryDecl],
     indexes: &'static [IndexDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts::new()
-        .entities(&[Line::ENTITY])
-        .queries(queries)
-        .indexes(indexes);
+    let parts = ProgramParts {
+        entities: &[Line::ENTITY],
+        queries,
+        indexes,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("plan.core", 1, &parts)
 }
 
@@ -138,11 +142,11 @@ fn open_unique_keys_share_one_ordered_probe_per_required_leading_field() {
 #[test]
 fn a_unique_key_needs_an_open_tuple_and_a_required_leading_bound() {
     const CASES: &[&[QueryDecl]] = &[
-        &[LINE.params(&[ParamDecl::new("cost", Line::COST, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("team", Line::TEAM, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("revision", Line::REVISION, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("priority", Line::PRIORITY, CompareOp::Eq)])],
-        &[LINE.params(&[ParamDecl::new("number", Line::NUMBER, CompareOp::Ne)])],
+        &[LINE.params(&[ParamDecl::new("cost", Line::COST, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("team", Line::TEAM, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("revision", Line::REVISION, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("priority", Line::PRIORITY, Comparison::Eq)])],
+        &[LINE.params(&[ParamDecl::new("number", Line::NUMBER, Comparison::Ne)])],
     ];
     for queries in CASES {
         assert_eq!(
@@ -220,10 +224,12 @@ fn zones(
     queries: &'static [QueryDecl],
     indexes: &'static [IndexDecl],
 ) -> Result<ProgramDecl, Error> {
-    let parts = ProgramParts::new()
-        .entities(&[Zone::ENTITY])
-        .queries(queries)
-        .indexes(indexes);
+    let parts = ProgramParts {
+        entities: &[Zone::ENTITY],
+        queries,
+        indexes,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("plan.core", 1, &parts)
 }
 
@@ -297,9 +303,9 @@ fn equally_flexible_queries_choose_probes_by_ordered_candidate_lists() {
     const LAST: QueryDecl = QueryDecl::new("plan.last", "plan.item")
         .public()
         .require_index();
-    const NUMBER: ParamDecl = ParamDecl::new("number", Item::NUMBER, CompareOp::Eq);
-    const SKU: ParamDecl = ParamDecl::new("sku", Item::SKU, CompareOp::Eq);
-    const CODE: ParamDecl = ParamDecl::new("code", Item::CODE, CompareOp::Eq);
+    const NUMBER: ParamDecl = ParamDecl::new("number", Item::NUMBER, Comparison::Eq);
+    const SKU: ParamDecl = ParamDecl::new("sku", Item::SKU, Comparison::Eq);
+    const CODE: ParamDecl = ParamDecl::new("code", Item::CODE, Comparison::Eq);
     const CASES: &[&[QueryDecl]] = &[
         &[FIRST.params(&[SKU, CODE]), LAST.params(&[NUMBER, SKU])],
         &[FIRST.params(&[NUMBER, SKU]), LAST.params(&[SKU, CODE])],
@@ -308,9 +314,11 @@ fn equally_flexible_queries_choose_probes_by_ordered_candidate_lists() {
     // [number, sku] chooses number first. Visiting [sku, code] first
     // would instead make both queries share sku.
     for queries in CASES {
-        let parts = ProgramParts::new()
-            .entities(&[Item::ENTITY])
-            .queries(queries);
+        let parts = ProgramParts {
+            entities: &[Item::ENTITY],
+            queries,
+            ..ProgramParts::EMPTY
+        };
         let program = ProgramDecl::assemble("plan.core", 1, &parts).unwrap();
         let probes: Vec<_> = program.indexes().iter().map(IndexDecl::kind).collect();
         assert_eq!(

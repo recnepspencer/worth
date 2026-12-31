@@ -11,13 +11,12 @@ mod settled_summaries;
 use crate::suite::fixture::Ordinal;
 use worth_query_decl::{
     worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Follow,
-    FollowPath, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeRows, SpatialBox,
-    Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthManagedIndex,
-    WorthMultikeyIndex, WorthProducer, WorthSchema,
+    FollowPath, IndexProbe, Landing, ProducerRefusal, RebacPolicy, RefMove, Scope, ScopeKey,
+    ScopeRows, SpatialBox, Value, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
+    WorthGate, WorthManagedIndex, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, GrantTarget, Home, IndexProbe, RamDisk, RamMedia, Run, ScopeKey, Session, Value,
-    MAIN,
+    Acted, Error, GrantTarget, Home, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, grant, EDITED_ELSEWHERE, OWNER, SCOPE};
@@ -270,9 +269,9 @@ fn open(disk: &RamDisk) -> Home<Fleet> {
 /// A session holding `abilities` on main and on each of `scopes`.
 fn member(home: &Home<Fleet>, name: &str, scopes: &[ScopeKey]) -> Session<Fleet> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), OWNER, GrantTarget::Branch(MAIN));
     for (at, scope) in scopes.iter().enumerate() {
         let label = format!("{name}/{at}");

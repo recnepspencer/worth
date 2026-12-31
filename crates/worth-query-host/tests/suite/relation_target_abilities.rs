@@ -7,9 +7,10 @@
 //! A home refuses to open on a policy inheriting grants through such a
 //! relation, which would hand the target's audience rights on the source.
 
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRelation};
+use worth_query_decl::{worth_program, Ability, BranchAuthorization, RebacPolicy, WorthRelation};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, MAIN,
+    Acted, CursorKey, Error, GrantTarget, Home, HomeConfig, RamDisk, RamMedia, Run, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::shop::{
@@ -242,15 +243,9 @@ fn target_ability_survives_adoption_rewind_and_replay() {
     let linked = || planner.pin().unwrap().edge::<Uses>(order, part).unwrap();
     assert!(linked());
     let added = planner.pin().unwrap().commit();
-    planner
-        .history()
-        .undo(&planner.branch_head().unwrap())
-        .unwrap();
+    planner.undo(&planner.branch_head().unwrap()).unwrap();
     assert!(!linked());
-    planner
-        .history()
-        .redo(&planner.branch_head().unwrap())
-        .unwrap();
+    planner.redo(&planner.branch_head().unwrap()).unwrap();
     assert!(linked());
     planner.branches().revert_commit(added).unwrap();
     assert!(!linked());
@@ -306,9 +301,7 @@ fn target_ability_alone_cannot_adopt_a_link_after_read_is_revoked() {
         .and_then(Acted::executed)
         .unwrap();
     let head = planner.pin().unwrap().commit();
-    let governance = home.governance();
-    governance
-        .revoke(scope, governance.grant_id(b"temporary read"))
+    home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"temporary read")))
         .unwrap();
     let refused = gesture.adopt();
     assert!(matches!(refused, Err(Error::Authz(_))), "{refused:?}");
@@ -341,9 +334,8 @@ fn adopting_an_unlink_the_parent_also_made_still_needs_the_target_ability() {
             .and_then(Acted::executed)
             .unwrap();
         if revoked {
-            let governance = home.governance();
-            let id = governance.grant_id(b"temporary link");
-            governance.revoke(scope, id).unwrap();
+            let id = worth_query_host::grant_named(b"temporary link");
+            home.govern(|tx| tx.revoke(scope, id)).unwrap();
         }
         let head = planner.pin().unwrap().commit();
         let adopted = gesture.adopt();

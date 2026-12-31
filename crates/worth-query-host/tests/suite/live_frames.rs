@@ -6,9 +6,9 @@
 //! delivers an empty delta beside its new value. Every live handle is
 //! `Send`, so a consumer may poll it from another thread.
 
-use worth_query_decl::{Disclosed, EntityRef};
+use worth_query_decl::{Disclosed, EntityId, EntityRef};
 use worth_query_host::{
-    Acted, Changes, EntityId, Error, Folded, Frame, Live, Pace, RowDelta, Run, Session,
+    Acted, Changes, Error, Folded, Frame, Live, Pace, RowDelta, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{

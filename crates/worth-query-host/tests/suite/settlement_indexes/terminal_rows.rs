@@ -1,6 +1,7 @@
 //! Each marker owns just the covered gap up to the next marker.
 use super::sibling_stages::{NewSegment, Segment, Segments, Times};
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthManagedIndex)]
 #[worth(index="calendar.times",on=Marker,ordered(time))]
@@ -176,9 +177,9 @@ fn partition(workers: usize) -> Vec<u8> {
     let remaining = [[10, 20], [100, 110]];
     check(&s, &remaining);
     assert_eq!(take(&calls), [10, 20]);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     check(&s, &all);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     check(&s, &remaining);
     pages
 }

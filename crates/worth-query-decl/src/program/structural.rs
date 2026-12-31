@@ -148,15 +148,16 @@ pub(super) fn check(
         if !p.structural_output {
             graph.refused.insert(p.name(), "producer output");
         }
-        for name in p
-            .read_set()
+        let inputs = p.inputs();
+        for name in inputs
+            .rows
             .iter()
             .copied()
             .chain(p.emitted())
-            .chain(p.upstream().iter().chain(&p.earlier_outputs()).copied())
+            .chain(inputs.upstream.iter().chain(&inputs.earlier).copied())
             .chain(p.footprint_source())
-            .chain(p.linked_inputs().iter().map(|i| i.end()))
-            .chain(p.reduction_inputs().iter().map(|d| d.row.name()))
+            .chain(inputs.linked.iter().map(|i| i.end()))
+            .chain(inputs.reductions.iter().map(|d| d.row.name()))
         {
             graph.join(p.name(), name);
         }
@@ -278,11 +279,12 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
             "a labels reader cannot declare targets",
         ));
     }
+    let inputs = p.inputs();
     for &id in p.label_fields() {
         if !is_label(catalog, id)
-            || !(p.read_set().contains(&id.row())
+            || !(inputs.rows.contains(&id.row())
                 || p.emitted().any(|n| n == id.row())
-                || p.linked_inputs().iter().any(|i| i.field() == id))
+                || inputs.linked.iter().any(|i| i.field() == id))
         {
             return Err(Error::invalid(
                 p.name(),
@@ -312,19 +314,19 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
         }
         Ok(())
     };
-    for linked in p.linked_inputs() {
+    for linked in inputs.linked {
         check(linked.field())?;
     }
     if p.is_required() {
         use crate::Read;
-        for input in p.manifest() {
+        for input in inputs.manifest {
             if let Read::Field(id) | Read::Earlier(id) | Read::Departing(id) | Read::Evaluates(id) =
                 input
             {
                 check(id)?;
             }
         }
-        for name in p.upstream().into_iter().chain(p.earlier_outputs()) {
+        for name in inputs.upstream.into_iter().chain(inputs.earlier) {
             if let Some(source) = catalog.parts.producers.iter().find(|q| q.name() == name) {
                 for &id in source.label_fields() {
                     check(id)?;
@@ -337,7 +339,7 @@ fn labels(catalog: &Catalog<'_>, p: &ProducerDecl) -> Result<(), Error> {
             check(id)?;
         }
     } else if !p.is_required() {
-        for row in p.read_set() {
+        for row in inputs.rows {
             for (i, field) in fields(catalog, row).iter().enumerate() {
                 if field.contains_label() {
                     let index = u16::try_from(i)

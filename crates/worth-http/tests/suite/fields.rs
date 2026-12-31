@@ -2,14 +2,14 @@ use super::bank::{caller, Test};
 use std::sync::Arc;
 use worth_http::*;
 use worth_query_decl::{
-    worth_program, BlobField, BoundedString, BranchAuthorization, EntityRef, RebacPolicy,
-    SecretField, WorthAction, WorthQuery, WorthSchema,
+    worth_program, Ability, AuthChallengePolicy, BlobField, BoundedString, BranchAuthorization,
+    EntityId, EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, Timestamp, WorthAction,
+    WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AuthChallengePolicy, AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
-    LocalKmsProvider, ManualClock, PrincipalId, RamDisk, RamMedia, ReclaimLimits, Rights, Run,
-    ScopeKey, Timestamp, MAIN,
+    AuthenticatedEvent, BranchId, CursorKey, FreshAuthIssuer, FreshAuthRequest, FreshAuthenticator,
+    Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope, LocalKmsProvider, ManualClock, RamDisk,
+    RamMedia, ReclaimLimits, Run, MAIN,
 };
 
 mod downloads;
@@ -107,8 +107,8 @@ impl FreshAuthenticator for Auth {
 struct World {
     server: WorthHttpServer<Files>,
     home: Home<Files>,
-    owner: PrincipalId,
-    viewer: PrincipalId,
+    owner: EntityId,
+    viewer: EntityId,
     vault: EntityRef<Vault>,
     keys: Arc<LocalKmsProvider>,
 }
@@ -136,7 +136,10 @@ fn database_at(
         CursorKey::new([7; 32]),
     )
     .birth_key(crate::suite::paired_key()?)
-    .recent_steps(1)
+    .delivery(worth_query_host::DeliveryPolicy {
+        recent_steps: 1,
+        ..Default::default()
+    })
     .fresh_auth(if once { policy.single_use() } else { policy });
     let (home, _) = Home::<Files>::open(media, config)?;
     Ok((home, issuer))
@@ -148,9 +151,8 @@ fn open(disk: &RamDisk, home: u8, once: bool) -> Test<World> {
 
 fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
     let (home, issuer) = database(media, home, once)?;
-    let g = home.governance();
-    let owner = g.register_principal(b"owner")?;
-    let viewer = g.register_principal(b"viewer")?;
+    let owner = home.govern(|tx| tx.set_principal(b"owner", true))?.0;
+    let viewer = home.govern(|tx| tx.set_principal(b"viewer", true))?.0;
     for (who, name) in [(owner, "owner"), (viewer, "viewer")] {
         let mut rights = vec![Ability::Enter, Ability::Read];
         if who == owner {
@@ -167,12 +169,14 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
             ("branch", GrantTarget::Branch(MAIN)),
             ("scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         ] {
-            g.grant(&Grant::allow(
-                g.grant_id(format!("{name}.{label}").as_bytes()),
-                who,
-                Rights::of(&rights),
-                target,
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(format!("{name}.{label}").as_bytes()),
+                    who,
+                    Rights::of(&rights),
+                    target,
+                ))
+            })?;
         }
     }
     let session = home.session(owner)?;
@@ -192,8 +196,8 @@ fn open_on(media: RamMedia, home: u8, once: bool) -> Test<World> {
 
 fn make(
     home: Home<Files>,
-    owner: PrincipalId,
-    viewer: PrincipalId,
+    owner: EntityId,
+    viewer: EntityId,
     vault: EntityRef<Vault>,
     issuer: FreshAuthIssuer<Auth>,
     branch: BranchId,

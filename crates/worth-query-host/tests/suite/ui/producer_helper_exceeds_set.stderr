@@ -9,7 +9,7 @@ error[E0308]: mismatched types
   = note: expected struct `FieldRef<Task, i64, 1>`
              found struct `FieldRef<Task, i64, 2>`
 note: method defined here
- --> src/produce/dispatch/fields.rs
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch/fields.rs
   |
   |     pub fn field<E: JoinEnd, T: FieldType, const I: u16>(
   |            ^^^^^
@@ -36,7 +36,7 @@ help: `declared::Cost` implements trait `worth_query_decl::ReadAt<Slot>`
    = note: required for `declared::Cost` to implement `worth_query_decl::program::capabilities::HasRead<worth_query_decl::ReadSlot<_, 15>>`
    = note: required for `declared::Cost` to implement `worth_query_decl::Includes<_>`
 note: required by a bound in `ProducerReads::<'_, C>::scoped`
-  --> src/produce/dispatch.rs
+  --> $WORKSPACE/crates/worth-query-settle/src/produce/dispatch.rs
    |
    |     pub fn scoped<S: WorthReadSet>(&mut self) -> ProducerReads<'_, S>
    |            ------ required by a bound in this associated function

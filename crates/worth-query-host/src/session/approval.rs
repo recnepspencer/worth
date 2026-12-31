@@ -36,7 +36,7 @@ impl<A: WorthAction<Basis = worth_query_decl::Latest> + WorthRow> ActionPlan<A> 
         Ok(A::from_slots(&self.slots)?)
     }
     /// Earliest deadline of the case and all embedded references.
-    pub fn deadline(&self) -> Option<crate::Timestamp> {
+    pub fn deadline(&self) -> Option<worth_query_decl::Timestamp> {
         self.proposal.case_deadline()
     }
     pub fn digest(&self) -> ApprovalDigest {
@@ -266,10 +266,15 @@ pub struct Approval {
     pub(super) subject: ApprovalSubject,
     pub(super) digest: ApprovalDigest,
     pub(super) approver: EntityId,
-    pub outcome: ApprovalOutcome,
+    outcome: ApprovalOutcome,
 }
 
 impl Approval {
+    /// The result recorded when the principal voted.
+    pub fn outcome(&self) -> ApprovalOutcome {
+        self.outcome
+    }
+
     pub fn digest(&self) -> ApprovalDigest {
         self.digest
     }

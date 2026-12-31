@@ -1,6 +1,7 @@
 //! Replaying edits selects only their writes. A retired birth visible
 //! elsewhere in the source snapshot cannot supply an incoming row.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn a_revert_does_not_import_an_untouched_birth_from_its_parent() {

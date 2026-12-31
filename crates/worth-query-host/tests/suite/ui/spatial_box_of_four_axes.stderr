@@ -29,10 +29,17 @@ note: erroneous constant encountered
   |                                                ^^^^^^^^^^
 
 note: erroneous constant encountered
- --> $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+ --> $WORKSPACE/crates/worth-query-decl/src/field/atomic.rs
   |
-  |     const IDENTITY: TypeFingerprint = Self::FINGERPRINT;
-  |                                       ^^^^^^^^^^^^^^^^^
+  |         const IDENTITY: worth_value::TypeFingerprint = Self::FINGERPRINT;
+  |                                                        ^^^^^^^^^^^^^^^^^
+  |
+ ::: $WORKSPACE/crates/worth-query-decl/src/field/spatial.rs
+  |
+  |     crate::field::atomic_codec!();
+  |     ----------------------------- in this macro invocation
+  |
+  = note: this note originates in the macro `crate::field::atomic_codec` (in Nightly builds, run with -Z macro-backtrace for more info)
 
 note: erroneous constant encountered
  --> $WORKSPACE/crates/worth-query-decl/src/row/field_ref.rs

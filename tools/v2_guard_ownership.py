@@ -111,7 +111,7 @@ def each_entry(u):
     )
     if consumer:
         watched -= {"act_reviewed", "RunKey"}
-    if u.crate in {"worth-query-host", "worth-net"}:
+    if u.crate in {"worth-query-host", "worth-query-settle", "worth-net"}:
         watched |= {"take_request"}
     if u.crate in {"worth-relational", "worth-home"}:
         watched |= {"InFlight", "Interest", "WatchState"}
@@ -233,13 +233,27 @@ def relocate_page_interests(counts):
 
 
 def relocate_host_handles(counts):
+    # Normalize the old paths and method owners one for one. A dependency
+    # left on a retired handle or duplicated on Home still fails the check.
+    moved = Counter()
+    for (file, owner, name), count in counts.items():
+        if file.startswith("crates/worth-query-host/src/"):
+            file = file.replace("/read/memo/", "/memo/answers/")
+            owner = (owner.replace("read::memo::", "memo::answers::")
+                     .replace("home::storage::HomeStorage::", "home::storage::Home::")
+                     .replace("effects::HomeEffectLedger::next_due", "effects::Home::next_effect_due")
+                     .replace("effects::HomeEffectLedger::report", "effects::Home::report_effect")
+                     .replace("effects::HomeEffectLedger::", "effects::Home::"))
+        moved[file, owner, name] += count
+    counts = moved
+
     # Move only the original references from typed handles to their inner
     # owners. A second copy on either side still fails the ownership check.
     for path, before, after, names in [
         ("live/changes.rs", "live::changes::Session::changes",
          "live::changes::SessionCore::changes", "LiveCursor"),
-        ("read/memo/mod.rs", "read::memo::PinnedSnapshot::produce_memo",
-         "read::memo::PinnedCore::resolve", "FlightKey acquire"),
+        ("memo/answers/mod.rs", "memo::answers::PinnedSnapshot::produce_memo",
+         "memo::answers::PinnedCore::resolve", "FlightKey acquire"),
         ("schedule.rs", "schedule::Home::tick_schedules",
          "schedule::ScheduleRegistry::tick", "fire_due"),
         ("session/mod.rs", "session::Session",
@@ -255,11 +269,11 @@ def relocate_host_handles(counts):
                 counts[file, after, name] += 1
     # The same election moved from the pin into the installed-question
     # engine. Transfer at most the original import and acquisition.
-    memo = "crates/worth-query-host/src/read/memo/"
+    memo = "crates/worth-query-host/src/memo/answers/"
     for before, after, name in [
         ("reference", "reference", "FlightKey"),
-        ("read::memo::PinnedCore::resolve", "read::memo::engine::recall::Engine::begin", "FlightKey"),
-        ("read::memo::PinnedCore::resolve", "read::memo::engine::recall::Engine::begin", "acquire"),
+        ("memo::answers::PinnedCore::resolve", "memo::answers::engine::recall::Engine::begin", "FlightKey"),
+        ("memo::answers::PinnedCore::resolve", "memo::answers::engine::recall::Engine::begin", "acquire"),
     ]:
         old = memo + "mod.rs", before, name
         if counts[old]:

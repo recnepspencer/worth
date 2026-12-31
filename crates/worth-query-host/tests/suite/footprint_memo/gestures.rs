@@ -136,9 +136,13 @@ fn a_grant_revoked_before_adoption_cannot_release_the_readers_prior_answer() {
     let drag = editor.begin_gesture().unwrap();
     let seen = |pin: &PinnedSnapshot<Cad>| saved(&home, pin, Count::Exists(id).into());
     assert_eq!(seen(&reader.pin_branch(drag.branch()).unwrap()), (1, true));
-    let gov = home.governance();
-    gov.revoke(GrantTarget::Scope(SCOPE), gov.grant_id(b"reader"))
-        .unwrap();
+    home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Scope(SCOPE),
+            worth_query_host::grant_named(b"reader"),
+        )
+    })
+    .unwrap();
     drag.adopt().unwrap();
     assert_eq!(seen(&reader.pin().unwrap()), (0, true));
 }

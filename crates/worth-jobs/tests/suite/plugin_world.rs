@@ -8,16 +8,18 @@ use std::sync::Arc;
 
 use http::HeaderMap;
 use worth_jobs::{
-    dispatch, Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
+    Error, GrantSpec, HybridWebhookVerifier, InstalledPlugin, JobAdmission, JobAuthority,
     JobDispatch, JobHost, JobId, JobOptions, LeasedJob, PluginAdmission, PluginHost,
     PluginManifest, PluginManifestSpec, SignedJobLease, WebhookAdmission, WebhookConfig,
     WebhookMount, WebhookRouteSpec, WorthJob, WorthWebhook, WorthWebhookIngress,
 };
-use worth_query_decl::{Declares, Effect, EntityRef};
+use worth_query_decl::{
+    Ability, Declares, Effect, EntityId, EntityRef, PurposeId, Rights, Timestamp,
+};
 use worth_query_host::{
-    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
-    KeyProvider, KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights,
-    Run, Session, Standing, Timestamp, MAIN,
+    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KeyProvider,
+    KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, Session, SnapshotRead,
+    Standing, MAIN,
 };
 use worth_sso::{HybridSigningKey, Identity, IdentityHome, KeyCustody};
 use worth_store::FaultPlan;
@@ -138,7 +140,6 @@ impl World {
         let idp_disk = RamDisk::new();
         let media = RamMedia::with_faults(&idp_disk, plan);
         let idp = open_idp(media, clock.clone(), &kms)?;
-        let g = home.governance();
         let mut people = Vec::new();
         for (name, rights, target) in [
             (
@@ -157,13 +158,15 @@ impl World {
                 GrantTarget::Branch(MAIN),
             ),
         ] {
-            let who = g.register_principal(name.as_bytes())?;
-            g.grant(&Grant::allow(
-                g.grant_id(name.as_bytes()),
-                who,
-                Rights::of(rights),
-                target,
-            ))?;
+            let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(name.as_bytes()),
+                    who,
+                    Rights::of(rights),
+                    target,
+                ))
+            })?;
             people.push(who);
         }
         let [owner, auditor] = people[..] else {
@@ -178,12 +181,14 @@ impl World {
             (b"auditor:scope", auditor, &[Ability::Read]),
         ] {
             let scope = GrantTarget::Scope(SCOPE);
-            g.grant(&Grant::allow(
-                g.grant_id(name),
-                who,
-                Rights::of(rights),
-                scope,
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(name),
+                    who,
+                    Rights::of(rights),
+                    scope,
+                ))
+            })?;
         }
         let custody_kms = LocalKmsProvider::from_master_key(MasterKey::hybrid([19; 32]));
         let scope = KmsScope::new("mart.leases")?;
@@ -275,7 +280,7 @@ impl World {
         let due: EntityRef<Due> = filed.executed()?.0;
         let acted = session.try_act::<Request, _, Error>(Run::Fresh, due.id(), None, |d| {
             let asked = d.ask::<Filing>(due)?;
-            dispatch::<J>(d, &asked, options)
+            self.jobs.dispatch::<J>(d, &asked, options)
         })?;
         Ok(acted.executed()?.0)
     }

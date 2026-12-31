@@ -23,9 +23,11 @@ pub struct OtherTask {
 
 #[test]
 fn coverage_counts_a_self_relation_in_each_direction_and_requires_exact_watches() {
-    let parts = ProgramParts::new()
-        .entities(&[Task::ENTITY, Milestone::ENTITY])
-        .relations(&[PartOf::RELATION, BlockedBy::RELATION]);
+    let parts = ProgramParts {
+        entities: &[Task::ENTITY, Milestone::ENTITY],
+        relations: &[PartOf::RELATION, BlockedBy::RELATION],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("plan", 1, &parts).unwrap();
     let parent = Watch::links::<PartOf>();
     let blocked = Watch::links::<BlockedBy>();
@@ -114,7 +116,10 @@ fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() 
         FieldDecl::of::<Tuples>("tuples").references(),
         References::None
     );
-    let parts = ProgramParts::new().entities(&[Task::ENTITY, Milestone::ENTITY, Note::ENTITY]);
+    let parts = ProgramParts {
+        entities: &[Task::ENTITY, Milestone::ENTITY, Note::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     let err = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
     assert!(err.to_string().contains("secondary"));
     const NESTED: FieldDecl = FieldDecl::of::<Option<Snapshot>>("history");
@@ -123,7 +128,16 @@ fn unclassified_references_survive_nested_codecs_and_an_unrelated_class_owner() 
     const BLANK: FieldDecl = NESTED.weak_ref("  ");
     const HISTORY: FieldDecl = NESTED.weak_ref("archived selection");
     const BYTES: FieldDecl = RAW.weak_ref("external archive, no live targets");
-    let admit = |fields| ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(fields));
+    let admit = |fields| {
+        ProgramDecl::assemble(
+            "plan",
+            1,
+            &ProgramParts {
+                entities: fields,
+                ..ProgramParts::EMPTY
+            },
+        )
+    };
     assert!(admit(const { &[Task::ENTITY.fields(&[NESTED])] }).is_err());
     assert!(admit(const { &[Task::ENTITY.fields(&[BLANK])] }).is_err());
     assert_eq!(ARCHIVE.references(), References::Entities);
@@ -155,16 +169,21 @@ pub struct Twin;
 
 #[test]
 fn parallel_links_require_both_registered_relations_and_the_exact_endpoints() {
-    let parts = ProgramParts::new().entities(&[Card::ENTITY, Task::ENTITY]);
-    let admit = |relations| ProgramDecl::assemble("plan", 1, &parts.relations(relations));
+    let parts = ProgramParts {
+        entities: &[Card::ENTITY, Task::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    let admit = |relations| ProgramDecl::assemble("plan", 1, &ProgramParts { relations, ..parts });
     admit(const { &[Current::RELATION, Previous::RELATION] }).unwrap();
     assert!(admit(const { &[Current::RELATION] }).is_err());
     assert!(admit(const { &[Previous::RELATION, Twin::RELATION] }).is_err());
     assert!(admit(const { &[Previous::RELATION, Current::RELATION.laws(&[])] }).is_err());
     assert!(admit(const { &[Previous::RELATION, Current::RELATION.identifiable()] }).is_err());
-    let wrong = parts
-        .entities(&[Card::ENTITY, OtherTask::ENTITY])
-        .relations(&[Current::RELATION, Previous::RELATION]);
+    let wrong = ProgramParts {
+        entities: &[Card::ENTITY, OtherTask::ENTITY],
+        relations: &[Current::RELATION, Previous::RELATION],
+        ..parts
+    };
     assert!(ProgramDecl::assemble("plan", 1, &wrong).is_err());
 }
 
@@ -200,14 +219,23 @@ pub struct Reversed;
 
 #[test]
 fn a_scalar_link_requires_the_forward_single_target_and_a_compatible_delete_rule() {
-    let rows = ProgramParts::new();
+    let rows = ProgramParts::EMPTY;
     for parts in [
-        rows.entities(&[Queue::ENTITY, Task::ENTITY])
-            .relations(&[Many::RELATION]),
-        rows.entities(&[Review::ENTITY, Task::ENTITY])
-            .relations(&[Detached::RELATION]),
-        rows.entities(&[Assignment::ENTITY, Task::ENTITY])
-            .relations(&[Reversed::RELATION]),
+        ProgramParts {
+            entities: &[Queue::ENTITY, Task::ENTITY],
+            relations: &[Many::RELATION],
+            ..rows
+        },
+        ProgramParts {
+            entities: &[Review::ENTITY, Task::ENTITY],
+            relations: &[Detached::RELATION],
+            ..rows
+        },
+        ProgramParts {
+            entities: &[Assignment::ENTITY, Task::ENTITY],
+            relations: &[Reversed::RELATION],
+            ..rows
+        },
     ] {
         let error = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
         assert!(error.to_string().contains("item"), "{error}");
@@ -252,7 +280,10 @@ pub struct Datum {
 
 #[test]
 fn a_classless_named_reference_is_refused_at_assembly() {
-    let parts = ProgramParts::new().entities(&[Drawing::ENTITY]);
+    let parts = ProgramParts {
+        entities: &[Drawing::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     let error = ProgramDecl::assemble("plan", 1, &parts).unwrap_err();
     let message = error.to_string();
     assert!(message.contains("pick"), "{message}");
@@ -264,13 +295,27 @@ fn a_classless_named_reference_is_refused_at_assembly() {
 
 #[test]
 fn a_disclosure_class_owner_and_member_can_both_store_checked_names() {
-    let parts = ProgramParts::new().entities(&[Drawing::ENTITY, Datum::ENTITY]);
-    let parts = parts.naming(&[Names::SCHEME]);
+    let parts = ProgramParts {
+        entities: &[Drawing::ENTITY, Datum::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    let parts = ProgramParts {
+        naming: &[Names::SCHEME],
+        ..parts
+    };
     assert!(ProgramDecl::assemble("plan", 1, &parts)
         .unwrap_err()
         .to_string()
         .contains("reference gate"));
-    ProgramDecl::assemble("plan", 1, &parts.policies(&[Release::POLICY])).unwrap();
+    ProgramDecl::assemble(
+        "plan",
+        1,
+        &ProgramParts {
+            policies: &[Release::POLICY],
+            ..parts
+        },
+    )
+    .unwrap();
 }
 
 #[test]
@@ -287,10 +332,12 @@ fn a_name_needs_a_disclosure_safe_standing_even_with_a_historical_reason() {
         ProgramDecl::assemble(
             "plan",
             1,
-            &ProgramParts::new()
-                .entities(fields)
-                .naming(&[Names::SCHEME])
-                .policies(&[Release::POLICY]),
+            &ProgramParts {
+                entities: fields,
+                naming: &[Names::SCHEME],
+                policies: &[Release::POLICY],
+                ..ProgramParts::EMPTY
+            },
         )
     };
 
@@ -338,8 +385,15 @@ fn a_manual_codec_borrowing_a_scalar_fingerprint_is_still_unknown() {
         const { &[Task::ENTITY.fields(&[MIXED])] },
         const { &[Task::ENTITY.fields(&[UNKNOWN])] },
     ] {
-        let error =
-            ProgramDecl::assemble("plan", 1, &ProgramParts::new().entities(rows)).unwrap_err();
+        let error = ProgramDecl::assemble(
+            "plan",
+            1,
+            &ProgramParts {
+                entities: rows,
+                ..ProgramParts::EMPTY
+            },
+        )
+        .unwrap_err();
         assert!(error.to_string().contains("weak_ref"), "{error}");
     }
 }

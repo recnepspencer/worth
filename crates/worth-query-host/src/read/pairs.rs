@@ -4,17 +4,15 @@ use worth_query_decl::IndexProbe;
 
 use worth_authz::DisclosedField;
 use worth_id::EntityId;
-use worth_query_decl::{
-    Declares, EndRef, FieldType, PairProducer, WorthBinaryValue, WorthPairProducer, WorthSettledRow,
-};
+use worth_query_decl::{WorthBinaryValue, WorthPairProducer, WorthSettledRow};
 use worth_relational::{PageRoutes, ReadView};
 use worth_value::Value;
 
 use super::coverage::{corrupt, coverage, Gap};
-use super::{PinnedSnapshot, PreviewSnapshot, SettledPage};
+use super::SettledPage;
 use crate::disclose::{disclose_fields, disclose_rows, Slots};
-use crate::schema::{bounds, grown, IndexPlan, Lowered, Settling};
 use crate::Error;
+use worth_query_settle::{bounds, grown, Lowered, Settling};
 
 /// Which end a reader names.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -141,7 +139,7 @@ impl PairsOf {
         let named = |aspect| view.ordered(aspect, 0, end.clone()..=end.clone());
         let mut ids = BTreeSet::new();
         for &side in self.sides() {
-            let aspect = *by.sides.get(side).ok_or_else(corrupt)?;
+            let aspect = *by.sides().get(side).ok_or_else(corrupt)?;
             routes.posting(aspect, id);
             ids.extend(named(aspect)?);
         }
@@ -152,13 +150,13 @@ impl PairsOf {
         }
         let ids: Vec<_> = ids.into_iter().collect();
         let mut rows = Vec::new();
-        for (row, slots) in disclose_rows(view, lowered.layout(by.table)?, &ids)? {
+        for (row, slots) in disclose_rows(view, lowered.layout(by.table())?, &ids)? {
             if self.reaches(view, lowered, (by, row.entity()), routes)? {
                 routes.row(row.entity());
                 rows.push((row.entity(), slots));
             }
         }
-        let gaps = coverage(view, lowered, (by.table, self.sides(), id), routes)?;
+        let gaps = coverage(view, lowered, (by.table(), self.sides(), id), routes)?;
         Ok((rows, gaps))
     }
 
@@ -170,14 +168,14 @@ impl PairsOf {
         routes: &mut PageRoutes,
         probe: &IndexProbe,
     ) -> Result<(Vec<(EntityId, Slots)>, Vec<Gap>), Error> {
-        let end = by.ends.first().ok_or_else(corrupt)?;
-        let index = lowered.index(end.index)?;
-        let layout = lowered.layout(end.table)?;
-        let predicate = crate::schema::Predicate::new(end.index, index.plan, probe)?;
-        let window = predicate.window.as_ref().ok_or_else(corrupt)?;
+        let end = by.ends().first().ok_or_else(corrupt)?;
+        let index = lowered.index(end.index())?;
+        let layout = lowered.layout(end.table())?;
+        let predicate = index.predicate(end.index(), probe)?;
+        let window = predicate.window().ok_or_else(corrupt)?;
         let clearance = f64::from_bits(self.within.ok_or_else(corrupt)?);
-        let fields: Vec<_> = std::iter::once(window.field)
-            .chain(window.partition)
+        let fields: Vec<_> = std::iter::once(window.field())
+            .chain(window.partition())
             .collect();
         let aspects = fields
             .iter()
@@ -188,19 +186,19 @@ impl PairsOf {
         for (row, slots) in crate::disclose::decode((layout, &fields), candidates)? {
             let value = |i: usize| slots.get(i)?.as_ref()?.value();
             if window.admits(value) {
-                let area = value(window.field)
-                    .and_then(|v| bounds(v, window.axes))
+                let area = value(window.field())
+                    .and_then(|v| bounds(v, window.axes()))
                     .ok_or_else(corrupt)?;
                 selected.insert(row.entity(), (area, grown(area, clearance)));
             }
         }
-        let ids = view.settled_pairs_in(&by.sides, by.gap(0), &selected, routes)?;
-        let rows = disclose_rows(view, lowered.layout(by.table)?, &ids)?;
+        let ids = view.settled_pairs_in(by.sides(), by.gap(0), &selected, routes)?;
+        let rows = disclose_rows(view, lowered.layout(by.table())?, &ids)?;
         let ends = selected
             .keys()
-            .flat_map(|&id| [(by.table, 0, id), (by.table, 1, id)]);
-        let upstream = super::settled::partitioned(lowered, end.index, probe)?
-            .map(|(by, side, key)| (by.table, side, key));
+            .flat_map(|&id| [(by.table(), 0, id), (by.table(), 1, id)]);
+        let upstream = super::settled::partitioned(lowered, end.index(), probe)?
+            .map(|(by, side, key)| (by.table(), side, key));
         let gaps = super::coverage::coverage_for(view, lowered, ends.chain(upstream), routes)?;
         Ok((
             rows.into_iter().map(|(r, s)| (r.entity(), s)).collect(),
@@ -222,16 +220,16 @@ impl PairsOf {
             return Ok(true);
         };
         let mut boxes = Vec::new();
-        for (&side, end) in by.sides.iter().zip(&by.ends) {
+        for (&side, end) in by.sides().iter().zip(by.ends()) {
             let cell = view.get(pair, side)?.ok_or_else(corrupt)?;
             let Some(Value::Entity(row)) = cell.field(0).and_then(|field| field.value()) else {
                 return Err(corrupt());
             };
-            let index = lowered.index(end.index)?;
-            let IndexPlan::Spatial { field, axes, .. } = index.plan else {
+            let index = lowered.index(end.index())?;
+            let Some((_, field, _, axes)) = index.spatial() else {
                 return Err(corrupt());
             };
-            let layout = lowered.layout(index.table)?;
+            let layout = lowered.layout(index.table())?;
             routes.field(*row, layout.aspect_of(field)?);
             let shown = disclose_fields(view, (layout, &[field]), &[*row])?;
             let area = shown.first().and_then(|(_, slots)| slots.get(field));
@@ -251,100 +249,7 @@ impl PairsOf {
     }
 }
 
-impl<P> PinnedSnapshot<P> {
-    /// Every pair this reader sees that names `end`: on either side, if both
-    /// ends are rows of one kind.
-    #[inline]
-    pub fn pairs_of<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.inner.pairs_of::<W>(end)
-    }
-
-    /// The same from the right end, for a join of two different row types.
-    #[inline]
-    pub fn pairs_of_right<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.inner.pairs_of_right::<W>(end)
-    }
-
-    /// The pairs of `end` whose boxes are no further apart than `clearance`.
-    /// Pairs beyond the declared pad were never settled, so asking for more
-    /// is an [`Error::Declaration`].
-    #[inline]
-    pub fn pairs_of_within<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.inner.pairs_of_within::<W>(end, clearance)
-    }
-
-    /// Canonical pairs with both ends in the same disclosed spatial
-    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
-    #[inline]
-    pub fn settled_pairs_in<W: WorthPairProducer>(
-        &self,
-        probe: &IndexProbe,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.inner.settled_pairs_in::<W>(probe, clearance)
-    }
-}
-
 impl crate::read::PinnedCore {
-    pub(super) fn pairs_of<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error> {
-        let asked = PairsOf::new::<W>(Side::Left, end.to_value()?, None)?;
-        self.paired::<W>(&asked, &mut PageRoutes::default())
-    }
-
-    pub(super) fn pairs_of_right<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error> {
-        let asked = PairsOf::new::<W>(Side::Right, end.to_value()?, None)?;
-        self.paired::<W>(&asked, &mut PageRoutes::default())
-    }
-
-    pub(super) fn pairs_of_within<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error> {
-        let end = end.to_value()?;
-        let asked = PairsOf::new::<W>(Side::Left, end, Some(clearance))?;
-        self.paired::<W>(&asked, &mut PageRoutes::default())
-    }
-
-    pub(super) fn settled_pairs_in<W: WorthPairProducer>(
-        &self,
-        probe: &IndexProbe,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error> {
-        self.paired::<W>(
-            &PairsOf::window::<W>(probe, clearance)?,
-            &mut PageRoutes::default(),
-        )
-    }
-
     pub(crate) fn paired<W: WorthPairProducer>(
         &self,
         asked: &PairsOf,
@@ -353,61 +258,11 @@ impl crate::read::PinnedCore {
         let pin = self.pinned()?;
         let lowered = &pin.core.lowered;
         let by = lowered.settling(W::Row::SETTLED.layout().table());
-        let by = by.filter(|by| by.producer == W::NAME);
+        let by = by.filter(|by| by.producer() == W::NAME);
         let by = by.ok_or(Error::Undeclared { name: W::NAME })?;
         pin.read(|view| {
             let (rows, gaps) = asked.answer(view, lowered, by, routes)?;
             SettledPage::disclosed(view, by, rows, gaps)
         })
-    }
-}
-
-impl<P> PreviewSnapshot<'_, P> {
-    /// Canonical pairs with both ends in the same disclosed spatial
-    /// selection. Use `IndexProbe::overlapping_in` for a partitioned index.
-    #[inline]
-    pub fn settled_pairs_in<W: WorthPairProducer>(
-        &self,
-        probe: &IndexProbe,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.settled_pairs_in::<W>(probe, clearance)
-    }
-
-    #[inline]
-    pub fn pairs_of<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.pairs_of::<W>(end)
-    }
-
-    #[inline]
-    pub fn pairs_of_right<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Right>,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.pairs_of_right::<W>(end)
-    }
-
-    #[inline]
-    pub fn pairs_of_within<W: WorthPairProducer>(
-        &self,
-        end: EndRef<W::Left>,
-        clearance: f64,
-    ) -> Result<SettledPage<W::Row>, Error>
-    where
-        P: Declares<PairProducer, W>,
-    {
-        self.settled.pairs_of_within::<W>(end, clearance)
     }
 }

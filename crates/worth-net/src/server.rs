@@ -6,9 +6,8 @@ use std::{collections::BTreeMap, io::Write, sync::Arc, time::Duration};
 use worth_http::{
     AuthenticatedCaller, Declares, Observed, Query, SlabReactor, WorthProgram, WorthQuery,
 };
-use worth_query_host::{
-    BranchId, Home, PrincipalId, ReportConnection, Session, Timestamp, WorthObservedChannel,
-};
+use worth_query_decl::{EntityId, Timestamp, WorthObservedChannel};
+use worth_query_host::{BranchId, Home, ReportConnection, Session};
 
 type Enroll<P> = fn(&Session<P>, Timestamp) -> Result<ReportConnection, worth_query_host::Error>;
 type Mapper = dyn Fn(&[u8]) -> Option<AuthenticatedCaller> + Send + Sync;
@@ -35,7 +34,7 @@ struct Service<P> {
 impl<P: WorthProgram> Service<P> {
     /// The caller's principal while its login, its expiry and its
     /// directory standing all hold, as HTTP judges the same caller.
-    fn active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> Result<PrincipalId, Error> {
+    fn active(&self, caller: &AuthenticatedCaller, now: Timestamp) -> Result<EntityId, Error> {
         if !(self.stands)(caller, now) {
             return Err(Error::Unauthorized);
         }

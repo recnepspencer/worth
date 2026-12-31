@@ -6,9 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 
 use dst_court::{Matrix, Rng};
+use worth_query_decl::{Ability, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Frame, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk,
-    RamMedia, Rights, Run, Timestamp,
+    Acted, CursorKey, Frame, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, Run,
 };
 
 use super::program::{configured, Edit, Ledger, HOME, SCOPE};
@@ -21,16 +21,18 @@ fn interrupted_streams_rearm_on_resync() {
         let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
         let config = HomeConfig::new(HOME, clock, CursorKey::new([9; 32]))
             .birth_key(crate::suite::birth_key())
-            .live_capacity(NonZeroUsize::MIN);
+            .delivery(worth_query_host::DeliveryPolicy {
+                live_capacity: NonZeroUsize::MIN,
+                ..Default::default()
+            });
         let (home, _) = configured(RamMedia::new(&RamDisk::new()), config)
             .open()
             .expect("open");
         let ids = setup(&home);
         let editor = home.session(ids.editor).expect("writer");
         let alice = home.session(ids.alice).expect("reader");
-        let gov = home.governance();
         let target = GrantTarget::Scope(SCOPE);
-        let id = gov.grant_id(b"ledger read");
+        let id = worth_query_host::grant_named(b"ledger read");
         let grant = Grant::allow(id, ids.alice, Rights::of(&[Ability::Read]), target);
         let calls = Arc::new(AtomicUsize::new(0));
         let open = || {
@@ -57,9 +59,13 @@ fn interrupted_streams_rearm_on_resync() {
                 1 | 2 => {
                     trace.op(step, if visible { "revoke" } else { "grant" });
                     if visible {
-                        gov.revoke(target, id).expect("revoke");
+                        home.govern(|tx| tx.revoke(target, id))
+                            .map(|_| ())
+                            .expect("revoke");
                     } else {
-                        gov.grant(&grant).expect("grant");
+                        home.govern(|tx| tx.grant(&grant))
+                            .map(|_| ())
+                            .expect("grant");
                     }
                     visible = !visible;
                     expected += 1;

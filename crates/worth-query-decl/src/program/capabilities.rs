@@ -52,133 +52,69 @@ pub trait WorthCheck:
 pub enum Scalar {}
 pub enum RowWriter {}
 
-#[diagnostic::on_unimplemented(message = "declare reads({E}::FIELD) on {Self} for position {F}")]
-// v2-guard: law-trait
-pub trait ReadsField<E, const F: u16>: HasRead<ReadSlot<E, 0, F>> {}
-impl<C: HasRead<ReadSlot<E, 0, F>>, E, const F: u16> ReadsField<E, F> for C {}
+macro_rules! read_capabilities {
+    ($($bound:ident $(<$ty:ident $(, const $field:ident: u16 $(= $default:literal)?)?>)? => $kind:literal, $message:literal;)*) => {
+        $(
+            #[diagnostic::on_unimplemented(message = $message)]
+            // v2-guard: law-trait
+            pub trait $bound $(<$ty $(, const $field: u16 $(= $default)?)?>)?:
+                HasRead<ReadSlot<read_capabilities!(@type $($ty)?), $kind $($(, $field)?)?>> {}
+            impl<C $(, $ty $(, const $field: u16)?)?> $bound $(<$ty $(, $field)?>)? for C
+            where C: HasRead<ReadSlot<read_capabilities!(@type $($ty)?), $kind $($(, $field)?)?>> {}
+        )*
+    };
+    (@type) => { () };
+    (@type $ty:ident) => { $ty };
+}
 
-#[diagnostic::on_unimplemented(
-    message = "declare evaluates({E}::FIELD) on {Self} for position {F}"
-)]
-// v2-guard: law-trait
-pub trait EvaluatesField<E, const F: u16>: HasRead<ReadSlot<E, 1, F>> {}
-impl<C: HasRead<ReadSlot<E, 1, F>>, E, const F: u16> EvaluatesField<E, F> for C {}
+read_capabilities! {
+    ReadsField<E, const F: u16> => 0, "declare reads({E}::FIELD) on {Self} for position {F}";
+    EvaluatesField<E, const F: u16> => 1, "declare evaluates({E}::FIELD) on {Self} for position {F}";
+    ReadsOutgoing<R> => 2, "declare outgoing({R}) on {Self}";
+    ReadsIncoming<R> => 3, "declare incoming({R}) on {Self}";
+    Uses<P> => 4, "declare uses({P}) on {Self}";
+    Probes<I> => 5, "declare probes({I}) on {Self}";
+    ReadsNames<S> => 6, "declare names({S}) on {Self}";
+    ReadsLinked<L, const F: u16 = 0> => 7, "declare linked({L}) on {Self}";
+    ReadsEarlierField<E, const F: u16> => 8, "declare reads_earlier({E}::FIELD) on {Self} for position {F}";
+    UsesEarlier<P> => 9, "declare uses_earlier({P}) on {Self}";
+    ProbesEarlier<I> => 10, "declare probes_earlier({I}) on {Self}";
+    ReadsDeparting<E, const F: u16> => 11, "declare departing({E}::FIELD) on {Self} for position {F}";
+    ReadsPredecessor<R> => 12, "declare predecessor({R}) on {Self}";
+    Disputes<S> => 13, "declare disputes({S}) on {Self}";
+    Reaches<R> => 14, "declare reaches({R}) on {Self}";
+    Includes<S> => 15, "declare includes({S}) on {Self}";
+    Ranked => 16, "declare rank and owner on {Self}";
+    Targets<E> => 17, "declare targets({E}) on {Self}";
+    Departures<E> => 18, "declare departing({E}) on {Self}";
+    ReadsPresence<E> => 19, "{Self} cannot check presence. Only ordinary reads({E}::FIELD) grant exists";
+    EarlierPresence<E> => 20, "declare reads_earlier({E}::FIELD) on {Self} for presence";
+    ReadsReduction<R> => 21, "declare reductions({R}) on {Self}";
+    ReadsFold<F> => 22, "declare folds({F}) on {Self}";
+    Shares<Q> => 23, "declare shares({Q}) on {Self}";
+}
 
-#[diagnostic::on_unimplemented(message = "declare outgoing({R}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsOutgoing<R>: HasRead<ReadSlot<R, 2>> {}
-impl<C: HasRead<ReadSlot<R, 2>>, R> ReadsOutgoing<R> for C {}
+/// A pair detail borrows just the field positions of its named read set.
+/// In ordinary scopes the same set also authorizes presence checks.
+pub struct WitnessFields<S>(PhantomData<S>);
 
-#[diagnostic::on_unimplemented(message = "declare incoming({R}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsIncoming<R>: HasRead<ReadSlot<R, 3>> {}
-impl<C: HasRead<ReadSlot<R, 3>>, R> ReadsIncoming<R> for C {}
+impl<S: WorthReadSet> WorthReadSet for WitnessFields<S> {
+    type Permissions = S::Permissions;
+    const FIELDS: &'static [crate::FieldId] = S::FIELDS;
+    const READS: &'static [Read] = S::READS;
+}
 
-#[diagnostic::on_unimplemented(message = "declare uses({P}) on {Self}")]
-// v2-guard: law-trait
-pub trait Uses<P>: HasRead<ReadSlot<P, 4>> {}
-impl<C: HasRead<ReadSlot<P, 4>>, P> Uses<P> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare probes({I}) on {Self}")]
-// v2-guard: law-trait
-pub trait Probes<I>: HasRead<ReadSlot<I, 5>> {}
-impl<C: HasRead<ReadSlot<I, 5>>, I> Probes<I> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare names({S}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsNames<S>: HasRead<ReadSlot<S, 6>> {}
-impl<C: HasRead<ReadSlot<S, 6>>, S> ReadsNames<S> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare linked({L}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsLinked<L, const F: u16 = 0>: HasRead<ReadSlot<L, 7, F>> {}
-impl<C: HasRead<ReadSlot<L, 7, F>>, L, const F: u16> ReadsLinked<L, F> for C {}
-
-#[diagnostic::on_unimplemented(
-    message = "declare reads_earlier({E}::FIELD) on {Self} for position {F}"
-)]
-// v2-guard: law-trait
-pub trait ReadsEarlierField<E, const F: u16>: HasRead<ReadSlot<E, 8, F>> {}
-impl<C: HasRead<ReadSlot<E, 8, F>>, E, const F: u16> ReadsEarlierField<E, F> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare uses_earlier({P}) on {Self}")]
-// v2-guard: law-trait
-pub trait UsesEarlier<P>: HasRead<ReadSlot<P, 9>> {}
-impl<C: HasRead<ReadSlot<P, 9>>, P> UsesEarlier<P> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare probes_earlier({I}) on {Self}")]
-// v2-guard: law-trait
-pub trait ProbesEarlier<I>: HasRead<ReadSlot<I, 10>> {}
-impl<C: HasRead<ReadSlot<I, 10>>, I> ProbesEarlier<I> for C {}
-
-#[diagnostic::on_unimplemented(
-    message = "declare departing({E}::FIELD) on {Self} for position {F}"
-)]
-// v2-guard: law-trait
-pub trait ReadsDeparting<E, const F: u16>: HasRead<ReadSlot<E, 11, F>> {}
-impl<C: HasRead<ReadSlot<E, 11, F>>, E, const F: u16> ReadsDeparting<E, F> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare predecessor({R}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsPredecessor<R>: HasRead<ReadSlot<R, 12>> {}
-impl<C: HasRead<ReadSlot<R, 12>>, R> ReadsPredecessor<R> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare disputes({S}) on {Self}")]
-// v2-guard: law-trait
-pub trait Disputes<S>: HasRead<ReadSlot<S, 13>> {}
-impl<C: HasRead<ReadSlot<S, 13>>, S> Disputes<S> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare reaches({R}) on {Self}")]
-// v2-guard: law-trait
-pub trait Reaches<R>: HasRead<ReadSlot<R, 14>> {}
-impl<C: HasRead<ReadSlot<R, 14>>, R> Reaches<R> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare includes({S}) on {Self}")]
-// v2-guard: law-trait
-pub trait Includes<S>: HasRead<ReadSlot<S, 15>> {}
-impl<C: HasRead<ReadSlot<S, 15>>, S> Includes<S> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare rank and owner on {Self}")]
-// v2-guard: law-trait
-pub trait Ranked: HasRead<ReadSlot<(), 16>> {}
-impl<C: HasRead<ReadSlot<(), 16>>> Ranked for C {}
-
-#[diagnostic::on_unimplemented(message = "declare targets({E}) on {Self}")]
-// v2-guard: law-trait
-pub trait Targets<E>: HasRead<ReadSlot<E, 17>> {}
-impl<C: HasRead<ReadSlot<E, 17>>, E> Targets<E> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare departing({E}) on {Self}")]
-// v2-guard: law-trait
-pub trait Departures<E>: HasRead<ReadSlot<E, 18>> {}
-impl<C: HasRead<ReadSlot<E, 18>>, E> Departures<E> for C {}
+impl<S, E, const F: u16> ReadAt<ReadSlot<E, 0, F>> for WitnessFields<S>
+where
+    S: ReadAt<ReadSlot<E, 0, F>>,
+{
+    type At = S::At;
+}
 
 impl WorthReadSet for () {
     type Permissions = ();
     const READS: &'static [Read] = &[];
 }
-
-#[diagnostic::on_unimplemented(message = "declare reads({E}::FIELD) on {Self} for presence")]
-// v2-guard: law-trait
-pub trait ReadsPresence<E>: HasRead<ReadSlot<E, 19>> {}
-impl<C: HasRead<ReadSlot<E, 19>>, E> ReadsPresence<E> for C {}
-
-#[diagnostic::on_unimplemented(
-    message = "declare reads_earlier({E}::FIELD) on {Self} for presence"
-)]
-// v2-guard: law-trait
-pub trait EarlierPresence<E>: HasRead<ReadSlot<E, 20>> {}
-impl<C: HasRead<ReadSlot<E, 20>>, E> EarlierPresence<E> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare reductions({R}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsReduction<R>: HasRead<ReadSlot<R, 21>> {}
-impl<C: HasRead<ReadSlot<R, 21>>, R> ReadsReduction<R> for C {}
-
-#[diagnostic::on_unimplemented(message = "declare folds({F}) on {Self}")]
-// v2-guard: law-trait
-pub trait ReadsFold<F>: HasRead<ReadSlot<F, 22>> {}
-impl<C: HasRead<ReadSlot<F, 22>>, F> ReadsFold<F> for C {}
 
 /// What `uses(T)` grants: a settled output is read, an installed question
 /// asked. Only one of the two is in scope for a type.
@@ -192,12 +128,12 @@ pub trait __UsedQuestion {
 }
 
 impl<T: WorthRecipe> __UsedQuestion for __Used<T> {
-    const READ: Read = Read::Asks(T::NAME);
+    const READ: Read = Read::Asks(crate::ProducerRef::of::<T>());
 }
 
 impl<T: SettledProducer> __Used<T> {
     pub const READ: Read = Read::Uses(
-        T::NAME,
+        crate::ProducerRef::of::<T>(),
         <<T::Subject as WorthSubject>::Input as WorthRow>::ROW_NAME,
     );
 }

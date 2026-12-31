@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use worth_query_host::{
     ArchivePlan, BackupRequest, Error, Home, HomeId, RamDisk, RamMedia, RangeReceipt, ReadReplica,
-    ReclaimLimits, RecoveryLimits, ReplicaSite, StoreError,
+    ReclaimLimits, RecoveryLimits, ReplicaSite, SnapshotRead, StoreError,
 };
 
 use super::super::world::{config, config_of, Crashes, HOME};
@@ -31,8 +31,7 @@ impl World {
             self.home().checkpoint().expect("a checkpoint");
         }
         let home = self.home();
-        home.storage()
-            .reclaim_within_budget(ReclaimLimits::UNBOUNDED)
+        home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)
             .expect("the sweep");
         self.stale = true;
         self.check();
@@ -41,7 +40,7 @@ impl World {
     /// Ships every range of the log the archive does not hold yet.
     pub(super) fn archive_step(&mut self) {
         let mut archive = self.archive.take().expect("the archive is attached");
-        let storage = self.home().storage();
+        let storage = &self.home();
         let mut shipped = None;
         loop {
             let status = storage

@@ -136,7 +136,7 @@ impl IdentityHome {
         let (given_name, given_active) = change;
         let principal_key = subject.principal_key();
         let mut apps = self.applications()?;
-        let active = self.0.home.govern(|g| {
+        let (active, _) = self.0.home.govern(|g| {
             let (_, status) = standing(g, &principal_key)?;
             let was_active = status == PrincipalStatus::Active;
             let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
@@ -196,7 +196,7 @@ impl IdentityHome {
             } else {
                 let revision = STANDING_RECONCILE.bump(g)?;
                 g.send_effect(&ReconcileStanding {
-                    principal: worth_value::InlineBytes::try_new(&*principal_key)?,
+                    principal: worth_value::RawBytes::try_new(&*principal_key)?,
                     revision,
                 })?;
             }
@@ -215,18 +215,21 @@ impl IdentityHome {
     fn deprovision_user(&self, subject: &FederatedSubject) -> Result<(), Error> {
         let principal_key = subject.principal_key();
         let mut apps = self.applications()?;
-        self.0.home.govern(|g| {
-            let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
-            let Some(mut user) = stored.filter(|u| u.user_name.is_some()) else {
-                return Err(Error::NotProvisioned);
-            };
-            set_standing(g, &principal_key, false)?;
-            if let Some(old) = user.user_name.take() {
-                g.delete::<FederatedName>(&key(&name_key(subject.provider(), old.as_str()))?)?;
-            }
-            g.put(user)?;
-            propagate(&mut apps, &principal_key, false)
-        })
+        self.0
+            .home
+            .govern(|g| {
+                let stored = g.read::<FederatedUser>(&key(&principal_key)?)?;
+                let Some(mut user) = stored.filter(|u| u.user_name.is_some()) else {
+                    return Err(Error::NotProvisioned);
+                };
+                set_standing(g, &principal_key, false)?;
+                if let Some(old) = user.user_name.take() {
+                    g.delete::<FederatedName>(&key(&name_key(subject.provider(), old.as_str()))?)?;
+                }
+                g.put(user)?;
+                propagate(&mut apps, &principal_key, false)
+            })
+            .map(|(answer, _)| answer)
     }
 
     /// The members of group `name` at `provider`, if its SCIM client
@@ -264,58 +267,61 @@ impl IdentityHome {
         if name.is_empty() {
             return Err(Error::ProvisioningRefused);
         }
-        self.0.home.govern(|g| {
-            let stored = g.read::<FederatedGroup>(&key(&group)?)?;
-            match (create, &stored) {
-                (true, Some(_)) => return Err(Error::AlreadyProvisioned),
-                (false, None) => return Err(Error::NotProvisioned),
-                _ => {}
-            }
-            let before = stored.map(|g| g.members).unwrap_or_default();
-            let mut edited: BTreeSet<FederatedSubject> = (before.iter())
-                .filter_map(|m| FederatedSubject::from_principal_key(m.as_bytes()))
-                .collect();
-            for edit in edits.into_iter().flatten() {
-                match edit {
-                    MembersEdit::Add(added) => edited.extend(added.iter().cloned()),
-                    MembersEdit::Remove(removed) => edited.retain(|m| !removed.contains(m)),
-                    MembersEdit::Replace(members) => edited.clone_from(members),
+        self.0
+            .home
+            .govern(|g| {
+                let stored = g.read::<FederatedGroup>(&key(&group)?)?;
+                match (create, &stored) {
+                    (true, Some(_)) => return Err(Error::AlreadyProvisioned),
+                    (false, None) => return Err(Error::NotProvisioned),
+                    _ => {}
                 }
-            }
-            if edits.is_none() {
-                edited.clear();
-            }
-            let mut after = BTreeSet::new();
-            for member in &edited {
-                let principal_key = member.principal_key();
-                let known = g.read::<FederatedUser>(&key(&principal_key)?)?.is_some();
-                if member.provider() != provider || !known {
+                let before = stored.map(|g| g.members).unwrap_or_default();
+                let mut edited: BTreeSet<FederatedSubject> = (before.iter())
+                    .filter_map(|m| FederatedSubject::from_principal_key(m.as_bytes()))
+                    .collect();
+                for edit in edits.into_iter().flatten() {
+                    match edit {
+                        MembersEdit::Add(added) => edited.extend(added.iter().cloned()),
+                        MembersEdit::Remove(removed) => edited.retain(|m| !removed.contains(m)),
+                        MembersEdit::Replace(members) => edited.clone_from(members),
+                    }
+                }
+                if edits.is_none() {
+                    edited.clear();
+                }
+                let mut after = BTreeSet::new();
+                for member in &edited {
+                    let principal_key = member.principal_key();
+                    let known = g.read::<FederatedUser>(&key(&principal_key)?)?.is_some();
+                    if member.provider() != provider || !known {
+                        return Err(Error::ProvisioningRefused);
+                    }
+                    after.insert(bytes::<{ super::records::PRINCIPAL_KEY }>(&principal_key)?);
+                }
+                if after.len() > MEMBERS {
                     return Err(Error::ProvisioningRefused);
                 }
-                after.insert(bytes::<{ super::records::PRINCIPAL_KEY }>(&principal_key)?);
-            }
-            if after.len() > MEMBERS {
-                return Err(Error::ProvisioningRefused);
-            }
-            let group_id = g.principal_id(&group);
-            for member in after.difference(&before) {
-                g.add_member(g.principal_id(member.as_bytes()), group_id)?;
-            }
-            for member in before.difference(&after) {
-                let claimed = g.read::<FederatedUser>(&key(member.as_bytes())?)?;
-                let claims = |u: &FederatedUser| u.claimed.iter().any(|c| c.as_str() == name);
-                if !claimed.as_ref().is_some_and(claims) {
-                    g.remove_member(g.principal_id(member.as_bytes()), group_id)?;
+                let group_id = g.principal_id(&group);
+                for member in after.difference(&before) {
+                    g.add_member(g.principal_id(member.as_bytes()), group_id)?;
                 }
-            }
-            match edits {
-                Some(_) => g.put(FederatedGroup {
-                    principal: bytes(&group)?,
-                    members: after,
-                }),
-                None => g.delete::<FederatedGroup>(&key(&group)?),
-            }?;
-            Ok(())
-        })
+                for member in before.difference(&after) {
+                    let claimed = g.read::<FederatedUser>(&key(member.as_bytes())?)?;
+                    let claims = |u: &FederatedUser| u.claimed.iter().any(|c| c.as_str() == name);
+                    if !claimed.as_ref().is_some_and(claims) {
+                        g.remove_member(g.principal_id(member.as_bytes()), group_id)?;
+                    }
+                }
+                match edits {
+                    Some(_) => g.put(FederatedGroup {
+                        principal: bytes(&group)?,
+                        members: after,
+                    }),
+                    None => g.delete::<FederatedGroup>(&key(&group)?),
+                }?;
+                Ok(())
+            })
+            .map(|(answer, _)| answer)
     }
 }

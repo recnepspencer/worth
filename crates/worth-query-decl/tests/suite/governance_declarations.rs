@@ -96,13 +96,11 @@ worth_program! {
 fn governance_actions_declare_effect_posture_and_step_up() {
     let pay = PayHonorarium::ACTION;
     assert_eq!(pay.effect(), EffectPosture::ExternalEffect);
-    assert!(!pay.effect().admits_speculative());
     assert_eq!(
         pay.fresh_auth_policy(),
         Some(AuthChallengePolicy::new(300_000_000).single_use())
     );
     assert_eq!(Retitle::ACTION.effect(), EffectPosture::Pure);
-    assert!(Retitle::ACTION.effect().admits_speculative());
     assert_eq!(Retitle::ACTION.fresh_auth_policy(), None);
 }
 
@@ -170,16 +168,36 @@ fn refusal(parts: &ProgramParts) -> String {
 
 #[test]
 fn governance_refuses_undeclared_conflicts_and_repeated_branch_rules() {
-    const BARE: ProgramParts = ProgramParts::new().entities(&[Person::ENTITY, Paper::ENTITY]);
-    const ROWS: ProgramParts = BARE.abilities(&[ReviewAbility::ABILITIES]);
-    assert!(ProgramDecl::assemble("review.ok", 1, &ROWS.relations(&[Authored::RELATION])).is_ok());
-    let undeclared = refusal(&BARE.relations(&[Authored::RELATION]));
+    const BARE: ProgramParts = ProgramParts {
+        entities: &[Person::ENTITY, Paper::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    const ROWS: ProgramParts = ProgramParts {
+        abilities: &[ReviewAbility::ABILITIES],
+        ..BARE
+    };
+    assert!(ProgramDecl::assemble(
+        "review.ok",
+        1,
+        &ProgramParts {
+            relations: &[Authored::RELATION],
+            ..ROWS
+        }
+    )
+    .is_ok());
+    let undeclared = refusal(&ProgramParts {
+        relations: &[Authored::RELATION],
+        ..BARE
+    });
     let score = ReviewAbility::Score.ability();
     assert!(
         undeclared.contains(&format!("`review.authored` refers to `{score}`")),
         "{undeclared}"
     );
-    let repeated = refusal(&ROWS.branches(&[Control::RULE, Control::RULE]));
+    let repeated = refusal(&ProgramParts {
+        branches: &[Control::RULE, Control::RULE],
+        ..ROWS
+    });
     assert!(repeated.contains("cover the same branches"));
 }
 
@@ -193,9 +211,27 @@ fn governance_refuses_relations_whose_names_share_a_relationship_kind() {
     const SECOND: RelationDecl =
         RelationDecl::new("graph.edge_149635", 1, "review.paper", "review.paper");
     assert_eq!(FIRST.kind(), SECOND.kind());
-    const PAPERS: ProgramParts = ProgramParts::new().entities(&[Paper::ENTITY]);
-    assert!(ProgramDecl::assemble("review.ok", 1, &PAPERS.relations(&[FIRST])).is_ok());
-    let collision = ProgramDecl::assemble("review.refused", 1, &PAPERS.relations(&[FIRST, SECOND]));
+    const PAPERS: ProgramParts = ProgramParts {
+        entities: &[Paper::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    assert!(ProgramDecl::assemble(
+        "review.ok",
+        1,
+        &ProgramParts {
+            relations: &[FIRST],
+            ..PAPERS
+        }
+    )
+    .is_ok());
+    let collision = ProgramDecl::assemble(
+        "review.refused",
+        1,
+        &ProgramParts {
+            relations: &[FIRST, SECOND],
+            ..PAPERS
+        },
+    );
     assert_eq!(
         collision.unwrap_err(),
         Error::TableCollision {

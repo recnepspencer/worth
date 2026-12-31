@@ -3,8 +3,8 @@
 //! challenges with a user-verified assertion over exactly the acceptance
 //! it authorizes.
 use worth_http::{WorthHttpServer, WorthProgram};
-use worth_query_decl::{encode_column, BoundedString, WorthBinaryValue};
-use worth_query_host::{action_intent, EntityId, FreshAuthProof, GrantTarget, InlineBytes};
+use worth_query_decl::{encode_column, BoundedString, EntityId, WorthBinaryValue};
+use worth_query_host::{action_intent, FreshAuthProof, GrantTarget, RawBytes};
 use worth_sso::{step_up_challenge, IdentityHome, StepUpAssertion, SubjectId};
 use worth_workshop::{line_ref, AcceptPrice, StepUpIssuer};
 
@@ -55,8 +55,8 @@ pub fn binary<T: WorthBinaryValue>(value: &T) -> Test<Vec<u8>> {
     Ok(encode_column(value)?.into_vec())
 }
 
-fn inline(bytes: &[u8]) -> Test<InlineBytes> {
-    Ok(InlineBytes::try_new(bytes.to_vec())?)
+fn inline(bytes: &[u8]) -> Test<RawBytes> {
+    Ok(RawBytes::try_new(bytes.to_vec())?)
 }
 
 /// A signed-in buyer: its passkey, its browser's cookie and session token.

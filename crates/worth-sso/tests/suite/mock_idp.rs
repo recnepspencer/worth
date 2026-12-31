@@ -19,7 +19,7 @@ use std::{
         Arc, Mutex, PoisonError,
     },
 };
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::{Error, ProviderRequest};
 
 pub fn b64(bytes: &[u8]) -> String {

@@ -6,10 +6,8 @@ use std::fmt::{self, Display};
 use std::time::Duration;
 
 use dst_court::Rng;
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Acted, BranchId, BranchProtection, Error, Grant, GrantTarget, Rights, Run, Timestamp, MAIN,
-};
+use worth_query_decl::{BranchProtection, EntityRef, Rights, Timestamp};
+use worth_query_host::{Acted, BranchId, Error, Grant, GrantTarget, Run, MAIN};
 
 use super::hidden::shared_tip;
 use super::keyed::{self, KeyRun};
@@ -218,7 +216,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
     let governance = world.home.governance();
     let (ids, editor) = (world.ids, &world.editor);
     let folder = |index: usize| ids.folders[index];
-    let read = Rights::of(&[worth_query_host::Ability::Read]);
+    let read = Rights::of(&[worth_query_decl::Ability::Read]);
     let now = |world: &World| worth_query_host::Clock::wall(&*world.clock).expect("a wall clock");
     match *op {
         Op::Insert {
@@ -269,44 +267,88 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 .and_then(Acted::executed),
         ),
         Op::Grant { folder: at } => {
-            let id = governance.grant_id(&grant_label(at));
-            done(governance.grant(&Grant::allow(
-                id,
-                ids.alice,
-                read,
-                GrantTarget::Entity(folder(at).id()),
-            )))
+            let id = worth_query_host::grant_named(&grant_label(at));
+            done(
+                world
+                    .home
+                    .govern(|tx| {
+                        tx.grant(&Grant::allow(
+                            id,
+                            ids.alice,
+                            read,
+                            GrantTarget::Entity(folder(at).id()),
+                        ))
+                    })
+                    .map(|_| ()),
+            )
         }
-        Op::Revoke { folder: at } => done(governance.revoke(
-            GrantTarget::Entity(folder(at).id()),
-            governance.grant_id(&grant_label(at)),
-        )),
-        Op::Join => done(governance.add_member(ids.alice, ids.group)),
-        Op::Leave => done(governance.remove_member(ids.alice, ids.group)),
+        Op::Revoke { folder: at } => done(
+            world
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Entity(folder(at).id()),
+                        worth_query_host::grant_named(&grant_label(at)),
+                    )
+                })
+                .map(|_| ()),
+        ),
+        Op::Join => done(
+            world
+                .home
+                .govern(|tx| tx.add_member(ids.alice, ids.group))
+                .map(|_| ()),
+        ),
+        Op::Leave => done(
+            world
+                .home
+                .govern(|tx| tx.remove_member(ids.alice, ids.group))
+                .map(|_| ()),
+        ),
         Op::GroupGrant { folder: at, lapse } => {
-            let id = governance.grant_id(format!("group folder {at}").as_bytes());
+            let id = worth_query_host::grant_named(format!("group folder {at}").as_bytes());
             let until =
                 Timestamp::from_unix_micros(now(world).unix_micros() + (lapse * 1_000_000) as i64);
             let grant = Grant::allow(id, ids.group, read, GrantTarget::Entity(folder(at).id()));
-            done(governance.grant(&grant.expiring_at(until)))
+            done(
+                world
+                    .home
+                    .govern(|tx| tx.grant(&grant.expiring_at(until)))
+                    .map(|_| ()),
+            )
         }
         Op::Delegate { folder: at } => {
             let target = GrantTarget::Entity(folder(at).id());
-            let parent = governance.grant_id(format!("group delegates {at}").as_bytes());
-            let child = governance.grant_id(format!("alice delegated {at}").as_bytes());
+            let parent = worth_query_host::grant_named(format!("group delegates {at}").as_bytes());
+            let child = worth_query_host::grant_named(format!("alice delegated {at}").as_bytes());
             done(
-                governance
-                    .grant(&Grant::allow(parent, ids.group, read, target).delegable())
+                world
+                    .home
+                    .govern(|tx| {
+                        tx.grant(&Grant::allow(parent, ids.group, read, target).delegable())
+                    })
+                    .map(|_| ())
                     .and_then(|()| {
-                        governance.grant(
-                            &Grant::allow(child, ids.alice, read, target).delegated_from(parent),
-                        )
+                        world
+                            .home
+                            .govern(|tx| {
+                                tx.grant(
+                                    &Grant::allow(child, ids.alice, read, target)
+                                        .delegated_from(parent),
+                                )
+                            })
+                            .map(|_| ())
                     }),
             )
         }
         Op::RevokeParent { folder: at } => {
-            let parent = governance.grant_id(format!("group delegates {at}").as_bytes());
-            done(governance.revoke(GrantTarget::Entity(folder(at).id()), parent))
+            let parent = worth_query_host::grant_named(format!("group delegates {at}").as_bytes());
+            done(
+                world
+                    .home
+                    .govern(|tx| tx.revoke(GrantTarget::Entity(folder(at).id()), parent))
+                    .map(|_| ()),
+            )
         }
         Op::Advance { micros } => {
             world.advance(micros);
@@ -351,11 +393,10 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
                 // Undo moves one group at a time. Each private edit is a
                 // separate action, including both writes of an Unbook.
                 for _ in 0..private {
-                    feature.history().undo(&feature.branch_head()?)?;
+                    feature.undo(&feature.branch_head()?)?;
                 }
                 assert_eq!(feature.pin()?.commit(), target);
                 feature
-                    .history()
                     .undo(&feature.branch_head().expect("observe history head"))
                     .map(|_| ())
             })),
@@ -369,10 +410,7 @@ pub fn apply(world: &mut World, (plan, twin): (&Plan, usize), op: &Op) -> Answer
         }
         Op::Keyed(ref run) => keyed::run(world, plan, run),
         Op::Retire { secs } => answer(
-            world
-                .home
-                .storage()
-                .retire_keyed_runs(Duration::from_secs(secs)),
+            world.home.retire_keyed_runs(Duration::from_secs(secs)),
             |n| Answer::Note(format!("retired {n}")),
         ),
         Op::Notify { doc, size } => {

@@ -5,13 +5,13 @@ use std::sync::Arc;
 use std::time::Duration;
 use worth_query_decl::{
     worth_program, BranchAuthorization, Declares, Entity, EntityRef, EvidenceRef, ExactSum,
-    FoldLaw, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction, WorthAnswer,
-    WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
+    FoldLaw, IndexProbe, Producer, RebacPolicy, Reduced, SpatialBox, Timestamp, WorthAction,
+    WorthAnswer, WorthFold, WorthMultikeyIndex, WorthProducer, WorthSchema,
 };
 use worth_query_host::Stop;
 use worth_query_host::{
-    Acted, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home, IndexProbe,
-    ManualClock, RamDisk, RamMedia, Run, Session, Standing, StandingVerdict, MAIN,
+    Acted, CancellationSource, Draft, Error, ExecutionStop, GrantTarget, Home, ManualClock,
+    RamDisk, RamMedia, Run, Session, SnapshotRead, Standing, StandingVerdict, MAIN,
 };
 use StandingVerdict::{Current, Expired, ForeignLine, Retired};
 
@@ -222,9 +222,9 @@ fn revert_preserves_retirement_across_checkpoint_crash_and_cold_pages() {
     edit(&s, |d| d.set(row, Part::LENGTH, 9));
     let changed = s.pin().unwrap().commit();
     assert_eq!(verdict(&s, line), Retired);
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, line), Current);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(verdict(&s, line), Retired);
     home.checkpoint().unwrap();
     s.branches().revert_commit(changed).unwrap();
@@ -335,73 +335,6 @@ fn merged(source_asks: bool, change: bool) -> StandingVerdict {
     verdict(&s, line)
 }
 
-#[test]
-fn persisted_lines_match_the_lean_vector() {
-    let mut seen = Vec::new();
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let foreign = s.branches().create("elsewhere").unwrap();
-    let line = ask(&s, row);
-    let asking = s.pin().unwrap().commit();
-    seen.push(verdict(&s, line));
-    edit(&s, |d| d.set(row, Part::COLOR, 1));
-    edit(&s, |d| d.set(row, Part::AREA, area(4.)));
-    seen.push(verdict(&s, line));
-    edit(&s, |d| d.set(row, Part::LENGTH, 8));
-    edit(&s, |d| d.set(row, Part::LENGTH, 7));
-    seen.push(verdict(&s, line));
-    // A fresh reader has no checked prefix for this line.
-    let reader = _home.session(principal(&_home, "reader", OWNER)).unwrap();
-    seen.push(verdict(&reader, line));
-    s.branches().switch(foreign).unwrap();
-    s.branches().cherry_pick(asking).unwrap();
-    assert_eq!(s.pin().unwrap().view(line).unwrap(), row);
-    seen.push(verdict(&s, line));
-
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let line = ask(&s, row);
-    let inserted = edit(&s, |d| d.insert_keyed(b"missing", part()));
-    assert_eq!(inserted, Row::keyed(SCOPE, b"missing"));
-    edit(&s, |d| d.delete(inserted));
-    seen.push(verdict(&s, line));
-
-    let (_home, s, row) = world(&RamDisk::new(), clock());
-    let line = ask(&s, row);
-    edit(&s, |d| d.set(row, Part::AREA, area(0.)));
-    edit(&s, |d| d.set(row, Part::AREA, area(8.)));
-    seen.push(verdict(&s, line));
-    seen.extend([
-        merged(false, false),
-        merged(true, false),
-        merged(true, true),
-    ]);
-
-    let time = clock();
-    let (_home, s, row) = world(&RamDisk::new(), time.clone());
-    let line = ask(&s, row);
-    for _ in 0..3 {
-        time.advance(Duration::from_micros(1)).unwrap();
-        seen.push(verdict(&s, line));
-    }
-    let lean = include_str!("../../../../proofs/lean/composition/durable_answers/AnswerLine.lean");
-    let vector = lean
-        .split_once("def lineVector : List Nat := ")
-        .unwrap()
-        .1
-        .lines()
-        .next()
-        .unwrap();
-    let codes: Vec<_> = seen
-        .iter()
-        .map(|v| match v {
-            Current => 0,
-            Retired => 1,
-            Expired => 2,
-            ForeignLine => 3,
-        })
-        .collect();
-    assert_eq!(format!("{codes:?}"), vector, "{seen:?}");
-}
-
 fn movable(home: &Home<Inspection>, s: &Editor) -> Row {
     grant(
         home,
@@ -421,71 +354,4 @@ fn ask_links(s: &Editor, row: Row) -> EntityRef<Connections> {
     .0
 }
 
-#[test]
-fn moving_scope_retires_a_whole_relation_observation() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
-    let other = movable(&home, &s);
-    let line = ask_links(&s, row);
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    assert_eq!(verdict(&s, line), Retired);
-}
-
-#[test]
-fn imported_relation_evidence_crosses_the_epoch_from_the_source() {
-    let (home, s, row) = world(&RamDisk::new(), clock());
-    let other = movable(&home, &s);
-    let source = s.branches().create("source").unwrap();
-    s.branches().switch(source).unwrap();
-    let line = ask_links(&s, row);
-    s.branches().switch(MAIN).unwrap();
-    edit(&s, |d| d.move_scope(other, EDITED_ELSEWHERE[0]));
-    let review = s.branches().review(source).unwrap();
-    s.branches()
-        .merge_branch(source, Some(review.digest()), None)
-        .unwrap();
-    assert_eq!(verdict(&s, line), Retired);
-}
-
-#[test]
-fn an_unrelated_history_page_costs_the_same_for_one_or_fifty_children() {
-    // Independent homes start with the same cold prefix for both walks.
-    let measure = |count: u64, unrelated| {
-        let (_home, s, subject) = world(&RamDisk::new(), clock());
-        let batch = edit(&s, |d| {
-            for index in 0..count {
-                d.insert_keyed(&index.to_le_bytes(), part())?;
-            }
-            d.insert(Batch { count })
-        });
-        let line = s
-            .act::<Edit, _>(Run::Fresh, batch.id(), None, |d| {
-                Ok(d.ask::<BatchMeasurement>(batch)?.row())
-            })
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
-        if unrelated {
-            edit(&s, |d| d.set(subject, Part::COLOR, 3));
-        }
-        let (cost, _) = s
-            .compute_job(
-                budget(1_000_000, 1 << 24),
-                CancellationSource::new().token(),
-            )
-            .unwrap()
-            .run(|ctx| {
-                assert!(matches!(ctx.snapshot().standing_with(line, ctx.work())?,
-                    Some(Standing::Current(answer)) if *answer.value() == count * 7));
-                Ok(ctx.work().ledger().work_units())
-            })
-            .unwrap();
-        let last = Row::keyed(SCOPE, &(count - 1).to_le_bytes());
-        edit(&s, |d| d.set(last, Part::LENGTH, 8));
-        assert_eq!(verdict(&s, line), Retired);
-        cost
-    };
-    let cost = |count| measure(count, true) - measure(count, false);
-    let single = cost(1);
-    assert!(single > 1);
-    assert_eq!(single, cost(50));
-}
+mod history_evidence;

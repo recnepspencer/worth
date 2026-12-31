@@ -1,7 +1,8 @@
 //! Feature authority follows a replacement only where it was inherited.
 use super::plugin_world::{key, spec, SyncOrder, Test, World, ERP, SHIPPING};
 use worth_jobs::{Error, JobAuthority, PluginHost, PluginManifest};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 #[test]
 fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
@@ -14,13 +15,14 @@ fn existing_features_keep_only_the_replacements_manifest_rights() -> Test {
     let mut erp = w.install_spec(worker, first)?;
     let ship = w.install("ship", SHIPPING, 0x5348_5001)?;
     let id = erp.installed.plugin_id().clone();
-    let g = w.home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"fork"),
-        w.owner,
-        Rights::of(&[Ability::Fork]),
-        GrantTarget::Branch(MAIN),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"fork"),
+            w.owner,
+            Rights::of(&[Ability::Fork]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
     let owner = w.home.session(w.owner)?;
     let feature = w.home.fork_feature(&owner, "design")?;
     let inert = owner

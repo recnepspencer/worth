@@ -3,10 +3,10 @@ use super::program::{account, Account, ClearingHub, Customer, CLERK, TELLER};
 use crate::suite::fixture::{config, principal, text};
 use crate::suite::lean_vectors::{definition, numbers};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, FieldPolicy, ProducerDecl, ProgramDecl, ProgramScope, Read,
-    RebacPolicy, WorthAction, WorthProducer, WorthReads,
+    worth_program, BranchAuthorization, Disclosed, FieldPolicy, ProducerDecl, ProgramDecl,
+    ProgramScope, Read, RebacPolicy, WorthAction, WorthProducer, WorthReads,
 };
-use worth_query_host::{Acted, Disclosed, Home, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthAction)]
 #[worth(action = "bank.hold", writes(Account, Customer, ClearingHub))]
@@ -87,10 +87,21 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
         Loan::ENTITY,
         Instalment::ENTITY,
     ];
-    let parts = Holds::OWN.entities(ENTITIES).relations(&[Next::RELATION]);
+    let parts = worth_query_decl::ProgramParts {
+        entities: ENTITIES,
+        relations: &[Next::RELATION],
+        ..Holds::OWN
+    };
     let policy = |declarations: &'static [ProducerDecl]| {
         let name = declarations[0].name();
-        match ProgramDecl::assemble("bank.holds", 1, &parts.producers(declarations)) {
+        match ProgramDecl::assemble(
+            "bank.holds",
+            1,
+            &worth_query_decl::ProgramParts {
+                producers: declarations,
+                ..parts
+            },
+        ) {
             Ok(p) => match p.produced_policy(name).unwrap() {
                 FieldPolicy::Open => 0,
                 FieldPolicy::Sensitive => 1,
@@ -99,7 +110,7 @@ fn release_vector_distinguishes_selected_siblings_sets_and_row_existence() {
                 }
             },
             Err(e) => {
-                let reason = if name == Remaining::NAME {
+                let reason = if name == Remaining::PRODUCER.name() {
                     "a secret field"
                 } else {
                     "requires open inputs"

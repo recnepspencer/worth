@@ -2,6 +2,7 @@
 //! which publishes a hit for X₁ while X₂ is still waiting with an
 //! already projected extent. Only X's new extent bridges the sentinels.
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity="shop.chip",disclosed_with=Track, via=track, local_key=Ordinal)]

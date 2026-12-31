@@ -1,6 +1,7 @@
 use super::*;
 use crate::suite::fixture::SCOPE;
 use worth_query_host::BranchId;
+use worth_query_host::SnapshotRead;
 
 impl World {
     pub(super) fn fork(&self) -> BranchId {
@@ -38,14 +39,16 @@ fn partition_follows_the_disclosure_owner_of_each_package() {
     let shown = s.pin().unwrap().partition::<Package>(SCOPE).unwrap();
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].id().unwrap(), packages(&s)[0]);
-    let g = w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"deny"),
-        who,
-        Rights::of(VIEWER),
-        GrantTarget::Entity(w.owner.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"deny"),
+                who,
+                Rights::of(VIEWER),
+                GrantTarget::Entity(w.owner.id()),
+            ))
+        })
+        .unwrap();
     assert!(s
         .pin()
         .unwrap()
@@ -74,7 +77,7 @@ fn a_pick_of_only_the_reference_and_edge_finds_the_local_slot() {
 
 #[test]
 fn a_revived_birth_redirects_branch_references_to_the_retired_holder() {
-    use worth_query_host::{DisclosedField, Value};
+    use worth_query_decl::{DisclosedField, Value};
     let w = setup_empty();
     let b = w.fork();
     w.mode(1).unwrap();

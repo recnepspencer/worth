@@ -1,8 +1,8 @@
 //! Destination-wide obligations and owner-local repair.
 use crate::suite::fixture::datums::*;
 use crate::suite::one_job::SaveOnce;
-use worth_query_decl::NameStanding;
-use worth_query_host::{Ability, Grant, GrantTarget, Picked, RamDisk, Rights, SnapshotRead, MAIN};
+use worth_query_decl::{Ability, NameStanding, Rights};
+use worth_query_host::{Grant, GrantTarget, Picked, RamDisk, SnapshotRead, MAIN};
 
 #[test]
 fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
@@ -32,7 +32,7 @@ fn clear_keeps_the_authored_birth_through_retirement_and_undo() {
         .broken_references::<Resolve, _>(w.model)
         .unwrap()
         .is_empty());
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert!(
         matches!(s.pin().unwrap().picked(anchor, Anchor::TARGET).unwrap(), Picked::Holder(id) if id == w.root)
     );
@@ -113,15 +113,15 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
             .sum::<u64>()
     };
     let mut counts = vec![count(false), count(true)];
-    let governance = home.governance();
-    governance
-        .grant(&Grant::deny(
-            governance.grant_id(b"library"),
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"library"),
             s.principal(),
             Rights::of(&[Ability::Write]),
             GrantTarget::Entity(w.model.id()),
         ))
-        .unwrap();
+    })
+    .unwrap();
     assert!(edit(&s, |d| d.set(w.model, Model::REVISION, 9)).is_err());
     let pin = s.pin().unwrap().program_part::<Geometry>();
     for (owner, row) in [(one, first), (two, second)] {
@@ -169,7 +169,7 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
     assert_eq!(inspect(), held_by(w.left));
     counts.push(count(false));
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(inspect(), 2);
     assert_eq!(count(false), 2);
     edit(&s, |d| d.set(first, Usage::TARGET, left)).unwrap();
@@ -194,12 +194,13 @@ fn two_assemblies_repair_a_read_only_part_independently_and_study_debt_stays_loc
         include_str!("../../../../../proofs/lean/composition/reference_cohort/StandingGate.lean");
     assert_eq!(counts, numbers(definition(lean, "standingGateVector")));
     // Publishing the earlier library split itself requires library write.
-    governance
-        .revoke(
+    home.govern(|tx| {
+        tx.revoke(
             GrantTarget::Entity(w.model.id()),
-            governance.grant_id(b"library"),
+            worth_query_host::grant_named(b"library"),
         )
-        .unwrap();
+    })
+    .unwrap();
     s.branches().switch(MAIN).unwrap();
     s.branches().merge_branch(w.branch, None, None).unwrap();
 }
@@ -300,13 +301,14 @@ fn withheld_side_prevents_clear_and_blocks_release() {
         pin.broken_references::<Resolve, _>(w.model).unwrap()[0].row,
         anchor.id()
     );
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"hidden"),
-        s.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(hidden.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"hidden"),
+            s.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(hidden.id()),
+        ))
+    })
     .unwrap();
     assert!(matches!(
         s.pin().unwrap().picked(anchor, Anchor::TARGET).unwrap(),
@@ -340,246 +342,4 @@ fn a_prepared_release_tracks_an_initially_empty_owner_partition() {
     assert_eq!(s.pin().unwrap().view(other).unwrap().revision, 0);
 }
 
-#[test]
-fn hidden_library_breaks_have_one_denial_and_no_disclosed_work_or_witness() {
-    fn observe(copies: usize) -> (String, u64) {
-        let home = open(&RamDisk::new());
-        let (s, w) = drawing(&home);
-        let gov = home.governance();
-        let part = GrantTarget::Entity(w.model.id());
-        let deny = |label, ability| {
-            gov.grant(&Grant::deny(
-                gov.grant_id(label),
-                s.principal(),
-                Rights::of(&[ability]),
-                part,
-            ))
-            .unwrap()
-        };
-        deny(b"read-only", Ability::Write);
-        let (assembly, uses) = edit(&s, |d| {
-            let assembly = d.insert(Model { revision: 3 })?;
-            let target = d.named::<Faces>(w.root)?;
-            let mut uses = Vec::new();
-            for _ in 0..copies {
-                uses.push(
-                    d.insert(
-                        NewUsage {
-                            assembly,
-                            part: w.model,
-                            target,
-                        }
-                        .build()?,
-                    )?,
-                );
-            }
-            Ok((assembly, uses))
-        })
-        .unwrap();
-        gov.revoke(part, gov.grant_id(b"read-only")).unwrap();
-        w.split(&s);
-        let issued = s.pin().unwrap().named::<Faces>(w.left).unwrap();
-        deny(b"private", Ability::Read);
-        assert!(edit(&s, |d| d.set(uses[0], Usage::TARGET, issued)).is_err());
-        let pin = s.pin().unwrap();
-        assert!(pin.named::<Faces>(w.left).is_err());
-        assert!(matches!(
-            pin.picked(uses[0], Usage::TARGET).unwrap(),
-            Picked::Withheld
-        ));
-        let before = pin.aspects_read().unwrap();
-        assert!(pin
-            .broken_references::<Resolve, _>(assembly)
-            .unwrap()
-            .is_empty());
-        let work = pin.aspects_read().unwrap() - before;
-        let error = edit(&s, |d| d.require_unbroken::<Resolve, _>(assembly)).unwrap_err();
-        assert_eq!(error.spec().gate_subject, None);
-        assert_eq!(error.spec().gate_reason, None);
-        (format!("{error:?}"), work)
-    }
-    assert_eq!(observe(1), observe(3));
-}
-
-#[test]
-fn a_private_break_before_a_public_one_does_not_change_the_scoped_witness() {
-    let home = open(&RamDisk::new());
-    let (s, w) = drawing(&home);
-    let assembly = edit(&s, |d| d.insert(Model { revision: 3 })).unwrap();
-    let mut entries = [b"first".as_slice(), b"second"].map(|key| {
-        edit(&s, |d| {
-            let part = d.insert(Model { revision: 1 })?;
-            let face = d.insert(Face {
-                model: part,
-                area: 5,
-            })?;
-            d.name_entity(face, "pick.faces", key)?;
-            let target = d.named::<Faces>(face)?;
-            let row = d.insert(
-                NewUsage {
-                    assembly,
-                    part,
-                    target,
-                }
-                .build()?,
-            )?;
-            Ok((row, part, face))
-        })
-        .unwrap()
-    });
-    entries.sort_by_key(|(row, _, _)| row.id());
-    let [(first, private, face), (second, _, other)] = entries;
-    edit(&s, |d| {
-        d.delete(face)?;
-        d.delete(other)
-    })
-    .unwrap();
-    let witness = || {
-        edit(&s, |d| d.require_unbroken::<Resolve, _>(assembly))
-            .unwrap_err()
-            .spec()
-            .gate_subject
-    };
-    assert_eq!(witness(), Some(first.id()));
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"private"),
-        s.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(private.id()),
-    ))
-    .unwrap();
-    assert_eq!(witness(), Some(second.id()));
-    let pin = s.pin().unwrap();
-    assert_eq!(pin.picked(first, Usage::TARGET).unwrap(), Picked::Withheld);
-    assert_eq!(pin.picked(second, Usage::TARGET).unwrap(), Picked::Gone);
-    assert!(pin
-        .broken_references::<Resolve, _>(w.model)
-        .unwrap()
-        .is_empty());
-}
-
-#[test]
-fn a_hidden_supplier_break_neither_wakes_the_assembly_nor_creates_a_delta() {
-    use crate::suite::fixture::{grant, principal, VIEWER};
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc,
-    };
-    use worth_query_host::{Frame, Pace};
-    for split in [true, false] {
-        let home = open(&RamDisk::new());
-        let (s, w) = drawing(&home);
-        let usage = edit(&s, |d| {
-            let assembly = d.insert(Model { revision: 7 })?;
-            let target = d.named::<Faces>(w.root)?;
-            d.insert(
-                NewUsage {
-                    assembly,
-                    part: w.model,
-                    target,
-                }
-                .build()?,
-            )
-        })
-        .unwrap();
-        let who = principal(&home, "subscriber", VIEWER);
-        grant(
-            &home,
-            ("subscribe", who),
-            VIEWER,
-            GrantTarget::Branch(w.branch),
-        );
-        let viewer = home.session(who).unwrap();
-        viewer.branches().switch(w.branch).unwrap();
-        let gov = home.governance();
-        gov.grant(&Grant::deny(
-            gov.grant_id(b"hidden"),
-            who,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Entity(w.model.id()),
-        ))
-        .unwrap();
-        let before = viewer.pin().unwrap();
-        assert!(before.exists(usage).unwrap());
-        assert_eq!(
-            before.picked(usage, Usage::TARGET).unwrap(),
-            Picked::Withheld
-        );
-        let mut hidden = viewer.live(Usages, Pace::immediate()).unwrap();
-        let mut visible = s.live(Usages, Pace::immediate()).unwrap();
-        let counters = [&mut hidden, &mut visible].map(|page| {
-            let counter = Arc::new(AtomicUsize::new(0));
-            let wakes = counter.clone();
-            page.on_dirty(move || {
-                wakes.fetch_add(1, Ordering::SeqCst);
-            })
-            .unwrap();
-            let _ = page.poll().unwrap();
-            counter.store(0, Ordering::SeqCst);
-            counter
-        });
-        if split {
-            w.split(&s);
-        } else {
-            edit(&s, |d| d.delete(w.root)).unwrap();
-        }
-        assert_eq!(counters[0].load(Ordering::SeqCst), 0);
-        assert!(counters[1].load(Ordering::SeqCst) > 0);
-        assert!(matches!(hidden.poll().unwrap(), Frame::Quiet));
-        assert!(!matches!(visible.poll().unwrap(), Frame::Quiet));
-        let after = viewer.pin().unwrap();
-        assert!(after.diff_from(&before).unwrap().is_empty());
-    }
-}
-
-#[test]
-fn a_saved_pick_choice_disappears_with_supplier_authority() {
-    use worth_query_host::Side;
-    let home = open(&RamDisk::new());
-    let (s, w) = drawing(&home);
-    let usage = edit(&s, |d| {
-        let assembly = d.insert(Model { revision: 7 })?;
-        let target = d.named::<Faces>(w.root)?;
-        d.insert(
-            NewUsage {
-                assembly,
-                part: w.model,
-                target,
-            }
-            .build()?,
-        )
-    })
-    .unwrap();
-    w.split(&s);
-    let fork = s.branches().create("other").unwrap();
-    for (branch, face) in [(fork, w.left), (w.branch, w.right)] {
-        s.branches().switch(branch).unwrap();
-        edit(&s, |d| {
-            let pick = d.named::<Faces>(face)?;
-            d.set(usage, Usage::TARGET, pick)
-        })
-        .unwrap();
-    }
-    let branches = s.branches();
-    let review = branches.review(fork).unwrap();
-    let conflict = review
-        .field_conflicts()
-        .iter()
-        .find(|c| c.is(Usage::TARGET) == Some(usage))
-        .unwrap();
-    let mut choices = review.clone();
-    choices.choose(conflict, Side::Source).unwrap();
-    branches.save_merge_review_choices(&choices).unwrap();
-    assert!(branches.resume_merge_review(fork).unwrap().is_some());
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"hidden"),
-        s.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(w.model.id()),
-    ))
-    .unwrap();
-    assert!(branches.resume_merge_review(fork).unwrap().is_none());
-    assert!(branches.save_merge_review_choices(&choices).is_err());
-}
+mod hidden_breaks;

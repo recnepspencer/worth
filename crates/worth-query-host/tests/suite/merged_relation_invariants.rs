@@ -5,7 +5,7 @@
 //! blocker's, or the edge between them. Nothing lands on a refusal.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{BranchId, Error, Session, MAIN};
+use worth_query_host::{BranchId, Error, Session, SnapshotRead, MAIN};
 
 use super::fixture::{edit, plan_home, planner, refused_by, task, BlockedBy, Plan, Task, OWNER};
 

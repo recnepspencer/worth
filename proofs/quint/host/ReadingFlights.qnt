@@ -6,7 +6,7 @@
 // are atomic. The bounded wait graph projects the two active leaders.
 // Modeled Rust paths: crates/worth-signal/src/edge/election.rs,
 // crates/worth-query-host/src/memo/store.rs MemoStore::acquire and Leader::drop,
-// crates/worth-query-host/src/read/memo/persisted.rs Slot::save,
+// crates/worth-query-host/src/memo/answers/persisted.rs Slot::save,
 // crates/worth-query-host/src/memo/resident.rs MemoStore::reserve and record.
 // Unmodeled Rust paths: OS scheduling, disclosure and storage IO.
 // The six configuration switches remove the corresponding guards. The

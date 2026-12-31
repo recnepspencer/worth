@@ -7,7 +7,7 @@ impl Script {
         // The driver selects due work, not a caller-specified id. Check
         // the requested row before a turn could select unrelated work.
         let id = self.effect(a);
-        let ledger = self.home.effects();
+        let ledger = &self.home;
         let row = ledger.effect(id).unwrap();
         if !row.is_dispatchable() {
             assert!(ledger.due_effects(8).unwrap().iter().all(|r| r.id() != id));
@@ -23,21 +23,20 @@ impl Script {
         let (finish, done) = std::sync::mpsc::channel();
         let done = std::sync::Mutex::new(done);
         let worker = std::thread::spawn(move || {
-            home.effects()
-                .drive_effects(
-                    &DuringCall {
-                        send: |s: &worth_query_host::Dispatch<'_>| {
-                            entered.send(s.pin()).unwrap();
-                            done.lock()
-                                .unwrap()
-                                .recv_timeout(Duration::from_secs(10))
-                                .unwrap()
-                        },
-                        poll: |_: &worth_query_host::Probe<'_>| panic!("unexpected question"),
+            home.drive_effects(
+                &DuringCall {
+                    send: |s: &worth_query_host::Dispatch<'_>| {
+                        entered.send(s.pin()).unwrap();
+                        done.lock()
+                            .unwrap()
+                            .recv_timeout(Duration::from_secs(10))
+                            .unwrap()
                     },
-                    1,
-                )
-                .unwrap();
+                    poll: |_: &worth_query_host::Probe<'_>| panic!("unexpected question"),
+                },
+                1,
+            )
+            .unwrap();
         });
         let pin = pin.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(pin.effect(), id);

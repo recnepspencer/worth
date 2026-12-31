@@ -1,5 +1,6 @@
 use super::*;
 use crate::suite::one_job::{runs, AskOnce};
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn spatial_self_join_discloses_each_pair_once_with_fewer_projections() {

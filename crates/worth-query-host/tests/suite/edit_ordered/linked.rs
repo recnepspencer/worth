@@ -2,12 +2,11 @@
 use super::super::fixture::{clock, principal, EDITOR, HOME};
 use std::collections::BTreeSet;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, SpatialBox, WorthAction, WorthManagedIndex,
-    WorthMultikeyIndex, WorthSchema,
+    worth_program, BranchAuthorization, IndexProbe, RebacPolicy, SpatialBox, Value, WorthAction,
+    WorthManagedIndex, WorthMultikeyIndex, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, IndexProbe, RamDisk,
-    RamMedia, Run, Value,
+    Acted, CursorKey, Error, ExecutionRequestPolicy, Home, HomeConfig, RamDisk, RamMedia, Run,
 };
 
 #[derive(WorthSchema)]
@@ -128,8 +127,9 @@ fn adjacency_sees_own_writes_in_both_directions_and_marks_omissions() {
 #[test]
 fn predicates_use_prefix_membership_and_disclose_only_visible_hits() {
     use super::super::fixture::{grant, EDITED_ELSEWHERE};
+    use worth_query_decl::Ability;
     use worth_query_decl::Disclosed;
-    use worth_query_host::{Ability, GrantTarget};
+    use worth_query_host::GrantTarget;
     let home = open(&RamDisk::new());
     let actor = principal(&home, "writer", EDITOR);
     let writer = home.session(actor).unwrap();

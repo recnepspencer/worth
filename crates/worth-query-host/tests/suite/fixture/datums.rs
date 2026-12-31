@@ -9,7 +9,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, BranchId, Draft, EntityName, Error, Home, HomeBuilder, Picked, RamDisk, RamMedia, Run,
-    Session,
+    Session, SnapshotRead,
 };
 
 #[derive(WorthSchema)]

@@ -5,7 +5,7 @@ mod bucket;
 
 use worth_id::{EntityId, TableId};
 use worth_relational::Error;
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 #[test]
 fn equal_digest_candidates_are_separated_by_the_complete_address() {
@@ -15,8 +15,8 @@ fn equal_digest_candidates_are_separated_by_the_complete_address() {
     let a = EntityId::new(table, 1, 1);
     let b = EntityId::new(table, 2, 1);
     let c = EntityId::new(table, 3, 1);
-    let prefix = InlineBytes::try_new(*b"abc").unwrap();
-    let longer = InlineBytes::try_new(*b"abc\0").unwrap();
+    let prefix = RawBytes::try_new(*b"abc").unwrap();
+    let longer = RawBytes::try_new(*b"abc\0").unwrap();
     let address = |id| {
         if id == a {
             Ok((owner, prefix.clone()))

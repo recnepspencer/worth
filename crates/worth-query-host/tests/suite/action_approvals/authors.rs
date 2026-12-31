@@ -1,8 +1,9 @@
 //! Subject authors across ordinary history and replayed merges.
 
+use worth_query_decl::{Ability, Value};
 use worth_query_host::{
-    Ability, Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RamDisk,
-    RefusalKind, Run, Value, MAIN,
+    Acted, ApprovalDiscard, BranchId, CommitId, GateReadiness, GrantTarget, RamDisk, RefusalKind,
+    Run, MAIN,
 };
 
 use super::super::fixture::{grant, SCOPE};
@@ -85,7 +86,7 @@ fn unrelated_row_editor_on_replayed_merge() {
             qa.branches().switch(branch).unwrap();
             qa.branches()
                 .approve(plan.proposal())
-                .map(|vote| vote.outcome)
+                .map(|vote| vote.outcome())
                 .unwrap();
         }
         let readiness = r
@@ -177,7 +178,7 @@ fn a_short_branch_cannot_exceed_the_author_limit_through_a_replayed_merge() {
         qa.branches().switch(replay).unwrap();
         qa.branches()
             .approve(plan.proposal())
-            .map(|vote| vote.outcome)
+            .map(|vote| vote.outcome())
             .unwrap();
     }
     let readiness = r
@@ -207,10 +208,16 @@ fn linking_a_local_author_rejudges_pending_votes_in_both_directions() {
     assert_eq!(r.readiness().verdict, GateReadiness::Pass);
     let g = r.home.governance();
     let old = r.author.principal();
-    let other = g.register_principal(b"old-device").unwrap();
+    let other = r
+        .home
+        .govern(|tx| tx.set_principal(b"old-device", true))
+        .unwrap()
+        .0;
     let linked = r.qa[0].principal();
-    g.link_principals(other, old).unwrap();
-    g.link_principals(other, linked).unwrap();
+    r.home.govern(|tx| tx.link_principals(other, old)).unwrap();
+    r.home
+        .govern(|tx| tx.link_principals(other, linked))
+        .unwrap();
     g.deactivate_principal(other).unwrap();
     r.home
         .govern_read(|tx| {

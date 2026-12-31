@@ -5,6 +5,7 @@ use crate::suite::fixture::{
     OWNER,
 };
 use worth_query_decl::{NameStanding, NamedRef};
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity="drawing.request", disclosed_with=Model)]

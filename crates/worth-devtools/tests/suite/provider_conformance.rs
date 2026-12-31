@@ -9,11 +9,12 @@ use worth_devtools::{
     ProviderReport, SandboxProvider,
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, WorthAction,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, InlineBytes,
-    RamMedia, Rights, Run, MAIN,
+    Acted, EffectIntent, EffectPayload, Grant, GrantTarget, Home, HomeConfig, RamMedia, RawBytes,
+    Run, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -43,16 +44,15 @@ pub(super) fn open(media: RamMedia, config: HomeConfig) -> HostResult<Home<Post>
 
 /// Ships `parcels` parcels in one commit, the first numbered `number`.
 pub(super) fn ship(home: &Home<Post>, number: u64, parcels: u64) -> HostResult<()> {
-    let governance = home.governance();
-    let clerk = governance.register_principal(b"clerk")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let main = GrantTarget::Branch(MAIN);
     let rights = Rights::of(&[Ability::Enter, Ability::Commit]);
-    let id = governance.grant_id(b"clerk@main");
-    governance.grant(&Grant::allow(id, clerk, rights, main))?;
+    let id = worth_query_host::grant_named(b"clerk@main");
+    home.govern(|tx| tx.grant(&Grant::allow(id, clerk, rights, main)))?;
     let session = home.session(clerk)?;
     let shipped = session.act::<Ship, _>(Run::Fresh, clerk, None, |draft| {
         for operation in number..number + parcels {
-            let payload = EffectPayload::Inline(InlineBytes::try_new(b"parcel".to_vec())?);
+            let payload = EffectPayload::Inline(RawBytes::try_new(b"parcel".to_vec())?);
             draft.send_effect(EffectIntent {
                 destination: 1,
                 operation,

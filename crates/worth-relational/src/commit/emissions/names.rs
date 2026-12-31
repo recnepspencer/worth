@@ -16,7 +16,7 @@ use crate::schema::PlannedName;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_id::{EntityId, SchemaAspectId, ScopeKey};
 use worth_schema::SplitKey;
-use worth_value::{InlineBytes, PersistentNameId};
+use worth_value::{PersistentNameId, RawBytes};
 
 fn input(name: PersistentNameId) -> NameInput<OfEntity> {
     NameInput::Existing(PersistentName::minted(name))
@@ -95,7 +95,7 @@ impl Lineage<'_> {
     ) -> Result<Inputs, Error> {
         let named = id.map(|id| held(tx, id)).transpose()?.flatten().is_some();
         let mut inputs = Inputs::default();
-        let mut take = |role, key: &InlineBytes, settled| {
+        let mut take = |role, key: &RawBytes, settled| {
             if consumes_input(role, named, settled) {
                 // A missing or ambiguous key can still be resolved by
                 // another writer before the final naming pass.
@@ -249,8 +249,8 @@ impl Set {
     pub(super) fn check_inputs(
         &self,
         local: &Local,
-        keeper: &InlineBytes,
-        absorbed: &BTreeSet<InlineBytes>,
+        keeper: &RawBytes,
+        absorbed: &BTreeSet<RawBytes>,
         draft: Option<(&Remap, &RowSpace, RowKey)>,
     ) -> Result<(), Error> {
         for key in absorbed
@@ -335,7 +335,7 @@ impl Pool {
         (batch, used): (&mut NamingBatch<OfEntity>, &mut BTreeSet<EntityId>),
         (subject, id, output): (EntityId, EntityId, SchemaAspectId),
         local: &Local,
-        (keeper, absorbed): (&InlineBytes, &BTreeSet<InlineBytes>),
+        (keeper, absorbed): (&RawBytes, &BTreeSet<RawBytes>),
         settled: Option<&KeptMerge>,
     ) -> Result<KeptMerge, Error> {
         if (absorbed.is_empty() && keeper == &local.1) || absorbed.contains(keeper) {
@@ -343,7 +343,7 @@ impl Pool {
         }
         let named = held(tx, id)?.is_some();
         let in_place = named && *keeper == local.1;
-        let at = |key: &InlineBytes| (local.0, key.clone());
+        let at = |key: &RawBytes| (local.0, key.clone());
         let set = self
             .plans
             .get(&subject)
@@ -408,8 +408,7 @@ impl Pool {
         }
         let mut transfers = BTreeSet::new();
         let (mut retired, mut batch) = (Vec::new(), NamingBatch::<OfEntity>::new());
-        let mut splits: BTreeMap<(EntityId, InlineBytes), Vec<(SplitKey, EntityId)>> =
-            BTreeMap::new();
+        let mut splits: BTreeMap<(EntityId, RawBytes), Vec<(SplitKey, EntityId)>> = BTreeMap::new();
         let mut used = BTreeSet::new();
         for (&subject, set) in &self.plans {
             let (rows, plans) = (&set.rows, &set.plans);

@@ -26,7 +26,7 @@ impl<P: worth_query_decl::WorthProgram, A> Draft<'_, P, A> {
     /// registered handler when `temporal` says, as the principal writing
     /// this action, whom the spine binds to the definition on its branch.
     /// Redefining a name replaces its schedule. Refused for an action that
-    /// requires an ability or a step-up ([`schedulable`]).
+    /// requires an ability or a step-up.
     #[inline]
     pub fn schedule<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
@@ -79,7 +79,7 @@ impl<P: worth_query_decl::WorthProgram> crate::home::GovernanceTx<'_, P> {
     /// Defines or redefines schedule `name` for action `S` bound to `actor`.
     pub fn schedule_as<S: WorthAction<Basis = worth_query_decl::Latest>>(
         &mut self,
-        actor: crate::PrincipalId,
+        actor: worth_query_decl::EntityId,
         name: &[u8],
         temporal: Temporal,
     ) -> Result<EntityId, Error>

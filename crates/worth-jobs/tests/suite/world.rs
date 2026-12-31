@@ -7,18 +7,18 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use worth_jobs::{
-    dispatch, AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun,
-    LeasedJob, WorthJob,
+    AdmissionMode, Error, JobAuthority, JobDispatch, JobHost, JobId, JobOptions, JobRun, LeasedJob,
+    WorthJob,
 };
 use worth_query_decl::{
-    worth_program, BlobField, BranchAuthorization, Declares, EntityRef, EvidenceRef,
-    ProducerRefusal, RebacPolicy, WorthAction, WorthBinaryValue, WorthProducer, WorthQuery,
-    WorthSchema,
+    worth_program, Ability, BlobField, BranchAuthorization, Declares, EntityId, EntityRef,
+    EvidenceRef, ProducerRefusal, PurposeId, RebacPolicy, Rights, ScopeKey, Timestamp, WorthAction,
+    WorthBinaryValue, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AnswerRejection, ChargedBytes, Confined, CursorKey, EntityId, Grant, GrantTarget,
-    Home, HomeBuilder, HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock,
-    PurposeId, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Standing, Timestamp, MAIN,
+    AnswerRejection, ChargedBytes, Confined, CursorKey, Grant, GrantTarget, Home, HomeBuilder,
+    HomeConfig, HomeId, HomeWorker, KmsScope, LocalKmsProvider, ManualClock, RamDisk, RamMedia,
+    Run, Session, SnapshotRead, Standing, MAIN,
 };
 use worth_sso::HybridSigningKey;
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
@@ -507,7 +507,7 @@ impl World {
         options: JobOptions,
     ) -> Test<(EntityRef<J::Answer>, JobId)> {
         let ana = self.home.session(self.people.ana)?;
-        Ok(J::ask(&ana, quoted(&ana, quote)?, options)?)
+        Ok(J::ask(&self.jobs, &ana, quoted(&ana, quote)?, options)?)
     }
 
     pub fn workload(&self) -> JobAuthority {
@@ -517,7 +517,7 @@ impl World {
     pub fn delegated(&self) -> JobAuthority {
         JobAuthority::Delegated {
             agent: self.people.bot,
-            grant: self.home.governance().grant_id(b"bot<-ana"),
+            grant: worth_query_host::grant_named(b"bot<-ana"),
             target: GrantTarget::Scope(SCOPE),
         }
     }
@@ -645,6 +645,7 @@ pub(super) fn quoted(session: &Session<Desk>, quote: Quote) -> Test<EntityRef<Qu
 pub trait Asks: WorthJob {
     /// Asks its question about `quote` as `session` and dispatches it.
     fn ask(
+        jobs: &JobHost<Desk>,
         session: &Session<Desk>,
         quote: EntityRef<Quote>,
         options: JobOptions,
@@ -655,6 +656,7 @@ macro_rules! asks {
     ($($kind:ty),*) => {$(
         impl Asks for $kind {
             fn ask(
+        jobs: &JobHost<Desk>,
                 session: &Session<Desk>,
                 quote: EntityRef<Quote>,
                 options: JobOptions,
@@ -662,7 +664,7 @@ macro_rules! asks {
                 let acted =
                     session.try_act::<Request, _, Error>(Run::Fresh, quote.id(), None, |d| {
                         let asked = d.ask::<<$kind as WorthJob>::Answer>(quote)?;
-                        Ok((asked.row(), dispatch::<$kind>(d, &asked, options)?))
+                        Ok((asked.row(), jobs.dispatch::<$kind>(d, &asked, options)?))
                     })?;
                 Ok(acted.executed()?.0)
             }
@@ -703,7 +705,6 @@ pub(super) fn rendered(session: &Session<Desk>) -> Test<Vec<u32>> {
 /// only through Ana's delegable grant. Each also holds `MAIN` itself, to
 /// enter it, commit to it and keep job records there.
 pub(super) fn enroll(home: &Home<Desk>) -> Test<People> {
-    let g = home.governance();
     let branch = Rights::of(&[
         Ability::Enter,
         Ability::Commit,
@@ -713,27 +714,48 @@ pub(super) fn enroll(home: &Home<Desk>) -> Test<People> {
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
     let mut enrolled = Vec::new();
     for name in ["ana", "bot", "robot", "reader"] {
-        let who = g.register_principal(name.as_bytes())?;
+        let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
         let main = format!("{name}@main");
-        g.grant(&Grant::allow(
-            g.grant_id(main.as_bytes()),
-            who,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(main.as_bytes()),
+                who,
+                branch,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         enrolled.push(who);
     }
     let [ana, bot, robot, reader] = enrolled[..] else {
         return Err("four principals".into());
     };
     let scope = GrantTarget::Scope(SCOPE);
-    g.grant(&Grant::allow(g.grant_id(b"ana"), ana, rows, scope).delegable())?;
-    g.grant(&Grant::allow(g.grant_id(b"robot"), robot, rows, scope))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(worth_query_host::grant_named(b"ana"), ana, rows, scope).delegable())
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"robot"),
+            robot,
+            rows,
+            scope,
+        ))
+    })?;
     let reads = Rights::of(&[Ability::Read]);
-    g.grant(&Grant::allow(g.grant_id(b"reader"), reader, reads, scope))?;
-    g.grant(
-        &Grant::allow(g.grant_id(b"bot<-ana"), bot, rows, scope).delegated_from(g.grant_id(b"ana")),
-    )?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"reader"),
+            reader,
+            reads,
+            scope,
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(worth_query_host::grant_named(b"bot<-ana"), bot, rows, scope)
+                .delegated_from(worth_query_host::grant_named(b"ana")),
+        )
+    })?;
     Ok(People {
         ana,
         bot,

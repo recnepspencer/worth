@@ -2,6 +2,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, TopologicalRank, WorthProducer,
     WorthReach, WorthRelation, WorthSchema,
 };
+use worth_query_host::SnapshotRead;
 use worth_query_host::{Error, PinnedSnapshot};
 #[derive(WorthSchema)]
 #[worth(entity = "pick.order")]

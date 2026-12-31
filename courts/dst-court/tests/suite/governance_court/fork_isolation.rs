@@ -18,7 +18,7 @@ use worth_relational::{
     EffectState, ReconcileOutcome, Resolutions, Schema, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
+use worth_value::{ManualClock, RawBytes, Timestamp, Value};
 
 use super::super::matrix_run::run_matrix;
 use super::super::unbounded_work;
@@ -59,7 +59,7 @@ fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
         destination: 3,
         operation,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[7])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[7])),
         max_sends: None,
     }
 }

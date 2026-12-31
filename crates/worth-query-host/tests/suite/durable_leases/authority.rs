@@ -1,11 +1,12 @@
 //! A lease is a Home row. Only MAIN supplies its authority.
 
+use worth_query_host::SnapshotRead;
 use worth_query_host::MAIN;
 
 use super::super::fixture::org::TEAM_B;
 use super::{
-    office, organize, owner_grant, staff, text, Ability, Employee, Error, GrantTarget, Home, Org,
-    PrincipalId, Session, TTL,
+    office, organize, owner_grant, staff, text, Ability, Employee, EntityId, Error, GrantTarget,
+    Home, Org, Session, TTL,
 };
 
 fn team_editor(home: &Home<Org>) -> Session<Org> {
@@ -20,7 +21,7 @@ fn team_editor(home: &Home<Org>) -> Session<Org> {
     home.session(who).unwrap()
 }
 
-fn hidden<T: std::fmt::Debug>(result: Result<T, Error>, named: PrincipalId) {
+fn hidden<T: std::fmt::Debug>(result: Result<T, Error>, named: EntityId) {
     assert!(
         matches!(result, Err(Error::NotFound(id)) if id == named),
         "{result:?}"
@@ -82,12 +83,13 @@ fn a_fork_reader_needs_current_main_entry_even_with_subject_access() {
     reader.branches().switch(fork).unwrap();
     let pin = reader.pin().unwrap();
     assert_eq!(pin.lease(s).unwrap(), Some(first));
-    let governance = o.home.governance();
-    governance
-        .revoke(
-            GrantTarget::Branch(MAIN),
-            governance.grant_id(b"holder@main"),
-        )
+    o.home
+        .govern(|tx| {
+            tx.revoke(
+                GrantTarget::Branch(MAIN),
+                worth_query_host::grant_named(b"holder@main"),
+            )
+        })
         .unwrap();
     assert!(reader.pin().unwrap().view(o.subject).is_ok());
     hidden(reader.pin().and_then(|pin| pin.lease(s)), s);

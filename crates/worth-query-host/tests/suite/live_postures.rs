@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
+use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, BranchId, EntityId, Error, Frame, Grant, GrantTarget, Home, ManualClock, Pace,
-    RamDisk, RamMedia, Rights, Run, Session, Timestamp,
+    Acted, BranchId, Error, Frame, Grant, GrantTarget, Home, ManualClock, Pace, RamDisk, RamMedia,
+    Run, Session, SnapshotRead,
 };
 
 use super::fixture::{
@@ -40,8 +41,7 @@ fn window(boundary: Timestamp, opening: bool) -> (Arc<ManualClock>, Home<Cad>, S
         .and_then(Acted::executed)
         .unwrap();
     let reader = entrant(&home, "reader");
-    let governance = home.governance();
-    let id = governance.grant_id(b"reader until lapse");
+    let id = worth_query_host::grant_named(b"reader until lapse");
     let rights = rights_on(GrantTarget::Scope(SCOPE), VIEWER);
     let grant = Grant::allow(id, reader, rights, GrantTarget::Scope(SCOPE));
     let grant = if opening {
@@ -49,7 +49,7 @@ fn window(boundary: Timestamp, opening: bool) -> (Arc<ManualClock>, Home<Cad>, S
     } else {
         grant.expiring_at(boundary)
     };
-    governance.grant(&grant).unwrap();
+    home.govern(|tx| tx.grant(&grant)).unwrap();
     let reader = home.session(reader).unwrap();
     (clock, home, reader)
 }
@@ -73,11 +73,10 @@ fn a_denial_writing_no_row_wakes_a_stream_and_resynchronizes_it() {
     let mut stream = reader.changes().unwrap();
     let (wakes, wake) = counter();
     stream.on_dirty(wake).unwrap();
-    let governance = home.governance();
-    let id = governance.grant_id(b"reader denied");
+    let id = worth_query_host::grant_named(b"reader denied");
     let rights = Rights::of(VIEWER);
     let denial = Grant::deny(id, reader.principal(), rights, GrantTarget::Scope(SCOPE));
-    governance.grant(&denial).unwrap();
+    home.govern(|tx| tx.grant(&denial)).unwrap();
     assert_eq!(wakes.load(Ordering::SeqCst), 1, "woken by the denial");
     assert!(matches!(stream.poll().unwrap(), Frame::Reset(_)));
     assert_eq!(stream.poll().unwrap(), Frame::Quiet);
@@ -157,10 +156,8 @@ fn a_live_handle_tells_no_boundary_once_its_branch_is_closed_to_it() {
         assert_eq!(stream.next_posture_boundary().unwrap(), None);
         streams.push(stream);
     }
-    let governance = home.governance();
-    let id = governance.grant_id(format!("reader@{}", branches[0].get()).as_bytes());
-    governance
-        .revoke(GrantTarget::Branch(branches[0]), id)
+    let id = worth_query_host::grant_named(format!("reader@{}", branches[0].get()).as_bytes());
+    home.govern(|tx| tx.revoke(GrantTarget::Branch(branches[0]), id))
         .unwrap();
     editor.branches().delete(deleted).unwrap();
     for (stream, branch) in streams.iter().zip(branches) {

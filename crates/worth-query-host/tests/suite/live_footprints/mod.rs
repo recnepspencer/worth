@@ -22,12 +22,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, FieldRef, RebacPolicy,
-    WorthAction, WorthQuery, WorthSchema, WritableField,
+    worth_program, BoundedString, BranchAuthorization, DisclosedField, EntityId, EntityRef,
+    FieldRef, RebacPolicy, WorthAction, WorthQuery, WorthSchema, WritableField,
 };
 use worth_query_host::{
-    Acted, CursorKey, DisclosedField, Draft, EntityId, Home, HomeConfig, Live, ManualClock,
-    RamDisk, RamMedia, Run, Session,
+    Acted, CursorKey, Draft, Home, HomeConfig, Live, ManualClock, RamDisk, RamMedia, Run, Session,
+    SnapshotRead,
 };
 
 use super::fixture::{clock, principal, text, Held, EDITOR, HOME, VIEWER};
@@ -252,7 +252,8 @@ pub fn with_entry_patches(
     edit: Intervening,
     check: impl FnOnce([worth_query_host::FieldPatch<Entry>; 2]),
 ) {
-    use worth_query_host::{Ability, Frame, Grant, GrantTarget, Pace, Rights, RowDelta};
+    use worth_query_decl::{Ability, Rights};
+    use worth_query_host::{Frame, Grant, GrantTarget, Pace, RowDelta};
 
     let World {
         home,
@@ -267,13 +268,14 @@ pub fn with_entry_patches(
         risk: 5,
     };
     let (row, other) = commit(&editor, |w| Ok((w.insert(entry())?, w.insert(entry())?)));
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"private"),
-        viewer.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(other.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"private"),
+            viewer.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(other.id()),
+        ))
+    })
     .unwrap();
     let mut twins = [0, 1].map(|index| {
         let mut live = viewer.live(Entries, Pace::immediate()).unwrap();
@@ -327,7 +329,7 @@ pub fn set<T, const F: u16>(
     value: T,
 ) where
     Account: WritableField<F>,
-    T: worth_query_host::FieldType,
+    T: worth_query_decl::FieldType,
 {
     let mut value = Some(value);
     commit(session, |w| w.set(row, field, value.take().unwrap()));
@@ -374,54 +376,4 @@ pub fn matches_fresh(page: &Held<Ledger, TopAccounts>, session: &Session<Ledger>
     );
 }
 
-#[test]
-fn display_validates_twenty_unchanged_answers_without_evaluating_them() {
-    use super::fixture::{editor_home, Cad, Count, Edit as PartEdit, Part, PartCount};
-    use super::live_frames::{install, offered};
-    use worth_query_host::{DisplayFrame, Shown};
-    for edits in [1, 100] {
-        let (home, s) = editor_home();
-        let a = super::live_queries::insert(&s, "a", 3);
-        let b = super::live_queries::insert(&s, "b", 0);
-        let mut d = s.live_display().unwrap();
-        install(&mut d);
-        let demand = |v: &Shown<Cad>| {
-            for tag in 0..20 {
-                let x = v.pin().once::<PartCount>(Count::X(a).tagged(tag));
-                assert_eq!(x.unwrap(), 3);
-            }
-        };
-        demand(d.shown().unwrap());
-        assert!(matches!(d.poll().unwrap(), DisplayFrame::Quiet));
-        for i in 1..=edits {
-            s.act::<PartEdit, _>(worth_query_host::Run::Fresh, s.principal(), None, |w| {
-                w.set(b, Part::X, i)
-            })
-            .and_then(worth_query_host::Acted::executed)
-            .unwrap();
-        }
-        let next = offered(&mut d);
-        let stats = || {
-            home.diagnostics()
-                .question_stats::<PartCount>(next.shown().pin(), None)
-                .unwrap()
-        };
-        let start = stats();
-        demand(next.shown());
-        let diff = stats().since(start).unwrap();
-        assert_eq!((diff.executions, diff.memo_hits), (0, 20));
-    }
-}
-
-#[test]
-fn a_display_resets_after_window_overflow_under_continuous_rights() {
-    use super::live_frames::{install, offered};
-    use worth_query_host::DisplayChange;
-    let World { editor, viewer, .. } = configured(|c| c.live_capacity(std::num::NonZeroUsize::MIN));
-    let mut d = viewer.live_display().unwrap();
-    install(&mut d);
-    insert(&editor, "one", 1);
-    insert(&editor, "two", 2);
-    assert!(matches!(offered(&mut d).change(), DisplayChange::Reset));
-    assert!(d.shown().is_some());
-}
+mod display;

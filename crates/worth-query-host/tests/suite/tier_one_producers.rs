@@ -4,15 +4,14 @@
 //! at all, a home missing a required implementation never opens, and a
 //! produced output is disclosed like the fields it reads.
 
-use worth_query_decl::ProducerRefusal;
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, Error as DeclError, ProgramDecl,
-    RebacPolicy, SecretField, WorthAction, WorthBinaryValue, WorthProducer, WorthQuestion,
-    WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, Disclosed, EntityId, EntityRef,
+    Error as DeclError, ProducerRefusal, ProgramDecl, RebacPolicy, SecretField, WorthAction,
+    WorthBinaryValue, WorthProducer, WorthQuestion, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, Disclosed, EntityId, Error, Grant, GrantTarget, Home, HomeBuilder,
-    ProducerDefect, ProducerReads, ProducerStop, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Grant, GrantTarget, Home, HomeBuilder, ProducerDefect, ProducerReads,
+    ProducerStop, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, rights_on, EDITOR, SCOPE, VIEWER};
@@ -178,15 +177,17 @@ pub(super) fn complete() -> HomeBuilder<Sheet> {
 }
 
 pub(super) fn principal(home: &Home<Sheet>, name: &str, abilities: &[Ability]) -> Session<Sheet> {
-    let governance = home.governance();
-    let who: EntityId = governance.register_principal(name.as_bytes()).unwrap();
+    let who: EntityId = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     for (label, target) in [
         (name.to_owned(), GrantTarget::Scope(SCOPE)),
         (format!("{name}@main"), GrantTarget::Branch(MAIN)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, rights_on(target, abilities), target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     home.session(who).unwrap()
 }
@@ -331,116 +332,5 @@ fn a_home_missing_a_required_producer_never_opens() {
     assert!(matches!(refused, Error::RecipeBinding { .. }), "{refused}");
 }
 
-#[test]
-fn a_produced_output_is_disclosed_like_the_fields_it_reads() {
-    let (home, editor) = sheet();
-    let id = insert(&editor, (3, 4));
-    // Only the unit price reads cost. Area remains visible beside it.
-    let viewer = principal(&home, "viewer", VIEWER);
-    let seen = viewer.pin().unwrap();
-    assert_eq!(seen.view(id).unwrap().cost, Disclosed::Withheld);
-    let withheld = seen.produced::<UnitPrice>(id).err().unwrap();
-    assert!(
-        matches!(
-            withheld,
-            Error::Withheld {
-                field: "sheet.unit_price"
-            }
-        ),
-        "{withheld}"
-    );
-    assert_eq!(seen.produced::<Area>(id).unwrap(), Some(12));
-    // A stranger sees neither the row nor its output: hidden is absent.
-    let stranger = principal(&home, "stranger", &[]);
-    let hidden = stranger.pin().unwrap().produced::<Area>(id);
-    let hidden = hidden.err().unwrap();
-    let absent = insert(&editor, (1, 1));
-    editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| w.delete(absent))
-        .and_then(Acted::executed)
-        .unwrap();
-    let missing = editor.pin().unwrap().produced::<Area>(absent);
-    let missing = missing.err().unwrap();
-    assert!(matches!(hidden, Error::NotFound(_)) && matches!(missing, Error::NotFound(_)));
-    let scrub = |err: &Error, who: EntityId| err.to_string().replace(&who.to_string(), "<id>");
-    assert_eq!(
-        (hidden.spec(), scrub(&hidden, id.id())),
-        (missing.spec(), scrub(&missing, absent.id()))
-    );
-}
-
-#[test]
-fn a_producer_reading_beyond_its_subject_row_never_discloses_what_it_read() {
-    // Reading another entity is refused when the home opens: its output
-    // would be disclosed with the panel, under the panel's scope alone.
-    let media = RamMedia::new(&RamDisk::new());
-    let refused = (Home::<Priced>::builder(media, config()))
-        .produce::<ListPrice>(|reads, id| Ok(reads.field(id, Panel::WIDTH)?))
-        .open()
-        .err()
-        .unwrap();
-    assert!(
-        matches!(
-            &refused,
-            Error::Unsupported {
-                item: "sheet.list_price",
-                ..
-            }
-        ),
-        "{refused}"
-    );
-    // Reading another row of its own entity, which may live in another
-    // scope, refuses the commit that would settle it.
-    let neighbour = builder().produce::<UnitPrice>(|reads, id| {
-        let subject = id.id();
-        let other = EntityId::new(subject.table(), subject.slot() ^ 1, 0);
-        let other = EntityRef::<Panel>::new(other).unwrap();
-        Ok(reads.field(other, Panel::COST)?)
-    });
-    let (home, _) = neighbour.open().unwrap();
-    let editor = principal(&home, "editor", EDITOR);
-    let refused = editor
-        .act::<Edit, _>(Run::Fresh, editor.principal(), None, |w| {
-            w.insert(Panel {
-                width: 1,
-                height: 1,
-                cost: 1,
-            })
-        })
-        .and_then(Acted::executed)
-        .err()
-        .unwrap();
-    assert!(
-        matches!(
-            &refused,
-            Error::ProducerDefect {
-                defect: ProducerDefect::OutsideClass,
-                ..
-            }
-        ),
-        "{refused}"
-    );
-}
-
-#[test]
-fn a_producer_reading_a_secret_field_never_registers() {
-    // Its output would be disclosed as merely sensitive, unsealing what
-    // the secret field keeps sealed: the declaration itself refuses, so no
-    // home opens it.
-    let refused = ProgramDecl::of::<Lockers>().map(|_| ()).unwrap_err();
-    assert!(
-        matches!(&refused, DeclError::InvalidDeclaration { item, .. } if item == "sheet.locked"),
-        "{refused}"
-    );
-    let media = RamMedia::new(&RamDisk::new());
-    let opened = (Home::<Lockers>::builder(media, config()))
-        .produce::<Locked>(|reads, id| Ok(i64::from(reads.scoped::<LockerCode>().exists(id)?)))
-        .open()
-        .map(|_| ())
-        .unwrap_err();
-    assert!(
-        matches!(&opened, Error::Declaration(inner) if **inner == refused),
-        "{opened}"
-    );
-}
 mod causes;
+mod disclosure;

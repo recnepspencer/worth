@@ -8,14 +8,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, InlineBytes, RebacPolicy,
-    WorthAbilities, WorthAction, WorthBinaryValue, WorthManagedIndex, WorthNameRole,
-    WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, EntityId, EntityRef, InlineBytes,
+    RebacPolicy, Rights, ScopeKey, Timestamp, WorthAbilities, WorthAction, WorthBinaryValue,
+    WorthManagedIndex, WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, DirectoryMode, EntityId, Error, Grant, GrantTarget, Home,
-    HomeBuilder, HomeConfig, HomeId, ManualClock, Media, RamDisk, RamMedia, Rights, Run, ScopeKey,
-    Session, Timestamp, MAIN,
+    Acted, CursorKey, DirectoryMode, Error, Grant, GrantTarget, Home, HomeBuilder, HomeConfig,
+    HomeId, ManualClock, Media, RamDisk, RamMedia, Run, Session, MAIN,
 };
 
 pub const HOME: HomeId = HomeId::from_bytes([0xCA; 16]);
@@ -207,8 +206,14 @@ pub fn config_of(home: HomeId) -> HomeConfig {
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(1_000_000)));
     HomeConfig::new(home, clock, CursorKey::new([0xCB; 32]))
         .birth_key(crate::suite::paired_key())
-        .with_max_commit_bytes(64 << 20)
-        .recent_steps(1)
+        .storage(worth_query_host::StoragePolicy {
+            max_commit_bytes: 64 << 20,
+            ..Default::default()
+        })
+        .delivery(worth_query_host::DeliveryPolicy {
+            recent_steps: 1,
+            ..Default::default()
+        })
 }
 
 pub fn config() -> HomeConfig {
@@ -245,8 +250,10 @@ pub const READER: &[Ability] = &[Ability::Read, Ability::Merge];
 /// Registers `name` holding `abilities` on every row and on `MAIN`, with
 /// the branch rights that go with them.
 pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> EntityId {
-    let governance = home.governance();
-    let who = governance.register_principal(name.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch = abilities.to_vec();
     branch.extend([Ability::Enter, Ability::Fork]);
     if abilities.contains(&Ability::Write) {
@@ -264,9 +271,9 @@ pub fn principal(home: &Home<Parts>, name: &str, abilities: &[Ability]) -> Entit
             &branch[..],
         ),
     ] {
-        let id = governance.grant_id(label.as_bytes());
+        let id = worth_query_host::grant_named(label.as_bytes());
         let grant = Grant::allow(id, who, Rights::of(held), target);
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     who
 }

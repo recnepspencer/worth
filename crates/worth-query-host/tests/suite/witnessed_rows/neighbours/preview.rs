@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn merge_preview_joins_coincident_paths_from_opposite_branches() {

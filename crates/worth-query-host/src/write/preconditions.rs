@@ -87,13 +87,10 @@ impl crate::write::DraftCore<'_> {
             Some([DisclosedOptional::Present(_) | DisclosedOptional::Absent])
         ) {
             // `field_cell` above found the field, so its name is always found.
-            let name = layout.fields.get(field).map_or("", |decl| decl.name());
+            let name = layout.fields().get(field).map_or("", |decl| decl.name());
             return Err(Error::Withheld { field: name });
         }
-        let slot = (layout.slots.get(field)).ok_or(Error::unsupported(
-            layout.name,
-            "a field past the entity's declared fields",
-        ))?;
+        let slot = layout.slot(field)?;
         // The cell the field is stored as; nothing is the empty cell.
         let cell = expected.map(|value| slot.cell(&value)).transpose()?;
         self.tx

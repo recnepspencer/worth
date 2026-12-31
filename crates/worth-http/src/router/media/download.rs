@@ -3,7 +3,8 @@ use crate::{framing::get, Error};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
 use http::{HeaderMap, StatusCode};
 use std::io::{Read, Seek, SeekFrom};
-use worth_query_host::{BlobReader, Derivation, Domain};
+use worth_query_decl::Derivation;
+use worth_query_host::{BlobReader, Domain};
 
 /// Called only after the session has disclosed the field and pinned its
 /// object. Validators and lengths come from that very same reader.

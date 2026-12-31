@@ -1,0 +1,306 @@
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:18:15
+   |
+18 |     pub pair: Pair<Text>,
+   |               ^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+note: required for `Pair<String>` to implement `worth_query_decl::__DerivedFieldMarker`
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:9:12
+   |
+ 7 | #[derive(WorthBinaryValue)]
+   |          ---------------- type parameter would need to implement `worth_query_decl::__DerivedFieldMarker`
+ 8 | #[worth(namespace = "acme.pair")]
+ 9 | pub struct Pair<T> {
+   |            ^^^^^^^
+   = help: consider manually implementing `worth_query_decl::__DerivedFieldMarker` to avoid undesired bounds caused by "imperfect derives"
+   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+note: required by a bound in `SHAPE`
+  --> src/field/mod.rs
+   |
+   | pub trait FieldType: Sized + __DerivedFieldMarker {
+   |                              ^^^^^^^^^^^^^^^^^^^^ required by this bound in `FieldType::SHAPE`
+...
+   |     const SHAPE: FieldShape;
+   |           ----- required by a bound in this associated constant
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:16:17
+   |
+16 |     pub secret: SecretField<Text>,
+   |                 ^^^^^^^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `SecretField<String>` to implement `FieldType`
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:17:15
+   |
+17 |     pub scan: BlobField<Text>,
+   |               ^^^^^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `BlobField<String>` to implement `FieldType`
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:16:17
+   |
+16 |     pub secret: SecretField<Text>,
+   |                 ^^^^^^^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `SecretField<String>` to implement `FieldType`
+   = note: required for `SecretField<String>` to implement `StoredField`
+note: required by a bound in `FieldDecl::of`
+  --> src/row/mod.rs
+   |
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:17:15
+   |
+17 |     pub scan: BlobField<Text>,
+   |               ^^^^^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `BlobField<String>` to implement `FieldType`
+   = note: required for `BlobField<String>` to implement `StoredField`
+note: required by a bound in `FieldDecl::of`
+  --> src/row/mod.rs
+   |
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:18:15
+   |
+18 |     pub pair: Pair<Text>,
+   |               ^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+note: required for `Pair<String>` to implement `FieldType`
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:9:12
+   |
+ 7 | #[derive(WorthBinaryValue)]
+   |          ---------------- type parameter would need to implement `FieldType`
+ 8 | #[worth(namespace = "acme.pair")]
+ 9 | pub struct Pair<T> {
+   |            ^^^^^^^
+   = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
+   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+   = note: required for `Pair<String>` to implement `StoredField`
+note: required by a bound in `FieldDecl::of`
+  --> src/row/mod.rs
+   |
+   |     pub const fn of<T: crate::StoredField>(name: &'static str) -> Self {
+   |                        ^^^^^^^^^^^^^^^^^^ required by this bound in `FieldDecl::of`
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:13:10
+   |
+13 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `SecretField<String>` to implement `FieldType`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:13:10
+   |
+13 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `SecretField<String>` to implement `FieldType`
+note: required by a bound in `RowSlots::<'a>::field`
+  --> src/row/mod.rs
+   |
+   |     pub fn field<T: FieldType>(&self, index: usize) -> Result<T, Error> {
+   |                     ^^^^^^^^^ required by this bound in `RowSlots::<'a>::field`
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:13:10
+   |
+13 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `SecretField<String>` to implement `FieldType`
+note: required by a bound in `FieldRef::<R, T, F>::new`
+  --> src/row/field_ref.rs
+   |
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
+...
+   |     pub const fn new(index: u16) -> Self {
+   |                  --- required by a bound in this associated function
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:13:10
+   |
+13 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+   = note: required for `BlobField<String>` to implement `FieldType`
+note: required by a bound in `FieldRef::<R, T, F>::new`
+  --> src/row/field_ref.rs
+   |
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
+...
+   |     pub const fn new(index: u16) -> Self {
+   |                  --- required by a bound in this associated function
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0277]: `String` is not a declarable field type
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:13:10
+   |
+13 | #[derive(WorthSchema)]
+   |          ^^^^^^^^^^^ not a field type
+   |
+   = help: the trait `FieldType` is not implemented for `String`
+   = note: use CanonicalF64 for f64, CanonicalF32 for f32, BoundedString<N> for String, InlineBytes<N> or BlobField<T> for Vec<u8>, or derive WorthBinaryValue for an atomic value
+   = help: the following other types implement trait `FieldType`:
+             AnswerRef<A>
+             BTreeMap<K, V>
+             BTreeSet<T>
+             BlobField<T>
+             BoundedString<N>
+             BoundedVec<T, N>
+             CanonicalF32
+             CanonicalF64
+           and $N others
+note: required for `Pair<String>` to implement `FieldType`
+  --> tests/suite/ui/raw_scalar_inside_wrapper.rs:9:12
+   |
+ 7 | #[derive(WorthBinaryValue)]
+   |          ---------------- type parameter would need to implement `FieldType`
+ 8 | #[worth(namespace = "acme.pair")]
+ 9 | pub struct Pair<T> {
+   |            ^^^^^^^
+   = help: consider manually implementing `FieldType` to avoid undesired bounds caused by "imperfect derives"
+   = note: to learn more, visit <https://github.com/rust-lang/rust/issues/26925>
+note: required by a bound in `FieldRef::<R, T, F>::new`
+  --> src/row/field_ref.rs
+   |
+   | impl<R: WorthRow, T: FieldType, const F: u16> FieldRef<R, T, F> {
+   |                      ^^^^^^^^^ required by this bound in `FieldRef::<R, T, F>::new`
+...
+   |     pub const fn new(index: u16) -> Self {
+   |                  --- required by a bound in this associated function
+   = note: this error originates in the derive macro `WorthSchema` (in Nightly builds, run with -Z macro-backtrace for more info)

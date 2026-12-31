@@ -1,0 +1,350 @@
+//! Settles one request's questions on one pin.
+//!
+//! A kept answer is checked in the order it was computed: its own reads
+//! first, then each answer it was given, settled here and compared by
+//! digest. The first difference runs its recipe again, so nothing the recipe
+//! would no longer ask is ever settled. Checking holds its place on an
+//! explicit stack, however deep the questions go. Only a recipe that runs
+//! recurses, and it moves to a fresh stack before its thread's runs out.
+//!
+//! What settles is shared within the request at once and with the home only
+//! after everything the request rests on was released.
+mod publish;
+mod recall;
+mod run;
+mod validate;
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use worth_exec::{Due, Dues, Work};
+use worth_query_decl::{NoRefusal, ProducerDecl};
+use worth_relational::{ReadingKey, RecordedRead, RecordedReads};
+use worth_value::Value;
+
+use super::persisted::{binding, Slot};
+use super::MemoDisclosure;
+use crate::error::Demanded;
+use crate::home::{ends_request, passing, Call, Pinned, Question, Recipe};
+use crate::memo::stored::Demand;
+use crate::memo::{Cached, Leader, MemoStore, Recording};
+use crate::Error;
+pub(super) use publish::Left;
+use publish::{Children, Stage};
+use recall::Begun;
+pub(super) use run::Kind;
+use validate::Verify;
+
+pub(super) type Identity = [u8; 32];
+/// Why a question has no answer, once a recipe's own refusal became one.
+pub(super) type Ended = Demanded<NoRefusal>;
+/// Computes one answer on the snapshot it is handed.
+pub(super) type Body<'b> = dyn FnMut(&Call<'_>, &Arc<Pinned>) -> Result<Value, Ended> + 'b;
+
+/// What one request may do with the answers of others.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum Mode {
+    /// Recall what stands and keep what is computed.
+    Ask,
+    /// As `Ask`, and save the answer with every answer it was given.
+    Persist,
+    /// Run every recipe and share nothing. An `answering` run also records
+    /// the row rights an answer written to the branch depends on.
+    Private { answering: bool },
+}
+
+/// The one request being answered.
+pub(super) struct Engine<'a> {
+    pinned: &'a Arc<Pinned>,
+    pub(super) disclosure: MemoDisclosure,
+    mode: Mode,
+    /// Names the flights that only this request may join.
+    number: u64,
+    book: Mutex<Book>,
+    ran: AtomicBool,
+}
+
+/// What this request settled, shared by the workers settling it.
+#[derive(Default)]
+struct Book {
+    done: BTreeMap<Identity, Settled>,
+    staged: BTreeMap<u64, Stage>,
+    /// Up to here, what is staged is no longer to be kept.
+    unkept: u64,
+}
+
+/// One answer that may be handed on within this request.
+#[derive(Clone)]
+pub(super) struct Settled {
+    pub(super) cached: Arc<Cached>,
+    pub(super) digest: Identity,
+    /// Whether other requests may be answered with it too.
+    pub(super) covered: bool,
+    /// Its number once some of its work was charged to this request.
+    publication: Option<u64>,
+    /// Whether its own recipe ran.
+    ran: bool,
+    /// Cost of a completed leaf, if an earlier sibling must pay for it.
+    cost: Option<worth_exec::CostRecord>,
+    /// Whether the home had no room to keep it.
+    passing: bool,
+}
+
+/// Where in the request a question is asked.
+pub(super) struct Descent<'d> {
+    pub(super) work: &'d Work,
+    dues: Dues,
+    /// Recipes that may still run inside one another on this stack.
+    room: u32,
+    /// Recipes already running around this question.
+    depth: u64,
+}
+
+/// Recipes a stack of unknown size may hold.
+const SHALLOW: u32 = 6;
+
+impl<'d> Descent<'d> {
+    fn top(work: &'d Work) -> Self {
+        Self {
+            work,
+            dues: Dues::default(),
+            room: SHALLOW,
+            depth: 0,
+        }
+    }
+}
+
+/// One question with everything it is looked up by.
+pub(super) struct Request {
+    question: Question,
+    pub(super) decl: ProducerDecl,
+    key: ReadingKey,
+    slot: Slot,
+    recipe: Recipe,
+    /// Whether it is what the request itself was asked.
+    own: bool,
+}
+
+impl Request {
+    pub(super) fn identity(&self) -> Identity {
+        self.slot.demand.identity
+    }
+}
+
+/// One question being settled, from its first lookup to its answer.
+struct Frame<'f> {
+    request: Request,
+    check: Option<Verify>,
+    lead: Option<Leader<'f>>,
+    due: Option<Due>,
+    /// What its running recipe charged for the reads it recorded.
+    recording: Recording,
+    /// Whether an answer it was given was charged to this request.
+    dirty: bool,
+    /// Whether it answers this caller alone: what is kept answers everyone
+    /// else again once they can read what it rests on.
+    local: bool,
+}
+
+impl Frame<'_> {
+    fn new(request: Request) -> Self {
+        Self {
+            request,
+            check: None,
+            lead: None,
+            due: None,
+            recording: Recording::default(),
+            dirty: false,
+            local: false,
+        }
+    }
+}
+
+enum Step {
+    /// Settle this question, then come back with its answer.
+    Child(Question),
+    Done(Settled),
+}
+
+mod root;
+use root::{aborts, settle_disclosed};
+pub(super) use root::{answer, settled};
+
+fn lock<T>(shared: &Mutex<T>) -> MutexGuard<'_, T> {
+    shared.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl<'a> Engine<'a> {
+    fn new(pinned: &'a Arc<Pinned>, mode: Mode) -> Result<Self, Error> {
+        let number = pinned.core.memo.lock()?.touch();
+        Ok(Self {
+            pinned,
+            disclosure: MemoDisclosure::capture(pinned)?,
+            mode,
+            number,
+            book: Mutex::default(),
+            ran: AtomicBool::new(false),
+        })
+    }
+
+    fn memo(&self) -> &'a Mutex<MemoStore> {
+        &self.pinned.core.memo
+    }
+
+    /// A historical step only needs evidence under the fixed head of this
+    /// walk. No answer from the step can be published or shared with a
+    /// different head. Its observations still pass the release fence.
+    fn inspecting_history(&self) -> bool {
+        self.mode == (Mode::Private { answering: false })
+    }
+
+    /// Whether other requests of this home may be handed its answers.
+    fn shares(&self) -> bool {
+        !matches!(self.mode, Mode::Private { .. }) && !self.pinned.is_attempt()
+    }
+
+    /// Whether what the reader may see changed since this request began.
+    fn moved(&self) -> Result<bool, Error> {
+        Ok(!self.disclosure.holds(self.pinned)?)
+    }
+
+    fn persists(&self) -> bool {
+        self.mode == Mode::Persist
+    }
+
+    /// Whether a kept answer may stand in for running `decl`.
+    fn recalls(&self, decl: ProducerDecl) -> bool {
+        !matches!(self.mode, Mode::Private { .. }) && !decl.requires_fresh_occurrence()
+    }
+
+    pub(super) fn request(&self, question: &Question) -> Result<Request, Error> {
+        let core = &self.pinned.core;
+        let recipe = core.installed.recipes.get(&question.0)?.clone();
+        let identity = question.0.question_key(&question.1);
+        let posture = self.disclosure.posture;
+        let demand = Demand {
+            identity,
+            binding: binding(&core.program, &identity, posture),
+            producer: recipe.decl.name(),
+            output: recipe.output(question.1.as_bytes())?,
+        };
+        let mut slot = Slot::of(demand, self.disclosure.clone());
+        if self.persists() {
+            slot.prepare_adoption(self.pinned);
+        }
+        Ok(Request {
+            question: question.clone(),
+            decl: recipe.decl,
+            key: self.disclosure.key(identity),
+            slot,
+            recipe,
+            own: false,
+        })
+    }
+
+    /// Settles `root` and whatever checking it needs settled first. Its lead
+    /// stays with the caller, to land once the answer was published.
+    pub(super) fn settle(
+        &self,
+        at: &Descent<'_>,
+        root: Request,
+        mut body: Option<&mut Body<'_>>,
+        left: &mut Left,
+    ) -> Result<(Settled, Option<Leader<'a>>), Ended> {
+        let mut stack = Vec::new();
+        let mut frame = Frame::new(root);
+        let mut returned = None;
+        loop {
+            let own = match &mut body {
+                Some(body) if stack.is_empty() => Some(&mut **body),
+                _ => None,
+            };
+            returned = match self.advance(at, &mut frame, returned, own, left) {
+                Ok(Step::Child(question)) => {
+                    // A cycle is met here as a flight that waits for itself.
+                    let child = self.request(&question);
+                    match child {
+                        Ok(child) => {
+                            stack.push(std::mem::replace(&mut frame, Frame::new(child)));
+                            None
+                        }
+                        Err(error) => Some(Err(error.into())),
+                    }
+                }
+                Ok(Step::Done(settled)) => {
+                    let private = matches!(self.mode, Mode::Private { .. });
+                    let fresh = frame.request.decl.requires_fresh_occurrence();
+                    // One found on disk is found there again. Holding every
+                    // one would hold more than the home may keep.
+                    let elsewhere = settled.passing && settled.recalled();
+                    if private || !(fresh || elsewhere) {
+                        let done = &mut lock(&self.book).done;
+                        done.insert(frame.request.identity(), settled.clone());
+                    }
+                    let Some(parent) = stack.pop() else {
+                        return Ok((settled, frame.lead));
+                    };
+                    self.deliver(frame.lead.take(), &settled);
+                    frame = parent;
+                    Some(Ok(settled))
+                }
+                Err(ended) => {
+                    let parent = stack.pop().filter(|_| !aborts(&ended));
+                    let Some(parent) = parent else {
+                        return Err(ended);
+                    };
+                    frame = parent;
+                    Some(Err(ended))
+                }
+            };
+        }
+    }
+
+    /// Hands a settled answer to the requests waiting for it. One that is
+    /// not theirs to share leaves them to find their own.
+    fn deliver(&self, lead: Option<Leader<'_>>, settled: &Settled) {
+        if let Some(lead) = lead
+            && settled.covered
+            && self.shares()
+        {
+            lead.deliver(settled.cached.clone());
+        }
+    }
+
+    fn advance(
+        &self,
+        at: &Descent<'_>,
+        frame: &mut Frame<'a>,
+        returned: Option<Result<Settled, Ended>>,
+        body: Option<&mut Body<'_>>,
+        left: &mut Left,
+    ) -> Result<Step, Ended> {
+        at.work.require_running()?;
+        if frame.check.is_none() {
+            match self.begin(at, frame, left)? {
+                Begun::Done(settled) => return Ok(Step::Done(settled)),
+                Begun::Check(check) => frame.check = Some(check),
+                Begun::Run => return self.run(at, frame, body, left).map(Step::Done),
+            }
+        }
+        if let Some(step) = self.validate(at, frame, returned, left)? {
+            return Ok(step);
+        }
+        match self.replacement(at, frame, left)? {
+            Begun::Done(settled) => return Ok(Step::Done(settled)),
+            Begun::Check(check) => {
+                frame.check = Some(check);
+                if let Some(step) = self.validate(at, frame, None, left)? {
+                    return Ok(step);
+                }
+            }
+            Begun::Run => {}
+        }
+        self.run(at, frame, body, left).map(Step::Done)
+    }
+}
+
+mod evidence;
+pub(super) use evidence::{given, observed};

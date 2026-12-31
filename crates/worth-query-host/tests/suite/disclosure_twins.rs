@@ -2,7 +2,8 @@
 //! not exist, and fields the reader may not see are withheld; the rows a
 //! snapshot counts as disclosed never move with rows it may not see.
 
-use worth_query_host::{Acted, Disclosed, Error, Run};
+use worth_query_decl::Disclosed;
+use worth_query_host::{Acted, Error, Run, SnapshotRead};
 
 use super::fixture::{
     editor_home, entrant, part, principal, text, Edit, Part, PartsAtX, PartsByName, Vault,
@@ -161,7 +162,8 @@ fn supplier_displays_have_equal_wakes_frames_and_boundaries() {
 #[test]
 fn a_withheld_piece_has_uniform_standing_and_gate_answer() {
     use super::fixture::{datums::*, grant, seeded, OWNER};
-    use worth_query_host::{GrantTarget, RamDisk, ScopeKey, MAIN};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::{GrantTarget, RamDisk, MAIN};
 
     let observe = |retire: bool| {
         let home = open(&RamDisk::new());

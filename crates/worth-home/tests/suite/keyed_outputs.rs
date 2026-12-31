@@ -15,7 +15,7 @@ use worth_relational::{
     AspectDecl, DerivedDecl, DerivedOutput, Error, RelationDecl, Schema, SchemaBuilder, MAIN,
 };
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{GraphLaw, InlineBytes, Value};
+use worth_value::{GraphLaw, RawBytes, Value};
 
 use super::fixture::{admit, clock, config, open, principal, SCOPE};
 
@@ -30,7 +30,7 @@ fn writer(aspect: SchemaAspectId, table: TableId) -> DerivedDecl {
     DerivedDecl::tracked(aspect, |reads, _| {
         reads.emit(
             LINE,
-            InlineBytes::default(),
+            RawBytes::default(),
             vec![(FIELD, vec![Value::UInt(8)])],
         )?;
         Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))

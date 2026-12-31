@@ -13,7 +13,7 @@
 use std::ops::RangeInclusive;
 
 use worth_id::{Derivation, Domain, EntityId, SchemaAspectId, TableId};
-use worth_value::{InlineBytes, Timestamp, Value};
+use worth_value::{RawBytes, Timestamp, Value};
 
 use super::cell::{cell, StoredCell, AUTHORED};
 use super::key::{RowKey, SystemCluster};
@@ -137,14 +137,14 @@ pub fn keyed_row(
 ) -> Result<Vec<Value>, Error> {
     let marker = expiry.map_or(Value::Bool(false), Value::Timestamp);
     fields.insert(0, marker);
-    fields.insert(0, Value::Bytes(InlineBytes::try_new(key.to_vec())?));
+    fields.insert(0, Value::Bytes(RawBytes::try_new(key.to_vec())?));
     Ok(fields)
 }
 
 /// Decodes `[user_key, expiry, ...fields]` from a stored keyed record row.
 pub fn keyed_row_parts(
     row: Option<Vec<Value>>,
-) -> Result<Option<(InlineBytes, Option<Timestamp>, Vec<Value>)>, Error> {
+) -> Result<Option<(RawBytes, Option<Timestamp>, Vec<Value>)>, Error> {
     let Some(mut values) = row else {
         return Ok(None);
     };
@@ -349,7 +349,7 @@ impl RowSpace {
         after: Option<RowKey>,
         limit: usize,
         now: Option<&dyn Fn() -> Result<Timestamp, Error>>,
-    ) -> Result<(Vec<(RowKey, InlineBytes, Vec<Value>)>, Option<RowKey>), Error> {
+    ) -> Result<(Vec<(RowKey, RawBytes, Vec<Value>)>, Option<RowKey>), Error> {
         if limit == 0 {
             return Ok((Vec::new(), None));
         }

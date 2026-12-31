@@ -39,8 +39,7 @@ note: inside `EntityDecl::__answers::<Live, Lot>`
   ::: $WORKSPACE/crates/worth-query-decl/src/decl/entity.rs
    |
    | /         assert!(
-   | |             matches!(question.evaluation(), crate::Evaluation::Fresh)
-   | |                 && !question.requires_fresh_occurrence(),
+   | |             !question.requires_fresh_occurrence(),
    | |             "answers require a reusable fresh producer"
    | |         );
    | |_________- in this macro invocation

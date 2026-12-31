@@ -4,15 +4,15 @@ use crate::{
     home::Core,
     read::{PinnedSnapshot, PreviewSnapshot},
     write::{self, ActionRun, Draft, Run},
-    Ability, ApprovalDigest, ApprovalProposal, ApprovalReadiness, BranchId, CommitId, EntityId,
-    Error, FreshAuthProof, Stamp,
+    ApprovalDigest, ApprovalProposal, ApprovalReadiness, BranchId, CommitId, Error, FreshAuthProof,
+    Stamp,
 };
 use std::{
     marker::PhantomData,
     sync::{Arc, Weak},
 };
 use worth_home::{CommitPreview, SignedLookup};
-use worth_query_decl::{Action, Declares, WorthAction, WorthProgram, WorthRow};
+use worth_query_decl::{Ability, Action, Declares, EntityId, WorthAction, WorthProgram, WorthRow};
 use worth_relational::{Error::MergePlanChanged, Reader};
 use worth_value::{encode_column, Value};
 
@@ -319,7 +319,7 @@ impl super::SessionCore {
         lookup: impl FnOnce(
             &worth_home::Home,
             crate::BranchId,
-            crate::EntityId,
+            worth_query_decl::EntityId,
             [u8; 32],
             ApprovalDigest,
         ) -> Result<SignedLookup<T>, worth_relational::Error>,

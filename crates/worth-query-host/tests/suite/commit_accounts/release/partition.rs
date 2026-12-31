@@ -4,12 +4,10 @@ use super::super::super::{
     fixture::{config_at, grant, principal, text, Folder, EDITOR, VIEWER},
 };
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, RebacPolicy, WorthAction,
-    WorthMultikeyIndex, WorthRelation, WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, RebacPolicy, Rights, ScopeKey,
+    WorthAction, WorthMultikeyIndex, WorthRelation, WorthSchema,
 };
-use worth_query_host::{
-    Ability, Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Rights, Run, ScopeKey,
-};
+use worth_query_host::{Acted, Grant, GrantTarget, Home, RamDisk, RamMedia, Run, SnapshotRead};
 
 #[derive(WorthSchema)]
 #[worth(entity = "search.doc")]
@@ -70,13 +68,14 @@ fn a_newly_hidden_match_outside_the_limit_cannot_influence_the_returned_score() 
         })
         .and_then(Acted::executed)
         .unwrap();
-    let gov = home.governance();
-    gov.grant(&Grant::deny(
-        gov.grant_id(b"deny folder"),
-        reader.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(folder.id()),
-    ))
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"deny folder"),
+            reader.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(folder.id()),
+        ))
+    })
     .unwrap();
     let pin = reader.pin().unwrap();
     let score = || {

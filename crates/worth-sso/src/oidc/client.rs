@@ -1,5 +1,5 @@
 use crate::Error;
-use worth_query_host::PurposeId;
+use worth_query_decl::PurposeId;
 
 /// A registered OAuth client: a public client, so every code exchange is
 /// bound by S256 PKCE to the request that began it.

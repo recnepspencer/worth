@@ -9,7 +9,7 @@ use worth_authz::{Ability, Grant, GrantTarget, Rights};
 use worth_home::{CommitOutcome, Home};
 use worth_relational::{ConflictReason, Error, ObservationRevision, MAIN};
 use worth_store::{RamDisk, RamMedia};
-use worth_value::{InlineBytes, ManualClock, Timestamp, Value};
+use worth_value::{ManualClock, RawBytes, Timestamp, Value};
 
 use super::fixture::{
     admit, clock, config, label, labelled, lifecycle, open, principal, schema, text, LABEL, SCOPE,
@@ -194,7 +194,7 @@ fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_los
             .aspect(AspectDecl::fields(LENGTH, NODE, &[FieldPolicy::Open]))
             .derived(DerivedDecl::new(LENGTH, &[LABEL], |_, _| {
                 Ok(DerivedOutput::Inline(vec![Value::Bytes(
-                    InlineBytes::try_new(output()).unwrap(),
+                    RawBytes::try_new(output()).unwrap(),
                 )]))
             }))
             .build()
@@ -229,10 +229,7 @@ fn a_refused_producer_commit_logs_nothing_and_an_accepted_one_survives_power_los
         .get(node, LENGTH)
         .unwrap()
         .unwrap();
-    assert_eq!(
-        row[0],
-        Value::Bytes(InlineBytes::try_new(output()).unwrap())
-    );
+    assert_eq!(row[0], Value::Bytes(RawBytes::try_new(output()).unwrap()));
     let id = worth_store::BlobId::from_bytes(Sha256::digest(output()).into());
     assert_eq!(home.blobs().read_all(id).unwrap(), output());
 }

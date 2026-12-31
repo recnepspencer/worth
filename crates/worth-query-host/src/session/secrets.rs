@@ -18,11 +18,6 @@ use super::Session;
 use crate::write::secret_binding;
 use crate::Error;
 
-/// The session's secret plane.
-pub struct SessionSecrets<'s, P> {
-    session: &'s Session<P>,
-}
-
 /// The intent a step-up proof must be issued for to reveal `field` of
 /// `id`.
 pub fn reveal_intent<E: WorthEntity, F: FieldType, const I: u16>(
@@ -41,17 +36,13 @@ struct Cell {
     intent: IntentDigest,
 }
 
-impl<'s, P> SessionSecrets<'s, P> {
-    pub(super) fn new(session: &'s Session<P>) -> Self {
-        Self { session }
-    }
-
+impl<P> Session<P> {
     /// Reveals secret `field` of `id` as its declared plaintext type, with
     /// a fresh `proof` issued for [`reveal_intent`]. A row the principal
     /// may not see, a field it may not reveal and a missing or spent proof
     /// refuse alike.
     #[inline]
-    pub fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
+    pub fn reveal<E: WorthEntity, S: worth_query_decl::SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,
@@ -62,12 +53,12 @@ impl<'s, P> SessionSecrets<'s, P> {
     where
         P: Declares<Entity, E>,
     {
-        self.session.inner.reveal(id, field, proof, keys, kms)
+        self.inner.reveal(id, field, proof, keys, kms)
     }
 }
 
 impl super::SessionCore {
-    fn reveal<E: WorthEntity, S: crate::SecretSlot, const I: u16>(
+    fn reveal<E: WorthEntity, S: worth_query_decl::SecretSlot, const I: u16>(
         &self,
         id: EntityRef<E>,
         field: FieldRef<E, S, I>,

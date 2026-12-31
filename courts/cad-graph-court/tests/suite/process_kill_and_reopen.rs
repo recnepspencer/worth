@@ -19,7 +19,7 @@ use worth_relational::{
     DriverOutcome, EffectIntent, EffectPayload, EffectState, Error, IdempotencyKey, Tx, MAIN,
 };
 use worth_store::FsMedia;
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 const SCENARIO: &str = "CAD_GRAPH_COURT_CRASH_SCENARIO";
 const DIRECTORY: &str = "CAD_GRAPH_COURT_CRASH_DIRECTORY";
@@ -117,7 +117,7 @@ fn intent() -> EffectIntent {
     EffectIntent {
         destination: 7,
         operation: 1,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[4, 2])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[4, 2])),
         max_sends: None,
     }
 }

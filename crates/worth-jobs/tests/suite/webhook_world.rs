@@ -16,14 +16,14 @@ use worth_jobs::{
     HmacVerifier, InboxDelivery, OutOfOrderPolicy, SealedSecret, WebhookAdmission, WebhookConfig,
     WebhookInbox, WebhookMount, WebhookReply, WebhookVerifier, WorthWebhook, WorthWebhookIngress,
 };
+use worth_query_decl::WorthEffect;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, RebacPolicy, WorthAction, WorthBinaryValue, WorthQuery,
-    WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityId, PurposeId, RebacPolicy, Rights,
+    ScopeKey, Timestamp, WorthAction, WorthBinaryValue, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Draft, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker,
-    KmsScope, LocalKmsProvider, ManualClock, PurposeId, RamDisk, RamMedia, Rights, ScopeKey,
-    Timestamp, WorthEffect, MAIN,
+    CursorKey, Draft, Grant, GrantTarget, Home, HomeConfig, HomeId, HomeWorker, KmsScope,
+    LocalKmsProvider, ManualClock, RamDisk, RamMedia, SnapshotRead, MAIN,
 };
 use worth_value::{MasterKey, SecretBinding, SecretEnvelope};
 
@@ -374,7 +374,6 @@ pub fn paid(invoice: u64, seq: u64) -> Test<Vec<u8>> {
 }
 
 fn enroll(home: &Home<Shop>) -> Test<People> {
-    let g = home.governance();
     let branch = Rights::of(&[
         Ability::Enter,
         Ability::Commit,
@@ -383,14 +382,16 @@ fn enroll(home: &Home<Shop>) -> Test<People> {
     ]);
     let mut enrolled = Vec::new();
     for name in ["billing", "partner", "reader"] {
-        let who = g.register_principal(name.as_bytes())?;
+        let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
         let label = format!("{name}@main");
-        g.grant(&Grant::allow(
-            g.grant_id(label.as_bytes()),
-            who,
-            branch,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                who,
+                branch,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         enrolled.push(who);
     }
     let [billing, partner, reader] = enrolled[..] else {
@@ -398,13 +399,22 @@ fn enroll(home: &Home<Shop>) -> Test<People> {
     };
     let scope = GrantTarget::Scope(SCOPE);
     let rows = Rights::of(&[Ability::Read, Ability::Write]);
-    g.grant(&Grant::allow(g.grant_id(b"billing"), billing, rows, scope))?;
-    g.grant(&Grant::allow(
-        g.grant_id(b"reader"),
-        reader,
-        Rights::of(&[Ability::Read]),
-        scope,
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"billing"),
+            billing,
+            rows,
+            scope,
+        ))
+    })?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"reader"),
+            reader,
+            Rights::of(&[Ability::Read]),
+            scope,
+        ))
+    })?;
     Ok(People {
         billing,
         partner,

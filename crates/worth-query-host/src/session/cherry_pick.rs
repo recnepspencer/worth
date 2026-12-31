@@ -2,11 +2,11 @@
 use super::SessionBranches;
 use crate::home::Core;
 use crate::read::{PinnedSnapshot, PreviewSnapshot};
-use crate::{Ability, CommitId, Error, Receipt};
+use crate::{CommitId, Error, Receipt};
 use std::marker::PhantomData;
 use std::sync::{Arc, Weak};
 use worth_home::{CommitPreview, ReleaseFence, ReplayAs};
-use worth_query_decl::WorthProgram;
+use worth_query_decl::{Ability, WorthProgram};
 use worth_relational::{Error::MergePlanChanged, Reader};
 
 /// A settled pick held privately until inspection. Drop it to cancel.

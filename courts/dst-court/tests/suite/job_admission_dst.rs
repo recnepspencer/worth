@@ -219,8 +219,15 @@ fn apply(w: &mut World, op: Op) {
         Op::Edit(i, back) => w.edit(i, back),
         Op::Deactivate(who) => w.deactivate(who),
         Op::Revoke => {
-            let g = w.live().home.governance();
-            g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))
+            w.live()
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"bot<-ana"),
+                    )
+                })
+                .map(|_| ())
                 .expect("a revocation");
             w.revoked = true;
         }
@@ -352,7 +359,7 @@ fn fork(w: &mut World) {
         .environment_fork(RamMedia::new(&RamDisk::new()), config(FORK, &clock))
         .expect("a fork");
     assert_eq!(
-        forked.effects().effect_posture().expect("a posture"),
+        forked.effect_posture().expect("a posture"),
         EffectPosture::Inert
     );
     let mut fork = serve(&forked, signer);

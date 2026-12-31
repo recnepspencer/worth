@@ -2,7 +2,8 @@
 
 use std::sync::Arc;
 
-use worth_query_host::{GrantTarget, Pace, QueryPlan, ScopeKey, MAIN};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{GrantTarget, Pace, QueryPlan, SnapshotRead, MAIN};
 
 use super::super::fixture::{grant, Held, Seen, VIEWER};
 use super::views::{changes, relayed, Source};
@@ -116,15 +117,9 @@ fn moves_carried_by_history_and_branches_keep_every_view_fresh() {
     check("opened", false);
     world.place(rows[0], SEEN[1]);
     check("moved", false);
-    editor
-        .history()
-        .undo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.undo(&editor.branch_head().unwrap()).unwrap();
     check("undone", false);
-    editor
-        .history()
-        .redo(&editor.branch_head().unwrap())
-        .unwrap();
+    editor.redo(&editor.branch_head().unwrap()).unwrap();
     check("redone", false);
     editor.branches().switch(side).unwrap();
     world.place(rows[1], SEEN[1]);

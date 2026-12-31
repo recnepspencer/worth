@@ -19,7 +19,7 @@ use worth_relational::{
 };
 use worth_signal::{MissedTicks, Temporal, TickSpan};
 use worth_store::{RamDisk, RamMedia};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 use super::court_home::{face_in, Court};
 
@@ -27,7 +27,7 @@ fn intent(operation: u64) -> EffectIntent {
     EffectIntent {
         destination: 9,
         operation,
-        payload: EffectPayload::Inline(InlineBytes::from_array(&[1])),
+        payload: EffectPayload::Inline(RawBytes::from_array(&[1])),
         max_sends: None,
     }
 }

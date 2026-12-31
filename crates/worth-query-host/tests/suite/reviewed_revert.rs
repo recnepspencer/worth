@@ -98,7 +98,8 @@ fn later_sibling_survives_reopen() {
 }
 
 use super::fixture::{SCOPE, VIEWER};
-use worth_query_host::{BranchProtection, Error, GrantTarget, MAIN};
+use worth_query_decl::BranchProtection;
+use worth_query_host::{Error, GrantTarget, MAIN};
 use RevertSide::{KeepCurrent, RestoreBefore};
 
 #[test]
@@ -199,8 +200,8 @@ fn stale_and_revoked_answers_never_escape() {
             .0
     };
     let shown = stage();
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     assert_eq!(s.pin().unwrap().commit(), selected);
     assert!(b.land_revert(shown).is_err());
     let shown = stage();
@@ -211,8 +212,12 @@ fn stale_and_revoked_answers_never_escape() {
     let r = b.review_revert(selected).unwrap();
     let answer = r.inspect_sides(|_, v, _| {
         let x = v.view(row)?.x;
-        let g = home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"maker"))?;
+        home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"maker"),
+            )
+        })?;
         Ok(x)
     });
     assert!(
@@ -274,7 +279,8 @@ mod sequence;
 fn stale_and_revoked_expiring_write_and_wrong_purpose() {
     use super::fixture::{clock, config_at, grant};
     use std::time::Duration;
-    use worth_query_host::{Grant, PurposeId, Rights, Timestamp};
+    use worth_query_decl::{PurposeId, Rights, Timestamp};
+    use worth_query_host::Grant;
     let time = clock();
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(time.clone()));
     let s = home.session(principal(&home, "owner", OWNER)).unwrap();
@@ -286,13 +292,20 @@ fn stale_and_revoked_expiring_write_and_wrong_purpose() {
         .unwrap()
         .0;
     let id = write(&s, row, Some(3), None);
-    let g = home.governance();
-    let who = g.register_principal(b"temporary").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"temporary", true))
+        .unwrap()
+        .0;
     grant(&home, ("temporary", who), OWNER, GrantTarget::Branch(MAIN));
     let target = GrantTarget::Scope(SCOPE);
-    let access = Grant::allow(g.grant_id(b"window"), who, Rights::of(OWNER), target)
-        .expiring_at(Timestamp::from_unix_micros(1_000_001));
-    g.grant(&access).unwrap();
+    let access = Grant::allow(
+        worth_query_host::grant_named(b"window"),
+        who,
+        Rights::of(OWNER),
+        target,
+    )
+    .expiring_at(Timestamp::from_unix_micros(1_000_001));
+    home.govern(|tx| tx.grant(&access)).unwrap();
     let temp = home.session(who).unwrap();
     let b = temp.branches();
     let r = b.review_revert(id).unwrap();
@@ -324,73 +337,4 @@ fn refused_callback_and_unwind_install_nothing() {
     assert_eq!(s.pin().unwrap().commit(), id);
 }
 
-#[test]
-fn choice_scope_drops_prior_placement_tokens() {
-    use super::fixture::{grant, EDITED_ELSEWHERE};
-    let (home, s, row) = start(&RamDisk::new());
-    let [a, b] = EDITED_ELSEWHERE;
-    let place = |scope, n| {
-        s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-            d.move_scope(row, scope)?;
-            d.set(row, Part::X, n)
-        })
-        .and_then(Acted::executed)
-        .unwrap()
-        .1
-        .commit()
-        .unwrap()
-    };
-    for (name, scope) in [("a", a), ("b", b)] {
-        grant(
-            &home,
-            (name, s.principal()),
-            OWNER,
-            GrantTarget::Scope(scope),
-        );
-    }
-    let selected = place(a, 3);
-    place(b, 4);
-    let branches = s.branches();
-    let r = branches.review_revert(selected).unwrap();
-    let old = r.edge_conflicts().next().unwrap();
-    let resolved = r.choose_edge(old, RestoreBefore).unwrap();
-    assert!(resolved.choose_edge(old, KeepCurrent).is_err());
-    let resolved = if let [field] = resolved.field_conflicts() {
-        resolved.choose(field, KeepCurrent).unwrap()
-    } else {
-        resolved
-    };
-    let (shown, x) = resolved.inspect(|v| Ok(v.view(row)?.x)).unwrap();
-    assert!(branches.land_revert(shown).unwrap().changed());
-    assert_eq!(s.pin().unwrap().view(row).unwrap().x, x);
-}
-
-#[test]
-fn reverting_creation_keeps_or_removes_the_later_aspect_with_its_row() {
-    use super::fixture::{text, Drafted};
-    let (_home, s, row) = start(&RamDisk::new());
-    let birth = s.pin().unwrap().commit();
-    s.act::<Edit, _>(Run::Fresh, row.id(), None, |d| {
-        d.attach(row, Drafted { by: text("ada") })
-    })
-    .and_then(Acted::executed)
-    .unwrap();
-    let b = s.branches();
-    let review = b.review_revert(birth).unwrap();
-    let [conflict] = review.lifecycle_conflicts() else {
-        panic!("one lifecycle dispute")
-    };
-    let land = |side| {
-        let resolved = review.choose_lifecycle(conflict, side).unwrap();
-        let (shown, exists) = resolved.inspect(|v| v.exists(row)).unwrap();
-        assert_eq!(exists, side == KeepCurrent);
-        b.land_revert(shown).unwrap()
-    };
-    assert!(!land(KeepCurrent).changed());
-    let pin = s.pin().unwrap();
-    assert_eq!(pin.view(row).unwrap().name, text::<64>("plate"));
-    let drafted = pin.aspect::<Drafted>(row).unwrap().unwrap();
-    assert_eq!(drafted.decode().unwrap().by, text::<16>("ada"));
-    assert!(land(RestoreBefore).changed());
-    assert!(!s.pin().unwrap().exists(row).unwrap());
-}
+mod prior_placement;

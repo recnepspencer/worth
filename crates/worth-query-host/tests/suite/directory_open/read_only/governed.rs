@@ -1,12 +1,12 @@
 use super::{
     config, create, grant, in_directory, initial_owner, open, reader, unchanged, Acted, CreateOnly,
-    Doc, Drive, DriveEdit, Error, ExistingOnly, GrantTarget, Home, IsolatedHome, PrincipalId, Run,
+    Doc, Drive, DriveEdit, EntityId, Error, ExistingOnly, GrantTarget, Home, IsolatedHome, Run,
     HOME,
 };
 use crate::suite::fixture::{OWNER, SCOPE};
-use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, WorthRecord};
+use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy, Value, WorthRecord};
 use worth_query_host::{
-    BranchId, BranchIntent, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, Value, MAIN,
+    BranchId, BranchIntent, KeyProvider, LocalKmsProvider, PrincipalStatus, Side, MAIN,
 };
 
 #[derive(WorthRecord)]
@@ -46,17 +46,24 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
                 principal: worth_query_decl::InlineBytes::new(owner.to_le_bytes()).unwrap(),
             })
         })
+        .map(|(answer, _)| answer)
         .unwrap();
         let discover = |snapshot: &IsolatedHome<Workspace>| {
             let row = snapshot
                 .govern_read(|g| g.record::<Creator>(&[Value::Int(1)]))
                 .unwrap()
                 .unwrap();
-            let found = PrincipalId::from_le_bytes(row.principal.as_bytes().try_into().unwrap());
+            let found = EntityId::from_le_bytes(row.principal.as_bytes().try_into().unwrap());
             assert_eq!(found, owner);
             assert_eq!(snapshot.inspect(found).unwrap().principal(), owner);
         };
-        let snapshot = Home::<Workspace>::open_read_only(path, config(HOME)).unwrap();
+        let snapshot = Home::<Workspace>::directory(
+            path,
+            worth_query_host::DirectoryMode::ExistingOnly,
+            config(HOME),
+        )
+        .open_read_only()
+        .unwrap();
         unchanged(path, || {
             assert_eq!(
                 open(path, ExistingOnly, HOME).err().unwrap().spec().code,
@@ -72,7 +79,7 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
                 assert_eq!(g.principal_status(later)?, PrincipalStatus::Unknown);
                 std::thread::scope(|scope| {
                     scope.spawn(|| {
-                        home.governance().register_principal(b"later").unwrap();
+                        home.govern(|tx| tx.set_principal(b"later", true)).unwrap();
                         home.checkpoint().unwrap();
                     });
                 });
@@ -84,7 +91,13 @@ fn trusted_reader_discovers_the_creator_without_the_creation_key() {
             .unwrap();
         unchanged(path, || {
             discover(&snapshot);
-            let fresh = Home::<Workspace>::open_read_only(path, config(HOME)).unwrap();
+            let fresh = Home::<Workspace>::directory(
+                path,
+                worth_query_host::DirectoryMode::ExistingOnly,
+                config(HOME),
+            )
+            .open_read_only()
+            .unwrap();
             discover(&fresh);
             assert_eq!(
                 fresh
@@ -116,7 +129,10 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
                 .and_then(Acted::executed)
                 .unwrap();
         }
-        let guest = home.governance().register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         grant(&home, ("scope", guest), OWNER, GrantTarget::Scope(SCOPE));
         grant(&home, ("work", guest), OWNER, GrantTarget::Branch(work));
         grant(&home, ("peer", guest), OWNER, GrantTarget::Branch(peer));
@@ -203,7 +219,7 @@ fn history_and_saved_choices_follow_the_selected_branch_without_main_access() {
 
 pub(super) fn concealed(
     snapshot: &IsolatedHome<Drive>,
-    who: PrincipalId,
+    who: EntityId,
     branch: BranchId,
     other: BranchId,
 ) {

@@ -231,7 +231,7 @@ fn adopting_gestures_preserves_the_subject_of_inserted_edited_and_deleted_rows()
     let w = apart(false, &OWNERS[..2]);
     let designer = user(&w, "designer", EDITOR, VIEWER);
     let subject = w.parts[0].id();
-    let mut upload = designer.blobs().writer().unwrap();
+    let mut upload = designer.blob_writer().unwrap();
     upload.push(b"draft").unwrap();
     let ticket = upload.commit().unwrap();
     let gesture = designer.begin_gesture().unwrap();

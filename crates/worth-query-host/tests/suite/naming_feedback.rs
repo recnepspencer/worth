@@ -6,7 +6,7 @@ use worth_query_decl::{
     worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
     WorthNameRole, WorthNamingScheme, WorthProducer, WorthQuery, WorthSchema,
 };
-use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, Run};
+use worth_query_host::{Acted, Error, Home, NamePlan, RamDisk, RamMedia, Run, SnapshotRead};
 #[derive(WorthSchema)]
 #[worth(entity = "seesaw.board")]
 pub struct Board {

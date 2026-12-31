@@ -2,6 +2,7 @@
 //! before or after the rack that drops its parent.
 use super::*;
 use worth_query_host::PinnedSnapshot;
+use worth_query_host::SnapshotRead;
 
 #[derive(WorthSchema)]
 #[worth(entity = "storage.rack", disclosed_with = Warehouse)]

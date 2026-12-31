@@ -16,7 +16,7 @@
 use std::sync::{Arc, Weak};
 use worth_id::usize_to_u64;
 use worth_store::BlobStore;
-use worth_value::{BlobRef, DecodeBudget, InlineBytes, Value, ValueKind};
+use worth_value::{BlobRef, DecodeBudget, RawBytes, Value, ValueKind};
 
 use crate::kernel::{admit_stored_slot, classify_spill, SpillDisposition, MAX_STORED_BYTES};
 use crate::pages::Pages;
@@ -241,7 +241,7 @@ impl StoredValue {
             StoredValueInner::Inline(value) => Ok(value.clone()),
             StoredValueInner::Resident { spill, .. } | StoredValueInner::Cold { spill, .. } => {
                 Ok(match spill.kind {
-                    SpillKind::Bytes => Value::Bytes(InlineBytes::try_new(Vec::new())?),
+                    SpillKind::Bytes => Value::Bytes(RawBytes::try_new(Vec::new())?),
                     SpillKind::Text => Value::text(String::new()),
                 })
             }
@@ -299,7 +299,7 @@ impl StoredValue {
             return Err(Error::Corrupt("a spilled field differs from its reference"));
         }
         Ok(match spill.kind {
-            SpillKind::Bytes => Value::Bytes(InlineBytes::try_new(bytes)?),
+            SpillKind::Bytes => Value::Bytes(RawBytes::try_new(bytes)?),
             SpillKind::Text => Value::text(
                 String::from_utf8(bytes)
                     .map_err(|_| Error::Corrupt("a spilled text field is not UTF-8"))?,

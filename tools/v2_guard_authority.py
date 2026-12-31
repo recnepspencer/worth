@@ -181,7 +181,7 @@ SHADOWED_TRUTH = re.compile(
 
 
 def check_host_shadow_state(guard: Guard) -> None:
-    for path in [*guard.tree.rust(HOST_SRC), REGISTRY]:
+    for path in [*guard.tree.rust(HOST_SRC), *guard.tree.rust(ROOT / "crates/worth-query-settle/src"), REGISTRY]:
         raw = guard.tree.read(path)
         code = sanitize(raw)
         pattern = REGISTRY_SPACE if path == REGISTRY else HOST_RECORD_SPACE

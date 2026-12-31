@@ -11,8 +11,8 @@ use worth_query_decl::{EntityRef, FieldId, FieldRef, FieldType, WorthEntity};
 use worth_relational::{ConflictKind, LandedEdge as Edge, LandedRow as Row, MergeConflict};
 
 use crate::home::Core;
-use crate::schema::EntityLayout;
 use crate::Error;
+use worth_query_settle::EntityLayout;
 
 /// One field a merge would change on its target, with its disclosed value
 /// before, at the source head and merged; `None` where the field holds
@@ -80,14 +80,14 @@ fn field_named(
 }
 
 /// The declared fields of `rows`; presence, key, owner and derived index
-/// rows are not fields and are told by [`RowChange`](super::RowChange).
+/// rows are not fields and are told by [`RowChange`](crate::RowChange).
 pub(super) fn landed_rows(core: &Core, rows: Vec<Row>) -> Result<Vec<LandedRow>, Error> {
     let mut landed = Vec::with_capacity(rows.len());
     for row in rows {
         let Some((layout, field)) = field_named(core, row.entity, row.aspect) else {
             continue;
         };
-        let (Some(decl), Some(slot)) = (layout.fields.get(field), layout.slots.get(field)) else {
+        let (Some(decl), Ok(slot)) = (layout.fields().get(field), layout.slot(field)) else {
             continue;
         };
         let value = |side: &Option<DisclosedRow>| match side {
@@ -96,7 +96,7 @@ pub(super) fn landed_rows(core: &Core, rows: Vec<Row>) -> Result<Vec<LandedRow>,
         };
         landed.push(LandedRow {
             entity: row.entity,
-            row: layout.name,
+            row: layout.name(),
             field: decl.name(),
             before: value(&row.before)?,
             source: value(&row.source)?,
@@ -137,10 +137,10 @@ pub(super) fn field_conflicts(
             Some(FieldConflict {
                 review: review.clone(),
                 index,
-                id: FieldId::new(layout.name, u16::try_from(field).ok()?),
+                id: FieldId::new(layout.name(), u16::try_from(field).ok()?),
                 entity: conflict.entity(),
-                row: layout.name,
-                field: layout.fields.get(field)?.name(),
+                row: layout.name(),
+                field: layout.fields().get(field)?.name(),
                 kind: conflict.kind(),
             })
         })

@@ -4,13 +4,13 @@ mod selections;
 use selections::{Fallback, Selected, Selection};
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, Direction, EntityRef, ProducerRefusal, ProgramDecl,
-    RebacPolicy, Watch, WorthAction, WorthProducer, WorthSchema,
+    worth_program, Ability, BranchAuthorization, Direction, EntityRef, ProducerRefusal,
+    ProgramDecl, RebacPolicy, Rights, ScopeKey, Timestamp, Watch, WorthAction, WorthProducer,
+    WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Side, SnapshotRead, Timestamp,
-    MAIN,
+    Acted, CursorKey, Draft, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock,
+    RamDisk, RamMedia, Run, Session, Side, SnapshotRead, MAIN,
 };
 use worth_workshop::{line_ref, order_ref, DraftOrder, LineOf, PoLine, PurchaseOrder, Workshop};
 
@@ -175,9 +175,8 @@ fn open(disk: &RamDisk) -> Result<Home<Parts>, Error> {
 }
 
 fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
-    let g = home.governance();
     let name = if writer { "installer" } else { "supplier" };
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     let rights = if writer {
         Rights::of(&Ability::ALL)
     } else {
@@ -189,8 +188,8 @@ fn member(home: &Home<Parts>, writer: bool) -> Result<Session<Parts>, Error> {
         GrantTarget::Scope(catalog()),
     ] {
         if writer || target != GrantTarget::Scope(catalog()) {
-            let key = g.grant_id(format!("{name}-{target:?}").as_bytes());
-            g.grant(&Grant::allow(key, who, rights, target))?;
+            let key = worth_query_host::grant_named(format!("{name}-{target:?}").as_bytes());
+            home.govern(|tx| tx.grant(&Grant::allow(key, who, rights, target)))?;
         }
     }
     home.session(who)
@@ -265,21 +264,25 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
     ] {
         let home = open(&RamDisk::new())?;
         let s = member(&home, true)?;
-        let g = home.governance();
-        let who = g.register_principal(b"catalog-editor")?;
+        let who = home
+            .govern(|tx| tx.set_principal(b"catalog-editor", true))?
+            .0;
         for target in [GrantTarget::Branch(MAIN), GrantTarget::Scope(catalog())] {
-            let key = g.grant_id(format!("catalog-editor-{target:?}").as_bytes());
-            g.grant(&Grant::allow(
-                key,
-                who,
-                Rights::of(&[
-                    Ability::Enter,
-                    Ability::Read,
-                    Ability::Write,
-                    Ability::Commit,
-                ]),
-                target,
-            ))?;
+            let key =
+                worth_query_host::grant_named(format!("catalog-editor-{target:?}").as_bytes());
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    key,
+                    who,
+                    Rights::of(&[
+                        Ability::Enter,
+                        Ability::Read,
+                        Ability::Write,
+                        Ability::Commit,
+                    ]),
+                    target,
+                ))
+            })?;
         }
         let writer = home.session(who)?;
         let (id, bundle) = edit(&s, |d| {
@@ -308,12 +311,14 @@ fn catalog_writers_cannot_distinguish_hidden_design_failures() -> Test {
         let answer = format!("{hidden:?} {hidden}");
         assert!(!answer.contains("secret-reason") && !answer.contains("parts.geometry"));
         // Row visibility alone does not disclose the sensitive output.
-        g.grant(&Grant::allow(
-            g.grant_id(b"design-read"),
-            who,
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(design()),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"design-read"),
+                who,
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(design()),
+            ))
+        })?;
         writer.pin()?.view(id)?;
         assert!(matches!(
             writer.pin()?.produced::<Geometry>(id),
@@ -379,17 +384,18 @@ fn linked_dependencies_follow_retargets_candidates_and_cold_edits() -> Test {
     let supplier = member(&home, false)?;
     assert!(supplier.pin()?.row(b).is_err());
     assert_eq!(output(&supplier)?, Some(11));
-    let g = home.governance();
-    let grant = g.grant_id(b"temporary-catalog");
+    let grant = worth_query_host::grant_named(b"temporary-catalog");
     let target = GrantTarget::Scope(catalog());
-    g.grant(&Grant::allow(
-        grant,
-        supplier.principal(),
-        Rights::of(&[Ability::Read]),
-        target,
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            grant,
+            supplier.principal(),
+            Rights::of(&[Ability::Read]),
+            target,
+        ))
+    })?;
     assert_eq!(supplier.pin()?.row(b)?.internal, 8);
-    g.revoke(target, grant)?;
+    home.govern(|tx| tx.revoke(target, grant))?;
     assert!(supplier.pin()?.row(b).is_err());
     assert_eq!(output(&supplier)?, Some(11));
     drop(supplier);

@@ -12,7 +12,7 @@ error[E0423]: cannot initialize a tuple struct which contains private fields
   |
   = note: a struct named `ProducerStop` exists in another namespace
 note: constructor is not visible here due to private fields
- --> src/produce/refusal.rs
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
   |
   | pub struct ProducerStop(pub(super) worth_relational::ProducerStop);
   |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ private field
@@ -29,7 +29,7 @@ error[E0277]: the trait bound `ProducerStop: From<worth_query_host::ProducerDefe
   |
 help: the trait `From<worth_query_host::ProducerDefect>` is not implemented for `ProducerStop`
       but trait `From<ExecError>` is implemented for it
- --> src/produce/refusal.rs
+ --> $WORKSPACE/crates/worth-query-settle/src/produce/refusal.rs
   |
   | impl From<worth_exec::Error> for ProducerStop {
   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

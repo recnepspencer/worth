@@ -51,7 +51,7 @@ fn a_delegation_lands_while_it_stands_and_is_refused_once_revoked() -> Test {
     let JobAuthority::Delegated { grant, target, .. } = w.delegation else {
         return Err("a delegation".into());
     };
-    w.desk.home().governance().revoke(target, grant)?;
+    w.desk.home().govern(|tx| tx.revoke(target, grant))?;
     assert_eq!(w.complete(&lease, ORDER + 1, 7002)?.status, 409);
     assert!(matches!(
         w.desk.jobs().status(&w.buyer_session()?, next)?,

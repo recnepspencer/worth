@@ -1,5 +1,5 @@
 use super::*;
-use worth_query_host::{AuditEvent, Session};
+use worth_query_host::{AuditEvent, Session, SnapshotRead};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LandingPath {
@@ -38,7 +38,7 @@ fn moved_history(
         .0;
     let actor = owner(&home);
     let mut dst = BackupArchive::create(&dir.0).expect("archive");
-    let storage = home.storage();
+    let storage = &home;
     let mut policy = plan();
     policy.max_frames_per_range = 16;
     let base = storage.start_archive(&mut dst, policy).expect("base");
@@ -164,7 +164,6 @@ fn land(actor: &Session<Builds>, path: LandingPath) -> (CommitId, CommitId) {
     let undone = (path != LandingPath::Forward).then(|| {
         let row = insert("undone");
         actor
-            .history()
             .undo(&actor.branch_head().expect("main head before undo"))
             .expect("undo");
         assert_eq!(actor.pin().expect("main").commit(), ancestor);

@@ -4,7 +4,8 @@ use super::input_blobs::{attach, issue, request};
 use super::staging_world::{Import, Staging, BULK};
 use super::world::{Render, Test, World, LEASE, SCOPE};
 use worth_jobs::{Error, JobAuthority, JobId, JobProgress, JobStatus};
-use worth_query_host::{Ability, Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{Grant, GrantTarget, MAIN};
 
 fn landed<T>(answer: Result<T, Error>) -> Test<bool> {
     match answer {
@@ -30,7 +31,7 @@ pub(super) fn direct(meanwhile: Meanwhile) -> Test<bool> {
     if meanwhile == Meanwhile::EditedAndUndone {
         attach(&w, MAIN, Some(row), b"B")?;
         let ana = w.home.session(w.people.ana)?;
-        ana.history().undo(&ana.branch_head()?)?;
+        ana.undo(&ana.branch_head()?)?;
     }
     let fresh = if meanwhile == Meanwhile::ThereAndBack {
         attach(&w, MAIN, Some(row), b"B")?;
@@ -78,18 +79,19 @@ pub(super) fn staged(case: Landing) -> Test<bool> {
     let receipt = w.jobs.complete::<Import>(token, &4)?;
     let intake = receipt.intake.ok_or("missing intake")?;
     if case == Landing::CandidateChanged {
-        let g = w.home.governance();
-        g.grant(&Grant::allow(
-            g.grant_id(b"ana@intake"),
-            w.people.ana,
-            Rights::of(&[
-                Ability::Enter,
-                Ability::Commit,
-                Ability::Read,
-                Ability::Write,
-            ]),
-            GrantTarget::Branch(intake),
-        ))?;
+        w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"ana@intake"),
+                w.people.ana,
+                Rights::of(&[
+                    Ability::Enter,
+                    Ability::Commit,
+                    Ability::Read,
+                    Ability::Write,
+                ]),
+                GrantTarget::Branch(intake),
+            ))
+        })?;
         attach(w, intake, Some(row), b"B")?;
         attach(w, intake, Some(row), b"A")?;
     }
@@ -100,8 +102,12 @@ pub(super) fn staged(case: Landing) -> Test<bool> {
         attach(w, MAIN, Some(row), b"A")?;
     }
     if case == Landing::Revoked {
-        let g = w.home.governance();
-        g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"bot<-ana"))?;
+        w.home.govern(|tx| {
+            tx.revoke(
+                GrantTarget::Scope(SCOPE),
+                worth_query_host::grant_named(b"bot<-ana"),
+            )
+        })?;
     }
     let lead = s.session(s.lead)?;
     let intakes = w.jobs.intakes();
@@ -164,7 +170,7 @@ pub(super) fn transcript(hidden: bool) -> Test<Vec<u8>> {
         timeout: LEASE,
         max_attempts: 3,
     };
-    let (_, public) = Render::ask(&viewer, quoted(&viewer, Quote::of(9))?, options)?;
+    let (_, public) = Render::ask(&w.jobs, &viewer, quoted(&viewer, Quote::of(9))?, options)?;
     let own = w.jobs.verify(&issue(&w)?.lease)?;
     assert_eq!(public, own.job());
     let wakes = Arc::new(AtomicUsize::new(0));
@@ -298,8 +304,12 @@ fn landed_replay_requires_current_origin_entry() -> Test {
         w.jobs.complete::<Render>(token, &7)
     };
     assert!(complete()?.stamp.is_some());
-    let g = w.home.governance();
-    g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"robot@main"))?;
+    w.home.govern(|tx| {
+        tx.revoke(
+            GrantTarget::Branch(MAIN),
+            worth_query_host::grant_named(b"robot@main"),
+        )
+    })?;
     let replay = complete();
     assert!(matches!(replay, Err(Error::JobEnded)), "{replay:?}");
     assert_eq!(w.renderings()?, 1);
@@ -316,14 +326,15 @@ fn a_right_lost_on_either_side_withdraws_the_question_from_both() -> Test {
             let row = attach(&w, MAIN, None, b"A")?;
             let job = request::<Render>(&w, MAIN, &[row], w.workload(), 3)?;
             let held = leased.then(|| issue(&w)).transpose()?;
-            let g = w.home.governance();
             let scope = GrantTarget::Scope(SCOPE);
             let label: &[u8] = if asker { b"ana" } else { b"robot" };
             if asker {
                 // Delegated from Ana's own right, which goes with it.
-                g.revoke(scope, g.grant_id(b"bot<-ana"))?;
+                w.home
+                    .govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"bot<-ana")))?;
             }
-            g.revoke(scope, g.grant_id(label))?;
+            w.home
+                .govern(|tx| tx.revoke(scope, worth_query_host::grant_named(label)))?;
             if let Some(held) = held {
                 let token = w.jobs.verify(&held.lease)?;
                 let input = *held.blobs.first().ok_or("a file")?;
@@ -358,7 +369,7 @@ fn a_lost_reply_is_recovered_from_the_row_it_asked_by_its_requester_alone() -> T
         timeout: LEASE,
         max_attempts: 3,
     };
-    let (row, job) = Render::ask(&ana, quote, options)?;
+    let (row, job) = Render::ask(&w.jobs, &ana, quote, options)?;
     // Asked by the same requester, and dispatched by nobody.
     let unsent = ana
         .act::<super::world::Request, _>(worth_query_host::Run::Fresh, quote.id(), None, |d| {

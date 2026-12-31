@@ -14,7 +14,7 @@ use worth_relational::{
     AspectDecl, DurabilityPolicy, MergeLaw, Resolutions, Schema, Tx, MAIN, SPILL_THRESHOLD_BYTES,
 };
 use worth_store::{Media, RamDisk, RamMedia};
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 use super::fixture::unbounded_work;
 use super::fixture::{admit, clock, lifecycle, open, principal, told, NODE, SCOPE};
@@ -64,9 +64,7 @@ impl Twin {
     /// The withheld value `fill` fills: long in the long twin.
     fn withheld(&self, fill: u8) -> Vec<Value> {
         let length = if self.long { SPILL_THRESHOLD_BYTES } else { 64 };
-        vec![Value::Bytes(
-            InlineBytes::try_new(vec![fill; length]).unwrap(),
-        )]
+        vec![Value::Bytes(RawBytes::try_new(vec![fill; length]).unwrap())]
     }
 
     /// Commits `cells` of the node on `branch` as one write.

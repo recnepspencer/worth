@@ -10,7 +10,7 @@ use super::cipher_suite::TAG_BYTES;
 use super::envelope::{Sealed, SecretDigest};
 use super::{CipherSuite, DataKey, KeyProvider, KeyVersion, KmsScope, SecretEnvelope};
 use crate::codec::{decode_admitted, encode_column, DecodeBudget, WorthBinaryValue};
-use crate::{Error, InlineBytes};
+use crate::{Error, RawBytes};
 
 /// The exact field a sealed value is cryptographically bound to.
 // v2-guard: plain-data
@@ -93,7 +93,7 @@ struct Sealing {
     suite: CipherSuite,
     version: KeyVersion,
     key: DataKey,
-    wrapped: InlineBytes,
+    wrapped: RawBytes,
 }
 
 impl PreparedSeal {
@@ -103,7 +103,7 @@ impl PreparedSeal {
         let mut key = Zeroizing::new([0; 32]);
         provider.fill_random(key.as_mut())?;
         let key = DataKey::from_bytes(*key);
-        let wrapped = InlineBytes::try_new(provider.wrap_key(scope, version, &key)?)?;
+        let wrapped = RawBytes::try_new(provider.wrap_key(scope, version, &key)?)?;
         Ok(Self {
             scope: scope.clone(),
             sealing: Sealing {
@@ -170,7 +170,7 @@ pub fn rotate_secret(
     if envelope.summary().key_version() == version {
         return Ok(None);
     }
-    let wrapped = InlineBytes::try_new(provider.wrap_key(binding.scope, version, &key)?)?;
+    let wrapped = RawBytes::try_new(provider.wrap_key(binding.scope, version, &key)?)?;
     let sealing = Sealing {
         suite: envelope.suite(),
         version,
@@ -231,8 +231,8 @@ fn encrypt(
     let sealed = Sealed {
         suite: sealing.suite,
         wrapped_key: sealing.wrapped.clone(),
-        nonce: InlineBytes::try_new(nonce)?,
-        ciphertext: InlineBytes::try_new([&*payload, tag.as_slice()].concat())?,
+        nonce: RawBytes::try_new(nonce)?,
+        ciphertext: RawBytes::try_new([&*payload, tag.as_slice()].concat())?,
     };
     SecretEnvelope::new(summary, sealed)
 }

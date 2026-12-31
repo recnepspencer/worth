@@ -8,7 +8,7 @@
 use std::collections::BTreeSet;
 
 use worth_id::EntityId;
-use worth_value::{InlineBytes, PersistentNameId};
+use worth_value::{PersistentNameId, RawBytes};
 
 use super::name::{Discriminator, NameHolder, NameKind};
 use super::record::{NameState, Record};
@@ -42,8 +42,8 @@ pub enum ResolutionSelection<C = Vec<EntityId>> {
     KeepSide(u64),
     TypedSide {
         scheme: u32,
-        context: InlineBytes,
-        column: InlineBytes,
+        context: RawBytes,
+        column: RawBytes,
     },
 }
 

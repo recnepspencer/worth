@@ -16,7 +16,7 @@ fn coverage_preserves_divergent_and_deleted_branch_publications() {
     let home = open_on(RamMedia::new(&RamDisk::new()), config());
     let actor = principal(&home, "owner", OWNER);
     let session = home.session(actor).unwrap();
-    let storage = home.storage();
+    let storage = &home;
     let limits = RecoveryLimits::default();
     let base = storage
         .start_archive(

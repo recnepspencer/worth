@@ -48,12 +48,12 @@ impl Binding {
 /// A disclosed edit against deletion of the whole entity.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LifecycleConflict {
-    pub(super) entity: crate::EntityId,
+    pub(super) entity: worth_query_decl::EntityId,
     pub(super) review: Arc<()>,
 }
 
 impl LifecycleConflict {
-    pub fn entity(&self) -> crate::EntityId {
+    pub fn entity(&self) -> worth_query_decl::EntityId {
         self.entity
     }
 }
@@ -67,7 +67,7 @@ pub struct MergeConflict {
 }
 
 impl MergeConflict {
-    pub fn entity(&self) -> crate::EntityId {
+    pub fn entity(&self) -> worth_query_decl::EntityId {
         self.raw.entity()
     }
     pub fn kind(&self) -> ConflictKind {
@@ -89,7 +89,7 @@ pub struct DerivedConflict {
 }
 
 impl DerivedConflict {
-    pub fn subject(&self) -> crate::EntityId {
+    pub fn subject(&self) -> worth_query_decl::EntityId {
         self.raw.subject()
     }
 

@@ -4,7 +4,7 @@ use crate::Error;
 use mio::{Poll, Token, Waker};
 use slab::Slab;
 use std::{sync::Arc, time::Duration};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 const WAKE: Token = Token(usize::MAX);
 const LISTENER: Token = Token(usize::MAX - 1);

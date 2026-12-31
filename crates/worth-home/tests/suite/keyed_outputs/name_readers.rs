@@ -28,8 +28,8 @@ enum Reader {
     Order,
 }
 
-fn key(text: &str) -> InlineBytes {
-    InlineBytes::try_new(text.as_bytes()).unwrap()
+fn key(text: &str) -> RawBytes {
+    RawBytes::try_new(text.as_bytes()).unwrap()
 }
 
 /// What each order emits in each state its `SECOND` field can have.

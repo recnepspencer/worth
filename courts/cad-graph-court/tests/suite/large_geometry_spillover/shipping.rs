@@ -9,11 +9,11 @@
 //! commit carried both solids, which it could not apply without them.
 
 use std::time::Duration;
-use worth_query_decl::EntityRef;
+use worth_query_decl::{Ability, EntityId, EntityRef, Rights};
 use worth_query_host::{
-    Ability, ArchivePlan, BackupArchive, BackupId, BackupRequest, CommitId, EntityId, Error, Grant,
-    GrantTarget, Home, HomeId, PinnedSnapshot, RamDisk, RamMedia, RangeReceipt, ReadReplica,
-    RecoveryLimits, ReplicaSite, Rights, StoreError, MAIN,
+    ArchivePlan, BackupArchive, BackupId, BackupRequest, CommitId, Error, Grant, GrantTarget, Home,
+    HomeId, PinnedSnapshot, RamDisk, RamMedia, RangeReceipt, ReadReplica, RecoveryLimits,
+    ReplicaSite, SnapshotRead, StoreError, MAIN,
 };
 
 use super::program::{
@@ -73,7 +73,7 @@ fn head(home: &Home<Parts>, who: EntityId) -> CommitId {
 fn ship(home: &Home<Parts>, archive: &mut BackupArchive) -> Option<RangeReceipt> {
     let mut shipped: Option<RangeReceipt> = None;
     loop {
-        let status = home.storage().archive_step(archive, 64).unwrap();
+        let status = home.archive_step(archive, 64).unwrap();
         let through = status.acknowledged.map(|tip| tip.through());
         if through == shipped.map(|tip| tip.through()) {
             return shipped;
@@ -109,7 +109,7 @@ fn a_backup_inspected_offline_restores_both_solids_apart() {
         limits,
     };
     let mut archive = BackupArchive::create(&dir).unwrap();
-    let receipt = home.storage().backup(&mut archive, request).unwrap();
+    let receipt = home.backup(&mut archive, request).unwrap();
     assert_eq!(receipt.cut.main, head(&home, who));
     drop(home);
     drop(archive);
@@ -221,8 +221,7 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
     let dir = scratch("large-geometry-archive");
     let home = open(RamMedia::new(&RamDisk::new()));
     let who = principal(&home, "engineer", ENGINEER);
-    let governance = home.governance();
-    let peer = governance.register_principal(b"peer").unwrap();
+    let peer = home.govern(|tx| tx.set_principal(b"peer", true)).unwrap().0;
     let ability = Operations::Replicate.ability();
     let site =
         ReplicaSite::new([3; 32], [4; 32], 1, ability, [5; 32], (b"source", b"peer")).unwrap();
@@ -234,14 +233,13 @@ fn an_archive_and_a_replica_carry_a_base_and_a_tail_of_solids_in_parts() {
         ),
         ("peer@replica", Rights::of(&[ability]), site.target(HOME)),
     ] {
-        let id = governance.grant_id(label.as_bytes());
-        governance
-            .grant(&Grant::allow(id, peer, rights, target))
+        let id = worth_query_host::grant_named(label.as_bytes());
+        home.govern(|tx| tx.grant(&Grant::allow(id, peer, rights, target)))
             .unwrap();
     }
     let mut archive = BackupArchive::create(&dir).unwrap();
-    let base = home.storage().start_archive(&mut archive, plan()).unwrap();
-    home.storage().activate_archive(&base).unwrap();
+    let base = home.start_archive(&mut archive, plan()).unwrap();
+    home.activate_archive(&base).unwrap();
 
     let mut solids = Solids::draw(&home, who);
     let replica = follower(&site);

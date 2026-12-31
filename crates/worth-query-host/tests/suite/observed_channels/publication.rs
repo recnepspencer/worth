@@ -1,5 +1,5 @@
 //! Interleave changes inside the action, after its transaction opened.
-use worth_query_host::{Draft, Error, GrantTarget, ReportStatus, Run};
+use worth_query_host::{Draft, Error, GrantTarget, ReportStatus, Run, SnapshotRead};
 
 use super::{health, Assign, Cell, Health, Label, Worker, World, KEYED};
 use crate::suite::fixture::{text, SCOPE};
@@ -7,12 +7,16 @@ use crate::suite::fixture::{text, SCOPE};
 #[test]
 fn a_draft_cannot_disclose_reports_arriving_after_read_revocation() {
     let w = World::new();
-    let governance = w.home.governance();
     let mut disclosed = false;
     let result = w
         .planner
         .act::<Assign, _>(Run::Fresh, w.row.id(), None, |draft| {
-            governance.revoke(GrantTarget::Scope(SCOPE), governance.grant_id(b"planner"))?;
+            w.home.govern(|tx| {
+                tx.revoke(
+                    GrantTarget::Scope(SCOPE),
+                    worth_query_host::grant_named(b"planner"),
+                )
+            })?;
             w.worker.report(1, health(20))?;
             draft.require_fresh::<Health>(w.row.id())?;
             disclosed = true;

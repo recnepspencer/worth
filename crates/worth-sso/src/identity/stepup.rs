@@ -16,10 +16,10 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use worth_http::StepUpChallenge;
-use worth_query_decl::{WorthBinaryValue, WorthProgram};
+use worth_query_decl::{EntityId, WorthBinaryValue, WorthProgram};
 use worth_query_host::{
-    AuthenticatedEvent, EntityId, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest,
-    FreshAuthenticator, GrantTarget, Home, IntentDigest, StandingBinding,
+    AuthenticatedEvent, FreshAuthIssuer, FreshAuthProof, FreshAuthRequest, FreshAuthenticator,
+    GrantTarget, Home, IntentDigest, StandingBinding,
 };
 use worth_value::{decode_admitted, DecodeBudget};
 

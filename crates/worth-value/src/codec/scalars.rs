@@ -6,8 +6,8 @@ use worth_id::{EntityId, Stamp};
 
 use super::{ColumnReader, ColumnWriter, TypeFingerprint, WorthBinaryValue};
 use crate::{
-    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, Error, InlineBytes,
-    PersistentNameId, Timestamp,
+    BigInt, BlobRef, CanonicalF32, CanonicalF64, CivilDate, Decimal, Error, PersistentNameId,
+    RawBytes, Timestamp,
 };
 
 macro_rules! fixed_int {
@@ -269,7 +269,7 @@ fn take_text<'a>(input: &mut ColumnReader<'a>) -> Result<&'a str, Error> {
     std::str::from_utf8(input.take(length)?).map_err(|_| Error::InvalidUtf8)
 }
 
-impl WorthBinaryValue for InlineBytes {
+impl WorthBinaryValue for RawBytes {
     const FINGERPRINT: TypeFingerprint = TypeFingerprint::__derived_new("worth.bytes", 1);
     const MIN_WIRE_BYTES: usize = 4;
 
@@ -281,7 +281,7 @@ impl WorthBinaryValue for InlineBytes {
 
     fn decode(input: &mut ColumnReader<'_>) -> Result<Self, Error> {
         let length = input.take_length()?;
-        InlineBytes::try_new(input.take(length)?)
+        RawBytes::try_new(input.take(length)?)
     }
 }
 

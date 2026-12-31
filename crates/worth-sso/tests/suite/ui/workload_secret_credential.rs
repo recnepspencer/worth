@@ -1,5 +1,5 @@
 use std::time::Duration;
-use worth_query_host::PurposeId;
+use worth_query_decl::PurposeId;
 use worth_sso::{WorkloadCredential, WorkloadKind, WorkloadSpec};
 
 fn shared_secret() -> WorkloadSpec {

@@ -1,5 +1,6 @@
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Rights};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget};
 
 #[test]
 fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
@@ -51,14 +52,16 @@ fn handles_and_answers_are_bound_to_the_review_reader_and_heads() {
 }
 
 pub(super) fn hide_reports(w: &World) {
-    let g = w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"private"),
-        w.other.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(w.reports.id()),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"private"),
+                w.other.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Entity(w.reports.id()),
+            ))
+        })
+        .unwrap();
 }
 
 #[test]
@@ -157,14 +160,16 @@ fn a_blind_merger_can_land_agreement_but_cannot_skip_a_private_decision() {
 }
 
 pub(super) fn hide_actions(w: &World) {
-    let g = w.home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"private-actions"),
-        w.other.principal(),
-        Rights::of(&[Ability::ReadSensitive]),
-        GrantTarget::Scope(super::super::fixture::SCOPE),
-    ))
-    .unwrap();
+    w.home
+        .govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"private-actions"),
+                w.other.principal(),
+                Rights::of(&[Ability::ReadSensitive]),
+                GrantTarget::Scope(super::super::fixture::SCOPE),
+            ))
+        })
+        .unwrap();
 }
 
 fn reapply_disputed_merge(hidden: bool) {
@@ -220,14 +225,16 @@ fn a_hidden_shared_dispute_and_agreement_give_the_same_approval_preview() {
         let fork = contributions::activate_against_edit(&w, disagree);
         let visible = insert(&w.actor, fork, w.billing, b"shared", Allow);
         hide(&w);
-        let g = w.home.governance();
-        g.grant(&Grant::deny(
-            g.grant_id(b"approve-only"),
-            w.other.principal(),
-            Rights::of(&[Ability::Merge]),
-            GrantTarget::Branch(MAIN),
-        ))
-        .unwrap();
+        w.home
+            .govern(|tx| {
+                tx.grant(&Grant::deny(
+                    worth_query_host::grant_named(b"approve-only"),
+                    w.other.principal(),
+                    Rights::of(&[Ability::Merge]),
+                    GrantTarget::Branch(MAIN),
+                ))
+            })
+            .unwrap();
         let review = w.other.branches().review(fork).unwrap();
         assert!(review.derived_conflicts().is_empty());
         assert!(review.conflicts().is_empty());

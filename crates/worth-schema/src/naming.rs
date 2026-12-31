@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use worth_id::{name_id, usize_to_u64, TableId};
-use worth_value::{encode_column, ContinuityRule, InlineBytes, TypeFingerprint, WorthBinaryValue};
+use worth_value::{encode_column, ContinuityRule, RawBytes, TypeFingerprint, WorthBinaryValue};
 
 use crate::Error;
 
@@ -36,8 +36,8 @@ pub struct NamingScheme {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SplitKey {
     pub scheme: u32,
-    pub context: InlineBytes,
-    pub column: InlineBytes,
+    pub context: RawBytes,
+    pub column: RawBytes,
 }
 
 /// A side selection checked against the declared role and discriminator type.
@@ -162,7 +162,7 @@ impl NamingScheme {
         Ok(SplitLabel(SplitKey {
             scheme: self.id,
             context: Self::split_context(program, name, *version, roles, role, ty)?,
-            column: InlineBytes::try_new(column)?,
+            column: RawBytes::try_new(column)?,
         }))
     }
 
@@ -173,7 +173,7 @@ impl NamingScheme {
         roles: &str,
         role: u16,
         ty: TypeFingerprint,
-    ) -> Result<InlineBytes, Error> {
+    ) -> Result<RawBytes, Error> {
         // Preserve the complete fingerprint, including its namespace, even
         // when two column wire tags happen to coincide.
         let mut context = Vec::new();
@@ -185,7 +185,7 @@ impl NamingScheme {
         context.extend(role.to_le_bytes());
         context.extend(ty.version().to_le_bytes());
         context.extend(ty.schema_digest().to_le_bytes());
-        Ok(InlineBytes::try_new(context)?)
+        Ok(RawBytes::try_new(context)?)
     }
 }
 

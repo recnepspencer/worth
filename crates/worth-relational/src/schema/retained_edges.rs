@@ -76,7 +76,7 @@ impl super::TopologicalRank {
             .bind(Derivation::new(worth_id::Domain::InvariantSet))
             .finish();
         Ok(crate::rows::cell(vec![worth_value::Value::Bytes(
-            worth_value::InlineBytes::try_new(digest.to_vec())?,
+            worth_value::RawBytes::try_new(digest.to_vec())?,
         )]))
     }
 }

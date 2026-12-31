@@ -1,12 +1,11 @@
 //! Inspect a Workshop order before landing, including its settled line total.
 
 use std::sync::Arc;
-use worth_query_decl::{BoundedString, Principal};
+use worth_query_decl::{Ability, BoundedString, Principal, Rights, Timestamp};
 use worth_query_host::{
-    Ability, Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer,
-    FreshAuthRequest, FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, OpenReport, RamDisk, RamMedia, RefusalKind, Rights, Run, Session, Side,
-    SnapshotRead, Timestamp, MAIN,
+    Acted, AuthenticatedEvent, BranchId, CursorKey, Error, FreshAuthIssuer, FreshAuthRequest,
+    FreshAuthenticator, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, OpenReport,
+    RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead, MAIN,
 };
 use worth_workshop::{
     line_key, line_ref, line_scope, order_key, order_ref, order_scope, workshop_home, AcceptPrice,
@@ -31,8 +30,7 @@ pub(super) fn open(disk: &RamDisk) -> Test<(Home<Workshop>, OpenReport)> {
 }
 
 pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>> {
-    let g = home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = home.govern(|tx| tx.set_principal(name.as_bytes(), true))?.0;
     for (i, target) in [
         GrantTarget::Scope(order_scope()),
         GrantTarget::Scope(line_scope()),
@@ -50,12 +48,14 @@ pub(super) fn buyer(home: &Home<Workshop>, name: &str) -> Test<Session<Workshop>
             Ability::Fork,
             Ability::Merge,
         ]);
-        g.grant(&Grant::allow(
-            g.grant_id(format!("{name}-{i}").as_bytes()),
-            who,
-            rights,
-            target,
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(format!("{name}-{i}").as_bytes()),
+                who,
+                rights,
+                target,
+            ))
+        })?;
     }
     Ok(home.session(who)?)
 }
@@ -260,13 +260,14 @@ fn disclosed(hidden_conflict: bool) -> Test<(i64, i64, bool, usize)> {
     let viewer = buyer(&home, "viewer")?;
     draft(&owner)?;
     let hidden = line_ref(1, 2);
-    let g = home.governance();
-    g.grant(&Grant::deny(
-        g.grant_id(b"private"),
-        viewer.principal(),
-        Rights::of(&[Ability::Read]),
-        GrantTarget::Entity(hidden.id()),
-    ))?;
+    home.govern(|tx| {
+        tx.grant(&Grant::deny(
+            worth_query_host::grant_named(b"private"),
+            viewer.principal(),
+            Rights::of(&[Ability::Read]),
+            GrantTarget::Entity(hidden.id()),
+        ))
+    })?;
     let source = owner.branches().create("supplier")?;
     quantity(&owner, source, 1, 7)?;
     if hidden_conflict {
@@ -337,7 +338,7 @@ fn only_the_issuing_review_actor_and_exact_heads_can_use_choices() -> Test {
     stale(foreign.ref_transaction()?.land(res.clone(), None));
     let tagged = b
         .ref_transaction()?
-        .tag(1, None, worth_query_host::RefOrigin::LandedCommit);
+        .tag(1, None, worth_query_decl::RefOrigin::LandedCommit);
     stale(tagged.land(res.clone(), None));
     let saved = b.save_merge_review_choices(&res)?;
     stale(saved.chosen(field));
@@ -374,15 +375,16 @@ fn revocation_during_inspection_withholds_the_answer() -> Test {
     let source = actor.branches().create("supplier")?;
     quantity(&actor, source, 1, 7)?;
     let review = actor.branches().review(source)?;
-    let g = home.governance();
     let result = review.with_candidate(|p| {
         let line = p.row(line_ref(1, 1))?;
-        g.grant(&Grant::deny(
-            g.grant_id(b"withdraw"),
-            actor.principal(),
-            Rights::of(&[Ability::Read]),
-            GrantTarget::Scope(line_scope()),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::deny(
+                worth_query_host::grant_named(b"withdraw"),
+                actor.principal(),
+                Rights::of(&[Ability::Read]),
+                GrantTarget::Scope(line_scope()),
+            ))
+        })?;
         Ok(line.quantity)
     });
     assert!(matches!(result, Err(Error::ReleaseUnavailable)));

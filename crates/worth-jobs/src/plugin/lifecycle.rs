@@ -1,7 +1,8 @@
 //! The governance commit fences a generation before any identity work.
 //! A durable Installing record is the retry point between the two homes.
 //! No generation ever uses another's principal, workload or grants.
-use worth_query_host::{EntityId, GovernanceTx, Grant, GrantTarget, Home, Rights};
+use worth_query_decl::{EntityId, Rights};
+use worth_query_host::{GovernanceTx, Grant, GrantTarget, Home};
 use worth_sso::{HybridSigningKey, HybridVerifyingKey, IdentityHome};
 
 use super::provision::{grants_of, names, register, retire, Names};
@@ -42,7 +43,7 @@ impl PluginHost {
         manifest: VerifiedPluginManifest,
     ) -> Result<InstalledPlugin, Error> {
         let id = manifest.plugin_id();
-        let pending = home.govern(|g| {
+        let (pending, _) = home.govern(|g| {
             if let Some(record) = read(g, id)? {
                 if !record.records(manifest.digest()) {
                     return Err(Error::PluginConflict);
@@ -63,7 +64,7 @@ impl PluginHost {
         id: &PluginId,
         manifest: VerifiedPluginManifest,
     ) -> Result<InstalledPlugin, Error> {
-        let pending = home.govern(|g| {
+        let (pending, _) = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             require_publisher(&record, &manifest)?;
             let old = record.installed(g.home_id())?;
@@ -88,7 +89,7 @@ impl PluginHost {
         publisher: &HybridVerifyingKey,
         signature: &[u8],
     ) -> Result<InstalledPlugin, Error> {
-        let pending = home.govern(|g| {
+        let (pending, _) = home.govern(|g| {
             let record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             if record.publisher() != publisher.key_id().to_bytes() {
                 return Err(Error::ManifestRefused);
@@ -121,7 +122,7 @@ impl PluginHost {
         idp: &IdentityHome,
         id: &PluginId,
     ) -> Result<(), Error> {
-        let generation = home.govern(|g| {
+        let (generation, _) = home.govern(|g| {
             let mut record = read(g, id)?.ok_or(Error::UnknownPlugin)?;
             let generation = record.generation();
             if record.state()? != PluginState::Suspended {
@@ -164,8 +165,8 @@ fn replace<P: PluginProgram>(
 ) -> Result<InstalledPlugin, Error> {
     let generation = old.generation.checked_add(1).ok_or(Error::PluginConflict)?;
     let pending = claim(home, g, manifest, generation, old.sequence(), recovery)?;
-    let prior = grants_of(home, old.manifest(), old.principal());
-    let next = grants_of(home, manifest, pending.principal());
+    let prior = grants_of(old.manifest(), old.principal());
+    let next = grants_of(manifest, pending.principal());
     for held in g.grants_held_by(old.principal())? {
         let GrantTarget::Branch(branch) = held.target() else {
             continue;
@@ -244,7 +245,7 @@ fn disable<P: PluginProgram>(
     old: &InstalledPlugin,
 ) -> Result<(), Error> {
     if old.state() == PluginState::Active {
-        for grant in grants_of(home, old.manifest(), old.principal()) {
+        for grant in grants_of(old.manifest(), old.principal()) {
             g.revoke(grant.target(), grant.id())?;
         }
     }
@@ -311,10 +312,11 @@ fn activate<P: PluginProgram>(
             PluginState::Installing => {}
         }
         let principal = g.set_principal(&names.key, true)?;
-        for grant in grants_of(home, manifest, principal) {
+        for grant in grants_of(manifest, principal) {
             g.grant(&grant)?;
         }
         record.set(PluginState::Active);
         record.save(g)
     })
+    .map(|(answer, _)| answer)
 }

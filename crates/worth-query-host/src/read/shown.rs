@@ -159,3 +159,4 @@ impl<P> Shown<P> {
         Arc::ptr_eq(&self.view, &other.view)
     }
 }
+use crate::SnapshotRead;

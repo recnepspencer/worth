@@ -5,7 +5,7 @@
 //! the last.
 
 use worth_query_decl::{Declares, Query, WorthQuery};
-use worth_query_host::{DisclosedEntity, Frame, PageFrame, PinnedSnapshot, RowDelta};
+use worth_query_host::{DisclosedEntity, Frame, PageFrame, PinnedSnapshot, RowDelta, SnapshotRead};
 
 use super::lens::e;
 

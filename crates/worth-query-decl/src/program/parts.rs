@@ -35,23 +35,6 @@ pub struct ProgramParts {
     pub effects: &'static [EffectDecl],
 }
 
-// Each declaration list starts empty and has one const builder that
-// replaces only that list.
-macro_rules! part_builders {
-    ($($(#[$doc:meta])* $name:ident: $ty:ty,)*) => {
-        pub const fn new() -> Self {
-            Self { $($name: &[],)* }
-        }
-
-        $(
-            $(#[$doc])*
-            pub const fn $name(self, $name: &'static [$ty]) -> Self {
-                Self { $name, ..self }
-            }
-        )*
-    };
-}
-
 impl ProgramParts {
     /// The indexes declared on entity and record fields.
     pub(crate) fn declared_indexes(&self) -> impl Iterator<Item = &'static IndexDecl> {
@@ -59,42 +42,29 @@ impl ProgramParts {
         entities.chain(self.records.iter().flat_map(|record| record.index_decls()))
     }
 
-    part_builders! {
-        settled: SettledDecl,
-        path_producers: PathDecl,
-        pair_producers: PairDecl,
-        entities: EntityDecl,
-        records: RecordDecl,
-        folds: crate::FoldDecl,
-        reaches: crate::ReachDecl,
-        topological_ranks: crate::TopologicalRank,
-        relations: RelationDecl,
-        actions: ActionDecl,
-        queries: QueryDecl,
-        producers: ProducerDecl,
-        reductions: crate::ReductionDecl,
-        indexes: IndexDecl,
-        rules: RuleDecl,
-        /// The domain ability sets queries, grants and conflict rules may use.
-        abilities: AbilitySetDecl,
-        /// The protection branches are created with, by name or prefix.
-        branches: BranchRuleDecl,
-        /// The policies branch rules govern their branches by.
-        policies: BranchPolicyDecl,
-        observed: ObservedChannelDecl,
-        naming: NamingSchemeDecl,
-        /// The messages the program's actions send.
-        effects: EffectDecl,
-    }
-}
-
-impl Default for ProgramParts {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ProgramParts {
+    pub const EMPTY: Self = Self {
+        settled: &[],
+        path_producers: &[],
+        pair_producers: &[],
+        entities: &[],
+        records: &[],
+        folds: &[],
+        reaches: &[],
+        topological_ranks: &[],
+        relations: &[],
+        actions: &[],
+        queries: &[],
+        producers: &[],
+        reductions: &[],
+        indexes: &[],
+        rules: &[],
+        abilities: &[],
+        branches: &[],
+        policies: &[],
+        observed: &[],
+        naming: &[],
+        effects: &[],
+    };
     /// Join one declaration list at compile time. The macro supplies its
     /// exact length. An empty list has no initial value to copy.
     #[doc(hidden)]

@@ -17,9 +17,10 @@ mod field_history;
 
 use std::collections::BTreeMap;
 
-use worth_query_decl::{Declares, Entity, FieldRef, Query, WorthQuery};
+use worth_query_decl::{Declares, Entity, FieldRef, Query, Timestamp, WorthQuery};
 use worth_query_host::{
-    Aggregate, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, Session, TickSpan, Timestamp,
+    Aggregate, DisclosedEntity, Error, Folded, Live, LiveStats, Pace, Session, SnapshotRead,
+    TickSpan,
 };
 
 use super::grouped::{self, By, Groups};
@@ -273,7 +274,8 @@ fn hidden_neighbors_and_absent_neighbors_have_the_same_batch() {
         administrator, allow, enter, open, register, Edit, Item, Linked, SetClock, OPEN, START,
     };
     use std::sync::Arc;
-    use worth_query_host::{Ability, Acted, GrantTarget, RamDisk, Run, MAIN};
+    use worth_query_decl::Ability;
+    use worth_query_host::{Acted, GrantTarget, RamDisk, Run, MAIN};
 
     #[derive(worth_query_decl::WorthProjection)]
     #[worth(of = Item)]

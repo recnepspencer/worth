@@ -1,9 +1,6 @@
 use super::fixture::{part, principal, ram_home, Cad, Edit, Part, OWNER};
-use worth_query_decl::EntityRef;
-use worth_query_host::{
-    Ability, Acted, BranchProtection, CommitId, Error, PurposeId, Run, Session, SnapshotRead,
-    TransactionKind, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, EntityRef, PurposeId};
+use worth_query_host::{Acted, CommitId, Error, Run, Session, SnapshotRead, TransactionKind, MAIN};
 use worth_relational::Error as Rel;
 
 fn plate(maker: &Session<Cad>) -> (EntityRef<Part>, CommitId) {

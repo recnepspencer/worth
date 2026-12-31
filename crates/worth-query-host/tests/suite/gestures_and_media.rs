@@ -2,7 +2,7 @@
 //! once, as its author's own write; cancelling it leaves the parent untouched.
 
 use crate::suite::fixture::cad;
-use worth_query_host::{Acted, Error, GrantTarget, Run};
+use worth_query_host::{Acted, Error, GrantTarget, Run, SnapshotRead};
 
 use super::fixture::{editor_home, grant, part, principal, Edit, Part, EDITOR, SCOPE, VIEWER};
 
@@ -157,10 +157,7 @@ fn memory_only_drag_preserves_the_directory_and_recovers_as_one_undo_step() {
         let adopted = log.records().first().unwrap();
         assert_eq!(Some(adopted.commit()), receipt.commit());
         assert_eq!(adopted.summary(), "Move bolt");
-        session
-            .history()
-            .undo(&session.branch_head().unwrap())
-            .unwrap();
+        session.undo(&session.branch_head().unwrap()).unwrap();
         assert_eq!(session.pin().unwrap().view(bolt).unwrap().x, 0);
     });
 }

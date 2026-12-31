@@ -54,13 +54,22 @@ struct Statement;
 
 #[test]
 fn recursive_earlier_outputs_inherit_the_gate_of_a_nested_set_in_either_order() {
-    const PARTS: ProgramParts = ProgramParts::new().entities(&[Entry::ENTITY, Account::ENTITY]);
+    const PARTS: ProgramParts = ProgramParts {
+        entities: &[Entry::ENTITY, Account::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     for parts in [
-        PARTS.producers(&[Running::PRODUCER, Statement::PRODUCER]),
-        PARTS.producers(&[Statement::PRODUCER, Running::PRODUCER]),
+        ProgramParts {
+            producers: &[Running::PRODUCER, Statement::PRODUCER],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Statement::PRODUCER, Running::PRODUCER],
+            ..PARTS
+        },
     ] {
         let program = ProgramDecl::assemble("billing", 1, &parts).unwrap();
-        for name in [Running::NAME, Statement::NAME] {
+        for name in [Running::PRODUCER.name(), Statement::PRODUCER.name()] {
             assert_eq!(program.produced_policy(name), Some(FieldPolicy::Sensitive));
         }
     }
@@ -76,9 +85,11 @@ struct Unranked;
 
 #[test]
 fn a_set_cannot_introduce_an_earlier_read_without_a_rank() {
-    let parts = ProgramParts::new()
-        .entities(&[Account::ENTITY, Entry::ENTITY])
-        .producers(&[Unranked::PRODUCER]);
+    let parts = ProgramParts {
+        entities: &[Account::ENTITY, Entry::ENTITY],
+        producers: &[Unranked::PRODUCER],
+        ..ProgramParts::EMPTY
+    };
     let refusal = ProgramDecl::assemble("billing", 1, &parts).unwrap_err();
     assert!(refusal.to_string().contains("rank and owner"), "{refusal}");
 }
@@ -94,13 +105,15 @@ struct Total;
 #[test]
 fn probing_a_sensitive_key_protects_the_default_unit_result() {
     use worth_query_decl::{decode_atomic, encode_atomic, WorthIndex};
-    let parts = ProgramParts::new()
-        .entities(&[Account::ENTITY, Entry::ENTITY])
-        .indexes(&[ByAmount::INDEX])
-        .producers(&[Total::PRODUCER]);
+    let parts = ProgramParts {
+        entities: &[Account::ENTITY, Entry::ENTITY],
+        indexes: &[ByAmount::INDEX],
+        producers: &[Total::PRODUCER],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("billing", 1, &parts).unwrap();
     assert_eq!(
-        program.produced_policy(Total::NAME),
+        program.produced_policy(Total::PRODUCER.name()),
         Some(FieldPolicy::Sensitive)
     );
     let value: <Total as WorthProducer>::Output = ();
@@ -124,7 +137,10 @@ fn current_reads_dominate_an_included_prefix_probe_in_either_order() {
     const EARLIER: Read = Read::Includes(Prefix::READS);
     const CURRENT: Read = Read::Probes(&ByAmount::INDEX);
     const AMOUNT: Read = Read::Field(Entry::AMOUNT.id());
-    const OUTPUT: Read = Read::UsesEarlier(Running::NAME, Entry::ROW_NAME);
+    const OUTPUT: Read = Read::UsesEarlier(
+        worth_query_decl::ProducerRef::of::<Running>(),
+        Entry::ROW_NAME,
+    );
     let emitted = |row: &str| row == Entry::ROW_NAME;
     for producer in [Count::PRODUCER, Count::PRODUCER.reads(&[OUTPUT])] {
         let earlier = producer.earlier_reads(emitted);
@@ -215,16 +231,18 @@ fn every_graph_observation_inherits_the_bound_endpoint_capability() {
         owner = Posting::ACCOUNT, reaches(History))]
     struct Revised;
 
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Account::ENTITY, Posting::ENTITY])
-        .abilities(&[Controls::ABILITIES])
-        .relations(&[PostedIn::RELATION, Replaces::RELATION, Latest::RELATION])
-        .topological_ranks(&[TopologicalRank::new(
+    const PARTS: ProgramParts = ProgramParts {
+        entities: &[Account::ENTITY, Posting::ENTITY],
+        abilities: &[Controls::ABILITIES],
+        relations: &[PostedIn::RELATION, Replaces::RELATION, Latest::RELATION],
+        topological_ranks: &[TopologicalRank::new(
             Posting::POSITION,
             &PostedIn::RELATION,
             &[Replaces::RELATION],
-        )])
-        .reaches(&[History::REACH]);
+        )],
+        reaches: &[History::REACH],
+        ..ProgramParts::EMPTY
+    };
     const DIRECT: Read = Read::Linked(&ProducerDecl::linked_field::<Replaces, _, _>(
         Posting::REFERENCE,
     ));
@@ -232,18 +250,39 @@ fn every_graph_observation_inherits_the_bound_endpoint_capability() {
         Posting::REFERENCE,
     ));
     const CASES: [ProgramParts; 7] = [
-        PARTS.producers(&[Revised::PRODUCER]),
-        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Outgoing(&Replaces::RELATION)])]),
-        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Incoming(&Replaces::RELATION)])]),
-        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Predecessor(&Replaces::RELATION)])]),
-        PARTS.producers(&[Revised::PRODUCER.reads(&[Read::Disputes(&Replaces::RELATION)])]),
-        PARTS.producers(&[Revised::PRODUCER.reads(&[DIRECT])]),
-        PARTS.producers(&[Revised::PRODUCER.reads(&[BACK])]),
+        ProgramParts {
+            producers: &[Revised::PRODUCER],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Revised::PRODUCER.reads(&[Read::Outgoing(&Replaces::RELATION)])],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Revised::PRODUCER.reads(&[Read::Incoming(&Replaces::RELATION)])],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Revised::PRODUCER.reads(&[Read::Predecessor(&Replaces::RELATION)])],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Revised::PRODUCER.reads(&[Read::Disputes(&Replaces::RELATION)])],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Revised::PRODUCER.reads(&[DIRECT])],
+            ..PARTS
+        },
+        ProgramParts {
+            producers: &[Revised::PRODUCER.reads(&[BACK])],
+            ..PARTS
+        },
     ];
     for inputs in CASES {
         let program = ProgramDecl::assemble("billing", 1, &inputs).unwrap();
         assert_eq!(
-            program.produced_policy(Revised::NAME),
+            program.produced_policy(Revised::PRODUCER.name()),
             Some(FieldPolicy::Capability(Controls::Audit.id()))
         );
     }

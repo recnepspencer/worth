@@ -23,7 +23,7 @@ impl RecipeStamp {
     pub const MAX_QUESTION_BYTES: usize = 4096;
 
     /// Installed questions inhabit a separate key space from callback readings.
-    pub fn question_key(self, question: &worth_value::InlineBytes) -> [u8; 32] {
+    pub fn question_key(self, question: &worth_value::RawBytes) -> [u8; 32] {
         worth_id::Derivation::new(worth_id::Domain::Memo)
             .fixed(b"\xffasked")
             .framed(self.name.as_bytes())
@@ -41,7 +41,7 @@ impl RecipeStamp {
 pub enum RecordedRead {
     Asked {
         recipe: RecipeStamp,
-        question: worth_value::InlineBytes,
+        question: worth_value::RawBytes,
         answer_digest: [u8; 32],
     },
     Resolution(

@@ -4,7 +4,7 @@ use mio::{
     Events, Interest, Token,
 };
 use std::{collections::BTreeSet, io, time::Duration};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 /// How long a refused accept waits before the poller retries it.
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);

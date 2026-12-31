@@ -1,7 +1,8 @@
 //! A disclosed three-way preview must judge the same visible retirements as landing.
 use super::super::super::super::fixture::{OWNER, SCOPE};
 use super::*;
-use worth_query_host::{BranchId, MergeReview, ScopeKey, Session, MAIN};
+use worth_query_decl::ScopeKey;
+use worth_query_host::{BranchId, MergeReview, Session, MAIN};
 
 /// The fork removes a linked leaf while its backup covers the old region.
 /// Main moves the backup away while the leaf still stands. Both branches

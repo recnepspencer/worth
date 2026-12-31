@@ -134,9 +134,7 @@ pub use commit_preview::CommitPreview;
 pub use config::{DeliveryPolicy, HomeConfig, MaintenancePolicy, SchedulePolicy};
 pub use divergence::Divergence;
 pub use due::WorkDue;
-pub use home_records::{
-    keyed_record_write, HomeRecord, HomeRecords, RecordKey, RecordPage, RedoFutures,
-};
+pub use home_records::{keyed_record_write, HomeRecords, RecordKey, RecordPage, RedoFutures};
 pub use inventory::{recovery_lineage, recovery_release};
 pub use keyed::{KeyedOutcome, KeyedRun, Landed, SignedClaim, SignedLookup};
 pub use later_revocations::LaterRevocations;

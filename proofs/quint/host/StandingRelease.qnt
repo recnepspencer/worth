@@ -1,7 +1,7 @@
 // Assumptions & Code-Path Map
 // One ask field, one work branch and one protected destination. All edits
 // settle atomically. broken is the semantic obligation, posted is its index.
-// split/repair: crates/worth-query-host/src/schema/naming.rs::lower_standings
+// split/repair: crates/worth-query-settle/src/schema/naming.rs::lower_standings
 // unrelated/restart: durable relational indexes carried across revisions
 // fastForward: crates/worth-relational/src/constraints/gates.rs destination check
 // ChangedOnly loses an unchanged posting. No auth changes or media faults.

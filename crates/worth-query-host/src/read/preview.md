@@ -14,7 +14,8 @@ Its reads are those of a pinned snapshot:
 
 ```
 # use worth_query_decl::*;
-# use worth_query_host::{Error, Home, JobContext, LeaseState, PrincipalId, Session, SnapshotRead};
+# use worth_query_decl::EntityId;
+# use worth_query_host::{Error, Home, JobContext, LeaseState, Session, SnapshotRead};
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthProducer)]
 # #[worth(producer = "tag.count", evaluation = fresh, question = EntityRef<Tag>, output = i64, reads(Tag::CODE))]
@@ -36,7 +37,7 @@ fn persisted(home: &Home<Tags>, job: &JobContext<'_, Tags>, tag: EntityRef<Tag>)
     let Answer::Answered(value) = home.memo_writer().ask::<Count>(job, &tag)?;
     Ok(value)
 }
-fn leased(session: &Session<Tags>, subject: PrincipalId) -> Result<Option<LeaseState>, Error> {
+fn leased(session: &Session<Tags>, subject: EntityId) -> Result<Option<LeaseState>, Error> {
     session.pin()?.lease(subject)
 }
 ```
@@ -102,14 +103,15 @@ nor reads the live Home lease state a pinned snapshot can:
 
 ```compile_fail
 # use worth_query_decl::*;
-# use worth_query_host::{PrincipalId, Session};
+# use worth_query_decl::EntityId;
+# use worth_query_host::Session;
 # #[derive(WorthSchema)] #[worth(entity = "tag.tag")] pub struct Tag { pub code: i64 }
 # #[derive(WorthAction)] #[worth(action = "tag.mark", writes(Tag))] pub struct Mark {}
 # worth_program! {
 #     pub struct Tags; name: "tag.program", entities: [Tag], actions: [Mark],
 #     authorization: BranchAuthorization::all_from(RebacPolicy::new()),
 # }
-fn leased(session: &Session<Tags>, tag: EntityRef<Tag>, subject: PrincipalId) {
+fn leased(session: &Session<Tags>, tag: EntityRef<Tag>, subject: EntityId) {
     let _ = session.preview_act::<Mark, _, _>(tag.id(), None, |_| Ok(()), |(), seen| {
         seen.lease(subject)
     });

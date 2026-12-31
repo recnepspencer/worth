@@ -8,7 +8,7 @@ use crate::Error;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_authz::{FieldPolicy, RelationKind};
 use worth_id::{EntityId, SchemaAspectId, TableId};
-use worth_value::{DeleteRule, GraphLaw, InlineBytes, Value};
+use worth_value::{DeleteRule, GraphLaw, RawBytes, Value};
 
 /// The relation kinds and two-ended row layouts in a component declaration.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -58,7 +58,7 @@ impl GroupInputs {
     pub(crate) fn prior(
         &self,
         row: Option<&StoredCell>,
-        key: &InlineBytes,
+        key: &RawBytes,
     ) -> Result<(Option<EntityId>, u64), Error> {
         let Some(row) = row else {
             return Ok((None, 0));
@@ -73,7 +73,7 @@ impl GroupInputs {
         }
     }
 
-    pub(crate) fn address(&self, owner: EntityId, key: &InlineBytes) -> RowKey {
+    pub(crate) fn address(&self, owner: EntityId, key: &RawBytes) -> RowKey {
         RowKey::system(SystemCluster::Groups, owner, self.output).with_item(class_child_id(
             self.table(),
             owner,
@@ -89,14 +89,14 @@ impl GroupInputs {
         RowKey::system(SystemCluster::Groups, group, self.output)
     }
 
-    pub(crate) fn encode(values: &Vec<Value>) -> Result<InlineBytes, Error> {
+    pub(crate) fn encode(values: &Vec<Value>) -> Result<RawBytes, Error> {
         let bytes =
             worth_value::encode_column(values).map_err(|_| Error::Schema("group key encoding"))?;
         // Both directory and reverse postings store the entire encoded tuple.
         if bytes.as_bytes().len() >= crate::rows::SPILL_THRESHOLD_BYTES {
             return Err(crate::rows::key_over_budget());
         }
-        InlineBytes::try_new(bytes.into_vec()).map_err(|_| crate::rows::key_over_budget())
+        RawBytes::try_new(bytes.into_vec()).map_err(|_| crate::rows::key_over_budget())
     }
 }
 

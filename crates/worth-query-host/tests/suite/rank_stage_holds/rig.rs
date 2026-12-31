@@ -2,7 +2,7 @@
 //! commits each edit.
 use super::*;
 use crate::suite::fixture::{principal, OWNER};
-use worth_query_host::{Acted, Committed, Error, Run, Session};
+use worth_query_host::{Acted, Committed, Error, Run, Session, SnapshotRead};
 
 /// An edit of one member, or the member's removal.
 pub(super) enum Edit<'a> {

@@ -1,7 +1,8 @@
 //! What an exported publication asked to send and what operators did.
 use super::vectors::CLERK;
 use worth_devtools::VerifiedHistory;
-use worth_query_host::{Ability, AuditEffect, EffectPayload, Rights, MAIN};
+use worth_query_decl::{Ability, Rights};
+use worth_query_host::{AuditEffect, EffectPayload, MAIN};
 
 /// The bank's frozen archive breaks glass at 29 and sends one transfer at
 /// 30. No other publication sends anything.

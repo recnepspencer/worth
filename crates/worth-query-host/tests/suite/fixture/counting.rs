@@ -2,12 +2,11 @@
 //! answers it. A suite that must watch or hold a run installs its own
 //! closure around [`count_parts`].
 use worth_query_decl::{
-    decode_admitted, encode_column, DecodeBudget, EntityRef, NoRefusal, WorthBinaryValue,
+    decode_admitted, encode_column, DecodeBudget, EntityId, EntityRef, NoRefusal, WorthBinaryValue,
     WorthProducer, WorthQuestion,
 };
 use worth_query_host::{
-    Confined, Demanded, DisplayProducer, EntityId, Home, HomeBuilder, HomeConfig, InlineBytes,
-    Media,
+    Confined, Demanded, DisplayProducer, Home, HomeBuilder, HomeConfig, Media, RawBytes,
 };
 
 use super::{Cad, Costly, Part, PartsAtX, PartsByName, TurnedDown};
@@ -40,7 +39,7 @@ pub enum Count {
     /// This number, read from nothing.
     Constant(u64) = 10,
     /// The answers to all of these together, each [`packed`].
-    Sum(Vec<InlineBytes>) = 11,
+    Sum(Vec<RawBytes>) = 11,
     /// The same through a chain of this many questions, which ends at `X`.
     Below(EntityRef<Part>, u32) = 12,
 }
@@ -57,11 +56,11 @@ impl WorthQuestion for Counting {}
 
 /// A question as one operand of another. A type that holds itself has no
 /// layout to fingerprint.
-pub fn packed(question: &impl WorthBinaryValue) -> InlineBytes {
-    InlineBytes::try_new(encode_column(question).unwrap().into_vec()).unwrap()
+pub fn packed(question: &impl WorthBinaryValue) -> RawBytes {
+    RawBytes::try_new(encode_column(question).unwrap().into_vec()).unwrap()
 }
 
-pub fn unpacked<T: WorthBinaryValue>(question: &InlineBytes) -> T {
+pub fn unpacked<T: WorthBinaryValue>(question: &RawBytes) -> T {
     decode_admitted(question.as_bytes(), DecodeBudget::STORED).unwrap()
 }
 

@@ -14,7 +14,8 @@
 //! use std::sync::Arc;
 //! use worth_jobs::{Error, JobHost, JobRun, SignedJobLease};
 //! use worth_query_decl::{worth_program, BranchAuthorization, RebacPolicy};
-//! use worth_query_host::{EntityId, Home, KmsScope, LocalKmsProvider, Timestamp};
+//! use worth_query_decl::{EntityId, Timestamp};
+//! use worth_query_host::{Home, KmsScope, LocalKmsProvider};
 //! use worth_value::{MasterKey, SecretBinding};
 //! # use worth_query_host::{CursorKey, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia};
 //! worth_program! {
@@ -73,7 +74,7 @@ mod wire;
 pub use admit::JobAdmission;
 pub use blobs::{JobInput, MAX_DOWNLOAD_BYTES};
 pub use control::Heartbeat;
-pub use dispatch::{dispatch, DispatchesJob, JobDispatch};
+pub use dispatch::JobDispatch;
 pub use error::Error;
 pub use family::{pack_v1, FamilyManifest};
 pub use family_custody::{release_parts, require_family, HistoricalChunk, Parts, ReadPin};

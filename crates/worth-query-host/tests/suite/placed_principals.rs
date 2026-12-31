@@ -4,9 +4,9 @@
 //! branch alone. The principal's standing is the home's and never rewinds:
 //! deleting or undoing its row takes only the placement and its edges.
 
-use worth_query_decl::{EntityRef, WorthEntity};
+use worth_query_decl::{Ability, EntityRef, WorthEntity};
 use worth_query_host::{
-    Ability, Error, GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, MAIN,
+    Error, GrantTarget, Pace, PrincipalStatus, RefusalKind, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::org::{
@@ -197,11 +197,7 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
     .unwrap();
     let carol_ref = EntityRef::<Employee>::new(carol).unwrap();
     assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
-    chart
-        .hr
-        .history()
-        .undo(&chart.hr.branch_head().unwrap())
-        .unwrap();
+    chart.hr.undo(&chart.hr.branch_head().unwrap()).unwrap();
     let pin = chart.hr.pin().unwrap();
     assert!(matches!(pin.view(carol_ref), Err(Error::NotFound(_))));
     assert!(pin
@@ -215,11 +211,7 @@ fn undoing_a_placement_rewinds_the_row_and_never_the_principal() {
         (carol, PrincipalStatus::Suspended),
         "the suspension stands"
     );
-    chart
-        .hr
-        .history()
-        .redo(&chart.hr.branch_head().unwrap())
-        .unwrap();
+    chart.hr.redo(&chart.hr.branch_head().unwrap()).unwrap();
     assert!(chart.hr.pin().unwrap().view(carol_ref).is_ok());
     assert_eq!(
         governance.find_principal(b"carol").unwrap().1,

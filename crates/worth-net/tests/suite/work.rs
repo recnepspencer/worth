@@ -10,8 +10,7 @@ use std::{
 use worth_net::*;
 use worth_query_host::{
     Dispatch, DriverOutcome, EffectDriver, EffectIntent, EffectPayload, Error as HostError,
-    IdempotencyKey, InlineBytes, MissedTicks, Probe, ReconcileOutcome, Run, Temporal, TickSpan,
-    MAIN,
+    IdempotencyKey, MissedTicks, Probe, RawBytes, ReconcileOutcome, Run, Temporal, TickSpan, MAIN,
 };
 
 fn schedule(w: &World, name: &[u8], at: u64) -> Test {
@@ -172,7 +171,7 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
         let intent = EffectIntent {
             destination: 7,
             operation,
-            payload: EffectPayload::Inline(InlineBytes::try_new(vec![1])?),
+            payload: EffectPayload::Inline(RawBytes::try_new(vec![1])?),
             max_sends: None,
         };
         session
@@ -181,7 +180,7 @@ fn bounded_driver_settles_and_reconciles_by_key_without_resending() -> Test {
             })?
             .executed()?;
     }
-    let ledger = w.home.effects();
+    let ledger = &w.home;
     assert!(ledger.due_effects(0)?.is_empty());
     assert_eq!(ledger.due_effects(2)?.len(), 2);
     let receive = |d: &mut WorthNetDaemon<bank_program::Bank>| -> Test<_> {
@@ -236,7 +235,7 @@ fn a_driver_that_panics_stops_the_daemon_instead_of_losing_its_send() -> Test {
     let intent = EffectIntent {
         destination: 7,
         operation: 0,
-        payload: EffectPayload::Inline(InlineBytes::try_new(vec![1])?),
+        payload: EffectPayload::Inline(RawBytes::try_new(vec![1])?),
         max_sends: None,
     };
     w.home

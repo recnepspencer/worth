@@ -67,32 +67,6 @@ impl<P> PinnedSnapshot<P> {
     {
         self.inner.named::<S>(row)
     }
-
-    /// Resolve a required or optional pick. A withheld answer never clears.
-    #[inline]
-    pub fn picked<E: WorthEntity, F: NameField, const I: u16>(
-        &self,
-        row: EntityRef<E>,
-        field: FieldRef<E, F, I>,
-    ) -> Result<Picked<<F::Scheme as WorthNamingScheme>::Target>, Error>
-    where
-        P: Declares<Entity, E>,
-        <F::Scheme as WorthNamingScheme>::Target: WorthEntity,
-    {
-        self.inner.picked(row, field)
-    }
-
-    /// Visible failing obligations belonging to the holder's class.
-    #[inline]
-    pub fn broken_references<G: WorthReferenceGate, O: WorthEntity>(
-        &self,
-        owner: EntityRef<O>,
-    ) -> Result<Vec<BrokenPick>, Error>
-    where
-        P: Declares<Entity, O>,
-    {
-        self.inner.broken_references::<G, O>(owner)
-    }
 }
 
 impl super::PinnedCore {
@@ -120,7 +94,7 @@ impl super::PinnedCore {
         let pin = self.pinned()?;
         let layout = pin.core.lowered.layout(row.id().table())?;
         let (slot, policy, _) = layout
-            .fields
+            .fields()
             .get(field.index())
             .and_then(|f| f.pick())
             .ok_or(Error::Undeclared { name: field.name() })?;
@@ -206,9 +180,9 @@ impl super::PinnedCore {
                 view.broken_references(BranchGateDecl::reference::<G>().id(), owner.id())?
             {
                 let layout = pin.core.lowered.layout(field.table)?;
-                let source = layout
-                    .field_id(field.source)
-                    .ok_or(Error::Undeclared { name: layout.name })?;
+                let source = layout.field_id(field.source).ok_or(Error::Undeclared {
+                    name: layout.name(),
+                })?;
                 let Some((_, cells)) = view.fields(row, &[field.standing])? else {
                     continue;
                 };
@@ -224,13 +198,15 @@ impl super::PinnedCore {
                 };
                 let standing = NameStanding::from_value(value)?;
                 let field = layout
-                    .fields
+                    .fields()
                     .get(source.index())
-                    .ok_or(Error::Undeclared { name: layout.name })?
+                    .ok_or(Error::Undeclared {
+                        name: layout.name(),
+                    })?
                     .name();
                 result.push(BrokenPick {
                     row,
-                    entity: layout.name,
+                    entity: layout.name(),
                     field,
                     standing,
                 });

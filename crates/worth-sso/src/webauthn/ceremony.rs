@@ -7,7 +7,7 @@ use crate::wire::json::Json;
 use aws_lc_rs::digest::{digest, SHA256};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use worth_query_decl::WorthBinaryValue;
-use worth_value::InlineBytes as Bytes;
+use worth_value::RawBytes as Bytes;
 
 /// A passkey's assertion, as `navigator.credentials.get` returns it.
 // v2-guard: plain-data

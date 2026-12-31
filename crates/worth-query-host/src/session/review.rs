@@ -2,11 +2,11 @@
 //! out in memory on one root as one principal may observe it, for a lander the principal names.
 
 mod carry;
+use crate::read::{landed_changes, RowChange};
 pub use carry::Reopened;
 
 use super::{
     attributed::{self, FieldConflict, LandedEdge, LandedRow},
-    changes::{RowChange, RowChanges},
     resolutions::{
         Binding, DerivedConflict, Disputes, LifecycleConflict, MergeConflict, Prerequisites,
     },
@@ -341,18 +341,11 @@ pub(super) fn review<P: WorthProgram>(
     let preview = landing.preview;
     let landed = match landing.landed {
         None => None,
-        Some(landing) => {
-            let mut changes = RowChanges::default();
-            for row in &landing.rows {
-                let shown = (row.before.is_some(), row.after.is_some());
-                changes.note_row(core, (row.entity, row.aspect), shown);
-            }
-            Some(Landed {
-                changes: changes.landed(&landing.owners),
-                rows: attributed::landed_rows(core, landing.rows)?,
-                edges: attributed::landed_edges(core, landing.edges),
-            })
-        }
+        Some(landing) => Some(Landed {
+            changes: landed_changes(core, &landing.rows, &landing.owners),
+            rows: attributed::landed_rows(core, landing.rows)?,
+            edges: attributed::landed_edges(core, landing.edges),
+        }),
     };
     Ok(MergeReview {
         core: Arc::downgrade(core),

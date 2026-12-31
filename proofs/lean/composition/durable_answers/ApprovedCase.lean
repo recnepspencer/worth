@@ -7,7 +7,7 @@ System guarantee:
 Modeled Rust paths:
   crates/worth-relational/src/approval/case.rs ReadView::review_case and
   crates/worth-relational/src/kernel/approved_case.rs case_frames, admit_case.
-  crates/worth-query-host/src/read/memo/approved_case.rs evaluate_case and
+  crates/worth-query-host/src/memo/answers/approved_case.rs evaluate_case and
   crates/worth-query-host/src/write/action.rs ActionRun::seal re-evaluate
   the typed output and each AnswerLine on the opening root.
   crates/worth-relational/src/commit/expect.rs Tx::head_fenced and

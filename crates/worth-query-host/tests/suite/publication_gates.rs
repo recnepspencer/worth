@@ -6,13 +6,13 @@
 mod references;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope, ScopeRows, Violation, WorthAction,
-    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl,
+    BranchProtection, EntityRef, Landing, PublicationEdit, RebacPolicy, RefMove, RefOrigin, Scope,
+    ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, BranchId, BranchProtection, CommitId, Error, GateReadiness, Home, RamDisk,
-    RamMedia, RefTransaction, Run, Session, MAIN,
+    Acted, BranchId, CommitId, Error, GateReadiness, Home, RamDisk, RamMedia, RefTransaction, Run,
+    Session, MAIN,
 };
 use PublicationEdit::{Pin, Share, Tag};
 use RefOrigin::{BranchHead, LandedCommit};
@@ -66,7 +66,7 @@ impl WorthGate for WholeRelease {
         for row in rows.iter() {
             if row.get(Item::AMOUNT)? == 6
                 && (landing.approved_action::<Authorize>() != Some(row.id().id())
-                    || landing.now >= worth_query_host::Timestamp::from_unix_micros(1_000_010)
+                    || landing.now >= worth_query_decl::Timestamp::from_unix_micros(1_000_010)
                     || landing.actor.is_none()
                     || landing.movement != RefMove::Merge
                     || landing.approval_digest().is_none()
@@ -292,14 +292,8 @@ fn a_movement_publishing_no_ref_shows_the_gate_no_edit() {
     let w = world(true);
     let commit = set(&w.session, w.item, 3);
     w.session.branches().revert_commit(commit).unwrap();
-    w.session
-        .history()
-        .undo(&w.session.branch_head().unwrap())
-        .unwrap();
-    w.session
-        .history()
-        .redo(&w.session.branch_head().unwrap())
-        .unwrap();
+    w.session.undo(&w.session.branch_head().unwrap()).unwrap();
+    w.session.redo(&w.session.branch_head().unwrap()).unwrap();
     w.session.branches().switch(w.source).unwrap();
     let picked = w.session.pin().unwrap().commit();
     w.session.branches().switch(MAIN).unwrap();

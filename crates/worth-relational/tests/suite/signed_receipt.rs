@@ -1,8 +1,8 @@
 use worth_id::{EntityId, TableId};
 use worth_relational::{cell, validate_keyed_row, RowKey, SystemCluster, NEVER_RETIRED, PRESENCE};
-use worth_value::{InlineBytes, Timestamp, Value};
+use worth_value::{RawBytes, Timestamp, Value};
 fn bytes<const N: usize>(x: u8) -> Value {
-    Value::Bytes(InlineBytes::from_array(&[x; N]))
+    Value::Bytes(RawBytes::from_array(&[x; N]))
 }
 
 #[test]

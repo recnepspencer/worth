@@ -8,7 +8,7 @@ mod swallowed_stops;
 
 use crate::suite::one_job::AskOnce;
 use worth_query_decl::EntityRef;
-use worth_query_host::{action_intent, Acted, Error, GrantTarget, Run, Session};
+use worth_query_host::{action_intent, Acted, Error, GrantTarget, Run, Session, SnapshotRead};
 
 use super::fixture::{
     editor_home, guarded_home, issuer, part, principal, text, Cad, Count, Edit, Invoice, Part,

@@ -1,7 +1,6 @@
 use super::shop::{pages, probe};
 use super::*;
-use worth_query_decl::{WorthBinaryValue, WorthQuestion};
-use worth_query_host::EntityId;
+use worth_query_decl::{EntityId, WorthBinaryValue, WorthQuestion};
 
 /// What the low solids or those in the region add up to, for a note.
 #[derive(Clone, WorthBinaryValue)]

@@ -24,6 +24,7 @@ mod preconditions;
 mod preview;
 mod reads;
 mod record;
+pub use record::PlatformRecordGrant;
 mod relations;
 mod rows;
 mod secret;
@@ -51,7 +52,7 @@ pub(crate) use preview::{prepare_preview, preview};
 pub use preview::{PreparedPreview, StagedPreview};
 pub use rows::EffectField;
 pub(crate) use secret::secret_binding;
-pub use secret::SecretSlot;
+
 pub use transition::Transition;
 
 use crate::{home::Core, Error};

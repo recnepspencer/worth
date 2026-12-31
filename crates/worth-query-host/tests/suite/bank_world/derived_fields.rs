@@ -4,9 +4,9 @@
 //! reads its account's rate through the field naming the account, to the
 //! cent, so an edit moving it by less than half a cent stops at the field.
 
-use worth_query_decl::{EntityRef, WorthAction};
+use worth_query_decl::{Ability, EntityRef, Rights, WorthAction};
 use worth_query_host::{
-    Ability, Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Rights, Run, Session,
+    Committed, DerivedReport, Draft, Error, Grant, GrantTarget, Run, Session, SnapshotRead,
 };
 
 use super::super::fixture::text;
@@ -141,17 +141,17 @@ fn observed_by_ada(hidden_rate: &str) -> Vec<String> {
     let (mine, _) = (sub_account(&teller, ada), sub_account(&teller, bea));
     settled::<Teller>(&teller, |w| w.set(bea, Account::RATE, decimal(hidden_rate)));
     let reader = member(&home, "reader", &[]);
-    let governance = home.governance();
-    let id = governance.grant_id(b"reader@ada");
+    let id = worth_query_host::grant_named(b"reader@ada");
     let read = Rights::of(&[Ability::Read]);
-    governance
-        .grant(&Grant::allow(
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
             id,
             reader.principal(),
             read,
             GrantTarget::Entity(ada.id()),
         ))
-        .unwrap();
+    })
+    .unwrap();
     let pin = reader.pin().unwrap();
     let row = pin.view(mine).unwrap();
     let account = pin.view(ada).unwrap();

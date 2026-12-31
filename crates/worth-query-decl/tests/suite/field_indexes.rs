@@ -158,14 +158,6 @@ fn field_indexes_lower_to_named_index_declarations_of_their_row() {
             ),
         ]
     );
-    let multikey = kinds
-        .iter()
-        .filter(|(_, _, kind)| kind.is_multikey())
-        .count();
-    assert_eq!(
-        multikey, 6,
-        "all but the ordered and interval indexes post many keys"
-    );
     assert_eq!((words.name(), words.version()), ("grep.words", 2));
 }
 
@@ -195,7 +187,11 @@ const FIELDS: EntityDecl =
 
 fn refused(entity: EntityDecl, indexes: &'static [IndexDecl]) -> String {
     let entities: &'static [EntityDecl] = Box::leak(Box::new([entity]));
-    let parts = ProgramParts::new().entities(entities).indexes(indexes);
+    let parts = ProgramParts {
+        entities,
+        indexes,
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("grep.refused", 1, &parts)
         .expect_err("assembly refuses")
         .to_string()
@@ -274,7 +270,10 @@ fn computed_indexes_read_only_inline_bytes_among_byte_encoded_fields() {
     assert!(refused(FIELDS, BOX).contains("field `region` cannot feed an extractor"));
     const SET: &[IndexDecl] = &[postings::<Trigrams>("grep.by_tags", 4)];
     assert!(refused(FIELDS, SET).contains("field `tags` cannot feed an extractor"));
-    let digests = ProgramParts::new().entities(&[Digest::ENTITY]);
+    let digests = ProgramParts {
+        entities: &[Digest::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     assert!(ProgramDecl::assemble("grep.digests", 1, &digests).is_ok());
 }
 
@@ -289,55 +288,11 @@ impl WorthExtractor for Unnamed {
     }
 }
 
-#[test]
-fn computed_indexes_refuse_extractors_without_a_persisted_name() {
-    const POSTINGS: &[IndexDecl] = &[postings::<Unnamed>("grep.unnamed", 2)];
-    let expected = Error::InvalidName {
-        name: "Grep Words".into(),
-    };
-    let entities = ProgramParts::new().entities(&[FIELDS]);
-    let refusal =
-        |parts: &ProgramParts| ProgramDecl::assemble("grep.refused", 1, parts).unwrap_err();
-    assert_eq!(refusal(&entities.indexes(POSTINGS)), expected);
-    const RANKED: &[IndexDecl] = &[IndexDecl::new(
-        "grep.ranked",
-        "grep.file",
-        IndexKind::Bm25 {
-            fields: &[3],
-            extractor: Some(ExtractorDecl::of::<Unnamed>()),
-            rank: RankOrder::Relevance,
-        },
-    )];
-    assert_eq!(refusal(&entities.indexes(RANKED)), expected);
-}
-
 #[derive(WorthSchema)]
 #[worth(entity = "grep.digest")]
 pub struct Digest {
     #[worth(index(multikey = Trigrams))]
     pub raw: InlineBytes<32>,
-}
-
-#[test]
-fn postings_refuse_extractor_output_outside_the_declared_key_type() {
-    struct Counts;
-    impl WorthExtractor for Counts {
-        const NAME: &'static str = "counts";
-        const KEY: worth_query_decl::FieldShape = <i64 as worth_query_decl::FieldType>::SHAPE;
-        fn extract(content: &[u8]) -> Result<Vec<Value>, Error> {
-            Ok(vec![if content.is_empty() {
-                Value::Int(0)
-            } else {
-                Value::UInt(1)
-            }])
-        }
-    }
-    let counts = ExtractorDecl::of::<Counts>();
-    assert_eq!(counts.extract(b"").unwrap(), [Value::Int(0)]);
-    assert!(matches!(
-        counts.extract(b"x"),
-        Err(Error::InvalidDeclaration { .. })
-    ));
 }
 
 #[derive(WorthSchema)]
@@ -375,14 +330,4 @@ pub struct Window {
     pub end: i64,
 }
 
-#[test]
-fn interval_endpoints_can_have_different_disclosure_policies() {
-    let parts = ProgramParts::new().entities(&[Window::ENTITY]);
-    ProgramDecl::assemble("bounds.windows", 1, &parts).unwrap();
-}
-
-#[test]
-fn interval_endpoints_must_reference_the_same_table() {
-    let error = ProgramDecl::of::<Bounds>().expect_err("different target tables");
-    assert!(error.to_string().contains("same type"), "{error}");
-}
+mod extractors;

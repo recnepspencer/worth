@@ -2,10 +2,12 @@
 #![forbid(unsafe_code)]
 
 use worth_query_decl::{
-    worth_part, ChangedKey, EntityRef, ProducerRefusal, Scope, ScopeRows, Value, Violation,
-    WorthInvariant, WorthManagedIndex, WorthProducer, WorthSchema,
+    worth_part, ChangedKey, EntityRef, IndexProbe, ProducerRefusal, Scope, ScopeRows, Value,
+    Violation, WorthInvariant, WorthManagedIndex, WorthProducer, WorthSchema,
 };
-use worth_query_host::{Error, IndexProbe, PartBuilder, PinnedSnapshot, ProducerReads, Unproduced};
+use worth_query_host::{
+    Error, PartBuilder, PinnedSnapshot, ProducerReads, SnapshotRead, Unproduced,
+};
 
 #[derive(WorthSchema)]
 #[worth(entity = "cad.body")]

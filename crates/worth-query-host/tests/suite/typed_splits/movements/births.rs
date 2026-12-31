@@ -1,6 +1,7 @@
 //! What a birth under a taken name says of the row that holds it.
 
 use worth_id::EntityId;
+use worth_query_host::SnapshotRead;
 use worth_relational::{Error as Refused, NameHolder};
 use worth_value::PersistentNameId;
 

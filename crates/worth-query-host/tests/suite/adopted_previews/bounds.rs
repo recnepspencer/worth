@@ -35,11 +35,11 @@ fn abandoned_previews_write_nothing_and_disturb_no_published_reading() {
     assert_eq!(w.home.memo_stats().unwrap(), stats);
     assert_eq!(w.read(), (14, vec![]));
 
-    w.home.storage().reclaim_pages().unwrap();
+    w.home.reclaim_pages().unwrap();
     assert_eq!(diagnostics.reading_stats().staged, 0);
     drop(diagnostics);
     let sweep = MemoSweepLimits::new(1024, 1024);
-    let swept = w.home.storage().retire_memos_within_budget(sweep).unwrap();
+    let swept = w.home.retire_memos_within_budget(sweep).unwrap();
     assert_eq!((swept.rows_examined, swept.rows_retired), (4, 0));
     assert_eq!(w.reopened::<Mill>().read(), (14, vec![]));
 }

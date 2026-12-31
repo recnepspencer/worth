@@ -18,8 +18,7 @@ use aws_lc_rs::{
     digest::{digest, SHA256},
 };
 use std::time::Duration;
-use worth_query_decl::BoundedString;
-use worth_query_host::PurposeId;
+use worth_query_decl::{BoundedString, PurposeId};
 
 /// An authorization request, admitted against its client's registration.
 // v2-guard: plain-data

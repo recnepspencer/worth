@@ -4,7 +4,9 @@ use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use super::fixture::{config, open_on, part, principal, Cad, Edit, Part, EDITOR};
-use worth_query_host::{Acted, Error, ExecutionRequestPolicy, RamDisk, RamMedia, Run, Session};
+use worth_query_host::{
+    Acted, Error, ExecutionRequestPolicy, RamDisk, RamMedia, Run, Session, SnapshotRead,
+};
 
 fn editors(workers: usize) -> (Session<Cad>, Session<Cad>) {
     let policy = ExecutionRequestPolicy::Automatic(workers.try_into().unwrap());
@@ -336,7 +338,8 @@ mod linked;
 #[test]
 fn hidden_and_withheld_fields_use_the_opening_authority_and_a_grant_forces_retry() {
     use super::fixture::{editor_home, grant, EDITED_ELSEWHERE, VIEWER};
-    use worth_query_host::{Ability, GrantTarget};
+    use worth_query_decl::Ability;
+    use worth_query_host::GrantTarget;
     let (home, owner) = editor_home();
     let scope = EDITED_ELSEWHERE[0];
     let ((public, hidden), _) = owner

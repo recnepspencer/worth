@@ -1,7 +1,7 @@
 //! One directory on the answer and one independently attached blob per part.
 use crate::{kernel, Error, PartIdentity};
-use worth_query_decl::WorthBinaryValue;
-use worth_query_host::{Derivation, Domain};
+use worth_query_decl::{Derivation, WorthBinaryValue};
+use worth_query_host::Domain;
 
 mod pack;
 pub use pack::pack_v1;

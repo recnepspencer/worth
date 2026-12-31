@@ -11,7 +11,7 @@ use worth_query_decl::{
     WorthSchema,
 };
 use worth_query_host::{
-    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, MAIN,
+    Acted, Error, Home, MediaCounterSnapshot, RamDisk, RamMedia, Run, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{config, principal, OWNER};
@@ -45,7 +45,10 @@ worth_program! {
 }
 
 fn open(disk: &RamDisk) -> Home<Drawings> {
-    let config = config().with_max_commit_bytes(16 << 20);
+    let config = config().storage(worth_query_host::StoragePolicy {
+        max_commit_bytes: 16 << 20,
+        ..Default::default()
+    });
     Home::<Drawings>::open(RamMedia::new(disk), config)
         .unwrap()
         .0

@@ -4,6 +4,6 @@ use draft_group_read::*;
 #[worth(group="bank.by_amount",groups(Allocation by (Allocation::AMOUNT)))]
 struct Other;
 fn wrong(pin:&worth_query_host::PinnedSnapshot<Bank>,owner:worth_query_decl::EntityRef<Account>){
-    let _ = pin.reduced::<ByPocket>(&Other::of(owner,(7,)));
+    let _ = pin.reduced::<ByPocket>(&worth_query_decl::GroupRef::<Other>::new(owner,(7,)));
 }
 fn main() {}

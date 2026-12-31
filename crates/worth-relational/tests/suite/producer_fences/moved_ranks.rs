@@ -3,7 +3,7 @@
 //! gauge of the label, already waiting at the old rank, runs at the new one.
 use super::*;
 use worth_relational::NamingScheme;
-use worth_value::{Footprint, InlineBytes};
+use worth_value::{Footprint, RawBytes};
 
 const LABEL: TableId = TableId::new(61);
 const LABEL_OWNER: SchemaAspectId = SchemaAspectId::new(61);
@@ -24,12 +24,12 @@ fn labels() -> Schema {
     let make = DerivedDecl::tracked(MADE, |reads, id| {
         let score = reads.get(id, SCORE)?.unwrap().to_vec();
         if score != [Value::Int(0)] {
-            let key = InlineBytes::default();
+            let key = RawBytes::default();
             let owner = reads.follow(id, OWNER, 0)?.unwrap();
             let fields = vec![(LABEL_OWNER, vec![Value::Entity(owner)])];
             reads.emit(LABEL, key.clone(), fields)?;
             if score == [Value::Int(1)] {
-                let birth = InlineBytes::try_new(*b"label").unwrap();
+                let birth = RawBytes::try_new(*b"label").unwrap();
                 reads.emit_birth(LABEL, key, NAMES, birth)?;
             } else {
                 reads.emit_retirement(LABEL, key)?;

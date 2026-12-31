@@ -1,6 +1,7 @@
 use super::*;
 use edits::{opening, Visits};
 use worth_query_host::ProducerStats;
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Result<(), Error> {
@@ -28,7 +29,10 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
         .settlement_stats::<Pocket>(None)?
         .since(initial)
         .unwrap();
-    assert_eq!((wave.executions, wave.footprint_skips), (2, 0));
+    assert_eq!(
+        (wave.settlement.executions, wave.settlement.footprint_skips),
+        (2, 0)
+    );
     let sample = |id| diagnostics.settlement_stats::<Pocket>(Some(id));
     let left = sample(a.id())?;
     let right = sample(b.id())?;
@@ -43,7 +47,13 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
         sample(a.id())?.since(left).unwrap(),
         sample(b.id())?.since(right).unwrap(),
     ] {
-        assert_eq!((delta.executions, delta.footprint_skips), (1, 0));
+        assert_eq!(
+            (
+                delta.settlement.executions,
+                delta.settlement.footprint_skips
+            ),
+            (1, 0)
+        );
     }
     let previous = s.pin()?.commit();
     home.checkpoint()?;
@@ -57,7 +67,13 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     s.act::<Edit, _>(Run::Fresh, who, None, |d| d.set(a, Booking::AREA, area(3.)))?
         .executed()?;
     let delta = sample()?.since(before).unwrap();
-    assert_eq!((delta.executions, delta.footprint_skips), (0, 1));
+    assert_eq!(
+        (
+            delta.settlement.executions,
+            delta.settlement.footprint_skips
+        ),
+        (0, 1)
+    );
     calls.lock().unwrap().clear();
     let before = sample()?;
     s.pin_at(previous)?.impact(
@@ -71,10 +87,13 @@ fn canonical_counts_exclude_wave_verification_and_historical_inspection() -> Res
     assert!(!calls.lock().unwrap().is_empty());
     // The inspection settled a private copy, which lands nothing.
     let mut inspected = ProducerStats {
-        preview_executions: 1,
+        settlement: worth_query_host::SettlementCounts {
+            preview_executions: 1,
+            ..Default::default()
+        },
         ..ProducerStats::default()
     };
-    inspected.attempts.rehearsal.executions = 1;
+    inspected.settlement.attempts.rehearsal.executions = 1;
     assert_eq!(sample()?.since(before).unwrap(), inspected);
     Ok(())
 }
@@ -178,10 +197,17 @@ fn parallel_ranked_chains_do_not_repeat_disjoint_invalidations() -> Result<(), E
             .settlement_stats::<Pocket>(None)?
             .since(total)
             .unwrap()
+            .settlement
             .executions,
         2
     );
     let delta = sample(c.id())?.since(before).unwrap();
-    assert_eq!((delta.executions, delta.footprint_skips), (0, 2));
+    assert_eq!(
+        (
+            delta.settlement.executions,
+            delta.settlement.footprint_skips
+        ),
+        (0, 2)
+    );
     Ok(())
 }

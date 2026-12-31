@@ -16,37 +16,16 @@ pub(super) fn value_aspect(
     index: usize,
 ) -> Result<SchemaAspectId, Error> {
     let layout = core.lowered.layout(table)?;
-    layout
-        .evaluated
-        .get(&index)
-        .copied()
-        .map_or_else(|| layout.aspect_of(index), Ok)
+    layout.value_aspect(index).map_err(Error::from)
 }
 
 fn field_of(core: &Core, table: TableId, aspect: SchemaAspectId) -> Option<FieldId> {
     let layout = core.lowered.layout(table).ok()?;
-    let index = layout.field_of(aspect).or_else(|| {
-        layout
-            .evaluated
-            .iter()
-            .find_map(|(i, output)| (*output == aspect).then_some(*i))
-    })?;
-    core.program.entity(layout.name)?.field_id(index)
+    let index = layout.value_field(aspect)?;
+    core.program.entity(layout.name())?.field_id(index)
 }
 
 impl<P> PinnedSnapshot<P> {
-    /// The live name and visible links of a named, disclosed entity.
-    #[inline]
-    pub fn lineage_of<E: WorthEntity>(
-        &self,
-        entity: EntityRef<E>,
-    ) -> Result<Option<EntityLineage<EntityRef<E>>>, Error>
-    where
-        P: Declares<Entity, E>,
-    {
-        self.inner.lineage_of::<E>(entity)
-    }
-
     /// The declared fields a derived or evaluated value depends on.
     #[inline]
     pub fn why_derived<E: WorthEntity, T: FieldType, const I: u16>(
@@ -117,7 +96,7 @@ impl crate::read::PinnedCore {
         let aspect = value_aspect(core, entity.id().table(), index)?;
         pinned.read(|view| {
             let query = MemoQuery::Explain(entity.id(), index);
-            let memos = super::memo::trace::read(pinned, view, query)?;
+            let memos = super::answers::trace::read(pinned, view, query)?;
             let field = CausalField::new(aspect, &project).with_memos(memos);
             Ok(view.why_derived(entity.id(), field, budget)?)
         })
@@ -157,7 +136,7 @@ impl crate::read::PinnedCore {
             .collect::<Result<Vec<_>, Error>>()?;
         pinned.read(|view| {
             view.impact_many(&seeds, budget, &project, |sources| {
-                super::memo::trace::read(pinned, view, MemoQuery::Impact(sources))
+                super::answers::trace::read(pinned, view, MemoQuery::Impact(sources))
             })
         })
     }

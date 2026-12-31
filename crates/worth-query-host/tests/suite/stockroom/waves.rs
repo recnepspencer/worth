@@ -10,7 +10,7 @@ use worth_query_decl::{
 };
 use worth_query_host::{
     Acted, Draft, Error, Home, NamePlan, NameSelection, RamDisk, RamMedia, ResolvedName, Run,
-    Session,
+    Session, SnapshotRead,
 };
 
 #[derive(WorthSchema)]
@@ -251,7 +251,10 @@ fn line(order: Owner, carrier: u64) -> PickLine {
 fn units(s: &Store, order: Owner, carrier: u64) -> Option<u64> {
     s.pin()
         .unwrap()
-        .produced::<Units>(&Wave::of(order, (carrier, 8)))
+        .produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(
+            order,
+            (carrier, 8),
+        ))
         .unwrap()
 }
 fn world(disk: &RamDisk) -> (Home<Dispatch>, Store) {
@@ -274,7 +277,10 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
     let before = stats();
     edit(&s, |d| d.set(id, PickLine::CARRIER, 2));
     let work = stats().since(before).unwrap();
-    assert_eq!((work.executions, work.group_key_visits), (2, 2));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.group_key_visits),
+        (2, 2)
+    );
     assert_eq!(
         [1, 2, 3].map(|c| units(&s, order, c)),
         [Some(1), Some(2), Some(1)]
@@ -284,7 +290,10 @@ fn moves_wake_only_two_waves_and_leaf_edits_do_no_index_work() {
     assert_eq!(stats(), before);
     edit(&s, |d| d.set(id, PickLine::UNITS, 5));
     let work = stats().since(before).unwrap();
-    assert_eq!((work.executions, work.group_key_visits), (1, 0));
+    assert_eq!(
+        (work.settlement.executions, work.settlement.group_key_visits),
+        (1, 0)
+    );
     assert_eq!(units(&s, order, 2), Some(6));
 }
 
@@ -308,14 +317,15 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     assert_eq!(
         s.pin()
             .unwrap()
-            .produced::<Count>(&Loads::of(order, (1,)))
+            .produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
             .unwrap(),
         Some(2)
     );
     edit(&s, |d| d.delete(c));
     let head = s.pin().unwrap();
     assert_eq!(
-        head.produced::<Units>(&Wave::of(order, (1, 8))).unwrap(),
+        head.produced::<Units>(&worth_query_decl::GroupRef::<Wave>::new(order, (1, 8)))
+            .unwrap(),
         None
     );
     assert!(head.get(ticket).unwrap().is_none());
@@ -325,7 +335,8 @@ fn swap_keeps_ticket_and_last_withdrawal_retires_name() {
     ));
     assert_eq!(old.row(ticket).unwrap().carrier, 1);
     assert_eq!(
-        head.produced::<Count>(&Loads::of(order, (1,))).unwrap(),
+        head.produced::<Count>(&worth_query_decl::GroupRef::<Loads>::new(order, (1,)))
+            .unwrap(),
         Some(1)
     );
 }
@@ -341,196 +352,4 @@ fn zone(s: &Store, carrier: u64) -> Option<EntityRef<Zone>> {
         .map(|t| t.zone)
 }
 
-#[test]
-fn emitted_members_exchange_keys_then_withdraw_and_reenter() {
-    let (home, s) = world(&RamDisk::new());
-    let (order, a, b, c) = edit(&s, |d| {
-        let order = d.insert(Order { number: 1 })?;
-        Ok((
-            order,
-            d.insert(line(order, 1))?,
-            d.insert(line(order, 1))?,
-            d.insert(line(order, 2))?,
-        ))
-    });
-    let loads = || {
-        let pin = s.pin().unwrap();
-        [1, 2].map(|n| pin.produced::<Count>(&Loads::of(order, (n,))).unwrap())
-    };
-    let stats = || home.diagnostics().settlement_stats::<Count>(None).unwrap();
-    assert_eq!(loads(), [Some(1), Some(1)]);
-    let first = zone(&s, 1).unwrap();
-    let before = stats();
-    edit(&s, |d| d.set(b, PickLine::CARRIER, 2));
-    let work = stats().since(before).unwrap();
-    assert_eq!((work.group_key_visits, work.executions), (2, 2));
-    assert_eq!(loads(), [Some(1), Some(1)]);
-    let before = stats();
-    edit(&s, |d| d.set(a, PickLine::NOTE, 8));
-    assert_eq!(stats(), before);
-    edit(&s, |d| {
-        d.delete(a)?;
-        d.delete(b)?;
-        d.delete(c)
-    });
-    assert_eq!(loads(), [None, None]);
-    assert!(s.pin().unwrap().query(Badges).unwrap().rows().is_empty());
-    assert_eq!(
-        s.pin()
-            .unwrap()
-            .produced::<InZone>(&ByZone::of(order, (first,)))
-            .unwrap(),
-        None
-    );
-    edit(&s, |d| d.insert(line(order, 1)));
-    assert_ne!(zone(&s, 1).unwrap(), first);
-    assert_eq!(loads(), [Some(1), None]);
-}
-
-#[test]
-fn branch_landing_and_reopen_bind_emitted_links_to_local_groups() {
-    let disk = RamDisk::new();
-    let (order, line_id, zone_id) = {
-        let (_home, s) = world(&disk);
-        let order = edit(&s, |d| d.insert(Order { number: 1 }));
-        let branches = s.branches();
-        let fork = branches.create("extra").unwrap();
-        branches.switch(fork).unwrap();
-        let line_id = edit(&s, |d| d.insert(line(order, 1)));
-        let remote = zone(&s, 1).unwrap();
-        let badge = || {
-            s.pin().unwrap().query(Badges).unwrap().rows()[0]
-                .id()
-                .unwrap()
-        };
-        let printed = badge();
-        let receipt = s
-            .act::<Print, _>(Run::Fresh, s.principal(), None, |d| {
-                d.insert(Receipt { badge: printed })
-            })
-            .and_then(Acted::executed)
-            .unwrap()
-            .0;
-        branches.switch(worth_query_host::MAIN).unwrap();
-        edit(&s, |d| d.insert(line(order, 1)));
-        let local = zone(&s, 1).unwrap();
-        let kept = badge();
-        assert_ne!(kept, printed);
-        assert_ne!(local, remote);
-        branches.merge_branch(fork, None, None).unwrap();
-        assert_eq!(s.pin().unwrap().row(receipt).unwrap().badge, kept);
-        let badge = s.pin().unwrap().row(kept).unwrap();
-        assert_eq!((badge.previous, badge.count), (1, 2));
-        assert_eq!(units(&s, order, 1), Some(2));
-        assert_eq!(zone(&s, 1), Some(local));
-        let pin = s.pin().unwrap();
-        assert_eq!(
-            pin.produced::<InZone>(&ByZone::of(order, (local,)))
-                .unwrap(),
-            Some(2)
-        );
-        assert_eq!(
-            pin.produced::<InZone>(&ByZone::of(order, (remote,)))
-                .unwrap(),
-            None
-        );
-        (order, line_id, local)
-    };
-    let (_home, s) = world(&disk);
-    assert_eq!(
-        s.pin()
-            .unwrap()
-            .produced::<InZone>(&ByZone::of(order, (zone_id,)))
-            .unwrap(),
-        Some(2)
-    );
-    edit(&s, |d| d.delete(line_id));
-    assert_eq!(units(&s, order, 1), Some(1));
-    assert_eq!(
-        s.pin()
-            .unwrap()
-            .produced::<InZone>(&ByZone::of(order, (zone_id,)))
-            .unwrap(),
-        Some(1)
-    );
-}
-
-#[test]
-fn cross_group_targets_see_only_their_own_departing_image() {
-    let (_home, s) = world(&RamDisk::new());
-    let (order, a, b) = edit(&s, |d| {
-        let order = d.insert(Order { number: 2 })?;
-        let a = d.insert(line(order, 4))?;
-        let b = d.insert(line(order, 7))?;
-        d.insert(line(order, 7))?;
-        Ok((order, a, b))
-    });
-    let ids = || {
-        s.pin()
-            .unwrap()
-            .query(Manifests)
-            .unwrap()
-            .rows()
-            .iter()
-            .map(|r| r.id().unwrap())
-            .collect::<Vec<_>>()
-    };
-    let pair = ids();
-    assert_eq!(pair.len(), 2);
-    let image = |id: EntityRef<Manifest>| {
-        let row = s.pin().unwrap().row(id).unwrap();
-        (row.total, row.previous, row.paired)
-    };
-    assert_eq!(image(pair[0]), (4, 0, pair[1]));
-    assert_eq!(image(pair[1]), (7, 0, pair[0]));
-    // Exchange all the members, retaining both occupied addresses.
-    edit(&s, |d| d.set(b, PickLine::CARRIER, 4));
-    assert_eq!(ids(), pair);
-    assert_eq!(image(pair[0]), (7, 4, pair[1]));
-    assert_eq!(image(pair[1]), (4, 7, pair[0]));
-    let head = s.pin().unwrap().commit();
-    let broken = s
-        .act::<Edit, _>(Run::Fresh, s.principal(), None, |d| d.delete(a))
-        .and_then(Acted::executed);
-    assert!(
-        matches!(broken, Err(Error::BrokenReference(_))),
-        "{broken:?}"
-    );
-    assert_eq!(s.pin().unwrap().commit(), head);
-    edit(&s, |d| {
-        d.set(order, Order::NUMBER, 1)?;
-        d.delete(a)
-    });
-    assert_eq!(ids(), [pair[0]]);
-    assert_eq!(image(pair[0]), (11, 7, pair[0]));
-    assert_eq!(
-        s.pin()
-            .unwrap()
-            .produced::<Publish>(&Loads::of(order, (2,)))
-            .unwrap(),
-        None
-    );
-    assert!(s.pin().unwrap().get(pair[1]).unwrap().is_none());
-    edit(&s, |d| d.insert(line(order, 4)));
-    assert_eq!(image(ids()[1]).1, 0, "re-entry has no departed donor");
-}
-
-#[test]
-fn departing_grants_no_current_value_cycle() {
-    use worth_query_decl::{ProgramDecl, WorthProgram};
-    #[derive(WorthProducer)]
-    #[worth(producer="stock.cyclic",subject=Loads,emits(Manifest),
-        reads(Manifest::TOTAL),departing(Manifest::TOTAL))]
-    struct Cyclic;
-    let parts = Dispatch::PARTS.producers(&[
-        Units::PRODUCER,
-        Issue::PRODUCER,
-        Count::PRODUCER,
-        InZone::PRODUCER,
-        Cyclic::PRODUCER,
-    ]);
-    let error = ProgramDecl::assemble("stock.dispatching", 1, &parts)
-        .err()
-        .unwrap();
-    assert!(error.to_string().contains("cycle"), "{error}");
-}
+mod membership;

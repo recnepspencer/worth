@@ -2,12 +2,12 @@
 
 use super::fixture::{config, entrant, grant, principal, text, EDITOR, SCOPE, VIEWER};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthSchema,
+    worth_program, Ability, BoundedString, BranchAuthorization, DisclosedField, EntityId,
+    EntityRef, RebacPolicy, ScopeKey, Value, WorthAction, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, ChangeKind, DisclosedField, EntityId, Error, GrantTarget, Home, MergeReview,
-    RamDisk, RamMedia, Run, ScopeKey, Session, Value, MAIN,
+    Acted, ChangeKind, Error, GrantTarget, Home, MergeReview, RamDisk, RamMedia, Run, Session,
+    SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -75,7 +75,7 @@ fn moving_a_task_requires_both_write_grants_and_never_distinguishes_hidden_from_
         assert!(pin.partition::<Task>(DEST).unwrap().is_empty());
     }
     let hidden = home.session(entrant(&home, "hidden")).unwrap();
-    let absent = EntityRef::new(worth_query_host::EntityId::new(row.id().table(), 77, 0)).unwrap();
+    let absent = EntityRef::new(worth_query_decl::EntityId::new(row.id().table(), 77, 0)).unwrap();
     for id in [row, absent] {
         assert!(matches!(relocate(&hidden, id), Err(Error::NotFound(key)) if key == id.id()));
     }

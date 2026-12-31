@@ -7,11 +7,8 @@ use worth_jobs::{
     AdmissionMode, Error, JobAdmission, JobAuthority, JobDispatch, JobId, JobOptions,
     SignedJobLease, StagingPolicy, WorthJob,
 };
-use worth_query_decl::{Declares, Effect};
-use worth_query_host::{
-    Ability, Approval, BranchId, BranchProtection, EntityId, Grant, GrantTarget, HomeWorker,
-    PurposeId, Rights, Session, MAIN,
-};
+use worth_query_decl::{Ability, BranchProtection, Declares, Effect, EntityId, PurposeId, Rights};
+use worth_query_host::{Approval, BranchId, Grant, GrantTarget, HomeWorker, Session, MAIN};
 use worth_store::FaultPlan;
 
 use super::world::{quoted, rendered, Asks, Desk, Quote, Rendering, Test, World, LEASE, SCOPE};
@@ -68,23 +65,29 @@ pub struct Staging {
 }
 
 fn enroll(w: &World, name: &str, main: &[Ability], rows: &[Ability]) -> Test<EntityId> {
-    let g = w.home.governance();
-    let who = g.register_principal(name.as_bytes())?;
+    let who = w
+        .home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))?
+        .0;
     let on_main = format!("{name}@main");
     let target = GrantTarget::Branch(MAIN);
-    g.grant(&Grant::allow(
-        g.grant_id(on_main.as_bytes()),
-        who,
-        Rights::of(main),
-        target,
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(on_main.as_bytes()),
+            who,
+            Rights::of(main),
+            target,
+        ))
+    })?;
     let scope = GrantTarget::Scope(SCOPE);
-    g.grant(&Grant::allow(
-        g.grant_id(name.as_bytes()),
-        who,
-        Rights::of(rows),
-        scope,
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(name.as_bytes()),
+            who,
+            Rights::of(rows),
+            scope,
+        ))
+    })?;
     Ok(who)
 }
 
@@ -170,7 +173,7 @@ impl Staging {
         let session = w.home.session(w.people.ana)?;
         let mut asked = 0;
         for quote in quotes {
-            K::ask(&session, quoted(&session, quote)?, options)?;
+            K::ask(&w.jobs, &session, quoted(&session, quote)?, options)?;
             asked += 1;
         }
         let (mut worker, received) = self.worker::<K>()?;
@@ -202,28 +205,30 @@ impl Staging {
     /// The bot, holding only `Enter` and `Read` on `MAIN`, acting through
     /// Ana's delegation.
     pub fn quarantined_bot(&self) -> Test<JobAuthority> {
-        let g = self.w.home.governance();
         let rights = Rights::of(&[Ability::Enter, Ability::Read]);
         let bot = self.w.people.bot;
-        g.grant(&Grant::allow(
-            g.grant_id(b"bot@main"),
-            bot,
-            rights,
-            GrantTarget::Branch(MAIN),
-        ))?;
+        self.w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"bot@main"),
+                bot,
+                rights,
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         Ok(self.w.delegated())
     }
 
     /// Grants `who` `rights` on `MAIN` under `label`.
     pub fn grant_main(&self, who: EntityId, label: &str, rights: &[Ability]) -> Test {
-        let g = self.w.home.governance();
         let main = GrantTarget::Branch(MAIN);
-        g.grant(&Grant::allow(
-            g.grant_id(label.as_bytes()),
-            who,
-            Rights::of(rights),
-            main,
-        ))?;
+        self.w.home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(label.as_bytes()),
+                who,
+                Rights::of(rights),
+                main,
+            ))
+        })?;
         Ok(())
     }
 
@@ -312,5 +317,5 @@ pub(super) fn request<J: Asks>(
         timeout: LEASE,
         max_attempts: 3,
     };
-    Ok(J::ask(&ana, quoted(&ana, Quote::of(1))?, options)?.1)
+    Ok(J::ask(&s.w.jobs, &ana, quoted(&ana, Quote::of(1))?, options)?.1)
 }

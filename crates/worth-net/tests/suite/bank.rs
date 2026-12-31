@@ -2,9 +2,10 @@ pub use super::keys::{caller, Keys, Test};
 use bank_program::{Account, Bank, Board, Customer, EntityRef, Update};
 use std::sync::Arc;
 use worth_net::*;
+use worth_query_decl::{Ability, EntityId, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, PrincipalId,
-    RamDisk, RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia, Run,
+    MAIN,
 };
 
 pub type Server = WorthNetServer<Bank>;
@@ -14,8 +15,8 @@ pub const SCOPE: ScopeKey = ScopeKey::DEFAULT;
 pub struct World {
     pub home: Home<Bank>,
     pub clock: Arc<ManualClock>,
-    pub reader: PrincipalId,
-    pub author: PrincipalId,
+    pub reader: EntityId,
+    pub author: EntityId,
     pub row: EntityRef<Account>,
 }
 impl World {
@@ -39,22 +40,25 @@ impl World {
         let (home, _) = Home::<Bank>::builder(RamMedia::new(&RamDisk::new()), config)
             .on_schedule::<Update>(move |draft, _| handler(draft))
             .open()?;
-        let g = home.governance();
-        let reader = g.register_principal(b"reader")?;
-        let author = g.register_principal(b"author")?;
+        let reader = home.govern(|tx| tx.set_principal(b"reader", true))?.0;
+        let author = home.govern(|tx| tx.set_principal(b"author", true))?.0;
         for (who, branch, scope) in [(reader, b"enter", b"view"), (author, b"write", b"edit")] {
-            g.grant(&Grant::allow(
-                g.grant_id(branch),
-                who,
-                Rights::of(&[Ability::Enter, Ability::Commit]),
-                GrantTarget::Branch(MAIN),
-            ))?;
-            g.grant(&Grant::allow(
-                g.grant_id(scope),
-                who,
-                Rights::of(&[Ability::Read, Ability::Write]),
-                GrantTarget::Scope(SCOPE),
-            ))?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(branch),
+                    who,
+                    Rights::of(&[Ability::Enter, Ability::Commit]),
+                    GrantTarget::Branch(MAIN),
+                ))
+            })?;
+            home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(scope),
+                    who,
+                    Rights::of(&[Ability::Read, Ability::Write]),
+                    GrantTarget::Scope(SCOPE),
+                ))
+            })?;
         }
         let row = insert(&home, author, 50)?;
         Ok(Self {
@@ -104,7 +108,7 @@ impl World {
         Ok(())
     }
 }
-pub fn insert(home: &Home<Bank>, author: PrincipalId, n: i64) -> Test<EntityRef<Account>> {
+pub fn insert(home: &Home<Bank>, author: EntityId, n: i64) -> Test<EntityRef<Account>> {
     Ok(home
         .session(author)?
         .act::<Update, _>(Run::Fresh, author, None, |d| {

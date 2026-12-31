@@ -4,14 +4,14 @@ use crate::rows::StoredCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use worth_value::{
-    ColumnReader, ColumnWriter, Error, InlineBytes, TypeFingerprint, WorthBinaryValue,
+    ColumnReader, ColumnWriter, Error, RawBytes, TypeFingerprint, WorthBinaryValue,
 };
 
 pub(super) type Alternatives = (u32, (worth_id::EntityId, worth_id::EntityId));
 pub(super) type Link = (u32, (EmittedEndpoint, EmittedEndpoint));
 pub(crate) type Fields = Frozen<u32, StoredCell>;
 pub(crate) type EmittedRows = Frozen<Local, Fields>;
-pub(crate) type Children = Frozen<InlineBytes, InlineBytes>;
+pub(crate) type Children = Frozen<RawBytes, RawBytes>;
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Emissions {

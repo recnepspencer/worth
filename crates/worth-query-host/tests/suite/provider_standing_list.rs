@@ -19,7 +19,7 @@ fn a_home_refuses_its_own_binding_into_the_list_it_publishes_to() -> Result<(), 
 #[test]
 fn the_list_publishes_to_an_application_until_it_closes() -> Result<(), Error> {
     let (provider, app) = (ram_home(), ram_home());
-    let member = app.governance().register_principal(b"alice")?;
+    let member = app.govern(|tx| tx.set_principal(b"alice", true))?.0;
     let mut bound = provider.lock_standing_bindings()?;
     assert!(bound.register(app.standing_binding()));
     bound.publish(b"alice", false)?;

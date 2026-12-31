@@ -137,24 +137,40 @@ macro_rules! following {
     };
 }
 
-following!(1, "plan.into_home", [Follow::targets::<BilledTo>()]);
+following!(
+    1,
+    "plan.into_home",
+    [worth_query_decl::FollowPath::targets::<BilledTo>().follow()]
+);
 following!(
     2,
     "plan.twice",
     [
-        Follow::targets::<BlockedBy>(),
-        Follow::targets::<BlockedBy>()
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow(),
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow()
     ]
 );
-following!(3, "plan.forged_rule", [Follow::targets::<Forged>()]);
-following!(5, "plan.misplaced_rule", [Follow::targets::<Misplaced>()]);
-following!(6, "plan.renamed_rule", [Follow::targets::<CountsToward>()]);
+following!(
+    3,
+    "plan.forged_rule",
+    [worth_query_decl::FollowPath::targets::<Forged>().follow()]
+);
+following!(
+    5,
+    "plan.misplaced_rule",
+    [worth_query_decl::FollowPath::targets::<Misplaced>().follow()]
+);
+following!(
+    6,
+    "plan.renamed_rule",
+    [worth_query_decl::FollowPath::targets::<CountsToward>().follow()]
+);
 following!(
     4,
     "plan.both_ways",
     [
-        Follow::targets::<BlockedBy>(),
-        Follow::sources::<BlockedBy>()
+        worth_query_decl::FollowPath::targets::<BlockedBy>().follow(),
+        worth_query_decl::FollowPath::sources::<BlockedBy>().follow()
     ]
 );
 
@@ -176,21 +192,25 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 
 #[test]
 fn a_rule_following_declared_relations_both_ways_assembles() {
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .relations(&[BlockedBy::RELATION, PartOf::RELATION])
-        .rules(&[
+    const PARTS: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[BlockedBy::RELATION, PartOf::RELATION],
+        rules: &[
             RuleDecl::of::<TaskIntegrity>(),
             RuleDecl::of::<Following<4>>(),
-        ]);
+        ],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("plan.program", 1, &PARTS).expect("both follows are declared");
 }
 
 #[test]
 fn a_rule_following_an_undeclared_relation_is_refused() {
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .rules(&[RuleDecl::of::<TaskIntegrity>()]);
+    const PARTS: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        rules: &[RuleDecl::of::<TaskIntegrity>()],
+        ..ProgramParts::EMPTY
+    };
     match ProgramDecl::assemble("plan.program", 1, &PARTS) {
         Err(Error::Undeclared { by, missing, list }) => {
             assert_eq!(
@@ -204,20 +224,26 @@ fn a_rule_following_an_undeclared_relation_is_refused() {
 
 #[test]
 fn a_rule_following_into_home_rows_twice_or_across_other_endpoints_is_refused() {
-    const HOME: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .relations(&[BilledTo::RELATION])
-        .rules(&[RuleDecl::of::<Following<1>>()]);
+    const HOME: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[BilledTo::RELATION],
+        rules: &[RuleDecl::of::<Following<1>>()],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&HOME, "plan.into_home", "branch rows only");
-    const TWICE: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .relations(&[BlockedBy::RELATION])
-        .rules(&[RuleDecl::of::<Following<2>>()]);
+    const TWICE: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[BlockedBy::RELATION],
+        rules: &[RuleDecl::of::<Following<2>>()],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&TWICE, "plan.twice", "followed the same way twice");
-    const FORGED: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .relations(&[Forged::RELATION])
-        .rules(&[RuleDecl::of::<Following<3>>()]);
+    const FORGED: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[Forged::RELATION],
+        rules: &[RuleDecl::of::<Following<3>>()],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &FORGED,
         "plan.forged_rule",
@@ -228,16 +254,20 @@ fn a_rule_following_into_home_rows_twice_or_across_other_endpoints_is_refused() 
 
 #[test]
 fn a_rule_reaching_rows_laid_out_otherwise_than_the_program_declares_is_refused() {
-    const MISPLACED: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .relations(&[Misplaced::RELATION])
-        .rules(&[RuleDecl::of::<Following<5>>()]);
+    const MISPLACED: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[Misplaced::RELATION],
+        rules: &[RuleDecl::of::<Following<5>>()],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&MISPLACED, "plan.misplaced_rule", "declared otherwise");
     assert_eq!(RenamedMilestone::ENTITY.table(), Milestone::ENTITY.table());
-    const RENAMED: ProgramParts = ProgramParts::new()
-        .entities(ENTITIES)
-        .relations(&[CountsToward::RELATION])
-        .rules(&[RuleDecl::of::<Following<6>>()]);
+    const RENAMED: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[CountsToward::RELATION],
+        rules: &[RuleDecl::of::<Following<6>>()],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&RENAMED, "plan.renamed_rule", "declared otherwise");
 }
 
@@ -290,39 +320,57 @@ fn changed_row_rules_require_exact_branch_entities_for_watches_and_reads() {
 
 #[test]
 fn changed_links_require_the_declared_relation_and_exact_branch_endpoints() {
-    const BASE: ProgramParts = ProgramParts::new().entities(ENTITIES).relations(&[
-        PartOf::RELATION,
-        Forged::RELATION,
-        Misplaced::RELATION,
-        BilledTo::RELATION,
-    ]);
-    const VALID: ProgramParts = BASE.rules(&[RuleDecl::changes(
-        "plan.changes",
-        &[Watch::links::<PartOf>()],
-        &[Task::ENTITY, Milestone::ENTITY],
-        |_| Ok(()),
-    )]);
+    const BASE: ProgramParts = ProgramParts {
+        entities: ENTITIES,
+        relations: &[
+            PartOf::RELATION,
+            Forged::RELATION,
+            Misplaced::RELATION,
+            BilledTo::RELATION,
+        ],
+        ..ProgramParts::EMPTY
+    };
+    const VALID: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::changes(
+            "plan.changes",
+            &[Watch::links::<PartOf>()],
+            &[Task::ENTITY, Milestone::ENTITY],
+            |_| Ok(()),
+        )],
+        ..BASE
+    };
     ProgramDecl::assemble("plan.program", 1, &VALID).unwrap();
-    const FORGED: ProgramParts = BASE.rules(&[RuleDecl::changes(
-        "plan.changes",
-        &[Watch::links::<Forged>()],
-        &[],
-        |_| Ok(()),
-    )]);
-    const MISPLACED: ProgramParts = BASE.rules(&[RuleDecl::changes(
-        "plan.changes",
-        &[Watch::links::<Misplaced>()],
-        &[],
-        |_| Ok(()),
-    )]);
-    const HOME: ProgramParts = BASE.rules(&[RuleDecl::changes(
-        "plan.changes",
-        &[Watch::links::<BilledTo>()],
-        &[],
-        |_| Ok(()),
-    )]);
-    const DIFFERENT: ProgramParts =
-        VALID.relations(&[PartOf::RELATION.laws(&[GraphLaw::CrossContext])]);
+    const FORGED: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::changes(
+            "plan.changes",
+            &[Watch::links::<Forged>()],
+            &[],
+            |_| Ok(()),
+        )],
+        ..BASE
+    };
+    const MISPLACED: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::changes(
+            "plan.changes",
+            &[Watch::links::<Misplaced>()],
+            &[],
+            |_| Ok(()),
+        )],
+        ..BASE
+    };
+    const HOME: ProgramParts = ProgramParts {
+        rules: &[RuleDecl::changes(
+            "plan.changes",
+            &[Watch::links::<BilledTo>()],
+            &[],
+            |_| Ok(()),
+        )],
+        ..BASE
+    };
+    const DIFFERENT: ProgramParts = ProgramParts {
+        relations: &[PartOf::RELATION.laws(&[GraphLaw::CrossContext])],
+        ..VALID
+    };
     for parts in [FORGED, MISPLACED, HOME, DIFFERENT] {
         assert!(matches!(ProgramDecl::assemble("plan.program", 1, &parts),
             Err(Error::InvalidDeclaration { item, .. }) if item == "plan.changes"));

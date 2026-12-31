@@ -32,7 +32,7 @@ fn recovery_doors_admit_only_a_home_binding_every_rule() {
         let receipt = {
             let (home, session) = open(&RamDisk::new(), STRICT);
             put(&session, lot(&session), item(1, KIND_A, 10)).unwrap();
-            home.storage().backup(&mut archive, request).unwrap()
+            home.backup(&mut archive, request).unwrap()
         };
         let verified = || archive.verify(receipt.id, limits).unwrap();
         let source = || Home::<Lots>::builder(RamMedia::new(&RamDisk::new()), config());

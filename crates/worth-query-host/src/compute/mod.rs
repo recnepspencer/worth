@@ -22,7 +22,7 @@ pub struct ManagedComputeJob<P> {
 
 impl<P> Session<P> {
     /// A job over the session's head now, within the caller's budget
-    /// narrowed to the home's [`max_job_budget`](crate::HomeConfig::max_job_budget).
+    /// narrowed to the home's [`managed_jobs`](crate::ExecutionProfile::managed_jobs).
     #[inline]
     pub fn compute_job(
         &self,
@@ -83,9 +83,12 @@ impl Core {
     }
 
     fn issue_work(&self, budget: ExecutionBudget, stop: CancellationToken) -> Work {
-        (self.config.engine.worker_pool())
-            .issue_root_work(budget, stop)
-            .reporting(&self.lowered.settlement.helpers)
+        self.lowered.confinement().track_work(
+            self.config
+                .engine
+                .worker_pool()
+                .issue_root_work(budget, stop),
+        )
     }
 }
 
@@ -109,7 +112,7 @@ impl<P> ManagedComputeJob<P> {
 
 impl<P> PreviewSnapshot<'_, P> {
     /// Runs `job` on this head, for as long as it is lent, within the home's
-    /// [`max_job_budget`](crate::HomeConfig::max_job_budget). A job over that
+    /// [`managed_jobs`](crate::ExecutionProfile::managed_jobs). A job over that
     /// budget refuses even if it answers.
     pub fn with_job<R>(
         &self,

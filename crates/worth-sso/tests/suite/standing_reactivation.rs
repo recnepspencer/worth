@@ -62,7 +62,7 @@ fn a_local_suspension_outlasts_the_identity_homes_reactivation_live_and_on_a_bin
     let verifier = bind(&idp.idp, &app)?;
     let key = subject(1).principal_key();
     idp.idp.register_subject(subject(1))?;
-    let member = app.governance().register_principal(&key)?;
+    let member = app.govern(|tx| tx.set_principal(&key, true))?.0;
     app.governance().deactivate_principal(member)?;
     let status = |app: &Home<App>| app.governance().principal_status(member);
 
@@ -87,8 +87,8 @@ fn a_suspension_left_by_a_deactivation_failing_at_another_application_is_lifted_
     let first = open(&disk, &idp.clock)?;
     let second = open_on(&RamDisk::new(), &cut_off)?;
     let key = subject(1).principal_key();
-    let member = first.governance().register_principal(&key)?;
-    second.governance().register_principal(&key)?;
+    let member = first.govern(|tx| tx.set_principal(&key, true))?.0;
+    second.govern(|tx| tx.set_principal(&key, true))?;
     let verifiers = (bind(&idp.idp, &first)?, bind(&idp.idp, &second)?);
     let status = |app: &Home<App>| app.governance().principal_status(member);
 

@@ -2,7 +2,7 @@
 //! hidden twin subsequently merges another sealed row into this name.
 
 use worth_query_decl::EntityRef;
-use worth_query_host::{EntityName, MergePosture, NameInput, NamingBatch, Session};
+use worth_query_host::{EntityName, MergePosture, NameInput, NamingBatch, Session, SnapshotRead};
 
 use super::super::super::governed_home::{Chain, Gov, READONLY, SEALED};
 use super::world::write;

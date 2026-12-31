@@ -8,7 +8,7 @@ use worth_value::CanonicalF64;
 use super::entities;
 use crate::disclose::DisclosedEntity;
 use crate::home::Pinned;
-use crate::schema::IndexPlan;
+
 use crate::Error;
 
 /// One search hit: the row as disclosed and its BM25 score.
@@ -37,13 +37,13 @@ pub(crate) fn search<E>(
     limit: usize,
 ) -> Result<Vec<Ranked<E>>, Error> {
     let lowered = pinned.core.lowered.index(index)?;
-    let IndexPlan::Text { aspect, rank } = lowered.plan else {
+    let Some((aspect, rank)) = lowered.text() else {
         return Err(Error::unsupported(
             index,
             "only a BM25 index answers a ranked search",
         ));
     };
-    let layout = pinned.core.lowered.layout(lowered.table)?;
+    let layout = pinned.core.lowered.layout(lowered.table())?;
     let terms: Vec<String> = terms.iter().map(|term| term.to_lowercase()).collect();
     let terms: Vec<&str> = terms.iter().map(String::as_str).collect();
     // Equal scores break by the declared field, then by entity.

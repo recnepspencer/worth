@@ -161,8 +161,8 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
     let (server, client) = (Keys::new()?, Keys::new()?);
     for reason in ["read", "enter", "suspend", "assignment"] {
         let w = World::new()?;
-        let group = w.home.governance().register_principal(b"team")?;
-        w.home.governance().add_member(w.reader, group)?;
+        let group = w.home.govern(|tx| tx.set_principal(b"team", true))?.0;
+        w.home.govern(|tx| tx.add_member(w.reader, group))?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
@@ -174,9 +174,28 @@ fn permission_loss_purges_the_backlog_before_the_terminal_record() -> Test {
         s.wait(Some(Duration::ZERO))?;
         let g = w.home.governance();
         match reason {
-            "assignment" => g.remove_member(w.reader, group)?,
-            "read" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?,
-            "enter" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
+            "assignment" => w
+                .home
+                .govern(|tx| tx.remove_member(w.reader, group))
+                .map(|_| ())?,
+            "read" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"view"),
+                    )
+                })
+                .map(|_| ())?,
+            "enter" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"enter"),
+                    )
+                })
+                .map(|_| ())?,
             _ => g.deactivate_principal(w.reader)?,
         }
         assert!(s.wait(Some(Duration::ZERO))?);
@@ -224,8 +243,8 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
     let (server, client) = (Keys::new()?, Keys::new()?);
     for reason in ["read", "enter", "suspend", "assignment", "expiry"] {
         let w = World::new()?;
-        let group = w.home.governance().register_principal(b"team")?;
-        w.home.governance().add_member(w.reader, group)?;
+        let group = w.home.govern(|tx| tx.set_principal(b"team", true))?.0;
+        w.home.govern(|tx| tx.add_member(w.reader, group))?;
         let mut s = w.server(&server, &client, b"reader")?;
         let (id, mut c, _) = open(&mut s, &server, &client, None)?;
         c.credit(LIVE, 1)?;
@@ -234,10 +253,29 @@ fn authority_loss_mid_record_aborts_instead_of_finishing_stale_ciphertext() -> T
         assert!(s.step(id, &[], Some(&mut Partial(true)))?.wants_write);
         let g = w.home.governance();
         match reason {
-            "read" => g.revoke(GrantTarget::Scope(SCOPE), g.grant_id(b"view"))?,
-            "enter" => g.revoke(GrantTarget::Branch(MAIN), g.grant_id(b"enter"))?,
+            "read" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Scope(SCOPE),
+                        worth_query_host::grant_named(b"view"),
+                    )
+                })
+                .map(|_| ())?,
+            "enter" => w
+                .home
+                .govern(|tx| {
+                    tx.revoke(
+                        GrantTarget::Branch(MAIN),
+                        worth_query_host::grant_named(b"enter"),
+                    )
+                })
+                .map(|_| ())?,
             "suspend" => g.deactivate_principal(w.reader)?,
-            "assignment" => g.remove_member(w.reader, group)?,
+            "assignment" => w
+                .home
+                .govern(|tx| tx.remove_member(w.reader, group))
+                .map(|_| ())?,
             _ => w.clock.advance(Duration::from_secs(30))?,
         }
         s.wait(Some(Duration::ZERO))?;
@@ -267,16 +305,18 @@ impl std::io::Write for Partial {
 
 fn concurrent_transcript(server: &Keys, client: &Keys, hidden: bool) -> Test<Vec<Vec<u8>>> {
     use bank_program::{Account, BackedBy, Customer, Update};
-    use worth_query_host::{Ability, Grant, Rights, Run, ScopeKey};
+    use worth_query_decl::{Ability, Rights, ScopeKey};
+    use worth_query_host::{Grant, Run};
     let w = World::new()?;
     let scope = ScopeKey::__from_raw_storage(11);
-    let g = w.home.governance();
-    g.grant(&Grant::allow(
-        g.grant_id(b"private"),
-        w.author,
-        Rights::of(&[Ability::Read, Ability::Write]),
-        GrantTarget::Scope(scope),
-    ))?;
+    w.home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"private"),
+            w.author,
+            Rights::of(&[Ability::Read, Ability::Write]),
+            GrantTarget::Scope(scope),
+        ))
+    })?;
     let author = w.home.session(w.author)?;
     let ((left, right), _) = author
         .act::<Update, _>(Run::Fresh, w.author, None, |d| {

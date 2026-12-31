@@ -55,10 +55,8 @@ use crate::{codec::TokenVerifier, policy::TokenPolicy, ring::HybridKeyRing, Erro
 use keys::{open_ring, Unsealed};
 use program::{IdentityStore, Record};
 use std::sync::Arc;
-use worth_query_host::{
-    Ability, Draft, Grant, GrantTarget, Home, PrincipalId, Rights, Run, Session, StandingBindings,
-    Timestamp, MAIN,
-};
+use worth_query_decl::{Ability, EntityId, Rights, Timestamp};
+use worth_query_host::{Draft, Grant, GrantTarget, Home, Run, Session, StandingBindings, MAIN};
 
 /// The principal the identity home writes as.
 const SERVICE: &[u8] = b"worth.sso.service";
@@ -73,7 +71,7 @@ struct Inner {
     home: Home<IdentityStore>,
     /// The same open home as applications name it, for its network service.
     face: Home<Identity>,
-    service: PrincipalId,
+    service: EntityId,
     custody: KeyCustody,
     ring: HybridKeyRing,
     unsealed: Arc<Unsealed>,
@@ -96,8 +94,7 @@ impl IdentityHome {
     ) -> Result<Self, Error> {
         lifetimes.validate()?;
         let home = face.behind::<IdentityStore>()?;
-        let g = home.governance();
-        let service = g.register_principal(SERVICE)?;
+        let service = home.govern(|tx| tx.set_principal(SERVICE, true))?.0;
         let rights = [
             Ability::Enter,
             Ability::Commit,
@@ -105,19 +102,23 @@ impl IdentityHome {
             Ability::Write,
             Ability::Reveal,
         ];
-        g.grant(&Grant::allow(
-            g.grant_id(SERVICE),
-            service,
-            Rights::of(&rights),
-            GrantTarget::Branch(MAIN),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(SERVICE),
+                service,
+                Rights::of(&rights),
+                GrantTarget::Branch(MAIN),
+            ))
+        })?;
         // The watermark is the one row the identity home writes.
-        g.grant(&Grant::allow(
-            g.grant_id(b"worth.sso.service.watermark"),
-            service,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(watermark::WATERMARK_SCOPE),
-        ))?;
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(b"worth.sso.service.watermark"),
+                service,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(watermark::WATERMARK_SCOPE),
+            ))
+        })?;
         let (ring, unsealed) = open_ring(&home, service, &custody)?;
         let revocations = RevocationView::new(home.clone(), service);
         Ok(Self(Arc::new(Inner {
@@ -157,7 +158,7 @@ impl IdentityHome {
 
     /// The principal this home reads and writes as, to inspect a restored
     /// copy with [`RestoredIdentity`].
-    pub fn service_principal(&self) -> PrincipalId {
+    pub fn service_principal(&self) -> EntityId {
         self.0.service
     }
 

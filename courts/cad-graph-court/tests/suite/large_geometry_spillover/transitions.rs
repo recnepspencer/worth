@@ -5,7 +5,7 @@
 use worth_query_decl::EntityRef;
 use worth_query_host::{
     DirectoryMode, Home, NameSelection, PinnedSnapshot, RamDisk, RamMedia, ReclaimLimits,
-    ReclaimReport, ResolvedName, Session, MAIN,
+    ReclaimReport, ResolvedName, Session, SnapshotRead, MAIN,
 };
 
 use super::program::{
@@ -38,7 +38,7 @@ fn revise(session: &Session<Parts>, cut: EntityRef<WrapCutFeature>, revision: u3
 
 fn reclaim(home: &Home<Parts>) -> ReclaimReport {
     let limits = ReclaimLimits::UNBOUNDED;
-    home.storage().reclaim_within_budget(limits).unwrap()
+    home.reclaim_within_budget(limits).unwrap()
 }
 
 #[test]
@@ -102,15 +102,9 @@ fn derived_solids_read_back_bit_identical_across_reopen_fork_merge_and_history()
     // Undo and redo move the wrap cut between its two solids.
     revise(&session, cut, 1);
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 0));
-    session
-        .history()
-        .redo(&session.branch_head().unwrap())
-        .unwrap();
+    session.redo(&session.branch_head().unwrap()).unwrap();
     assert_eq!(cut_of(&session.pin().unwrap(), cut), (34, 1));
     drop(session);
     home.checkpoint().unwrap();

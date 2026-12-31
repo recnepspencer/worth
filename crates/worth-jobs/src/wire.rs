@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bytes::Bytes;
 use http::{HeaderMap, Response, StatusCode};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 
 use crate::Error;
 

@@ -2,8 +2,9 @@
 //! their ability; compute jobs meter and cancel; keyed runs commit
 //! once; commit diffs name the rows that changed.
 
+use worth_query_decl::{Ability, Rights};
 use worth_query_host::{
-    Ability, Acted, ChangeKind, Error, Grant, GrantTarget, Rights, Run, RunKey, Stop, MAIN,
+    Acted, ChangeKind, Error, Grant, GrantTarget, Run, RunKey, SnapshotRead, Stop, MAIN,
 };
 
 use super::fixture::{config, editor_home, part, principal, ram_home, Edit, Part, EDITOR, SCOPE};
@@ -41,14 +42,13 @@ fn program_transition_demands_the_declared_ability() {
         refused.is_err(),
         "an editor without the transition ability may not migrate"
     );
-    let governance = home.governance();
     let admin = Grant::allow(
-        governance.grant_id(b"migrator"),
+        worth_query_host::grant_named(b"migrator"),
         editor,
         Rights::of(&[Ability::Approve]),
         GrantTarget::Branch(MAIN),
     );
-    governance.grant(&admin).unwrap();
+    home.govern(|tx| tx.grant(&admin)).unwrap();
     let (migrated, receipt) = home
         .with_program_transition(editor, MAIN, |w| w.insert(part("migrated", 1, 1)))
         .unwrap();
@@ -162,10 +162,7 @@ fn transaction_feed_reports_batches_and_undo() {
         })
         .and_then(Acted::executed)
         .unwrap();
-    session
-        .history()
-        .undo(&session.branch_head().unwrap())
-        .unwrap();
+    session.undo(&session.branch_head().unwrap()).unwrap();
     let kinds: Vec<_> = feed
         .poll()
         .unwrap()

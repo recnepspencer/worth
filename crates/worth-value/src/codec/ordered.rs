@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use worth_id::{EntityId, Stamp, TableId};
 
-use crate::{CivilDate, Error, InlineBytes, PersistentNameId, Timestamp};
+use crate::{CivilDate, Error, PersistentNameId, RawBytes, Timestamp};
 
 /// A key type whose byte encoding sorts exactly like its `Ord`.
 // v2-guard: law-trait
@@ -219,13 +219,13 @@ impl OrderedKey for Arc<str> {
     }
 }
 
-impl OrderedKey for InlineBytes {
+impl OrderedKey for RawBytes {
     fn encode_key(&self, out: &mut KeyWriter) {
         put_escaped(out, self.as_bytes());
     }
 
     fn decode_key(input: &mut KeyReader<'_>) -> Result<Self, Error> {
-        InlineBytes::try_new(input.take_escaped()?)
+        RawBytes::try_new(input.take_escaped()?)
     }
 }
 

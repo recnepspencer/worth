@@ -3,7 +3,7 @@
 use super::*;
 use std::sync::Mutex;
 use worth_relational::{DependencyStep, OrderProblem};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 const P: SchemaAspectId = SchemaAspectId::new(10);
 const C: SchemaAspectId = SchemaAspectId::new(20);
@@ -193,7 +193,7 @@ fn mutual_targets_are_lawful() {
                     let target = r.follow(team, pointer, 0)?.unwrap_or(team);
                     r.emit(
                         table,
-                        InlineBytes::default(),
+                        RawBytes::default(),
                         vec![
                             (field, vec![Value::Entity(target)]),
                             (owner, vec![Value::Entity(team)]),
@@ -350,9 +350,9 @@ fn shuffling_the_schema_preserves_names_logged_bytes_and_cycle_witnesses() {
             Some(
                 DerivedDecl::tracked(P, move |r, id| {
                     let team = r.follow(id, OWNER, 0)?.unwrap();
-                    let key = InlineBytes::default();
+                    let key = RawBytes::default();
                     r.emit(table, key.clone(), vec![(owner, vec![Value::Entity(team)])])?;
-                    r.emit_birth(table, key, 51, InlineBytes::try_new(*b"first").unwrap())?;
+                    r.emit_birth(table, key, 51, RawBytes::try_new(*b"first").unwrap())?;
                     Ok(DerivedOutput::Inline(vec![Value::UInt(1)]))
                 })
                 .emits(table)

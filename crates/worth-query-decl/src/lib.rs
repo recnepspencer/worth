@@ -53,6 +53,8 @@
 #[path = "../../../tools/verus/verus_macros.rs"]
 mod verus_macros;
 
+extern crate self as worth_query_decl;
+
 mod answer;
 pub use answer::{
     AnswerOrigin, AnswerRef, ByJob, Computed, EvidenceRef, JobAnswered, Person, QuestionOf,
@@ -96,28 +98,27 @@ pub use summary::validate_summary;
 pub use decl::{
     __Emission, admit_written, reads_itself, AbilitySetDecl, ActionDecl, ActionWrite, AdmitsReader,
     AllOpen, Answer, ApprovalCase, ApprovalRule, ApprovalTrigger, Approves, Authored,
-    BranchPattern, BranchRead, BranchRuleDecl, ClassChild, CompareOp, Composes, DisclosedWith,
-    EffectDecl, EffectPosture, Emits, Emitted, EntityDecl, Evaluation, Expiring, ExtractFn,
+    BranchPattern, BranchRead, BranchRuleDecl, ClassChild, ClassifiedInputs, Composes,
+    DisclosedWith, EffectDecl, EffectPosture, Emits, Emitted, EntityDecl, Expiring, ExtractFn,
     ExtractorDecl, Formula, FormulaCause, FormulaRead, FormulaRefusal, IdentifiableRelation,
-    IndexDecl, IndexKind, KeyDecl, KeyLife, Latest, LinkedInput, ManualCondition, MemoFootprint,
-    NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl, ParamDecl, ParamOp,
-    Permanent, PlatformRecord, ProducerDecl, QueryAuthority, QueryDecl, QueryParam, RankOrder,
-    ReachDecl, Read, Reads, RecordAccess, RecordDecl, RecordExpiry, RecordPlacement, RelationDecl,
-    Reproducibility, Reviewed, RowScope, SharedDecl, SplitsWith, TopologicalRank, UniqueDecl,
-    WorthAbilities, WorthAction, WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex,
-    WorthLink, WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection,
-    WorthQuery, WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared,
-    WritableField, Writes, WritesField,
+    IndexDecl, IndexKind, JobRun, KeyDecl, KeyLife, Latest, LinkedInput, ManualCondition,
+    MemoFootprint, NameField, NamedRef, OneOfDecl, Openness, OrderDecl, Owned, OwnerDecl,
+    ParamDecl, ParamOp, Permanent, PlatformRecord, ProducerDecl, ProducerRef, QueryAuthority,
+    QueryDecl, QueryParam, RankOrder, ReachDecl, Read, Reads, RecordAccess, RecordDecl,
+    RecordExpiry, RecordPlacement, RelationDecl, Reproducibility, Reviewed, RowScope, SharedDecl,
+    SplitsWith, TopologicalRank, UniqueDecl, WorthAbilities, WorthAction, WorthAspect, WorthBranch,
+    WorthEffect, WorthEntity, WorthExtractor, WorthIndex, WorthLink, WorthNamingScheme, WorthOwned,
+    WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion, WorthReach,
+    WorthRecipe, WorthRecord, WorthRelation, WorthShared, WritableField, Writes, WritesField,
 };
 pub use error::Error;
 pub use field::{
     __DerivedFallback, __DerivedFieldMarker, __DerivedKind, __DerivedLayout, __DerivedProbe,
     __DerivedSlot, __DerivedValue, decode_atomic, encode_atomic, AdmittedIn, BlobField, BlobSlot,
     BoundedString, BoundedVec, Counter, DeltaSum, ElementKeys, FieldShape, FieldType, FormulaField,
-    InlineBytes, Label, MultikeyField, NameStanding, Ordinary, Profile, SetField, SetMembers,
-    SpatialBox, StoredField, Structural, Summand,
+    InlineBytes, Label, MultikeyField, NameStanding, Ordinary, Profile, SecretSlot, SetField,
+    SetMembers, SpatialBox, StoredField, Structural, Summand,
 };
-pub use filter::ExpressionFilter;
 pub use handles::{EntityRef, IndexRef, Principal, RelationId, RelationRef};
 pub use invariant::{
     BranchGateDecl, BranchPolicyDecl, ChangedKey, ChangedRow, CheckReads, Delta, EdgeDirection,
@@ -146,12 +147,12 @@ pub use program::{
     ReadsFold, ReadsIncoming, ReadsLinked, ReadsNames, ReadsOutgoing, ReadsPredecessor,
     ReadsPresence, ReadsReduction, Record, Reduction, Relation, RowWriter, Rule, Scalar, ScopeKind,
     Settled, SettledDecl, SettledKey, SettledProducer, SettledRef, Shares, Targets, Uses,
-    UsesEarlier, ValueRange, WitnessedProducer, WorthCheck, WorthPairProducer, WorthPart,
-    WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
+    UsesEarlier, ValueRange, WitnessFields, WitnessedProducer, WorthCheck, WorthPairProducer,
+    WorthPart, WorthPathProducer, WorthProgram, WorthReadSet, WorthSettledRow,
 };
 pub use row::{
-    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowField, RowSlots, Seal,
-    Sealed, Shown, ViewSlots, WorthRow,
+    disclosed_slot, Disclosed, FieldDecl, FieldId, FieldRef, OnBroken, RowSlots, Seal, Sealed,
+    Shown, ViewSlots, WorthRow,
 };
 pub use worth_expr::ExpressionProfile;
 
@@ -161,7 +162,7 @@ pub use worth_authz::{
     HopPredicate, PathEffect, PathRule, PublicationEdit, PublicationEdits, PurposeId, QuorumExpr,
     RebacPolicy, RefOrigin, RelationKind, Rights, RowFilter, RowOrder, RuleId, SortDirection,
 };
-pub use worth_id::{Derivation, EntityId, ScopeKey, TableId};
+pub use worth_id::{BranchMergePair, CommitSeq, Derivation, EntityId, ScopeKey, TableId};
 pub use worth_macros::{
     worth_part, worth_program, ProducerRefusal, WorthAbilities, WorthAction, WorthBinaryValue,
     WorthBranch, WorthComponents, WorthFold, WorthGroup, WorthKey, WorthManagedIndex,
@@ -183,4 +184,4 @@ pub use worth_value::{
 
 /// The largest column value: a [`WorthBinaryValue`] whose minimum encoding
 /// exceeds it does not build.
-pub const MAX_COLUMN_BYTES: usize = worth_value::InlineBytes::MAXIMUM_LENGTH;
+pub const MAX_COLUMN_BYTES: usize = worth_value::RawBytes::MAXIMUM_LENGTH;

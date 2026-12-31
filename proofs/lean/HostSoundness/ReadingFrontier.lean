@@ -3,7 +3,7 @@ System guarantee: confirmed_means_unchanged.
 Assumptions: every changed projection appears at some crossing. ReadingMarks
 checks accumulation, while the host compares the projections under one posture.
 Modeled Rust paths: crates/worth-relational/src/readings/branch.rs Node::cross
-and crates/worth-query-host/src/read/memo/dependencies.rs compare.
+and crates/worth-query-host/src/memo/answers/dependencies.rs compare.
 Unmodeled Rust paths: the graph's reverse index and concurrent lease retirement.
 
 Rust witnesses:

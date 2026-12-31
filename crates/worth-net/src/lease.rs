@@ -6,7 +6,7 @@ use aws_lc_rs::{
     signature::{Ed25519KeyPair, UnparsedPublicKey, ED25519},
 };
 use std::{fmt::Write, time::Duration};
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 pub(crate) const CURSOR_LEN: usize = 224;
 pub(crate) const LIFETIME: Duration = Duration::from_secs(30);
 

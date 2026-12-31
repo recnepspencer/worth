@@ -8,7 +8,6 @@ const PEERS: u16 = 1024;
 const BATCH: usize = 16;
 
 fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
-    let g = w.home.governance();
     let mut params = CertificateParams::new(Vec::new())?;
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
     let key = KeyPair::generate()?;
@@ -19,13 +18,18 @@ fn enrolled_clients(w: &World) -> Test<(Server, Vec<Keys>)> {
     let issuer = Issuer::new(params, key);
     let clients = (0..PEERS)
         .map(|i| -> Test<_> {
-            let who = g.register_principal(&i.to_be_bytes())?;
-            g.grant(&Grant::allow(
-                g.grant_id(&i.to_be_bytes()),
-                who,
-                Rights::of(&[Ability::Enter]),
-                GrantTarget::Branch(MAIN),
-            ))?;
+            let who = w
+                .home
+                .govern(|tx| tx.set_principal(&i.to_be_bytes(), true))?
+                .0;
+            w.home.govern(|tx| {
+                tx.grant(&Grant::allow(
+                    worth_query_host::grant_named(&i.to_be_bytes()),
+                    who,
+                    Rights::of(&[Ability::Enter]),
+                    GrantTarget::Branch(MAIN),
+                ))
+            })?;
             let key = KeyPair::generate()?;
             let cert =
                 CertificateParams::new(vec!["localhost".into()])?.signed_by(&key, &issuer)?;

@@ -223,8 +223,20 @@ fn a_verdict_is_classified_by_its_proof_and_its_reason() {
     #[derive(WorthProducer)]
     #[worth(producer = "stock.held", subject = Line, check(pass = u64, fail = HoldRefusal), reads(Line::LIST))]
     struct Held;
-    let parts = ProgramParts::new().entities(&[Line::ENTITY, List::ENTITY]);
-    let assemble = |decls| ProgramDecl::assemble("stock", 1, &parts.producers(decls));
+    let parts = ProgramParts {
+        entities: &[Line::ENTITY, List::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    let assemble = |decls| {
+        ProgramDecl::assemble(
+            "stock",
+            1,
+            &ProgramParts {
+                producers: decls,
+                ..parts
+            },
+        )
+    };
     assemble(&[Counted::PRODUCER]).unwrap();
     for ordinary in [&[Labelled::PRODUCER], &[Held::PRODUCER]] {
         let error = assemble(ordinary).unwrap_err().to_string();

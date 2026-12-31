@@ -10,12 +10,12 @@ mod paging;
 mod views;
 
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthManagedIndex,
-    WorthQuery, WorthSchema,
+    worth_program, Ability, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Rights,
+    ScopeKey, WorthAction, WorthManagedIndex, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, Cursor, DisclosedEntity, Draft, EntityId, Error, Grant, GrantTarget, Home,
-    QueryPage, RamDisk, RamMedia, Rights, Run, ScopeKey, Session,
+    Acted, Cursor, DisclosedEntity, Draft, Error, Grant, GrantTarget, Home, QueryPage, RamDisk,
+    RamMedia, Run, Session, SnapshotRead,
 };
 
 use super::fixture::{config, grant, principal, OWNER, SCOPE, VIEWER};
@@ -118,14 +118,13 @@ pub fn world() -> World {
     let cleared = &[Ability::ReadSensitive];
     let at = GrantTarget::Scope(CLEARED);
     grant(&home, ("cleared", reader), cleared, at);
-    let governance = home.governance();
     let deny = Grant::deny(
-        governance.grant_id(b"denied"),
+        worth_query_host::grant_named(b"denied"),
         reader,
         Rights::of(&[Ability::Read]),
         GrantTarget::Scope(DENIED),
     );
-    governance.grant(&deny).unwrap();
+    home.govern(|tx| tx.grant(&deny)).unwrap();
     World {
         editor: home.session(editor).unwrap(),
         reader: home.session(reader).unwrap(),

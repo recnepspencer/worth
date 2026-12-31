@@ -1,6 +1,6 @@
 use super::*;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD as BASE, Engine as _};
-use worth_query_host::BlobRef;
+use worth_query_decl::BlobRef;
 
 mod finish;
 
@@ -85,10 +85,7 @@ fn malformed_oversized_and_disconnected_forms_never_publish() -> Test {
     let id = r.connect(None)?;
     assert_eq!(r.step(id, &denied, &mut refusal)?.consumed, denied.len());
     assert!(refusal.starts_with(b"HTTP/1.1 4"));
-    let sweep = w
-        .home
-        .storage()
-        .reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
+    let sweep = w.home.reclaim_within_budget(ReclaimLimits::UNBOUNDED)?;
     assert_eq!(sweep.objects_removed, 1);
     assert_eq!(split(&get(&w, "", 200)?)?.1, b"original");
     Ok(())

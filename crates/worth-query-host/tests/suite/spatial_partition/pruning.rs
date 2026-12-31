@@ -1,6 +1,7 @@
 //! Exercise the public operator selection across a hit and a bin-only miss.
 use super::*;
 use std::io::Write;
+use worth_query_host::SnapshotRead;
 use worth_relational::Aabb;
 
 #[test]
@@ -44,13 +45,13 @@ fn owned_grid_counts_raw_candidates_and_exact_hits_per_subject() {
             )
             .unwrap();
             assert_eq!(sample(None).since(all).unwrap(), work);
-            assert_eq!(work.executions, 1);
-            assert_eq!(work.probe_hits, expected);
+            assert_eq!(work.settlement.executions, 1);
+            assert_eq!(work.settlement.probe_hits, expected);
             assert_eq!(
                 session.pin().unwrap().produced::<Count>(display).unwrap(),
                 Some(expected)
             );
-            assert!((1..=8).contains(&work.probe_candidates));
+            assert!((1..=8).contains(&work.settlement.probe_candidates));
         }
     }
 }

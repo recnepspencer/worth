@@ -2134,11 +2134,24 @@ dependencies = [
  "worth-id",
  "worth-merge",
  "worth-query-decl",
+ "worth-query-settle",
  "worth-relational",
  "worth-signal",
  "worth-store",
  "worth-value",
  "zeroize",
+]
+
+[[package]]
+name = "worth-query-settle"
+version = "0.1.0"
+dependencies = [
+ "worth-authz",
+ "worth-exec",
+ "worth-id",
+ "worth-query-decl",
+ "worth-relational",
+ "worth-value",
 ]
 
 [[package]]

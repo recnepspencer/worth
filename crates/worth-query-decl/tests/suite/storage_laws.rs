@@ -3,10 +3,10 @@
 //! open: `ProgramDecl::of::<P>()` is the one place a lowering law is checked.
 
 use worth_query_decl::{
-    BoundedString, ChangedKey, Counter, Error, Evaluation, FieldPolicy, IndexDecl, IndexKind,
-    NamingSchemeDecl, OrderDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RankOrder,
-    RuleDecl, Scope, ScopeRows, SecretField, SortDirection, SplitRule, TypeFingerprint, Violation,
-    WorthAbilities, WorthEntity, WorthInvariant, WorthNameRole, WorthRecord, WorthSchema,
+    BoundedString, ChangedKey, Counter, Error, FieldPolicy, IndexDecl, IndexKind, NamingSchemeDecl,
+    OrderDecl, ProducerDecl, ProgramDecl, ProgramParts, QueryDecl, RankOrder, RuleDecl, Scope,
+    ScopeRows, SecretField, SortDirection, SplitRule, TypeFingerprint, Violation, WorthAbilities,
+    WorthEntity, WorthInvariant, WorthNameRole, WorthRecord, WorthSchema,
 };
 
 #[derive(WorthSchema)]
@@ -97,56 +97,85 @@ fn refused_as(parts: &ProgramParts, item: &str, reason: &str) {
 
 #[test]
 fn rows_stored_whole_hold_no_secret_or_counter_and_declare_no_constraints() {
-    const SECRET: ProgramParts = ProgramParts::new().entities(&[Depot::ENTITY]);
+    const SECRET: ProgramParts = ProgramParts {
+        entities: &[Depot::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&SECRET, "store.depot", "field `badge` is a secret");
-    const COUNTER: ProgramParts = ProgramParts::new().entities(&[Shelf::ENTITY]);
+    const COUNTER: ProgramParts = ProgramParts {
+        entities: &[Shelf::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &COUNTER,
         "store.shelf",
         "field `stock` is a secret or a merge-additive total",
     );
-    const UNIQUE: ProgramParts = ProgramParts::new().entities(&[Dock::ENTITY]);
+    const UNIQUE: ProgramParts = ProgramParts {
+        entities: &[Dock::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&UNIQUE, "store.dock", "declares no uniqueness");
-    const GATED: ProgramParts = ProgramParts::new().entities(&[Tally::ENTITY]);
+    const GATED: ProgramParts = ProgramParts {
+        entities: &[Tally::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&GATED, "store.tally", "an open Counter");
 }
 
 #[test]
 fn records_attach_to_branch_entities_or_are_keyed_home_rows() {
-    const DOCKED: ProgramParts = ProgramParts::new()
-        .entities(&[Dock::ENTITY, Bin::ENTITY])
-        .records(&[Loose::RECORD]);
+    const DOCKED: ProgramParts = ProgramParts {
+        entities: &[Dock::ENTITY, Bin::ENTITY],
+        records: &[Loose::RECORD],
+        ..ProgramParts::EMPTY
+    };
     // The dock refuses first; a program of bins alone isolates the record.
     refused_as(&DOCKED, "store.dock", "declares no uniqueness");
-    const LOOSE: ProgramParts = ProgramParts::new()
-        .entities(&[Bin::ENTITY])
-        .records(&[Loose::RECORD]);
+    const LOOSE: ProgramParts = ProgramParts {
+        entities: &[Bin::ENTITY],
+        records: &[Loose::RECORD],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&LOOSE, "store.loose", "a keyed branch record is an entity");
-    const SEALED: ProgramParts = ProgramParts::new()
-        .entities(&[Depot::ENTITY])
-        .records(&[DepotSeal::RECORD]);
+    const SEALED: ProgramParts = ProgramParts {
+        entities: &[Depot::ENTITY],
+        records: &[DepotSeal::RECORD],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&SEALED, "store.depot", "field `badge` is a secret");
 }
 
 #[test]
 fn only_a_durable_home_record_seals_a_secret_and_never_in_its_key_nor_holds_a_counter() {
-    const VAULT: ProgramParts = ProgramParts::new().records(&[Vault::RECORD]);
+    const VAULT: ProgramParts = ProgramParts {
+        records: &[Vault::RECORD],
+        ..ProgramParts::EMPTY
+    };
     assert!(ProgramDecl::assemble("store.program", 1, &VAULT).is_ok());
-    const SEALED_KEY: ProgramParts = ProgramParts::new().records(&[SealedKey::RECORD]);
+    const SEALED_KEY: ProgramParts = ProgramParts {
+        records: &[SealedKey::RECORD],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &SEALED_KEY,
         "store.sealed_key",
         "field `combination` cannot be in a record key",
     );
-    const TALLY: ProgramParts = ProgramParts::new().records(&[TallyCard::RECORD]);
+    const TALLY: ProgramParts = ProgramParts {
+        records: &[TallyCard::RECORD],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &TALLY,
         "store.tally_card",
         "field `stock` is a merge-additive total",
     );
-    const ASPECT: ProgramParts = ProgramParts::new()
-        .entities(&[Bin::ENTITY])
-        .records(&[BinSeal::RECORD]);
+    const ASPECT: ProgramParts = ProgramParts {
+        entities: &[Bin::ENTITY],
+        records: &[BinSeal::RECORD],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&ASPECT, "store.bin_seal", "field `combination` is a secret");
 }
 
@@ -155,9 +184,11 @@ fn a_query_never_orders_or_filters_by_a_field_kept_aside() {
     const BY_STOCK: QueryDecl = QueryDecl::new("store.by_stock", "store.bin")
         .public()
         .order(&[OrderDecl::new(Bin::STOCK, SortDirection::Descending)]);
-    const ORDERED: ProgramParts = ProgramParts::new()
-        .entities(&[Bin::ENTITY])
-        .queries(&[BY_STOCK]);
+    const ORDERED: ProgramParts = ProgramParts {
+        entities: &[Bin::ENTITY],
+        queries: &[BY_STOCK],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &ORDERED,
         "store.by_stock",
@@ -166,9 +197,11 @@ fn a_query_never_orders_or_filters_by_a_field_kept_aside() {
     const STOCKED: QueryDecl = QueryDecl::new("store.stocked", "store.bin")
         .public()
         .filter("stock > 0");
-    const FILTERED: ProgramParts = ProgramParts::new()
-        .entities(&[Bin::ENTITY])
-        .queries(&[STOCKED]);
+    const FILTERED: ProgramParts = ProgramParts {
+        entities: &[Bin::ENTITY],
+        queries: &[STOCKED],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &FILTERED,
         "store.stocked",
@@ -178,31 +211,23 @@ fn a_query_never_orders_or_filters_by_a_field_kept_aside() {
 
 #[test]
 fn a_required_producer_is_fresh_unsealed_and_discloses_like_what_it_reads() {
-    const PRICED: ProducerDecl = ProducerDecl::new::<u32>("store.priced", 1, Evaluation::Fresh)
+    const PRICED: ProducerDecl = ProducerDecl::new::<u32>("store.priced", 1)
         .subject::<Bin>()
         .reads(&[worth_query_decl::Read::Field(Bin::PIN.id())]);
-    const SECRET: ProgramParts = ProgramParts::new()
-        .entities(&[Bin::ENTITY])
-        .producers(&[PRICED]);
+    const SECRET: ProgramParts = ProgramParts {
+        entities: &[Bin::ENTITY],
+        producers: &[PRICED],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&SECRET, "store.priced", "a secret field");
-    const LABELS: ProducerDecl = ProducerDecl::new::<u32>("store.labels", 1, Evaluation::Fresh)
+    const LABELS: ProducerDecl = ProducerDecl::new::<u32>("store.labels", 1)
         .subject::<Label>()
         .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    const STALE: ProducerDecl =
-        ProducerDecl::new::<u32>("store.stale", 1, Evaluation::HistoryDependent)
-            .subject::<Label>()
-            .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    const STALE_PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .producers(&[STALE]);
-    refused_as(
-        &STALE_PARTS,
-        "store.stale",
-        "a history-dependent one is not lowered",
-    );
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .producers(&[LABELS]);
+    const PARTS: ProgramParts = ProgramParts {
+        entities: &[Label::ENTITY],
+        producers: &[LABELS],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("store.program", 1, &PARTS).expect("assembles");
     assert_eq!(
         program.produced_policy("store.labels"),
@@ -235,9 +260,11 @@ pub struct Ledger {
 
 #[test]
 fn a_key_or_index_over_fields_gated_differently_is_refused() {
-    const KEYED: ProgramParts = ProgramParts::new()
-        .entities(&[Ledger::ENTITY])
-        .abilities(&[StoreAbility::ABILITIES]);
+    const KEYED: ProgramParts = ProgramParts {
+        entities: &[Ledger::ENTITY],
+        abilities: &[StoreAbility::ABILITIES],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &KEYED,
         "store.ledger",
@@ -253,9 +280,11 @@ fn a_key_or_index_over_fields_gated_differently_is_refused() {
         },
     );
     // Open and sensitive text fold to sensitive: one policy discloses it.
-    const SENSITIVE: ProgramParts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .indexes(&[WORDS]);
+    const SENSITIVE: ProgramParts = ProgramParts {
+        entities: &[Label::ENTITY],
+        indexes: &[WORDS],
+        ..ProgramParts::EMPTY
+    };
     ProgramDecl::assemble("store.program", 1, &SENSITIVE).expect("one policy discloses it");
     const MIXED: IndexDecl = IndexDecl::new(
         "store.mixed",
@@ -266,10 +295,12 @@ fn a_key_or_index_over_fields_gated_differently_is_refused() {
             rank: RankOrder::Relevance,
         },
     );
-    const INDEXED: ProgramParts = ProgramParts::new()
-        .entities(&[LedgerText::ENTITY])
-        .indexes(&[MIXED])
-        .abilities(&[StoreAbility::ABILITIES]);
+    const INDEXED: ProgramParts = ProgramParts {
+        entities: &[LedgerText::ENTITY],
+        indexes: &[MIXED],
+        abilities: &[StoreAbility::ABILITIES],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &INDEXED,
         "store.mixed",
@@ -310,9 +341,11 @@ impl WorthInvariant for DistinctYards {
 
 #[test]
 fn an_invariant_is_declared_over_a_branch_entity() {
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Yard::ENTITY])
-        .rules(&[RuleDecl::of::<DistinctYards>()]);
+    const PARTS: ProgramParts = ProgramParts {
+        entities: &[Yard::ENTITY],
+        rules: &[RuleDecl::of::<DistinctYards>()],
+        ..ProgramParts::EMPTY
+    };
     refused_as(
         &PARTS,
         "store.distinct_yards",
@@ -331,115 +364,4 @@ pub enum Role {
 #[worth(relation = "store.beside", from = Label, to = Label)]
 pub struct Beside;
 
-#[test]
-fn entity_schemes_admit_typed_splits_only_on_branch_entities() {
-    let plain = NamingSchemeDecl::new::<Role>("store.names", 1, "store.label");
-    let naming: &'static [NamingSchemeDecl] = Box::leak(Box::new([plain]));
-    let parts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .naming(naming);
-    ProgramDecl::assemble("store.program", 1, &parts).expect("a plain entity scheme lowers");
-    const SPLIT: &[SplitRule] = &[SplitRule::new(
-        1,
-        TypeFingerprint::__derived_new("store.ordinal", 1),
-    )];
-    let naming = Box::leak(Box::new([plain.splits(SPLIT)]));
-    ProgramDecl::assemble("store.program", 1, &parts.naming(naming))
-        .expect("one declared role admits multiple values");
-    const HOME: &[NamingSchemeDecl] =
-        &[NamingSchemeDecl::new::<Role>("store.names", 1, "store.yard").splits(SPLIT)];
-    let home = ProgramParts::new().entities(&[Yard::ENTITY]).naming(HOME);
-    refused_as(&home, "store.names", "branch entity");
-}
-
-#[test]
-fn assembly_refuses_indexes_on_records_and_dependencies_without_automatic_stages() {
-    const BY_RANK: IndexDecl = IndexDecl::new(
-        "store.by_rank",
-        "store.vault",
-        IndexKind::Ordered { fields: &[0] },
-    );
-    const INDEXED: ProgramParts = ProgramParts::new()
-        .records(&[Vault::RECORD])
-        .indexes(&[BY_RANK]);
-    refused_as(&INDEXED, "store.by_rank", "record");
-    const FIRST: ProducerDecl = ProducerDecl::new::<u32>("store.first", 1, Evaluation::Fresh)
-        .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Field(Label::NOTE.id())]);
-    const LATER: ProducerDecl = ProducerDecl::new::<u32>("store.later", 1, Evaluation::Fresh)
-        .subject::<Label>()
-        .reads(&[worth_query_decl::Read::Uses("store.missing", "store.label")]);
-    const STAGES: ProgramParts = ProgramParts::new()
-        .entities(&[Label::ENTITY])
-        .producers(&[FIRST, LATER]);
-    refused_as(&STAGES, "store.later", "settled producer");
-}
-
-#[test]
-fn a_display_label_cannot_form_part_of_a_record_address() {
-    use worth_query_decl::Label;
-    #[derive(WorthRecord)]
-    #[worth(record = "store.badge", key(rank, title))]
-    struct Badge {
-        rank: u32,
-        title: Label<20>,
-    }
-    const BADGE: ProgramParts = ProgramParts::new().records(&[Badge::RECORD]);
-    refused_as(&BADGE, "store.badge", "display label");
-}
-
-#[test]
-fn a_hand_built_label_reader_cannot_target_an_emitted_key() {
-    use worth_query_decl::{EntityRef, WorthKey, WorthRelation};
-
-    #[derive(WorthSchema)]
-    #[worth(entity = "store.list")]
-    pub struct List {
-        pub title: worth_query_decl::Label<32>,
-    }
-    #[derive(Clone, Eq, PartialEq, Ord, PartialOrd, WorthKey)]
-    #[worth(key = "store.position", version = 1, life = owner)]
-    pub struct Position(u64);
-    #[derive(WorthSchema)]
-    #[worth(entity = "store.line", disclosed_with = List, via = list, emitted_key = Position)]
-    pub struct Line {
-        pub list: EntityRef<List>,
-    }
-    #[derive(WorthSchema)]
-    #[worth(relation = "store.includes", from = List, to = Line)]
-    pub struct Includes;
-
-    const WRITE: ProducerDecl = ProducerDecl::new::<u32>("store.write", 1, Evaluation::Fresh)
-        .subject::<List>()
-        .emits::<Line>();
-    const LINK: ProducerDecl = ProducerDecl::new::<u32>("store.link", 1, Evaluation::Fresh)
-        .subject::<List>()
-        .emits::<Includes>()
-        .targets(&[Line::ENTITY]);
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[List::ENTITY, Line::ENTITY])
-        .relations(&[Includes::RELATION])
-        .producers(&[WRITE, LINK]);
-    ProgramDecl::assemble("store.program", 1, &PARTS).unwrap();
-    const BAD: ProgramParts = PARTS.producers(&[WRITE, LINK.labels(&[List::TITLE.id()])]);
-    refused_as(&BAD, "store.link", "a labels reader cannot declare targets");
-}
-
-#[test]
-fn a_settled_read_of_a_label_must_declare_it_at_assembly() {
-    use worth_query_decl::{Label, Read};
-    #[derive(WorthSchema)]
-    #[worth(entity = "store.sign")]
-    pub struct Sign {
-        pub text: Label<16>,
-    }
-    const READ: ProducerDecl = ProducerDecl::new::<bool>("store.show", 1, Evaluation::Fresh)
-        .subject::<Sign>()
-        .reads(&[Read::Field(Sign::TEXT.id())]);
-    const PARTS: ProgramParts = ProgramParts::new()
-        .entities(&[Sign::ENTITY])
-        .producers(&[READ]);
-    refused_as(&PARTS, "store.show", "declare labels");
-    const VALID: ProgramParts = PARTS.producers(&[READ.labels(&[Sign::TEXT.id()])]);
-    ProgramDecl::assemble("store.program", 1, &VALID).unwrap();
-}
+mod labels;

@@ -1,13 +1,13 @@
 //! A facade-only parts catalog. Grants and keyed references survive reopening.
 use std::sync::Arc;
 use worth_query_decl::{
-    worth_program, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef, Landing,
-    RebacPolicy, Scope, ScopeRows, Violation, WorthAction, WorthBranch, WorthBranchPolicy,
-    WorthGate, WorthSchema,
+    worth_program, Ability, BranchAuthorization, BranchGateDecl, BranchPolicyDecl, EntityRef,
+    Landing, RebacPolicy, Rights, Scope, ScopeKey, ScopeRows, Timestamp, Violation, WorthAction,
+    WorthBranch, WorthBranchPolicy, WorthGate, WorthSchema,
 };
 use worth_query_host::{
-    Ability, CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk,
-    RamMedia, Rights, Run, ScopeKey, Timestamp, MAIN,
+    CursorKey, Error, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
+    Run, SnapshotRead, MAIN,
 };
 
 #[derive(WorthSchema)]
@@ -68,27 +68,30 @@ fn scoped_grants_reopen_and_a_refusal_names_the_exact_part(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let disk = RamDisk::new();
     let home = open(&disk)?;
-    let g = home.governance();
-    let clerk = g.register_principal(b"clerk")?;
+    let clerk = home.govern(|tx| tx.set_principal(b"clerk", true))?.0;
     let scopes = [
         ScopeKey::DEFAULT,
         ScopeKey::named("commercial"),
         ScopeKey::derived("vendor", b"42"),
     ];
-    g.grant(&Grant::allow(
-        g.grant_id(b"main"),
-        clerk,
-        Rights::of(&[Ability::Enter, Ability::Commit]),
-        GrantTarget::Branch(MAIN),
-    ))?;
-    for scope in scopes {
-        let id = g.grant_id(&scope.get().to_le_bytes());
-        g.grant(&Grant::allow(
-            id,
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            worth_query_host::grant_named(b"main"),
             clerk,
-            Rights::of(&[Ability::Read, Ability::Write]),
-            GrantTarget::Scope(scope),
-        ))?;
+            Rights::of(&[Ability::Enter, Ability::Commit]),
+            GrantTarget::Branch(MAIN),
+        ))
+    })?;
+    for scope in scopes {
+        let id = worth_query_host::grant_named(&scope.get().to_le_bytes());
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                id,
+                clerk,
+                Rights::of(&[Ability::Read, Ability::Write]),
+                GrantTarget::Scope(scope),
+            ))
+        })?;
     }
     home.session(clerk)?
         .act::<File, _>(Run::Fresh, clerk, None, |d| {

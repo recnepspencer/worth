@@ -1,7 +1,8 @@
 use super::*;
 use crate::suite::fixture::{grant, OWNER};
 use crate::suite::one_job::AskOnce;
-use worth_query_host::{Ability, Draft, Error, GrantTarget, Session, MAIN};
+use worth_query_decl::Ability;
+use worth_query_host::{Draft, Error, GrantTarget, Session, SnapshotRead, MAIN};
 
 pub(super) fn edit<T>(
     s: &Session<Assembly>,
@@ -317,8 +318,8 @@ fn preview_and_memo_agree_on_coverage_only_after_publication() {
         .and_then(PreparedPreview::settled)
         .unwrap();
     let work = sample().since(initial).unwrap();
-    assert_eq!(work.attempts.commit_preview.executions, 1);
-    assert_eq!(work.attempts.canonical.executions, 0);
+    assert_eq!(work.settlement.attempts.commit_preview.executions, 1);
+    assert_eq!(work.settlement.attempts.canonical.executions, 0);
     assert_eq!(preview, 1);
     assert_eq!(missing(), 0);
     assert_eq!(home.diagnostics().reading_stats().compared, before.compared);

@@ -37,7 +37,7 @@ pub(super) fn check_policies(
             check_approval(catalog, declared, &rule)?;
             if let Some((_, producer)) = action.approval_case() {
                 check_name(producer.name())?;
-                for row in producer.read_set() {
+                for row in producer.inputs().rows {
                     catalog.row(producer.name(), row)?;
                 }
             }

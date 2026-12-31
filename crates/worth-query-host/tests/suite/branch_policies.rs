@@ -13,13 +13,14 @@ use std::num::NonZeroU8;
 
 use worth_query_decl::{
     worth_program, Ability, ApprovalRule, ApprovalTrigger, BoundedString, BranchAuthorization,
-    BranchGateDecl, BranchPolicyDecl, EntityRef, InvariantScope, Landing, QuorumExpr, RebacPolicy,
-    WorthAbilities, WorthAction, WorthBranch, WorthBranchPolicy, WorthSchema,
+    BranchGateDecl, BranchPolicyDecl, DisclosedField, EntityId, EntityRef, InvariantScope, Landing,
+    QuorumExpr, RebacPolicy, ScopeKey, Value, WorthAbilities, WorthAction, WorthBranch,
+    WorthBranchPolicy, WorthSchema,
 };
 use worth_query_host::{
-    Acted, ApprovalProgress, BranchId, CursorKey, DisclosedField, EntityId, Error, GateReadiness,
-    GrantTarget, Home, HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, ScopeKey,
-    Session, Side, Value, MAIN,
+    Acted, ApprovalProgress, BranchId, CursorKey, Error, GateReadiness, GrantTarget, Home,
+    HomeConfig, LandingOutcome, RamDisk, RamMedia, RefusalKind, Run, Session, Side, SnapshotRead,
+    MAIN,
 };
 
 use super::fixture::{clock, grant, seeded, text, HOME};
@@ -116,9 +117,9 @@ fn home() -> Home<Shop> {
 /// branch, and opens its session.
 fn member(home: &Home<Shop>, name: &str, rows: &[Ability], main: &[Ability]) -> Session<Shop> {
     let who = home
-        .governance()
-        .register_principal(name.as_bytes())
-        .unwrap();
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     grant(home, (name, who), rows, ROWS);
     grant(
         home,
@@ -319,7 +320,8 @@ fn a_label_added_beside_the_first_triggers_the_label_rule() {
 
 #[test]
 fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
-    use worth_query_host::{BranchProtection, RevertSide};
+    use worth_query_decl::BranchProtection;
+    use worth_query_host::RevertSide;
     let home = home();
     let rights = [STOCKER, &[Ability::ReadSensitive]].concat();
     let s = member(&home, "author", &rights, &rights);
@@ -336,7 +338,6 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
         r.choose(&r.field_conflicts()[0], RevertSide::RestoreBefore)
     };
     assert!(matches!(resolve(), Err(Error::Authz(_))));
-    let g = home.governance();
     let give = || {
         grant(
             &home,
@@ -347,11 +348,13 @@ fn revert_resolution_rechecks_pricing_at_choice_and_seal() {
     };
     give();
     let chosen = resolve().unwrap();
-    g.revoke(ROWS, g.grant_id(b"price")).unwrap();
+    home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
+        .unwrap();
     assert!(chosen.inspect(|_| Ok(())).is_err());
     give();
     let shown = resolve().unwrap().inspect(|_| Ok(())).unwrap().0;
-    g.revoke(ROWS, g.grant_id(b"price")).unwrap();
+    home.govern(|tx| tx.revoke(ROWS, worth_query_host::grant_named(b"price")))
+        .unwrap();
     let before = s.branch_head().unwrap();
     assert!(b.land_revert(shown).is_err());
     assert_eq!(s.branch_head().unwrap(), before);

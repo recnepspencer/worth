@@ -2,9 +2,9 @@
 //! rows the principal may write, and it refuses a commit the principal may
 //! not read exactly as one that is not there.
 
+use worth_query_decl::{Ability, EntityId, Rights};
 use worth_query_host::{
-    Ability, Acted, BranchId, CommitId, EntityId, Error, Grant, GrantTarget, Home, Receipt, Rights,
-    Run, Session, MAIN,
+    Acted, BranchId, CommitId, Error, Grant, GrantTarget, Home, Receipt, Run, Session, MAIN,
 };
 
 use super::fixture::{editor_home, grant, part, Cad, Edit, Part, SCOPE};
@@ -32,9 +32,9 @@ fn part_moved_on_a_fork(editor: &Session<Cad>) -> (BranchId, CommitId, CommitId)
 }
 
 fn register(home: &Home<Cad>, name: &str) -> EntityId {
-    home.governance()
-        .register_principal(name.as_bytes())
+    home.govern(|tx| tx.set_principal(name.as_bytes(), true))
         .unwrap()
+        .0
 }
 
 fn refused(result: Result<Receipt, Error>) {
@@ -67,11 +67,10 @@ fn a_replay_is_refused_on_a_row_the_principal_may_not_write() {
     );
     // Write on main reaches every row on it, so a deny takes it from the
     // part's scope.
-    let governance = home.governance();
-    let id = governance.grant_id(b"no write in scope");
+    let id = worth_query_host::grant_named(b"no write in scope");
     let denied = Rights::of(&[Ability::Write]);
     let no_write = Grant::deny(id, writer, denied, GrantTarget::Scope(SCOPE));
-    governance.grant(&no_write).unwrap();
+    home.govern(|tx| tx.grant(&no_write)).unwrap();
     let session = home.session(writer).unwrap();
     let head = editor.pin().unwrap().commit();
 
@@ -87,11 +86,10 @@ fn a_replay_of_an_unreadable_commit_refuses_as_an_unknown_one() {
     let (_, made, moved) = part_moved_on_a_fork(&editor);
     // `blind` may commit to main but not enter it, so read none of it.
     let blind = register(&home, "blind writer");
-    let governance = home.governance();
     let commit_only = Rights::of(&[Ability::Commit]);
-    let id = governance.grant_id(b"blind on main");
+    let id = worth_query_host::grant_named(b"blind on main");
     let grant_blind = Grant::allow(id, blind, commit_only, GrantTarget::Branch(MAIN));
-    governance.grant(&grant_blind).unwrap();
+    home.govern(|tx| tx.grant(&grant_blind)).unwrap();
     let reader = register(&home, "reading writer");
     let reading = [Ability::Read, Ability::Write];
     grant(

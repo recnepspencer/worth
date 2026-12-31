@@ -151,7 +151,8 @@ fn hidden_world(
         atomic::{AtomicU64, Ordering},
         Arc,
     };
-    use worth_query_host::{GrantTarget, ScopeKey};
+    use worth_query_decl::ScopeKey;
+    use worth_query_host::GrantTarget;
     let (home, editor) = town();
     let scope = ScopeKey::__from_raw_storage(5);
     grant(

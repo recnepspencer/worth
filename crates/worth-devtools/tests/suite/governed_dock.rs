@@ -9,7 +9,7 @@ use worth_devtools::{
     DevToolsDock, FieldCell, RowView, TapOutcome, TransactionTapConfig, REDACTED,
 };
 use worth_query_decl::EntityRef;
-use worth_query_host::{Acted, Home, Run, Session};
+use worth_query_host::{Acted, Home, Run, Session, SnapshotRead};
 
 use super::fixture::{
     contractor, insert_in, owner, ram_home, seal_pin, tapped_insert, task, Desk, Edit, Task,
@@ -350,28 +350,29 @@ fn selecting_an_existing_branch_wakes_a_parked_dock_without_an_edit(
 
 #[test]
 fn access_expiry_at_equality_clears_parked_history() -> Result<(), Box<dyn std::error::Error>> {
+    use worth_query_decl::{Ability, Rights, Timestamp};
     use worth_query_host::{
-        Ability, CursorKey, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, Rights,
-        Timestamp, MAIN,
+        CursorKey, Grant, GrantTarget, HomeConfig, ManualClock, RamDisk, RamMedia, MAIN,
     };
     let clock = Arc::new(ManualClock::new(Timestamp::from_unix_micros(100)));
     let config = HomeConfig::new(super::fixture::HOME, clock.clone(), CursorKey::new([7; 32]));
     let home = Home::<Desk>::open(RamMedia::new(&RamDisk::new()), config)?.0;
     let editor = owner(&home);
     insert_in(&editor, PUBLIC, "private history", task("record", 3));
-    let g = home.governance();
     let target = GrantTarget::Branch(MAIN);
     let until = Timestamp::from_unix_micros(110);
-    let reader = g.register_principal(b"temporary")?;
-    g.grant(
-        &Grant::allow(
-            g.grant_id(b"temporary access"),
-            reader,
-            Rights::of(&[Ability::Read, Ability::Enter]),
-            target,
+    let reader = home.govern(|tx| tx.set_principal(b"temporary", true))?.0;
+    home.govern(|tx| {
+        tx.grant(
+            &Grant::allow(
+                worth_query_host::grant_named(b"temporary access"),
+                reader,
+                Rights::of(&[Ability::Read, Ability::Enter]),
+                target,
+            )
+            .expiring_at(until),
         )
-        .expiring_at(until),
-    )?;
+    })?;
     let viewer = home.session(reader)?;
     let (mut dock, _) = counted_dock(&home);
     assert!(dock.refresh(&viewer)?);

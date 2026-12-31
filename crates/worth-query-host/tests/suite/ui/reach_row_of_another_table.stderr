@@ -9,7 +9,7 @@ error[E0308]: mismatched types
   = note: expected struct `EntityRef<Task>`
              found struct `EntityRef<Order>`
 note: method defined here
- --> src/read/graph.rs
+ --> src/read/surface.rs
   |
-  |     pub fn reaches<R: worth_query_decl::WorthReach>(
-  |            ^^^^^^^
+  |     fn reaches<R: worth_query_decl::WorthReach>(
+  |        ^^^^^^^

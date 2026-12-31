@@ -13,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use worth_query_decl::*;
 use worth_query_host::{
-    Ability, Acted, CursorKey, Disclosed, EntityId, Grant, GrantTarget, Home, HomeConfig, HomeId,
-    ManualClock, RamDisk, RamMedia, Rights, Run, ScopeKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Grant, GrantTarget, Home, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia,
+    Run, Session, MAIN,
 };
 
 const SUPPLIER_A: ScopeKey = ScopeKey::__from_raw_storage(0x5001);
@@ -162,8 +162,10 @@ fn grant_user(
     abilities: &[Ability],
     scopes: &[ScopeKey],
 ) -> (EntityId, Session<CadPairProgram>) {
-    let gov = home.governance();
-    let who = gov.register_principal(name.as_bytes()).unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(name.as_bytes(), true))
+        .unwrap()
+        .0;
     let mut branch_rights = abilities.to_vec();
     branch_rights.push(Ability::Enter);
     if abilities.contains(&Ability::Read) {
@@ -172,22 +174,26 @@ fn grant_user(
     if abilities.contains(&Ability::Write) {
         branch_rights.push(Ability::Commit);
     }
-    let bid = gov.grant_id(format!("{name}@main").as_bytes());
-    gov.grant(&Grant::allow(
-        bid,
-        who,
-        Rights::of(&branch_rights),
-        GrantTarget::Branch(MAIN),
-    ))
+    let bid = worth_query_host::grant_named(format!("{name}@main").as_bytes());
+    home.govern(|tx| {
+        tx.grant(&Grant::allow(
+            bid,
+            who,
+            Rights::of(&branch_rights),
+            GrantTarget::Branch(MAIN),
+        ))
+    })
     .unwrap();
     for (idx, &scope) in scopes.iter().enumerate() {
-        let sid = gov.grant_id(format!("{name}@scope{idx}").as_bytes());
-        gov.grant(&Grant::allow(
-            sid,
-            who,
-            Rights::of(abilities),
-            GrantTarget::Scope(scope),
-        ))
+        let sid = worth_query_host::grant_named(format!("{name}@scope{idx}").as_bytes());
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                sid,
+                who,
+                Rights::of(abilities),
+                GrantTarget::Scope(scope),
+            ))
+        })
         .unwrap();
     }
     (who, home.session(who).unwrap())

@@ -73,7 +73,7 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
         let score = reads.get(id, SCORE)?.unwrap();
         reads.emit(
             TASK,
-            InlineBytes::default(),
+            RawBytes::default(),
             vec![(GROUP, owner.to_vec()), (INPUT, score.to_vec())],
         )?;
         Ok(DerivedOutput::Inline(score.to_vec()))
@@ -120,7 +120,7 @@ fn pipeline(counts: Arc<Kernels>, needs_base_plan: bool) -> Schema {
         for position in positions {
             reads.emit(
                 ITEM,
-                InlineBytes::try_new(position.to_le_bytes()).unwrap(),
+                RawBytes::try_new(position.to_le_bytes()).unwrap(),
                 vec![
                     (PARENT, owner.to_vec()),
                     (POSITION, vec![Value::Int(position)]),
@@ -299,7 +299,7 @@ fn another_settlement_in_the_same_transaction_preserves_prior_child_identities()
         for x in 0..count {
             reads.emit(
                 ITEM,
-                InlineBytes::try_new(x.to_le_bytes()).unwrap(),
+                RawBytes::try_new(x.to_le_bytes()).unwrap(),
                 vec![(PARENT, owner.to_vec()), (POSITION, vec![Value::Int(x)])],
             )?;
         }

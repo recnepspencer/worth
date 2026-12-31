@@ -2,10 +2,9 @@
 //! ascending digests of their domain abilities, targets as the job records
 //! encode them, text bounded, and the signed envelope a publisher hands
 //! out.
-use worth_query_decl::{BoundedString, WorthBinaryValue};
-use worth_query_host::{PurposeId, Rights};
+use worth_query_decl::{BoundedString, PurposeId, Rights, WorthBinaryValue};
 use worth_sso::HybridVerifyingKey;
-use worth_value::{DecodeBudget, InlineBytes};
+use worth_value::{DecodeBudget, RawBytes};
 
 use super::manifest::{
     GrantSpec, PluginAdmission, PluginManifestSpec, WebhookRouteSpec, MAX_ID, MAX_MANIFEST,
@@ -19,7 +18,7 @@ use crate::Error;
 struct WireGrant {
     builtin: u16,
     domain: Vec<u64>,
-    target: InlineBytes,
+    target: RawBytes,
 }
 
 #[derive(WorthBinaryValue)]
@@ -44,8 +43,8 @@ pub(super) struct Wire {
     version: u64,
     sections: Vec<super::section::PluginSection>,
     plugin_id: BoundedString<MAX_ID>,
-    ml_dsa_65: InlineBytes,
-    ed25519: InlineBytes,
+    ml_dsa_65: RawBytes,
+    ed25519: RawBytes,
     purpose: u32,
     grants: Vec<WireGrant>,
     effects: Vec<(u64, u64)>,
@@ -56,8 +55,8 @@ pub(super) struct Wire {
 #[derive(WorthBinaryValue)]
 #[worth(namespace = "worth.jobs.signed_plugin_manifest")]
 pub(super) struct Signed {
-    pub(super) manifest: InlineBytes,
-    pub(super) signature: InlineBytes,
+    pub(super) manifest: RawBytes,
+    pub(super) signature: RawBytes,
 }
 
 pub(super) fn budget() -> DecodeBudget {
@@ -66,7 +65,7 @@ pub(super) fn budget() -> DecodeBudget {
 
 pub(super) fn wire(spec: &PluginManifestSpec) -> Result<Wire, Error> {
     let grant = |g: &GrantSpec| -> Result<WireGrant, Error> {
-        let target = InlineBytes::try_new(encode_target(g.target))?;
+        let target = RawBytes::try_new(encode_target(g.target))?;
         Ok(WireGrant {
             builtin: g.rights.builtin_bits(),
             domain: g.rights.domain().iter().map(|id| id.get()).collect(),
@@ -96,8 +95,8 @@ pub(super) fn wire(spec: &PluginManifestSpec) -> Result<Wire, Error> {
         version: spec.version,
         sections: spec.sections.clone(),
         plugin_id: bounded(&spec.plugin_id)?,
-        ml_dsa_65: InlineBytes::try_new(spec.verifying_key.ml_dsa_65().to_vec())?,
-        ed25519: InlineBytes::try_new(spec.verifying_key.ed25519().to_vec())?,
+        ml_dsa_65: RawBytes::try_new(spec.verifying_key.ml_dsa_65().to_vec())?,
+        ed25519: RawBytes::try_new(spec.verifying_key.ed25519().to_vec())?,
         purpose: spec.purpose.get(),
         grants: spec.grants.iter().map(grant).collect::<Result<_, _>>()?,
         effects: spec.effects.clone(),

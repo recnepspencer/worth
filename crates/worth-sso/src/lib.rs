@@ -11,7 +11,8 @@
 //!
 //! ```
 //! use std::{sync::Arc, time::Duration};
-//! use worth_query_host::{Home, KmsScope, LocalKmsProvider, Timestamp};
+//! use worth_query_decl::Timestamp;
+//! use worth_query_host::{Home, KmsScope, LocalKmsProvider};
 //! use worth_sso::{Identity, IdentityHome, KeyCustody, SubjectAuth, SubjectId, TokenPolicy};
 //! # use worth_query_host::{CursorKey, HomeConfig, HomeId, ManualClock, RamDisk, RamMedia};
 //! # use worth_value::MasterKey;

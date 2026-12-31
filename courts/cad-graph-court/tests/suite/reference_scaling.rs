@@ -8,9 +8,10 @@ use std::sync::{
     Arc,
 };
 use world::*;
+use worth_query_decl::{Ability, Rights, ScopeKey, Timestamp};
 use worth_query_host::{
-    Ability, Acted, CursorKey, Error, Grant, GrantTarget, HomeConfig, HomeId, ManualClock, RamDisk,
-    ReferenceBreach, Rights, Run, ScopeKey, StoreConfig, Timestamp, MAIN,
+    Acted, CursorKey, Error, Grant, GrantTarget, HomeConfig, HomeId, ManualClock, RamDisk,
+    ReferenceBreach, Run, StoragePolicy, MAIN,
 };
 
 #[test]
@@ -19,16 +20,22 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
     let config = || {
         // RamDisk copies the entire active log segment at every sync.
         // Keep that setup cost bounded while posting the unrelated rows.
-        HomeConfig::from_store(
-            StoreConfig::new(HomeId::from_bytes([17; 16])).with_segment_bytes(1 << 20),
+        HomeConfig::new(
+            HomeId::from_bytes([17; 16]),
             Arc::new(ManualClock::new(Timestamp::from_unix_micros(5))),
             CursorKey::new([42; 32]),
         )
+        .storage(StoragePolicy {
+            segment_bytes: 1 << 20,
+            ..Default::default()
+        })
     };
     let calls = Arc::new(AtomicUsize::new(0));
     let home = open(&disk, config(), &calls);
-    let g = home.governance();
-    let who = g.register_principal(b"clerk").unwrap();
+    let who = home
+        .govern(|tx| tx.set_principal(b"clerk", true))
+        .unwrap()
+        .0;
     for (id, target) in [
         (b"scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
         (b"trunk", GrantTarget::Branch(MAIN)),
@@ -40,8 +47,15 @@ fn one_withdrawal_among_a_hundred_thousand_postings() {
             Ability::Commit,
             Ability::ReadSensitive,
         ]);
-        g.grant(&Grant::allow(g.grant_id(id), who, rights, target))
-            .unwrap();
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(id),
+                who,
+                rights,
+                target,
+            ))
+        })
+        .unwrap();
     }
     let s = home.session(who).unwrap();
     let ((book, receipt, issue), _) = s

@@ -5,7 +5,8 @@ use super::{
     GrantTarget, IsolatedHome, Run,
 };
 use crate::suite::fixture::{OWNER, SCOPE, VIEWER};
-use worth_query_host::{BranchId, EntityId, Grant, Rights, Session, MAIN};
+use worth_query_decl::{EntityId, Rights};
+use worth_query_host::{BranchId, Grant, Session, MAIN};
 
 fn parity(
     snapshot: &IsolatedHome<Drive>,
@@ -35,8 +36,11 @@ fn isolated_can_follows_group_grants_denials_and_principal_standing() {
         let (home, _) = create(path);
         let governance = home.governance();
         let guest = entrant(&home, "guest");
-        let group = governance.register_principal(b"group").unwrap();
-        governance.add_member(guest, group).unwrap();
+        let group = home
+            .govern(|tx| tx.set_principal(b"group", true))
+            .unwrap()
+            .0;
+        home.govern(|tx| tx.add_member(guest, group)).unwrap();
         let scope = GrantTarget::Scope(SCOPE);
         let main = GrantTarget::Branch(MAIN);
         grant(&home, ("group-read", group), VIEWER, scope);
@@ -48,16 +52,14 @@ fn isolated_can_follows_group_grants_denials_and_principal_standing() {
         };
         check(true, true);
         for (target, ability) in [(scope, Ability::Read), (main, Ability::Enter)] {
-            let id = governance.grant_id(format!("deny-{ability:?}").as_bytes());
-            governance
-                .grant(&Grant::deny(id, guest, Rights::of(&[ability]), target))
+            let id = worth_query_host::grant_named(format!("deny-{ability:?}").as_bytes());
+            home.govern(|tx| tx.grant(&Grant::deny(id, guest, Rights::of(&[ability]), target)))
                 .unwrap();
             check(target != main, false);
-            governance.revoke(target, id).unwrap();
+            home.govern(|tx| tx.revoke(target, id)).unwrap();
             check(true, true);
         }
-        governance
-            .revoke(scope, governance.grant_id(b"group-read"))
+        home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"group-read")))
             .unwrap();
         check(true, false);
         grant(&home, ("direct", guest), VIEWER, scope);
@@ -91,7 +93,10 @@ fn isolated_can_uses_the_selected_branch_and_conceals_unreachable_targets() {
             .unwrap();
         let work = writer.branches().create("work").unwrap();
         let hidden = writer.branches().create("hidden").unwrap();
-        let guest = home.governance().register_principal(b"guest").unwrap();
+        let guest = home
+            .govern(|tx| tx.set_principal(b"guest", true))
+            .unwrap()
+            .0;
         let session = home.session(guest).unwrap();
         let branch = GrantTarget::Branch(work);
         grant(&home, ("work", guest), OWNER, branch);
@@ -117,14 +122,13 @@ fn isolated_can_uses_the_selected_branch_and_conceals_unreachable_targets() {
             );
             assert!(!fresh.can(guest, other, Ability::Read, row).unwrap());
         }
-        let governance = home.governance();
         let deny = Grant::deny(
-            governance.grant_id(b"no-entry"),
+            worth_query_host::grant_named(b"no-entry"),
             guest,
             Rights::of(&[Ability::Enter]),
             branch,
         );
-        governance.grant(&deny).unwrap();
+        home.govern(|tx| tx.grant(&deny)).unwrap();
         parity(&reader(path), &session, Ability::Delete, branch, false);
     });
 }
@@ -144,9 +148,7 @@ fn isolated_can_withholds_revoked_access_without_adopting_later_grants() {
             assert!(!before.can(guest, MAIN, Ability::Read, scope).unwrap());
             parity(&granted, &session, Ability::Read, scope, true);
         });
-        let governance = home.governance();
-        governance
-            .revoke(scope, governance.grant_id(b"read"))
+        home.govern(|tx| tx.revoke(scope, worth_query_host::grant_named(b"read")))
             .unwrap();
         unchanged(path, || {
             parity(&granted, &session, Ability::Read, scope, false);

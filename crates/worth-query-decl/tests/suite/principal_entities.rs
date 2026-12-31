@@ -69,29 +69,50 @@ fn principal_of<P: WorthPrincipal>() -> &'static str {
 
 #[test]
 fn the_one_principal_entity_names_the_table_principals_are_minted_in() {
-    const PEOPLE: ProgramParts = ProgramParts::new().entities(&[Person::ENTITY, Desk::ENTITY]);
+    const PEOPLE: ProgramParts = ProgramParts {
+        entities: &[Person::ENTITY, Desk::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("staff.program", 1, &PEOPLE).unwrap();
     let principal = program.principal().expect("a principal entity");
     assert_eq!(principal.table(), Person::ENTITY.table());
     assert_eq!(principal_of::<Person>(), "staff.person");
     assert!(!Desk::ENTITY.is_principal());
-    const NONE: ProgramParts = ProgramParts::new().entities(&[Desk::ENTITY]);
+    const NONE: ProgramParts = ProgramParts {
+        entities: &[Desk::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     let program = ProgramDecl::assemble("staff.program", 1, &NONE).unwrap();
     assert!(program.principal().is_none());
 }
 
 #[test]
 fn a_second_principal_entity_is_refused() {
-    const TWO: ProgramParts = ProgramParts::new().entities(&[Person::ENTITY, Robot::ENTITY]);
+    const TWO: ProgramParts = ProgramParts {
+        entities: &[Person::ENTITY, Robot::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     refused_as(&TWO, "staff.robot", "at most one principal entity");
 }
 
 #[test]
 fn a_principal_entity_is_a_branch_row_placed_on_its_own() {
-    const OWNED: ProgramParts = ProgramParts::new().entities(&[Desk::ENTITY, Seat::ENTITY]);
-    const HOMED: ProgramParts = ProgramParts::new().entities(&[Login::ENTITY]);
-    const CHILD: ProgramParts = ProgramParts::new().entities(&[Desk::ENTITY, Badge::ENTITY]);
-    const OWNER: ProgramParts = ProgramParts::new().entities(&[Person::ENTITY, Locker::ENTITY]);
+    const OWNED: ProgramParts = ProgramParts {
+        entities: &[Desk::ENTITY, Seat::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    const HOMED: ProgramParts = ProgramParts {
+        entities: &[Login::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    const CHILD: ProgramParts = ProgramParts {
+        entities: &[Desk::ENTITY, Badge::ENTITY],
+        ..ProgramParts::EMPTY
+    };
+    const OWNER: ProgramParts = ProgramParts {
+        entities: &[Person::ENTITY, Locker::ENTITY],
+        ..ProgramParts::EMPTY
+    };
     let reason = "a principal entity is a branch row of its own";
     refused_as(&OWNED, "staff.seat", reason);
     refused_as(&HOMED, "staff.login", reason);

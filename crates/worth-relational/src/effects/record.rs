@@ -4,7 +4,7 @@
 use worth_id::{
     BranchId, Derivation, Domain, EntityId, HomeId, HomeIncarnation, SchemaAspectId, TableId,
 };
-use worth_value::{BlobRef, InlineBytes};
+use worth_value::{BlobRef, RawBytes};
 
 use crate::rows::{EffectRow, PayloadCell, RowKey, StoredCell, SystemCluster};
 use crate::Error;
@@ -109,10 +109,10 @@ impl crate::EffectInput {
 /// An effect's payload: inline bytes or a committed blob.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum EffectPayload {
-    Inline(InlineBytes),
+    Inline(RawBytes),
     Blob(BlobRef),
     /// A typed inline message with ordered, governed source fields.
-    WithInputs(InlineBytes, Vec<crate::EffectInput>),
+    WithInputs(RawBytes, Vec<crate::EffectInput>),
 }
 
 impl EffectPayload {

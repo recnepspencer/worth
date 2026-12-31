@@ -2,14 +2,14 @@
 //! selecting a scoped digest bucket. A malformed candidate fails closed.
 use super::Error;
 use worth_id::{EntityId, TableId};
-use worth_value::InlineBytes;
+use worth_value::RawBytes;
 
 pub(super) fn retain(
     holders: &mut Vec<EntityId>,
     table: TableId,
     owner: EntityId,
-    key: &InlineBytes,
-    mut address: impl FnMut(EntityId) -> Result<(EntityId, InlineBytes), Error>,
+    key: &RawBytes,
+    mut address: impl FnMut(EntityId) -> Result<(EntityId, RawBytes), Error>,
 ) -> Result<(), Error> {
     let mut count = 0;
     for pos in 0..holders.len() {

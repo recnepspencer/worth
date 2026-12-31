@@ -11,7 +11,7 @@ use worth_jobs::{
     sign_webhook_request, Error, HmacAlg, HmacVerifier, HybridWebhookVerifier, InboxStatus,
     SealedSecret,
 };
-use worth_query_host::Timestamp;
+use worth_query_decl::Timestamp;
 use worth_sso::HybridSigningKey;
 use worth_value::{seal_secret, SecretInput};
 

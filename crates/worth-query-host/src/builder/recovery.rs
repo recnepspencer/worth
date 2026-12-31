@@ -9,8 +9,8 @@ use worth_store::StoreSource;
 use super::HomeBuilder;
 use crate::config::HomeConfig;
 use crate::home::{backup, Core};
-use crate::schema::Lowered;
 use crate::{Error, HomeId, IsolatedHome, RestoreReport, VerifiedBase, VerifiedPrefix};
+use worth_query_settle::Lowered;
 
 struct RecoveryProgram {
     program: ProgramDecl,
@@ -26,7 +26,7 @@ impl<P: WorthProgram> HomeBuilder<P> {
         self.bindings.schedules.admit()?;
         let (program, lowered, config) = self.archived()?;
         let path = self.snapshot_path()?;
-        let rel = worth_home::Home::open_read_only(path, lowered.schema.clone(), config)?;
+        let rel = worth_home::Home::open_read_only(path, lowered.schema().clone(), config)?;
         let core = Core::attach(
             rel,
             program,
@@ -39,9 +39,10 @@ impl<P: WorthProgram> HomeBuilder<P> {
 
     /// The program as a home that runs none of its handlers installs it.
     fn archived(&mut self) -> Result<(ProgramDecl, Lowered, worth_home::HomeConfig), Error> {
-        let program = ProgramDecl::of::<P>()?;
-        self.bindings.installed.admit(&program)?;
-        let lowered = backup::lower(&program, &P::authorization(), &self.config, self.bound())?;
+        let (program, lowered) = self.config.lower::<P>(
+            &self.bindings.settlement,
+            Some(&mut self.bindings.installed),
+        )?;
         let config = (self.config.relational()).archive_program(program.name(), program.version());
         Ok((program, lowered, config))
     }
@@ -108,8 +109,12 @@ impl<P: WorthProgram> HomeBuilder<P> {
             config,
             identity,
         } = self.isolated_program()?;
-        let rel =
-            worth_home::Home::open_isolated(self.source, lowered.schema.clone(), config, identity)?;
+        let rel = worth_home::Home::open_isolated(
+            self.source,
+            lowered.schema().clone(),
+            config,
+            identity,
+        )?;
         let core = Core::attach(
             rel,
             program,
@@ -157,7 +162,7 @@ fn restore(
     } = recovery;
     let restored = worth_home::Home::restore(
         destination,
-        lowered.schema.clone(),
+        lowered.schema().clone(),
         config,
         identity,
         (source.chain, source.point, source.limits),

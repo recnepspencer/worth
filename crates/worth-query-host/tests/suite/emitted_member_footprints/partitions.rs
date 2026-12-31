@@ -7,7 +7,8 @@
 //! layout had not changed.
 use super::super::fixture::VIEWER;
 use super::*;
-use worth_query_host::{Grant, GrantTarget, Rights, MAIN};
+use worth_query_decl::Rights;
+use worth_query_host::{Grant, GrantTarget, SnapshotRead, MAIN};
 
 /// What the owner, denied the hidden frame, sees of a merge that edits the
 /// visible frame's publisher and reader. The hidden frame's stud stands only
@@ -44,14 +45,13 @@ fn review(standing: bool) -> String {
     w.edit(&[(0, Edit::Plan("a:2=a"))]).unwrap();
     w.edit(&[(1, Edit::Bias(5))]).unwrap();
     branches.switch(MAIN).unwrap();
-    let gov = w.home.governance();
     let deny = Grant::deny(
-        gov.grant_id(b"hidden frame"),
+        worth_query_host::grant_named(b"hidden frame"),
         who,
         Rights::of(VIEWER),
         GrantTarget::Entity(hidden.id()),
     );
-    gov.grant(&deny).unwrap();
+    w.home.govern(|tx| tx.grant(&deny)).unwrap();
     let shown = branches.review(source);
     let shown = shown.unwrap();
     format!("{:?} {:?}", shown.conflicts(), shown.landed_values())
@@ -109,14 +109,13 @@ fn told(named: bool) -> Vec<String> {
     if named {
         w.edit(&[(1, Edit::Host(Some(foreign)))]).unwrap();
     }
-    let gov = w.home.governance();
     let deny = Grant::deny(
-        gov.grant_id(b"reader frame"),
+        worth_query_host::grant_named(b"reader frame"),
         who,
         Rights::of(VIEWER),
         GrantTarget::Entity(w.frame.id()),
     );
-    gov.grant(&deny).unwrap();
+    w.home.govern(|tx| tx.grant(&deny)).unwrap();
     ["", "f:3=f", "f:4=f"]
         .into_iter()
         .map(|plan| {
@@ -161,14 +160,13 @@ fn told_by_name(named: bool) -> Vec<String> {
         let pin = w.s.pin().unwrap();
         assert_eq!(pin.produced::<Trace>(w.members[1]).unwrap(), Some(0));
     }
-    let gov = w.home.governance();
     let deny = Grant::deny(
-        gov.grant_id(b"reader frame"),
+        worth_query_host::grant_named(b"reader frame"),
         who,
         Rights::of(VIEWER),
         GrantTarget::Entity(w.frame.id()),
     );
-    gov.grant(&deny).unwrap();
+    w.home.govern(|tx| tx.grant(&deny)).unwrap();
     ["", "f:3=f", "f:4=f"]
         .into_iter()
         .map(|plan| {
@@ -223,14 +221,13 @@ fn previewed(hidden_edit: bool) -> String {
     (w.s.act::<Build, _>(Run::Fresh, who, None, |d| d.insert(Frame { revision: 1 })))
         .and_then(Acted::executed)
         .unwrap();
-    let gov = w.home.governance();
     let deny = Grant::deny(
-        gov.grant_id(b"hidden frame"),
+        worth_query_host::grant_named(b"hidden frame"),
         who,
         Rights::of(VIEWER),
         GrantTarget::Entity(hidden.id()),
     );
-    gov.grant(&deny).unwrap();
+    w.home.govern(|tx| tx.grant(&deny)).unwrap();
     let shown = branches.review(source);
     let shown = shown.unwrap();
     format!("{:?} {:?}", shown.conflicts(), shown.landed_values())

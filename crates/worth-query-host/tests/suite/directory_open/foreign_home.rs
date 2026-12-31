@@ -14,7 +14,7 @@ fn foreign_home_refusal_reports_stored_home_id_without_parsing() {
         assert_eq!(missing.foreign_home(), None);
 
         let (home, _) = open(path, CreateOnly, HOME).unwrap();
-        home.governance().register_principal(b"owner").unwrap();
+        home.govern(|tx| tx.set_principal(b"owner", true)).unwrap();
         home.checkpoint().unwrap();
 
         let locked = open(path, ExistingOnly, HomeId::from_bytes([0; 16]))

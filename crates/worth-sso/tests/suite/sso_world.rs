@@ -10,16 +10,16 @@ use std::{
 };
 use worth_http::{HttpLimits, WorthHttpRouter, WorthHttpServer};
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, SecretField,
-    WorthAction, WorthBinaryValue, WorthProgram, WorthSchema,
+    worth_program, Ability, AuthChallengePolicy, BoundedString, BranchAuthorization, EntityId,
+    EntityRef, RebacPolicy, Rights, ScopeKey, SecretField, WorthAction, WorthBinaryValue,
+    WorthProgram, WorthSchema,
 };
 use worth_query_host::{
-    Ability, AuthChallengePolicy, CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, KmsScope, LocalKmsProvider, ManualClock, PrincipalId, RamDisk, RamMedia, Rights, Run,
-    ScopeKey, MAIN,
+    CursorKey, FreshAuthIssuer, Grant, GrantTarget, Home, HomeConfig, HomeId, KmsScope,
+    LocalKmsProvider, ManualClock, RamDisk, RamMedia, Run, MAIN,
 };
 use worth_sso::*;
-use worth_value::{decode_admitted, encode_column, DecodeBudget, InlineBytes};
+use worth_value::{decode_admitted, encode_column, DecodeBudget, RawBytes};
 
 pub type Pin = BoundedString<64>;
 pub const CANARY: &str = "PIN-4417-never-in-a-page";
@@ -94,8 +94,8 @@ pub fn binary<T: WorthBinaryValue>(value: &T) -> Test<Vec<u8>> {
     Ok(encode_column(value)?.into_vec())
 }
 
-pub fn inline(bytes: &[u8]) -> Test<InlineBytes> {
-    Ok(InlineBytes::try_new(bytes.to_vec())?)
+pub fn inline(bytes: &[u8]) -> Test<RawBytes> {
+    Ok(RawBytes::try_new(bytes.to_vec())?)
 }
 
 /// The OAuth client every world registers.
@@ -116,7 +116,7 @@ pub struct World {
     pub locker: EntityRef<Locker>,
     pub keys: Arc<LocalKmsProvider>,
     pub kms: KmsScope,
-    pub owner: PrincipalId,
+    pub owner: EntityId,
     /// Each back-channel logout: client, URI and logout token.
     pub delivered: Arc<Mutex<Vec<[String; 3]>>>,
 }
@@ -366,9 +366,10 @@ fn answered(out: &[u8]) -> bool {
 }
 
 /// Registers subject `n` in `app`, able to read, write and reveal.
-pub fn join(app: &Home<Vault>, n: u8) -> Test<PrincipalId> {
-    let g = app.governance();
-    let who = g.register_principal(&subject(n).principal_key())?;
+pub fn join(app: &Home<Vault>, n: u8) -> Test<EntityId> {
+    let who = app
+        .govern(|tx| tx.set_principal(&subject(n).principal_key(), true))?
+        .0;
     let rights = [
         Ability::Enter,
         Ability::Read,
@@ -381,8 +382,8 @@ pub fn join(app: &Home<Vault>, n: u8) -> Test<PrincipalId> {
         ("branch", GrantTarget::Branch(MAIN)),
         ("scope", GrantTarget::Scope(ScopeKey::DEFAULT)),
     ] {
-        let id = g.grant_id(format!("{n}.{label}").as_bytes());
-        g.grant(&Grant::allow(id, who, Rights::of(&rights), target))?;
+        let id = worth_query_host::grant_named(format!("{n}.{label}").as_bytes());
+        app.govern(|tx| tx.grant(&Grant::allow(id, who, Rights::of(&rights), target)))?;
     }
     Ok(who)
 }

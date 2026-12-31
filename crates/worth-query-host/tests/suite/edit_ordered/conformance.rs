@@ -1,5 +1,6 @@
 //! The field model and its authority assumptions observed at publication.
 use super::{editors, part, Acted, Edit, Error, Part, Run};
+use worth_query_host::SnapshotRead;
 
 #[test]
 fn lean_field_vector_observes_landed_writes_and_the_caught_read_fence() {
@@ -84,16 +85,16 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         clock, config_at, open_on, principal, EDITED_ELSEWHERE, EDITOR, VIEWER,
     };
     use std::time::Duration;
-    use worth_query_host::{Grant, GrantTarget, RamDisk, RamMedia, Rights, Timestamp};
+    use worth_query_decl::{Rights, Timestamp};
+    use worth_query_host::{Grant, GrantTarget, RamDisk, RamMedia};
     let clock = clock();
     let home = open_on(RamMedia::new(&RamDisk::new()), config_at(clock.clone()));
     let actor = principal(&home, "reader", EDITOR);
     let author = principal(&home, "author", EDITOR);
     let scope = EDITED_ELSEWHERE[0];
-    let governance = home.governance();
     for (id, rights, label) in [(author, EDITOR, b"writer"), (actor, VIEWER, b"reader")] {
         let grant = Grant::allow(
-            governance.grant_id(label),
+            worth_query_host::grant_named(label),
             id,
             Rights::of(rights),
             GrantTarget::Scope(scope),
@@ -103,7 +104,7 @@ fn expired_read_on_a_different_scope_cannot_authorize_publication() {
         } else {
             grant
         };
-        governance.grant(&grant).unwrap();
+        home.govern(|tx| tx.grant(&grant)).unwrap();
     }
     let ((output, input), _) = home
         .session(author)

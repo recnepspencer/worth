@@ -217,7 +217,10 @@ fn session_publish_preview_refuses_stale_head_and_revoked_authority() {
 #[test]
 fn wal_durable_home_commits_persist_and_fence_tail_for_read_only_snapshots() {
     let dir = scratch_dir("wal-durable-host");
-    let config = host_config().tail_fence(TailFence::WalDurable);
+    let config = host_config().storage(worth_query_host::StoragePolicy {
+        tail_fence: TailFence::WalDurable,
+        ..Default::default()
+    });
     let (home, _) = Home::<PreviewCad>::directory(&dir, DirectoryMode::CreateOnly, config.clone())
         .produce::<PreviewMesh>(|reads, part| {
             let tag = reads.field(part, PreviewPart::TAG)?;

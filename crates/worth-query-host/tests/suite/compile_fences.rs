@@ -42,7 +42,11 @@ const BUILD_UI_FILES: [&str; 8] = [
     "group_by_an_evolving_key.rs",
 ];
 
-const CHECK_ONLY_UI_FILES: [&str; 161] = [
+const CHECK_ONLY_UI_FILES: [&str; 165] = [
+    "witnessed_field_cannot_call_exists.rs",
+    "platform_record_authority.rs",
+    "platform_grant_cannot_be_forged.rs",
+    "immutable_approval.rs",
     "check_of_another_subject.rs",
     "forged_producer_stop.rs",
     "refusal_of_another_producer.rs",

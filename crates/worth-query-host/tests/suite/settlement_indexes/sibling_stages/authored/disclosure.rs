@@ -4,7 +4,8 @@ use super::*;
 // a withheld parent and sibling cardinality within its partition.
 fn review(hidden_count: u64) -> Result<(Vec<u8>, Vec<EntityRef<Task>>), Error> {
     use crate::suite::fixture::{grant, OWNER, VIEWER};
-    use worth_query_host::{Ability, GrantTarget, ScopeKey, SnapshotRead};
+    use worth_query_decl::{Ability, ScopeKey};
+    use worth_query_host::{GrantTarget, SnapshotRead};
     let hidden = ScopeKey::__from_raw_storage(7);
     let runs = Runs::default();
     let home = open_tasks(&RamDisk::new(), runs.clone());
@@ -115,7 +116,8 @@ fn withheld_families_leave_visible_bytes_and_execution_order_unchanged() -> Resu
 fn ranked_previews_never_run_a_withheld_child_after_the_graph_grows() -> Result<(), Error> {
     use super::descendants::pipeline;
     use crate::suite::fixture::{grant, OWNER, VIEWER};
-    use worth_query_host::{Ability, GrantTarget, ScopeKey};
+    use worth_query_decl::{Ability, ScopeKey};
+    use worth_query_host::GrantTarget;
     const WITHHELD: u64 = 77;
     let hidden = ScopeKey::__from_raw_storage(7);
     let calls = <[Calls; 3]>::default();

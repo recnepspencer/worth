@@ -7,7 +7,7 @@ import ReadingFrontier
 Composes `PostureSoundness.posture_completeness` with footprint soundness
 and the incremental reduction of a live aggregate. The host caches two
 derived answers by the disclosure posture: the tier-two memo
-(`crates/worth-query-host/src/read/memo/engine.rs`,
+(`crates/worth-query-host/src/memo/answers/engine.rs`,
 `crates/worth-query-host/src/memo/store.rs`), keyed by the recipe, the posture
 (naming the head's relation epoch under a relation-reading policy), and the
 footprint span identities (`crates/worth-relational/src/readings.rs`); and the
@@ -36,14 +36,14 @@ Assumptions:
   Branch::advance and disclosed comparisons by dependencies::compare.
   A3 The memo key binds the recipe, the principal's live posture on the
      branch, which names the head's relation epoch (`MemoDisclosure::capture`
-     in crates/worth-query-host/src/read/memo/engine.rs through `Pinned::disclosed`
+     in crates/worth-query-host/src/memo/answers/disclosure.rs through `Pinned::disclosed`
      in crates/worth-query-host/src/home/pinned.rs), and the footprint's
      versions at the pinned commit (`ReadingKey::new`,
-     crates/worth-query-host/src/read/memo/engine.rs). Mutants: the key drops the
+     crates/worth-query-host/src/memo/answers/disclosure.rs). Mutants: the key drops the
      posture, or binds the posture without its relation epoch.
   A4 A lookup answers or records an output only while the posture and view it
      was keyed under stand (`MemoDisclosure::current`,
-     crates/worth-query-host/src/read/memo/disclosure.rs, re-checked before a hit
+     crates/worth-query-host/src/memo/answers/disclosure.rs, re-checked before a hit
      returns and before `Engine::publish` publishes a result); the model's lookup
      is that atomic step. The interleaving is HostSessionLifecycle.qnt's.
   A5 `ReadView::changed_rows_within`
@@ -58,7 +58,7 @@ Assumptions:
   A7 For a fixed recipe and standing posture, predicate_refines applies
      A5 to disclosed rows encoded by natural numbers (absent or invisible
      is none). The query and spatial predicates are deterministic on these
-     projections. crates/worth-query-host/src/read/memo/predicates.rs
+     projections. crates/worth-query-host/src/memo/answers/predicates/replay.rs
      checks old and new membership
      through Matcher::admits and Window::admits. Mutants omit either
      side or count a disjoint edit. predicate_vector is replayed by
@@ -70,9 +70,9 @@ Assumptions:
   rebuild path.
 
 Modeled Rust paths:
-  crates/worth-query-host/src/read/memo/asking.rs: JobContext::ask
-  crates/worth-query-host/src/read/memo/engine.rs: Engine::settle
-  crates/worth-query-host/src/read/memo/disclosure.rs: MemoDisclosure::current
+  crates/worth-query-host/src/memo/answers/asking.rs: JobContext::ask
+  crates/worth-query-host/src/memo/answers/engine.rs: Engine::settle
+  crates/worth-query-host/src/memo/answers/disclosure.rs: MemoDisclosure::current
   crates/worth-relational/src/readings.rs: ReadingKey::new
   crates/worth-query-host/src/memo/resident.rs: MemoStore::lookup, MemoStore::record
   crates/worth-query-host/src/live/admitted.rs: Admitted::update,
@@ -88,11 +88,11 @@ Unmodeled Rust paths: LRU eviction (`MemoStore::record` past the budget;
   observational and `require_fresh_occurrence` producers (never reused),
   concurrent lookups sharing one production (`MemoStore::acquire`), nested
   demands on other workers (`Confined::ask_each`,
-  crates/worth-query-host/src/read/memo/asking.rs, whose ordered child evidence
+  crates/worth-query-host/src/memo/answers/asking.rs, whose ordered child evidence
   crates/worth-query-host/tests/suite/ordered_demands/footprints.rs compares
   with a serial loop's), memo
   entries persisted across a reopen
-  (crates/worth-query-host/src/read/memo/persisted.rs), a historical commit's
+  (crates/worth-query-host/src/memo/answers/persisted.rs), a historical commit's
   own relation edges (its epoch partitions `ReadingKey`, so versions never
   carry over between epochs), a posture move the principal cannot observe, which
   keeps the fold (`Admitted::adopt`), output clamping and min/max (the reduction is any function of the

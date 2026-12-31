@@ -6,7 +6,7 @@ use worth_id::{CommitSeq, EntityId, HomeId, RecoveryEpoch, Stamp, TableId};
 use worth_relational::{cell, StoredCell, SPILL_THRESHOLD_BYTES};
 use worth_value::{
     decode_admitted, encode_column, seal_secret, BigInt, BlobRef, CanonicalF64, CivilDate, Decimal,
-    DecodeBudget, InlineBytes, KmsScope, LocalKmsProvider, PersistentNameId, SecretBinding,
+    DecodeBudget, KmsScope, LocalKmsProvider, PersistentNameId, RawBytes, SecretBinding,
     SecretInput, Timestamp, Value,
 };
 
@@ -24,7 +24,7 @@ pub(super) fn lean_vector(lean: &str, name: &str) -> Vec<u64> {
 }
 
 fn bytes(length: usize, fill: u8) -> Value {
-    Value::Bytes(InlineBytes::try_new(vec![fill; length]).unwrap())
+    Value::Bytes(RawBytes::try_new(vec![fill; length]).unwrap())
 }
 
 fn text(length: usize, fill: u8) -> Value {

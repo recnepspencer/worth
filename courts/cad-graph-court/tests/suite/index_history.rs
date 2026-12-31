@@ -5,13 +5,13 @@ use std::path::Path;
 
 use cad_graph_court::{allocations_during, byte_balance, clock};
 use worth_query_decl::{
-    worth_part, BlobField, BranchAuthorization, EntityRef, IndexDecl, IndexKind, Member, PartAt,
-    Place, ProgramParts, ProgramScope, RebacPolicy, Value, WorthAction, WorthBinaryValue,
-    WorthIndex, WorthManagedIndex, WorthProgram, WorthSchema,
+    worth_part, Ability, BlobField, BranchAuthorization, EntityRef, IndexDecl, IndexKind,
+    IndexProbe, Member, PartAt, Place, ProgramParts, ProgramScope, RebacPolicy, Rights, ScopeKey,
+    Value, WorthAction, WorthBinaryValue, WorthIndex, WorthManagedIndex, WorthProgram, WorthSchema,
 };
 use worth_query_host::{
-    Ability, Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig,
-    HomeId, IndexProbe, PinnedSnapshot, Rights, Run, ScopeKey, Session, MAIN,
+    Acted, CommitId, CursorKey, DirectoryMode, Grant, GrantTarget, Home, HomeConfig, HomeId,
+    PinnedSnapshot, Run, Session, SnapshotRead, MAIN,
 };
 
 #[derive(WorthBinaryValue)]
@@ -102,7 +102,10 @@ impl<const N: usize> PartAt<Probe> for Files<N> {
 }
 
 impl<const N: usize> ProgramScope for Files<N> {
-    const OWN: ProgramParts = ProgramParts::new().indexes(INDEXES.split_at(N + 1).0.split_at(1).1);
+    const OWN: ProgramParts = ProgramParts {
+        indexes: INDEXES.split_at(N + 1).0.split_at(1).1,
+        ..ProgramParts::EMPTY
+    };
     type Declared = ();
     type Kind = worth_query_decl::ScopeKind<true>;
     type Parts = (((Member<Self>, Member<Probe>),),);
@@ -111,7 +114,10 @@ impl<const N: usize> ProgramScope for Files<N> {
 impl<const N: usize> WorthProgram for Files<N> {
     const NAME: &'static str = "probe.core";
     const VERSION: u16 = 1;
-    const PARTS: ProgramParts = Probe::OWN.indexes(INDEXES.split_at(N + 1).0);
+    const PARTS: ProgramParts = ProgramParts {
+        indexes: INDEXES.split_at(N + 1).0,
+        ..Probe::OWN
+    };
 
     fn authorization() -> BranchAuthorization {
         BranchAuthorization::all_from(RebacPolicy::new())
@@ -130,7 +136,7 @@ fn open<const N: usize>(path: &Path, mode: DirectoryMode) -> Home<Files<N>> {
 }
 
 fn insert<const N: usize>(s: &Session<Files<N>>, value: u8) -> (EntityRef<File>, CommitId) {
-    let mut writer = s.blobs().writer().unwrap();
+    let mut writer = s.blob_writer().unwrap();
     writer.push(&[value]).unwrap();
     writer.flush().unwrap();
     let ticket = writer.commit().unwrap();
@@ -175,12 +181,12 @@ fn transitions<const N: usize>(s: &Session<Files<N>>, rows: &[(EntityRef<File>, 
             assert!(!old.exists(next).unwrap());
         }
     }
-    s.history().undo(&s.branch_head().unwrap()).unwrap();
+    s.undo(&s.branch_head().unwrap()).unwrap();
     let undone = s.pin().unwrap();
     assert!(!undone.exists(rows[39].0).unwrap());
     check(&undone, rows[38].0, 38);
     check(&pin, rows[39].0, 39);
-    s.history().redo(&s.branch_head().unwrap()).unwrap();
+    s.redo(&s.branch_head().unwrap()).unwrap();
     check(&s.pin().unwrap(), rows[39].0, 39);
 
     let branches = s.branches();
@@ -215,8 +221,7 @@ fn measure<const N: usize>() -> Growth {
     let path =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("indexed-{}-{N}", std::process::id()));
     let home = open::<N>(&path, DirectoryMode::CreateOnly);
-    let g = home.governance();
-    let user = g.register_principal(b"u").unwrap();
+    let user = home.govern(|tx| tx.set_principal(b"u", true)).unwrap().0;
     for (name, target) in [
         (b"s", GrantTarget::Scope(ScopeKey::DEFAULT)),
         (b"b", GrantTarget::Branch(MAIN)),
@@ -230,8 +235,15 @@ fn measure<const N: usize>() -> Growth {
             Ability::Fork,
             Ability::Merge,
         ]);
-        g.grant(&Grant::allow(g.grant_id(name), user, rights, target))
-            .unwrap();
+        home.govern(|tx| {
+            tx.grant(&Grant::allow(
+                worth_query_host::grant_named(name),
+                user,
+                rights,
+                target,
+            ))
+        })
+        .unwrap();
     }
     drop(home);
 

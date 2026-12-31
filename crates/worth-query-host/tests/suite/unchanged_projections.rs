@@ -7,12 +7,12 @@ use super::fixture::{config, principal, OWNER, SCOPE};
 use crate::suite::fixture::Ordinal;
 use std::sync::{Arc, Mutex};
 use worth_query_decl::{
-    worth_program, BranchAuthorization, EntityRef, RebacPolicy, WorthAction, WorthProducer,
-    WorthQuery, WorthSchema,
+    worth_program, BranchAuthorization, EntityRef, RebacPolicy, ScopeKey, WorthAction,
+    WorthProducer, WorthQuery, WorthSchema,
 };
 use worth_query_host::{
     Acted, BranchId, CommitId, Error, ExecutionRequestPolicy, Home, RamDisk, RamMedia, Run,
-    ScopeKey, Session, SnapshotRead, MAIN,
+    Session, SnapshotRead, MAIN,
 };
 
 mod merge_steps;

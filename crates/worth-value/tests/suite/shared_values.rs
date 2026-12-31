@@ -5,7 +5,7 @@ use std::sync::Arc;
 use worth_id::{CommitSeq, EntityId, HomeId, RecoveryEpoch, Stamp, TableId};
 use worth_value::{
     decode_admitted, encode_column, encode_key, seal_secret, BigInt, BlobRef, CanonicalF64,
-    CivilDate, Decimal, DecodeBudget, InlineBytes, KmsScope, LocalKmsProvider, PersistentNameId,
+    CivilDate, Decimal, DecodeBudget, KmsScope, LocalKmsProvider, PersistentNameId, RawBytes,
     SecretBinding, SecretInput, Timestamp, Value,
 };
 
@@ -27,7 +27,7 @@ fn sealed() -> Value {
 fn shared_kinds() -> Vec<Value> {
     vec![
         Value::text("a shared label"),
-        Value::Bytes(InlineBytes::try_new(vec![9; 40]).unwrap()),
+        Value::Bytes(RawBytes::try_new(vec![9; 40]).unwrap()),
         Value::decimal(Decimal::new(-12_345, 2).unwrap()),
         Value::big_int(BigInt::from_i128(i128::MIN)),
         Value::name(PersistentNameId::from_bytes([5; 32])),
@@ -71,7 +71,7 @@ fn shares_payload(original: &Value, copy: &Value) -> bool {
 fn a_value_is_twenty_four_bytes() {
     assert_eq!(std::mem::size_of::<Value>(), 24);
     assert_eq!(std::mem::size_of::<Option<Value>>(), 24);
-    assert_eq!(std::mem::size_of::<InlineBytes>(), 16);
+    assert_eq!(std::mem::size_of::<RawBytes>(), 16);
 }
 
 /// `BlobLiveSet.lean` traces blobs through this answer.

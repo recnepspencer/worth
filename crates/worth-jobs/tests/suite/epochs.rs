@@ -82,12 +82,11 @@ fn a_job_whose_attempts_run_out_is_dead_lettered() -> Test {
         JobStatus::DeadLettered { effect_id: effect }
     );
     assert_eq!(
-        w.home.effects().effect(effect)?.disposition(),
+        w.home.effect(effect)?.disposition(),
         worth_query_host::EffectDisposition::SendsExhausted
     );
     assert!(w
         .home
-        .effects()
         .dead_letters(None, 16)?
         .iter()
         .any(|row| row.id() == effect));
@@ -138,7 +137,7 @@ fn a_fork_dispatches_nothing_and_neither_home_admits_the_others_lease() -> Test 
         RamMedia::new(&RamDisk::new()),
         config(HomeId::from_bytes([43; 16]), &w.clock),
     )?;
-    assert_eq!(fork.effects().effect_posture()?, EffectPosture::Inert);
+    assert_eq!(fork.effect_posture()?, EffectPosture::Inert);
     // The fork's operator holds the same key and serves the same jobs.
     let forked = JobHost::open(fork.clone(), w.custody.signer()?)?;
     let (sent, fork_leases) = std::sync::mpsc::channel();
@@ -295,12 +294,12 @@ fn a_dispatch_settled_while_its_admission_is_drafted_lands_nothing() -> Test {
         || w.jobs.complete::<Render>(token, &OUT),
         || {
             w.advance(Duration::from_secs(1))?;
-            w.home.effects().drive_effects(&Confirms, 1)?;
+            w.home.drive_effects(&Confirms, 1)?;
             Ok(())
         },
     )?;
     assert!(matches!(result, Err(Error::JobEnded)), "{result:?}");
-    assert!(w.home.effects().effect(effect)?.state().is_terminal());
+    assert!(w.home.effect(effect)?.state().is_terminal());
     assert_eq!(w.renderings()?, 0);
     assert_eq!(
         w.jobs.status(&w.home.session(w.people.ana)?, job)?,

@@ -8,12 +8,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use worth_query_decl::{
-    worth_program, BoundedString, BranchAuthorization, EntityRef, RebacPolicy, WorthAction,
-    WorthObservedChannel, WorthSchema,
+    worth_program, BoundedString, BranchAuthorization, EntityId, EntityRef, RebacPolicy, Timestamp,
+    WorthAction, WorthObservedChannel, WorthSchema,
 };
 use worth_query_host::{
-    Acted, CursorKey, Error, Home, HomeConfig, HomeId, ManualClock, ObservedValue, PrincipalId,
-    RamDisk, RamMedia, ReportStatus, Run, RunKey, Session, Timestamp, MAIN,
+    Acted, CursorKey, Error, Home, HomeConfig, HomeId, ManualClock, ObservedValue, RamDisk,
+    RamMedia, ReportStatus, Run, RunKey, Session, SnapshotRead, MAIN,
 };
 
 use super::fixture::{clock, entrant, principal, text, HOME, OWNER};
@@ -223,7 +223,7 @@ fn oversized_reports_neither_claim_capacity_nor_replace_an_existing_value() {
     );
 }
 
-fn denied(session: &Session<Cell>, subject: PrincipalId) {
+fn denied(session: &Session<Cell>, subject: EntityId) {
     assert!(
         matches!(session.observed::<Health>(subject), Err(Error::NotFound(id)) if id == subject)
     );
@@ -276,16 +276,10 @@ fn branch_and_environment_forks_and_rewinds_start_without_reports() {
     w.planner.branches().switch(MAIN).unwrap();
     w.assign(Run::Fresh, || {}).unwrap().executed().unwrap();
     assert!(matches!(w.read(), ObservedValue::Fresh { .. }));
-    w.planner
-        .history()
-        .undo(&w.planner.branch_head().unwrap())
-        .unwrap();
+    w.planner.undo(&w.planner.branch_head().unwrap()).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
     w.worker.report(1, health(12)).unwrap();
-    w.planner
-        .history()
-        .redo(&w.planner.branch_head().unwrap())
-        .unwrap();
+    w.planner.redo(&w.planner.branch_head().unwrap()).unwrap();
     assert_eq!(w.read(), ObservedValue::Absent);
 }
 

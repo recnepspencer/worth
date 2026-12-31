@@ -15,7 +15,7 @@
     },
     {
       "id": "retired-export-doors",
-      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-net"],
+      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-net"],
       "match": {"kind": "ident", "names": ["durable_lsn", "read_durable_range", "replica_transfer"]},
       "allow": [],
       "why": "export requires a shown, manifest-covered range and source-issued cursor"
@@ -36,7 +36,7 @@
     },
     {
       "id": "archive-maintenance",
-      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-net", "worth-devtools"],
+      "crates": ["worth-store", "worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
       "match": {"kind": "ident", "names": ["cover_archive_tail", "cover_held_tail"]},
       "allow": [
         {"file": "crates/worth-store/src/store.rs"},
@@ -59,7 +59,7 @@
     },
     {
       "id": "shown-export-limit",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
       "match": {"kind": "ident", "names": ["covered_range", "try_covered_range"]},
       "allow": [
         {"file": "crates/worth-home/src/backup.rs", "fn": "Home::shown_range"},
@@ -147,7 +147,7 @@
     },
     {
       "id": "action-approval-spend",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "ident", "names": ["spend_approval", "spend_action_approval", "record_branch_action"]},
       "allow": [{"file": "crates/worth-query-host/src/write/action.rs", "fn": "ActionRun::seal"}],
       "why": "spends an action approval outside the transaction fence shared by fresh and keyed runs"
@@ -306,7 +306,7 @@
     },
     {
       "id": "host-history-movements",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "method", "names": ["undo_keeping", "redo"]},
       "allow": [
         {"file": "crates/worth-query-host/src/history/mod.rs", "fn": "undo"},
@@ -316,14 +316,14 @@
     },
     {
       "id": "host-qualified-history-movements",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "path", "paths": [["Home", "undo_keeping"], ["Home", "redo"]]},
       "allow": [],
       "why": "qualified Home calls bypass history offers and movement receipts"
     },
     {
       "id": "host-spine-read-door",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["view", "posture"]},
       "allow": [
         {"file": "crates/worth-query-host/src/home/fenced.rs", "fn": "Core::decide"},
@@ -333,26 +333,26 @@
     },
     {
       "id": "host-field-history",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "method", "names": ["why_changed", "why_merged", "diff_from", "edge_diff_from"]},
       "allow": [
         {"file": "crates/worth-query-host/src/disclose/revision.rs", "fn": "Pinned::revisions"},
-        {"file": "crates/worth-query-host/src/home/pinned.rs", "fn": "Pinned::field_merge"},
-        {"file": "crates/worth-query-host/src/home/pinned.rs", "fn": "Pinned::snapshot_diff"},
-        {"file": "crates/worth-query-host/src/home/pinned.rs", "fn": "Pinned::snapshot_edge_diff"}
+        {"file": "crates/worth-query-host/src/home/pinned/comparison.rs", "fn": "Pinned::field_merge"},
+        {"file": "crates/worth-query-host/src/home/pinned/comparison.rs", "fn": "Pinned::snapshot_diff"},
+        {"file": "crates/worth-query-host/src/home/pinned/comparison.rs", "fn": "Pinned::snapshot_edge_diff"}
       ],
       "why": "reads field history or a snapshot diff outside Pinned, which fences each snapshot before reading"
     },
     {
       "id": "host-qualified-field-history",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "path", "paths": [["ReadView", "why_changed"], ["ReadView", "why_merged"], ["ReadView", "diff_from"], ["ReadView", "edge_diff_from"]]},
       "allow": [],
       "why": "bypasses the pinned history methods through a qualified ReadView call"
     },
     {
       "id": "live-cursor-drain",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "method", "receivers": ["cursor"], "names": ["poll"]},
       "allow": [
         {"file": "crates/worth-query-host/src/live/changes.rs", "fn": "Changes::poll"},
@@ -365,14 +365,14 @@
     },
     {
       "id": "live-cursor-drain-qualified",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "path", "paths": [["LiveCursor", "poll"]]},
       "allow": [],
       "why": "drains a live cursor through a qualified call, past the rule that confines its five readers"
     },
     {
       "id": "host-spine-write-doors",
-      "crates": ["worth-query-host"],
+      "crates": ["worth-query-host", "worth-query-settle"],
       "match": {"kind": "method", "receivers": ["rel"], "names": ["begin"]},
       "allow": [
         {"file": "crates/worth-query-host/src/home/mod.rs", "fn": "Core::open_tx"},
@@ -397,7 +397,7 @@
     },
     {
       "id": "effect-ledger-codec",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["decode_effect", "encode_effect"]},
       "allow": [
         {"dir": "crates/worth-relational/src/effects"},
@@ -408,7 +408,7 @@
     },
     {
       "id": "home-effect-transitions",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["reserve_effect", "schedule_effect", "revise_effect"]},
       "allow": [
         {"file": "crates/worth-relational/src/effects/mod.rs", "fn": null},
@@ -421,14 +421,14 @@
     },
     {
       "id": "home-engine-open",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "path", "paths": [["Tx", "new"], ["ReadView", "at"]]},
       "allow": [{"crate": "worth-relational"}, {"crate": "worth-home"}],
       "why": "constructs a raw transaction or read view outside the engine and Home, bypassing the host doors"
     },
     {
       "id": "home-engine-access",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": [
         "bind_schedule", "bind_transition", "edit_draft", "schedule_draft",
         "record_keyed_receipt", "opening_root", "branch_draft", "into_preview",
@@ -442,7 +442,7 @@
     },
     {
       "id": "home-fresh-auth-landing",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "method", "names": ["take_spends", "land"]},
       "allow": [
         {"file": "crates/worth-home/src/publish/group.rs", "fn": "Submission::details"},
@@ -452,7 +452,7 @@
     },
     {
       "id": "home-seal-tx",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["seal_tx"]},
       "allow": [
         {"file": "crates/worth-home/src/session.rs", "fn": "Home::seal_draft"}
@@ -461,7 +461,7 @@
     },
     {
       "id": "home-admit-on-root",
-      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-http", "worth-net", "worth-devtools"],
+      "crates": ["worth-relational", "worth-home", "worth-query-host", "worth-query-settle", "worth-http", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["admit_on_root"]},
       "allow": [
         {"file": "crates/worth-home/src/session.rs", "fn": "Home::validate_prepared"}
@@ -484,14 +484,14 @@
     },
     {
       "id": "home-release-judge",
-      "crates": ["worth-home", "worth-query-host", "worth-net", "worth-devtools"],
+      "crates": ["worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["still_disclosed"], "call": true},
       "allow": [{"file": "crates/worth-home/src/release.rs", "fn": "Home::matches"}],
       "why": "judges whether a view may still be released outside the release door; an answer is handed over only by `Home::release_after`, after it judges every view behind the answer, a refusal included"
     },
     {
       "id": "home-release-door",
-      "crates": ["worth-home", "worth-query-host", "worth-net", "worth-devtools"],
+      "crates": ["worth-home", "worth-query-host", "worth-query-settle", "worth-net", "worth-devtools"],
       "match": {"kind": "reference", "names": ["release_on", "releases"], "call": true},
       "allow": [
         {"file": "crates/worth-home/src/release.rs", "fn": "Home::release_after"},
@@ -677,7 +677,7 @@
      "why": "only the store's WAL owner frames a record; a caller hands the store bytes, never a validated or chunked frame"},
     {"id": "wal-chunk-encoder", "file": "crates/worth-store/src/wal/frame.rs", "item": "ChunkedRecord::encode_chunk", "max": "pub(crate)",
      "why": "chunk frames are encoded only from a record the WAL owner validated, stamped and holds"},
-    {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/mod.rs", "item": "Core::initialize_main", "max": "private",
+    {"id": "host-branch-protection", "file": "crates/worth-query-host/src/home/opening.rs", "item": "Core::initialize_main", "max": "private",
      "why": "a branch takes the protection its program's rules declare only where the front door names it"},
     {"id": "host-home-row-admission", "file": "crates/worth-query-host/src/session/records.rs", "item": "SessionCore::admit_home", "max": "private",
      "why": "a home-row read or write is admitted only by the records module that performs it"},

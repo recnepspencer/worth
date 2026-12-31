@@ -1,7 +1,7 @@
 //! Closed edits of the branch and compute registries. Keyed host records
 //! live in the ordered `KeyedRecords` cluster and enumerate directly by
 //! prefix scan — no quadratic `\0index` row is kept.
-use super::{HomeRecord, HomeRecords};
+use super::{home_records::HomeRecord, HomeRecords};
 use crate::Error;
 use std::collections::BTreeMap;
 use worth_id::{BranchId, CommitId, EntityId};
@@ -9,7 +9,7 @@ use worth_relational::{
     cell, keyed_fields, keyed_record_key, keyed_record_prefix_range, keyed_row, keyed_row_parts,
     DbRoot, LoggedWrite, RowSpace, Tx,
 };
-use worth_value::{InlineBytes, Value};
+use worth_value::{RawBytes, Value};
 
 /// One history line.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -228,7 +228,7 @@ fn commit(value: &Value) -> Result<CommitId, Error> {
 }
 
 pub(super) fn at(id: CommitId) -> Value {
-    Value::Bytes(InlineBytes::from_array(&id.to_bytes()))
+    Value::Bytes(RawBytes::from_array(&id.to_bytes()))
 }
 
 fn line(line: BranchId, row: &[Value]) -> Result<HistoryLine, Error> {
