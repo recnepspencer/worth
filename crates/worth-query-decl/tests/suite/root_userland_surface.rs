@@ -3,12 +3,12 @@
 
 use worth_query_decl::{
     validate_summary, worth_program, BoundedString, BranchAuthorization, BranchGateDecl,
-    BranchPolicyDecl, EntityDecl, EntityRef, Error, FieldShape, Follow, FollowPath, IndexProbe,
-    InvariantScope, Landing, ProgramDecl, ProjectedRow, PublicationEdit, PublicationEdits,
-    RebacPolicy, RefOrigin, RuleDecl, Scope, ScopeRows, Value, ValueKind, Violation, Watch,
-    WorthAction, WorthBinaryValue, WorthBoundChangeRule, WorthBranch, WorthBranchPolicy,
-    WorthEntity, WorthExtractor, WorthGate, WorthManagedIndex, WorthMultikeyIndex, WorthRelation,
-    WorthRule, WorthSummary,
+    BranchPolicyDecl, EntityDecl, EntityRef, Error, ExpressionProfile, FieldShape, Follow,
+    FollowPath, IndexProbe, InvariantScope, Landing, ProgramDecl, ProjectedRow, PublicationEdit,
+    PublicationEdits, RebacPolicy, RefOrigin, RuleDecl, Scope, ScopeRows, Value, ValueKind,
+    Violation, Watch, WorthAction, WorthBinaryValue, WorthBoundChangeRule, WorthBranch,
+    WorthBranchPolicy, WorthEntity, WorthExtractor, WorthGate, WorthManagedIndex,
+    WorthMultikeyIndex, WorthQuery, WorthRelation, WorthRule, WorthSummary,
 };
 
 #[derive(WorthEntity)]
@@ -158,12 +158,35 @@ pub struct MainBranch;
 #[worth(name = "userland.write_doc", writes(Doc, Review, Covers))]
 pub struct WriteDoc {}
 
+const BATCH: ExpressionProfile = ExpressionProfile::engineering();
+
+#[derive(WorthQuery)]
+#[worth(
+    name = "userland.batch_docs",
+    from = Doc,
+    public,
+    filter = "score >= 0",
+    filter_profile = BATCH
+)]
+pub struct BatchDocs {}
+
+#[derive(WorthQuery)]
+#[worth(
+    name = "userland.inline_profile_docs",
+    from = Doc,
+    public,
+    filter = "score >= 0",
+    filter_profile = ExpressionProfile::engineering()
+)]
+pub struct InlineProfileDocs {}
+
 worth_program! {
     pub struct UserlandApp;
     name: "userland.app",
     entities: [Doc, Review],
     relations: [Covers],
     indexes: [DocByScore, DocTerms],
+    queries: [BatchDocs, InlineProfileDocs],
     actions: [WriteDoc],
     rules: [ReviewReadRule],
     branches: [MainBranch],
@@ -175,6 +198,10 @@ worth_program! {
 fn root_authoring_contracts_compile_and_validate_without_lowering_imports() {
     let program = ProgramDecl::of::<UserlandApp>().expect("root-only program assembles");
     assert!(program.entity("userland.doc").is_some());
+    assert!(program.query_filter("userland.batch_docs").is_some());
+    assert!(program
+        .query_filter("userland.inline_profile_docs")
+        .is_some());
 
     assert_eq!(LowerWords::KEY.kind(), ValueKind::Text);
     let tokens = LowerWords::extract(b"Hello WORTH").expect("extractor runs");

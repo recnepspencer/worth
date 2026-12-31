@@ -258,4 +258,34 @@ fn a_declared_engineering_filter_keeps_its_visit_budget_on_disclosed_rows() {
     const ENGINEERING: &[QueryDecl] = &[QUERY.filter_profile(&BATCH)];
     assert_eq!(run(ENGINEERING, 48), Ok(true));
     assert_eq!(run(ENGINEERING, 1), Ok(false));
+
+    #[derive(worth_query_decl::WorthQuery)]
+    #[worth(
+        name = "filter.large",
+        from = Invoice,
+        public,
+        filter = "[1,2,3,4,5,6,7,8,9,10,11,12].all(a, [1,2,3,4,5,6,7,8,9,10,11,12].all(b, [1,2,3,4,5,6,7,8,9,10,11,12].all(c, [1,2,3,4,5,6,7,8,9,10,11,12].all(d, amount >= a+b+c+d))))",
+        filter_profile = BATCH
+    )]
+    struct DerivedEngineering {}
+
+    #[derive(worth_query_decl::WorthQuery)]
+    #[worth(
+        name = "filter.large",
+        from = Invoice,
+        public,
+        filter = "[1,2,3,4,5,6,7,8,9,10,11,12].all(a, [1,2,3,4,5,6,7,8,9,10,11,12].all(b, [1,2,3,4,5,6,7,8,9,10,11,12].all(c, [1,2,3,4,5,6,7,8,9,10,11,12].all(d, amount >= a+b+c+d))))"
+    )]
+    struct DerivedInteractive {}
+
+    const DERIVED_INTERACTIVE: &[QueryDecl] =
+        &[<DerivedInteractive as worth_query_decl::WorthQuery>::QUERY];
+    const DERIVED_ENGINEERING: &[QueryDecl] =
+        &[<DerivedEngineering as worth_query_decl::WorthQuery>::QUERY];
+    assert!(matches!(
+        run(DERIVED_INTERACTIVE, 48),
+        Err(Error::Expression(_))
+    ));
+    assert_eq!(run(DERIVED_ENGINEERING, 48), Ok(true));
+    assert_eq!(run(DERIVED_ENGINEERING, 1), Ok(false));
 }

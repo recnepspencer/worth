@@ -88,10 +88,9 @@ pub use answer::{AnswerRef, Computed, EvidenceRef, Person, QuestionOf, WorthAnsw
 pub use decl::{
     Answer, ApprovalRule, ApprovalTrigger, Approves, EffectPosture, EntityDecl, JobRun, Latest,
     NamedRef, Read, Reviewed, TopologicalRank, WorthAbilities, WorthAction, WorthApprovalCase,
-    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthLink,
-    WorthNamingScheme, WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery,
-    WorthQuestion, WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject,
-    Writes,
+    WorthAspect, WorthBranch, WorthEntity, WorthExtractor, WorthIndex, WorthNamingScheme,
+    WorthOwned, WorthPrincipal, WorthProducer, WorthProjection, WorthQuery, WorthQuestion,
+    WorthReach, WorthRecipe, WorthRecord, WorthRelation, WorthShared, WorthSubject, Writes,
 };
 pub use error::Error;
 pub use field::{

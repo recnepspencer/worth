@@ -6,7 +6,7 @@ use syn::{DeriveInput, Error, Result};
 use crate::attr::Attrs;
 use crate::fields::named_fields;
 
-const SETTLED_KEYS: &str = "name, version, subject, output, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..)";
+const SETTLED_KEYS: &str = "name, version, subject, output, refusal, check(pass = P, fail = R), reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), shares(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), emits(..), targets(..), rank, owner, footprint, reads_earlier(..), uses_earlier(..), probes_earlier(..), departing(..), predecessor(..), disputes(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
 const RECIPE_KEYS: &str = "name, version, question, output, publishes, refusal, reads(..), reductions(..), folds(..), evaluates(..), outgoing(..), incoming(..), probes(..), uses(..), names(..), includes(..), labels(..), linked(..), linked_keyed(..), targets(..), reaches(..), memo(..), reproducibility, require_fresh_occurrence";
 /// The declared refusal type, or the one no producer can construct.
 pub(crate) fn refusal(attrs: &mut Attrs) -> Result<TokenStream> {

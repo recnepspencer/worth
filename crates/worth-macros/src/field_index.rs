@@ -149,6 +149,7 @@ pub(crate) fn take(row: &str, fields: &mut [Field], entity: bool) -> Result<Fiel
                         | Value::GlobalBarrier(_)
                         | Value::Partitioned(..)
                         | Value::Float(_)
+                        | Value::Call(_)
                         | Value::List(_) => quote!(::core::option::Option::None),
                     };
                     let rank = match modifier("ties") {

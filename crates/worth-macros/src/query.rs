@@ -10,7 +10,7 @@ use crate::attr::{Attrs, Entry, Value};
 use crate::fields::{constant, named_fields, persisted, Field};
 
 const KEYS: &str =
-    "name, from, ability, public, filter, order_by(..), select(..), limit, require_index";
+    "name, from, ability, public, filter, filter_profile, order_by(..), select(..), limit, require_index";
 const FIELD_KEYS: &str = "on, cmp, overlaps, within";
 
 pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
@@ -56,6 +56,26 @@ pub(crate) fn derive(input: DeriveInput) -> Result<TokenStream> {
     if let Some(entry) = attrs.take("filter")? {
         let source = entry.str()?;
         decl.extend(quote!(.filter(#source)));
+    }
+    if let Some(entry) = attrs.take("filter_profile")? {
+        let profile = match &entry.value {
+            Value::Path(path) => quote!(&#path),
+            Value::Call(path) => quote!(&const { #path() }),
+            Value::Flag
+            | Value::Str(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Paths(_)
+            | Value::Partitioned(..)
+            | Value::GlobalBarrier(_)
+            | Value::List(_) => {
+                return Err(Error::new(
+                    entry.span(),
+                    "write `filter_profile = PROFILE` (a const ExpressionProfile) or `filter_profile = ExpressionProfile::engineering()`",
+                ));
+            }
+        };
+        decl.extend(quote!(.filter_profile(#profile)));
     }
     if let Some(entry) = attrs.take("order_by")? {
         let order = order(&entry, &from)?;

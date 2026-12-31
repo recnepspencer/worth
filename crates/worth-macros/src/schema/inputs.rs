@@ -69,6 +69,7 @@ pub(super) fn pair_names(fields: &mut [Field], emitted: bool) -> Result<()> {
             | Value::Int(_)
             | Value::Float(_)
             | Value::Path(_)
+            | Value::Call(_)
             | Value::Paths(_)
             | Value::Partitioned(..)
             | Value::GlobalBarrier(_) => return Err(Error::new(entry.span(), syntax)),

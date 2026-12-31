@@ -206,10 +206,6 @@ impl Permissions {
         for key in ["linked", "linked_keyed"] {
             for entry in attrs.take_all(key) {
                 let args = entry.names()?;
-                if let ("linked", [link]) = (key, args.as_slice()) {
-                    self.push(quote!(#link,7),quote!(::worth_query_decl::Read::Linked(&<#link as ::worth_query_decl::WorthLink>::LINK)));
-                    continue;
-                }
                 let (slot,link) = match (key,args.as_slice()) {
                     ("linked",[r,f]) => (quote!((#r,), 7,{#f.position()}),quote!(linked_field::<#r,_,_>(#f))),
                     ("linked",[r,b,f]) => (quote!((#r,#b),7,{#f.position()}),quote!(linked_through::<#r,#b,_,_>(#f))),

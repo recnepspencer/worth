@@ -47,6 +47,15 @@ pub(super) fn entry(meta: &ParseNestedMeta<'_>) -> Result<Entry> {
                     ));
                 }
                 Value::GlobalBarrier(text)
+            } else if path.is_ident("filter_profile") && input.peek(syn::token::Paren) {
+                let args;
+                parenthesized!(args in input);
+                if !args.is_empty() {
+                    return Err(args.error(
+                        "expected `filter_profile = PROFILE` or `filter_profile = ExpressionProfile::engineering()`",
+                    ));
+                }
+                Value::Call(value)
             } else {
                 Value::Path(value)
             }

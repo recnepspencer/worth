@@ -3165,10 +3165,11 @@ let page = pin.query(Tasks)?;            // QueryPage: rows(), next() cursor, pl
   field with a constant in `filter`, as in `filter = "status == 1"`, narrows
   the same way a parameter does.
 - **Filter budgets.** Query filters use `worth_query_decl::ExpressionProfile::interactive()`
-  by default. For a hand-built declaration, define
+  by default. To raise the budget on a query, define
   `const BATCH: ExpressionProfile = ExpressionProfile::engineering();` and
-  apply `.filter_profile(&BATCH)` to the `QueryDecl`. Parsing, admission and
-  each evaluation on disclosed fields use that same profile.
+  derive `#[derive(WorthQuery)]` with `filter_profile = BATCH` (or
+  `filter_profile = ExpressionProfile::engineering()`). Parsing, admission
+  and each evaluation on disclosed fields use that same profile.
 - **Shared reads.** Import `worth_query_host::SnapshotRead` for preview
   methods. A function taking `&impl SnapshotRead<MyProgram>` can read a
   pin or a settled preview. Use `query_all(query)?` for all disclosed

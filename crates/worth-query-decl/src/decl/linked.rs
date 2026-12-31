@@ -105,9 +105,3 @@ impl ProducerDecl {
         }
     }
 }
-
-/// A named public projection reusable across producer declarations.
-// v2-guard: law-trait
-pub trait WorthLink: 'static {
-    const LINK: LinkedInput;
-}

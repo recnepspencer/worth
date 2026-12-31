@@ -17,6 +17,7 @@ pub(crate) enum Value {
     Int(LitInt),
     Float(LitFloat),
     Path(Path),
+    Call(Path),
     Paths(Vec<Path>),
     Partitioned(Path, Path),
     GlobalBarrier(LitStr),
@@ -69,6 +70,7 @@ impl Entry {
             Value::Flag
             | Value::Str(_)
             | Value::Path(_)
+            | Value::Call(_)
             | Value::Paths(_)
             | Value::GlobalBarrier(_)
             | Value::Partitioned(..)
