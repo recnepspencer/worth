@@ -93,7 +93,8 @@ fn home_of(rows: i64, per_row_base: i64, withheld: i64) -> Home {
     let home = Home::open(
         RamMedia::new(&RamDisk::new()),
         schema(),
-        HomeConfig::new(HomeId::from_bytes([9; 16]), cad_graph_court::clock()),
+        HomeConfig::new(HomeId::from_bytes([9; 16]), cad_graph_court::clock())
+            .birth_key(super::paired_key()),
     )
     .unwrap()
     .0;

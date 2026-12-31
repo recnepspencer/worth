@@ -68,6 +68,11 @@ mod suite {
         issue_root_work, unbounded_budget, uncancellable_token, ExecutionRequestPolicy, Work,
     };
 
+    /// Repeated simulations of one Home share its entity IDs and page layout.
+    fn paired_key() -> worth_store::BirthKey {
+        worth_store::BirthKey::new([19; 32]).unwrap()
+    }
+
     /// The work of a caller that neither bounds nor cancels its request.
     fn unbounded_work() -> Work {
         issue_root_work(

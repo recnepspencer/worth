@@ -130,7 +130,8 @@ fn open_cad_pairs(disk: &RamDisk, trace: &PairTrace) -> Home<CadPairProgram> {
         HomeId::from_bytes([0xC4; 16]),
         Arc::new(ManualClock::new(Timestamp::from_unix_micros(10_000))),
         CursorKey::new([0xD0; 32]),
-    );
+    )
+    .birth_key(super::paired_key());
     let decided = trace.decided.clone();
     let priced = trace.priced.clone();
     Home::<CadPairProgram>::builder(RamMedia::new(disk), config)

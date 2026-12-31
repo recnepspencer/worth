@@ -135,6 +135,7 @@ fn database_at(
         clock,
         CursorKey::new([7; 32]),
     )
+    .birth_key(crate::suite::paired_key()?)
     .recent_steps(1)
     .fresh_auth(if once { policy.single_use() } else { policy });
     let (home, _) = Home::<Files>::open(media, config)?;

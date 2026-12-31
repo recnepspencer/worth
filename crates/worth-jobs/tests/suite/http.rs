@@ -173,10 +173,13 @@ fn a_remote_completion_refused_for_authority_lands_nothing() -> Test {
 #[test]
 fn landed_replay_hides_later_input_edits_from_the_supplier() -> Test {
     use super::input_blobs::{attach as source, issue, request};
-    use worth_query_host::MAIN;
+    use worth_query_host::{BirthKey, MAIN};
 
+    let key = BirthKey::new([19; 32]).ok_or("nonzero simulation key")?;
     let twin = |edit| -> Test<Vec<u8>> {
-        let w = World::new()?;
+        let w = World::with(worth_store::FaultPlan::none(), |config| {
+            config.birth_key(key.clone())
+        })?;
         let row = source(&w, MAIN, None, b"A")?;
         let job = request::<Render>(&w, MAIN, &[row], w.workload(), 3)?;
         let leased = issue(&w)?;
